@@ -1,12 +1,37 @@
 # Bulk Transfer
 
-**TODO**
+Use `tao::pq::table_writer` to send rows with `COPY FROM STDIN` and `tao::pq::table_reader` to receive rows with `COPY TO STDOUT`. Use PostgreSQL's default text COPY format with the typed row APIs.
+
+## Writing Rows
+
+Pass the current transaction and the COPY statement to the writer. Each call to `insert()` serializes one row in the COPY column order. Use `tao::pq::null` for SQL `NULL`.
+
+```c++
+auto tr = connection->transaction();
+tao::pq::table_writer writer( tr, "COPY users ( name, age ) FROM STDIN" );
+writer.insert( "Daniel", 42 );
+writer.insert( "Tom", 41 );
+const auto rows_written = writer.commit();
+tr->commit();
+```
+
+`writer.commit()` finishes the COPY operation and returns the number of inserted rows. If you opened an explicit database transaction, commit it separately to keep the changes. `insert_raw()` sends data in the format specified by the COPY command. Use `insert()` to let taoPQ serialize and escape field values.
+
+## Reading Rows
+
+Call `get_row()` until it returns `false` to complete the transfer. Convert or copy each row's data before fetching the next row because the reader reuses its row storage.
+
+```c++
+tao::pq::table_reader reader( connection->direct(), "COPY users ( name, age ) TO STDOUT" );
+while( reader.get_row() ) {
+   const auto [ name, age ] = reader.row().as< std::tuple< std::string, int > >();
+   std::cout << name << ' ' << age << '\n';
+}
+```
+
+The reader or writer uses the connection for the duration of the COPY operation. Finish the transfer before issuing other statements on that connection.
 
 ## Synopsis
-
-Don't be intimidated by the size of the API, as you can see several methods are just single-line convenience forwarders.
-
-We will first give the synopsis of everything, afterwards we will break down the API into small logical portions.
 
 ```c++
 namespace tao::pq
@@ -241,8 +266,6 @@ namespace tao::pq
    }
 }
 ```
-
-**TODO**
 
 ---
 

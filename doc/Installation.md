@@ -2,17 +2,15 @@
 
 ## Using CMake
 
-Since CMake 3.11, the feature [FetchContent➚](https://cmake.org/cmake/help/latest/module/FetchContent.html) can be used to download and build project dependencies.
-This mechanism simplifies development, but it has a downside: downloaded dependencies may change between builds, which can make builds non-reproducible. Be careful when using it in production.
-Also, this example uses `FetchContent_MakeAvailable`, which is available since CMake 3.14:
+Building the current taoPQ source with CMake requires CMake 3.23 or newer for [header file sets➚](https://cmake.org/cmake/help/v3.23/command/target_sources.html#file-sets), a C++20 toolchain, and the libpq development headers and library. See [Requirements](Requirements.md).
+
+To build taoPQ alongside your application, put the following in `CMakeLists.txt` next to `main.cpp`.
 
 ```cmake
-cmake_minimum_required(VERSION 3.14)
-project(example CXX)
+cmake_minimum_required(VERSION 3.23)
+project(example LANGUAGES CXX)
 
 include(FetchContent)
-find_package(PostgreSQL REQUIRED)
-
 FetchContent_Declare(
    taocpp-taopq
    GIT_REPOSITORY https://github.com/taocpp/taopq
@@ -20,22 +18,19 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(taocpp-taopq)
 
-
-add_library(example main.cpp)
-target_link_libraries(example taocpp::taopq)
-set_property(TARGET example PROPERTY CXX_STANDARD 20)
+add_executable(example main.cpp)
+target_link_libraries(example PRIVATE taocpp::taopq)
 ```
 
-Now, we just need to execute CMake as usual:
+Configure and build from the application directory.
 
 ```sh
-cmake .
-cmake --build .
+cmake -S . -B build
+cmake --build build
 ```
 
-The CMake build will download the taoPQ source files from the `main` branch. For reproducibility, we recommend pinning to a specific commit or tag instead.
-PostgreSQL (libpq) is a prerequisite; you can either install it from your system or extend the `CMakeLists.txt` to download and build it as well.
-During the build, taoPQ is built first, as it is a dependency of the example application. The example is then built and linked to both libpq and taoPQ.
+`FetchContent` downloads taoPQ during configuration. Pin `GIT_TAG` to a commit for reproducible builds.
+The `taocpp::taopq` target propagates libpq and the C++20 requirement to the application.
 
 ---
 

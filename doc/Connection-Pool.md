@@ -37,14 +37,13 @@ namespace tao::pq
 
    class connection;
 
-   class connection_pool final
-      : public std::enable_shared_from_this< connection_pool >
+   class connection_pool
    {
    public:
       // create a new connection pool
-      static auto create( const std::string& connection_info,
-                          std::function< tao::pq::poll::callback > poll_cb = /*unspecified*/ )
-         -> std::shared_ptr< connection_pool >;
+      template< typename T = connection_pool >
+      static auto create( const std::string_view connection_info )
+         -> std::shared_ptr< T >;
 
       // non-copyable, non-movable
       connection_pool( const connection_pool& ) = delete;
@@ -58,7 +57,7 @@ namespace tao::pq
       auto timeout() const noexcept
          -> const std::optional< std::chrono::milliseconds >&;
 
-      void set_timeout( const std::chrono::milliseconds timeout );
+      void set_timeout( const std::chrono::milliseconds timeout ) noexcept;
       void reset_timeout() noexcept;
 
       // customizable poll()-callback
@@ -69,7 +68,7 @@ namespace tao::pq
       void reset_poll_callback();
 
       // borrow a connection
-      auto connection() const noexcept
+      auto connection()
          -> std::shared_ptr< pq::connection >;
 
       // direct statement execution
@@ -104,13 +103,14 @@ namespace tao::pq
 A connection pool is created by calling `tao::pq::connection_pool`'s static `create()`-method.
 
 ```c++
-auto tao::pq::connection_pool::create( const std::string& connection_info )
-    -> std::shared_ptr< tao::pq::connection_pool >;
+template< typename T = tao::pq::connection_pool >
+auto tao::pq::connection_pool::create( std::string_view connection_info )
+    -> std::shared_ptr< T >;
 ```
 
 It takes a mandatory parameter, the [connection string➚](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING), that is used when new connections are opened by the pool.
 
-The second, optional parameter can be used to specify the default `poll()`-callback for connections, see [Customizable `poll()`-callback](Connection.md#customizable-poll-callback).
+To configure the default polling function, call [`set_poll_callback()`](#customizable-poll-callback) on the pool.
 
 ## Borrowing Connections
 
@@ -125,6 +125,10 @@ This will either open a new connection when the pool is empty, or return a reuse
 As long as you retain the returned shared pointer, the connection is yours to use.
 When the last shared pointer is destroyed or assigned another value, the connection is returned to the pool.
 
+### Session State
+
+A reused connection retains its PostgreSQL session, including prepared statements, temporary tables, and session settings. Use `SET LOCAL` for settings that apply only to the current transaction.
+
 ## Executing Statements
 
 You can [execute statements](Statement.md) on a connection pool directly, which is equivalent to borrowing a temporary connection (as if calling the `connection()`-method) and executing the statement on that [connection](Connection.md).
@@ -132,7 +136,7 @@ After the statement was executed, the temporary connection is returned to the po
 
 ## Cleanup
 
-The connection pool will discard connections that are in a failed state when they are returned to the pool or when they are retrieved from it.
+The connection pool discards connections whose PostgreSQL transaction status is anything other than `idle`, both when returned to the pool and when borrowed again.
 
 In some environments you may need to periodically clean up the connection pool to discard connections that are no longer valid.
 To do so, call the `erase_invalid()`-method, which checks the status of each pooled connection and discards the invalid ones.
@@ -167,8 +171,9 @@ void reset_poll_callback();
 
 ## Thread Safety
 
-The connection pool's borrowing mechanism is thread-safe: multiple threads can call the `connection()`-method or return connections simultaneously.
+Multiple threads can borrow or return connections simultaneously.
 You can also call the `erase_invalid()`-method at any time.
+Set pool-wide timeout and polling options before concurrent use, or synchronize changes with calls to `connection()`.
 
 Internally, the connection pool uses a [mutex➚](https://en.cppreference.com/w/cpp/thread/mutex) to serialize the above operations, with as little work as possible performed within the [critical sections➚](https://en.wikipedia.org/wiki/Critical_section).
 

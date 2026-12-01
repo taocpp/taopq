@@ -71,7 +71,7 @@ namespace tao::pq
 }
 ```
 
-:point_up: All large object manipulation using these functions must take place within an SQL transaction block, since large object file descriptors are only valid for the duration of a transaction.
+Use a database transaction created with `connection->transaction()` for large object operations. A large object descriptor is valid only within that transaction. Close each `large_object` or let it go out of scope before committing or rolling back its transaction.
 
 ## Creating a Large Object
 
@@ -106,6 +106,8 @@ static auto tao::pq::large_object::import_file( const std::shared_ptr<tao::pq::t
 If no desired oid is given, the server will return the oid that was assigned to the new large object.
 If you specify a desired oid and that oid is already used, or if any other error occurs, an exception will be thrown.
 
+`import_file()` reads a file on the client machine.
+
 ## Exporting a Large Object
 
 To [export➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-EXPORT) a large object into an operating system file, call
@@ -116,7 +118,7 @@ static void tao::pq::large_object::export_file( const std::shared_ptr<tao::pq::t
                                                 const char* filename );
 ```
 
-If an error occurs an exception will be thrown.
+`export_file()` writes a file on the client machine. If an error occurs an exception will be thrown.
 
 ## Opening an Existing Large Object
 
@@ -147,11 +149,11 @@ template< typename... Ts >
 void tao::pq::large_object::write( Ts&&... ts );
 ```
 
-The first three methods write a chunk of data starting at `data` that is `size` bytes long to the large object.
+The first two methods write `size` bytes starting at `data` to the large object.
 
-The fourth method expects a zero-terminated string, which will be written to the large object.
+The third method writes a zero-terminated string up to its terminator.
 
-The fifth method template forwards its arguments to a call to [`tao::pq::to_binary_view()`](Binary-Data.md), then writes the binary data to the large object.
+The method template forwards its arguments to [`tao::pq::to_binary_view()`](Binary-Data.md), then writes the binary data to the large object.
 This allows all data types that are accepted by `tao::pq::to_binary_view()` to be written seamlessly into large objects.
 
 If an error occurs an exception will be thrown.
@@ -168,17 +170,14 @@ template< typename T = tao::pq::binary >
 auto tao::pq::large_object::read( const std::size_t size ) -> T;
 ```
 
-The first three methods read up to `size` bytes from the large object into `data`.
-The methods will return the number of bytes actually read; this will be less than `size` if the end of the large object is reached first.
+The two buffer overloads read up to `size` bytes into `data` and return the number of bytes read. The count can be smaller than `size` at the end of the large object.
 
-The fourth method will create a new object of type `T` and read up to `size` bytes from the large object.
-`T` must be one of the following types:
+The method template returns an object of type `T` sized to the bytes actually read. `T` can be one of the following types.
 
 * `std::string`
 * [`tao::pq::binary`](Binary-Data.md) aka `std::vector<std::byte>`
 
-:point_up: Although the `size` parameter of the above methods is declared as `std::size_t`, the methods will reject values larger than `INT_MAX`.
-In practice, it's best to transfer data in chunks of at most a few megabytes anyway.
+Keep each request at or below `INT_MAX` bytes, the limit of libpq's large object read API. The overload that returns `T` allocates storage for the requested size before reading.
 
 If an error occurs an exception will be thrown.
 

@@ -20,7 +20,7 @@ The individual bytes are represented by [`std::byte`➚](https://en.cppreference
 As no single C++ data type suits all cases for binary data, we support several options.
 
 We mostly represent binary data with `tao::pq::binary` and `tao::pq::binary_view`.
-These are type aliases for [`std::vector<std::byte>`➚](https://en.cppreference.com/w/cpp/container/vector) and [`std::span<std::byte>`➚](https://en.cppreference.com/w/cpp/container/span), respectively.
+`tao::pq::binary` owns its bytes in a `std::vector<std::byte>`. `tao::pq::binary_view` is a read-only `std::span<const std::byte>`.
 
 ## Passing Binary Data
 

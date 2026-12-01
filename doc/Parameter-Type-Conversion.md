@@ -7,6 +7,7 @@ By default, the following C++ types are available for use as parameters.
 ## NULL
 
 If you want to pass NULL to the database, you pass `tao::pq::null`.
+An empty `std::string_view` or `tao::pq::binary_view` whose `data()` is null also binds as SQL `NULL`. To pass a zero-length value, use a view backed by a non-null pointer, such as `std::string_view( "" )` for text.
 
 ## Fundamental Types
 
@@ -36,6 +37,7 @@ If you want to pass NULL to the database, you pass `tao::pq::null`.
 * [Binary](Binary-Data.md) ([`BYTEA`➚](https://www.postgresql.org/docs/current/datatype-binary.html))
   * `std::vector< std::byte >`
   * `std::span< std::byte >`
+  * `std::span< const std::byte >`
 * [`ARRAY`➚](https://www.postgresql.org/docs/current/arrays.html)
   * `std::array< T, N >`
   * `std::list< T >`
@@ -78,7 +80,7 @@ template<>
 inline constexpr bool tao::pq::is_aggregate< my_aggregate > = true;
 ```
 
-See [Aggregate Support](Aggregate.md) for more information.
+See [Aggregate Support](Aggregate-Support.md) for more information.
 
 ## Custom Data Types
 

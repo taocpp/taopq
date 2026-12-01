@@ -54,6 +54,7 @@ namespace tao::pq
       auto underlying_raw_ptr() const noexcept -> const PGnotify*;
    };
 
+   class pipeline;
    class transaction;
 
    class connection final
@@ -61,8 +62,7 @@ namespace tao::pq
    {
    public:
       // create a new connection
-      static auto create( const std::string& connection_info,
-                          std::function< tao::pq::poll::callback > poll_cb = /*unspecified*/ )
+      static auto create( const std::string& connection_info )
          -> std::shared_ptr< connection >;
 
       // non-copyable, non-movable
@@ -92,16 +92,18 @@ namespace tao::pq
                         const access_mode am = access_mode::default_access_mode )
          -> std::shared_ptr< pq::transaction >;
 
+      auto pipeline() -> std::shared_ptr< pq::pipeline >;
+
       // timeout handling
       auto timeout() const noexcept
          -> const std::optional< std::chrono::milliseconds >&;
 
-      void set_timeout( const std::chrono::milliseconds timeout );
+      void set_timeout( const std::chrono::milliseconds timeout ) noexcept;
       void reset_timeout() noexcept;
 
       // prepared statements
-      void prepare( const std::string& name, const std::string& statement );
-      void deallocate( const std::string& name );
+      void prepare( std::string name, const internal::zsv statement );
+      void deallocate( const std::string_view name );
 
       // direct statement execution
       template< typename... As >
@@ -161,8 +163,7 @@ namespace tao::pq
 A connection is created by calling `tao::pq::connection`'s static `create()`-method.
 
 ```c++
-auto tao::pq::connection::create( const std::string& connection_info,
-                                  std::function< tao::pq::poll::callback > poll_cb = /*unspecified*/ )
+auto tao::pq::connection::create( const std::string& connection_info )
     -> std::shared_ptr< tao::pq::connection >;
 ```
 
@@ -170,7 +171,7 @@ It takes a mandatory parameter, the [connection string➚](https://www.postgresq
 The connection string contains parameters and options, such as the server address or database name.
 Connection parameters that are not specified in the connection string can also be set via [environment variables➚](https://www.postgresql.org/docs/current/libpq-envars.html).
 
-The second, optional parameter can be used to specify a `poll()`-callback, see [Customizable `poll()`-callback](#customizable-poll-callback).
+To configure polling on an open connection, call [`set_poll_callback()`](#customizable-poll-callback).
 
 The method returns a `std::shared_ptr<tao::pq::connection>` or, in case of an error, throws an exception.
 When the last reference to a connection is deleted, i.e. the last shared pointer referencing it is deleted or reset, the connection is closed via its destructor which takes care of freeing underlying resources.
@@ -228,7 +229,7 @@ Prepared statements only last for the duration of a connection, and are bound to
 You can [prepare➚](https://www.postgresql.org/docs/current/sql-prepare.html) a statement by calling the `prepare()`-method.
 
 ```c++
-void tao::pq::connection::prepare( const std::string& name, const std::string& statement );
+void tao::pq::connection::prepare( std::string name, tao::pq::internal::zsv statement );
 ```
 
 It takes two parameters, the name of the prepared statement and the SQL statement itself.
@@ -240,7 +241,7 @@ A previously prepared statement can be [deallocated➚](https://www.postgresql.o
 To deallocate a prepared statement, call the `deallocate()`-method.
 
 ```c++
-void tao::pq::connection::deallocate( const std::string& name );
+void tao::pq::connection::deallocate( std::string_view name );
 ```
 
 Using the `prepare()`- and `deallocate()`-methods makes taoPQ's connection object aware of the names of the prepared statements.

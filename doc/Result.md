@@ -49,8 +49,8 @@ namespace tao::pq
       auto index( const internal::zsv in_name ) const -> std::size_t;
 
       // size of the result set
-      bool empty() const;
-      auto size() const -> std::size_t;
+      bool empty() const noexcept;
+      auto size() const noexcept -> std::size_t;
 
       // iteration
       auto begin() const -> const_iterator;
@@ -276,7 +276,7 @@ auto tao::pq::result::rows_affected() const -> std::size_t;
 
 ## Query Results
 
-[Query results➚](https://www.postgresql.org/docs/current/queries-overview.html) are immutable data sets; they are cheap to copy, move, or assign, and you can iterate over the data multiple times in random order.
+[Query results➚](https://www.postgresql.org/docs/current/queries-overview.html) are immutable data sets that support repeated iteration and random access. Copy-constructing a `tao::pq::result` shares its underlying PostgreSQL data. Its assignment operators are deleted.
 Likewise, rows are also immutable, as well as fields.
 This also means iterators behave as constant iterators.
 
@@ -291,8 +291,8 @@ You can query the container's size, i.e. the number of rows it contains, by call
 The `empty()`-method returns whether the container has zero rows.
 
 ```c++
-bool tao::pq::result::empty() const;
-auto tao::pq::result::size() const -> std::size_t;
+bool tao::pq::result::empty() const noexcept;
+auto tao::pq::result::size() const noexcept -> std::size_t;
 ```
 
 The number of columns, column order, and the column name is the same for all rows of a result set.

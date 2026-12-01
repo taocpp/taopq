@@ -1,13 +1,10 @@
 # Statement
 
-:warning: Before showing you how to execute statements with taoPQ, we'd like to take a moment to talk about [SQL injection➚](https://en.wikipedia.org/wiki/SQL_injection).
-SQL injection is a large family of security issues that has plagued the internet for decades.
-We designed taoPQ to allow you to *safely* and *conveniently* write code that does not allow SQL injection.
-With that said, let's start executing statements with taoPQ.
+Use [positional parameters](#positional-parameters) to pass values separately from the SQL command text.
 
 ## `execute()`
 
-All statements are executed by calling an `execute()`-method, either on a transaction, connection, or connection pool directly.
+Use `execute()` on a transaction, connection, or connection pool to send a statement and wait for its result. For separate send and receive operations, see [Statement Execution](Transaction.md#statement-execution).
 The synopsis of the execute methods of those types (`Type` being `tao::pq::transaction`, `tao::pq::connection`, or `tao::pq::connection_pool`) is:
 
 ```c++
@@ -31,65 +28,26 @@ Note that we do not accept `std::string_view`, as the underlying C-API of `libpq
 
 To reference the parameters you supplied in the statement, you use [positional parameters➚](https://www.postgresql.org/docs/current/sql-expressions.html).
 Positional parameters are of the form `$n` where `n` is a number starting at 1.
-Here's an example of how you can insert a row with two columns into the database:
+This example inserts two values into the `users` table.
 
 ```c++
-tr->execute( "INSERT INTO user ( name, age ) VALUES ( $1, $2 )", "Daniel", 42 );
+tr->execute( "INSERT INTO users ( name, age ) VALUES ( $1, $2 )", "Daniel", 42 );
 ```
 
-The actual data is separated from the statement itself.
-The use of positional parameters makes passing strings and other types safe, as there is no need to manually escape the data.
-The library can distinguish the SQL statement from the data you want to send, which protects you from SQL injection.
-The transfer of data between client and server is also more efficient.
-
-:warning: The only thing you have to remember is to **never** concatenate strings together to create the SQL statement including the data manually.
-As this is such an important point, we will illustrate how it should **not** be done:
+Write placeholders without quotes and pass the original values without SQL escaping. PostgreSQL treats the separately bound values as data even if they contain quotes or other SQL syntax.
 
 ```c++
-auto find_user( const std::string& name )
+auto find_user( tao::pq::connection& connection, const std::string& name )
 {
-   return connection->execute( "SELECT FROM user WHERE name = '" + name + "'" );
-   //                                                         ~~~~~~~~~~~~~~       WRONG!!!
+   return connection.execute( "SELECT name, age FROM users WHERE name = $1", name );
 }
 ```
 
-:no_entry: Never concatenate SQL statements manually!
-Consider `name` to be an input field coming from untrusted user input.
-What happens, if a user enters the following "name":
-
-`Robert'; DELETE FROM user WHERE name <> 'Little Bobby Tables`
-
-Yes, all users other than [`Little Bobby Tables`➚](https://xkcd.com/327/) have just been deleted from the database.
-
-You might have seen other libraries where you should [escape the data explicitly➚](https://www.postgresql.org/docs/current/libpq-exec.html#LIBPQ-EXEC-ESCAPE-STRING), something like:
-
-```c++
-auto find_user( const std::string& name )
-{
-   return connection->execute( "SELECT FROM user WHERE name = '" + connection->escape( name ) + "'" );
-}
-```
-
-This is cumbersome and error-prone.
-It is easy to forget to call the escape method, and the compiler will not catch that for you.
-For non-string types, the code would need to call explicit conversion methods to string, turning longer SQL statements into a messy tangle.
-
-Positional parameters solve all of these problems, and for that reason taoPQ does not offer any escaping methods.
-To be safe and to make your life easier, with taoPQ always use positional parameters:
-
-```c++
-auto find_user( const std::string& name )
-{
-   return connection->execute( "SELECT FROM user WHERE name = $1", name );
-}
-```
+Placeholders work where SQL expects a value. To vary a table name, column name, or sort direction, select a statement with the desired SQL syntax.
 
 ## Multi-Query Commands
 
-Some SQL client libraries allow multi-query commands, i.e. the command string can include multiple SQL statements.
-In `libpq`, this is supported by the [`PQexec()`➚](https://www.postgresql.org/docs/current/libpq-exec.html)-function.
-As an extra defense against SQL injection, taoPQ *never* calls the `PQexec()`-function.
-We allow at most one SQL command in the given statement passed to an `execute()`-method.
+Each call to `execute()` accepts a single SQL command, including when you pass zero parameters. To run several commands atomically, call `execute()` separately for each command on the same [transaction](Transaction.md), then commit.
 
 ## Prepared Statements
 
@@ -98,14 +56,14 @@ To execute prepared statements, you simply pass the name of the prepared stateme
 This might look like this:
 
 ```c++
-connection->prepare( "insert_user", "INSERT INTO user ( name, age ) VALUES ( $1, $2 )" );
+connection->prepare( "insert_user", "INSERT INTO users ( name, age ) VALUES ( $1, $2 )" );
 
 connection->execute( "insert_user", "Daniel", 42 );
 connection->execute( "insert_user", "Tom", 41 );
 connection->execute( "insert_user", "Jerry", 29 );
 ```
 
-This is both more efficient and allows you to change the statements in a central place if needed, without touching any of the call sites.
+The prepared name is registered on the connection that called `prepare()`. When using a pool, keep the same borrowed connection for preparation and execution.
 
 You might also consider wrapping calls to a (prepared) statement in an application-specific wrapper, adding C++'s type safety for the rest of the application that calls that wrapper (and receives the result).
 

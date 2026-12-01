@@ -15,15 +15,15 @@ If your application performs many short-lived operations, this overhead can domi
 
 When a statement is executed repeatedly with different parameters, [prepared statements](Statement.md#prepared-statements) are usually the better choice:
 
-* The server parses and plans the statement only once, and the cached plan is reused for subsequent executions.
-* Parameters are sent separately from the statement text, which reduces the amount of data transferred per execution.
+* The server can reuse parse analysis. PostgreSQL may reuse a generic plan or plan an execution using its parameter values. See [PostgreSQL's `PREPARE` documentation➚](https://www.postgresql.org/docs/current/sql-prepare.html).
+* Each execution sends the prepared statement name and parameter values, so the SQL text only needs to be sent when preparing the statement.
 * The statement text lives in a single place, which also makes it easier to fix performance regressions without touching the call sites.
 
 ```c++
 conn->prepare( "insert_user", "INSERT INTO users ( name, age ) VALUES ( $1, $2 )" );
 
-tr->execute( "insert_user", "Daniel", 42 );
-tr->execute( "insert_user", "Tom", 41 );
+conn->execute( "insert_user", "Daniel", 42 );
+conn->execute( "insert_user", "Tom", 41 );
 ```
 
 See also the [Statement](Statement.md) chapter for details on positional parameters.
@@ -35,12 +35,11 @@ These types transfer data in large chunks instead of issuing a separate round-tr
 
 ## Pipeline Mode
 
-When many independent requests can be sent without waiting for each response, the `tao::pq::pipeline` transaction type lets you queue several operations and process the results as they arrive, hiding latency by overlapping client-side work with the network round-trips.
+When many independent requests can be sent without waiting for each response, a pipeline reduces the time spent waiting on separate network round trips. See [Pipeline Mode](Transaction.md#pipeline-mode) for the order in which to send commands and consume their results.
 
 ## Type Conversion
 
-The [parameter](Parameter-Type-Conversion.md) and [result](Result-Type-Conversion.md) conversion traits convert between C++ types and SQL types at the call sites.
-When converting aggregates or custom types, prefer direct [aggregate support](Aggregate-Support.md) over manual field-by-field conversion, as it avoids repeated per-field dispatch.
+The [parameter](Parameter-Type-Conversion.md) and [result](Result-Type-Conversion.md) conversion traits convert between C++ types and SQL types at the call sites. [Aggregate support](Aggregate-Support.md) lets the traits handle field-by-field conversion for registered C++ aggregates.
 
 ---
 

@@ -14,6 +14,7 @@ namespace tao::pq
    }
 
    class connection;
+   class pipeline;
    class result;
 
    class transaction
@@ -32,12 +33,18 @@ namespace tao::pq
       auto subtransaction()
          -> std::shared_ptr< transaction >;
 
+      auto pipeline() -> std::shared_ptr< pq::pipeline >;
+
       // asynchronous statement execution
       template< typename... As >
       void send( const internal::zsv statement, As&&... as );
 
       // asynchronous result retrieval
-      auto get_result() -> result;
+      auto get_result( std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now() ) -> result;
+
+      void set_single_row_mode();
+      // Available when building against libpq 17 or newer.
+      void set_chunk_mode( int rows );
 
       // synchronous statement execution
       template< typename... As >
@@ -83,6 +90,48 @@ On all transactions you can execute SQL statements.
 Executing a statement on a connection object directly creates an implicit direct transaction and forwards the execution to that temporary transaction.
 The `execute()`-method itself is documented in the [Statement](Statement.md) chapter.
 
+Use `send()` followed by `get_result()` to submit a statement and retrieve its result in separate calls. Outside pipeline mode, consume the result before sending the next statement on that connection.
+
+### Streaming Query Results
+
+For a query that returns many rows, call `set_single_row_mode()` immediately after `send()` and before reading from the connection. Each call to `get_result()` returns one row until an empty result marks successful completion. With libpq 17 or newer, `set_chunk_mode(rows)` can return up to `rows` rows per result. Pass a positive chunk size.
+
+```c++
+auto tr = connection->direct();
+tr->send( "SELECT name FROM users ORDER BY name" );
+tr->set_single_row_mode();
+
+while( true ) {
+   const auto result = tr->get_result();
+   if( result.empty() ) {
+      break;
+   }
+   std::cout << result.as< std::string >() << '\n';
+}
+```
+
+The mode applies to one query. A query can still fail after returning some rows, so wait for successful completion before treating the stream as complete. See [PostgreSQL's guide to retrieving results in chunks➚](https://www.postgresql.org/docs/17/libpq-single-row-mode.html).
+
+### Pipeline Mode
+
+Use `connection->pipeline()` to open a pipeline directly or `tr->pipeline()` to open one within an existing transaction. Queue commands with `send()`, then call `sync()` to send a synchronization point and flush the queued commands. Read each result in send order and call `consume_sync()` after the last result before that synchronization point.
+
+When switching from single-row mode to pipeline mode on the same connection, finish a query in regular mode before opening the pipeline. libpq can carry the previous single-row setting into the first pipelined query.
+
+```c++
+auto pipeline = connection->pipeline();
+pipeline->send( "SELECT $1::integer", 42 );
+pipeline->send( "SELECT $1::integer", 43 );
+pipeline->sync();
+
+const auto first = pipeline->get_result().as< int >();
+const auto second = pipeline->get_result().as< int >();
+pipeline->consume_sync();
+pipeline->finish();
+```
+
+If a statement fails, its `get_result()` call throws. Later commands skipped before the next synchronization point return `result_status::pipeline_aborted`. Consume those results and the synchronization result as well. Call `finish()` only after consuming all queued results and synchronization points. For a pipeline opened within an explicit transaction, finish the pipeline before committing or rolling back the transaction. See [PostgreSQL's pipeline documentation➚](https://www.postgresql.org/docs/14/libpq-pipeline-mode.html).
+
 ## Terminating a Transaction
 
 A transaction can be terminated in one of two ways.
@@ -95,7 +144,7 @@ To commit a transaction, call the `commit()`-method.
 void tao::pq::transaction::commit();
 ```
 
-All changes made by the transaction become visible to others and are guaranteed to be durable if a crash occurs.
+Committing a top-level database transaction makes its changes available to other transactions under PostgreSQL's visibility rules. Committing a nested subtransaction releases its savepoint. Its changes become permanent when the top-level transaction commits, subject to the server's durability settings.
 
 ### Aborting a Transaction
 
@@ -111,6 +160,7 @@ Rolling back the current transaction discards all updates made by it.
 
 Any transaction created via taoPQ is registered in the connection object as the currently active transaction.
 At any given time, a connection can have only a single active transaction.
+Commit or roll back the innermost subtransaction before using its parent again.
 If you attempt to use a transaction in the wrong order, taoPQ will detect this and throw an appropriate `std::logic_error` exception.
 
 :point_up: Note that the correct order depends on the *logical* lifetime of transactions.
