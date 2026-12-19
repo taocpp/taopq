@@ -25,6 +25,71 @@ namespace
       return std::chrono::duration_cast< std::chrono::milliseconds >( end - std::chrono::steady_clock::now() ).count();
    }
 
+   void check_logger_snapshots( const std::shared_ptr< tao::pq::connection >& conn )
+   {
+      std::vector< std::string > events;
+      const auto next = std::make_shared< tao::pq::log >();
+      next->connection.send_query.result = [ & ]( auto&, int ) { events.emplace_back( "next result" ); };
+      std::weak_ptr< tao::pq::log > original;
+      {
+         const auto log = std::make_shared< tao::pq::log >();
+         original = log;
+         log->connection.send_query = [ & ]( auto& c, const auto&... ) {
+            events.emplace_back( "send" );
+            c.set_log_handler( next );
+         };
+         log->connection.send_query.result = [ & ]( auto&, int ) { events.emplace_back( "original result" ); };
+         conn->set_log_handler( log );
+      }
+      TEST_ASSERT( conn->execute( "SELECT 1" ).as< int >() == 1 );
+      TEST_ASSERT( original.expired() );
+      TEST_ASSERT( conn->execute( "SELECT 2" ).as< int >() == 2 );
+      TEST_ASSERT( events == std::vector< std::string >{ "send", "original result", "next result" } );
+
+      events.clear();
+      next->connection.set_single_row_mode = []( auto& c ) { c.reset_log_handler(); };
+      next->connection.set_single_row_mode.result = [ & ]( auto&, int result ) {
+         TEST_ASSERT( result == 0 );
+         events.emplace_back( "reset result" );
+      };
+      TEST_THROWS( conn->direct()->set_single_row_mode() );
+      TEST_ASSERT( !conn->log_handler() );
+      TEST_ASSERT( events == std::vector< std::string >{ "reset result" } );
+
+      // Replace the logger inside a nested poll and force one retry.
+      events.clear();
+      const auto log = std::make_shared< tao::pq::log >();
+      log->connection.get_result = [ & ]( auto&, auto ) { events.emplace_back( "get" ); };
+      log->connection.get_result.result = [ & ]( auto&, PGresult* r ) {
+         TEST_ASSERT( r );
+         events.emplace_back( "got" );
+      };
+      log->connection.poll = [ & ]( auto& c, int, bool, int ) { c.set_log_handler( next ); };
+      log->connection.poll.result = [ & ]( auto&, int, auto status ) {
+         TEST_ASSERT( status == tao::pq::poll::status::again );
+         events.emplace_back( "again" );
+      };
+      bool retried = false;
+      next->connection.poll = [ & ]( auto&, int, bool, int ) { retried = true; };
+      next->connection.get_result.result = [ & ]( auto&, PGresult* r ) {
+         TEST_ASSERT( !r );
+         events.emplace_back( "end" );
+      };
+      conn->set_poll_callback( [ poll = conn->poll_callback(), first = true ]( int socket, bool write, int timeout ) mutable {
+         if( first ) {
+            first = false;
+            return tao::pq::poll::status::again;
+         }
+         return poll( socket, write, timeout );
+      } );
+      conn->set_log_handler( log );
+      TEST_ASSERT( conn->execute( "SELECT 3" ).as< int >() == 3 );
+      TEST_ASSERT( retried );
+      TEST_ASSERT( events == std::vector< std::string >{ "get", "again", "got", "end" } );
+      conn->reset_poll_callback();
+      conn->reset_log_handler();
+   }
+
    void check_connection_events( const std::shared_ptr< tao::pq::connection >& conn )
    {
       std::vector< std::string > events;
@@ -357,6 +422,7 @@ namespace
 
       // open a connection to the database
       const auto conn = tao::pq::connection::create( connection_string );
+      check_logger_snapshots( conn );
       check_connection_events( conn );
       check_copy_events( conn );
       check_throwing_logger( conn );

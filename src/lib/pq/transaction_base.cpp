@@ -49,11 +49,12 @@ namespace tao::pq
    void transaction_base::set_single_row_mode()
    {
       check_current_transaction();
-      if( const auto log = m_connection->log_handler() ) {
+      const auto log = m_connection->log_handler();
+      if( log ) {
          internal::invoke_log( log->connection.set_single_row_mode, *m_connection );
       }
       const auto result = PQsetSingleRowMode( m_connection->underlying_raw_ptr() );
-      if( const auto log = m_connection->log_handler() ) {
+      if( log ) {
          internal::invoke_log( log->connection.set_single_row_mode.result, *m_connection, result );
       }
       if( result == 0 ) {
@@ -65,11 +66,12 @@ namespace tao::pq
    void transaction_base::set_chunk_mode( const int rows )
    {
       check_current_transaction();
-      if( const auto log = m_connection->log_handler() ) {
+      const auto log = m_connection->log_handler();
+      if( log ) {
          internal::invoke_log( log->connection.set_chunk_mode, *m_connection, rows );
       }
       const auto result = PQsetChunkedRowsMode( m_connection->underlying_raw_ptr(), rows );
-      if( const auto log = m_connection->log_handler() ) {
+      if( log ) {
          internal::invoke_log( log->connection.set_chunk_mode.result, *m_connection, result );
       }
       if( result == 0 ) {

@@ -217,7 +217,8 @@ namespace tao::pq
                                  const int formats[] )
    {
       const auto is_prepared = m_prepared_statements.contains( statement );
-      if( const auto log = m_log ) {
+      const auto log = m_log;
+      if( log ) {
          if( is_prepared ) {
             internal::invoke_log( log->connection.send_query_prepared, *this, statement, n_params, values, lengths, formats );
          }
@@ -228,7 +229,7 @@ namespace tao::pq
       const auto result = is_prepared ?
                              PQsendQueryPrepared( m_pgconn.get(), statement, n_params, values, lengths, formats, 0 ) :
                              PQsendQueryParams( m_pgconn.get(), statement, n_params, types, values, lengths, formats, 0 );
-      if( const auto log = m_log ) {
+      if( log ) {
          if( is_prepared ) {
             internal::invoke_log( log->connection.send_query_prepared.result, *this, result );
          }
@@ -253,12 +254,13 @@ namespace tao::pq
          }
 
          const auto so = socket();
-         if( const auto log = m_log ) {
-            internal::invoke_log( log->connection.poll, *this, so, wait_for_write, timeout_ms );
+         const auto poll_log = m_log;
+         if( poll_log ) {
+            internal::invoke_log( poll_log->connection.poll, *this, so, wait_for_write, timeout_ms );
          }
          const auto status = m_poll( so, wait_for_write, timeout_ms );
-         if( const auto log = m_log ) {
-            internal::invoke_log( log->connection.poll.result, *this, so, status );
+         if( poll_log ) {
+            internal::invoke_log( poll_log->connection.poll.result, *this, so, status );
          }
          switch( status ) {
             case poll::status::timeout:
@@ -301,11 +303,12 @@ namespace tao::pq
       const std::unique_ptr< PGcancel, decltype( &PQfreeCancel ) > p( PQgetCancel( m_pgconn.get() ), &PQfreeCancel );
       if( p ) {
          char buffer[ 256 ];
-         if( const auto log = m_log ) {
+         const auto log = m_log;
+         if( log ) {
             internal::invoke_log( log->connection.cancel, *this );
          }
          const auto result = PQcancel( p.get(), buffer, sizeof( buffer ) );
-         if( const auto log = m_log ) {
+         if( log ) {
             internal::invoke_log( log->connection.cancel.result, *this, result );
          }
          if( result == 0 ) {
@@ -316,7 +319,8 @@ namespace tao::pq
 
    auto connection::get_result( const std::chrono::steady_clock::time_point end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >
    {
-      if( const auto log = m_log ) {
+      const auto log = m_log;
+      if( log ) {
          internal::invoke_log( log->connection.get_result, *this, end );
       }
       bool wait_for_write = true;
@@ -328,7 +332,7 @@ namespace tao::pq
       }
 
       std::unique_ptr< PGresult, decltype( &PQclear ) > result( PQgetResult( m_pgconn.get() ), &PQclear );
-      if( const auto log = m_log ) {
+      if( log ) {
          internal::invoke_log( log->connection.get_result.result, *this, result.get() );
       }
       handle_notifications();
@@ -386,11 +390,12 @@ namespace tao::pq
    auto connection::get_copy_data( char*& buffer, const std::chrono::steady_clock::time_point end ) -> std::size_t
    {
       while( true ) {
-         if( const auto log = m_log ) {
+         const auto log = m_log;
+         if( log ) {
             internal::invoke_log( log->connection.get_copy_data, *this );
          }
          const auto result = PQgetCopyData( m_pgconn.get(), &buffer, 1 );
-         if( const auto log = m_log ) {
+         if( log ) {
             internal::invoke_log( log->connection.get_copy_data.result, *this, result );
          }
          if( result > 0 ) {
@@ -424,11 +429,12 @@ namespace tao::pq
    {
       const auto end = timeout_end();
       while( true ) {
-         if( const auto log = m_log ) {
+         const auto log = m_log;
+         if( log ) {
             internal::invoke_log( log->connection.put_copy_data, *this, size );
          }
          const auto result = PQputCopyData( m_pgconn.get(), buffer, static_cast< int >( size ) );
-         if( const auto log = m_log ) {
+         if( log ) {
             internal::invoke_log( log->connection.put_copy_data.result, *this, result );
          }
          switch( result ) {
@@ -454,11 +460,12 @@ namespace tao::pq
    {
       const auto end = timeout_end();
       while( true ) {
-         if( const auto log = m_log ) {
+         const auto log = m_log;
+         if( log ) {
             internal::invoke_log( log->connection.put_copy_end, *this, error_message != nullptr );
          }
          const auto result = PQputCopyEnd( m_pgconn.get(), error_message );
-         if( const auto log = m_log ) {
+         if( log ) {
             internal::invoke_log( log->connection.put_copy_end.result, *this, result );
          }
          switch( result ) {
@@ -553,11 +560,12 @@ namespace tao::pq
 
    void connection::enter_pipeline_mode()
    {
-      if( const auto log = m_log ) {
+      const auto log = m_log;
+      if( log ) {
          internal::invoke_log( log->connection.enter_pipeline_mode, *this );
       }
       const auto result = PQenterPipelineMode( m_pgconn.get() );
-      if( const auto log = m_log ) {
+      if( log ) {
          internal::invoke_log( log->connection.enter_pipeline_mode.result, *this, result );
       }
       if( result == 0 ) {
@@ -567,11 +575,12 @@ namespace tao::pq
 
    void connection::exit_pipeline_mode()
    {
-      if( const auto log = m_log ) {
+      const auto log = m_log;
+      if( log ) {
          internal::invoke_log( log->connection.exit_pipeline_mode, *this );
       }
       const auto result = PQexitPipelineMode( m_pgconn.get() );
-      if( const auto log = m_log ) {
+      if( log ) {
          internal::invoke_log( log->connection.exit_pipeline_mode.result, *this, result );
       }
       if( result == 0 ) {
@@ -581,11 +590,12 @@ namespace tao::pq
 
    void connection::pipeline_sync()
    {
-      if( const auto log = m_log ) {
+      const auto log = m_log;
+      if( log ) {
          internal::invoke_log( log->connection.pipeline_sync, *this );
       }
       const auto result = PQpipelineSync( m_pgconn.get() );
-      if( const auto log = m_log ) {
+      if( log ) {
          internal::invoke_log( log->connection.pipeline_sync.result, *this, result );
       }
       if( result == 0 ) {
@@ -604,11 +614,12 @@ namespace tao::pq
 
    auto connection::flush() -> bool
    {
-      if( const auto log = m_log ) {
+      const auto log = m_log;
+      if( log ) {
          internal::invoke_log( log->connection.flush, *this );
       }
       const auto result = PQflush( m_pgconn.get() );
-      if( const auto log = m_log ) {
+      if( log ) {
          internal::invoke_log( log->connection.flush.result, *this, result );
       }
       switch( result ) {
@@ -625,11 +636,12 @@ namespace tao::pq
 
    void connection::consume_input()
    {
-      if( const auto log = m_log ) {
+      const auto log = m_log;
+      if( log ) {
          internal::invoke_log( log->connection.consume_input, *this );
       }
       const auto result = PQconsumeInput( m_pgconn.get() );
-      if( const auto log = m_log ) {
+      if( log ) {
          internal::invoke_log( log->connection.consume_input.result, *this, result );
       }
       if( result == 0 ) {
@@ -667,11 +679,12 @@ namespace tao::pq
       connection::check_prepared_name( name );
       const auto end = timeout_end();
 
-      if( const auto log = m_log ) {
+      const auto log = m_log;
+      if( log ) {
          internal::invoke_log( log->connection.send_prepare, *this, name.c_str(), statement );
       }
       const auto sent = PQsendPrepare( m_pgconn.get(), name.c_str(), statement, 0, nullptr );
-      if( const auto log = m_log ) {
+      if( log ) {
          internal::invoke_log( log->connection.send_prepare.result, *this, sent );
       }
       if( sent == 0 ) {

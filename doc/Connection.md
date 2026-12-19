@@ -374,6 +374,8 @@ void tao::pq::connection::get_notifications();
 
 Install a shared `tao::pq::log` with `set_log_handler()` or use the [pool-wide logger](Connection-Pool.md#pool-wide-logging). The connection calls each configured callback synchronously. Call `reset_log_handler()` to disable logging on that connection.
 
+Each operation keeps a shared pointer to the logger it started with. Replacing or resetting the logger inside a callback leaves the matching `.result` callback on the original logger. Nested operations and individual retries each use the logger installed when they start. For example, replacing the logger during `send_query` affects the subsequent `get_result` call while `send_query.result` still uses the original logger.
+
 taoPQ catches and discards any exception thrown by an individual logging callback. The database operation continues, later callbacks still run, and database errors reach the caller as usual. This also applies during destructor cleanup. If your application needs to report logging failures, handle them inside the callback.
 
 Keep callbacks brief and avoid issuing commands on the connection from a callback. Exceptions from the polling function installed with `set_poll_callback()` and from notification handlers are outside this logging policy.
