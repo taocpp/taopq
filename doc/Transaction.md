@@ -132,6 +132,10 @@ pipeline->finish();
 
 If a statement fails, its `get_result()` call throws. Later commands skipped before the next synchronization point return `result_status::pipeline_aborted`. Consume those results and the synchronization result as well. Call `finish()` only after consuming all queued results and synchronization points. For a pipeline opened within an explicit transaction, finish the pipeline before committing or rolling back the transaction. See [PostgreSQL's pipeline documentation➚](https://www.postgresql.org/docs/14/libpq-pipeline-mode.html).
 
+If `finish()` fails because results are pending, the pipeline remains active. Consume the remaining results and synchronization points, then retry `finish()`. Once it succeeds, further calls to `finish()` have no effect.
+
+The pipeline destructor attempts to exit pipeline mode without sending a synchronization point. If it cannot exit, it closes the connection.
+
 ## Terminating a Transaction
 
 A transaction can be terminated in one of two ways.

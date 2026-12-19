@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <tuple>
+#include <utility>
 
 #include <libpq-fe.h>
 
@@ -20,6 +21,34 @@
 
 namespace tao::pq
 {
+   table_reader::~table_reader()
+   {
+      if( m_transaction ) {
+         const auto& c = m_transaction->connection();
+         try {
+            std::ignore = c->finish_copy( connection::copy_end::drain, c->timeout_end() );
+         }
+         catch( ... ) {  // NOLINT(bugprone-empty-catch)
+         }
+      }
+   }
+
+   void table_reader::cancel()
+   {
+      if( const auto guard = std::move( m_transaction ) ) {
+         m_data.clear();
+         m_buffer.reset();
+         const auto& c = guard->connection();
+         auto result = c->finish_copy( connection::copy_end::cancel, c->timeout_end() );
+         try {
+            std::ignore = pq::result( result.release() );
+         }
+         catch( const pq::query_canceled& ) {
+            // Cancellation reached the server before COPY completed.
+         }
+      }
+   }
+
    void table_reader::check_result()
    {
       const auto start = std::chrono::steady_clock::now();
@@ -51,6 +80,11 @@ namespace tao::pq
 
    auto table_reader::get_raw_data() -> std::string_view
    {
+      m_data.clear();
+      if( !m_transaction ) {
+         m_buffer.reset();
+         return {};
+      }
       char* buffer = nullptr;
       const auto size = m_transaction->connection()->get_copy_data( buffer );
       m_buffer.reset( buffer );
@@ -59,9 +93,9 @@ namespace tao::pq
          return { static_cast< const char* >( buffer ), size };
       }
 
-      const auto end = m_transaction->connection()->timeout_end();
-      std::ignore = pq::result( m_transaction->connection()->get_result( end ).release() );
-      m_transaction.reset();
+      const auto guard = std::move( m_transaction );
+      const auto& c = guard->connection();
+      std::ignore = pq::result( c->finish_copy( connection::copy_end::read, c->timeout_end() ).release() );
       return {};
    }
 
@@ -153,8 +187,7 @@ namespace tao::pq
 
    auto table_reader::begin() -> table_reader::const_iterator
    {
-      std::ignore = get_row();
-      return table_row( *this, 0, columns() );
+      return table_row( *this, 0, get_row() ? columns() : 0 );
    }
 
    auto table_reader::end() noexcept -> table_reader::const_iterator

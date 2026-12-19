@@ -75,15 +75,10 @@ namespace tao::pq
 
       switch( PQresultStatus( result.get() ) ) {
          case PGRES_COPY_IN:
-            m_connection->put_copy_end( "unexpected COPY FROM statement" );
-            result = m_connection->get_fatal_error( end );
-            break;
+            return pq::result( m_connection->finish_copy( pq::connection::copy_end::abort, end ).release() );
 
          case PGRES_COPY_OUT:
-            m_connection->cancel();
-            m_connection->clear_copy_data( end );
-            std::ignore = m_connection->get_fatal_error( end );
-            m_connection->consume_empty_result( end );
+            std::ignore = m_connection->finish_copy( pq::connection::copy_end::cancel, end );
             throw std::runtime_error( "unexpected COPY TO statement" );
 
          case PGRES_SINGLE_TUPLE:

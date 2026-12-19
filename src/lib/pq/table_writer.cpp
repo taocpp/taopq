@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <tuple>
+#include <utility>
 
 #include <libpq-fe.h>
 
@@ -23,7 +24,8 @@ namespace tao::pq
    {
       if( m_transaction ) {
          try {
-            std::ignore = m_transaction->get_result();
+            const auto& c = m_transaction->connection();
+            std::ignore = c->finish_copy( connection::copy_end::abort, c->timeout_end() );
          }
          catch( ... ) {  // NOLINT(bugprone-empty-catch)
          }
@@ -39,10 +41,7 @@ namespace tao::pq
             break;
 
          case PGRES_COPY_OUT:
-            m_transaction->connection()->cancel();
-            m_transaction->connection()->clear_copy_data( end );
-            std::ignore = m_transaction->connection()->get_fatal_error( end );
-            m_transaction->connection()->consume_empty_result( end );
+            std::ignore = m_transaction->connection()->finish_copy( connection::copy_end::cancel, end );
             throw std::runtime_error( "unexpected COPY TO statement" );
 
          case PGRES_COMMAND_OK:
@@ -62,15 +61,20 @@ namespace tao::pq
 
    void table_writer::insert_raw( const std::string_view data )
    {
+      if( !m_transaction ) {
+         throw std::logic_error( "COPY writer already finished" );
+      }
       m_transaction->connection()->put_copy_data( data.data(), data.size() );
    }
 
    auto table_writer::commit() -> std::size_t
    {
-      m_transaction->connection()->put_copy_end();
-      const auto rows_affected = m_transaction->get_result().rows_affected();
-      m_transaction.reset();
-      return rows_affected;
+      const auto guard = std::move( m_transaction );
+      if( !guard ) {
+         throw std::logic_error( "COPY writer already finished" );
+      }
+      const auto& c = guard->connection();
+      return pq::result( c->finish_copy( connection::copy_end::commit, c->timeout_end() ).release() ).rows_affected();
    }
 
 }  // namespace tao::pq

@@ -9,8 +9,11 @@
 #include <cstddef>
 #include <exception>
 #include <iostream>
+#include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string_view>
+#include <tuple>
 
 #include <tao/pq.hpp>
 
@@ -45,6 +48,52 @@ namespace
             }
          }
          TEST_ASSERT_MESSAGE( "validate count", count == 300000 );
+      }
+
+      {
+         const auto tr = connection->transaction();
+         {
+            tao::pq::table_reader reader( tr, "COPY tao_table_reader_test TO STDOUT" );
+            TEST_ASSERT( reader.get_row() );
+         }
+         TEST_ASSERT( tr->execute( "SELECT 42" ).as< int >() == 42 );
+         TEST_THROWS_MESSAGE( "row conversion unwinds COPY", {
+            tao::pq::table_reader reader( tr, "COPY (SELECT 'bad' FROM generate_series(1,10)) TO STDOUT" );
+            TEST_ASSERT( reader.get_row() );
+            std::ignore = reader.row().as< int >();
+         } );
+         TEST_ASSERT( tr->execute( "SELECT 42" ).as< int >() == 42 );
+         tr->commit();
+      }
+      {
+         tao::pq::table_reader reader( connection->direct(), "COPY tao_table_reader_test TO STDOUT" );
+         TEST_ASSERT( reader.get_row() );
+         reader.cancel();
+         reader.cancel();
+         TEST_ASSERT( !reader.has_data() );
+         TEST_ASSERT( reader.begin() == reader.end() );
+         TEST_ASSERT( !reader.get_row() );
+         TEST_ASSERT( connection->execute( "SELECT 42" ).as< int >() == 42 );
+      }
+      {
+         tao::pq::table_reader reader( connection->direct(), "COPY (SELECT 10 / i FROM generate_series(1,0,-1) i) TO STDOUT" );
+         try {
+            std::ignore = reader.vector< int >();
+            TEST_FAILED;
+         }
+         catch( const tao::pq::division_by_zero& ) {
+         }
+         TEST_ASSERT( connection->execute( "SELECT 42" ).as< int >() == 42 );
+      }
+      {
+         const auto c = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+         {
+            tao::pq::table_reader reader( c->direct(), "COPY (SELECT 1) TO STDOUT" );
+            const auto log = std::make_shared< tao::pq::log >();
+            log->connection.get_result = []( auto&, auto ) { throw std::runtime_error( "interrupted cleanup" ); };
+            c->set_log_handler( log );
+         }
+         TEST_ASSERT( !c->is_open() );
       }
 
       TEST_THROWS( tao::pq::table_reader( connection->direct(), "SELECT 42" ) );

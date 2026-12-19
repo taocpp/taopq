@@ -40,6 +40,17 @@ namespace
          TEST_ASSERT_MESSAGE( "checking 'c' value", c == "EUR\nUSD\"FOO\\BAR" );
       }
 
+      {
+         const auto tr = connection->transaction();
+         tao::pq::table_writer writer( tr, "COPY tao_table_writer_test ( a ) FROM STDIN" );
+         writer.insert_raw( "invalid integer\n" );
+         TEST_THROWS( writer.commit() );
+         TEST_THROWS( writer.commit() );
+         TEST_THROWS( writer.insert( 42 ) );
+         tr->rollback();
+         TEST_ASSERT( connection->execute( "SELECT 42" ).as< int >() == 42 );
+      }
+
       TEST_THROWS( tao::pq::table_writer( connection->direct(), "SELECT 42" ) );
       TEST_THROWS( tao::pq::table_writer( connection->direct(), "" ) );
       TEST_THROWS( tao::pq::table_writer( connection->direct(), "COPY tao_table_writer_test ( a, b, c, d ) FROM STDIN" ) );

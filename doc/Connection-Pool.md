@@ -136,7 +136,7 @@ After the statement was executed, the temporary connection is returned to the po
 
 ## Cleanup
 
-The connection pool discards connections whose PostgreSQL transaction status is anything other than `idle`, both when returned to the pool and when borrowed again.
+The connection pool accepts only connections with an `idle` PostgreSQL transaction status and pipeline mode switched off. It checks both conditions when a connection is returned and when it is borrowed again.
 
 In some environments you may need to periodically clean up the connection pool to discard connections that are no longer valid.
 To do so, call the `erase_invalid()`-method, which checks the status of each pooled connection and discards the invalid ones.

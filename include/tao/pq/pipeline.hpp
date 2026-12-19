@@ -33,17 +33,7 @@ namespace tao::pq
    public:
       pipeline( const private_key /*unused*/, const std::shared_ptr< pq::connection >& connection );
 
-      ~pipeline() override
-      {
-         try {
-            finish();
-         }
-         // LCOV_EXCL_START
-         catch( ... ) {  // NOLINT(bugprone-empty-catch)
-            // TODO: How to handle this case properly?
-         }
-         // LCOV_EXCL_STOP
-      }
+      ~pipeline() override;
 
       pipeline( const pipeline& ) = delete;
       pipeline( pipeline&& ) = delete;

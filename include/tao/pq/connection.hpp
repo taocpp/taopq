@@ -52,6 +52,7 @@ namespace tao::pq
    {
    private:
       friend class connection_pool;
+      friend class pipeline;
       friend class table_reader;
       friend class table_writer;
       friend class transaction;
@@ -92,8 +93,18 @@ namespace tao::pq
       void cancel();
 
       [[nodiscard]] auto get_result( const std::chrono::steady_clock::time_point end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
-      [[nodiscard]] auto get_fatal_error( const std::chrono::steady_clock::time_point end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
       void consume_empty_result( const std::chrono::steady_clock::time_point end );
+
+      enum class copy_end
+      {
+         read,
+         drain,
+         cancel,
+         commit,
+         abort
+      };
+
+      [[nodiscard]] auto finish_copy( copy_end action, const std::chrono::steady_clock::time_point end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
 
       [[nodiscard]] auto get_copy_data( char*& buffer, const std::chrono::steady_clock::time_point end ) -> std::size_t;
       [[nodiscard]] auto get_copy_data( char*& buffer ) -> std::size_t;

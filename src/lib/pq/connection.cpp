@@ -193,8 +193,10 @@ namespace tao::pq
 
          case transaction_status::in_transaction:
          case transaction_status::error:
-         case transaction_status::unknown:
             return true;
+
+         case transaction_status::unknown:
+            return false;
       }
       TAO_PQ_INTERNAL_UNREACHABLE;  // LCOV_EXCL_LINE
    }
@@ -320,19 +322,44 @@ namespace tao::pq
       return result;
    }
 
-   auto connection::get_fatal_error( const std::chrono::steady_clock::time_point end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >
+   auto connection::finish_copy( const copy_end action, const std::chrono::steady_clock::time_point end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >
    {
-      auto result = connection::get_result( end );
-      if( !result ) {
-         throw std::runtime_error( "unable to obtain result" );
+      if( is_idle() ) {
+         throw pq::error( "COPY already ended" );
       }
+      try {
+         if( !m_pgconn ) {
+            throw pq::connection_error( "connection closed during COPY" );
+         }
+         switch( action ) {
+            case copy_end::cancel:
+               cancel();
+               [[fallthrough]];
+            case copy_end::drain:
+               clear_copy_data( end );
+               break;
+            case copy_end::read:
+               break;
+            case copy_end::commit:
+               put_copy_end();
+               break;
+            case copy_end::abort:
+               put_copy_end( "COPY FROM aborted" );
+               break;
+         }
 
-      const auto status = PQresultStatus( result.get() );
-      if( status != PGRES_FATAL_ERROR ) {
-         throw std::runtime_error( std::format( "unexpected result status: {}", PQresStatus( status ) ) );
+         auto result = get_result( end );
+         if( !result || ( PQresultStatus( result.get() ) != PGRES_COMMAND_OK && PQresultStatus( result.get() ) != PGRES_FATAL_ERROR ) ) {
+            throw pq::error( "missing or unexpected COPY result" );
+         }
+         consume_empty_result( end );
+         return result;
       }
-
-      return result;
+      catch( ... ) {
+         // Only a fully consumed response leaves the connection safe to reuse.
+         m_pgconn.reset();
+         throw;
+      }
    }
 
    void connection::consume_empty_result( const std::chrono::steady_clock::time_point end )

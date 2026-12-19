@@ -24,6 +24,41 @@ namespace
 
       TEST_THROWS( connection->pipeline_sync() );
 
+      {
+         const auto tr = connection->transaction();
+         const auto pl = tr->pipeline();
+         pl->send( "SELECT 42" );
+         pl->sync();
+         TEST_THROWS( pl->finish() );
+         TEST_THROWS( tr->execute( "SELECT 1" ) );
+         TEST_ASSERT( pl->get_result().as< int >() == 42 );
+         pl->consume_sync();
+         pl->finish();
+         pl->finish();
+         TEST_ASSERT( tr->execute( "SELECT 1" ).as< int >() == 1 );
+         tr->commit();
+         const auto next = connection->pipeline();
+         next->sync();
+         TEST_THROWS( pl->sync() );
+         TEST_THROWS( pl->consume_sync() );
+         next->consume_sync();
+      }
+      {
+         const auto pool = tao::pq::connection_pool::create( connection_string );
+         {
+            const auto c = pool->connection();
+            {
+               const auto pl = c->pipeline();
+               pl->send( "SELECT 42" );
+            }
+            TEST_ASSERT( !c->is_open() );
+         }
+         TEST_ASSERT( pool->empty() );
+         TEST_ASSERT( pool->execute( "SELECT 42" ).as< int >() == 42 );
+         pool->connection()->enter_pipeline_mode();
+         TEST_ASSERT( pool->empty() );
+      }
+
       connection->exit_pipeline_mode();
       TEST_ASSERT( connection->pipeline_status() == tao::pq::pipeline_status::off );
 

@@ -18,22 +18,37 @@ namespace tao::pq
       current_transaction() = this;
    }
 
+   pipeline::~pipeline()
+   {
+      try {
+         finish();
+      }
+      catch( ... ) {
+         // Never send a sync implicitly. Queued work may have side effects.
+         m_connection->m_pgconn.reset();
+         current_transaction() = m_previous.get();
+      }
+   }
+
    void pipeline::sync()
    {
+      check_current_transaction();
       connection()->pipeline_sync();
    }
 
    void pipeline::consume_sync( const std::chrono::steady_clock::time_point start )
    {
-      current_transaction()->consume_pipeline_sync( start );
+      consume_pipeline_sync( start );
    }
 
    void pipeline::finish()
    {
       if( m_previous ) {
-         current_transaction() = m_previous.get();
-         const auto extend_lifetime = std::move( m_previous );
+         check_current_transaction();
          connection()->exit_pipeline_mode();
+         current_transaction() = m_previous.get();
+         m_previous.reset();
+         m_connection.reset();
       }
    }
 

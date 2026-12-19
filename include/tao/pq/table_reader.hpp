@@ -47,7 +47,9 @@ namespace tao::pq
          check_result();
       }
 
-      ~table_reader() = default;
+      ~table_reader();
+
+      void cancel();
 
       table_reader( const table_reader& ) = delete;
       table_reader( table_reader&& ) = delete;
@@ -103,7 +105,7 @@ namespace tao::pq
          using pointer = const table_row*;
          using reference = const table_row&;
 
-         auto operator++() noexcept -> const_iterator&
+         auto operator++() -> const_iterator&
          {
             if( !m_reader->get_row() ) {
                m_columns = 0;

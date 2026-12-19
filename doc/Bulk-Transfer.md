@@ -19,6 +19,8 @@ tr->commit();
 
 `writer.commit()` finishes the COPY operation and returns the number of inserted rows. If you opened an explicit database transaction, commit it separately to keep the changes. `insert_raw()` sends data in the format specified by the COPY command. Use `insert()` to let taoPQ serialize and escape field values.
 
+Destroying a writer without calling `commit()` aborts the COPY operation. If PostgreSQL rejects the data, `commit()` throws and releases the writer's transaction guard. Roll back the enclosing transaction before continuing.
+
 ## Reading Rows
 
 Call `get_row()` until it returns `false` to complete the transfer. Convert or copy each row's data before fetching the next row because the reader reuses its row storage.
@@ -32,6 +34,12 @@ while( reader.get_row() ) {
 ```
 
 The reader or writer uses the connection for the duration of the COPY operation. Finish the transfer before issuing other statements on that connection.
+
+If you stop reading early, the reader's destructor drains the remaining rows. This can block until the transfer completes. Read through the end yourself to receive any errors from PostgreSQL.
+
+To ask PostgreSQL to stop producing rows, call `reader.cancel()`. The reader discards buffered rows and releases the transaction guard. If cancellation reaches the server before COPY finishes, an explicit transaction will need a rollback. Calling `cancel()` again has no effect.
+
+If taoPQ cannot consume the final COPY response, it closes the connection.
 
 ## Synopsis
 
@@ -80,12 +88,14 @@ namespace tao::pq
       template< typename... As >
       table_reader( const std::shared_ptr< transaction >& transaction, const internal::zsv statement, As&&... as );
 
-      ~table_reader() = default;
+      ~table_reader();
 
       table_reader( const table_reader& ) = delete;
       table_reader( table_reader&& ) = delete;
       void operator=( const table_reader& ) = delete;
       void operator=( table_reader&& ) = delete;
+
+      void cancel();
 
       auto columns() const noexcept -> std::size_t;
 

@@ -36,7 +36,7 @@ namespace tao::pq
 
       [[nodiscard]] auto v_is_valid( pq::connection& c ) const noexcept -> bool override
       {
-         return c.is_idle();
+         return c.is_idle() && c.pipeline_status() == pipeline_status::off;
       }
 
    private:
