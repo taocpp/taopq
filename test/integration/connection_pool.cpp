@@ -63,16 +63,107 @@ namespace
    }
    // LCOV_EXCL_STOP
 
+   void check_callback_ownership( const std::shared_ptr< tao::pq::connection_pool >& pool )
+   {
+      std::weak_ptr< int > captures;
+      std::weak_ptr< tao::pq::log > logger;
+      int backend = 0;
+      {
+         auto conn = pool->connection();
+         backend = conn->execute( "SELECT pg_backend_pid()" ).as< int >();
+         {
+            const auto count = std::make_shared< int >( 0 );
+            captures = count;
+            conn->set_notification_handler( [ count ]( const auto& ) { ++*count; } );
+            conn->listen( "taopq_pool", [ count ]( const char* ) { ++*count; } );
+            conn->set_notification_handler( "another_channel", [ count ]( const char* ) { ++*count; } );
+            conn->notify( "taopq_pool" );
+            TEST_ASSERT( *count == 2 );
+            conn->set_poll_callback( [ count, poll = conn->poll_callback() ]( int socket, bool write, int timeout ) {
+               ++*count;
+               return poll( socket, write, timeout );
+            } );
+            const auto log = std::make_shared< tao::pq::log >();
+            logger = log;
+            conn->set_log_handler( log );
+         }
+         const auto tr = conn->direct();
+         conn.reset();
+         TEST_ASSERT( !captures.expired() );
+         TEST_ASSERT( !logger.expired() );
+      }
+      TEST_ASSERT( pool->size() == 1 );
+      TEST_ASSERT( captures.expired() );
+      TEST_ASSERT( logger.expired() );
+
+      int received = 0;
+      const auto conn = pool->connection();
+      TEST_ASSERT( conn->execute( "SELECT pg_backend_pid()" ).as< int >() == backend );
+      TEST_ASSERT( !conn->notification_handler() );
+      TEST_ASSERT( !conn->notification_handler( "taopq_pool" ) );
+      TEST_ASSERT( !conn->notification_handler( "another_channel" ) );
+      TEST_ASSERT( !conn->log_handler() );
+      conn->set_notification_handler( "taopq_pool", [ &received ]( const char* ) { ++received; } );
+      conn->notify( "taopq_pool" );
+      TEST_ASSERT( received == 1 );
+      conn->unlisten( "taopq_pool" );
+   }
+
+   void check_pool_logger( const std::shared_ptr< tao::pq::connection_pool >& pool )
+   {
+      TEST_ASSERT( !pool->log_handler() );
+      int queries = 0;
+      int overrides = 0;
+      const auto log = std::make_shared< tao::pq::log >();
+      log->connection.send_query.result = [ &queries ]( auto&, int ) { ++queries; };
+      pool->set_log_handler( log );
+      TEST_ASSERT( pool->log_handler() == log );
+
+      std::weak_ptr< tao::pq::log > borrower_log;
+      {
+         const auto conn = pool->connection();
+         TEST_ASSERT( conn->log_handler() == log );
+         conn->execute( "SELECT 1" );
+         const auto local = std::make_shared< tao::pq::log >();
+         local->connection.send_query.result = [ &overrides ]( auto&, int ) { ++overrides; };
+         borrower_log = local;
+         conn->set_log_handler( local );
+         conn->execute( "SELECT 2" );
+         TEST_ASSERT( pool->log_handler() == log );
+      }
+      TEST_ASSERT( borrower_log.expired() );
+      TEST_ASSERT( pool->size() == 1 );
+      pool->execute( "SELECT 3" );
+      TEST_ASSERT( queries == 2 );
+      TEST_ASSERT( overrides == 1 );
+
+      {
+         const auto conn = pool->connection();
+         TEST_ASSERT( conn->log_handler() == log );
+         pool->reset_log_handler();
+         TEST_ASSERT( !pool->log_handler() );
+         TEST_ASSERT( !pool->connection()->log_handler() );
+         conn->execute( "SELECT 4" );
+         TEST_ASSERT( queries == 3 );
+      }
+      TEST_ASSERT( !pool->connection()->log_handler() );
+      pool->execute( "SELECT 5" );
+      TEST_ASSERT( queries == 3 );
+   }
+
    void run()
    {
       // overwrite the default with an environment variable if needed
       const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+
+      check_pool_logger( tao::pq::connection_pool::create( connection_string ) );
 
       const auto pool = tao::pq::connection_pool::create< limited_connection_pool >( connection_string );
 
       TEST_ASSERT( pool->empty() );
       TEST_ASSERT( pool->attached() == 0 );
 
+      check_callback_ownership( pool );
       TEST_ASSERT( pool->connection() );
 
       TEST_ASSERT( !pool->empty() );

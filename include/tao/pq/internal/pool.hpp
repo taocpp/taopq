@@ -51,10 +51,13 @@ namespace tao::pq::internal
       // create a new T
       [[nodiscard]] virtual auto v_create() const -> std::unique_ptr< T > = 0;
       [[nodiscard]] virtual auto v_is_valid( T& ) const noexcept -> bool = 0;
+      virtual void v_on_return( T& ) const noexcept {}
 
       void push( std::unique_ptr< T >& up ) noexcept
       {
          if( this->v_is_valid( *up ) ) {
+            // Release borrower state before taking the pool lock.
+            this->v_on_return( *up );
             std::shared_ptr< T > sp( up.release(), deleter() );
             const std::lock_guard lock( m_mutex );
             // potentially throws -> calls abort() due to noexcept!

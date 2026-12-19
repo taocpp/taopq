@@ -17,6 +17,14 @@ namespace tao::pq
       return std::make_unique< pq::connection >( pq::connection::private_key(), m_connection_info );
    }
 
+   void connection_pool::v_on_return( pq::connection& c ) const noexcept
+   {
+      c.reset_notification_handler();
+      c.m_notification_handlers.clear();
+      c.reset_log_handler();
+      c.reset_poll_callback();
+   }
+
    connection_pool::connection_pool( const private_key /*unused*/, const std::string_view connection_info )
       : m_connection_info( connection_info ),
         m_poll( internal::poll )
@@ -32,6 +40,7 @@ namespace tao::pq
          result->reset_timeout();
       }
       result->set_poll_callback( m_poll );
+      result->set_log_handler( m_log );
       return result;
    }
 

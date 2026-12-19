@@ -17,6 +17,7 @@
 #include <tao/pq/internal/poll.hpp>
 #include <tao/pq/internal/pool.hpp>
 #include <tao/pq/internal/zsv.hpp>
+#include <tao/pq/log.hpp>
 #include <tao/pq/parameter.hpp>
 #include <tao/pq/poll.hpp>
 #include <tao/pq/result.hpp>
@@ -30,6 +31,7 @@ namespace tao::pq
       const std::string m_connection_info;
       std::optional< std::chrono::milliseconds > m_timeout;
       std::function< poll::callback > m_poll;
+      std::shared_ptr< pq::log > m_log;
 
    protected:
       [[nodiscard]] auto v_create() const -> std::unique_ptr< pq::connection > override;
@@ -40,6 +42,8 @@ namespace tao::pq
       }
 
    private:
+      void v_on_return( pq::connection& c ) const noexcept final;
+
       // pass-key idiom
       class private_key final
       {
@@ -86,6 +90,21 @@ namespace tao::pq
       void reset_poll_callback()
       {
          m_poll = internal::poll;
+      }
+
+      [[nodiscard]] auto log_handler() const noexcept -> const std::shared_ptr< pq::log >&
+      {
+         return m_log;
+      }
+
+      void set_log_handler( const std::shared_ptr< pq::log >& log ) noexcept
+      {
+         m_log = log;
+      }
+
+      void reset_log_handler() noexcept
+      {
+         m_log.reset();
       }
 
       [[nodiscard]] auto connection() -> std::shared_ptr< pq::connection >;

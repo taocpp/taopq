@@ -36,6 +36,7 @@ namespace tao::pq
    }
 
    class connection;
+   struct log;
 
    class connection_pool
    {
@@ -66,6 +67,12 @@ namespace tao::pq
 
       void set_poll_callback( std::function< tao::pq::poll::callback > poll_cb ) noexcept;
       void reset_poll_callback();
+
+      // default log handler
+      auto log_handler() const noexcept
+         -> const std::shared_ptr< pq::log >&;
+      void set_log_handler( const std::shared_ptr< pq::log >& log ) noexcept;
+      void reset_log_handler() noexcept;
 
       // borrow a connection
       auto connection()
@@ -125,9 +132,25 @@ This will either open a new connection when the pool is empty, or return a reuse
 As long as you retain the returned shared pointer, the connection is yours to use.
 When the last shared pointer is destroyed or assigned another value, the connection is returned to the pool.
 
+### Callback Ownership
+
+Each borrowed connection receives a copy of the pool's current polling callback and shares the pool's current log handler. Both defaults also apply to statements executed through `pool->execute()`.
+
+You can override either default on a borrowed connection. A transaction that holds the connection keeps its callbacks active. On return, the connection releases its log handler, polling callback and all notification handlers. Install notification handlers each time you borrow a connection.
+
+Use a `std::weak_ptr` if a callback needs to refer back to its connection. Capturing a shared pointer to the connection creates an ownership cycle that prevents its return to the pool.
+
+### Pool-Wide Logging
+
+Logging is disabled by default. Call `pool->set_log_handler(log)` with a configured `std::shared_ptr<tao::pq::log>` to enable it. The pool retains the handler until you replace it, call `pool->reset_log_handler()`, or destroy the pool. Changes apply to subsequent borrows. Connections already in use keep their current handler.
+
+To customize logging for one borrow, install a separate handler with `connection->set_log_handler()` or disable logging with `connection->reset_log_handler()`. Editing the shared log object itself affects every connection that uses it.
+
 ### Session State
 
 A reused connection retains its PostgreSQL session, including prepared statements, temporary tables, and session settings. Use `SET LOCAL` for settings that apply only to the current transaction.
+
+PostgreSQL `LISTEN` subscriptions also persist. Clearing a C++ handler leaves the subscription active, so a later borrower can receive notifications for that channel. Call `unlisten()` before returning the connection if the subscription should end with the borrow.
 
 ## Executing Statements
 
@@ -173,7 +196,8 @@ void reset_poll_callback();
 
 Multiple threads can borrow or return connections simultaneously.
 You can also call the `erase_invalid()`-method at any time.
-Set pool-wide timeout and polling options before concurrent use, or synchronize changes with calls to `connection()`.
+Set pool-wide timeout, polling and logging options before concurrent use, or synchronize changes with calls to `connection()` and the corresponding getters.
+Concurrent borrowers can invoke the same log handler simultaneously. Its callbacks must be thread-safe.
 
 Internally, the connection pool uses a [mutex➚](https://en.cppreference.com/w/cpp/thread/mutex) to serialize the above operations, with as little work as possible performed within the [critical sections➚](https://en.wikipedia.org/wiki/Critical_section).
 
