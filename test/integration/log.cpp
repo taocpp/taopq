@@ -28,6 +28,32 @@ namespace
       return std::chrono::duration_cast< std::chrono::milliseconds >( end - std::chrono::steady_clock::now() ).count();
    }
 
+   void check_log_operation( const std::shared_ptr< tao::pq::connection >& conn )
+   {
+      using logger = tao::pq::log;
+      using flush_operation = logger::operation< logger::connection_t::flush_t, logger::connection_t::flush_result_t >;
+      const auto log = std::make_shared< logger >();
+      auto& flush = log->connection.flush;
+      std::vector< std::string > events;
+      flush_operation source;
+      source.result = [ & ]( auto&, int ) { events.emplace_back( "result" ); };
+      flush = source;
+      source.result = nullptr;
+      TEST_ASSERT( !flush && flush.result );
+
+      conn->set_log_handler( log );
+      TEST_ASSERT( !conn->flush() );
+      flush = [ & ]( auto& ) { events.emplace_back( "before" ); };
+      TEST_ASSERT( !conn->flush() );
+      flush = nullptr;
+      TEST_ASSERT( !conn->flush() );
+      flush = [ & ]( auto& ) { events.emplace_back( "replacement" ); };
+      flush.result = nullptr;
+      TEST_ASSERT( !conn->flush() );
+      conn->reset_log_handler();
+      TEST_ASSERT( events == std::vector< std::string >{ "result", "before", "result", "result", "replacement" } );
+   }
+
    void check_logger_snapshots( const std::shared_ptr< tao::pq::connection >& conn )
    {
       std::vector< std::string > events;
@@ -483,6 +509,7 @@ namespace
 
       // open a connection to the database
       const auto conn = tao::pq::connection::create( connection_string );
+      check_log_operation( conn );
       check_parameter_logging( conn );
       check_logger_snapshots( conn );
       check_connection_events( conn );

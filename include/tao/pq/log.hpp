@@ -31,16 +31,30 @@ namespace tao::pq
    // Logging is observational. Exceptions from individual callbacks are ignored.
    struct log
    {
+      template< typename Before, typename After >
+      struct operation : Before
+      {
+         After result;
+
+         // Inheriting std::function's forwarding assignment would intercept copies
+         // from non-const operations and leave the result callback behind.
+         auto operator=( Before callback ) noexcept -> Before&
+         {
+            return Before::operator=( std::move( callback ) );
+         }
+
+         auto operator=( std::nullptr_t ) noexcept -> Before&
+         {
+            return Before::operator=( nullptr );
+         }
+      };
+
       struct connection_pool_t
       {
          using create_t = std::function< void( const pq::connection_pool& ) >;
          using connection_event_t = std::function< void( const pq::connection_pool&, const pq::connection& ) >;
 
-         struct : create_t
-         {
-            connection_event_t result;
-            using create_t::operator=;
-         } create;
+         operation< create_t, connection_event_t > create;
 
          create_t create_failed;  // inspect std::current_exception()
          connection_event_t borrow;
@@ -108,108 +122,31 @@ namespace tao::pq
          using pipeline_sync_t = std::function< void( connection& ) >;
          using pipeline_sync_result_t = std::function< void( connection&, int result ) >;
 
-         struct : send_prepare_t
-         {
-            send_prepare_result_t result;
-            using send_prepare_t::operator=;
-         } send_prepare;
-
-         struct : send_query_t
-         {
-            send_query_result_t result;
-            using send_query_t::operator=;
-         } send_query;
-
-         struct : send_query_prepared_t
-         {
-            send_query_prepared_result_t result;
-            using send_query_prepared_t::operator=;
-         } send_query_prepared;
+         operation< send_prepare_t, send_prepare_result_t > send_prepare;
+         operation< send_query_t, send_query_result_t > send_query;
+         operation< send_query_prepared_t, send_query_prepared_result_t > send_query_prepared;
 
          wait_t wait;
 
-         struct : poll_t
-         {
-            poll_result_t result;
-            using poll_t::operator=;
-         } poll;
+         operation< poll_t, poll_result_t > poll;
 
          struct
          {
             is_busy_result_t result;
          } is_busy;
 
-         struct : consume_input_t
-         {
-            consume_input_result_t result;
-            using consume_input_t::operator=;
-         } consume_input;
-
-         struct : flush_t
-         {
-            flush_result_t result;
-            using flush_t::operator=;
-         } flush;
-
-         struct : get_result_t
-         {
-            get_result_result_t result;
-            using get_result_t::operator=;
-         } get_result;
-
-         struct : get_copy_data_t
-         {
-            get_copy_data_result_t result;
-            using get_copy_data_t::operator=;
-         } get_copy_data;
-
-         struct : put_copy_data_t
-         {
-            put_copy_data_result_t result;
-            using put_copy_data_t::operator=;
-         } put_copy_data;
-
-         struct : put_copy_end_t
-         {
-            put_copy_end_result_t result;
-            using put_copy_end_t::operator=;
-         } put_copy_end;
-
-         struct : cancel_t
-         {
-            cancel_result_t result;
-            using cancel_t::operator=;
-         } cancel;
-
-         struct : set_single_row_mode_t
-         {
-            set_single_row_mode_result_t result;
-            using set_single_row_mode_t::operator=;
-         } set_single_row_mode;
-
-         struct : set_chunk_mode_t
-         {
-            set_chunk_mode_result_t result;
-            using set_chunk_mode_t::operator=;
-         } set_chunk_mode;
-
-         struct : enter_pipeline_mode_t
-         {
-            enter_pipeline_mode_result_t result;
-            using enter_pipeline_mode_t::operator=;
-         } enter_pipeline_mode;
-
-         struct : exit_pipeline_mode_t
-         {
-            exit_pipeline_mode_result_t result;
-            using exit_pipeline_mode_t::operator=;
-         } exit_pipeline_mode;
-
-         struct : pipeline_sync_t
-         {
-            pipeline_sync_result_t result;
-            using pipeline_sync_t::operator=;
-         } pipeline_sync;
+         operation< consume_input_t, consume_input_result_t > consume_input;
+         operation< flush_t, flush_result_t > flush;
+         operation< get_result_t, get_result_result_t > get_result;
+         operation< get_copy_data_t, get_copy_data_result_t > get_copy_data;
+         operation< put_copy_data_t, put_copy_data_result_t > put_copy_data;
+         operation< put_copy_end_t, put_copy_end_result_t > put_copy_end;
+         operation< cancel_t, cancel_result_t > cancel;
+         operation< set_single_row_mode_t, set_single_row_mode_result_t > set_single_row_mode;
+         operation< set_chunk_mode_t, set_chunk_mode_result_t > set_chunk_mode;
+         operation< enter_pipeline_mode_t, enter_pipeline_mode_result_t > enter_pipeline_mode;
+         operation< exit_pipeline_mode_t, exit_pipeline_mode_result_t > exit_pipeline_mode;
+         operation< pipeline_sync_t, pipeline_sync_result_t > pipeline_sync;
 
          timeout_t timeout;
          invalidated_t invalidated;
@@ -256,12 +193,7 @@ namespace tao::pq
       struct large_object_t
       {
          template< typename Result, typename... Args >
-         struct operation
-            : std::function< void( pq::connection&, Args... ) >
-         {
-            std::function< void( pq::connection&, Result ) > result;
-            using std::function< void( pq::connection&, Args... ) >::operator=;
-         };
+         using operation = log::operation< std::function< void( pq::connection&, Args... ) >, std::function< void( pq::connection&, Result ) > >;
 
          operation< oid, oid > create;
          operation< int, oid > remove;
