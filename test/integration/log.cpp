@@ -8,8 +8,11 @@
 #include <cstddef>
 #include <exception>
 #include <format>
+#include <iomanip>
 #include <iostream>
 #include <memory>
+#include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -414,6 +417,64 @@ namespace
       TEST_ASSERT( conn->execute( "SELECT 44" ).as< int >() == 44 );
    }
 
+   void log_parameters( std::ostream& out, int n, const char* const values[], const int lengths[], const int formats[] )
+   {
+      for( int i = 0; i != n; ++i ) {
+         out << "  parameter[" << i << "]=";
+         if( values[ i ] == nullptr ) {
+            out << "NULL";
+         }
+         else if( formats[ i ] == 0 ) {
+            out << std::quoted( values[ i ] );
+         }
+         else {
+            out << "<binary, " << lengths[ i ] << " bytes>";
+         }
+         out << '\n';
+      }
+   }
+
+   void set_query_logging( tao::pq::log& log, std::ostream& out )
+   {
+      log.connection.send_query = [ &out ]( tao::pq::connection& c, const char* s, int n, const Oid[], const char* const values[], const int lengths[], const int formats[] ) {
+         out << std::format( "send_query(connection={}, statement={}, n_params={})", static_cast< const void* >( &c ), s, n ) << '\n';
+         log_parameters( out, n, values, lengths, formats );
+      };
+      log.connection.send_query_prepared = [ &out ]( tao::pq::connection& c, const char* s, int n, const char* const values[], const int lengths[], const int formats[] ) {
+         out << std::format( "send_query_prepared(connection={}, statement={}, n_params={})", static_cast< const void* >( &c ), s, n ) << '\n';
+         log_parameters( out, n, values, lengths, formats );
+      };
+   }
+
+   void check_parameter_logging( const std::shared_ptr< tao::pq::connection >& conn )
+   {
+      std::ostringstream out;
+      const auto log = std::make_shared< tao::pq::log >();
+      set_query_logging( *log, out );
+      conn->set_log_handler( log );
+
+      const char* sql = "SELECT $1::text, $2::text, $3::bytea, $4::text, $5::bytea, $6::text";
+      conn->prepare( "log_parameters", sql );
+      const char bytes[] = { 'a', '\0', 'b' };
+      const char text[] = { 'x', 'y' };
+      const auto check = [ & ]( const char* statement, std::string_view prefix ) {
+         out.str( "" );
+         conn->execute( statement, tao::pq::null, "NULL", tao::pq::to_binary_view( bytes ), std::string_view( text, 2 ),
+                        tao::pq::to_binary_view( bytes, 0 ), std::optional< std::string >() );
+         const auto output = out.str();
+         TEST_ASSERT( output.starts_with( prefix ) );
+         TEST_ASSERT( output.ends_with( "  parameter[0]=NULL\n"
+                                        "  parameter[1]=\"NULL\"\n"
+                                        "  parameter[2]=<binary, 3 bytes>\n"
+                                        "  parameter[3]=<binary, 2 bytes>\n"
+                                        "  parameter[4]=<binary, 0 bytes>\n"
+                                        "  parameter[5]=NULL\n" ) );
+      };
+      check( sql, "send_query(" );
+      check( "log_parameters", "send_query_prepared(" );
+      conn->reset_log_handler();
+   }
+
    void run()
    {
       // overwrite the default with an environment variable if needed
@@ -422,6 +483,7 @@ namespace
 
       // open a connection to the database
       const auto conn = tao::pq::connection::create( connection_string );
+      check_parameter_logging( conn );
       check_logger_snapshots( conn );
       check_connection_events( conn );
       check_copy_events( conn );
@@ -430,25 +492,9 @@ namespace
       // attach a log receiver
       const auto log = std::make_shared< tao::pq::log >();
 
-      log->connection.send_query = []( tao::pq::connection& c, const char* s, int n, const Oid types[], const char* const values[], const int lengths[], const int formats[] ) {
-         std::ignore = types;
-         std::ignore = lengths;
-         std::ignore = formats;
-         std::cout << std::format( "send_query(connection={}, statement={}, n_params={})", static_cast< const void* >( &c ), s, n ) << '\n';
-         for( int i = 0; i != n; ++i ) {
-            std::cout << std::format( "  parameter[{}]={}", i, values[ i ] ) << '\n';
-         }
-      };
+      set_query_logging( *log, std::cout );
       log->connection.send_query.result = []( tao::pq::connection& c, int r ) {
          std::cout << std::format( "send_query(connection={}) -> {}", static_cast< const void* >( &c ), r ) << '\n';
-      };
-      log->connection.send_query_prepared = []( tao::pq::connection& c, const char* s, int n, const char* const values[], const int lengths[], const int formats[] ) {
-         std::ignore = lengths;
-         std::ignore = formats;
-         std::cout << std::format( "send_query_prepared(connection={}, statement={}, n_params={})", static_cast< const void* >( &c ), s, n ) << '\n';
-         for( int i = 0; i != n; ++i ) {
-            std::cout << std::format( "  parameter[{}]={}", i, values[ i ] ) << '\n';
-         }
       };
       log->connection.send_query_prepared.result = []( tao::pq::connection& c, int r ) {
          std::cout << std::format( "send_query_prepared(connection={}) -> {}", static_cast< const void* >( &c ), r ) << '\n';

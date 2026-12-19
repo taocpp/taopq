@@ -396,6 +396,14 @@ You can register both chunk callbacks with any supported libpq version. They run
 
 A successful `send_prepare.result` or `cancel.result` means libpq sent the request. The server's response arrives separately through `get_result.result`. Executing a prepared statement triggers `send_query_prepared`.
 
+### Logging Query Parameters
+
+The `send_query` and `send_query_prepared` callbacks receive parameter buffers that are valid only during the callback. Check `values[i]` first. A null pointer represents SQL `NULL` in either format.
+
+For a non-null value, `formats[i] == 0` indicates a zero-terminated text string. Binary-format values use exactly `lengths[i]` bytes and may contain embedded zeros or lack a terminator. This includes `std::string` and `std::string_view` parameters sent as PostgreSQL text.
+
+The [logging example](../test/integration/log.cpp) quotes text-format values and reports only byte counts for binary-format values. Omit or redact sensitive values before writing application logs.
+
 ### Received Notifications
 
 Set `log->connection.notification` to observe each notification that libpq delivers to the connection. The callback has the following signature.
