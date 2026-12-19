@@ -376,12 +376,14 @@ Install a shared `tao::pq::log` with `set_log_handler()` or use the [pool-wide l
 
 Both connections and pools take and return the shared pointer by value. Passing an lvalue to `set_log_handler()` shares ownership. Passing `std::move(log)` transfers that pointer's ownership and leaves `log` empty. A pointer returned by `log_handler()` keeps the logger alive even after replacement or reset.
 
+Logging callbacks receive const references to the objects they observe. Use `const tao::pq::connection&` or `const auto&` for the connection parameter. The `get_result.result` callback receives a borrowed `const PGresult*` that can be null. Inspect it only during the callback, for example with `PQresultStatus()` or `PQntuples()`. For affected row counts, use [`result::rows_affected()`](Result.md) on the returned result.
+
 Paired operations have two independent callbacks, `.before` and `.result`. If you previously assigned a callback directly to an operation, change `log->connection.flush = handler` to `log->connection.flush.before = handler`. Standalone callbacks such as `log->connection.wait` keep their existing syntax.
 
 ```cpp
 auto& flush = log->connection.flush;
-flush.before = []( tao::pq::connection& ) { /* about to flush */ };
-flush.result = []( tao::pq::connection&, int status ) { /* inspect status */ };
+flush.before = []( const tao::pq::connection& ) { /* about to flush */ };
+flush.result = []( const tao::pq::connection&, int status ) { /* inspect status */ };
 ```
 
 Assign `nullptr` to either member to clear just that callback. Copying an operation copies both callbacks, and `flush = {};` clears both.
@@ -394,7 +396,7 @@ Keep callbacks brief and avoid issuing commands on the connection from a callbac
 
 ### Connection Events
 
-The following `.before` callbacks on `log->connection` run just before the corresponding libpq call. Each receives a `tao::pq::connection&` first. The matching `.result` callback receives the connection and the integer returned by libpq, including a zero on failure. When taoPQ rejects an operation before calling libpq, neither callback runs.
+The following `.before` callbacks on `log->connection` run just before the corresponding libpq call. Each receives a `const tao::pq::connection&` first. The matching `.result` callback receives the connection and the integer returned by libpq, including a zero on failure. When taoPQ rejects an operation before calling libpq, neither callback runs.
 
 | Operation | libpq call | Additional arguments |
 | --- | --- | --- |
@@ -421,7 +423,7 @@ The [logging example](../test/integration/log.cpp) quotes text-format values and
 Set `log->connection.notification` to observe each notification that libpq delivers to the connection. The callback has the following signature.
 
 ```c++
-void( tao::pq::connection&, const tao::pq::notification& )
+void( const tao::pq::connection&, const tao::pq::notification& )
 ```
 
 taoPQ calls the logger once per notification, before the global and per-channel handlers, even when neither handler is registered. An exception from the logger leaves application dispatch unaffected. Copy any channel or payload data you need to keep beyond the callback.
@@ -440,7 +442,7 @@ Each retry produces another pair of callbacks. Count bytes written only when `pu
 
 ### Failure and Cleanup Events
 
-Each callback receives a reference to the object named by its group. For example, `log->pipeline.destructor_finish_failed` receives a `tao::pq::pipeline&`. Only use the reference during the callback.
+Each callback receives a const reference to the object named by its group. For example, `log->pipeline.destructor_finish_failed` receives a `const tao::pq::pipeline&`. Only use the reference during the callback.
 
 | Callback | When it runs |
 | --- | --- |

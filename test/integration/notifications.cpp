@@ -44,7 +44,7 @@ namespace
    {
       std::vector< std::string > events;
       const auto log = std::make_shared< tao::pq::log >();
-      log->connection.notification = [ & ]( tao::pq::connection& c, const tao::pq::notification& n ) {
+      log->connection.notification = [ & ]( const tao::pq::connection& c, const tao::pq::notification& n ) {
          TEST_ASSERT( &c == connection.get() );
          TEST_ASSERT( std::string_view( n.channel() ) == "taopq_log" );
          events.emplace_back( n.payload() );

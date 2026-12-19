@@ -75,7 +75,7 @@ Use a database transaction created with `connection->transaction()` for large ob
 
 ## Logging
 
-Configure `log->large_object` on the [connection's logger](Connection.md#logging). Each `.before` callback receives a `tao::pq::connection&` and the arguments below. Its `.result` callback receives the connection and the return value before taoPQ checks for errors. The callbacks omit data buffers and local filenames.
+Configure `log->large_object` on the [connection's logger](Connection.md#logging). Each `.before` callback receives a `const tao::pq::connection&` and the arguments below. Its `.result` callback receives the connection and the return value before taoPQ checks for errors. The callbacks omit data buffers and local filenames.
 
 | Operation | Additional `.before` arguments | `.result` value |
 | --- | --- | --- |
@@ -88,7 +88,7 @@ Configure `log->large_object` on the [connection's logger](Connection.md#logging
 | `seek` | Descriptor, `std::int64_t` offset, `std::ios_base::seekdir` | New position as `std::int64_t` |
 | `tell` | Descriptor | Current position as `std::int64_t` |
 
-Integer results use `-1` for failure. A read at end of file returns zero. An automatic close emits the same callbacks as an explicit close. If automatic close fails, `log->large_object.destructor_close_failed` receives a `tao::pq::large_object&` and can inspect the exception with `std::current_exception()`.
+Integer results use `-1` for failure. A read at end of file returns zero. An automatic close emits the same callbacks as an explicit close. If automatic close fails, `log->large_object.destructor_close_failed` receives a `const tao::pq::large_object&` and can inspect the exception with `std::current_exception()`.
 
 ## Creating a Large Object
 

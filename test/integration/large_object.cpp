@@ -131,7 +131,7 @@ namespace
       events.clear();
       hooks.tell.result = expect_result( "tell failed", -1 );
       hooks.close.result = expect_result( "close failed", -1 );
-      hooks.destructor_close_failed = [ & ]( large_object& ) {
+      hooks.destructor_close_failed = [ & ]( const large_object& ) {
          TEST_ASSERT( std::current_exception() );
          events.emplace_back( "cleanup failed" );
          throw std::runtime_error( "logging failed" );
