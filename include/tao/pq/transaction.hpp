@@ -22,6 +22,12 @@ namespace tao::pq
    class transaction
       : public transaction_base
    {
+   private:
+      friend class table_reader;
+      friend class table_writer;
+
+      [[nodiscard]] static auto acquire_guard( const std::shared_ptr< transaction >& parent ) -> std::shared_ptr< transaction >;
+
    protected:
       using transaction_base::transaction_base;
 
@@ -90,22 +96,6 @@ namespace tao::pq
          subtransaction_base( subtransaction_base&& ) = delete;
          void operator=( const subtransaction_base& ) = delete;
          void operator=( subtransaction_base&& ) = delete;
-      };
-
-      // blocker for table_reader and table_writer
-      class transaction_guard final
-         : public subtransaction_base
-      {
-      public:
-         explicit transaction_guard( const std::shared_ptr< pq::connection >& connection )
-            : subtransaction_base( connection )
-         {}
-
-      private:
-         // LCOV_EXCL_START
-         void v_commit() override {}
-         void v_rollback() override {}
-         // LCOV_EXCL_STOP
       };
 
    }  // namespace internal

@@ -8,6 +8,7 @@
 #include <exception>
 #include <iostream>
 #include <memory>
+#include <stdexcept>
 #include <tuple>
 
 #include <tao/pq.hpp>
@@ -72,6 +73,22 @@ namespace
       TEST_THROWS( tr->execute( "SELECT 42" ) );
    }
 
+   void check_rejected_copy( const std::shared_ptr< tao::pq::transaction >& tr )
+   {
+      try {
+         tao::pq::table_reader reader( tr, "COPY tao_transaction_test TO STDOUT" );
+         TEST_FAILED;
+      }
+      catch( const std::logic_error& ) {
+      }
+      try {
+         tao::pq::table_writer writer( tr, "COPY tao_transaction_test FROM STDIN" );
+         TEST_FAILED;
+      }
+      catch( const std::logic_error& ) {
+      }
+   }
+
    void run()
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
@@ -80,6 +97,26 @@ namespace
       connection->execute( "CREATE TABLE tao_transaction_test ( a INTEGER PRIMARY KEY )" );
 
       TEST_ASSERT( connection->execute( "SELECT * FROM tao_transaction_test" ).empty() );
+
+      {
+         const auto parent = connection->transaction();
+         const auto child = parent->subtransaction();
+         check_rejected_copy( nullptr );
+         check_rejected_copy( parent );
+         tao::pq::table_writer writer( child, "COPY tao_transaction_test FROM STDIN" );
+         check_rejected_copy( child );
+         writer.insert( 42 );
+         TEST_ASSERT( writer.commit() == 1 );
+         tao::pq::table_reader reader( child, "COPY tao_transaction_test TO STDOUT" );
+         check_rejected_copy( child );
+         TEST_ASSERT( reader.get_row() );
+         TEST_ASSERT( reader.row().as< int >() == 42 );
+         TEST_ASSERT( !reader.get_row() );
+         child->commit();
+         check_rejected_copy( child );
+         parent->rollback();
+         check_rejected_copy( parent );
+      }
 
       TEST_EXECUTE( connection->execute( "INSERT INTO tao_transaction_test VALUES ( 1 )" ) );  // auto-commit
       TEST_ASSERT( connection->execute( "SELECT * FROM tao_transaction_test" ).size() == 1 );

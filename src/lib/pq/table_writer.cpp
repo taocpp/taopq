@@ -70,7 +70,6 @@ namespace tao::pq
       m_transaction->connection()->put_copy_end();
       const auto rows_affected = m_transaction->get_result().rows_affected();
       m_transaction.reset();
-      m_previous.reset();
       return rows_affected;
    }
 

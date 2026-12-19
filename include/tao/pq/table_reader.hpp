@@ -29,7 +29,6 @@ namespace tao::pq
    class table_reader final
    {
    protected:
-      std::shared_ptr< transaction_base > m_previous;
       std::shared_ptr< transaction > m_transaction;
       std::size_t m_columns;  // NOLINT(modernize-use-default-member-init)
       std::unique_ptr< char, decltype( &PQfreemem ) > m_buffer;
@@ -40,8 +39,7 @@ namespace tao::pq
    public:
       template< parameter_type... As >
       table_reader( const std::shared_ptr< transaction >& transaction, const internal::zsv statement, As&&... as )
-         : m_previous( transaction ),
-           m_transaction( std::make_shared< internal::transaction_guard >( transaction->connection() ) ),
+         : m_transaction( pq::transaction::acquire_guard( transaction ) ),
            m_columns( 0 ),
            m_buffer( nullptr, &PQfreemem )
       {

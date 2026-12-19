@@ -95,7 +95,32 @@ namespace tao::pq
          }
       };
 
+      // blocker for table_reader and table_writer
+      class transaction_guard final
+         : public subtransaction_base
+      {
+      public:
+         explicit transaction_guard( const std::shared_ptr< pq::connection >& connection )
+            : subtransaction_base( connection )
+         {}
+
+      private:
+         // LCOV_EXCL_START
+         void v_commit() override {}
+         void v_rollback() override {}
+         // LCOV_EXCL_STOP
+      };
+
    }  // namespace internal
+
+   auto transaction::acquire_guard( const std::shared_ptr< transaction >& parent ) -> std::shared_ptr< transaction >
+   {
+      if( !parent ) {
+         throw std::invalid_argument( "missing transaction" );
+      }
+      parent->check_current_transaction();
+      return std::make_shared< internal::transaction_guard >( parent->m_connection );
+   }
 
    auto transaction::subtransaction() -> std::shared_ptr< transaction >
    {
@@ -114,7 +139,7 @@ namespace tao::pq
 
    void transaction::commit_top_level()
    {
-      const auto result = execute( "COMMIT TRANSACTION" );
+      auto result = execute( "COMMIT TRANSACTION" );
       if( std::string_view( PQcmdStatus( result.underlying_raw_ptr() ) ) == "ROLLBACK" ) {
          throw pq::error( "COMMIT rolled back an aborted transaction" );
       }

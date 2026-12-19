@@ -62,7 +62,6 @@ namespace tao::pq
       const auto end = m_transaction->connection()->timeout_end();
       std::ignore = pq::result( m_transaction->connection()->get_result( end ).release() );
       m_transaction.reset();
-      m_previous.reset();
       return {};
    }
 

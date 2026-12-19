@@ -2,6 +2,8 @@
 
 Use `tao::pq::table_writer` to send rows with `COPY FROM STDIN` and `tao::pq::table_reader` to receive rows with `COPY TO STDOUT`. Use PostgreSQL's default text COPY format with the typed row APIs.
 
+Both constructors require the current transaction. Passing a completed transaction or a parent with an active subtransaction throws `std::logic_error` before sending the COPY statement.
+
 ## Writing Rows
 
 Pass the current transaction and the COPY statement to the writer. Each call to `insert()` serializes one row in the COPY column order. Use `tao::pq::null` for SQL `NULL`.
