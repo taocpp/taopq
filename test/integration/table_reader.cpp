@@ -166,7 +166,13 @@ namespace
             TEST_THROWS( tr.row().tuple< int, double, std::string_view >() );
          }
          PQclear( PQexec( connection->underlying_raw_ptr(), "SELECT 42" ) );
+         int result = 0;
+         const auto log = std::make_shared< tao::pq::log >();
+         log->connection.get_copy_data.result = [ &result ]( auto&, int r ) { result = r; };
+         connection->set_log_handler( log );
          TEST_THROWS( tr.get_row() );
+         TEST_ASSERT( result == -2 );
+         connection->reset_log_handler();
       }
    }
 

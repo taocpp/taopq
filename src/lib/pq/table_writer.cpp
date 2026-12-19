@@ -16,6 +16,7 @@
 
 #include <tao/pq/connection.hpp>
 #include <tao/pq/exception.hpp>
+#include <tao/pq/log.hpp>
 #include <tao/pq/result.hpp>
 
 namespace tao::pq
@@ -23,11 +24,14 @@ namespace tao::pq
    table_writer::~table_writer()
    {
       if( m_transaction ) {
+         const auto& c = m_transaction->connection();
          try {
-            const auto& c = m_transaction->connection();
             std::ignore = c->finish_copy( connection::copy_end::abort, c->timeout_end() );
          }
-         catch( ... ) {  // NOLINT(bugprone-empty-catch)
+         catch( ... ) {
+            if( const auto log = c->log_handler() ) {
+               internal::invoke_log( log->table_writer.destructor_cleanup_failed, *this );
+            }
          }
       }
    }

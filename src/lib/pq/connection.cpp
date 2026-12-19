@@ -262,7 +262,10 @@ namespace tao::pq
          }
          switch( status ) {
             case poll::status::timeout:
-               m_pgconn.reset();
+               if( const auto log = m_log ) {
+                  internal::invoke_log( log->connection.timeout, *this );
+               }
+               invalidate();
                throw timeout_reached( "timeout reached" );
 
             case poll::status::readable:
@@ -283,12 +286,29 @@ namespace tao::pq
       }
    }
 
+   void connection::invalidate() noexcept
+   {
+      if( m_pgconn ) {
+         m_pgconn.reset();
+         if( const auto log = m_log ) {
+            internal::invoke_log( log->connection.invalidated, *this );
+         }
+      }
+   }
+
    void connection::cancel()
    {
       const std::unique_ptr< PGcancel, decltype( &PQfreeCancel ) > p( PQgetCancel( m_pgconn.get() ), &PQfreeCancel );
       if( p ) {
          char buffer[ 256 ];
-         if( PQcancel( p.get(), buffer, sizeof( buffer ) ) == 0 ) {
+         if( const auto log = m_log ) {
+            internal::invoke_log( log->connection.cancel, *this );
+         }
+         const auto result = PQcancel( p.get(), buffer, sizeof( buffer ) );
+         if( const auto log = m_log ) {
+            internal::invoke_log( log->connection.cancel.result, *this, result );
+         }
+         if( result == 0 ) {
             throw pq::error( buffer );  // LCOV_EXCL_LINE
          }
       }
@@ -350,7 +370,7 @@ namespace tao::pq
       }
       catch( ... ) {
          // Only a fully consumed response leaves the connection safe to reuse.
-         m_pgconn.reset();
+         invalidate();
          throw;
       }
    }
@@ -366,7 +386,13 @@ namespace tao::pq
    auto connection::get_copy_data( char*& buffer, const std::chrono::steady_clock::time_point end ) -> std::size_t
    {
       while( true ) {
+         if( const auto log = m_log ) {
+            internal::invoke_log( log->connection.get_copy_data, *this );
+         }
          const auto result = PQgetCopyData( m_pgconn.get(), &buffer, 1 );
+         if( const auto log = m_log ) {
+            internal::invoke_log( log->connection.get_copy_data.result, *this, result );
+         }
          if( result > 0 ) {
             return static_cast< std::size_t >( result );
          }
@@ -398,7 +424,14 @@ namespace tao::pq
    {
       const auto end = timeout_end();
       while( true ) {
-         switch( PQputCopyData( m_pgconn.get(), buffer, static_cast< int >( size ) ) ) {
+         if( const auto log = m_log ) {
+            internal::invoke_log( log->connection.put_copy_data, *this, size );
+         }
+         const auto result = PQputCopyData( m_pgconn.get(), buffer, static_cast< int >( size ) );
+         if( const auto log = m_log ) {
+            internal::invoke_log( log->connection.put_copy_data.result, *this, result );
+         }
+         switch( result ) {
             case 1:
                return;
 
@@ -421,7 +454,14 @@ namespace tao::pq
    {
       const auto end = timeout_end();
       while( true ) {
-         switch( PQputCopyEnd( m_pgconn.get(), error_message ) ) {
+         if( const auto log = m_log ) {
+            internal::invoke_log( log->connection.put_copy_end, *this, error_message != nullptr );
+         }
+         const auto result = PQputCopyEnd( m_pgconn.get(), error_message );
+         if( const auto log = m_log ) {
+            internal::invoke_log( log->connection.put_copy_end.result, *this, result );
+         }
+         switch( result ) {
             case 1:
                return;
 
@@ -513,6 +553,9 @@ namespace tao::pq
 
    void connection::enter_pipeline_mode()
    {
+      if( const auto log = m_log ) {
+         internal::invoke_log( log->connection.enter_pipeline_mode, *this );
+      }
       const auto result = PQenterPipelineMode( m_pgconn.get() );
       if( const auto log = m_log ) {
          internal::invoke_log( log->connection.enter_pipeline_mode.result, *this, result );
@@ -624,7 +667,14 @@ namespace tao::pq
       connection::check_prepared_name( name );
       const auto end = timeout_end();
 
-      if( PQsendPrepare( m_pgconn.get(), name.c_str(), statement, 0, nullptr ) == 0 ) {
+      if( const auto log = m_log ) {
+         internal::invoke_log( log->connection.send_prepare, *this, name.c_str(), statement );
+      }
+      const auto sent = PQsendPrepare( m_pgconn.get(), name.c_str(), statement, 0, nullptr );
+      if( const auto log = m_log ) {
+         internal::invoke_log( log->connection.send_prepare.result, *this, sent );
+      }
+      if( sent == 0 ) {
          throw pq::connection_error( error_message() );  // LCOV_EXCL_LINE
       }
 

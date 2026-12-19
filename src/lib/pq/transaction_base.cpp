@@ -14,6 +14,7 @@
 #include <libpq-fe.h>
 
 #include <tao/pq/connection.hpp>
+#include <tao/pq/log.hpp>
 #include <tao/pq/result.hpp>
 
 namespace tao::pq
@@ -48,7 +49,14 @@ namespace tao::pq
    void transaction_base::set_single_row_mode()
    {
       check_current_transaction();
-      if( PQsetSingleRowMode( m_connection->underlying_raw_ptr() ) == 0 ) {
+      if( const auto log = m_connection->log_handler() ) {
+         internal::invoke_log( log->connection.set_single_row_mode, *m_connection );
+      }
+      const auto result = PQsetSingleRowMode( m_connection->underlying_raw_ptr() );
+      if( const auto log = m_connection->log_handler() ) {
+         internal::invoke_log( log->connection.set_single_row_mode.result, *m_connection, result );
+      }
+      if( result == 0 ) {
          throw std::runtime_error( "unable to switch to single row mode" );
       }
    }
@@ -57,7 +65,14 @@ namespace tao::pq
    void transaction_base::set_chunk_mode( const int rows )
    {
       check_current_transaction();
-      if( PQsetChunkedRowsMode( m_connection->underlying_raw_ptr(), rows ) == 0 ) {
+      if( const auto log = m_connection->log_handler() ) {
+         internal::invoke_log( log->connection.set_chunk_mode, *m_connection, rows );
+      }
+      const auto result = PQsetChunkedRowsMode( m_connection->underlying_raw_ptr(), rows );
+      if( const auto log = m_connection->log_handler() ) {
+         internal::invoke_log( log->connection.set_chunk_mode.result, *m_connection, result );
+      }
+      if( result == 0 ) {
          throw std::runtime_error( "unable to switch to chunk mode" );
       }
    }

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <exception>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <tuple>
 
@@ -96,7 +97,13 @@ namespace
          tao::pq::table_writer tw2( connection->direct(), "COPY tao_table_writer_test ( a, b, c ) FROM STDIN" );
          tw2.insert_raw( "4\t0\tXXX\n" );
          PQclear( PQexec( connection->underlying_raw_ptr(), "SELECT 42" ) );
+         int result = 0;
+         const auto log = std::make_shared< tao::pq::log >();
+         log->connection.put_copy_data.result = [ &result ]( auto&, int r ) { result = r; };
+         connection->set_log_handler( log );
          TEST_THROWS( tw2.insert_raw( "5\t0\tXXX\n" ) );
+         TEST_ASSERT( result == -1 );
+         connection->reset_log_handler();
       }
 
       connection->execute( "DROP TABLE tao_table_writer_test" );

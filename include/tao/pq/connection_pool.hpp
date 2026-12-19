@@ -8,6 +8,7 @@
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -31,6 +32,7 @@ namespace tao::pq
       const std::string m_connection_info;
       std::optional< std::chrono::milliseconds > m_timeout;
       std::function< poll::callback > m_poll;
+      mutable std::mutex m_log_mutex;
       std::shared_ptr< pq::log > m_log;
 
    protected:
@@ -43,6 +45,7 @@ namespace tao::pq
 
    private:
       void v_on_return( pq::connection& c ) const noexcept final;
+      void v_on_discard( pq::connection& c ) const noexcept final;
 
       // pass-key idiom
       class private_key final
@@ -92,19 +95,21 @@ namespace tao::pq
          m_poll = internal::poll;
       }
 
-      [[nodiscard]] auto log_handler() const noexcept -> const std::shared_ptr< pq::log >&
+      [[nodiscard]] auto log_handler() const noexcept -> std::shared_ptr< pq::log >
       {
+         const std::lock_guard lock( m_log_mutex );
          return m_log;
       }
 
-      void set_log_handler( const std::shared_ptr< pq::log >& log ) noexcept
+      void set_log_handler( std::shared_ptr< pq::log > log ) noexcept
       {
-         m_log = log;
+         const std::lock_guard lock( m_log_mutex );
+         m_log.swap( log );
       }
 
       void reset_log_handler() noexcept
       {
-         m_log.reset();
+         set_log_handler( nullptr );
       }
 
       [[nodiscard]] auto connection() -> std::shared_ptr< pq::connection >;

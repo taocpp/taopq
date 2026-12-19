@@ -17,6 +17,7 @@
 #include <tao/pq/connection.hpp>
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/unreachable.hpp>
+#include <tao/pq/log.hpp>
 #include <tao/pq/result.hpp>
 
 namespace tao::pq
@@ -26,9 +27,15 @@ namespace tao::pq
       if( m_transaction ) {
          const auto& c = m_transaction->connection();
          try {
-            std::ignore = c->finish_copy( connection::copy_end::drain, c->timeout_end() );
+            const auto result = c->finish_copy( connection::copy_end::drain, c->timeout_end() );
+            if( PQresultStatus( result.get() ) == PGRES_FATAL_ERROR ) {
+               internal::throw_sqlstate( result.get() );
+            }
          }
-         catch( ... ) {  // NOLINT(bugprone-empty-catch)
+         catch( ... ) {
+            if( const auto log = c->log_handler() ) {
+               internal::invoke_log( log->table_reader.destructor_cleanup_failed, *this );
+            }
          }
       }
    }

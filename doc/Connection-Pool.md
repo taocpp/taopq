@@ -70,8 +70,8 @@ namespace tao::pq
 
       // default log handler
       auto log_handler() const noexcept
-         -> const std::shared_ptr< pq::log >&;
-      void set_log_handler( const std::shared_ptr< pq::log >& log ) noexcept;
+         -> std::shared_ptr< pq::log >;
+      void set_log_handler( std::shared_ptr< pq::log > log ) noexcept;
       void reset_log_handler() noexcept;
 
       // borrow a connection
@@ -148,6 +148,23 @@ Logging is disabled by default. Call `pool->set_log_handler(log)` with a configu
 
 To customize logging for one borrow, install a separate handler with `connection->set_log_handler()` or disable logging with `connection->reset_log_handler()`. Editing the shared log object itself affects every connection that uses it.
 
+### Pool Lifecycle Events
+
+Install callbacks on `log->connection_pool` to trace the pool itself. A connection-specific logger override only affects operations on that connection.
+
+| Callback | When it runs |
+| --- | --- |
+| `create` | Before the pool attempts to open a connection. |
+| `create.result` | After successful creation, before applying borrower defaults. |
+| `create_failed` | When creation throws. Use `std::current_exception()` to inspect the exception before taoPQ rethrows it. |
+| `borrow` | After applying defaults to a new or reused connection. |
+| `release` | When the last borrower releases the connection, before clearing callbacks and checking whether it can be reused. |
+| `discard` | When a connection fails validation on return, on checkout, or during `erase_invalid()`. |
+
+Every callback receives a `const tao::pq::connection_pool&`. All except `create` and `create_failed` also receive a `const tao::pq::connection&`. Use these references only during the callback. Callbacks run outside the pool's locks, so they can inspect `size()` and `attached()`.
+
+A checkout uses one logger for creation and borrowing. Release and discard each use the pool's current logger. An invalid return emits both `release` and `discard`. Destroying the pool does not emit discard events for idle connections. Connections that outlive the pool no longer report lifecycle events.
+
 ### Session State
 
 A reused connection retains its PostgreSQL session, including prepared statements, temporary tables, and session settings. Use `SET LOCAL` for settings that apply only to the current transaction.
@@ -198,8 +215,8 @@ void reset_poll_callback();
 
 Multiple threads can borrow or return connections simultaneously.
 You can also call the `erase_invalid()`-method at any time.
-Set pool-wide timeout, polling and logging options before concurrent use, or synchronize changes with calls to `connection()` and the corresponding getters.
-Concurrent borrowers can invoke the same log handler simultaneously. Its callbacks must be thread-safe.
+Set pool-wide timeout and polling options before concurrent use, or synchronize changes with calls to `connection()` and the corresponding getters.
+You can read, replace or reset the pool logger concurrently. `log_handler()` returns a shared pointer by value. Configure the logger before installing it and ensure its callbacks are thread-safe.
 
 Internally, the connection pool uses a [mutex➚](https://en.cppreference.com/w/cpp/thread/mutex) to serialize the above operations, with as little work as possible performed within the [critical sections➚](https://en.wikipedia.org/wiki/Critical_section).
 

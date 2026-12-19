@@ -6,6 +6,7 @@
 #define TAO_PQ_LOG_HPP
 
 #include <chrono>
+#include <cstddef>
 #include <functional>
 #include <utility>
 
@@ -16,6 +17,10 @@
 namespace tao::pq
 {
    class connection;
+   class connection_pool;
+   class pipeline;
+   class table_reader;
+   class table_writer;
    class transaction;
 
    // Logging is observational. Exceptions from individual callbacks are ignored.
@@ -23,12 +28,30 @@ namespace tao::pq
    {
       struct connection_pool_t
       {
-         // TODO...
+         using create_t = std::function< void( const pq::connection_pool& ) >;
+         using connection_event_t = std::function< void( const pq::connection_pool&, const pq::connection& ) >;
+
+         struct : create_t
+         {
+            connection_event_t result;
+            using create_t::operator=;
+         } create;
+
+         create_t create_failed;  // inspect std::current_exception()
+         connection_event_t borrow;
+         connection_event_t release;
+         connection_event_t discard;
 
       } connection_pool;
 
       struct connection_t
       {
+         using timeout_t = std::function< void( connection& ) >;
+         using invalidated_t = std::function< void( connection& ) >;
+
+         using send_prepare_t = std::function< void( connection&, const char* name, const char* statement ) >;
+         using send_prepare_result_t = std::function< void( connection&, int result ) >;
+
          using send_query_t = std::function< void( connection&, const char* statement, int n_params, const Oid types[], const char* const values[], const int lengths[], const int formats[] ) >;
          using send_query_result_t = std::function< void( connection&, int result ) >;
 
@@ -51,6 +74,27 @@ namespace tao::pq
          using get_result_t = std::function< void( connection&, std::chrono::steady_clock::time_point end ) >;
          using get_result_result_t = std::function< void( connection&, PGresult* ) >;
 
+         using get_copy_data_t = std::function< void( connection& ) >;
+         using get_copy_data_result_t = std::function< void( connection&, int result ) >;
+
+         using put_copy_data_t = std::function< void( connection&, std::size_t bytes ) >;
+         using put_copy_data_result_t = std::function< void( connection&, int result ) >;
+
+         using put_copy_end_t = std::function< void( connection&, bool abort ) >;
+         using put_copy_end_result_t = std::function< void( connection&, int result ) >;
+
+         using cancel_t = std::function< void( connection& ) >;
+         using cancel_result_t = std::function< void( connection&, int result ) >;
+
+         using set_single_row_mode_t = std::function< void( connection& ) >;
+         using set_single_row_mode_result_t = std::function< void( connection&, int result ) >;
+
+#if defined( LIBPQ_HAS_CHUNK_MODE )
+         using set_chunk_mode_t = std::function< void( connection&, int rows ) >;
+         using set_chunk_mode_result_t = std::function< void( connection&, int result ) >;
+#endif
+
+         using enter_pipeline_mode_t = std::function< void( connection& ) >;
          using enter_pipeline_mode_result_t = std::function< void( connection&, int result ) >;
 
          using exit_pipeline_mode_t = std::function< void( connection& ) >;
@@ -58,6 +102,12 @@ namespace tao::pq
 
          using pipeline_sync_t = std::function< void( connection& ) >;
          using pipeline_sync_result_t = std::function< void( connection&, int result ) >;
+
+         struct : send_prepare_t
+         {
+            send_prepare_result_t result;
+            using send_prepare_t::operator=;
+         } send_prepare;
 
          struct : send_query_t
          {
@@ -102,9 +152,48 @@ namespace tao::pq
             using get_result_t::operator=;
          } get_result;
 
-         struct
+         struct : get_copy_data_t
+         {
+            get_copy_data_result_t result;
+            using get_copy_data_t::operator=;
+         } get_copy_data;
+
+         struct : put_copy_data_t
+         {
+            put_copy_data_result_t result;
+            using put_copy_data_t::operator=;
+         } put_copy_data;
+
+         struct : put_copy_end_t
+         {
+            put_copy_end_result_t result;
+            using put_copy_end_t::operator=;
+         } put_copy_end;
+
+         struct : cancel_t
+         {
+            cancel_result_t result;
+            using cancel_t::operator=;
+         } cancel;
+
+         struct : set_single_row_mode_t
+         {
+            set_single_row_mode_result_t result;
+            using set_single_row_mode_t::operator=;
+         } set_single_row_mode;
+
+#if defined( LIBPQ_HAS_CHUNK_MODE )
+         struct : set_chunk_mode_t
+         {
+            set_chunk_mode_result_t result;
+            using set_chunk_mode_t::operator=;
+         } set_chunk_mode;
+#endif
+
+         struct : enter_pipeline_mode_t
          {
             enter_pipeline_mode_result_t result;
+            using enter_pipeline_mode_t::operator=;
          } enter_pipeline_mode;
 
          struct : exit_pipeline_mode_t
@@ -119,16 +208,46 @@ namespace tao::pq
             using pipeline_sync_t::operator=;
          } pipeline_sync;
 
+         timeout_t timeout;
+         invalidated_t invalidated;
+
       } connection;
 
       struct transaction_t
       {
+         using commit_rolled_back_t = std::function< void( transaction& ) >;
+
          // check std::current_exception() for more information
          using destructor_rollback_failed_t = std::function< void( transaction& ) >;
 
          destructor_rollback_failed_t destructor_rollback_failed;
+         commit_rolled_back_t commit_rolled_back;
 
       } transaction;
+
+      struct pipeline_t
+      {
+         using destructor_finish_failed_t = std::function< void( pq::pipeline& ) >;
+
+         destructor_finish_failed_t destructor_finish_failed;
+
+      } pipeline;
+
+      struct table_reader_t
+      {
+         using destructor_cleanup_failed_t = std::function< void( pq::table_reader& ) >;
+
+         destructor_cleanup_failed_t destructor_cleanup_failed;
+
+      } table_reader;
+
+      struct table_writer_t
+      {
+         using destructor_cleanup_failed_t = std::function< void( pq::table_writer& ) >;
+
+         destructor_cleanup_failed_t destructor_cleanup_failed;
+
+      } table_writer;
    };
 
    namespace internal

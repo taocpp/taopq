@@ -5,12 +5,14 @@
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 
+#include <cstddef>
 #include <exception>
 #include <format>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
@@ -21,6 +23,245 @@ namespace
    [[nodiscard]] auto to_millis( std::chrono::steady_clock::time_point end ) noexcept
    {
       return std::chrono::duration_cast< std::chrono::milliseconds >( end - std::chrono::steady_clock::now() ).count();
+   }
+
+   void check_connection_events( const std::shared_ptr< tao::pq::connection >& conn )
+   {
+      std::vector< std::string > events;
+      const auto log = std::make_shared< tao::pq::log >();
+      auto& hooks = log->connection;
+      const auto record_result = [ & ]( const char* event ) {
+         return [ &, event ]( tao::pq::connection& c, int result ) {
+            TEST_ASSERT( &c == conn.get() );
+            events.emplace_back( std::format( "{} {}", event, result ) );
+            throw std::runtime_error( "logging failed" );
+         };
+      };
+      hooks.send_prepare = [ & ]( auto& c, const char* name, const char* sql ) {
+         TEST_ASSERT( &c == conn.get() );
+         TEST_ASSERT( std::string_view( name ) == "log_prepare" );
+         TEST_ASSERT( std::string_view( sql ) == "SELECT 42" );
+         events.emplace_back( "prepare" );
+      };
+      hooks.send_prepare.result = record_result( "prepared" );
+      hooks.set_single_row_mode = [ & ]( auto& ) { events.emplace_back( "single" ); };
+      hooks.set_single_row_mode.result = record_result( "single" );
+#if defined( LIBPQ_HAS_CHUNK_MODE )
+      hooks.set_chunk_mode = [ & ]( auto&, int rows ) {
+         TEST_ASSERT( rows == 2 );
+         events.emplace_back( "chunk" );
+      };
+      hooks.set_chunk_mode.result = record_result( "chunk" );
+#endif
+      hooks.cancel = [ & ]( auto& ) { events.emplace_back( "cancel" ); };
+      hooks.cancel.result = record_result( "cancel" );
+      conn->set_log_handler( log );
+
+      TEST_THROWS( conn->prepare( "invalid name", "SELECT 42" ) );
+      TEST_ASSERT( events.empty() );
+      conn->prepare( "log_prepare", "SELECT 42" );
+      TEST_ASSERT( conn->execute( "log_prepare" ).as< int >() == 42 );
+      TEST_ASSERT( events == std::vector< std::string >{ "prepare", "prepared 1" } );
+      events.clear();
+      {
+         const auto tr = conn->direct();
+         TEST_THROWS( tr->set_single_row_mode() );
+         tr->send( "SELECT 42" );
+         TEST_THROWS( conn->prepare( "log_prepare", "SELECT 42" ) );
+         tr->set_single_row_mode();
+         TEST_ASSERT( tr->get_result().as< int >() == 42 );
+         TEST_ASSERT( tr->get_result().empty() );
+         TEST_ASSERT( events == std::vector< std::string >{ "single", "single 0", "prepare", "prepared 0", "single", "single 1" } );
+#if defined( LIBPQ_HAS_CHUNK_MODE )
+         events.clear();
+         TEST_THROWS( tr->set_chunk_mode( 2 ) );
+         tr->send( "SELECT generate_series(1,2)" );
+         tr->set_chunk_mode( 2 );
+         TEST_ASSERT( tr->get_result().size() == 2 );
+         TEST_ASSERT( tr->get_result().empty() );
+         TEST_ASSERT( events == std::vector< std::string >{ "chunk", "chunk 0", "chunk", "chunk 1" } );
+#endif
+      }
+      events.clear();
+      tao::pq::table_reader reader( conn->direct(), "COPY (SELECT 1) TO STDOUT" );
+      reader.cancel();
+      reader.cancel();
+      TEST_ASSERT( events == std::vector< std::string >{ "cancel", "cancel 1" } );
+      conn->reset_log_handler();
+   }
+
+   void check_copy_events( const std::shared_ptr< tao::pq::connection >& conn )
+   {
+      std::vector< std::string > events;
+      std::string pending;
+      const auto before = [ & ]( const auto& c, const std::string& operation ) {
+         TEST_ASSERT( &c == conn.get() );
+         TEST_ASSERT( pending.empty() );
+         pending = operation;
+         throw std::runtime_error( "logging failed" );
+      };
+      const auto after = [ & ]( const char* operation ) {
+         return [ &, operation ]( const auto& c, int result ) {
+            TEST_ASSERT( &c == conn.get() );
+            TEST_ASSERT( pending.starts_with( operation ) );
+            // A nonblocking call can require any number of retries.
+            if( result != 0 ) {
+               events.emplace_back( std::format( "{} -> {}", pending, result ) );
+            }
+            pending.clear();
+            throw std::runtime_error( "logging failed" );
+         };
+      };
+      const auto log = std::make_shared< tao::pq::log >();
+      auto& hooks = log->connection;
+      hooks.put_copy_data = [ & ]( auto& c, std::size_t bytes ) { before( c, std::format( "write {}", bytes ) ); };
+      hooks.put_copy_data.result = after( "write" );
+      hooks.put_copy_end = [ & ]( auto& c, bool abort ) { before( c, abort ? "end abort" : "end commit" ); };
+      hooks.put_copy_end.result = after( "end" );
+      hooks.get_copy_data = [ & ]( auto& c ) { before( c, "read" ); };
+      hooks.get_copy_data.result = after( "read" );
+      conn->set_log_handler( log );
+
+      conn->execute( "CREATE TEMP TABLE log_copy ( i INTEGER )" );
+      {
+         tao::pq::table_writer writer( conn->direct(), "COPY log_copy FROM STDIN" );
+         writer.insert( 42 );
+         writer.insert_raw( "1234\n" );
+         TEST_ASSERT( writer.commit() == 2 );
+      }
+      TEST_ASSERT( events == std::vector< std::string >{ "write 3 -> 1", "write 5 -> 1", "end commit -> 1" } );
+      events.clear();
+      {
+         tao::pq::table_writer writer( conn->direct(), "COPY log_copy FROM STDIN" );
+         writer.insert( 7 );
+      }
+      TEST_ASSERT( events == std::vector< std::string >{ "write 2 -> 1", "end abort -> 1" } );
+      events.clear();
+      {
+         tao::pq::table_reader reader( conn->direct(), "COPY (SELECT i FROM log_copy ORDER BY i) TO STDOUT" );
+         TEST_ASSERT( reader.get_raw_data() == "42\n" );
+         TEST_ASSERT( events == std::vector< std::string >{ "read -> 3" } );
+         // The destructor drains the second row and the end marker.
+      }
+      TEST_ASSERT( events == std::vector< std::string >{ "read -> 3", "read -> 5", "read -> -1" } );
+      TEST_ASSERT( pending.empty() );
+      conn->reset_log_handler();
+   }
+
+   void check_failure_events( const std::shared_ptr< tao::pq::connection_pool >& pool )
+   {
+      std::vector< std::string > events;
+      std::exception_ptr cleanup_error;
+      const auto cleanup = [ & ]( const char* event ) {
+         return [ &, event ]( auto& ) {
+            cleanup_error = std::current_exception();
+            TEST_ASSERT( cleanup_error );
+            events.emplace_back( event );
+            throw std::runtime_error( "logging failed" );
+         };
+      };
+      const auto log = std::make_shared< tao::pq::log >();
+      log->connection.timeout = [ & ]( auto& c ) {
+         TEST_ASSERT( c.is_open() );
+         events.emplace_back( "timeout" );
+         throw std::runtime_error( "logging failed" );
+      };
+      log->connection.invalidated = [ & ]( auto& c ) {
+         TEST_ASSERT( !c.is_open() );
+         events.emplace_back( "invalidated" );
+         throw std::runtime_error( "logging failed" );
+      };
+      log->transaction.commit_rolled_back = [ & ]( auto& tr ) {
+         TEST_ASSERT( tr.connection()->is_idle() );
+         events.emplace_back( "rolled back" );
+         throw std::runtime_error( "logging failed" );
+      };
+      log->pipeline.destructor_finish_failed = cleanup( "pipeline" );
+      log->table_reader.destructor_cleanup_failed = cleanup( "reader" );
+      log->table_writer.destructor_cleanup_failed = cleanup( "writer" );
+      pool->set_log_handler( log );
+
+      {
+         const auto c = pool->connection();
+         c->transaction()->commit();
+         c->transaction()->rollback();
+         c->pipeline()->finish();
+         c->execute( "CREATE TEMP TABLE log_abort ( i INTEGER )" );
+         {
+            tao::pq::table_writer writer( c->direct(), "COPY log_abort FROM STDIN" );
+            writer.insert( 1 );
+         }
+         {
+            tao::pq::table_reader reader( c->direct(), "COPY (SELECT 1) TO STDOUT" );
+         }
+         TEST_ASSERT( events.empty() );
+         const auto tr = c->transaction();
+         TEST_THROWS( tr->execute( "SELECT 1 / 0" ) );
+         try {
+            tr->commit();
+            TEST_FAILED;
+         }
+         catch( const tao::pq::error& ) {
+         }
+         TEST_ASSERT( events == std::vector< std::string >{ "rolled back" } );
+         events.clear();
+         {
+            tao::pq::table_reader reader( c->direct(), "COPY (SELECT 10 / i FROM generate_series(1,0,-1) i) TO STDOUT" );
+            TEST_ASSERT( reader.get_row() );
+         }
+         TEST_ASSERT( events == std::vector< std::string >{ "reader" } );
+         try {
+            std::rethrow_exception( cleanup_error );
+         }
+         catch( const tao::pq::division_by_zero& ) {
+         }
+         TEST_ASSERT( c->execute( "SELECT 42" ).as< int >() == 42 );
+         events.clear();
+         {
+            const auto pl = c->pipeline();
+            pl->send( "SELECT 42" );
+            TEST_THROWS( pl->finish() );
+            TEST_ASSERT( events.empty() );
+         }
+         TEST_ASSERT( events == std::vector< std::string >{ "invalidated", "pipeline" } );
+         try {
+            std::rethrow_exception( cleanup_error );
+         }
+         catch( const tao::pq::connection_error& ) {
+         }
+      }
+
+      const auto timeout = []( int, bool, int ) { return tao::pq::poll::status::timeout; };
+      events.clear();
+      try {
+         const auto c = pool->connection();
+         c->execute( "CREATE TEMP TABLE log_abort ( i INTEGER )" );
+         tao::pq::table_writer writer( c->direct(), "COPY log_abort FROM STDIN" );
+         c->set_poll_callback( timeout );
+         throw std::logic_error( "application failure" );
+      }
+      catch( const std::logic_error& e ) {
+         TEST_ASSERT( std::string_view( e.what() ) == "application failure" );
+      }
+      TEST_ASSERT( events == std::vector< std::string >{ "timeout", "invalidated", "writer" } );
+      try {
+         std::rethrow_exception( cleanup_error );
+      }
+      catch( const tao::pq::timeout_reached& ) {
+      }
+      events.clear();
+      {
+         const auto c = pool->connection();
+         c->set_poll_callback( timeout );
+         try {
+            c->execute( "SELECT 42" );
+            TEST_FAILED;
+         }
+         catch( const tao::pq::timeout_reached& ) {
+         }
+      }
+      TEST_ASSERT( events == std::vector< std::string >{ "timeout", "invalidated" } );
+      TEST_ASSERT( pool->empty() );
    }
 
    void check_throwing_logger( const std::shared_ptr< tao::pq::connection >& conn )
@@ -55,6 +296,7 @@ namespace
       catch( const tao::pq::division_by_zero& ) {
       }
 
+      log->connection.enter_pipeline_mode = fail( "enter" );
       log->connection.enter_pipeline_mode.result = fail( "entered" );
       log->connection.pipeline_sync = fail( "sync" );
       log->connection.pipeline_sync.result = fail( "synced" );
@@ -66,7 +308,7 @@ namespace
          pl->sync();
          pl->consume_sync();
       }
-      TEST_ASSERT( events == std::vector< std::string >{ "entered", "sync", "synced", "get", "got", "exit", "exited" } );
+      TEST_ASSERT( events == std::vector< std::string >{ "enter", "entered", "sync", "synced", "get", "got", "exit", "exited" } );
       TEST_ASSERT( conn->is_open() );
       TEST_ASSERT( conn->pipeline_status() == tao::pq::pipeline_status::off );
 
@@ -108,9 +350,12 @@ namespace
    {
       // overwrite the default with an environment variable if needed
       const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+      check_failure_events( tao::pq::connection_pool::create( connection_string ) );
 
       // open a connection to the database
       const auto conn = tao::pq::connection::create( connection_string );
+      check_connection_events( conn );
+      check_copy_events( conn );
       check_throwing_logger( conn );
 
       // attach a log receiver

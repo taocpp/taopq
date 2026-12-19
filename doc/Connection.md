@@ -374,9 +374,53 @@ void tao::pq::connection::get_notifications();
 
 Install a shared `tao::pq::log` with `set_log_handler()` or use the [pool-wide logger](Connection-Pool.md#pool-wide-logging). The connection calls each configured callback synchronously. Call `reset_log_handler()` to disable logging on that connection.
 
-taoPQ catches and discards any exception thrown by an individual logging callback. The database operation continues, later callbacks still run, and database errors reach the caller as usual. This also applies during destructor cleanup. The `transaction.destructor_rollback_failed` callback can inspect the rollback exception using `std::current_exception()`. If your application needs to report logging failures, handle them inside the callback.
+taoPQ catches and discards any exception thrown by an individual logging callback. The database operation continues, later callbacks still run, and database errors reach the caller as usual. This also applies during destructor cleanup. If your application needs to report logging failures, handle them inside the callback.
 
 Keep callbacks brief and avoid issuing commands on the connection from a callback. Exceptions from the polling function installed with `set_poll_callback()` and from notification handlers are outside this logging policy.
+
+### Connection Events
+
+The following callbacks on `log->connection` run just before the corresponding libpq call. Each receives a `tao::pq::connection&` first. The matching `.result` callback receives the connection and the integer returned by libpq, including a zero on failure. When taoPQ rejects an operation before calling libpq, neither callback runs.
+
+| Callback | libpq call | Additional arguments |
+| --- | --- | --- |
+| `send_prepare` | `PQsendPrepare` | Statement name and SQL text as `const char*` |
+| `cancel` | `PQcancel` | None |
+| `enter_pipeline_mode` | `PQenterPipelineMode` | None |
+| `set_single_row_mode` | `PQsetSingleRowMode` | None |
+| `set_chunk_mode` | `PQsetChunkedRowsMode` | Requested row count as `int` |
+
+The chunk callbacks are available when libpq defines `LIBPQ_HAS_CHUNK_MODE`. A successful `send_prepare.result` or `cancel.result` means libpq sent the request. The server's response arrives separately through `get_result.result`. Executing a prepared statement triggers `send_query_prepared`.
+
+### COPY Events
+
+The COPY callbacks on `log->connection` receive the connection and the metadata below. They expose no row contents. Each `.result` callback receives the connection and the raw `int` return code from libpq.
+
+| Callback | Additional argument before the call | Result |
+| --- | --- | --- |
+| `get_copy_data` | None | Positive byte count, `0` to retry, `-1` at end of data, `-2` on error |
+| `put_copy_data` | Requested byte count as `std::size_t` | `1` accepted, `0` to retry, `-1` on error |
+| `put_copy_end` | A `bool` that is true for abort and false for normal completion | `1` accepted, `0` to retry, `-1` on error |
+
+Each retry produces another pair of callbacks. Count bytes written only when `put_copy_data.result` reports `1`. Read counts include rows drained during cleanup. The server's final COPY status is available through `get_result.result`, even when libpq accepted the end marker successfully.
+
+### Failure and Cleanup Events
+
+Each callback receives a reference to the object named by its group. For example, `log->pipeline.destructor_finish_failed` receives a `tao::pq::pipeline&`. Only use the reference during the callback.
+
+| Callback | When it runs |
+| --- | --- |
+| `connection.timeout` | Polling reports a timeout, just before taoPQ closes the connection. |
+| `connection.invalidated` | taoPQ has closed the connection after a timeout or failed COPY or pipeline cleanup. |
+| `transaction.commit_rolled_back` | PostgreSQL returns a `ROLLBACK` command tag for `COMMIT`, before `commit()` throws. |
+| `transaction.destructor_rollback_failed` | An automatic rollback fails. |
+| `pipeline.destructor_finish_failed` | The destructor cannot exit pipeline mode. |
+| `table_reader.destructor_cleanup_failed` | Draining unread rows fails or the final COPY response reports a server error. |
+| `table_writer.destructor_cleanup_failed` | The destructor cannot complete the COPY abort. A successful abort is expected when a writer goes out of scope without a commit. |
+
+Use `std::current_exception()` inside a destructor failure callback to inspect the cleanup exception. If the destructor runs during stack unwinding, the original application exception continues to propagate.
+
+Invalidation is reported once per connection. For example, a timeout while aborting a writer emits `connection.timeout`, `connection.invalidated`, then `table_writer.destructor_cleanup_failed`. A reader that consumes a complete error response can report a cleanup failure while leaving the connection open. Normal connection destruction and pool eviction do not emit `connection.invalidated`.
 
 ## Customizable `poll()`-callback
 

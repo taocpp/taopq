@@ -7,6 +7,7 @@
 #include <chrono>
 
 #include <tao/pq/connection.hpp>
+#include <tao/pq/log.hpp>
 
 namespace tao::pq
 {
@@ -25,7 +26,10 @@ namespace tao::pq
       }
       catch( ... ) {
          // Never send a sync implicitly. Queued work may have side effects.
-         m_connection->m_pgconn.reset();
+         m_connection->invalidate();
+         if( const auto log = m_connection->log_handler() ) {
+            internal::invoke_log( log->pipeline.destructor_finish_failed, *this );
+         }
          current_transaction() = m_previous.get();
       }
    }

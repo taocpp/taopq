@@ -28,12 +28,6 @@ namespace tao::pq::internal
       {
          std::weak_ptr< pool > m_pool;
 
-         deleter() = default;
-
-         explicit deleter( std::weak_ptr< pool >&& p ) noexcept
-            : m_pool( std::move( p ) )
-         {}
-
          void operator()( T* item ) const noexcept
          {
             std::unique_ptr< T > up( item );
@@ -52,16 +46,19 @@ namespace tao::pq::internal
       [[nodiscard]] virtual auto v_create() const -> std::unique_ptr< T > = 0;
       [[nodiscard]] virtual auto v_is_valid( T& ) const noexcept -> bool = 0;
       virtual void v_on_return( T& ) const noexcept {}
+      virtual void v_on_discard( T& ) const noexcept {}
 
       void push( std::unique_ptr< T >& up ) noexcept
       {
+         this->v_on_return( *up );
          if( this->v_is_valid( *up ) ) {
-            // Release borrower state before taking the pool lock.
-            this->v_on_return( *up );
             std::shared_ptr< T > sp( up.release(), deleter() );
             const std::lock_guard lock( m_mutex );
             // potentially throws -> calls abort() due to noexcept!
             m_items.emplace_back( std::move( sp ) );
+         }
+         else {
+            this->v_on_discard( *up );
          }
       }
 
@@ -108,22 +105,31 @@ namespace tao::pq::internal
       // create a new T which is put into the pool when no longer used
       [[nodiscard]] auto create() -> std::shared_ptr< T >
       {
-         const std::shared_ptr< T > c{ v_create().release(), pool::deleter( this->weak_from_this() ) };
-         ++m_attached;
+         // Attach only after the control block exists. Failed allocations are not returns.
+         const std::shared_ptr< T > c{ v_create().release(), deleter() };
+         attach( c, this->weak_from_this() );
          return c;
       }
 
-      // get an instance from the pool or create a new one if necessary
-      [[nodiscard]] auto get() -> std::shared_ptr< T >
+   protected:
+      [[nodiscard]] auto try_get() -> std::shared_ptr< T >
       {
          while( const auto sp = pull() ) {
             if( this->v_is_valid( *sp ) ) {
-               const auto d = std::get_deleter< deleter >( sp );
-               assert( d );
-               d->m_pool = this->weak_from_this();
-               ++m_attached;
+               attach( sp, this->weak_from_this() );
                return sp;
             }
+            this->v_on_discard( *sp );
+         }
+         return {};
+      }
+
+   public:
+      // get an instance from the pool or create a new one if necessary
+      [[nodiscard]] auto get() -> std::shared_ptr< T >
+      {
+         if( auto sp = try_get() ) {
+            return sp;
          }
          return create();
       }
@@ -148,15 +154,20 @@ namespace tao::pq::internal
       void erase_invalid()
       {
          std::list< std::shared_ptr< T > > deferred_delete;
-         const std::lock_guard lock( m_mutex );
-         auto it = m_items.begin();
-         while( it != m_items.end() ) {
-            if( !this->v_is_valid( **it ) ) {
-               deferred_delete.splice( deferred_delete.end(), m_items, it++ );
+         {
+            const std::lock_guard lock( m_mutex );
+            auto it = m_items.begin();
+            while( it != m_items.end() ) {
+               if( !this->v_is_valid( **it ) ) {
+                  deferred_delete.splice( deferred_delete.end(), m_items, it++ );
+               }
+               else {
+                  ++it;
+               }
             }
-            else {
-               ++it;
-            }
+         }
+         for( const auto& item : deferred_delete ) {
+            this->v_on_discard( *item );
          }
       }
    };

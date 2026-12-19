@@ -90,6 +90,7 @@ namespace tao::pq
       }
 
       void wait( const bool wait_for_write, const std::chrono::steady_clock::time_point end );
+      void invalidate() noexcept;
       void cancel();
 
       [[nodiscard]] auto get_result( const std::chrono::steady_clock::time_point end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
