@@ -53,7 +53,7 @@ namespace
          events.emplace_back( event );
          throw std::runtime_error( "logging failed" );
       };
-      hooks.create = [ & ]( auto& c, oid requested ) {
+      hooks.create.before = [ & ]( auto& c, oid requested ) {
          TEST_ASSERT( requested == oid::invalid );
          record( c, "create" );
       };
@@ -62,7 +62,7 @@ namespace
          record( c, "created" );
       };
       const auto mode = std::ios_base::in | std::ios_base::out;
-      hooks.open = [ & ]( auto& c, oid id, auto flags ) {
+      hooks.open.before = [ & ]( auto& c, oid id, auto flags ) {
          TEST_ASSERT( id == created && flags == mode );
          record( c, "open" );
       };
@@ -77,37 +77,37 @@ namespace
             record( c, event );
          };
       };
-      hooks.write = [ & ]( auto& c, int fd, std::size_t bytes ) {
+      hooks.write.before = [ & ]( auto& c, int fd, std::size_t bytes ) {
          TEST_ASSERT( fd == descriptor && bytes == 5 );
          record( c, "write" );
       };
       hooks.write.result = expect_result( "written", 5 );
-      hooks.resize = [ & ]( auto& c, int fd, std::int64_t size ) {
+      hooks.resize.before = [ & ]( auto& c, int fd, std::int64_t size ) {
          TEST_ASSERT( fd == descriptor && size == 3 );
          record( c, "resize" );
       };
       hooks.resize.result = expect_result( "resized", 0 );
-      hooks.seek = [ & ]( auto& c, int fd, std::int64_t offset, auto whence ) {
+      hooks.seek.before = [ & ]( auto& c, int fd, std::int64_t offset, auto whence ) {
          TEST_ASSERT( fd == descriptor && offset == -2 && whence == std::ios_base::end );
          record( c, "seek" );
       };
       hooks.seek.result = expect_result( "position", 1 );
-      hooks.tell = [ & ]( auto& c, int fd ) {
+      hooks.tell.before = [ & ]( auto& c, int fd ) {
          TEST_ASSERT( fd == descriptor );
          record( c, "tell" );
       };
       hooks.tell.result = expect_result( "position", 1 );
-      hooks.read = [ & ]( auto& c, int fd, std::size_t bytes ) {
+      hooks.read.before = [ & ]( auto& c, int fd, std::size_t bytes ) {
          TEST_ASSERT( fd == descriptor && bytes == 10 );
          record( c, "read" );
       };
       hooks.read.result = expect_result( "short read", 2 );
-      hooks.close = [ & ]( auto& c, int fd ) {
+      hooks.close.before = [ & ]( auto& c, int fd ) {
          TEST_ASSERT( fd == descriptor );
          record( c, "close" );
       };
       hooks.close.result = expect_result( "closed", 0 );
-      hooks.remove = [ & ]( auto& c, oid id ) {
+      hooks.remove.before = [ & ]( auto& c, oid id ) {
          TEST_ASSERT( id == created );
          record( c, "remove" );
       };
@@ -239,14 +239,14 @@ namespace
          const auto log = std::make_shared< tao::pq::log >();
          std::vector< std::string > events;
          tao::pq::oid imported = tao::pq::oid::invalid;
-         log->large_object.export_file = [ & ]( auto&, auto id ) {
+         log->large_object.export_file.before = [ & ]( auto&, auto id ) {
             TEST_ASSERT( id == oid );
             events.emplace_back( "export" );
          };
          log->large_object.export_file.result = [ & ]( auto&, int result ) {
             events.emplace_back( std::to_string( result ) );
          };
-         log->large_object.import_file = [ & ]( auto&, auto requested ) {
+         log->large_object.import_file.before = [ & ]( auto&, auto requested ) {
             TEST_ASSERT( requested == tao::pq::oid::invalid );
             events.emplace_back( "import" );
          };

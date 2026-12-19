@@ -32,26 +32,32 @@ namespace
    {
       using logger = tao::pq::log;
       using flush_operation = logger::operation< logger::connection_t::flush_t, logger::connection_t::flush_result_t >;
+      static_assert( !std::is_base_of_v< logger::connection_t::flush_t, flush_operation > );
+      static_assert( !std::is_invocable_v< flush_operation&, tao::pq::connection& > );
+      static_assert( !std::is_assignable_v< flush_operation&, logger::connection_t::flush_t > );
       const auto log = std::make_shared< logger >();
       auto& flush = log->connection.flush;
       std::vector< std::string > events;
-      flush_operation source;
-      source.result = [ & ]( auto&, int ) { events.emplace_back( "result" ); };
+      flush_operation source{
+         .before = [ & ]( auto& ) { events.emplace_back( "before" ); },
+         .result = [ & ]( auto&, int ) { events.emplace_back( "result" ); }
+      };
       flush = source;
-      source.result = nullptr;
-      TEST_ASSERT( !flush && flush.result );
+      source = {};
+      TEST_ASSERT( !source.before && !source.result );
+      TEST_ASSERT( flush.before && flush.result );
 
       conn->set_log_handler( log );
       TEST_ASSERT( !conn->flush() );
-      flush = [ & ]( auto& ) { events.emplace_back( "before" ); };
+      flush.before = nullptr;
       TEST_ASSERT( !conn->flush() );
-      flush = nullptr;
-      TEST_ASSERT( !conn->flush() );
-      flush = [ & ]( auto& ) { events.emplace_back( "replacement" ); };
+      flush.before = [ & ]( auto& ) { events.emplace_back( "replacement" ); };
       flush.result = nullptr;
       TEST_ASSERT( !conn->flush() );
+      flush = {};
+      TEST_ASSERT( !conn->flush() );
       conn->reset_log_handler();
-      TEST_ASSERT( events == std::vector< std::string >{ "result", "before", "result", "result", "replacement" } );
+      TEST_ASSERT( events == std::vector< std::string >{ "before", "result", "result", "replacement" } );
    }
 
    void check_log_dispatch( tao::pq::connection& conn )
@@ -67,7 +73,7 @@ namespace
 
       events.clear();
       auto log = std::make_shared< tao::pq::log >();
-      log->connection.flush = [ & ]( auto& ) {
+      log->connection.flush.before = [ & ]( auto& ) {
          events.emplace_back( "before" );
          log.reset();
          throw 1;
@@ -104,7 +110,7 @@ namespace
       {
          const auto log = std::make_shared< tao::pq::log >();
          original = log;
-         log->connection.send_query = [ & ]( auto& c, const auto&... ) {
+         log->connection.send_query.before = [ & ]( auto& c, const auto&... ) {
             events.emplace_back( "send" );
             c.set_log_handler( next );
          };
@@ -117,7 +123,7 @@ namespace
       TEST_ASSERT( events == std::vector< std::string >{ "send", "original result", "next result" } );
 
       events.clear();
-      next->connection.set_single_row_mode = []( auto& c ) { c.reset_log_handler(); };
+      next->connection.set_single_row_mode.before = []( auto& c ) { c.reset_log_handler(); };
       next->connection.set_single_row_mode.result = [ & ]( auto&, int result ) {
          TEST_ASSERT( result == 0 );
          events.emplace_back( "reset result" );
@@ -129,18 +135,18 @@ namespace
       // Replace the logger inside a nested poll and force one retry.
       events.clear();
       const auto log = std::make_shared< tao::pq::log >();
-      log->connection.get_result = [ & ]( auto&, auto ) { events.emplace_back( "get" ); };
+      log->connection.get_result.before = [ & ]( auto&, auto ) { events.emplace_back( "get" ); };
       log->connection.get_result.result = [ & ]( auto&, PGresult* r ) {
          TEST_ASSERT( r );
          events.emplace_back( "got" );
       };
-      log->connection.poll = [ & ]( auto& c, int, bool, int ) { c.set_log_handler( next ); };
+      log->connection.poll.before = [ & ]( auto& c, int, bool, int ) { c.set_log_handler( next ); };
       log->connection.poll.result = [ & ]( auto&, int, auto status ) {
          TEST_ASSERT( status == tao::pq::poll::status::again );
          events.emplace_back( "again" );
       };
       bool retried = false;
-      next->connection.poll = [ & ]( auto&, int, bool, int ) { retried = true; };
+      next->connection.poll.before = [ & ]( auto&, int, bool, int ) { retried = true; };
       next->connection.get_result.result = [ & ]( auto&, PGresult* r ) {
          TEST_ASSERT( !r );
          events.emplace_back( "end" );
@@ -172,26 +178,26 @@ namespace
             throw std::runtime_error( "logging failed" );
          };
       };
-      hooks.send_prepare = [ & ]( auto& c, const char* name, const char* sql ) {
+      hooks.send_prepare.before = [ & ]( auto& c, const char* name, const char* sql ) {
          TEST_ASSERT( &c == conn.get() );
          TEST_ASSERT( std::string_view( name ) == "log_prepare" );
          TEST_ASSERT( std::string_view( sql ) == "SELECT 42" );
          events.emplace_back( "prepare" );
       };
       hooks.send_prepare.result = record_result( "prepared" );
-      hooks.set_single_row_mode = [ & ]( auto& ) { events.emplace_back( "single" ); };
+      hooks.set_single_row_mode.before = [ & ]( auto& ) { events.emplace_back( "single" ); };
       hooks.set_single_row_mode.result = record_result( "single" );
       // Registration must compile even when libpq lacks chunk mode.
-      TEST_ASSERT( !hooks.set_chunk_mode );
+      TEST_ASSERT( !hooks.set_chunk_mode.before );
       TEST_ASSERT( !hooks.set_chunk_mode.result );
-      hooks.set_chunk_mode = [ & ]( auto&, int rows ) {
+      hooks.set_chunk_mode.before = [ & ]( auto&, int rows ) {
          TEST_ASSERT( rows == 2 );
          events.emplace_back( "chunk" );
       };
       hooks.set_chunk_mode.result = record_result( "chunk" );
-      TEST_ASSERT( hooks.set_chunk_mode );
+      TEST_ASSERT( hooks.set_chunk_mode.before );
       TEST_ASSERT( hooks.set_chunk_mode.result );
-      hooks.cancel = [ & ]( auto& ) { events.emplace_back( "cancel" ); };
+      hooks.cancel.before = [ & ]( auto& ) { events.emplace_back( "cancel" ); };
       hooks.cancel.result = record_result( "cancel" );
       conn->set_log_handler( log );
 
@@ -252,11 +258,11 @@ namespace
       };
       const auto log = std::make_shared< tao::pq::log >();
       auto& hooks = log->connection;
-      hooks.put_copy_data = [ & ]( auto& c, std::size_t bytes ) { before( c, std::format( "write {}", bytes ) ); };
+      hooks.put_copy_data.before = [ & ]( auto& c, std::size_t bytes ) { before( c, std::format( "write {}", bytes ) ); };
       hooks.put_copy_data.result = after( "write" );
-      hooks.put_copy_end = [ & ]( auto& c, bool abort ) { before( c, abort ? "end abort" : "end commit" ); };
+      hooks.put_copy_end.before = [ & ]( auto& c, bool abort ) { before( c, abort ? "end abort" : "end commit" ); };
       hooks.put_copy_end.result = after( "end" );
-      hooks.get_copy_data = [ & ]( auto& c ) { before( c, "read" ); };
+      hooks.get_copy_data.before = [ & ]( auto& c ) { before( c, "read" ); };
       hooks.get_copy_data.result = after( "read" );
       conn->set_log_handler( log );
 
@@ -412,11 +418,11 @@ namespace
             throw std::runtime_error( "logging failed" );
          };
       };
-      log->connection.send_query = fail( "send" );
+      log->connection.send_query.before = fail( "send" );
       log->connection.send_query.result = fail( "sent" );
-      log->connection.send_query_prepared = fail( "prepared" );
+      log->connection.send_query_prepared.before = fail( "prepared" );
       log->connection.send_query_prepared.result = fail( "prepared.result" );
-      log->connection.get_result = fail( "get" );
+      log->connection.get_result.before = fail( "get" );
       log->connection.get_result.result = fail( "got" );
       log->connection.is_busy.result = []( const auto&, int ) { throw 42; };
       conn->set_log_handler( log );
@@ -434,11 +440,11 @@ namespace
       catch( const tao::pq::division_by_zero& ) {
       }
 
-      log->connection.enter_pipeline_mode = fail( "enter" );
+      log->connection.enter_pipeline_mode.before = fail( "enter" );
       log->connection.enter_pipeline_mode.result = fail( "entered" );
-      log->connection.pipeline_sync = fail( "sync" );
+      log->connection.pipeline_sync.before = fail( "sync" );
       log->connection.pipeline_sync.result = fail( "synced" );
-      log->connection.exit_pipeline_mode = fail( "exit" );
+      log->connection.exit_pipeline_mode.before = fail( "exit" );
       log->connection.exit_pipeline_mode.result = fail( "exited" );
       events.clear();
       {
@@ -452,14 +458,14 @@ namespace
 
       int polls = 0;
       log->connection.wait = fail( "wait" );
-      log->connection.flush = fail( "flush" );
+      log->connection.flush.before = fail( "flush" );
       log->connection.flush.result = fail( "flushed" );
-      log->connection.poll = fail( "poll" );
+      log->connection.poll.before = fail( "poll" );
       log->connection.poll.result = [ &polls ]( auto&, int, auto ) {
          ++polls;
          throw std::runtime_error( "poll logging failed" );
       };
-      log->connection.consume_input = fail( "consume" );
+      log->connection.consume_input.before = fail( "consume" );
       log->connection.consume_input.result = fail( "consumed" );
       TEST_ASSERT( conn->execute( "SELECT 1" ).as< int >() == 1 );
       TEST_ASSERT( polls > 0 );
@@ -503,11 +509,11 @@ namespace
 
    void set_query_logging( tao::pq::log& log, std::ostream& out )
    {
-      log.connection.send_query = [ &out ]( tao::pq::connection& c, const char* s, int n, const Oid[], const char* const values[], const int lengths[], const int formats[] ) {
+      log.connection.send_query.before = [ &out ]( tao::pq::connection& c, const char* s, int n, const Oid[], const char* const values[], const int lengths[], const int formats[] ) {
          out << std::format( "send_query(connection={}, statement={}, n_params={})", static_cast< const void* >( &c ), s, n ) << '\n';
          log_parameters( out, n, values, lengths, formats );
       };
-      log.connection.send_query_prepared = [ &out ]( tao::pq::connection& c, const char* s, int n, const char* const values[], const int lengths[], const int formats[] ) {
+      log.connection.send_query_prepared.before = [ &out ]( tao::pq::connection& c, const char* s, int n, const char* const values[], const int lengths[], const int formats[] ) {
          out << std::format( "send_query_prepared(connection={}, statement={}, n_params={})", static_cast< const void* >( &c ), s, n ) << '\n';
          log_parameters( out, n, values, lengths, formats );
       };
@@ -571,7 +577,7 @@ namespace
       log->connection.wait = []( tao::pq::connection& c, bool w, std::chrono::steady_clock::time_point e ) {
          std::cout << std::format( "wait(connection={}, wait_for_write={}, timeout={} ms)", static_cast< const void* >( &c ), w, to_millis( e ) ) << '\n';
       };
-      log->connection.poll = []( tao::pq::connection& c, int s, bool w, int t ) {
+      log->connection.poll.before = []( tao::pq::connection& c, int s, bool w, int t ) {
          std::cout << std::format( "poll(connection={},socket={}, wait_for_write={}, timeout={} ms)", static_cast< const void* >( &c ), s, w, t ) << '\n';
       };
       log->connection.poll.result = []( tao::pq::connection& c, int s, tao::pq::poll::status r ) {
@@ -580,19 +586,19 @@ namespace
       log->connection.is_busy.result = []( const tao::pq::connection& c, int r ) {
          std::cout << std::format( "is_busy(connection={}) -> {}", static_cast< const void* >( &c ), r ) << '\n';
       };
-      log->connection.consume_input = []( tao::pq::connection& c ) {
+      log->connection.consume_input.before = []( tao::pq::connection& c ) {
          std::cout << std::format( "consume_input(connection={})", static_cast< const void* >( &c ) ) << '\n';
       };
       log->connection.consume_input.result = []( tao::pq::connection& c, int r ) {
          std::cout << std::format( "consume_input(connection={}) -> {}", static_cast< const void* >( &c ), r ) << '\n';
       };
-      log->connection.flush = []( tao::pq::connection& c ) {
+      log->connection.flush.before = []( tao::pq::connection& c ) {
          std::cout << std::format( "flush(connection={})", static_cast< const void* >( &c ) ) << '\n';
       };
       log->connection.flush.result = []( tao::pq::connection& c, int r ) {
          std::cout << std::format( "flush(connection={}) -> {}", static_cast< const void* >( &c ), r ) << '\n';
       };
-      log->connection.get_result = []( tao::pq::connection& c, std::chrono::steady_clock::time_point e ) {
+      log->connection.get_result.before = []( tao::pq::connection& c, std::chrono::steady_clock::time_point e ) {
          std::cout << std::format( "get_result(connection={}, timeout={} ms)", static_cast< const void* >( &c ), to_millis( e ) ) << '\n';
       };
       log->connection.get_result.result = []( tao::pq::connection& c, PGresult* r ) {

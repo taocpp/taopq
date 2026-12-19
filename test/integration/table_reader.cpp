@@ -90,7 +90,7 @@ namespace
          {
             tao::pq::table_reader reader( c->direct(), "COPY (SELECT 1) TO STDOUT" );
             const auto log = std::make_shared< tao::pq::log >();
-            log->connection.get_result = []( auto&, auto ) { throw std::runtime_error( "logging failed" ); };
+            log->connection.get_result.before = []( auto&, auto ) { throw std::runtime_error( "logging failed" ); };
             c->set_log_handler( log );
          }
          TEST_ASSERT( c->execute( "SELECT 42" ).as< int >() == 42 );

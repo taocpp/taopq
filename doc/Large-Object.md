@@ -75,9 +75,9 @@ Use a database transaction created with `connection->transaction()` for large ob
 
 ## Logging
 
-Configure `log->large_object` on the [connection's logger](Connection.md#logging). Each operation callback receives a `tao::pq::connection&` and the arguments below. Its `.result` callback receives the connection and the return value before taoPQ checks for errors. The callbacks omit data buffers and local filenames.
+Configure `log->large_object` on the [connection's logger](Connection.md#logging). Each `.before` callback receives a `tao::pq::connection&` and the arguments below. Its `.result` callback receives the connection and the return value before taoPQ checks for errors. The callbacks omit data buffers and local filenames.
 
-| Callback | Additional arguments | Result |
+| Operation | Additional `.before` arguments | `.result` value |
 | --- | --- | --- |
 | `create`, `import_file` | Requested `oid` | Assigned `oid` or `oid::invalid` on failure |
 | `remove`, `export_file` | Object `oid` | Integer status |

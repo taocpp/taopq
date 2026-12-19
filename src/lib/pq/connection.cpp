@@ -247,7 +247,7 @@ namespace tao::pq
 
          const auto so = socket();
          const auto logger = internal::connection_log( m_log );
-         logger.invoke( &events::poll, *this, so, wait_for_write, timeout_ms );
+         logger.before( &events::poll, *this, so, wait_for_write, timeout_ms );
          const auto status = m_poll( so, wait_for_write, timeout_ms );
          logger.result( &events::poll, *this, so, status );
          switch( status ) {
@@ -297,7 +297,7 @@ namespace tao::pq
    auto connection::get_result( const std::chrono::steady_clock::time_point end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >
    {
       const auto logger = internal::connection_log( m_log );
-      logger.invoke( &events::get_result, *this, end );
+      logger.before( &events::get_result, *this, end );
       bool wait_for_write = true;
       while( is_busy() ) {
          if( wait_for_write ) {

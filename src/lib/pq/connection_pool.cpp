@@ -45,7 +45,7 @@ namespace tao::pq
       const auto snapshot = log_handler();
       const internal::log_dispatch logger( snapshot, &log::connection_pool );
       if( !result ) {
-         logger.invoke( &log::connection_pool_t::create, *this );
+         logger.before( &log::connection_pool_t::create, *this );
          try {
             result = internal::pool< pq::connection >::create();
          }

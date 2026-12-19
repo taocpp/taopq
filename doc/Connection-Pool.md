@@ -154,14 +154,14 @@ Install callbacks on `log->connection_pool` to trace the pool itself. A connecti
 
 | Callback | When it runs |
 | --- | --- |
-| `create` | Before the pool attempts to open a connection. |
+| `create.before` | Before the pool attempts to open a connection. |
 | `create.result` | After successful creation, before applying borrower defaults. |
 | `create_failed` | When creation throws. Use `std::current_exception()` to inspect the exception before taoPQ rethrows it. |
 | `borrow` | After applying defaults to a new or reused connection. |
 | `release` | When the last borrower releases the connection, before clearing callbacks and checking whether it can be reused. |
 | `discard` | When a connection fails validation on return, on checkout, or during `erase_invalid()`. |
 
-Every callback receives a `const tao::pq::connection_pool&`. All except `create` and `create_failed` also receive a `const tao::pq::connection&`. Use these references only during the callback. Callbacks run outside the pool's locks, so they can inspect `size()` and `attached()`.
+Every callback receives a `const tao::pq::connection_pool&`. All except `create.before` and `create_failed` also receive a `const tao::pq::connection&`. Use these references only during the callback. Callbacks run outside the pool's locks, so they can inspect `size()` and `attached()`.
 
 A checkout uses one logger for creation and borrowing. Release and discard each use the pool's current logger. An invalid return emits both `release` and `discard`. Destroying the pool does not emit discard events for idle connections. Connections that outlive the pool no longer report lifecycle events.
 

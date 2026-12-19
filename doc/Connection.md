@@ -376,9 +376,17 @@ Install a shared `tao::pq::log` with `set_log_handler()` or use the [pool-wide l
 
 Both connections and pools take and return the shared pointer by value. Passing an lvalue to `set_log_handler()` shares ownership. Passing `std::move(log)` transfers that pointer's ownership and leaves `log` empty. A pointer returned by `log_handler()` keeps the logger alive even after replacement or reset.
 
-Paired callbacks use `tao::pq::log::operation`. Assign the before callback to the operation itself (for example, `log->connection.flush`) and the result callback to its `.result` member. Either callback can run independently. Assigning `nullptr` clears only the selected callback. Copying an entire operation copies both callbacks.
+Paired operations have two independent callbacks, `.before` and `.result`. If you previously assigned a callback directly to an operation, change `log->connection.flush = handler` to `log->connection.flush.before = handler`. Standalone callbacks such as `log->connection.wait` keep their existing syntax.
 
-Each operation keeps a shared pointer to the logger it started with. Replacing or resetting the logger inside a callback leaves the matching `.result` callback on the original logger. Nested operations and individual retries each use the logger installed when they start. For example, replacing the logger during `send_query` affects the subsequent `get_result` call while `send_query.result` still uses the original logger.
+```cpp
+auto& flush = log->connection.flush;
+flush.before = []( tao::pq::connection& ) { /* about to flush */ };
+flush.result = []( tao::pq::connection&, int status ) { /* inspect status */ };
+```
+
+Assign `nullptr` to either member to clear just that callback. Copying an operation copies both callbacks, and `flush = {};` clears both.
+
+Each operation keeps a shared pointer to the logger it started with. Replacing or resetting the logger inside a callback leaves the matching `.result` callback on the original logger. Nested operations and individual retries each use the logger installed when they start. For example, replacing the logger during `send_query.before` affects the subsequent `get_result` call while `send_query.result` still uses the original logger.
 
 taoPQ catches and discards any exception thrown by an individual logging callback. The database operation continues, later callbacks still run, and database errors reach the caller as usual. This also applies during destructor cleanup. If your application needs to report logging failures, handle them inside the callback.
 
@@ -386,9 +394,9 @@ Keep callbacks brief and avoid issuing commands on the connection from a callbac
 
 ### Connection Events
 
-The following callbacks on `log->connection` run just before the corresponding libpq call. Each receives a `tao::pq::connection&` first. The matching `.result` callback receives the connection and the integer returned by libpq, including a zero on failure. When taoPQ rejects an operation before calling libpq, neither callback runs.
+The following `.before` callbacks on `log->connection` run just before the corresponding libpq call. Each receives a `tao::pq::connection&` first. The matching `.result` callback receives the connection and the integer returned by libpq, including a zero on failure. When taoPQ rejects an operation before calling libpq, neither callback runs.
 
-| Callback | libpq call | Additional arguments |
+| Operation | libpq call | Additional arguments |
 | --- | --- | --- |
 | `send_prepare` | `PQsendPrepare` | Statement name and SQL text as `const char*` |
 | `cancel` | `PQcancel` | None |
@@ -402,7 +410,7 @@ A successful `send_prepare.result` or `cancel.result` means libpq sent the reque
 
 ### Logging Query Parameters
 
-The `send_query` and `send_query_prepared` callbacks receive parameter buffers that are valid only during the callback. Check `values[i]` first. A null pointer represents SQL `NULL` in either format.
+The `send_query.before` and `send_query_prepared.before` callbacks receive parameter buffers that are valid only during the callback. Check `values[i]` first. A null pointer represents SQL `NULL` in either format.
 
 For a non-null value, `formats[i] == 0` indicates a zero-terminated text string. Binary-format values use exactly `lengths[i]` bytes and may contain embedded zeros or lack a terminator. This includes `std::string` and `std::string_view` parameters sent as PostgreSQL text.
 
@@ -420,9 +428,9 @@ taoPQ calls the logger once per notification, before the global and per-channel 
 
 ### COPY Events
 
-The COPY callbacks on `log->connection` receive the connection and the metadata below. They expose no row contents. Each `.result` callback receives the connection and the raw `int` return code from libpq.
+The COPY `.before` callbacks on `log->connection` receive the connection and the metadata below. They expose no row contents. Each `.result` callback receives the connection and the raw `int` return code from libpq.
 
-| Callback | Additional argument before the call | Result |
+| Operation | Additional `.before` argument | `.result` value |
 | --- | --- | --- |
 | `get_copy_data` | None | Positive byte count, `0` to retry, `-1` at end of data, `-2` on error |
 | `put_copy_data` | Requested byte count as `std::size_t` | `1` accepted, `0` to retry, `-1` on error |

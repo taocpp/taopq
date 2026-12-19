@@ -33,21 +33,10 @@ namespace tao::pq
    struct log
    {
       template< typename Before, typename After >
-      struct operation : Before
+      struct operation
       {
+         Before before;
          After result;
-
-         // Inheriting std::function's forwarding assignment would intercept copies
-         // from non-const operations and leave the result callback behind.
-         auto operator=( Before callback ) noexcept -> Before&
-         {
-            return Before::operator=( std::move( callback ) );
-         }
-
-         auto operator=( std::nullptr_t ) noexcept -> Before&
-         {
-            return Before::operator=( nullptr );
-         }
       };
 
       struct connection_pool_t
@@ -249,6 +238,14 @@ namespace tao::pq
          }
 
          template< typename Event, typename... Args >
+         void before( Event Group::* event, Args&&... args ) const noexcept
+         {
+            if( m_events ) {
+               invoke_log( ( m_events.get()->*event ).before, std::forward< Args >( args )... );
+            }
+         }
+
+         template< typename Event, typename... Args >
          void result( Event Group::* event, Args&&... args ) const noexcept
          {
             if( m_events ) {
@@ -259,7 +256,7 @@ namespace tao::pq
          template< typename Event, typename Object, typename F, typename... Args >
          auto call( Event Group::* event, Object& object, F&& f, Args&&... args ) const
          {
-            invoke( event, object, std::forward< Args >( args )... );
+            before( event, object, std::forward< Args >( args )... );
             const auto value = std::forward< F >( f )();
             result( event, object, value );
             return value;

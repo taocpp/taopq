@@ -99,7 +99,7 @@ namespace
             throw std::logic_error( "logging failed" );
          };
       };
-      hooks.create = [ & ]( const auto& source ) {
+      hooks.create.before = [ & ]( const auto& source ) {
          TEST_ASSERT( source.attached() == 0 );
          events.emplace_back( "create" );
          throw std::logic_error( "logging failed" );
