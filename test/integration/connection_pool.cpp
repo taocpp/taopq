@@ -14,6 +14,8 @@
 #include <stdexcept>
 #include <string>
 #include <tuple>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <tao/pq.hpp>
@@ -218,9 +220,38 @@ namespace
       conn->unlisten( "taopq_pool" );
    }
 
+   template< typename Owner >
+   void check_logger_accessors( Owner& owner )
+   {
+      using handler = std::shared_ptr< tao::pq::log >;
+      static_assert( std::is_same_v< decltype( &Owner::log_handler ), handler ( Owner::* )() const noexcept > );
+      static_assert( std::is_same_v< decltype( &Owner::set_log_handler ), void ( Owner::* )( handler ) noexcept > );
+      static_assert( std::is_same_v< decltype( &Owner::reset_log_handler ), void ( Owner::* )() noexcept > );
+
+      TEST_ASSERT( !owner.log_handler() );
+      auto first = std::make_shared< tao::pq::log >();
+      const std::weak_ptr< tao::pq::log > original = first;
+      owner.set_log_handler( first );
+      TEST_ASSERT( first && owner.log_handler() == first );
+      first.reset();
+      auto snapshot = owner.log_handler();
+
+      auto second = std::make_shared< tao::pq::log >();
+      const std::weak_ptr< tao::pq::log > replacement = second;
+      owner.set_log_handler( std::move( second ) );
+      TEST_ASSERT( !second );
+      TEST_ASSERT( !replacement.expired() && owner.log_handler() == replacement.lock() );
+      owner.reset_log_handler();
+      TEST_ASSERT( !owner.log_handler() && replacement.expired() );
+      TEST_ASSERT( snapshot && snapshot == original.lock() );
+      snapshot.reset();
+      TEST_ASSERT( original.expired() );
+   }
+
    void check_pool_logger( const std::shared_ptr< tao::pq::connection_pool >& pool )
    {
-      TEST_ASSERT( !pool->log_handler() );
+      check_logger_accessors( *pool );
+      check_logger_accessors( *pool->connection() );
       int queries = 0;
       int overrides = 0;
       const auto log = std::make_shared< tao::pq::log >();

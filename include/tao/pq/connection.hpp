@@ -173,19 +173,19 @@ namespace tao::pq
 
       void reset_notification_handler( const std::string_view channel ) noexcept;
 
-      [[nodiscard]] auto log_handler() const noexcept -> decltype( auto )
+      [[nodiscard]] auto log_handler() const noexcept -> std::shared_ptr< pq::log >
       {
          return m_log;
       }
 
-      void set_log_handler( const std::shared_ptr< pq::log >& log ) noexcept
+      void set_log_handler( std::shared_ptr< pq::log > log ) noexcept
       {
-         m_log = log;
+         m_log.swap( log );
       }
 
       void reset_log_handler() noexcept
       {
-         m_log = nullptr;
+         set_log_handler( nullptr );
       }
 
       [[nodiscard]] auto status() const noexcept -> connection_status;

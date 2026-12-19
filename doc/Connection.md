@@ -145,7 +145,7 @@ namespace tao::pq
       void reset_poll_callback();
 
       auto log_handler() const noexcept -> std::shared_ptr< tao::pq::log >;
-      void set_log_handler( const std::shared_ptr< tao::pq::log >& log ) noexcept;
+      void set_log_handler( std::shared_ptr< tao::pq::log > log ) noexcept;
       void reset_log_handler() noexcept;
 
       // access underlying connection pointer from libpq
@@ -373,6 +373,8 @@ void tao::pq::connection::get_notifications();
 ## Logging
 
 Install a shared `tao::pq::log` with `set_log_handler()` or use the [pool-wide logger](Connection-Pool.md#pool-wide-logging). The connection calls each configured callback synchronously. Call `reset_log_handler()` to disable logging on that connection.
+
+Both connections and pools take and return the shared pointer by value. Passing an lvalue to `set_log_handler()` shares ownership. Passing `std::move(log)` transfers that pointer's ownership and leaves `log` empty. A pointer returned by `log_handler()` keeps the logger alive even after replacement or reset.
 
 Paired callbacks use `tao::pq::log::operation`. Assign the before callback to the operation itself (for example, `log->connection.flush`) and the result callback to its `.result` member. Either callback can run independently. Assigning `nullptr` clears only the selected callback. Copying an entire operation copies both callbacks.
 
