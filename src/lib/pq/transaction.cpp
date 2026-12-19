@@ -15,6 +15,7 @@
 
 #include <tao/pq/connection.hpp>
 #include <tao/pq/exception.hpp>
+#include <tao/pq/log.hpp>
 #include <tao/pq/pipeline.hpp>
 
 namespace tao::pq
@@ -179,13 +180,11 @@ namespace tao::pq
          check_current_transaction();
          v_rollback();
       }
-      // LCOV_EXCL_START
       catch( ... ) {
-         if( m_connection->m_log && m_connection->m_log->transaction.destructor_rollback_failed ) {
-            m_connection->m_log->transaction.destructor_rollback_failed( *this );
+         if( const auto log = m_connection->log_handler() ) {
+            internal::invoke_log( log->transaction.destructor_rollback_failed, *this );
          }
       }
-      // LCOV_EXCL_STOP
       v_reset();
    }
 

@@ -54,6 +54,7 @@ namespace tao::pq
       auto underlying_raw_ptr() const noexcept -> const PGnotify*;
    };
 
+   struct log;
    class pipeline;
    class transaction;
 
@@ -142,6 +143,10 @@ namespace tao::pq
 
       void set_poll_callback( std::function< tao::pq::poll::callback > poll_cb ) noexcept;
       void reset_poll_callback();
+
+      auto log_handler() const noexcept -> std::shared_ptr< tao::pq::log >;
+      void set_log_handler( const std::shared_ptr< tao::pq::log >& log ) noexcept;
+      void reset_log_handler() noexcept;
 
       // access underlying connection pointer from libpq
       auto underlying_raw_ptr() noexcept -> PGconn*;
@@ -364,6 +369,14 @@ void tao::pq::connection::get_notifications();
 ### Event Loop
 
 **TODO** Support event loops? How?
+
+## Logging
+
+Install a shared `tao::pq::log` with `set_log_handler()` or use the [pool-wide logger](Connection-Pool.md#pool-wide-logging). The connection calls each configured callback synchronously. Call `reset_log_handler()` to disable logging on that connection.
+
+taoPQ catches and discards any exception thrown by an individual logging callback. The database operation continues, later callbacks still run, and database errors reach the caller as usual. This also applies during destructor cleanup. The `transaction.destructor_rollback_failed` callback can inspect the rollback exception using `std::current_exception()`. If your application needs to report logging failures, handle them inside the callback.
+
+Keep callbacks brief and avoid issuing commands on the connection from a callback. Exceptions from the polling function installed with `set_poll_callback()` and from notification handlers are outside this logging policy.
 
 ## Customizable `poll()`-callback
 

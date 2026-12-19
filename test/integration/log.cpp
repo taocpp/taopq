@@ -8,8 +8,11 @@
 #include <exception>
 #include <format>
 #include <iostream>
+#include <memory>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <vector>
 
 #include <tao/pq.hpp>
 
@@ -20,6 +23,87 @@ namespace
       return std::chrono::duration_cast< std::chrono::milliseconds >( end - std::chrono::steady_clock::now() ).count();
    }
 
+   void check_throwing_logger( const std::shared_ptr< tao::pq::connection >& conn )
+   {
+      std::vector< std::string > events;
+      const auto log = std::make_shared< tao::pq::log >();
+      const auto fail = [ &events ]( const char* event ) {
+         return [ &events, event ]( const auto&... ) {
+            events.emplace_back( event );
+            throw std::runtime_error( "logging failed" );
+         };
+      };
+      log->connection.send_query = fail( "send" );
+      log->connection.send_query.result = fail( "sent" );
+      log->connection.send_query_prepared = fail( "prepared" );
+      log->connection.send_query_prepared.result = fail( "prepared.result" );
+      log->connection.get_result = fail( "get" );
+      log->connection.get_result.result = fail( "got" );
+      log->connection.is_busy.result = []( const auto&, int ) { throw 42; };
+      conn->set_log_handler( log );
+
+      TEST_ASSERT( conn->execute( "SELECT 42" ).as< int >() == 42 );
+      TEST_ASSERT( events == std::vector< std::string >{ "send", "sent", "get", "got", "get", "got" } );
+      conn->prepare( "log_test", "SELECT 43" );
+      events.clear();
+      TEST_ASSERT( conn->execute( "log_test" ).as< int >() == 43 );
+      TEST_ASSERT( events == std::vector< std::string >{ "prepared", "prepared.result", "get", "got", "get", "got" } );
+      try {
+         conn->execute( "SELECT 1 / 0" );
+         TEST_FAILED;
+      }
+      catch( const tao::pq::division_by_zero& ) {
+      }
+
+      log->connection.enter_pipeline_mode.result = fail( "entered" );
+      log->connection.pipeline_sync = fail( "sync" );
+      log->connection.pipeline_sync.result = fail( "synced" );
+      log->connection.exit_pipeline_mode = fail( "exit" );
+      log->connection.exit_pipeline_mode.result = fail( "exited" );
+      events.clear();
+      {
+         const auto pl = conn->pipeline();
+         pl->sync();
+         pl->consume_sync();
+      }
+      TEST_ASSERT( events == std::vector< std::string >{ "entered", "sync", "synced", "get", "got", "exit", "exited" } );
+      TEST_ASSERT( conn->is_open() );
+      TEST_ASSERT( conn->pipeline_status() == tao::pq::pipeline_status::off );
+
+      int polls = 0;
+      log->connection.wait = fail( "wait" );
+      log->connection.flush = fail( "flush" );
+      log->connection.flush.result = fail( "flushed" );
+      log->connection.poll = fail( "poll" );
+      log->connection.poll.result = [ &polls ]( auto&, int, auto ) {
+         ++polls;
+         throw std::runtime_error( "poll logging failed" );
+      };
+      log->connection.consume_input = fail( "consume" );
+      log->connection.consume_input.result = fail( "consumed" );
+      TEST_ASSERT( conn->execute( "SELECT 1" ).as< int >() == 1 );
+      TEST_ASSERT( polls > 0 );
+
+      bool rollback_failed = false;
+      log->transaction.destructor_rollback_failed = [ &rollback_failed ]( auto& ) {
+         rollback_failed = ( std::current_exception() != nullptr );
+         throw std::runtime_error( "rollback logging failed" );
+      };
+      {
+         const auto tr = conn->transaction();
+         {
+            // Remove the savepoint so the destructor's ROLLBACK TO fails.
+            const auto child = tr->subtransaction();
+            child->execute( "ROLLBACK" );
+            child->execute( "BEGIN" );
+         }
+         TEST_ASSERT( rollback_failed );
+         tr->rollback();
+      }
+      conn->reset_log_handler();
+      TEST_ASSERT( conn->execute( "SELECT 44" ).as< int >() == 44 );
+   }
+
    void run()
    {
       // overwrite the default with an environment variable if needed
@@ -27,6 +111,7 @@ namespace
 
       // open a connection to the database
       const auto conn = tao::pq::connection::create( connection_string );
+      check_throwing_logger( conn );
 
       // attach a log receiver
       const auto log = std::make_shared< tao::pq::log >();

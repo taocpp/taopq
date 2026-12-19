@@ -7,6 +7,7 @@
 
 #include <chrono>
 #include <functional>
+#include <utility>
 
 #include <libpq-fe.h>
 
@@ -17,6 +18,7 @@ namespace tao::pq
    class connection;
    class transaction;
 
+   // Logging is observational. Exceptions from individual callbacks are ignored.
    struct log
    {
       struct connection_pool_t
@@ -38,7 +40,7 @@ namespace tao::pq
          using poll_t = std::function< void( connection&, int socket, bool wait_for_write, int timeout_ms ) >;
          using poll_result_t = std::function< void( connection&, int socket, poll::status status ) >;
 
-         using is_busy_result_t = std::function< void( const connection&, int result ) >;  // noexcept
+         using is_busy_result_t = std::function< void( const connection&, int result ) >;
 
          using consume_input_t = std::function< void( connection& ) >;
          using consume_input_result_t = std::function< void( connection&, int result ) >;
@@ -122,12 +124,29 @@ namespace tao::pq
       struct transaction_t
       {
          // check std::current_exception() for more information
-         using destructor_rollback_failed_t = std::function< void( transaction& ) >;  // noexcept
+         using destructor_rollback_failed_t = std::function< void( transaction& ) >;
 
          destructor_rollback_failed_t destructor_rollback_failed;
 
       } transaction;
    };
+
+   namespace internal
+   {
+      template< typename Callback, typename... Args >
+      void invoke_log( const Callback& callback, Args&&... args ) noexcept
+      {
+         if( callback ) {
+            try {
+               callback( std::forward< Args >( args )... );
+            }
+            catch( ... ) {  // NOLINT(bugprone-empty-catch)
+               // A logging failure must not change the outcome of an operation.
+            }
+         }
+      }
+
+   }  // namespace internal
 
 }  // namespace tao::pq
 
