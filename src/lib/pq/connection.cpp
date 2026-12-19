@@ -153,7 +153,7 @@ namespace tao::pq
 
          void v_commit() override
          {
-            execute( "COMMIT TRANSACTION" );
+            commit_top_level();
          }
 
          void v_rollback() override

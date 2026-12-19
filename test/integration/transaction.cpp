@@ -22,10 +22,14 @@ namespace
       TEST_EXECUTE( tr->execute( "SELECT 42" ) );
       {
          const auto tr2 = tr->subtransaction();
+         TEST_THROWS( tr->commit() );
+         TEST_THROWS( connection->direct() );
          TEST_THROWS( tr->subtransaction() );
          TEST_EXECUTE( tr2->execute( "SELECT 42" ) );
          {
             const auto tr3 = tr2->subtransaction();
+            TEST_THROWS( tr2->rollback() );
+            TEST_THROWS( tr->execute( "SELECT 42" ) );
             TEST_THROWS( tr2->subtransaction() );
             TEST_EXECUTE( tr3->execute( "SELECT 42" ) );
             TEST_THROWS( tr2->execute( "SELECT 42" ) );
@@ -48,9 +52,24 @@ namespace
       }
       TEST_EXECUTE( tr->execute( "SELECT 42" ) );
       TEST_EXECUTE( tr->commit() );
+      TEST_THROWS( tr->commit() );
+      TEST_THROWS( tr->rollback() );
       TEST_THROWS( tr->execute( "SELECT 42" ) );
       TEST_EXECUTE( std::ignore = connection->direct() );
       TEST_EXECUTE( std::ignore = connection->transaction() );
+   }
+
+   void check_aborted_commit( const std::shared_ptr< tao::pq::transaction >& tr )
+   {
+      tr->execute( "INSERT INTO tao_transaction_test VALUES ( 3 )" );
+      TEST_THROWS( tr->execute( "SELECT 1 / 0" ) );
+      try {
+         tr->commit();
+         TEST_FAILED;
+      }
+      catch( const tao::pq::error& ) {
+      }
+      TEST_THROWS( tr->execute( "SELECT 42" ) );
    }
 
    void run()
@@ -122,6 +141,13 @@ namespace
 
       TEST_EXECUTE( check_nested( connection, connection->direct() ) );
       TEST_EXECUTE( check_nested( connection, connection->transaction() ) );
+
+      TEST_EXECUTE( check_aborted_commit( connection->transaction() ) );
+      TEST_ASSERT( connection->is_idle() );
+      TEST_ASSERT( connection->execute( "SELECT * FROM tao_transaction_test WHERE a = 3" ).empty() );
+      TEST_EXECUTE( check_aborted_commit( connection->direct()->subtransaction() ) );
+      TEST_ASSERT( connection->is_idle() );
+      TEST_ASSERT( connection->execute( "SELECT * FROM tao_transaction_test WHERE a = 3" ).empty() );
    }
 
 }  // namespace

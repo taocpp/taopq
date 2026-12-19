@@ -8,11 +8,13 @@
 #include <cstdio>
 #include <memory>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 
 #include <libpq-fe.h>
 
 #include <tao/pq/connection.hpp>
+#include <tao/pq/exception.hpp>
 #include <tao/pq/pipeline.hpp>
 
 namespace tao::pq
@@ -44,7 +46,7 @@ namespace tao::pq
       private:
          void v_commit() override
          {
-            execute( "COMMIT TRANSACTION" );
+            commit_top_level();
          }
 
          void v_rollback() override
@@ -110,25 +112,31 @@ namespace tao::pq
       return std::make_shared< pq::pipeline >( pq::pipeline::private_key(), m_connection );
    }
 
+   void transaction::commit_top_level()
+   {
+      const auto result = execute( "COMMIT TRANSACTION" );
+      if( std::string_view( PQcmdStatus( result.underlying_raw_ptr() ) ) == "ROLLBACK" ) {
+         throw pq::error( "COMMIT rolled back an aborted transaction" );
+      }
+   }
+
    void transaction::commit()
    {
+      check_current_transaction();
       try {
-         check_current_transaction();
          v_commit();
       }
-      // LCOV_EXCL_START
       catch( ... ) {
          v_reset();
          throw;
       }
-      // LCOV_EXCL_STOP
       v_reset();
    }
 
    void transaction::rollback()
    {
+      check_current_transaction();
       try {
-         check_current_transaction();
          v_rollback();
       }
       // LCOV_EXCL_START

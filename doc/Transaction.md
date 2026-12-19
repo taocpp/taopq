@@ -146,6 +146,8 @@ void tao::pq::transaction::commit();
 
 Committing a top-level database transaction makes its changes available to other transactions under PostgreSQL's visibility rules. Committing a nested subtransaction releases its savepoint. Its changes become permanent when the top-level transaction commits, subject to the server's durability settings.
 
+If PostgreSQL rolls back an aborted transaction in response to `COMMIT`, `commit()` throws `tao::pq::error`. The transaction has ended and does not require a separate `rollback()` call.
+
 ### Aborting a Transaction
 
 To abort a transaction, call the `rollback()`-method.
@@ -162,6 +164,7 @@ Any transaction created via taoPQ is registered in the connection object as the 
 At any given time, a connection can have only a single active transaction.
 Commit or roll back the innermost subtransaction before using its parent again.
 If you attempt to use a transaction in the wrong order, taoPQ will detect this and throw an appropriate `std::logic_error` exception.
+An out-of-order call to `commit()` or `rollback()` leaves the active transaction and its parents unchanged.
 
 :point_up: Note that the correct order depends on the *logical* lifetime of transactions.
 The logical lifetime of a transaction ends when you explicitly call either the `commit()`- or `rollback()`-method, or if the object's lifetime ends.

@@ -32,6 +32,7 @@ namespace tao::pq
 
       virtual void v_reset() noexcept = 0;
 
+      void commit_top_level();
       void rollback_in_dtor() noexcept;
 
    public:
