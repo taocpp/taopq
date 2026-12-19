@@ -46,13 +46,16 @@ namespace
       hooks.send_prepare.result = record_result( "prepared" );
       hooks.set_single_row_mode = [ & ]( auto& ) { events.emplace_back( "single" ); };
       hooks.set_single_row_mode.result = record_result( "single" );
-#if defined( LIBPQ_HAS_CHUNK_MODE )
+      // Registration must compile even when libpq lacks chunk mode.
+      TEST_ASSERT( !hooks.set_chunk_mode );
+      TEST_ASSERT( !hooks.set_chunk_mode.result );
       hooks.set_chunk_mode = [ & ]( auto&, int rows ) {
          TEST_ASSERT( rows == 2 );
          events.emplace_back( "chunk" );
       };
       hooks.set_chunk_mode.result = record_result( "chunk" );
-#endif
+      TEST_ASSERT( hooks.set_chunk_mode );
+      TEST_ASSERT( hooks.set_chunk_mode.result );
       hooks.cancel = [ & ]( auto& ) { events.emplace_back( "cancel" ); };
       hooks.cancel.result = record_result( "cancel" );
       conn->set_log_handler( log );

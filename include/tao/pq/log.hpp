@@ -95,10 +95,9 @@ namespace tao::pq
          using set_single_row_mode_t = std::function< void( connection& ) >;
          using set_single_row_mode_result_t = std::function< void( connection&, int result ) >;
 
-#if defined( LIBPQ_HAS_CHUNK_MODE )
+         // Keep the logger layout independent of libpq's chunk mode support.
          using set_chunk_mode_t = std::function< void( connection&, int rows ) >;
          using set_chunk_mode_result_t = std::function< void( connection&, int result ) >;
-#endif
 
          using enter_pipeline_mode_t = std::function< void( connection& ) >;
          using enter_pipeline_mode_result_t = std::function< void( connection&, int result ) >;
@@ -188,13 +187,11 @@ namespace tao::pq
             using set_single_row_mode_t::operator=;
          } set_single_row_mode;
 
-#if defined( LIBPQ_HAS_CHUNK_MODE )
          struct : set_chunk_mode_t
          {
             set_chunk_mode_result_t result;
             using set_chunk_mode_t::operator=;
          } set_chunk_mode;
-#endif
 
          struct : enter_pipeline_mode_t
          {
