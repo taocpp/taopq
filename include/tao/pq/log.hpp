@@ -7,17 +7,22 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
+#include <ios>
 #include <utility>
 
 #include <libpq-fe.h>
 
+#include <tao/pq/oid.hpp>
 #include <tao/pq/poll.hpp>
 
 namespace tao::pq
 {
    class connection;
    class connection_pool;
+   class large_object;
+   class notification;
    class pipeline;
    class table_reader;
    class table_writer;
@@ -48,6 +53,7 @@ namespace tao::pq
       {
          using timeout_t = std::function< void( connection& ) >;
          using invalidated_t = std::function< void( connection& ) >;
+         using notification_t = std::function< void( connection&, const pq::notification& ) >;
 
          using send_prepare_t = std::function< void( connection&, const char* name, const char* statement ) >;
          using send_prepare_result_t = std::function< void( connection&, int result ) >;
@@ -210,6 +216,7 @@ namespace tao::pq
 
          timeout_t timeout;
          invalidated_t invalidated;
+         notification_t notification;
 
       } connection;
 
@@ -248,6 +255,33 @@ namespace tao::pq
          destructor_cleanup_failed_t destructor_cleanup_failed;
 
       } table_writer;
+
+      struct large_object_t
+      {
+         template< typename Result, typename... Args >
+         struct operation
+            : std::function< void( pq::connection&, Args... ) >
+         {
+            std::function< void( pq::connection&, Result ) > result;
+            using std::function< void( pq::connection&, Args... ) >::operator=;
+         };
+
+         operation< oid, oid > create;
+         operation< int, oid > remove;
+         operation< oid, oid > import_file;
+         operation< int, oid > export_file;
+         operation< int, oid, std::ios_base::openmode > open;
+         operation< int, int > close;
+         operation< int, int, std::size_t > read;
+         operation< int, int, std::size_t > write;
+         operation< int, int, std::int64_t > resize;
+         operation< std::int64_t, int, std::int64_t, std::ios_base::seekdir > seek;
+         operation< std::int64_t, int > tell;
+
+         using destructor_close_failed_t = std::function< void( pq::large_object& ) >;
+         destructor_close_failed_t destructor_close_failed;
+
+      } large_object;
    };
 
    namespace internal

@@ -6,13 +6,18 @@
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 
+#include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <ios>
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <stdexcept>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <tao/pq.hpp>
 
@@ -33,9 +38,118 @@ namespace
       TEST_ASSERT( tao::pq::internal::compare( result, data ) );
    }
 
+   void check_logging( const std::shared_ptr< tao::pq::connection >& connection )
+   {
+      using tao::pq::large_object;
+      using tao::pq::oid;
+      const auto tr = connection->transaction();
+      const auto log = std::make_shared< tao::pq::log >();
+      auto& hooks = log->large_object;
+      std::vector< std::string > events;
+      int descriptor = -1;
+      oid created = oid::invalid;
+      const auto record = [ & ]( const auto& c, const char* event ) {
+         TEST_ASSERT( &c == connection.get() );
+         events.emplace_back( event );
+         throw std::runtime_error( "logging failed" );
+      };
+      hooks.create = [ & ]( auto& c, oid requested ) {
+         TEST_ASSERT( requested == oid::invalid );
+         record( c, "create" );
+      };
+      hooks.create.result = [ & ]( auto& c, oid id ) {
+         created = id;
+         record( c, "created" );
+      };
+      const auto mode = std::ios_base::in | std::ios_base::out;
+      hooks.open = [ & ]( auto& c, oid id, auto flags ) {
+         TEST_ASSERT( id == created && flags == mode );
+         record( c, "open" );
+      };
+      hooks.open.result = [ & ]( auto& c, int fd ) {
+         TEST_ASSERT( fd >= 0 );
+         descriptor = fd;
+         record( c, "opened" );
+      };
+      const auto expect_result = [ & ]( const char* event, std::int64_t expected ) {
+         return [ &, event, expected ]( auto& c, auto result ) {
+            TEST_ASSERT( result == expected );
+            record( c, event );
+         };
+      };
+      hooks.write = [ & ]( auto& c, int fd, std::size_t bytes ) {
+         TEST_ASSERT( fd == descriptor && bytes == 5 );
+         record( c, "write" );
+      };
+      hooks.write.result = expect_result( "written", 5 );
+      hooks.resize = [ & ]( auto& c, int fd, std::int64_t size ) {
+         TEST_ASSERT( fd == descriptor && size == 3 );
+         record( c, "resize" );
+      };
+      hooks.resize.result = expect_result( "resized", 0 );
+      hooks.seek = [ & ]( auto& c, int fd, std::int64_t offset, auto whence ) {
+         TEST_ASSERT( fd == descriptor && offset == -2 && whence == std::ios_base::end );
+         record( c, "seek" );
+      };
+      hooks.seek.result = expect_result( "position", 1 );
+      hooks.tell = [ & ]( auto& c, int fd ) {
+         TEST_ASSERT( fd == descriptor );
+         record( c, "tell" );
+      };
+      hooks.tell.result = expect_result( "position", 1 );
+      hooks.read = [ & ]( auto& c, int fd, std::size_t bytes ) {
+         TEST_ASSERT( fd == descriptor && bytes == 10 );
+         record( c, "read" );
+      };
+      hooks.read.result = expect_result( "short read", 2 );
+      hooks.close = [ & ]( auto& c, int fd ) {
+         TEST_ASSERT( fd == descriptor );
+         record( c, "close" );
+      };
+      hooks.close.result = expect_result( "closed", 0 );
+      hooks.remove = [ & ]( auto& c, oid id ) {
+         TEST_ASSERT( id == created );
+         record( c, "remove" );
+      };
+      hooks.remove.result = expect_result( "removed", 1 );
+      connection->set_log_handler( log );
+      const auto id = large_object::create( tr );
+      TEST_ASSERT( created == id );
+      {
+         large_object lo( tr, id, mode );
+         lo.write( "hello" );
+         lo.resize( 3 );
+         TEST_ASSERT( lo.seek( -2, std::ios_base::end ) == 1 );
+         TEST_ASSERT( lo.tell() == 1 );
+         TEST_ASSERT( lo.read< std::string >( 10 ) == "el" );
+         hooks.read.result = expect_result( "eof", 0 );
+         TEST_ASSERT( lo.read( 10 ).empty() );
+         lo.close();
+         lo.close();
+      }
+      TEST_ASSERT( events == std::vector< std::string >{ "create", "created", "open", "opened", "write", "written", "resize", "resized", "seek", "position", "tell", "position", "read", "short read", "read", "eof", "close", "closed" } );
+      events.clear();
+      hooks.tell.result = expect_result( "tell failed", -1 );
+      hooks.close.result = expect_result( "close failed", -1 );
+      hooks.destructor_close_failed = [ & ]( large_object& ) {
+         TEST_ASSERT( std::current_exception() );
+         events.emplace_back( "cleanup failed" );
+         throw std::runtime_error( "logging failed" );
+      };
+      {
+         large_object lo( tr, id, mode );
+         large_object moved( std::move( lo ) );
+         large_object::remove( tr, id );
+         TEST_THROWS( moved.tell() );
+      }
+      TEST_ASSERT( events == std::vector< std::string >{ "open", "opened", "remove", "removed", "tell", "tell failed", "close", "close failed", "cleanup failed" } );
+      connection->reset_log_handler();
+   }
+
    void run()
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+      check_logging( connection );
 
       {
          const auto transaction = connection->transaction();
@@ -122,10 +236,34 @@ namespace
          const auto transaction = connection->transaction();
          const auto oid = tao::pq::large_object::create( transaction );
          const char* filename = "dummy.txt";
+         const auto log = std::make_shared< tao::pq::log >();
+         std::vector< std::string > events;
+         tao::pq::oid imported = tao::pq::oid::invalid;
+         log->large_object.export_file = [ & ]( auto&, auto id ) {
+            TEST_ASSERT( id == oid );
+            events.emplace_back( "export" );
+         };
+         log->large_object.export_file.result = [ & ]( auto&, int result ) {
+            events.emplace_back( std::to_string( result ) );
+         };
+         log->large_object.import_file = [ & ]( auto&, auto requested ) {
+            TEST_ASSERT( requested == tao::pq::oid::invalid );
+            events.emplace_back( "import" );
+         };
+         log->large_object.import_file.result = [ & ]( auto&, auto id ) {
+            imported = id;
+            events.emplace_back( "import result" );
+         };
+         connection->set_log_handler( log );
          tao::pq::large_object::export_file( transaction, oid, filename );
          const auto oid2 = tao::pq::large_object::import_file( transaction, filename );
          TEST_ASSERT( oid != oid2 );
+         TEST_ASSERT( imported == oid2 );
          TEST_THROWS( tao::pq::large_object::export_file( transaction, oid, "" ) );
+         TEST_THROWS( tao::pq::large_object::import_file( transaction, "" ) );
+         TEST_ASSERT( imported == tao::pq::oid::invalid );
+         TEST_ASSERT( events == std::vector< std::string >{ "export", "1", "import", "import result", "export", "-1", "import", "import result" } );
+         connection->reset_log_handler();
       }
 
       {

@@ -73,6 +73,23 @@ namespace tao::pq
 
 Use a database transaction created with `connection->transaction()` for large object operations. A large object descriptor is valid only within that transaction. Close each `large_object` or let it go out of scope before committing or rolling back its transaction.
 
+## Logging
+
+Configure `log->large_object` on the [connection's logger](Connection.md#logging). Each operation callback receives a `tao::pq::connection&` and the arguments below. Its `.result` callback receives the connection and the return value before taoPQ checks for errors. The callbacks omit data buffers and local filenames.
+
+| Callback | Additional arguments | Result |
+| --- | --- | --- |
+| `create`, `import_file` | Requested `oid` | Assigned `oid` or `oid::invalid` on failure |
+| `remove`, `export_file` | Object `oid` | Integer status |
+| `open` | Object `oid`, `std::ios_base::openmode` | Integer descriptor |
+| `close` | Descriptor | Integer status |
+| `read`, `write` | Descriptor, requested byte count as `std::size_t` | Actual byte count as `int` |
+| `resize` | Descriptor, new size as `std::int64_t` | Integer status |
+| `seek` | Descriptor, `std::int64_t` offset, `std::ios_base::seekdir` | New position as `std::int64_t` |
+| `tell` | Descriptor | Current position as `std::int64_t` |
+
+Integer results use `-1` for failure. A read at end of file returns zero. An automatic close emits the same callbacks as an explicit close. If automatic close fails, `log->large_object.destructor_close_failed` receives a `tao::pq::large_object&` and can inspect the exception with `std::current_exception()`.
+
 ## Creating a Large Object
 
 To [create➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-CREATE) a new large object, call

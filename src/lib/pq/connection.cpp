@@ -739,6 +739,9 @@ namespace tao::pq
    {
       while( PGnotify* pgnotify = PQnotifies( m_pgconn.get() ) ) {
          const notification notify( pgnotify );
+         if( const auto log = m_log ) {
+            internal::invoke_log( log->connection.notification, *this, notify );
+         }
          if( m_notification_handler ) {
             m_notification_handler( notify );
          }

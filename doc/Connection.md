@@ -392,6 +392,16 @@ The following callbacks on `log->connection` run just before the corresponding l
 
 The chunk callbacks are available when libpq defines `LIBPQ_HAS_CHUNK_MODE`. A successful `send_prepare.result` or `cancel.result` means libpq sent the request. The server's response arrives separately through `get_result.result`. Executing a prepared statement triggers `send_query_prepared`.
 
+### Received Notifications
+
+Set `log->connection.notification` to observe each notification that libpq delivers to the connection. The callback has the following signature.
+
+```c++
+void( tao::pq::connection&, const tao::pq::notification& )
+```
+
+taoPQ calls the logger once per notification, before the global and per-channel handlers, even when neither handler is registered. An exception from the logger leaves application dispatch unaffected. Copy any channel or payload data you need to keep beyond the callback.
+
 ### COPY Events
 
 The COPY callbacks on `log->connection` receive the connection and the metadata below. They expose no row contents. Each `.result` callback receives the connection and the raw `int` return code from libpq.
@@ -417,6 +427,7 @@ Each callback receives a reference to the object named by its group. For example
 | `pipeline.destructor_finish_failed` | The destructor cannot exit pipeline mode. |
 | `table_reader.destructor_cleanup_failed` | Draining unread rows fails or the final COPY response reports a server error. |
 | `table_writer.destructor_cleanup_failed` | The destructor cannot complete the COPY abort. A successful abort is expected when a writer goes out of scope without a commit. |
+| `large_object.destructor_close_failed` | The destructor cannot close a [large object descriptor](Large-Object.md#logging). |
 
 Use `std::current_exception()` inside a destructor failure callback to inspect the cleanup exception. If the destructor runs during stack unwinding, the original application exception continues to propagate.
 

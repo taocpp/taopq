@@ -8,6 +8,11 @@
 #include <cstddef>
 #include <exception>
 #include <iostream>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
 
 #include <tao/pq.hpp>
 
@@ -35,11 +40,47 @@ namespace
       ++foo_counter;
    }
 
+   void check_notification_logging( const std::shared_ptr< tao::pq::connection >& connection )
+   {
+      std::vector< std::string > events;
+      const auto log = std::make_shared< tao::pq::log >();
+      log->connection.notification = [ & ]( tao::pq::connection& c, const tao::pq::notification& n ) {
+         TEST_ASSERT( &c == connection.get() );
+         TEST_ASSERT( std::string_view( n.channel() ) == "taopq_log" );
+         events.emplace_back( n.payload() );
+         throw std::runtime_error( "logging failed" );
+      };
+      connection->set_log_handler( log );
+      connection->listen( "taopq_log" );
+      connection->notify( "taopq_log", "no handlers" );
+      connection->get_notifications();
+      TEST_ASSERT( events == std::vector< std::string >{ "no handlers" } );
+
+      events.clear();
+      connection->set_notification_handler( [ & ]( const auto& ) { events.emplace_back( "global" ); } );
+      connection->set_notification_handler( "taopq_log", [ & ]( const char* ) { events.emplace_back( "channel" ); } );
+      connection->notify( "taopq_log", "logged" );
+      TEST_ASSERT( events == std::vector< std::string >{ "logged", "global", "channel" } );
+
+      events.clear();
+      connection->unlisten( "taopq_log" );
+      connection->notify( "taopq_log", "not subscribed" );
+      TEST_ASSERT( events.empty() );
+      connection->reset_log_handler();
+      connection->listen( "taopq_log" );
+      connection->notify( "taopq_log", "logging disabled" );
+      TEST_ASSERT( events == std::vector< std::string >{ "global", "channel" } );
+      connection->unlisten( "taopq_log" );
+      connection->reset_notification_handler( "taopq_log" );
+      connection->reset_notification_handler();
+   }
+
    void run()
    {
       // overwrite the default with an environment variable if needed
       const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       const auto connection = tao::pq::connection::create( connection_string );
+      check_notification_logging( connection );
 
       TEST_EXECUTE( connection->set_notification_handler( handle_notification ) );
       TEST_EXECUTE( connection->listen( "FOO", handle_foo_notification ) );
