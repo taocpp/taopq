@@ -54,6 +54,47 @@ namespace
       TEST_ASSERT( events == std::vector< std::string >{ "result", "before", "result", "result", "replacement" } );
    }
 
+   void check_log_dispatch( tao::pq::connection& conn )
+   {
+      constexpr auto event = &tao::pq::log::connection_t::flush;
+      std::vector< std::string > events;
+      const auto call = [ & ] {
+         events.emplace_back( "call" );
+         return -1;
+      };
+      TEST_ASSERT( tao::pq::internal::connection_log( nullptr ).call( event, conn, call ) == -1 );
+      TEST_ASSERT( events == std::vector< std::string >{ "call" } );
+
+      events.clear();
+      auto log = std::make_shared< tao::pq::log >();
+      log->connection.flush = [ & ]( auto& ) {
+         events.emplace_back( "before" );
+         log.reset();
+         throw 1;
+      };
+      log->connection.flush.result = [ & ]( auto&, int value ) {
+         TEST_ASSERT( value == -1 );
+         events.emplace_back( "result" );
+         throw 2;
+      };
+      const auto logger = tao::pq::internal::connection_log( log );
+      TEST_ASSERT( logger.call( event, conn, call ) == -1 );
+      TEST_ASSERT( events == std::vector< std::string >{ "before", "call", "result" } );
+
+      events.clear();
+      try {
+         logger.call( event, conn, [ & ]() -> int {
+            events.emplace_back( "failure" );
+            throw 3;
+         } );
+         TEST_FAILED;
+      }
+      catch( int error ) {
+         TEST_ASSERT( error == 3 );
+      }
+      TEST_ASSERT( events == std::vector< std::string >{ "before", "failure" } );
+   }
+
    void check_logger_snapshots( const std::shared_ptr< tao::pq::connection >& conn )
    {
       std::vector< std::string > events;
@@ -510,6 +551,7 @@ namespace
       // open a connection to the database
       const auto conn = tao::pq::connection::create( connection_string );
       check_log_operation( conn );
+      check_log_dispatch( *conn );
       check_parameter_logging( conn );
       check_logger_snapshots( conn );
       check_connection_events( conn );

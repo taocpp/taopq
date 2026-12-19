@@ -21,9 +21,7 @@ namespace tao::pq
 
    void connection_pool::v_on_return( pq::connection& c ) const noexcept
    {
-      if( const auto log = log_handler() ) {
-         internal::invoke_log( log->connection_pool.release, *this, c );
-      }
+      internal::log_dispatch( log_handler(), &log::connection_pool ).invoke( &log::connection_pool_t::release, *this, c );
       c.reset_notification_handler();
       c.m_notification_handlers.clear();
       c.reset_log_handler();
@@ -32,9 +30,7 @@ namespace tao::pq
 
    void connection_pool::v_on_discard( pq::connection& c ) const noexcept
    {
-      if( const auto log = log_handler() ) {
-         internal::invoke_log( log->connection_pool.discard, *this, c );
-      }
+      internal::log_dispatch( log_handler(), &log::connection_pool ).invoke( &log::connection_pool_t::discard, *this, c );
    }
 
    connection_pool::connection_pool( const private_key /*unused*/, const std::string_view connection_info )
@@ -46,23 +42,18 @@ namespace tao::pq
    {
       auto poll = m_poll;
       auto result = try_get();
-      const auto log = log_handler();
+      const auto snapshot = log_handler();
+      const internal::log_dispatch logger( snapshot, &log::connection_pool );
       if( !result ) {
-         if( log ) {
-            internal::invoke_log( log->connection_pool.create, *this );
-         }
+         logger.invoke( &log::connection_pool_t::create, *this );
          try {
             result = internal::pool< pq::connection >::create();
          }
          catch( ... ) {
-            if( log ) {
-               internal::invoke_log( log->connection_pool.create_failed, *this );
-            }
+            logger.invoke( &log::connection_pool_t::create_failed, *this );
             throw;
          }
-         if( log ) {
-            internal::invoke_log( log->connection_pool.create.result, *this, *result );
-         }
+         logger.result( &log::connection_pool_t::create, *this, *result );
       }
       if( m_timeout ) {
          result->set_timeout( *m_timeout );
@@ -71,10 +62,8 @@ namespace tao::pq
          result->reset_timeout();
       }
       result->set_poll_callback( std::move( poll ) );
-      result->set_log_handler( log );
-      if( log ) {
-         internal::invoke_log( log->connection_pool.borrow, *this, *result );
-      }
+      result->set_log_handler( snapshot );
+      logger.invoke( &log::connection_pool_t::borrow, *this, *result );
       return result;
    }
 

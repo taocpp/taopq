@@ -33,9 +33,7 @@ namespace tao::pq
             }
          }
          catch( ... ) {
-            if( const auto log = c->log_handler() ) {
-               internal::invoke_log( log->table_reader.destructor_cleanup_failed, *this );
-            }
+            internal::log_dispatch( c->log_handler(), &log::table_reader ).invoke( &log::table_reader_t::destructor_cleanup_failed, *this );
          }
       }
    }

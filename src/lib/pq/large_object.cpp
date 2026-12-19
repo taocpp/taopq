@@ -40,15 +40,8 @@ namespace tao::pq
       template< auto Event, typename F, typename... Args >
       auto logged_call( connection& c, F call, Args... args ) noexcept
       {
-         const auto log = c.log_handler();
-         if( log ) {
-            internal::invoke_log( log->large_object.*Event, c, args... );
-         }
-         const auto result = call( c.underlying_raw_ptr(), args... );
-         if( log ) {
-            internal::invoke_log( ( log->large_object.*Event ).result, c, result );
-         }
-         return result;
+         const internal::log_dispatch logger( c.log_handler(), &log::large_object );
+         return logger.call( Event, c, [ & ] { return call( c.underlying_raw_ptr(), args... ); }, args... );
       }
 
    }  // namespace
@@ -113,9 +106,7 @@ namespace tao::pq
          close();
       }
       catch( ... ) {
-         if( const auto log = m_transaction->connection()->log_handler() ) {
-            internal::invoke_log( log->large_object.destructor_close_failed, *this );
-         }
+         internal::log_dispatch( m_transaction->connection()->log_handler(), &log::large_object ).invoke( &log::large_object_t::destructor_close_failed, *this );
       }
    }
 

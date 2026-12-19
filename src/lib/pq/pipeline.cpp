@@ -27,9 +27,7 @@ namespace tao::pq
       catch( ... ) {
          // Never send a sync implicitly. Queued work may have side effects.
          m_connection->invalidate();
-         if( const auto log = m_connection->log_handler() ) {
-            internal::invoke_log( log->pipeline.destructor_finish_failed, *this );
-         }
+         internal::log_dispatch( m_connection->log_handler(), &log::pipeline ).invoke( &log::pipeline_t::destructor_finish_failed, *this );
          current_transaction() = m_previous.get();
       }
    }

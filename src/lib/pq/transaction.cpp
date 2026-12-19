@@ -142,9 +142,7 @@ namespace tao::pq
    {
       auto result = execute( "COMMIT TRANSACTION" );
       if( std::string_view( PQcmdStatus( result.underlying_raw_ptr() ) ) == "ROLLBACK" ) {
-         if( const auto log = m_connection->log_handler() ) {
-            internal::invoke_log( log->transaction.commit_rolled_back, *this );
-         }
+         internal::log_dispatch( m_connection->log_handler(), &log::transaction ).invoke( &log::transaction_t::commit_rolled_back, *this );
          throw pq::error( "COMMIT rolled back an aborted transaction" );
       }
    }
@@ -184,9 +182,7 @@ namespace tao::pq
          v_rollback();
       }
       catch( ... ) {
-         if( const auto log = m_connection->log_handler() ) {
-            internal::invoke_log( log->transaction.destructor_rollback_failed, *this );
-         }
+         internal::log_dispatch( m_connection->log_handler(), &log::transaction ).invoke( &log::transaction_t::destructor_rollback_failed, *this );
       }
       v_reset();
    }

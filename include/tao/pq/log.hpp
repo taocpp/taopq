@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <functional>
 #include <ios>
+#include <memory>
 #include <utility>
 
 #include <libpq-fe.h>
@@ -226,6 +227,48 @@ namespace tao::pq
                // A logging failure must not change the outcome of an operation.
             }
          }
+      }
+
+      // Keep the selected group alive even if a callback replaces the logger.
+      template< typename Group >
+      class log_dispatch
+      {
+         std::shared_ptr< const Group > m_events;
+
+      public:
+         log_dispatch( const std::shared_ptr< log >& logger, Group log::* group ) noexcept
+            : m_events( logger, logger ? &( logger.get()->*group ) : nullptr )
+         {}
+
+         template< typename Event, typename... Args >
+         void invoke( Event Group::* event, Args&&... args ) const noexcept
+         {
+            if( m_events ) {
+               invoke_log( m_events.get()->*event, std::forward< Args >( args )... );
+            }
+         }
+
+         template< typename Event, typename... Args >
+         void result( Event Group::* event, Args&&... args ) const noexcept
+         {
+            if( m_events ) {
+               invoke_log( ( m_events.get()->*event ).result, std::forward< Args >( args )... );
+            }
+         }
+
+         template< typename Event, typename Object, typename F, typename... Args >
+         auto call( Event Group::* event, Object& object, F&& f, Args&&... args ) const
+         {
+            invoke( event, object, std::forward< Args >( args )... );
+            const auto value = std::forward< F >( f )();
+            result( event, object, value );
+            return value;
+         }
+      };
+
+      [[nodiscard]] inline auto connection_log( const std::shared_ptr< log >& logger ) noexcept
+      {
+         return log_dispatch( logger, &log::connection );
       }
 
    }  // namespace internal
