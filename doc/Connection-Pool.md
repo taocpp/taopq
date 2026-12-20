@@ -192,7 +192,7 @@ void tao::pq::connection_pool::erase_invalid();
 The default implementation for polling uses `poll()` or `WSAPoll()`, depending on your system.
 This callback can be customized to support other I/O frameworks, e.g. Boost.Asio.
 
-To access the current default callback for borrowed connections you can call the `poll_callback()`-method.
+`poll_callback()` returns a const reference to the pool’s default polling callback. Copy it if you need to keep the current callback after replacement, reset, or destruction of the pool.
 
 ```c++
 auto poll_callback() const noexcept

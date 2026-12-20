@@ -137,7 +137,7 @@ namespace tao::pq
 
       [[nodiscard]] auto error_message() const -> const char*;
 
-      [[nodiscard]] auto poll_callback() const noexcept -> decltype( auto )
+      [[nodiscard]] auto poll_callback() const noexcept -> const std::function< poll::callback >&
       {
          return m_poll;
       }
@@ -152,7 +152,7 @@ namespace tao::pq
          m_poll = internal::poll;
       }
 
-      [[nodiscard]] auto notification_handler() const noexcept -> decltype( auto )
+      [[nodiscard]] auto notification_handler() const noexcept -> const std::function< void( const notification& ) >&
       {
          return m_notification_handler;
       }

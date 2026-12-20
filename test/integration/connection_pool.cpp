@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cstddef>
 #include <exception>
+#include <functional>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -174,6 +175,41 @@ namespace
    }
    // LCOV_EXCL_STOP
 
+   void check_callback_getters( const std::shared_ptr< tao::pq::connection_pool >& pool )
+   {
+      struct throwing_copy
+      {
+         throwing_copy() = default;
+         throwing_copy( throwing_copy&& ) noexcept = default;
+         throwing_copy( const throwing_copy& )
+         {
+            throw std::runtime_error( "unexpected callback copy" );
+         }
+
+         auto operator()( int, bool, int ) const -> tao::pq::poll::status
+         {
+            return tao::pq::poll::status::again;
+         }
+
+         void operator()( const tao::pq::notification& ) const {}
+      };
+
+      // Checkout intentionally copies the pool default, so borrow before installing it.
+      const auto conn = pool->connection();
+      using poll_ref = const std::function< tao::pq::poll::callback >&;
+      using notification_ref = const std::function< void( const tao::pq::notification& ) >&;
+      static_assert( std::is_same_v< decltype( pool->poll_callback() ), poll_ref > );
+      static_assert( std::is_same_v< decltype( conn->poll_callback() ), poll_ref > );
+      static_assert( std::is_same_v< decltype( conn->notification_handler() ), notification_ref > );
+
+      pool->set_poll_callback( throwing_copy{} );
+      conn->set_poll_callback( throwing_copy{} );
+      conn->set_notification_handler( throwing_copy{} );
+      TEST_ASSERT( pool->poll_callback().target< throwing_copy >() );
+      TEST_ASSERT( conn->poll_callback().target< throwing_copy >() );
+      TEST_ASSERT( conn->notification_handler().target< throwing_copy >() );
+   }
+
    void check_callback_ownership( const std::shared_ptr< tao::pq::connection_pool >& pool )
    {
       std::weak_ptr< int > captures;
@@ -307,6 +343,7 @@ namespace
       const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
 
       check_lifecycle( tao::pq::connection_pool::create< test_connection_pool >( connection_string ) );
+      check_callback_getters( tao::pq::connection_pool::create( connection_string ) );
       check_pool_logger( tao::pq::connection_pool::create( connection_string ) );
 
       const auto pool = tao::pq::connection_pool::create< limited_connection_pool >( connection_string );

@@ -80,7 +80,7 @@ namespace tao::pq
          m_timeout = std::nullopt;
       }
 
-      [[nodiscard]] auto poll_callback() const noexcept -> decltype( auto )
+      [[nodiscard]] auto poll_callback() const noexcept -> const std::function< poll::callback >&
       {
          return m_poll;
       }

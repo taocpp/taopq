@@ -122,10 +122,10 @@ namespace tao::pq
       void notify( const std::string_view channel );
       void notify( const std::string_view channel, const std::string_view payload );
 
-      auto notification_handler()
-         -> std::function< void( const notification& ) >;
+      auto notification_handler() const noexcept
+         -> const std::function< void( const notification& ) >&;
 
-      void set_notification_handler( const std::function< void( const notification& ) >& handler );
+      void set_notification_handler( std::function< void( const notification& ) > handler ) noexcept;
       void reset_notification_handler() noexcept;
 
       auto notification_handler( const std::string_view channel )
@@ -307,11 +307,11 @@ Processing received messages requires you to register a notification handler.
 Each connection has its own notification handler.
 The notification handler is managed by a `std::function< void( const tao::pq::notification& >` object.
 
-The currently active notification handler is returned by the `notification_handler()`-method.
+The no-argument `notification_handler()` returns a const reference to the global handler. Copy it if you need to keep the current handler after replacement, reset, or destruction of the connection.
 
 ```c++
-auto tao::pq::connection::notification_handler()
-   -> std::function< void( const tao::pq::notification& ) >;
+auto tao::pq::connection::notification_handler() const noexcept
+   -> const std::function< void( const tao::pq::notification& ) >&;
 ```
 
 If no notification handler is set, the [`std::function`➚](https://en.cppreference.com/w/cpp/utility/functional/function) will be empty.
@@ -319,7 +319,7 @@ If no notification handler is set, the [`std::function`➚](https://en.cpprefere
 Setting a notification handler is done by calling the `set_notification_handler()`-method.
 
 ```c++
-void tao::pq::connection::set_notification_handler( const std::function< void( const tao::pq::notification& ) >& handler );
+void tao::pq::connection::set_notification_handler( std::function< void( const tao::pq::notification& ) > handler ) noexcept;
 ```
 
 If you want to deregister the current notification handler, you can call the `reset_notification_handler()`-method.
@@ -472,7 +472,7 @@ Invalidation is reported once per connection. For example, a timeout while abort
 The default implementation for polling uses `poll()` or `WSAPoll()`, depending on your system.
 This callback can be customized to support other I/O frameworks, e.g. Boost.Asio.
 
-To access the currently active callback you can call the `poll_callback()`-method.
+`poll_callback()` returns a const reference to the polling callback. Copy it if you need to keep the current callback after replacement, reset, or destruction of the connection.
 
 ```c++
 auto poll_callback() const noexcept
