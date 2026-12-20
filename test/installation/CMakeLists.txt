@@ -24,9 +24,30 @@ add_test(NAME installed_package COMMAND consumer)
 option(TAOPQ_TEST_PKG_CONFIG "Test the installed pkg-config metadata" OFF)
 if(TAOPQ_TEST_PKG_CONFIG)
   find_package(PkgConfig REQUIRED)
+
+  # Prefer the installation selected by find_package, retaining libpq's search path.
+  file(REAL_PATH "${taopq_DIR}/../../pkgconfig" pc_dir)
+  file(TO_CMAKE_PATH "$ENV{PKG_CONFIG_PATH}" pc_path)
+  list(PREPEND pc_path "${pc_dir}")
+  cmake_path(CONVERT "${pc_path}" TO_NATIVE_PATH_LIST pc_path)
+  set(ENV{PKG_CONFIG_PATH} "${pc_path}")
   pkg_check_modules(TAOPQ REQUIRED IMPORTED_TARGET "taopq=${taopq_VERSION}")
 
-  pkg_get_variable(pc_dir taopq pcfiledir)
+  pkg_get_variable(resolved_dir taopq pcfiledir)
+  file(REAL_PATH "${resolved_dir}" resolved_dir)
+  if(NOT resolved_dir STREQUAL pc_dir)
+    message(FATAL_ERROR "Expected taopq.pc in ${pc_dir}, found it in ${resolved_dir}")
+  endif()
+
+  get_target_property(configs taocpp::taopq IMPORTED_CONFIGURATIONS)
+  foreach(config IN LISTS configs)
+    get_target_property(archive taocpp::taopq IMPORTED_LOCATION_${config})
+    file(REAL_PATH "${archive}" archive)
+    if(NOT archive IN_LIST TAOPQ_LINK_LIBRARIES)
+      message(FATAL_ERROR "Expected ${archive} in pkg-config libraries: ${TAOPQ_LINK_LIBRARIES}")
+    endif()
+  endforeach()
+
   add_test(NAME pkg_config_requires
     COMMAND "${PKG_CONFIG_EXECUTABLE}" ${PKG_CONFIG_ARGN} --print-requires taopq
   )

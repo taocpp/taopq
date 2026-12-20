@@ -190,6 +190,9 @@ jobs:
       run: |
         cmake --install build/dev --prefix "$RUNNER_TEMP/taopq"
         mv "$RUNNER_TEMP/taopq" "$RUNNER_TEMP/relocated"
+        # A competing installation of the same version must not win pkg-config lookup.
+        cmake --install build/dev --prefix "$RUNNER_TEMP/other"
+        export PKG_CONFIG_PATH="$RUNNER_TEMP/other/lib/pkgconfig"
         cmake -S test/installation -B build/consumer -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/relocated" -DTAOPQ_TEST_PKG_CONFIG=ON
         cmake --build build/consumer
         ctest --test-dir build/consumer --output-on-failure --no-tests=error
