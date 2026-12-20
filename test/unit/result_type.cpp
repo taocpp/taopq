@@ -2,11 +2,14 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include "utils/macros.hpp"
+
 #include <array>
 #include <list>
 #include <optional>
 #include <set>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -22,6 +25,10 @@ static_assert( tao::pq::result_type< bool > );
 static_assert( tao::pq::result_type< char > );
 static_assert( tao::pq::result_type< signed char > );
 static_assert( tao::pq::result_type< unsigned char > );
+static_assert( !tao::pq::result_type< wchar_t > );
+static_assert( !tao::pq::result_type< char8_t > );
+static_assert( !tao::pq::result_type< char16_t > );
+static_assert( !tao::pq::result_type< char32_t > );
 
 static_assert( tao::pq::result_type< short > );
 static_assert( tao::pq::result_type< unsigned short > );
@@ -113,5 +120,17 @@ static_assert( !tao::pq::result_type< example::user2 > );  // not registered
 
 auto main() -> int
 {
+   try {
+      std::ignore = tao::pq::result_traits< int >::from( "42x" );
+      TEST_FAILED;
+   }
+   catch( const std::invalid_argument& ) {
+   }
+   try {
+      std::ignore = tao::pq::result_traits< unsigned long long >::from( "18446744073709551616" );
+      TEST_FAILED;
+   }
+   catch( const std::out_of_range& ) {
+   }
    return 0;
 }

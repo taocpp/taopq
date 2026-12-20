@@ -20,7 +20,6 @@
 #include <vector>
 
 #include <tao/pq.hpp>
-#include <tao/pq/internal/from_chars.hpp>
 
 static_assert( !tao::pq::parameter_type< void > );
 
@@ -126,7 +125,7 @@ namespace
    {
       constexpr tao::pq::parameter_traits< T > low( std::numeric_limits< T >::min() );
       constexpr tao::pq::parameter_traits< T > high( std::numeric_limits< T >::max() );
-      return tao::pq::internal::from_chars< T >( low.template value< 0 >() ) == std::numeric_limits< T >::min() && tao::pq::internal::from_chars< T >( high.template value< 0 >() ) == std::numeric_limits< T >::max();
+      return tao::pq::result_traits< T >::from( low.template value< 0 >() ) == std::numeric_limits< T >::min() && tao::pq::result_traits< T >::from( high.template value< 0 >() ) == std::numeric_limits< T >::max();
    }
 
    static_assert( check_integer< signed char >() );
@@ -202,9 +201,6 @@ auto main() -> int
       number.copy_to< 0 >( data );
       TEST_ASSERT( data == "-42,-42" );
    }
-
-   TEST_THROWS( tao::pq::internal::from_chars< int >( "42x" ) );
-   TEST_THROWS( tao::pq::internal::from_chars< unsigned long long >( "18446744073709551616" ) );
 
    {
       using input = std::optional< optional_value >;

@@ -11,7 +11,6 @@
 #include <string>
 
 #include <tao/pq/binary.hpp>
-#include <tao/pq/internal/from_chars.hpp>
 #include <tao/pq/internal/resize_uninitialized.hpp>
 #include <tao/pq/internal/strtox.hpp>
 
@@ -75,56 +74,6 @@ namespace tao::pq
          throw std::runtime_error( std::format( "invalid value in tao::pq::result_traits<char> for input: {}", value ) );
       }
       return value[ 0 ];
-   }
-
-   auto result_traits< signed char >::from( const char* value ) -> signed char
-   {
-      return internal::from_chars< signed char >( value );
-   }
-
-   auto result_traits< unsigned char >::from( const char* value ) -> unsigned char
-   {
-      return internal::from_chars< unsigned char >( value );
-   }
-
-   auto result_traits< short >::from( const char* value ) -> short
-   {
-      return internal::from_chars< short >( value );
-   }
-
-   auto result_traits< unsigned short >::from( const char* value ) -> unsigned short
-   {
-      return internal::from_chars< unsigned short >( value );
-   }
-
-   auto result_traits< int >::from( const char* value ) -> int
-   {
-      return internal::from_chars< int >( value );
-   }
-
-   auto result_traits< unsigned >::from( const char* value ) -> unsigned
-   {
-      return internal::from_chars< unsigned >( value );
-   }
-
-   auto result_traits< long >::from( const char* value ) -> long
-   {
-      return internal::from_chars< long >( value );
-   }
-
-   auto result_traits< unsigned long >::from( const char* value ) -> unsigned long
-   {
-      return internal::from_chars< unsigned long >( value );
-   }
-
-   auto result_traits< long long >::from( const char* value ) -> long long
-   {
-      return internal::from_chars< long long >( value );
-   }
-
-   auto result_traits< unsigned long long >::from( const char* value ) -> unsigned long long
-   {
-      return internal::from_chars< unsigned long long >( value );
    }
 
    auto result_traits< float >::from( const char* value ) -> float

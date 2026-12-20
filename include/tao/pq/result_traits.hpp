@@ -14,6 +14,8 @@
 #include <tao/pq/binary.hpp>
 #include <tao/pq/bind.hpp>
 #include <tao/pq/internal/exclusive_scan.hpp>
+#include <tao/pq/internal/from_chars.hpp>
+#include <tao/pq/internal/integer_type.hpp>
 #include <tao/pq/is_aggregate.hpp>
 
 namespace tao::pq
@@ -73,64 +75,13 @@ namespace tao::pq
       [[nodiscard]] static auto from( const char* value ) -> char;
    };
 
-   template<>
-   struct result_traits< signed char >
+   template< internal::integer_type T >
+   struct result_traits< T >
    {
-      [[nodiscard]] static auto from( const char* value ) -> signed char;
-   };
-
-   template<>
-   struct result_traits< unsigned char >
-   {
-      [[nodiscard]] static auto from( const char* value ) -> unsigned char;
-   };
-
-   template<>
-   struct result_traits< short >
-   {
-      [[nodiscard]] static auto from( const char* value ) -> short;
-   };
-
-   template<>
-   struct result_traits< unsigned short >
-   {
-      [[nodiscard]] static auto from( const char* value ) -> unsigned short;
-   };
-
-   template<>
-   struct result_traits< int >
-   {
-      [[nodiscard]] static auto from( const char* value ) -> int;
-   };
-
-   template<>
-   struct result_traits< unsigned >
-   {
-      [[nodiscard]] static auto from( const char* value ) -> unsigned;
-   };
-
-   template<>
-   struct result_traits< long >
-   {
-      [[nodiscard]] static auto from( const char* value ) -> long;
-   };
-
-   template<>
-   struct result_traits< unsigned long >
-   {
-      [[nodiscard]] static auto from( const char* value ) -> unsigned long;
-   };
-
-   template<>
-   struct result_traits< long long >
-   {
-      [[nodiscard]] static auto from( const char* value ) -> long long;
-   };
-
-   template<>
-   struct result_traits< unsigned long long >
-   {
-      [[nodiscard]] static auto from( const char* value ) -> unsigned long long;
+      [[nodiscard]] static constexpr auto from( const char* value ) -> T
+      {
+         return internal::from_chars< T >( value );
+      }
    };
 
    template<>

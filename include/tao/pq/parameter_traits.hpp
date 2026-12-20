@@ -20,6 +20,7 @@
 
 #include <tao/pq/binary.hpp>
 #include <tao/pq/bind.hpp>
+#include <tao/pq/internal/integer_type.hpp>
 #include <tao/pq/internal/parameter_traits_helper.hpp>
 #include <tao/pq/null.hpp>
 #include <tao/pq/oid.hpp>
@@ -63,15 +64,6 @@ namespace tao::pq
 #endif
          }
       }
-
-      // clang-format off
-      template< typename T >
-      concept integer_parameter = std::same_as< T, signed char > || std::same_as< T, unsigned char > ||
-                                  std::same_as< T, short > || std::same_as< T, unsigned short > ||
-                                  std::same_as< T, int > || std::same_as< T, unsigned int > ||
-                                  std::same_as< T, long > || std::same_as< T, unsigned long > ||
-                                  std::same_as< T, long long > || std::same_as< T, unsigned long long >;
-      // clang-format on
 
       template< typename T >
       concept parameter_type_has_element = requires( const parameter_traits< std::decay_t< T > >& t, std::string& s ) {
@@ -209,7 +201,7 @@ namespace tao::pq
       }
    };
 
-   template< internal::integer_parameter T >
+   template< internal::integer_type T >
    struct parameter_traits< T >
       : internal::to_chars_helper
    {
