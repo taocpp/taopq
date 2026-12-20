@@ -10,6 +10,10 @@ on:
       - 'README.md'
       - 'doc/**'
 
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: '4'
+  CTEST_PARALLEL_LEVEL: '4'
+
 jobs:
   code-coverage:
     runs-on: ubuntu-24.04
@@ -49,10 +53,10 @@ jobs:
       run: cmake --preset ci -DCMAKE_CXX_FLAGS="-coverage" -DTAOPQ_BUILD_EXAMPLES=OFF
 
     - name: Build project files
-      run: cmake --build --preset ci --parallel 4
+      run: cmake --build --preset ci
 
     - name: Run tests
-      run: ctest --preset ci --parallel 4
+      run: ctest --preset ci
 
     - uses: codecov/codecov-action@v5
       with:

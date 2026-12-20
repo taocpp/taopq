@@ -10,6 +10,10 @@ on:
       - 'README.md'
       - 'doc/**'
 
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: '4'
+  CTEST_PARALLEL_LEVEL: '4'
+
 jobs:
   xcode-macos-15:
     runs-on: macos-15
@@ -31,10 +35,10 @@ jobs:
       run: cmake --preset ci -DCMAKE_INSTALL_PREFIX=${{ github.workspace }}/taopq-install -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/.github/conan/build/Release/generators/conan_toolchain.cmake
 
     - name: Build project files
-      run: cmake --build --preset ci --parallel 4
+      run: cmake --build --preset ci
 
     - name: Run tests
-      run: ctest --preset ci --parallel 4
+      run: ctest --preset ci
 
     - name: Run examples
       run: cmake --build --preset ci --target examples

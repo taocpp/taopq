@@ -10,6 +10,9 @@ on:
       - 'README.md'
       - 'doc/**'
 
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: '4'
+
 jobs:
   clang-tidy:
     runs-on: ubuntu-24.04
@@ -26,7 +29,7 @@ jobs:
       run: cmake --preset dev -DTAOPQ_BUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF
 
     - name: Build project files
-      run: cmake --build --preset dev --parallel 4
+      run: cmake --build --preset dev
 
     - name: Run clang-tidy
       run: run-clang-tidy -p build/dev/

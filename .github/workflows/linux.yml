@@ -10,6 +10,10 @@ on:
       - 'README.md'
       - 'doc/**'
 
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: '4'
+  CTEST_PARALLEL_LEVEL: '4'
+
 jobs:
   linux-next:
     strategy:
@@ -69,10 +73,10 @@ jobs:
       run: cmake --preset ci -DCMAKE_INSTALL_PREFIX=${{ github.workspace }}/taopq-install
 
     - name: Build project files
-      run: cmake --build --preset ci --parallel 4
+      run: cmake --build --preset ci
 
     - name: Run tests
-      run: ctest --preset ci --parallel 4
+      run: ctest --preset ci
 
     - name: Run examples
       run: cmake --build --preset ci --target examples
@@ -117,10 +121,10 @@ jobs:
       run: cmake --preset ci -DCMAKE_CXX_FLAGS="-D_GLIBCXX_USE_CXX11_ABI=0"
 
     - name: Build project files
-      run: cmake --build --preset ci --parallel 4
+      run: cmake --build --preset ci
 
     - name: Run tests
-      run: ctest --preset ci --parallel 4
+      run: ctest --preset ci
 
   linux-clang-extra:
     strategy:
@@ -161,16 +165,15 @@ jobs:
       run: cmake --preset ci -DCMAKE_CXX_FLAGS="${{ matrix.flags }}"
 
     - name: Build project files
-      run: cmake --build --preset ci --parallel 4
+      run: cmake --build --preset ci
 
     - name: Run tests
-      run: ctest --preset ci --parallel 4
+      run: ctest --preset ci
 
   minimum-cmake:
     runs-on: ubuntu-24.04
     env:
       CXX: g++-13
-      CMAKE_BUILD_PARALLEL_LEVEL: '4'
     steps:
     - uses: actions/checkout@v5
     - name: Install CMake 3.25 and libpq
@@ -183,7 +186,8 @@ jobs:
     - name: Build and test without a database
       run: |
         cmake --preset dev -DBUILD_SHARED_LIBS=ON -DTAOPQ_BUILD_INTEGRATION_TESTS=OFF -DCMAKE_INSTALL_LIBDIR=lib
-        cmake --workflow --preset dev
+        cmake --build --preset dev
+        ctest --preset dev
     - name: Test relocated installation with CMake and pkg-config
       run: |
         cmake --install build/dev --prefix "$RUNNER_TEMP/taopq"

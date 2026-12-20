@@ -10,6 +10,9 @@ on:
       - 'README.md'
       - 'doc/**'
 
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: '4'
+
 jobs:
   clang-analyze:
     runs-on: ubuntu-24.04
@@ -26,4 +29,4 @@ jobs:
       run: scan-build cmake --preset ci
 
     - name: Build project files
-      run: scan-build cmake --build --preset ci --parallel 4
+      run: scan-build cmake --build --preset ci

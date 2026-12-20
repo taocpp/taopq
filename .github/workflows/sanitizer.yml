@@ -10,6 +10,10 @@ on:
       - 'README.md'
       - 'doc/**'
 
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: '4'
+  CTEST_PARALLEL_LEVEL: '4'
+
 jobs:
   sanitizer:
     strategy:
@@ -51,7 +55,7 @@ jobs:
       run: cmake --preset ${{ matrix.preset }}
 
     - name: Build project files
-      run: cmake --build --preset ${{ matrix.preset }} --parallel 4
+      run: cmake --build --preset ${{ matrix.preset }}
 
     - name: Run tests
-      run: ctest --preset ${{ matrix.preset }} --parallel 4
+      run: ctest --preset ${{ matrix.preset }}
