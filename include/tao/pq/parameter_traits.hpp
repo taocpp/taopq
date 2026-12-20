@@ -427,9 +427,10 @@ namespace tao::pq
             buf[ pos++ ] = '\\';
             buf[ pos++ ] = '\\';
             buf[ pos++ ] = 'x';
-            for( auto c : m_v ) {
-               buf[ pos++ ] = hex[ static_cast< unsigned char >( c ) >> 4 ];
-               buf[ pos++ ] = hex[ static_cast< unsigned char >( c ) & 15 ];
+            for( const auto c : m_v ) {
+               const auto byte = std::to_integer< unsigned char >( c );
+               buf[ pos++ ] = hex[ byte >> 4 ];
+               buf[ pos++ ] = hex[ byte & 15 ];
             }
             return buf_size;
          } );

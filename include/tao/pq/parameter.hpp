@@ -102,7 +102,7 @@ namespace tao::pq
       template< std::size_t... Is >
       void fill( const auto& t, std::index_sequence< Is... > /*unused*/ )
       {
-         ( ( m_types[ m_size + Is ] = static_cast< Oid >( t.template type< Is >() ) ), ... );
+         ( ( m_types[ m_size + Is ] = std::to_underlying( t.template type< Is >() ) ), ... );
          ( ( m_values[ m_size + Is ] = t.template value< Is >() ), ... );
          ( ( m_lengths[ m_size + Is ] = t.template length< Is >() ), ... );
          ( ( m_formats[ m_size + Is ] = t.template format< Is >() ), ... );

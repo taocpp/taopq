@@ -230,6 +230,8 @@ namespace
       {
          const auto transaction = connection->transaction();
          const auto oid = tao::pq::large_object::create( transaction );
+         tao::pq::large_object::remove( transaction, oid );
+         TEST_ASSERT( tao::pq::large_object::create( transaction, oid ) == oid );
          TEST_THROWS( tao::pq::large_object::create( transaction, oid ) );
       }
 

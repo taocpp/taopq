@@ -54,7 +54,7 @@ namespace tao::pq
 
    auto large_object::create( const std::shared_ptr< transaction >& transaction, const oid desired_id ) -> oid
    {
-      const oid id = logged_call< &events::create >( *transaction->connection(), []( PGconn* c, oid requested ) { return static_cast< oid >( lo_create( c, static_cast< Oid >( requested ) ) ); }, desired_id );
+      const oid id = logged_call< &events::create >( *transaction->connection(), []( PGconn* c, oid requested ) { return static_cast< oid >( lo_create( c, std::to_underlying( requested ) ) ); }, desired_id );
       if( id == oid::invalid ) {
          throw std::runtime_error( std::format( "tao::pq::large_object::create() failed: {}", transaction->connection()->error_message() ) );
       }
@@ -63,7 +63,7 @@ namespace tao::pq
 
    void large_object::remove( const std::shared_ptr< transaction >& transaction, const oid id )
    {
-      const auto result = logged_call< &events::remove >( *transaction->connection(), []( PGconn* c, oid target ) { return lo_unlink( c, static_cast< Oid >( target ) ); }, id );
+      const auto result = logged_call< &events::remove >( *transaction->connection(), []( PGconn* c, oid target ) { return lo_unlink( c, std::to_underlying( target ) ); }, id );
       if( result == -1 ) {
          throw std::runtime_error( std::format( "tao::pq::large_object::remove() failed: {}", transaction->connection()->error_message() ) );
       }
@@ -71,7 +71,7 @@ namespace tao::pq
 
    auto large_object::import_file( const std::shared_ptr< transaction >& transaction, const char* filename, const oid desired_id ) -> oid
    {
-      const oid id = logged_call< &events::import_file >( *transaction->connection(), [ filename ]( PGconn* c, oid requested ) { return static_cast< oid >( lo_import_with_oid( c, filename, static_cast< Oid >( requested ) ) ); }, desired_id );
+      const oid id = logged_call< &events::import_file >( *transaction->connection(), [ filename ]( PGconn* c, oid requested ) { return static_cast< oid >( lo_import_with_oid( c, filename, std::to_underlying( requested ) ) ); }, desired_id );
       if( id == oid::invalid ) {
          throw std::runtime_error( std::format( "tao::pq::large_object::import_file() failed: {}", transaction->connection()->error_message() ) );
       }
@@ -80,7 +80,7 @@ namespace tao::pq
 
    void large_object::export_file( const std::shared_ptr< transaction >& transaction, const oid id, const char* filename )
    {
-      const auto result = logged_call< &events::export_file >( *transaction->connection(), [ filename ]( PGconn* c, oid target ) { return lo_export( c, static_cast< Oid >( target ), filename ); }, id );
+      const auto result = logged_call< &events::export_file >( *transaction->connection(), [ filename ]( PGconn* c, oid target ) { return lo_export( c, std::to_underlying( target ), filename ); }, id );
       if( result == -1 ) {
          throw std::runtime_error( std::format( "tao::pq::large_object::export_file() failed: {}", transaction->connection()->error_message() ) );
       }
@@ -88,7 +88,7 @@ namespace tao::pq
 
    large_object::large_object( const std::shared_ptr< transaction >& transaction, const oid id, const std::ios_base::openmode m )
       : m_transaction( transaction ),
-        m_fd( logged_call< &events::open >( *transaction->connection(), []( PGconn* c, oid target, std::ios_base::openmode mode ) { return lo_open( c, static_cast< Oid >( target ), to_mode( mode ) ); }, id, m ) )
+        m_fd( logged_call< &events::open >( *transaction->connection(), []( PGconn* c, oid target, std::ios_base::openmode mode ) { return lo_open( c, std::to_underlying( target ), to_mode( mode ) ); }, id, m ) )
    {
       if( m_fd == -1 ) {
          throw std::runtime_error( std::format( "tao::pq::large_object::open() failed: {}", transaction->connection()->error_message() ) );

@@ -66,7 +66,7 @@ namespace tao::pq
                          std::index_sequence< Is... > /*unused*/,
                          const auto&... ts )
       {
-         const Oid types[] = { static_cast< Oid >( ts...[ Os ].template type< Is >() )... };
+         const Oid types[] = { std::to_underlying( ts...[ Os ].template type< Is >() )... };
          const char* const values[] = { ts...[ Os ].template value< Is >()... };
          const int lengths[] = { ts...[ Os ].template length< Is >()... };
          const int formats[] = { ts...[ Os ].template format< Is >()... };
@@ -88,7 +88,7 @@ namespace tao::pq
                          std::index_sequence< Is... > /*unused*/,
                          const std::tuple< Ts... >& tuple )
       {
-         const Oid types[] = { static_cast< Oid >( std::get< Os >( tuple ).template type< Is >() )... };
+         const Oid types[] = { std::to_underlying( std::get< Os >( tuple ).template type< Is >() )... };
          const char* const values[] = { std::get< Os >( tuple ).template value< Is >()... };
          const int lengths[] = { std::get< Os >( tuple ).template length< Is >()... };
          const int formats[] = { std::get< Os >( tuple ).template format< Is >()... };

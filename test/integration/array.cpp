@@ -116,6 +116,7 @@ namespace
          using type = std::vector< tao::pq::binary >;
          const type v = { tao::pq::to_binary( "1" ),
                           tao::pq::binary(),
+                          tao::pq::binary{ std::byte{ 0x00 }, std::byte{ 0x0f }, std::byte{ 0x80 }, std::byte{ 0xab }, std::byte{ 0xf0 } },
                           tao::pq::binary( 4096, std::byte{ 0xff } ),
                           tao::pq::to_binary( "F\"O\\O" ),
                           tao::pq::to_binary( "NU\0LL" ) };

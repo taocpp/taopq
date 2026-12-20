@@ -7,6 +7,7 @@
 
 #include <exception>
 #include <iostream>
+#include <string>
 #include <utility>
 
 #include <tao/pq.hpp>
@@ -20,6 +21,15 @@ namespace
 
       // open a connection to the database
       const auto conn = tao::pq::connection::create( connection_string );
+
+      {
+         const auto sql = "SELECT pg_typeof($1) = 'text'::regtype AND pg_typeof($2) = 'bytea'::regtype";
+         const std::string text = "abc";
+         const auto bytes = tao::pq::to_binary_view( text );
+         TEST_ASSERT( conn->execute( sql, text, bytes ).as< bool >() );
+         const tao::pq::parameter params( text, bytes );
+         TEST_ASSERT( conn->execute( sql, params ).as< bool >() );
+      }
 
       // execute statements
       conn->execute( "DROP TABLE IF EXISTS tao_parameter_test" );
