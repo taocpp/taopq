@@ -40,6 +40,7 @@ namespace tao::pq
    {
    private:
       friend class connection;
+      friend class row;
       friend class table_reader;
       friend class table_writer;
       friend class transaction_base;
@@ -49,6 +50,7 @@ namespace tao::pq
       const std::size_t m_rows;
 
       void check_row( const std::size_t row ) const;
+      [[nodiscard]] auto get_nullable( std::size_t row, std::size_t column ) const -> const char*;
 
       explicit result( PGresult* pgresult );
 

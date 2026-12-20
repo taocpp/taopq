@@ -78,6 +78,13 @@ namespace tao::pq
       return m_result->is_null( m_row, m_offset + column );
    }
 
+   auto row::get_nullable( const std::size_t column ) const -> const char*
+   {
+      ensure_column( column );
+      assert( m_result );
+      return m_result->get_nullable( m_row, m_offset + column );
+   }
+
    auto row::get( const std::size_t column ) const -> const char*
    {
       ensure_column( column );

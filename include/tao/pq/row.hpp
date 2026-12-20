@@ -47,6 +47,9 @@ namespace tao::pq
 
       void ensure_column( const std::size_t column ) const;
 
+   private:
+      [[nodiscard]] auto get_nullable( std::size_t column ) const -> const char*;
+
    public:
       [[nodiscard]] auto slice( const std::size_t offset, const std::size_t in_columns ) const -> row;
 
@@ -194,11 +197,14 @@ namespace tao::pq
       [[nodiscard]] auto get( const std::size_t column ) const -> T
       {
          if constexpr( requires { result_traits< T >::null(); } ) {
-            if( is_null( column ) ) {
-               return result_traits< T >::null();
+            if( const auto* value = get_nullable( column ) ) {
+               return result_traits< T >::from( value );
             }
+            return result_traits< T >::null();
          }
-         return result_traits< T >::from( get( column ) );
+         else {
+            return result_traits< T >::from( get( column ) );
+         }
       }
 
       template< result_type_composite T >

@@ -9,6 +9,7 @@
 #include <iostream>
 #include <optional>
 #include <ranges>
+#include <stdexcept>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -85,6 +86,16 @@ namespace
          TEST_ASSERT( slice.at( 0 ).name() == "b" );
          TEST_ASSERT( slice.at( "b" ).as< int >() == 2 );
          TEST_ASSERT( slice[ "c" ].is_null() );
+         TEST_ASSERT( slice.optional< int >( 0 ) == 2 );
+         TEST_ASSERT( !slice.optional< int >( 1 ) );
+         TEST_THROWS( slice.optional< int >( 2 ) );
+         try {
+            std::ignore = slice.get< int >( 1 );
+            TEST_FAILED;
+         }
+         catch( const std::runtime_error& e ) {
+            TEST_ASSERT( std::string_view( e.what() ) == "unexpected NULL value in row 0 column 2/'c'" );
+         }
          TEST_THROWS( slice.at( "d" ) );
          TEST_THROWS( slice.name( 2 ) );
       }
