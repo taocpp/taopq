@@ -149,7 +149,7 @@ namespace tao::pq
       template< std::size_t N >
       void bind_impl( parameter< N >& p )
       {
-         bind_impl( const_cast< const parameter< N >& >( p ) );
+         bind_impl( std::as_const( p ) );
       }
 
       template< std::size_t N >

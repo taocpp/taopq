@@ -31,6 +31,15 @@ namespace
          TEST_ASSERT( conn->execute( sql, params ).as< bool >() );
       }
 
+      {
+         tao::pq::parameter< 2 > source( 4, 2 );
+         tao::pq::parameter< 4 > combined;
+         combined.bind( source, std::as_const( source ) );
+         TEST_ASSERT( conn->execute( "SELECT $1::text || $2 || $3 || $4", combined ).as< int >() == 4242 );
+         combined.reset();
+         TEST_ASSERT( conn->execute( "SELECT $1::text || $2", source ).as< int >() == 42 );
+      }
+
       // execute statements
       conn->execute( "DROP TABLE IF EXISTS tao_parameter_test" );
       conn->execute( "CREATE TABLE tao_parameter_test ( name TEXT PRIMARY KEY, age INTEGER NOT NULL )" );
