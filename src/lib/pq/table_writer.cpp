@@ -4,7 +4,6 @@
 
 #include <tao/pq/table_writer.hpp>
 
-#include <chrono>
 #include <cstddef>
 #include <memory>
 #include <stdexcept>
@@ -36,29 +35,7 @@ namespace tao::pq
 
    void table_writer::check_result()
    {
-      const auto end = m_transaction->connection()->timeout_end();
-      const auto result = m_transaction->connection()->get_result( end );
-      switch( PQresultStatus( result.get() ) ) {
-         case PGRES_COPY_IN:
-            break;
-
-         case PGRES_COPY_OUT:
-            std::ignore = m_transaction->connection()->finish_copy( connection::copy_end::cancel, end );
-            throw std::runtime_error( "unexpected COPY TO statement" );
-
-         case PGRES_COMMAND_OK:
-         case PGRES_TUPLES_OK:
-            m_transaction->connection()->consume_empty_result( end );
-            throw std::runtime_error( "expected COPY FROM statement" );
-
-         case PGRES_EMPTY_QUERY:
-            m_transaction->connection()->consume_empty_result( end );
-            throw std::runtime_error( "unexpected empty query" );
-
-         default:
-            m_transaction->connection()->consume_empty_result( end );
-            internal::throw_sqlstate( result.get() );
-      }
+      m_transaction->connection()->start_copy( PGRES_COPY_IN );
    }
 
    void table_writer::insert_raw( const std::string_view data )

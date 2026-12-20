@@ -5,7 +5,6 @@
 #include <tao/pq/table_reader.hpp>
 
 #include <cassert>
-#include <chrono>
 #include <cstring>
 #include <stdexcept>
 #include <string_view>
@@ -56,31 +55,7 @@ namespace tao::pq
 
    void table_reader::check_result()
    {
-      const auto start = std::chrono::steady_clock::now();
-      const auto end = m_transaction->connection()->timeout_end( start );
-      auto result = m_transaction->connection()->get_result( end );
-      switch( PQresultStatus( result.get() ) ) {
-         case PGRES_COPY_OUT:
-            m_columns = PQnfields( result.get() );
-            break;
-
-         case PGRES_COPY_IN:
-            std::ignore = m_transaction->get_result( start );
-            TAO_PQ_INTERNAL_UNREACHABLE;  // LCOV_EXCL_LINE
-
-         case PGRES_COMMAND_OK:
-         case PGRES_TUPLES_OK:
-            m_transaction->connection()->consume_empty_result( end );
-            throw std::runtime_error( "expected COPY TO statement" );
-
-         case PGRES_EMPTY_QUERY:
-            m_transaction->connection()->consume_empty_result( end );
-            throw std::runtime_error( "unexpected empty query" );
-
-         default:
-            m_transaction->connection()->consume_empty_result( end );
-            internal::throw_sqlstate( result.get() );
-      }
+      m_columns = m_transaction->connection()->start_copy( PGRES_COPY_OUT );
    }
 
    auto table_reader::get_raw_data() -> std::string_view

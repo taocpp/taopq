@@ -327,6 +327,48 @@ namespace tao::pq
       return result;
    }
 
+   auto connection::start_copy( const ExecStatusType expected ) -> int
+   {
+      const auto end = timeout_end();
+      std::unique_ptr< PGresult, decltype( &PQclear ) > result( nullptr, &PQclear );
+      try {
+         result = get_result( end );
+         if( !result ) {
+            throw pq::error( "missing COPY response" );
+         }
+         const auto status = PQresultStatus( result.get() );
+         if( status == expected ) {
+            return PQnfields( result.get() );
+         }
+         if( status == PGRES_COPY_IN ) {
+            result = finish_copy( copy_end::abort, end );
+         }
+         else if( status == PGRES_COPY_OUT ) {
+            static_cast< void >( finish_copy( copy_end::cancel, end ) );
+         }
+         else {
+            consume_empty_result( end );
+         }
+      }
+      catch( ... ) {
+         // Construction failed before a COPY destructor could take over cleanup.
+         invalidate();
+         throw;
+      }
+
+      switch( PQresultStatus( result.get() ) ) {
+         case PGRES_COPY_OUT:
+            throw std::runtime_error( "unexpected COPY TO statement" );
+         case PGRES_COMMAND_OK:
+         case PGRES_TUPLES_OK:
+            throw std::runtime_error( expected == PGRES_COPY_IN ? "expected COPY FROM statement" : "expected COPY TO statement" );
+         case PGRES_EMPTY_QUERY:
+            throw std::runtime_error( "unexpected empty query" );
+         default:
+            internal::throw_sqlstate( result.get() );
+      }
+   }
+
    auto connection::finish_copy( const copy_end action, const std::chrono::steady_clock::time_point end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >
    {
       if( is_idle() ) {

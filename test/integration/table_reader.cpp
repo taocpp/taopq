@@ -25,6 +25,28 @@ namespace
       connection->execute( "DROP TABLE IF EXISTS tao_table_reader_test" );
       connection->execute( "CREATE TABLE tao_table_reader_test ( a INTEGER NOT NULL, b DOUBLE PRECISION, c TEXT )" );
 
+      const auto check_start_failure = []( const auto& start_copy ) {
+         const auto pool = tao::pq::connection_pool::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+         {
+            const auto c = pool->connection();
+            const auto tr = c->direct();
+            struct poll_failure
+            {};
+            c->set_poll_callback( []( int, bool, int ) -> tao::pq::poll::status { throw poll_failure{}; } );
+            try {
+               start_copy( tr );
+               TEST_ASSERT( false );
+            }
+            catch( const poll_failure& ) {
+               TEST_ASSERT( !c->is_open() );
+            }
+         }
+         TEST_ASSERT( pool->empty() );
+         TEST_ASSERT( pool->execute( "SELECT 42" ).as< int >() == 42 );
+      };
+      check_start_failure( []( const auto& tr ) { tao::pq::table_reader reader( tr, "COPY (SELECT 1) TO STDOUT" ); } );
+      check_start_failure( []( const auto& tr ) { tao::pq::table_writer writer( tr, "COPY tao_table_reader_test FROM STDIN" ); } );
+
       // we use a table_writer to fill the table with 100.000 rows.
       {
          tao::pq::table_writer tw( connection->direct(), "COPY tao_table_reader_test ( a, b, c ) FROM STDIN" );

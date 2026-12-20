@@ -101,6 +101,8 @@ namespace tao::pq
       [[nodiscard]] auto get_result( const std::chrono::steady_clock::time_point end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
       void consume_empty_result( const std::chrono::steady_clock::time_point end );
 
+      auto start_copy( ExecStatusType expected ) -> int;
+
       enum class copy_end
       {
          read,
