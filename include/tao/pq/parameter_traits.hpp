@@ -7,6 +7,7 @@
 
 #include <cassert>
 #include <cmath>
+#include <concepts>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
@@ -62,6 +63,15 @@ namespace tao::pq
 #endif
          }
       }
+
+      // clang-format off
+      template< typename T >
+      concept integer_parameter = std::same_as< T, signed char > || std::same_as< T, unsigned char > ||
+                                  std::same_as< T, short > || std::same_as< T, unsigned short > ||
+                                  std::same_as< T, int > || std::same_as< T, unsigned int > ||
+                                  std::same_as< T, long > || std::same_as< T, unsigned long > ||
+                                  std::same_as< T, long long > || std::same_as< T, unsigned long long >;
+      // clang-format on
 
       template< typename T >
       concept parameter_type_has_element = requires( const parameter_traits< std::decay_t< T > >& t, std::string& s ) {
@@ -199,71 +209,8 @@ namespace tao::pq
       }
    };
 
-   template<>
-   struct parameter_traits< signed char >
-      : internal::to_chars_helper
-   {
-      using internal::to_chars_helper::to_chars_helper;
-   };
-
-   template<>
-   struct parameter_traits< unsigned char >
-      : internal::to_chars_helper
-   {
-      using internal::to_chars_helper::to_chars_helper;
-   };
-
-   template<>
-   struct parameter_traits< short >
-      : internal::to_chars_helper
-   {
-      using internal::to_chars_helper::to_chars_helper;
-   };
-
-   template<>
-   struct parameter_traits< unsigned short >
-      : internal::to_chars_helper
-   {
-      using internal::to_chars_helper::to_chars_helper;
-   };
-
-   template<>
-   struct parameter_traits< int >
-      : internal::to_chars_helper
-   {
-      using internal::to_chars_helper::to_chars_helper;
-   };
-
-   template<>
-   struct parameter_traits< unsigned int >
-      : internal::to_chars_helper
-   {
-      using internal::to_chars_helper::to_chars_helper;
-   };
-
-   template<>
-   struct parameter_traits< long >
-      : internal::to_chars_helper
-   {
-      using internal::to_chars_helper::to_chars_helper;
-   };
-
-   template<>
-   struct parameter_traits< unsigned long >
-      : internal::to_chars_helper
-   {
-      using internal::to_chars_helper::to_chars_helper;
-   };
-
-   template<>
-   struct parameter_traits< long long >
-      : internal::to_chars_helper
-   {
-      using internal::to_chars_helper::to_chars_helper;
-   };
-
-   template<>
-   struct parameter_traits< unsigned long long >
+   template< internal::integer_parameter T >
+   struct parameter_traits< T >
       : internal::to_chars_helper
    {
       using internal::to_chars_helper::to_chars_helper;

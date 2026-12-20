@@ -27,6 +27,10 @@ static_assert( tao::pq::parameter_type< bool > );
 static_assert( tao::pq::parameter_type< char > );
 static_assert( tao::pq::parameter_type< signed char > );
 static_assert( tao::pq::parameter_type< unsigned char > );
+static_assert( !tao::pq::parameter_type< wchar_t > );
+static_assert( !tao::pq::parameter_type< char8_t > );
+static_assert( !tao::pq::parameter_type< char16_t > );
+static_assert( !tao::pq::parameter_type< char32_t > );
 
 static_assert( tao::pq::parameter_type< short > );
 static_assert( tao::pq::parameter_type< unsigned short > );
@@ -134,6 +138,12 @@ struct tao::pq::parameter_traits< tracked_parameter >
 
 auto main() -> int
 {
+   using tao::pq::parameter_traits;
+   TEST_ASSERT( parameter_traits< bool >( true ).value< 0 >() == std::string_view( "TRUE" ) );
+   TEST_ASSERT( parameter_traits< char >( 'A' ).value< 0 >() == std::string_view( "A" ) );
+   TEST_ASSERT( parameter_traits< signed char >( -42 ).value< 0 >() == std::string_view( "-42" ) );
+   TEST_ASSERT( parameter_traits< unsigned char >( 255 ).value< 0 >() == std::string_view( "255" ) );
+
    const tracked_parameter p{ std::make_shared< int >( 42 ) };
    TEST_THROWS( tao::pq::parameter< 1 >( p, 2 ) );
    TEST_ASSERT( p.value.use_count() == 1 );
