@@ -12,7 +12,7 @@ namespace tao::pq
 {
    auto table_field::index() const noexcept -> std::size_t
    {
-      return m_column - m_row->m_offset;
+      return m_column;
    }
 
    auto table_field::is_null() const -> bool

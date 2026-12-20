@@ -9,6 +9,7 @@
 #include <iostream>
 #include <optional>
 #include <ranges>
+#include <string_view>
 #include <tuple>
 #include <utility>
 
@@ -16,6 +17,28 @@
 
 namespace
 {
+   void check_slice( const auto& row )
+   {
+      const auto slice = row.slice( 1, 3 );
+      TEST_ASSERT( slice.at( 0 ).get() == std::string_view( "2" ) );
+      TEST_ASSERT( slice[ 0 ].template as< int >() == 2 );
+      TEST_ASSERT( slice.at( 1 ).is_null() );
+      TEST_ASSERT( !slice[ 1 ].template optional< int >() );
+      TEST_ASSERT( slice.at( 2 ).index() == 2 );
+      TEST_THROWS( slice.at( 3 ) );
+
+      const auto nested = slice.slice( 1, 2 );
+      auto it = nested.begin();
+      TEST_ASSERT( it->index() == 0 );
+      TEST_ASSERT( it->is_null() );
+      ++it;
+      TEST_ASSERT( it->index() == 1 );
+      TEST_ASSERT( it->template as< int >() == 4 );
+      TEST_ASSERT( nested[ 1 ].template as< int >() == 4 );
+      ++it;
+      TEST_ASSERT( it == nested.end() );
+   }
+
    void run()
    {
       static_assert( std::ranges::range< tao::pq::row > );
@@ -27,6 +50,22 @@ namespace
       // static_assert( std::ranges::random_access_range< tao::pq::row > );
 
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+
+      {
+         const auto result = connection->execute( "SELECT 1 AS a, 2 AS b, NULL AS c, 4 AS d" );
+         check_slice( result[ 0 ] );
+         const auto slice = result[ 0 ].slice( 1, 2 );
+         TEST_ASSERT( slice.at( 0 ).name() == "b" );
+         TEST_ASSERT( slice.at( "b" ).as< int >() == 2 );
+         TEST_ASSERT( slice[ "c" ].is_null() );
+         TEST_THROWS( slice.at( "d" ) );
+         TEST_THROWS( slice.name( 2 ) );
+      }
+      {
+         tao::pq::table_reader reader( connection->direct(), "COPY (SELECT 1, 2, NULL, 4) TO STDOUT" );
+         TEST_ASSERT( reader.get_row() );
+         check_slice( reader.row() );
+      }
 
       TEST_ASSERT( connection->execute( "SELECT 42" )[ 0 ].as< int >() == 42 );
       TEST_ASSERT( connection->execute( "SELECT 1764" ).at( 0 ).optional< int >() == 1764 );

@@ -28,7 +28,6 @@ namespace tao::pq
    class row
    {
    protected:
-      friend class field;
       friend class result;
 
       const result* m_result = nullptr;
@@ -251,7 +250,7 @@ namespace tao::pq
 
       [[nodiscard]] auto operator[]( const std::size_t column ) const noexcept -> field
       {
-         return { *this, m_offset + column };
+         return { *this, column };
       }
 
       [[nodiscard]] auto at( const internal::zsv in_name ) const -> field

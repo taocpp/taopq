@@ -32,12 +32,12 @@ namespace tao::pq
 
    auto table_row::begin() const noexcept -> table_row::const_iterator
    {
-      return const_iterator( table_field( *this, m_offset ) );
+      return const_iterator( table_field( *this, 0 ) );
    }
 
    auto table_row::end() const noexcept -> table_row::const_iterator
    {
-      return const_iterator( table_field( *this, m_offset + m_columns ) );
+      return const_iterator( table_field( *this, m_columns ) );
    }
 
    auto table_row::is_null( const std::size_t column ) const -> bool
@@ -54,7 +54,7 @@ namespace tao::pq
    auto table_row::at( const std::size_t column ) const -> table_field
    {
       ensure_column( column );
-      return { *this, m_offset + column };
+      return { *this, column };
    }
 
 }  // namespace tao::pq

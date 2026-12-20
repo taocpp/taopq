@@ -25,7 +25,6 @@ namespace tao::pq
    class table_row
    {
    protected:
-      friend class table_field;
       friend class table_reader;
 
       table_reader* m_reader;
@@ -238,7 +237,7 @@ namespace tao::pq
 
       [[nodiscard]] auto operator[]( const std::size_t column ) const noexcept -> table_field
       {
-         return { *this, m_offset + column };
+         return { *this, column };
       }
 
       friend void swap( table_row& lhs, table_row& rhs ) noexcept

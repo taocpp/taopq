@@ -36,6 +36,7 @@ namespace tao::pq
 
    auto row::name( const std::size_t column ) const -> std::string
    {
+      ensure_column( column );
       assert( m_result );
       return m_result->name( m_offset + column );
    }
@@ -62,12 +63,12 @@ namespace tao::pq
 
    auto row::begin() const noexcept -> row::const_iterator
    {
-      return const_iterator( field( *this, m_offset ) );
+      return const_iterator( field( *this, 0 ) );
    }
 
    auto row::end() const noexcept -> row::const_iterator
    {
-      return const_iterator( field( *this, m_offset + m_columns ) );
+      return const_iterator( field( *this, m_columns ) );
    }
 
    auto row::is_null( const std::size_t column ) const -> bool
@@ -87,7 +88,7 @@ namespace tao::pq
    auto row::at( const std::size_t column ) const -> field
    {
       ensure_column( column );
-      return { *this, m_offset + column };
+      return { *this, column };
    }
 
 }  // namespace tao::pq
