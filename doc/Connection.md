@@ -392,6 +392,8 @@ Each operation keeps a shared pointer to the logger it started with. Replacing o
 
 taoPQ catches and discards any exception thrown by an individual logging callback. The database operation continues, later callbacks still run, and database errors reach the caller as usual. This also applies during destructor cleanup. If your application needs to report logging failures, handle them inside the callback.
 
+While a logging callback is running, taoPQ skips recursive calls to that same callback on the same object and thread. For example, calling `c.is_busy()` inside `is_busy.result` still checks the connection without invoking the callback again. Other callbacks, including the other phase of an operation, can still run. A logger shared across connections can also observe the same event on a different connection. For pool lifecycle callbacks the observed object is the pool.
+
 Keep callbacks brief and avoid issuing commands on the connection from a callback. Exceptions from the polling function installed with `set_poll_callback()` and from notification handlers are outside this logging policy.
 
 ### Connection Events

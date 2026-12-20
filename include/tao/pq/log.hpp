@@ -205,17 +205,36 @@ namespace tao::pq
 
    namespace internal
    {
-      template< typename Callback, typename... Args >
-      void invoke_log( const Callback& callback, Args&&... args ) noexcept
+      // Stack-local entries keep recursion checks allocation-free during cleanup.
+      struct log_frame
       {
-         if( callback ) {
-            try {
-               callback( std::forward< Args >( args )... );
-            }
-            catch( ... ) {  // NOLINT(bugprone-empty-catch)
-               // A logging failure must not change the outcome of an operation.
+         const void* callback;
+         const void* object;
+         const log_frame* previous;
+      };
+
+      inline thread_local const log_frame* active_log_frame = nullptr;
+
+      template< typename Callback, typename Object, typename... Args >
+      void invoke_log( const Callback& callback, const Object& object, Args&&... args ) noexcept
+      {
+         if( !callback ) {
+            return;
+         }
+         const log_frame frame{ std::addressof( callback ), std::addressof( object ), active_log_frame };
+         for( auto* p = frame.previous; p; p = p->previous ) {
+            if( p->callback == frame.callback && p->object == frame.object ) {
+               return;
             }
          }
+         active_log_frame = &frame;
+         try {
+            callback( object, std::forward< Args >( args )... );
+         }
+         catch( ... ) {  // NOLINT(bugprone-empty-catch)
+            // A logging failure must not change the outcome of an operation.
+         }
+         active_log_frame = frame.previous;
       }
 
       // Keep the selected group alive even if a callback replaces the logger.

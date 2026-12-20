@@ -118,6 +118,60 @@ namespace
       TEST_ASSERT( events == std::vector< std::string >{ "before", "failure" } );
    }
 
+   void check_recursive_logging( const std::shared_ptr< tao::pq::connection_pool >& pool )
+   {
+      const auto log = std::make_shared< tao::pq::log >();
+      pool->set_log_handler( log );
+      const auto first = pool->connection();
+      const auto second = pool->connection();
+
+      int calls = 0;
+      log->connection.is_busy.result = [ & ]( const auto& c, int result ) {
+         TEST_ASSERT( result == 0 );
+         TEST_ASSERT( ++calls == 1 );
+         TEST_ASSERT( !c.is_busy() );
+         throw std::runtime_error( "logging failed" );
+      };
+      TEST_ASSERT( !first->is_busy() );
+      TEST_ASSERT( calls == 1 );
+      calls = 0;
+      TEST_ASSERT( !first->is_busy() );
+      TEST_ASSERT( calls == 1 );
+
+      // The same callback can observe a second connection, even in a cycle.
+      std::vector< const tao::pq::connection* > observed;
+      log->connection.is_busy.result = [ & ]( const auto& c, int ) {
+         observed.push_back( &c );
+         TEST_ASSERT( observed.size() <= 2 );
+         TEST_ASSERT( !( &c == first.get() ? second : first )->is_busy() );
+      };
+      TEST_ASSERT( !first->is_busy() );
+      TEST_ASSERT( observed == std::vector< const tao::pq::connection* >{ first.get(), second.get() } );
+
+      // Suppress only the active phase. The nested flush still runs and logs its result.
+      std::vector< std::string > events;
+      log->connection.flush.before = [ & ]( const auto& c ) {
+         TEST_ASSERT( events.empty() );
+         events.emplace_back( "before" );
+         TEST_ASSERT( !c.is_busy() );
+      };
+      log->connection.is_busy.result = [ & ]( const auto&, int ) {
+         events.emplace_back( "busy" );
+         TEST_ASSERT( !first->flush() );
+      };
+      log->connection.flush.result = [ & ]( const auto&, int ) { events.emplace_back( "result" ); };
+      TEST_ASSERT( !first->flush() );
+      TEST_ASSERT( events == std::vector< std::string >{ "before", "busy", "result", "result" } );
+
+      int borrows = 0;
+      log->connection_pool.borrow = [ & ]( const auto&, const auto& ) {
+         TEST_ASSERT( ++borrows == 1 );
+         TEST_ASSERT( pool->connection()->is_open() );
+      };
+      TEST_ASSERT( pool->connection()->is_open() );
+      TEST_ASSERT( borrows == 1 );
+   }
+
    void check_logger_snapshots( const std::shared_ptr< tao::pq::connection >& conn )
    {
       std::vector< std::string > events;
@@ -572,6 +626,7 @@ namespace
       // overwrite the default with an environment variable if needed
       const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       check_failure_events( tao::pq::connection_pool::create( connection_string ) );
+      check_recursive_logging( tao::pq::connection_pool::create( connection_string ) );
 
       // open a connection to the database
       const auto conn = tao::pq::connection::create( connection_string );
