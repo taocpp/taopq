@@ -402,6 +402,8 @@ Keep callbacks brief and avoid issuing commands on the connection from a callbac
 
 ### Connection Events
 
+`poll.before` receives the remaining timeout in milliseconds at callback entry. After the callback returns, taoPQ recalculates the budget from the original deadline before polling. Each retry uses that same deadline. An expired deadline passes `0` for a nonblocking check, and an unlimited wait passes `-1`.
+
 `log->connection.is_busy.before` receives the connection just before each `PQisBusy` call, including checks while waiting for a query result. `is_busy.result` receives the connection and the raw integer returned by libpq. Zero means the connection is ready to return a result without blocking.
 
 The following `.before` callbacks on `log->connection` run just before the corresponding libpq call. Each receives a `const tao::pq::connection&` first. The matching `.result` callback receives the connection and the integer returned by libpq, including a zero on failure. When taoPQ rejects an operation before calling libpq, neither callback runs.

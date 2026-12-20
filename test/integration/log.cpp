@@ -7,6 +7,7 @@
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <exception>
 #include <format>
@@ -18,6 +19,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <type_traits>
 #include <vector>
 
@@ -505,6 +507,47 @@ namespace
       TEST_ASSERT( pool->empty() );
    }
 
+   void check_poll_budget( const std::shared_ptr< tao::pq::connection_pool >& pool )
+   {
+      using namespace std::chrono_literals;
+      const auto check = [ & ]( std::optional< std::chrono::milliseconds > timeout ) {
+         const auto conn = pool->connection();
+         if( timeout ) {
+            conn->set_timeout( *timeout );
+         }
+         int attempts = 0;
+         int budget = -1;
+         auto log = std::make_shared< tao::pq::log >();
+         log->connection.poll.before = [ & ]( const auto&, int, bool, int ms ) {
+            TEST_ASSERT( ms <= budget || attempts == 0 );
+            budget = ms;
+            std::this_thread::sleep_for( 10ms );
+         };
+         conn->set_log_handler( log );
+         conn->set_poll_callback( [ & ]( int, bool, int ms ) {
+            if( timeout ) {
+               TEST_ASSERT( ms >= 0 );
+               TEST_ASSERT( budget <= 10 ? ms == 0 : ms <= budget - 10 );
+            }
+            else {
+               TEST_ASSERT( budget == -1 && ms == -1 );
+            }
+            budget = ms;
+            return ++attempts == 1 ? tao::pq::poll::status::again : tao::pq::poll::status::timeout;
+         } );
+         try {
+            conn->execute( "SELECT 1" );
+            TEST_FAILED;
+         }
+         catch( const tao::pq::timeout_reached& ) {
+         }
+         TEST_ASSERT( attempts == 2 );
+      };
+      check( 5s );
+      check( 5ms );
+      check( std::nullopt );
+   }
+
    void check_throwing_logger( const std::shared_ptr< tao::pq::connection >& conn )
    {
       std::vector< std::string > events;
@@ -653,6 +696,7 @@ namespace
       // overwrite the default with an environment variable if needed
       const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       check_failure_events( tao::pq::connection_pool::create( connection_string ) );
+      check_poll_budget( tao::pq::connection_pool::create( connection_string ) );
       check_recursive_logging( tao::pq::connection_pool::create( connection_string ) );
 
       // open a connection to the database

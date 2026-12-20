@@ -238,17 +238,21 @@ namespace tao::pq
 
    void connection::wait( const bool wait_for_write, const std::chrono::steady_clock::time_point end )
    {
+      const auto remaining_ms = [ end, timed = m_timeout.has_value() ] {
+         if( !timed ) {
+            return -1;
+         }
+         const auto remaining = std::chrono::duration_cast< std::chrono::milliseconds >( end - std::chrono::steady_clock::now() );
+         return std::max( static_cast< int >( remaining.count() ), 0 );
+      };
       internal::connection_log( m_log ).invoke( &events::wait, *this, wait_for_write, end );
       while( true ) {
-         int timeout_ms = -1;
-         if( m_timeout ) {
-            timeout_ms = std::max( static_cast< int >( std::chrono::duration_cast< std::chrono::milliseconds >( end - std::chrono::steady_clock::now() ).count() ), 0 );
-         }
-
          const auto so = socket();
          const auto logger = internal::connection_log( m_log );
-         logger.before( &events::poll, *this, so, wait_for_write, timeout_ms );
-         const auto status = m_poll( so, wait_for_write, timeout_ms );
+         if( m_log ) {
+            logger.before( &events::poll, *this, so, wait_for_write, remaining_ms() );
+         }
+         const auto status = m_poll( so, wait_for_write, remaining_ms() );
          logger.result( &events::poll, *this, so, status );
          switch( status ) {
             case poll::status::timeout:
