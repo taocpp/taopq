@@ -2,12 +2,37 @@
 
 ## Using CMake
 
-Building the current taoPQ source with CMake requires CMake 3.23 or newer for [header file sets➚](https://cmake.org/cmake/help/v3.23/command/target_sources.html#file-sets), a C++23 toolchain, and the libpq development headers and library. See [Requirements](Requirements.md).
+Building the current taoPQ source with CMake requires CMake 3.25 or newer, a C++23 toolchain, and the libpq development headers and library. See [Requirements](Requirements.md).
+
+### Installing from source
+
+From the taoPQ checkout, build and install the library and headers without tests or examples.
+
+```sh
+cmake --preset release
+cmake --build --preset release --parallel
+cmake --install build/release --config Release --prefix "$HOME/.local"
+```
+
+If CMake cannot locate libpq, pass `-DPostgreSQL_ROOT=/path/to/postgresql` when configuring both taoPQ and your application.
+For Homebrew's libpq, use `-DPostgreSQL_ROOT="$(brew --prefix libpq)"`.
+
+In your application, link the installed target after defining your executable.
+
+```cmake
+find_package(taopq CONFIG REQUIRED)
+target_link_libraries(example PRIVATE taocpp::taopq)
+```
+
+Configure the application with `cmake -S . -B build -DCMAKE_PREFIX_PATH="$HOME/.local"`.
+The package locates libpq automatically. See [Development](Development.md) for running the tests.
+
+### Using FetchContent
 
 To build taoPQ alongside your application, put the following in `CMakeLists.txt` next to `main.cpp`.
 
 ```cmake
-cmake_minimum_required(VERSION 3.23)
+cmake_minimum_required(VERSION 3.25)
 project(example LANGUAGES CXX)
 
 include(FetchContent)

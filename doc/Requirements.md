@@ -8,6 +8,8 @@
   * [Linux➚](https://en.wikipedia.org/wiki/Linux).
 * Other systems might work.
 
+Building taoPQ from source requires CMake 3.25 or newer.
+
 ## Compiler Support
 
 * We support:

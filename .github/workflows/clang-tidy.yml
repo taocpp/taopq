@@ -23,10 +23,10 @@ jobs:
         version: 3.0
 
     - name: Configure CMake Project
-      run: cmake --preset unixlike-debug-dev -DBUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF
+      run: cmake --preset dev -DTAOPQ_BUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF
 
     - name: Build project files
-      run: cmake --build --preset unixlike-debug-dev
+      run: cmake --build --preset dev --parallel 4
 
     - name: Run clang-tidy
-      run: run-clang-tidy -p build/unixlike-debug-dev/
+      run: run-clang-tidy -p build/dev/

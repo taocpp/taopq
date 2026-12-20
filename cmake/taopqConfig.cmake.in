@@ -1,0 +1,7 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(PostgreSQL)
+
+include("${CMAKE_CURRENT_LIST_DIR}/taopqTargets.cmake")
+check_required_components(taopq)

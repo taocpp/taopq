@@ -812,11 +812,11 @@ namespace
       conn->set_log_handler( log );
 
       // execute statements
-      conn->execute( "DROP TABLE IF EXISTS tao_example" );
-      conn->execute( "CREATE TABLE tao_example ( name TEXT PRIMARY KEY, age INTEGER NOT NULL )" );
+      conn->execute( "DROP TABLE IF EXISTS tao_log_example" );
+      conn->execute( "CREATE TABLE tao_log_example ( name TEXT PRIMARY KEY, age INTEGER NOT NULL )" );
 
       // prepare statements
-      conn->prepare( "insert_user", "INSERT INTO tao_example ( name, age ) VALUES ( $1, $2 )" );
+      conn->prepare( "insert_user", "INSERT INTO tao_log_example ( name, age ) VALUES ( $1, $2 )" );
 
       {
          // begin transaction
@@ -836,7 +836,7 @@ namespace
       }
 
       // query data
-      const auto users = conn->execute( "SELECT name, age FROM tao_example WHERE age >= $1", 40 );
+      const auto users = conn->execute( "SELECT name, age FROM tao_log_example WHERE age >= $1", 40 );
 
       // iterate and convert results
       for( const auto& row : users ) {

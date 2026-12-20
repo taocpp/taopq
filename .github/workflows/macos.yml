@@ -14,6 +14,7 @@ jobs:
   xcode-macos-15:
     runs-on: macos-15
     env:
+      CMAKE_GENERATOR: Ninja
       TAOPQ_TEST_DATABASE: host=localhost dbname=postgres user=postgres password=postgres
 
     steps:
@@ -27,18 +28,18 @@ jobs:
       run: conan install ${{ github.workspace }}/.github/conan/conanfile.py -s compiler.cppstd=23 --build=missing --lockfile-partial
 
     - name: Configure CMake Project
-      run: cmake --preset unixlike-release-dev -DCMAKE_INSTALL_PREFIX=${{ github.workspace }}/taopq-install -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/.github/conan/build/Release/generators/conan_toolchain.cmake
+      run: cmake --preset ci -DCMAKE_INSTALL_PREFIX=${{ github.workspace }}/taopq-install -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/.github/conan/build/Release/generators/conan_toolchain.cmake
 
     - name: Build project files
-      run: cmake --build --preset unixlike-release-dev
+      run: cmake --build --preset ci --parallel 4
 
     - name: Run tests
-      run: cmake --build --preset unixlike-release-dev --target test
+      run: ctest --preset ci --parallel 4
 
     - name: Run examples
-      run: cmake --build --preset unixlike-release-dev --target examples
+      run: cmake --build --preset ci --target examples
       env:
         PGDATABASE: ${{ env.TAOPQ_TEST_DATABASE }}
 
     - name: Install Taocpp TaoPQ
-      run: cmake --build --preset unixlike-release-dev --target install
+      run: cmake --install build/ci --config Release

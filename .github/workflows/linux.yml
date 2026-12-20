@@ -66,21 +66,21 @@ jobs:
         sudo apt-get install -y g++-16
 
     - name: Configure CMake Project
-      run: cmake --preset unixlike-release-dev -DCMAKE_INSTALL_PREFIX=${{ github.workspace }}/taopq-install
+      run: cmake --preset ci -DCMAKE_INSTALL_PREFIX=${{ github.workspace }}/taopq-install
 
     - name: Build project files
-      run: cmake --build --preset unixlike-release-dev
+      run: cmake --build --preset ci --parallel 4
 
     - name: Run tests
-      run: cmake --build --preset unixlike-release-dev --target test
+      run: ctest --preset ci --parallel 4
 
     - name: Run examples
-      run: cmake --build --preset unixlike-release-dev --target examples
+      run: cmake --build --preset ci --target examples
       env:
         PGDATABASE: ${{ env.TAOPQ_TEST_DATABASE }}
 
     - name: Install Taocpp TaoPQ
-      run: cmake --build --preset unixlike-release-dev --target install
+      run: cmake --install build/ci --config Release
 
   linux-gcc-old-abi:
     runs-on: ubuntu-24.04
@@ -114,13 +114,13 @@ jobs:
         version: 2.0
 
     - name: Configure CMake Project
-      run: cmake --preset unixlike-release-dev -DCMAKE_INSTALL_PREFIX=${{ github.workspace }}/taopq-install -DCMAKE_CXX_FLAGS="-D_GLIBCXX_USE_CXX11_ABI=0"
+      run: cmake --preset ci -DCMAKE_CXX_FLAGS="-D_GLIBCXX_USE_CXX11_ABI=0"
 
     - name: Build project files
-      run: cmake --build --preset unixlike-release-dev
+      run: cmake --build --preset ci --parallel 4
 
     - name: Run tests
-      run: cmake --build --preset unixlike-release-dev --target test
+      run: ctest --preset ci --parallel 4
 
   linux-clang-extra:
     strategy:
@@ -158,49 +158,35 @@ jobs:
         version: 2.0
 
     - name: Configure CMake Project
-      run: cmake --preset unixlike-release-dev -DCMAKE_INSTALL_PREFIX=${{ github.workspace }}/taopq-install -DCMAKE_CXX_FLAGS="${{ matrix.flags }}"
+      run: cmake --preset ci -DCMAKE_CXX_FLAGS="${{ matrix.flags }}"
 
     - name: Build project files
-      run: cmake --build --preset unixlike-release-dev
+      run: cmake --build --preset ci --parallel 4
 
     - name: Run tests
-      run: cmake --build --preset unixlike-release-dev --target test
+      run: ctest --preset ci --parallel 4
 
-  linux-makefile:
+  minimum-cmake:
     runs-on: ubuntu-24.04
-
-    services:
-      postgres:
-        image: postgres:latest
-        env:
-          POSTGRES_DB: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_USER: postgres
-        ports:
-          - 5432:5432
-        # Set health checks to wait until postgres has started
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
     env:
-      TAOPQ_TEST_DATABASE: host=localhost dbname=postgres user=postgres password=postgres
       CXX: g++-13
-
+      CMAKE_BUILD_PARALLEL_LEVEL: '4'
     steps:
     - uses: actions/checkout@v5
-
-    - uses: awalsh128/cache-apt-pkgs-action@latest
-      with:
-        packages: libpq-dev libc++-dev
-        version: 2.0
-
-    - name: Build project files with Makefile
-      run: make -j$(nproc)
-
-    - name: Run tests with Makefile
-      run: make test
-      env:
-        PGDATABASE: ${{ env.TAOPQ_TEST_DATABASE }}
+    - name: Install CMake 3.25 and libpq
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libpq-dev python3-venv
+        python3 -m venv "$RUNNER_TEMP/cmake"
+        "$RUNNER_TEMP/cmake/bin/pip" install cmake==3.25.2
+        echo "$RUNNER_TEMP/cmake/bin" >> "$GITHUB_PATH"
+    - name: Build and test without a database
+      run: |
+        cmake --preset dev -DBUILD_INTEGRATION_TESTS=OFF
+        cmake --workflow --preset dev
+    - name: Test installed package from an independent project
+      run: |
+        cmake --install build/dev --prefix "$RUNNER_TEMP/taopq"
+        cmake -S test/installation -B build/consumer -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/taopq"
+        cmake --build build/consumer
+        ctest --test-dir build/consumer --output-on-failure --no-tests=error

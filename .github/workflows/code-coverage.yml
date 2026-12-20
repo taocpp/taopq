@@ -46,13 +46,13 @@ jobs:
         printf "ignore:\n  - example/**\n" >> .codecov.yml
 
     - name: Configure CMake Project
-      run: cmake --preset unixlike-release-dev -DCMAKE_CXX_FLAGS="-coverage" -DBUILD_EXAMPLES=OFF
+      run: cmake --preset ci -DCMAKE_CXX_FLAGS="-coverage" -DTAOPQ_BUILD_EXAMPLES=OFF
 
     - name: Build project files
-      run: cmake --build --preset unixlike-release-dev
+      run: cmake --build --preset ci --parallel 4
 
     - name: Run tests
-      run: cmake --build --preset unixlike-release-dev --target test
+      run: ctest --preset ci --parallel 4
 
     - uses: codecov/codecov-action@v5
       with:

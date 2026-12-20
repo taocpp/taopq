@@ -1,62 +1,49 @@
-cmake_minimum_required(VERSION 3.15)
+option(BUILD_INTEGRATION_TESTS "Build tests that require PostgreSQL" ON)
+option(BUILD_UNIT_TESTS "Build tests that run without PostgreSQL" ON)
 
-option(BUILD_INTEGRATION_TESTS "Build integration tests that require a live PostgreSQL database" ON)
-option(BUILD_UNIT_TESTS "Build unit tests without needing a live database" ON)
-
-include(CTest)
-
-set(SOURCE_INTEGRATION_TESTS
-  integration/aggregate.cpp
-  integration/array.cpp
-  integration/basic_datatypes.cpp
-  integration/chunk_mode.cpp
-  integration/connection.cpp
-  integration/connection_pool.cpp
-  integration/example.cpp
-  integration/exception.cpp
-  integration/large_object.cpp
-  integration/log.cpp
-  integration/notifications.cpp
-  integration/parameter.cpp
-  integration/password.cpp
-  integration/pipeline_mode.cpp
-  integration/result.cpp
-  integration/row.cpp
-  integration/single_row_mode.cpp
-  integration/table_reader.cpp
-  integration/table_writer.cpp
-  integration/traits.cpp
-  integration/transaction.cpp
-)
-
-set(SOURCE_UNIT_TESTS
-  unit/getenv.cpp
-  unit/log_header.cpp
-  unit/parameter_type.cpp
-  unit/resize_uninitialized.cpp
-  unit/result_type.cpp
-  unit/strtox.cpp
-)
-
-function(add_taopq_test source_file)
-  get_filename_component(test_name "${source_file}" NAME_WE)
-  add_executable("${test_name}" "${source_file}")
-  target_link_libraries("${test_name}" PRIVATE taocpp::taopq)
-  target_include_directories("${test_name}" PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+function(taopq_add_test category name)
+  set(target taopq_test_${name})
+  add_executable(${target} ${category}/${name}.cpp)
+  target_link_libraries(${target} PRIVATE taocpp::taopq)
+  target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+  taopq_set_warnings(${target})
   if(WIN32)
-    target_link_libraries("${test_name}" PRIVATE wsock32 ws2_32)
+    target_link_libraries(${target} PRIVATE wsock32)
   endif()
-  add_test(
-    NAME "${test_name}"
-    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
-    COMMAND "$<TARGET_FILE:${test_name}>"
-  )
+
+  add_test(NAME ${name} COMMAND ${target})
+  set_tests_properties(${name} PROPERTIES LABELS ${category} TIMEOUT 180)
 endfunction()
 
-foreach(cat IN ITEMS INTEGRATION UNIT)
-  if(BUILD_${cat}_TESTS)
-    foreach(src IN LISTS SOURCE_${cat}_TESTS)
-      add_taopq_test("${CMAKE_CURRENT_SOURCE_DIR}/${src}")
-    endforeach()
-  endif()
-endforeach()
+if(BUILD_UNIT_TESTS)
+  taopq_add_test(unit getenv)
+  taopq_add_test(unit log_header)
+  taopq_add_test(unit parameter_type)
+  taopq_add_test(unit resize_uninitialized)
+  taopq_add_test(unit result_type)
+  taopq_add_test(unit strtox)
+endif()
+
+if(BUILD_INTEGRATION_TESTS)
+  taopq_add_test(integration aggregate)
+  taopq_add_test(integration array)
+  taopq_add_test(integration basic_datatypes)
+  taopq_add_test(integration chunk_mode)
+  taopq_add_test(integration connection)
+  taopq_add_test(integration connection_pool)
+  taopq_add_test(integration example)
+  taopq_add_test(integration exception)
+  taopq_add_test(integration large_object)
+  taopq_add_test(integration log)
+  taopq_add_test(integration notifications)
+  taopq_add_test(integration parameter)
+  taopq_add_test(integration password)
+  taopq_add_test(integration pipeline_mode)
+  taopq_add_test(integration result)
+  taopq_add_test(integration row)
+  taopq_add_test(integration single_row_mode)
+  taopq_add_test(integration table_reader)
+  taopq_add_test(integration table_writer)
+  taopq_add_test(integration traits)
+  taopq_add_test(integration transaction)
+endif()

@@ -1,21 +1,9 @@
-cmake_minimum_required(VERSION 3.15)
-
-add_subdirectory(get_version)
-
-set(EXAMPLE_TARGETS
-  taopq_example_get_version
-)
+add_executable(taopq_example_get_version get_version/main.cpp)
+target_link_libraries(taopq_example_get_version PRIVATE taocpp::taopq)
+taopq_set_warnings(taopq_example_get_version)
 
 add_custom_target(examples
-  COMMENT "Run all examples"
-  DEPENDS ${EXAMPLE_TARGETS}
+  COMMAND taopq_example_get_version
+  COMMENT "Run the PostgreSQL version example"
+  VERBATIM
 )
-
-foreach(tgt IN LISTS EXAMPLE_TARGETS)
-  add_custom_command(TARGET examples POST_BUILD
-    COMMAND "$<TARGET_FILE:${tgt}>"
-    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    COMMENT "Running ${tgt}"
-    VERBATIM
-  )
-endforeach()

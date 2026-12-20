@@ -48,10 +48,10 @@ jobs:
         version: 1.0
 
     - name: Configure CMake Project
-      run: cmake --preset unixlike-debug-dev -DCMAKE_INSTALL_PREFIX=${{ github.workspace }}/taopq-install -DCMAKE_CXX_FLAGS="-fsanitize=${{ matrix.sanitizer }}"
+      run: cmake --preset dev -DCMAKE_CXX_FLAGS="-fsanitize=${{ matrix.sanitizer }}"
 
     - name: Build project files
-      run: cmake --build --preset unixlike-debug-dev
+      run: cmake --build --preset dev --parallel 4
 
     - name: Run tests
-      run: cmake --build --preset unixlike-debug-dev --target test
+      run: ctest --preset dev --parallel 4
