@@ -5,6 +5,7 @@
 #include "utils/macros.hpp"
 
 #include <array>
+#include <limits>
 #include <list>
 #include <memory>
 #include <optional>
@@ -17,6 +18,7 @@
 #include <vector>
 
 #include <tao/pq.hpp>
+#include <tao/pq/internal/from_chars.hpp>
 
 static_assert( !tao::pq::parameter_type< void > );
 
@@ -117,6 +119,25 @@ static_assert( !tao::pq::parameter_type< example::user2 > );  // not registered
 
 namespace
 {
+   template< typename T >
+   consteval auto check_integer() -> bool
+   {
+      constexpr tao::pq::parameter_traits< T > low( std::numeric_limits< T >::min() );
+      constexpr tao::pq::parameter_traits< T > high( std::numeric_limits< T >::max() );
+      return tao::pq::internal::from_chars< T >( low.template value< 0 >() ) == std::numeric_limits< T >::min() && tao::pq::internal::from_chars< T >( high.template value< 0 >() ) == std::numeric_limits< T >::max();
+   }
+
+   static_assert( check_integer< signed char >() );
+   static_assert( check_integer< unsigned char >() );
+   static_assert( check_integer< short >() );
+   static_assert( check_integer< unsigned short >() );
+   static_assert( check_integer< int >() );
+   static_assert( check_integer< unsigned >() );
+   static_assert( check_integer< long >() );
+   static_assert( check_integer< unsigned long >() );
+   static_assert( check_integer< long long >() );
+   static_assert( check_integer< unsigned long long >() );
+
    struct tracked_parameter
    {
       std::shared_ptr< int > value;
@@ -143,6 +164,19 @@ auto main() -> int
    TEST_ASSERT( parameter_traits< char >( 'A' ).value< 0 >() == std::string_view( "A" ) );
    TEST_ASSERT( parameter_traits< signed char >( -42 ).value< 0 >() == std::string_view( "-42" ) );
    TEST_ASSERT( parameter_traits< unsigned char >( 255 ).value< 0 >() == std::string_view( "255" ) );
+
+   {
+      constexpr parameter_traits< int > number( -42 );
+      static_assert( std::string_view( number.value< 0 >() ) == "-42" );
+      std::string data;
+      number.element< 0 >( data );
+      data += ',';
+      number.copy_to< 0 >( data );
+      TEST_ASSERT( data == "-42,-42" );
+   }
+
+   TEST_THROWS( tao::pq::internal::from_chars< int >( "42x" ) );
+   TEST_THROWS( tao::pq::internal::from_chars< unsigned long long >( "18446744073709551616" ) );
 
    const tracked_parameter p{ std::make_shared< int >( 42 ) };
    TEST_THROWS( tao::pq::parameter< 1 >( p, 2 ) );

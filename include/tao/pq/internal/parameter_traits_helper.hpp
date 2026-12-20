@@ -5,9 +5,11 @@
 #ifndef TAO_PQ_INTERNAL_PARAMETER_TRAITS_HELPER_HPP
 #define TAO_PQ_INTERNAL_PARAMETER_TRAITS_HELPER_HPP
 
+#include <algorithm>
 #include <cassert>
 #include <charconv>
 #include <cstddef>
+#include <iterator>
 #include <string>
 #include <system_error>
 
@@ -70,7 +72,7 @@ namespace tao::pq::internal
       }
 
       template< std::size_t I >
-      [[nodiscard]] auto value() const noexcept -> const char*
+      [[nodiscard]] constexpr auto value() const noexcept -> const char*
       {
          return m_buffer;
       }
@@ -88,13 +90,13 @@ namespace tao::pq::internal
       }
 
       template< std::size_t I >
-      void element( std::string& data ) const
+      constexpr void element( std::string& data ) const
       {
          data += m_buffer;
       }
 
       template< std::size_t I >
-      void copy_to( std::string& data ) const
+      constexpr void copy_to( std::string& data ) const
       {
          data += m_buffer;
       }
@@ -104,11 +106,15 @@ namespace tao::pq::internal
    struct to_chars_helper
       : buffer_helper
    {
-      explicit to_chars_helper( const auto v ) noexcept
+      explicit constexpr to_chars_helper( const auto v ) noexcept
       {
          const auto [ ptr, ec ] = std::to_chars( std::begin( m_buffer ), std::end( m_buffer ), v );
          assert( ec == std::errc() );
          *ptr = '\0';
+         if consteval {
+            // A constexpr object cannot contain uninitialized buffer elements.
+            std::fill( ptr + 1, std::end( m_buffer ), '\0' );
+         }
       }
    };
 
