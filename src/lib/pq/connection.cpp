@@ -608,6 +608,9 @@ namespace tao::pq
    void connection::prepare( std::string name, const internal::zsv statement )
    {
       connection::check_prepared_name( name );
+      if( pipeline_status() != pq::pipeline_status::off ) {
+         throw std::logic_error( "cannot prepare a statement in pipeline mode" );
+      }
       const auto end = timeout_end();
 
       const auto send = [ & ] { return PQsendPrepare( m_pgconn.get(), name.c_str(), statement, 0, nullptr ); };

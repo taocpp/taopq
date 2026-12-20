@@ -25,6 +25,32 @@ namespace
       TEST_THROWS( connection->pipeline_sync() );
 
       {
+         const auto pl = connection->pipeline();
+         pl->send( "SET application_name TO DEFAULT" );
+         pl->sync();
+         TEST_THROWS( connection->prepare( "pipeline_prepare", "SELECT 42" ) );
+         TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::command_ok );
+         pl->consume_sync();
+         pl->finish();
+
+         connection->prepare( "pipeline_prepare", "SELECT 42" );
+         TEST_ASSERT( connection->execute( "pipeline_prepare" ).as< int >() == 42 );
+         connection->deallocate( "pipeline_prepare" );
+      }
+      {
+         const auto pl = connection->pipeline();
+         pl->send( "SELECT 1" );
+         pl->sync();
+         pl->send( "SELECT 2" );
+         pl->sync();
+         TEST_ASSERT( pl->get_result().as< int >() == 1 );
+         TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::pipeline_sync );
+         TEST_ASSERT( pl->get_result().as< int >() == 2 );
+         pl->consume_sync();
+         pl->finish();
+      }
+
+      {
          const auto tr = connection->transaction();
          const auto pl = tr->pipeline();
          pl->send( "SELECT 42" );

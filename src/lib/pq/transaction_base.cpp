@@ -86,6 +86,8 @@ namespace tao::pq
             std::ignore = m_connection->finish_copy( pq::connection::copy_end::cancel, end );
             throw std::runtime_error( "unexpected COPY TO statement" );
 
+         // A sync marker has no trailing empty result.
+         case PGRES_PIPELINE_SYNC:
          case PGRES_SINGLE_TUPLE:
 #if defined( LIBPQ_HAS_CHUNK_MODE )
          case PGRES_TUPLES_CHUNK:

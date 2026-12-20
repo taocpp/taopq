@@ -239,6 +239,8 @@ void tao::pq::connection::prepare( std::string name, tao::pq::internal::zsv stat
 ```
 
 It takes two parameters, the name of the prepared statement and the SQL statement itself.
+Prepare statements before entering pipeline mode or after leaving it.
+In pipeline mode, `prepare()` throws `std::logic_error` without sending a command or reading queued results.
 taoPQ limits the name to classic C-style identifiers, i.e. a non-empty sequence of digits, underscores, and lowercase and uppercase Latin letters.
 A valid identifier must begin with a non-digit character.
 Identifiers are case-sensitive (lowercase and uppercase letters are distinct).
