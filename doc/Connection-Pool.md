@@ -148,6 +148,18 @@ Logging is disabled by default. Call `pool->set_log_handler(log)` with a configu
 
 To customize logging for one borrow, install a separate handler with `connection->set_log_handler()` or disable logging with `connection->reset_log_handler()`. The pool shares the installed logger with borrowers. Never modify it through a retained mutable alias.
 
+The pool owns its logger, so capturing `pool` by value in one of its callbacks creates an [ownership cycle](Connection.md#avoiding-ownership-cycles). Pool lifecycle callbacks already receive the pool by reference. For a connection callback that also needs the pool, capture a `std::weak_ptr` by value. A borrowed connection can outlive the pool, so check the result of `lock()` before using it.
+
+```cpp
+auto log = std::make_shared< tao::pq::log >();
+log->connection.timeout = [ weak_pool = std::weak_ptr{ pool } ]( const auto& ) {
+   if( const auto owner = weak_pool.lock() ) {
+      std::clog << "Connections on loan at timeout: " << owner->attached() << '\n';
+   }
+};
+pool->set_log_handler( std::move( log ) );
+```
+
 ### Pool Lifecycle Events
 
 Install callbacks on `log->connection_pool` to trace the pool itself. A connection-specific logger override only affects operations on that connection.

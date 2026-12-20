@@ -400,6 +400,22 @@ While a logging callback is running, taoPQ skips recursive calls to that same ca
 
 Keep callbacks brief and avoid issuing commands on the connection from a callback. Exceptions from the polling function installed with `set_poll_callback()` and from notification handlers are outside this logging policy.
 
+### Avoiding ownership cycles
+
+A connection owns its installed logger, and the logger owns its callbacks. If a callback captures the connection's `std::shared_ptr` by value, the connection and logger keep each other alive after the application releases its last reference. For a pooled connection, this also prevents its return to the pool. Capturing the logger's own shared pointer creates a cycle even after the logger is uninstalled.
+
+Use the connection reference supplied to the callback. This also ensures a shared logger reports the connection that triggered the event.
+
+```cpp
+auto log = std::make_shared< tao::pq::log >();
+log->connection.timeout = []( const tao::pq::connection& c ) {
+   std::clog << "Timeout on connection " << &c << '\n';
+};
+connection->set_log_handler( std::move( log ) );
+```
+
+Keep the reference local to the callback. If you need another object that owns the logger, [capture a weak pointer](Connection-Pool.md#pool-wide-logging) and check whether it still exists. Capturing a local shared pointer by reference can leave a dangling reference when the callback outlives that variable.
+
 ### Incomplete callback pairs
 
 Even when both callbacks are installed, `.before` does not guarantee a matching `.result`. The result callback reports a returned value, including an error code or a null result. If the operation throws before returning a value, taoPQ skips that result callback.
