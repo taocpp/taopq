@@ -9,6 +9,7 @@
 #include <cstring>
 #include <format>
 #include <string>
+#include <utility>
 
 #if defined( _WIN32 )
 #include <winsock2.h>
@@ -17,7 +18,6 @@
 #endif
 
 #include <tao/pq/exception.hpp>
-#include <tao/pq/internal/unreachable.hpp>
 #include <tao/pq/poll.hpp>
 
 namespace tao::pq::internal
@@ -78,7 +78,7 @@ namespace tao::pq::internal
          }
 
          default:
-            TAO_PQ_INTERNAL_UNREACHABLE;
+            std::unreachable();
       }
 
 #else
@@ -111,7 +111,7 @@ namespace tao::pq::internal
          }
 
          default:
-            TAO_PQ_INTERNAL_UNREACHABLE;
+            std::unreachable();
       }
          // LCOV_EXCL_STOP
 #endif

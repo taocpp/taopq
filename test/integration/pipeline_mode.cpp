@@ -9,7 +9,6 @@
 #include <iostream>
 
 #include <tao/pq.hpp>
-#include <tao/pq/internal/unreachable.hpp>
 
 namespace
 {

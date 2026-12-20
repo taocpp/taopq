@@ -9,12 +9,12 @@
 #include <format>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include <libpq-fe.h>
 
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/from_chars.hpp>
-#include <tao/pq/internal/unreachable.hpp>
 #include <tao/pq/internal/zsv.hpp>
 
 namespace tao::pq
@@ -51,7 +51,7 @@ namespace tao::pq
 
          case PGRES_COPY_IN:
          case PGRES_COPY_OUT:
-            TAO_PQ_INTERNAL_UNREACHABLE;  // LCOV_EXCL_LINE
+            std::unreachable();  // LCOV_EXCL_LINE
 
          default:
             internal::throw_sqlstate( pgresult );

@@ -184,7 +184,6 @@ namespace tao::pq
    auto large_object::read< std::string >( const std::size_t size ) -> std::string
    {
       std::string nrv;
-#if defined( __cpp_lib_string_resize_and_overwrite )
       int result = 0;
       nrv.resize_and_overwrite( size, [ & ]( char* buf, std::size_t buf_size ) noexcept {
          result = read_noexcept( buf, buf_size );
@@ -193,10 +192,6 @@ namespace tao::pq
       if( result == -1 ) {
          throw std::runtime_error( std::format( "tao::pq::large_object::read() failed: {}", m_transaction->connection()->error_message() ) );
       }
-#else
-      internal::resize_uninitialized( nrv, size );
-      nrv.resize( read( nrv.data(), size ) );
-#endif
       return nrv;
    }
 

@@ -2,7 +2,7 @@
 
 ## Using CMake
 
-Building the current taoPQ source with CMake requires CMake 3.23 or newer for [header file sets➚](https://cmake.org/cmake/help/v3.23/command/target_sources.html#file-sets), a C++20 toolchain, and the libpq development headers and library. See [Requirements](Requirements.md).
+Building the current taoPQ source with CMake requires CMake 3.23 or newer for [header file sets➚](https://cmake.org/cmake/help/v3.23/command/target_sources.html#file-sets), a C++23 toolchain, and the libpq development headers and library. See [Requirements](Requirements.md).
 
 To build taoPQ alongside your application, put the following in `CMakeLists.txt` next to `main.cpp`.
 
@@ -30,7 +30,7 @@ cmake --build build
 ```
 
 `FetchContent` downloads taoPQ during configuration. Pin `GIT_TAG` to a commit for reproducible builds.
-The `taocpp::taopq` target propagates libpq and the C++20 requirement to the application.
+The `taocpp::taopq` target propagates libpq and the C++23 requirement to the application.
 
 ---
 

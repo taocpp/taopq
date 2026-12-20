@@ -6,6 +6,7 @@
 #include "utils/macros.hpp"
 
 #include <array>
+#include <cstddef>
 #include <exception>
 #include <iostream>
 #include <optional>
@@ -115,6 +116,7 @@ namespace
          using type = std::vector< tao::pq::binary >;
          const type v = { tao::pq::to_binary( "1" ),
                           tao::pq::binary(),
+                          tao::pq::binary( 4096, std::byte{ 0xff } ),
                           tao::pq::to_binary( "F\"O\\O" ),
                           tao::pq::to_binary( "NU\0LL" ) };
          connection->execute( "INSERT INTO tao_array_test VALUES ( $1 )", v );

@@ -172,6 +172,19 @@ namespace
          TEST_THROWS( lo.seek( -60, std::ios_base::end ) );
       }
 
+      {
+         const auto transaction = connection->transaction();
+         const auto oid = tao::pq::large_object::create( transaction );
+         tao::pq::large_object lo( transaction, oid, std::ios_base::in | std::ios_base::out );
+         std::string data( 4096, 'x' );
+         data[ 2048 ] = '\0';
+         lo.write( data );
+         TEST_ASSERT( lo.seek( 0, std::ios_base::beg ) == 0 );
+         TEST_ASSERT( lo.read< std::string >( 0 ).empty() );
+         TEST_ASSERT( lo.read< std::string >( data.size() + 1 ) == data );
+         TEST_ASSERT( lo.read< std::string >( 1 ).empty() );
+      }
+
       test< std::string >( connection, std::string( "hello" ) );
       test< std::string >( connection, std::string_view( "hello" ) );
 

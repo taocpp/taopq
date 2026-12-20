@@ -19,7 +19,7 @@
 
 ## Language Requirements
 
-* We require [C++20➚](https://en.wikipedia.org/wiki/C%2B%2B20) or newer.
+* We require [C++23➚](https://en.wikipedia.org/wiki/C%2B%2B23) or newer.
 * We require exception support. The `-fno-exceptions` option is not supported.
 * We require RTTI support. The `-fno-rtti` option is not supported.
 

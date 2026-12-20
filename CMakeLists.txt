@@ -65,7 +65,6 @@ target_sources(${PROJECT_NAME}
   ${CMAKE_CURRENT_SOURCE_DIR}/include/tao/pq/internal/pool.hpp
   ${CMAKE_CURRENT_SOURCE_DIR}/include/tao/pq/internal/resize_uninitialized.hpp
   ${CMAKE_CURRENT_SOURCE_DIR}/include/tao/pq/internal/strtox.hpp
-  ${CMAKE_CURRENT_SOURCE_DIR}/include/tao/pq/internal/unreachable.hpp
   ${CMAKE_CURRENT_SOURCE_DIR}/include/tao/pq/internal/zsv.hpp
   ${CMAKE_CURRENT_SOURCE_DIR}/include/tao/pq/is_aggregate.hpp
   ${CMAKE_CURRENT_SOURCE_DIR}/include/tao/pq/is_array.hpp
@@ -117,7 +116,7 @@ if(WIN32)
   target_link_libraries(${PROJECT_NAME} PUBLIC ws2_32)
 endif()
 
-target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_20)
+target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_23)
 
 set_target_properties(${PROJECT_NAME} PROPERTIES
   OUTPUT_NAME taopq

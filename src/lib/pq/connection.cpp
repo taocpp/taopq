@@ -25,7 +25,6 @@
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/poll.hpp>
-#include <tao/pq/internal/unreachable.hpp>
 #include <tao/pq/isolation_level.hpp>
 #include <tao/pq/notification.hpp>
 #include <tao/pq/oid.hpp>
@@ -107,7 +106,7 @@ namespace tao::pq
                case isolation_level::read_uncommitted:
                   return " ISOLATION LEVEL READ UNCOMMITTED";
             }
-            TAO_PQ_INTERNAL_UNREACHABLE;  // LCOV_EXCL_LINE
+            std::unreachable();  // LCOV_EXCL_LINE
          }
 
          [[nodiscard]] inline auto access_mode_extension( const access_mode am ) -> const char*
@@ -120,7 +119,7 @@ namespace tao::pq
                case access_mode::read_only:
                   return " READ ONLY";
             }
-            TAO_PQ_INTERNAL_UNREACHABLE;  // LCOV_EXCL_LINE
+            std::unreachable();  // LCOV_EXCL_LINE
          }
 
       }  // namespace
@@ -205,7 +204,7 @@ namespace tao::pq
          case transaction_status::unknown:
             return false;
       }
-      TAO_PQ_INTERNAL_UNREACHABLE;  // LCOV_EXCL_LINE
+      std::unreachable();  // LCOV_EXCL_LINE
    }
 
    void connection::check_prepared_name( const std::string_view name )
@@ -275,7 +274,7 @@ namespace tao::pq
                break;
 
             default:
-               TAO_PQ_INTERNAL_UNREACHABLE;
+               std::unreachable();
                // LCOV_EXCL_STOP
          }
       }
@@ -438,7 +437,7 @@ namespace tao::pq
                throw pq::error( std::format( "PQgetCopyData() failed: {}", error_message() ) );
 
             default:
-               TAO_PQ_INTERNAL_UNREACHABLE;
+               std::unreachable();
                // LCOV_EXCL_STOP
          }
       }
@@ -468,7 +467,7 @@ namespace tao::pq
                throw pq::error( std::format( "PQputCopyData() failed: {}", error_message() ) );
 
             default:
-               TAO_PQ_INTERNAL_UNREACHABLE;
+               std::unreachable();
                // LCOV_EXCL_STOP
          }
       }
@@ -493,7 +492,7 @@ namespace tao::pq
                throw pq::error( std::format( "PQputCopyEnd() failed: {}", connection::error_message() ) );
 
             default:
-               TAO_PQ_INTERNAL_UNREACHABLE;
+               std::unreachable();
                // LCOV_EXCL_STOP
          }
       }
@@ -673,7 +672,7 @@ namespace tao::pq
          case PGRES_EMPTY_QUERY:
          case PGRES_COPY_IN:
          case PGRES_COPY_OUT:
-            TAO_PQ_INTERNAL_UNREACHABLE;  // LCOV_EXCL_LINE
+            std::unreachable();  // LCOV_EXCL_LINE
 
          default:
             connection::consume_empty_result( end );

@@ -16,7 +16,6 @@
 #include <tao/pq/connection.hpp>
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/log.hpp>
-#include <tao/pq/internal/unreachable.hpp>
 #include <tao/pq/result.hpp>
 
 namespace tao::pq
@@ -114,8 +113,8 @@ namespace tao::pq
                         case '\n':
                            return true;
 
-                        default:                         // LCOV_EXCL_LINE
-                           TAO_PQ_INTERNAL_UNREACHABLE;  // LCOV_EXCL_LINE
+                        default:                // LCOV_EXCL_LINE
+                           std::unreachable();  // LCOV_EXCL_LINE
                      }
                      break;
 
@@ -147,8 +146,8 @@ namespace tao::pq
                      *write++ = '\\';
                      break;
 
-                  default:                         // LCOV_EXCL_LINE
-                     TAO_PQ_INTERNAL_UNREACHABLE;  // LCOV_EXCL_LINE
+                  default:                // LCOV_EXCL_LINE
+                     std::unreachable();  // LCOV_EXCL_LINE
                }
                break;
 
@@ -158,11 +157,11 @@ namespace tao::pq
                assert( m_data.size() == columns() );
                return true;
 
-            default:                         // LCOV_EXCL_LINE
-               TAO_PQ_INTERNAL_UNREACHABLE;  // LCOV_EXCL_LINE
+            default:                // LCOV_EXCL_LINE
+               std::unreachable();  // LCOV_EXCL_LINE
          }
       }
-      TAO_PQ_INTERNAL_UNREACHABLE;  // LCOV_EXCL_LINE
+      std::unreachable();  // LCOV_EXCL_LINE
    }
 
    auto table_reader::begin() -> table_reader::const_iterator

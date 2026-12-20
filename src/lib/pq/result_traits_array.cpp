@@ -7,8 +7,7 @@
 #include <cstring>
 #include <stdexcept>
 #include <string>
-
-#include <tao/pq/internal/unreachable.hpp>
+#include <utility>
 
 namespace tao::pq::internal
 {
@@ -29,7 +28,7 @@ namespace tao::pq::internal
                return result;
 
             default:
-               TAO_PQ_INTERNAL_UNREACHABLE;
+               std::unreachable();
          }
       }
       throw std::invalid_argument( "unterminated quoted string" );

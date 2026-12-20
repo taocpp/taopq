@@ -7,43 +7,14 @@
 #include <cstddef>
 #include <exception>
 #include <iostream>
-#include <string>
 #include <vector>
 
 #include <tao/pq/internal/resize_uninitialized.hpp>
 
 namespace
 {
-   void test( std::string& s, const std::size_t size )
-   {
-      tao::pq::internal::resize_uninitialized( s, size );
-      TEST_ASSERT( s.size() == size );
-      TEST_ASSERT( s[ size ] == '\0' );
-   }
-
    void run()
    {
-      std::string s = "hello";
-      test( s, 2 );
-      TEST_ASSERT( s[ 0 ] == 'h' );
-      TEST_ASSERT( s[ 1 ] == 'e' );
-
-      test( s, 5 );
-      TEST_ASSERT( s[ 0 ] == 'h' );
-      TEST_ASSERT( s[ 1 ] == 'e' );
-
-      test( s, 32 );
-      TEST_ASSERT( s[ 0 ] == 'h' );
-      TEST_ASSERT( s[ 1 ] == 'e' );
-
-      test( s, 1000000000 );
-      TEST_ASSERT( s[ 0 ] == 'h' );
-      TEST_ASSERT( s[ 1 ] == 'e' );
-
-      test( s, 2 );
-      TEST_ASSERT( s[ 0 ] == 'h' );
-      TEST_ASSERT( s[ 1 ] == 'e' );
-
       std::vector< std::byte > v = { static_cast< std::byte >( 42 ), static_cast< std::byte >( 69 ) };
       TEST_ASSERT( v.size() == 2 );
       TEST_ASSERT( v[ 0 ] == static_cast< std::byte >( 42 ) );
