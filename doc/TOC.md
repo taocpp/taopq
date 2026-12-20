@@ -8,6 +8,7 @@
   * [Database Requirements](Requirements.md#database-requirements)
 * [Installation](Installation.md)
   * [Using CMake](Installation.md#using-cmake)
+  * [Using pkg-config](Installation.md#using-pkg-config)
   * [Using Conan](Installation.md#using-conan)
 * [Development](Development.md)
 * [Getting Started](Getting-Started.md)

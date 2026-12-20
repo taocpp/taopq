@@ -59,6 +59,31 @@ The `taocpp::taopq` target propagates libpq and the C++23 requirement to the app
 
 ---
 
+## Using pkg-config
+
+[Installing from source](#installing-from-source) also installs `taopq.pc` under `<libdir>/pkgconfig`.
+Building and installing taoPQ does not require pkg-config.
+
+For the local prefix above and the default `lib` directory, use the following commands to compile a C++23 application.
+
+```sh
+export PKG_CONFIG_PATH="$HOME/.local/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+pkg-config --modversion taopq
+c++ -std=c++23 main.cpp $(pkg-config --cflags --libs taopq) -o example
+```
+
+If you set `CMAKE_INSTALL_LIBDIR`, substitute that directory for `lib`.
+pkg-config must also be able to find `libpq.pc`. For Homebrew's libpq, add its directory to the search path before running the commands above.
+
+```sh
+export PKG_CONFIG_PATH="$(brew --prefix libpq)/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+```
+
+For static linking, use `pkg-config --static --cflags --libs taopq` to include private dependencies.
+The `--static` option supplies additional linker flags. Your linker determines which archives or shared libraries to use.
+
+---
+
 ## Using Conan
 
 You can install a pre-built binary for taoPQ or build it from source using [Conan](https://conan.io/). Use the following command:

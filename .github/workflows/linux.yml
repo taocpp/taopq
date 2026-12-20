@@ -176,13 +176,13 @@ jobs:
     - name: Install CMake 3.25 and libpq
       run: |
         sudo apt-get update
-        sudo apt-get install -y libpq-dev python3-venv
+        sudo apt-get install -y libpq-dev pkg-config python3-venv
         python3 -m venv "$RUNNER_TEMP/cmake"
         "$RUNNER_TEMP/cmake/bin/pip" install cmake==3.25.2
         echo "$RUNNER_TEMP/cmake/bin" >> "$GITHUB_PATH"
     - name: Build and test without a database
       run: |
-        cmake --preset dev -DBUILD_INTEGRATION_TESTS=OFF
+        cmake --preset dev -DBUILD_INTEGRATION_TESTS=OFF -DCMAKE_INSTALL_LIBDIR=lib
         cmake --workflow --preset dev
     - name: Test installed package from an independent project
       run: |
@@ -190,3 +190,7 @@ jobs:
         cmake -S test/installation -B build/consumer -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/taopq"
         cmake --build build/consumer
         ctest --test-dir build/consumer --output-on-failure --no-tests=error
+    - name: Test relocated installation with pkg-config
+      run: |
+        mv "$RUNNER_TEMP/taopq" "$RUNNER_TEMP/relocated"
+        bash test/installation/pkg-config.sh "$RUNNER_TEMP/relocated/lib/pkgconfig" build/consumer
