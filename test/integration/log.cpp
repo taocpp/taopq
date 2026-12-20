@@ -33,10 +33,10 @@ namespace
    void check_log_operation( const std::shared_ptr< tao::pq::connection >& conn )
    {
       using logger = tao::pq::log;
-      using flush_operation = logger::operation< logger::connection_t::flush_t, logger::connection_t::flush_result_t >;
-      static_assert( !std::is_base_of_v< logger::connection_t::flush_t, flush_operation > );
+      using flush_operation = decltype( logger::connection.flush );
+      static_assert( !std::is_base_of_v< decltype( logger::connection.flush.before ), flush_operation > );
       static_assert( !std::is_invocable_v< flush_operation&, tao::pq::connection& > );
-      static_assert( !std::is_assignable_v< flush_operation&, logger::connection_t::flush_t > );
+      static_assert( !std::is_assignable_v< flush_operation&, decltype( logger::connection.flush.before ) > );
       logger config;
       auto& flush = config.connection.flush;
       std::vector< std::string > events;
