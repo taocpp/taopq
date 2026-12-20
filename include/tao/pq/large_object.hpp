@@ -10,6 +10,7 @@
 #include <cstring>
 #include <ios>
 #include <memory>
+#include <span>
 #include <string>
 
 #include <tao/pq/binary.hpp>
@@ -53,6 +54,11 @@ namespace tao::pq
       [[nodiscard]] auto read( std::byte* data, const std::size_t size ) -> std::size_t
       {
          return read( reinterpret_cast< char* >( data ), size );
+      }
+
+      [[nodiscard]] auto read( const std::span< std::byte > data ) -> std::size_t
+      {
+         return read( data.data(), data.size() );
       }
 
       void write( const std::byte* data, const std::size_t size )

@@ -198,7 +198,7 @@ namespace tao::pq
    auto large_object::read< binary >( const std::size_t size ) -> binary
    {
       binary nrv( size );
-      nrv.resize( read( nrv.data(), size ) );
+      nrv.resize( read( nrv ) );
       return nrv;
    }
 

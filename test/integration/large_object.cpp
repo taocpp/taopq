@@ -6,6 +6,7 @@
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -13,6 +14,7 @@
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -188,6 +190,19 @@ namespace
          TEST_ASSERT( lo.read< tao::pq::binary >( 0 ).empty() );
          TEST_ASSERT( lo.read< tao::pq::binary >( data.size() + 1 ) == tao::pq::to_binary( data ) );
          TEST_ASSERT( lo.read< tao::pq::binary >( 1 ).empty() );
+
+         TEST_ASSERT( lo.seek( 2047, std::ios_base::beg ) == 2047 );
+         TEST_ASSERT( lo.read( std::span< std::byte >{} ) == 0 );
+         std::array< std::byte, 5 > buffer{};
+         buffer.fill( std::byte{ 0xff } );
+         TEST_ASSERT( lo.read( std::span( buffer ).subspan< 1, 3 >() ) == 3 );
+         TEST_ASSERT( buffer == std::array< std::byte, 5 >{ std::byte{ 0xff }, std::byte{ 'x' }, std::byte{ 0 }, std::byte{ 'x' }, std::byte{ 0xff } } );
+
+         TEST_ASSERT( lo.seek( -2, std::ios_base::end ) == 4094 );
+         tao::pq::binary bytes( 3, std::byte{ 0xff } );
+         TEST_ASSERT( lo.read( bytes ) == 2 );
+         TEST_ASSERT( lo.read( bytes ) == 0 );
+         TEST_ASSERT( bytes == tao::pq::binary{ std::byte{ 'x' }, std::byte{ 'x' }, std::byte{ 0xff } } );
       }
 
       test< std::string >( connection, std::string( "hello" ) );

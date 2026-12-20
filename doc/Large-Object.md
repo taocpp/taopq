@@ -50,6 +50,7 @@ namespace tao::pq
 
       auto read( char* data, const std::size_t size ) -> std::size_t;
       auto read( std::byte* data, const std::size_t size ) -> std::size_t;
+      auto read( const std::span< std::byte > data ) -> std::size_t;
 
       void write( const char* data, const std::size_t size );
       void write( const std::byte* data, const std::size_t size );
@@ -182,12 +183,22 @@ To [read➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-READ)
 ```c++
 auto tao::pq::large_object::read( char* data, const std::size_t size ) -> std::size_t;
 auto tao::pq::large_object::read( std::byte* data, const std::size_t size ) -> std::size_t;
+auto tao::pq::large_object::read( const std::span< std::byte > data ) -> std::size_t;
 
 template< typename T = tao::pq::binary >
 auto tao::pq::large_object::read( const std::size_t size ) -> T;
 ```
 
-The two buffer overloads read up to `size` bytes into `data` and return the number of bytes read. The count can be smaller than `size` at the end of the large object.
+The pointer overloads read up to `size` bytes. The span overload uses `data.size()` and accepts a writable byte array, a `tao::pq::binary` or a subspan.
+All three return the number of bytes read, which can be smaller than the buffer size. An empty buffer or a read at the end of the object returns zero.
+The buffer keeps its size and any bytes beyond the returned count remain unchanged.
+
+```c++
+std::array< std::byte, 4096 > buffer;
+while( const auto count = lo.read( buffer ) ) {
+   process( std::span( buffer ).first( count ) );
+}
+```
 
 The method template returns an object of type `T` sized to the bytes actually read. `T` can be one of the following types.
 
