@@ -507,6 +507,48 @@ namespace
       TEST_ASSERT( pool->empty() );
    }
 
+   void check_interrupted_results( const std::shared_ptr< tao::pq::connection_pool >& pool )
+   {
+      std::vector< std::string > events;
+      const auto record = [ &events ]( const char* name ) {
+         return [ &events, name ]( const auto&... ) { events.emplace_back( name ); };
+      };
+      auto log = std::make_shared< tao::pq::log >();
+      auto& hooks = log->connection;
+      hooks.get_result.before = record( "get_result.before" );
+      hooks.get_result.result = record( "get_result.result" );
+      hooks.poll.before = record( "poll.before" );
+      hooks.poll.result = [ & ]( const auto&, int, auto status ) {
+         TEST_ASSERT( status == tao::pq::poll::status::timeout );
+         events.emplace_back( "poll.result" );
+      };
+      hooks.timeout = record( "timeout" );
+      hooks.invalidated = record( "invalidated" );
+      pool->set_log_handler( log );
+
+      try {
+         const auto conn = pool->connection();
+         conn->set_poll_callback( []( int, bool, int ) { return tao::pq::poll::status::timeout; } );
+         conn->execute( "SELECT 1" );
+         TEST_FAILED;
+      }
+      catch( const tao::pq::timeout_reached& ) {
+      }
+      TEST_ASSERT( events == std::vector< std::string >{ "get_result.before", "poll.before", "poll.result", "timeout", "invalidated" } );
+
+      events.clear();
+      try {
+         const auto conn = pool->connection();
+         conn->set_poll_callback( []( int, bool, int ) -> tao::pq::poll::status { throw std::runtime_error( "poll failed" ); } );
+         conn->execute( "SELECT 1" );
+         TEST_FAILED;
+      }
+      catch( const std::runtime_error& e ) {
+         TEST_ASSERT( std::string_view( e.what() ) == "poll failed" );
+      }
+      TEST_ASSERT( events == std::vector< std::string >{ "get_result.before", "poll.before" } );
+   }
+
    void check_poll_budget( const std::shared_ptr< tao::pq::connection_pool >& pool )
    {
       using namespace std::chrono_literals;
@@ -697,6 +739,7 @@ namespace
       const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       check_failure_events( tao::pq::connection_pool::create( connection_string ) );
       check_poll_budget( tao::pq::connection_pool::create( connection_string ) );
+      check_interrupted_results( tao::pq::connection_pool::create( connection_string ) );
       check_recursive_logging( tao::pq::connection_pool::create( connection_string ) );
 
       // open a connection to the database

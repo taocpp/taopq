@@ -400,6 +400,14 @@ While a logging callback is running, taoPQ skips recursive calls to that same ca
 
 Keep callbacks brief and avoid issuing commands on the connection from a callback. Exceptions from the polling function installed with `set_poll_callback()` and from notification handlers are outside this logging policy.
 
+### Incomplete callback pairs
+
+Even when both callbacks are installed, `.before` does not guarantee a matching `.result`. The result callback reports a returned value, including an error code or a null result. If the operation throws before returning a value, taoPQ skips that result callback.
+
+For example, `get_result.before` runs before taoPQ waits for input. If the polling function returns `poll::status::timeout`, `poll.result` receives that status, then `connection.timeout` and `connection.invalidated` run. The wait throws `timeout_reached` without calling `get_result.result`. If the polling function itself throws, neither `poll.result` nor `get_result.result` runs.
+
+If you use these callbacks for tracing or counting outstanding operations, handle unfinished work when the enclosing call throws. A logging callback that throws does not interrupt the operation.
+
 ### Connection Events
 
 `poll.before` receives the remaining timeout in milliseconds at callback entry. After the callback returns, taoPQ recalculates the budget from the original deadline before polling. Each retry uses that same deadline. An expired deadline passes `0` for a nonblocking check, and an unlimited wait passes `-1`.
