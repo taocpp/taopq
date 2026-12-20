@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <exception>
 #include <format>
+#include <functional>
 #include <iomanip>
 #include <iostream>
 #include <memory>
@@ -23,6 +24,16 @@
 
 namespace
 {
+   using connection_events = tao::pq::log::connection_t;
+   using simple_operation = tao::pq::log::connection_operation< int >;
+   static_assert( std::is_same_v< simple_operation, tao::pq::log::operation< connection_events::flush_t, connection_events::flush_result_t > > );
+   static_assert( std::is_same_v< decltype( connection_events::cancel ), simple_operation > );
+   static_assert( std::is_same_v< connection_events::put_copy_data_t, std::function< void( const tao::pq::connection&, std::size_t ) > > );
+   static_assert( std::is_same_v< connection_events::put_copy_end_t, std::function< void( const tao::pq::connection&, bool ) > > );
+   static_assert( std::is_same_v< connection_events::set_chunk_mode_t, std::function< void( const tao::pq::connection&, int ) > > );
+   static_assert( std::is_same_v< tao::pq::log::large_object_t::operation< int, int >, decltype( connection_events::set_chunk_mode ) > );
+   static_assert( std::is_same_v< decltype( tao::pq::log::large_object.read ), tao::pq::log::connection_operation< int, int, std::size_t > > );
+
    // A handler taking const references would also accept mutable arguments.
    // Check the callback types themselves with const objects.
    using log_types = tao::pq::log;

@@ -39,6 +39,12 @@ namespace tao::pq
          After result;
       };
 
+      template< typename... Args >
+      using connection_callback = std::function< void( const pq::connection&, Args... ) >;
+
+      template< typename Result, typename... Args >
+      using connection_operation = operation< connection_callback< Args... >, connection_callback< Result > >;
+
       struct connection_pool_t
       {
          using create_t = std::function< void( const pq::connection_pool& ) >;
@@ -55,62 +61,31 @@ namespace tao::pq
 
       struct connection_t
       {
-         using timeout_t = std::function< void( const connection& ) >;
-         using invalidated_t = std::function< void( const connection& ) >;
-         using notification_t = std::function< void( const connection&, const pq::notification& ) >;
+         using callback_t = connection_callback<>;
+         using int_result_t = connection_callback< int >;
+         using simple_operation_t = connection_operation< int >;
+
+         using timeout_t = callback_t;
+         using invalidated_t = callback_t;
+         using notification_t = connection_callback< const pq::notification& >;
 
          using send_prepare_t = std::function< void( const connection&, const char* name, const char* statement ) >;
-         using send_prepare_result_t = std::function< void( const connection&, int result ) >;
+         using send_prepare_result_t = int_result_t;
 
          using send_query_t = std::function< void( const connection&, const char* statement, int n_params, const Oid types[], const char* const values[], const int lengths[], const int formats[] ) >;
-         using send_query_result_t = std::function< void( const connection&, int result ) >;
+         using send_query_result_t = int_result_t;
 
          using send_query_prepared_t = std::function< void( const connection&, const char* statement, int n_params, const char* const values[], const int lengths[], const int formats[] ) >;
-         using send_query_prepared_result_t = std::function< void( const connection&, int result ) >;
+         using send_query_prepared_result_t = int_result_t;
 
          using wait_t = std::function< void( const connection&, bool wait_for_write, std::chrono::steady_clock::time_point end ) >;
 
          using poll_t = std::function< void( const connection&, int socket, bool wait_for_write, int timeout_ms ) >;
          using poll_result_t = std::function< void( const connection&, int socket, poll::status status ) >;
 
-         using is_busy_result_t = std::function< void( const connection&, int result ) >;
-
-         using consume_input_t = std::function< void( const connection& ) >;
-         using consume_input_result_t = std::function< void( const connection&, int result ) >;
-
-         using flush_t = std::function< void( const connection& ) >;
-         using flush_result_t = std::function< void( const connection&, int result ) >;
-
+         using is_busy_result_t = int_result_t;
          using get_result_t = std::function< void( const connection&, std::chrono::steady_clock::time_point end ) >;
-         using get_result_result_t = std::function< void( const connection&, const PGresult* ) >;
-
-         using get_copy_data_t = std::function< void( const connection& ) >;
-         using get_copy_data_result_t = std::function< void( const connection&, int result ) >;
-
-         using put_copy_data_t = std::function< void( const connection&, std::size_t bytes ) >;
-         using put_copy_data_result_t = std::function< void( const connection&, int result ) >;
-
-         using put_copy_end_t = std::function< void( const connection&, bool abort ) >;
-         using put_copy_end_result_t = std::function< void( const connection&, int result ) >;
-
-         using cancel_t = std::function< void( const connection& ) >;
-         using cancel_result_t = std::function< void( const connection&, int result ) >;
-
-         using set_single_row_mode_t = std::function< void( const connection& ) >;
-         using set_single_row_mode_result_t = std::function< void( const connection&, int result ) >;
-
-         // Keep the logger layout independent of libpq's chunk mode support.
-         using set_chunk_mode_t = std::function< void( const connection&, int rows ) >;
-         using set_chunk_mode_result_t = std::function< void( const connection&, int result ) >;
-
-         using enter_pipeline_mode_t = std::function< void( const connection& ) >;
-         using enter_pipeline_mode_result_t = std::function< void( const connection&, int result ) >;
-
-         using exit_pipeline_mode_t = std::function< void( const connection& ) >;
-         using exit_pipeline_mode_result_t = std::function< void( const connection&, int result ) >;
-
-         using pipeline_sync_t = std::function< void( const connection& ) >;
-         using pipeline_sync_result_t = std::function< void( const connection&, int result ) >;
+         using get_result_result_t = connection_callback< const PGresult* >;
 
          operation< send_prepare_t, send_prepare_result_t > send_prepare;
          operation< send_query_t, send_query_result_t > send_query;
@@ -125,31 +100,57 @@ namespace tao::pq
             is_busy_result_t result;
          } is_busy;
 
-         operation< consume_input_t, consume_input_result_t > consume_input;
-         operation< flush_t, flush_result_t > flush;
+         simple_operation_t consume_input;
+         simple_operation_t flush;
          operation< get_result_t, get_result_result_t > get_result;
-         operation< get_copy_data_t, get_copy_data_result_t > get_copy_data;
-         operation< put_copy_data_t, put_copy_data_result_t > put_copy_data;
-         operation< put_copy_end_t, put_copy_end_result_t > put_copy_end;
-         operation< cancel_t, cancel_result_t > cancel;
-         operation< set_single_row_mode_t, set_single_row_mode_result_t > set_single_row_mode;
-         operation< set_chunk_mode_t, set_chunk_mode_result_t > set_chunk_mode;
-         operation< enter_pipeline_mode_t, enter_pipeline_mode_result_t > enter_pipeline_mode;
-         operation< exit_pipeline_mode_t, exit_pipeline_mode_result_t > exit_pipeline_mode;
-         operation< pipeline_sync_t, pipeline_sync_result_t > pipeline_sync;
+         simple_operation_t get_copy_data;
+         connection_operation< int, std::size_t > put_copy_data;
+         connection_operation< int, bool > put_copy_end;
+         simple_operation_t cancel;
+         simple_operation_t set_single_row_mode;
+         // Keep the logger layout independent of libpq's chunk mode support.
+         connection_operation< int, int > set_chunk_mode;
+         simple_operation_t enter_pipeline_mode;
+         simple_operation_t exit_pipeline_mode;
+         simple_operation_t pipeline_sync;
 
          timeout_t timeout;
          invalidated_t invalidated;
          notification_t notification;
 
+         // Preserve the per-operation callback names for existing callers.
+         using consume_input_t = callback_t;
+         using consume_input_result_t = int_result_t;
+         using flush_t = callback_t;
+         using flush_result_t = int_result_t;
+         using get_copy_data_t = callback_t;
+         using get_copy_data_result_t = int_result_t;
+         using put_copy_data_t = decltype( put_copy_data.before );
+         using put_copy_data_result_t = int_result_t;
+         using put_copy_end_t = decltype( put_copy_end.before );
+         using put_copy_end_result_t = int_result_t;
+         using cancel_t = callback_t;
+         using cancel_result_t = int_result_t;
+         using set_single_row_mode_t = callback_t;
+         using set_single_row_mode_result_t = int_result_t;
+         using set_chunk_mode_t = decltype( set_chunk_mode.before );
+         using set_chunk_mode_result_t = int_result_t;
+         using enter_pipeline_mode_t = callback_t;
+         using enter_pipeline_mode_result_t = int_result_t;
+         using exit_pipeline_mode_t = callback_t;
+         using exit_pipeline_mode_result_t = int_result_t;
+         using pipeline_sync_t = callback_t;
+         using pipeline_sync_result_t = int_result_t;
+
       } connection;
 
       struct transaction_t
       {
-         using commit_rolled_back_t = std::function< void( const transaction& ) >;
+         using callback_t = std::function< void( const transaction& ) >;
+         using commit_rolled_back_t = callback_t;
 
          // check std::current_exception() for more information
-         using destructor_rollback_failed_t = std::function< void( const transaction& ) >;
+         using destructor_rollback_failed_t = callback_t;
 
          destructor_rollback_failed_t destructor_rollback_failed;
          commit_rolled_back_t commit_rolled_back;
@@ -183,7 +184,7 @@ namespace tao::pq
       struct large_object_t
       {
          template< typename Result, typename... Args >
-         using operation = log::operation< std::function< void( const pq::connection&, Args... ) >, std::function< void( const pq::connection&, Result ) > >;
+         using operation = log::connection_operation< Result, Args... >;
 
          operation< oid, oid > create;
          operation< int, oid > remove;
