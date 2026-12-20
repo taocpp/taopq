@@ -58,6 +58,11 @@ static_assert( tao::pq::result_type< std::pair< bool, int > > );
 static_assert( tao::pq::result_type< std::pair< std::string, tao::pq::binary > > );
 
 // tuple
+template< typename T >
+concept nullable_result = requires { tao::pq::result_traits< T >::null(); };
+
+static_assert( nullable_result< std::tuple< std::optional< int > > > );
+static_assert( !nullable_result< std::tuple< int > > );
 static_assert( !tao::pq::result_type< std::tuple<> > );
 static_assert( tao::pq::result_type< std::tuple< int > > );
 static_assert( tao::pq::result_type< std::tuple< bool, int, float > > );

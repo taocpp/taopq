@@ -69,6 +69,9 @@ namespace
       TEST_ASSERT( !connection->execute( "SELECT NULL" ).as< std::optional< int > >() );
 
       TEST_ASSERT( connection->execute( "SELECT 42" ).tuple< int >() == std::tuple< int >( 42 ) );
+      TEST_ASSERT( connection->execute( "SELECT 42" ).tuple< std::optional< int > >() == std::tuple< std::optional< int > >( 42 ) );
+      TEST_ASSERT( connection->execute( "SELECT NULL" ).tuple< std::optional< int > >() == std::tuple< std::optional< int > >( std::nullopt ) );
+      TEST_THROWS( connection->execute( "SELECT NULL" ).tuple< int >() );
 
       TEST_ASSERT( connection->execute( "SELECT 1, 2" ).pair< int, int >() == std::pair< int, int >( 1, 2 ) );
       TEST_ASSERT( connection->execute( "SELECT 1, 2, 3, 4" ).tuple< int, int, int, int >() == std::tuple< int, int, int, int >( 1, 2, 3, 4 ) );

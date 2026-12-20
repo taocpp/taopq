@@ -7,7 +7,6 @@
 
 #include <cstddef>
 #include <tuple>
-#include <type_traits>
 #include <utility>
 
 #include <tao/pq/internal/exclusive_scan.hpp>
@@ -24,10 +23,8 @@ struct tao::pq::result_traits< std::tuple< T > >
 {
    static constexpr std::size_t size = result_traits_size< T >;
 
-   template< typename U = T >
-      requires std::is_same_v< T, U > && requires { result_traits< T >::null(); }
-   [[nodiscard]] static auto null()
-      -> std::tuple< T >
+   [[nodiscard]] static auto null() -> std::tuple< T >
+      requires requires { result_traits< T >::null(); }
    {
       return std::tuple< T >( result_traits< T >::null() );
    }
