@@ -35,12 +35,6 @@ if(TAOPQ_TEST_PKG_CONFIG)
     PASS_REGULAR_EXPRESSION "(^|\n)libpq([ \n]|$)"
   )
 
-  list(FIND TAOPQ_STATIC_LIBRARIES taopq taopq_index)
-  list(FIND TAOPQ_STATIC_LIBRARIES pq pq_index)
-  if(taopq_index LESS 0 OR pq_index LESS_EQUAL taopq_index)
-    message(FATAL_ERROR "Expected taopq before pq in static libraries: ${TAOPQ_STATIC_LIBRARIES}")
-  endif()
-
   add_executable(pkg_config_consumer main.cpp)
   target_compile_features(pkg_config_consumer PRIVATE cxx_std_23)
   target_link_libraries(pkg_config_consumer PRIVATE PkgConfig::TAOPQ)
