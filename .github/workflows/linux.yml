@@ -15,15 +15,22 @@ env:
   CTEST_PARALLEL_LEVEL: '4'
 
 jobs:
-  linux-next:
+  compilers:
     strategy:
+      fail-fast: false
       matrix:
-        compiler:
-          - g++-13
-          - g++-14
-          - g++-15
-          - g++-16
-          - clang++-18
+        include:
+          - compiler: g++-13
+          - compiler: g++-14
+          - compiler: g++-15
+          - compiler: g++-16
+          - compiler: clang++-18
+          - compiler: g++
+            flags: -D_GLIBCXX_USE_CXX11_ABI=0
+          - compiler: clang++
+            flags: -stdlib=libc++
+          - compiler: clang++
+            flags: -fms-extensions
 
     runs-on: ubuntu-24.04
 
@@ -54,22 +61,17 @@ jobs:
       with:
         packages: libc++-dev
 
-    - name: Install GCC-15
-      if: matrix.compiler == 'g++-15'
+    - name: Install ${{ matrix.compiler }}
+      if: matrix.compiler == 'g++-15' || matrix.compiler == 'g++-16'
       run: |
         sudo add-apt-repository ppa:ubuntu-toolchain-r/test
         sudo apt-get update
-        sudo apt-get install -y g++-15
+        sudo apt-get install -y "$CXX"
 
-    - name: Install GCC-16
-      if: matrix.compiler == 'g++-16'
-      run: |
-        sudo add-apt-repository ppa:ubuntu-toolchain-r/test
-        sudo apt-get update
-        sudo apt-get install -y g++-16
-
-    - name: Configure CMake Project
-      run: cmake --preset ci -DCMAKE_INSTALL_PREFIX=${{ github.workspace }}/taopq-install
+    - name: Configure CMake project
+      run: cmake --preset ci
+      env:
+        CXXFLAGS: ${{ matrix.flags }}
 
     - name: Build project files
       run: cmake --build --preset ci
@@ -82,90 +84,8 @@ jobs:
       env:
         PGDATABASE: ${{ env.TAOPQ_TEST_DATABASE }}
 
-    - name: Install Taocpp TaoPQ
-      run: cmake --install build/ci --config Release
-
-  linux-gcc-old-abi:
-    runs-on: ubuntu-24.04
-
-    services:
-      postgres:
-        image: postgres:latest
-        env:
-          POSTGRES_DB: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_USER: postgres
-        ports:
-          - 5432:5432
-        # Set health checks to wait until postgres has started
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
-    env:
-      CXX: g++
-      TAOPQ_TEST_DATABASE: host=localhost dbname=postgres user=postgres password=postgres
-
-    steps:
-    - uses: actions/checkout@v5
-
-    - uses: ./.github/actions/install-linux-dependencies
-      with:
-        packages: libc++-dev
-
-    - name: Configure CMake Project
-      run: cmake --preset ci -DCMAKE_CXX_FLAGS="-D_GLIBCXX_USE_CXX11_ABI=0"
-
-    - name: Build project files
-      run: cmake --build --preset ci
-
-    - name: Run tests
-      run: ctest --preset ci
-
-  linux-clang-extra:
-    strategy:
-      matrix:
-        flags: ["-stdlib=libc++","-fms-extensions"]
-
-    runs-on: ubuntu-24.04
-
-    services:
-      postgres:
-        image: postgres:latest
-        env:
-          POSTGRES_DB: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_USER: postgres
-        ports:
-          - 5432:5432
-        # Set health checks to wait until postgres has started
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
-    env:
-      CXX: clang++
-      TAOPQ_TEST_DATABASE: host=localhost dbname=postgres user=postgres password=postgres
-
-    steps:
-    - uses: actions/checkout@v5
-
-    - uses: ./.github/actions/install-linux-dependencies
-      with:
-        packages: libc++-dev
-
-    - name: Configure CMake Project
-      run: cmake --preset ci -DCMAKE_CXX_FLAGS="${{ matrix.flags }}"
-
-    - name: Build project files
-      run: cmake --build --preset ci
-
-    - name: Run tests
-      run: ctest --preset ci
+    - name: Install taoPQ
+      run: cmake --install build/ci --config Release --prefix "$RUNNER_TEMP/taopq"
 
   minimum-cmake:
     runs-on: ubuntu-24.04
@@ -183,16 +103,20 @@ jobs:
         echo "$RUNNER_TEMP/cmake/bin" >> "$GITHUB_PATH"
     - name: Build and test without a database
       run: |
-        cmake --preset dev -DBUILD_SHARED_LIBS=ON -DTAOPQ_BUILD_INTEGRATION_TESTS=OFF -DCMAKE_INSTALL_LIBDIR=lib
+        cmake --preset dev -DTAOPQ_BUILD_INTEGRATION_TESTS=OFF -DCMAKE_INSTALL_LIBDIR=lib
         cmake --build --preset dev
         ctest --preset dev
+    - name: Build and install the release preset
+      run: |
+        cmake --preset release -DBUILD_SHARED_LIBS=ON -DCMAKE_INSTALL_LIBDIR=lib
+        cmake --build --preset release
+        cmake --install build/release --config Release --prefix "$RUNNER_TEMP/taopq"
     - name: Test relocated installation with CMake and pkg-config
       run: |
-        cmake --install build/dev --prefix "$RUNNER_TEMP/taopq"
         mv "$RUNNER_TEMP/taopq" "$RUNNER_TEMP/relocated"
         # A competing installation of the same version must not win pkg-config lookup.
         cmake --install build/dev --prefix "$RUNNER_TEMP/other"
         export PKG_CONFIG_PATH="$RUNNER_TEMP/other/lib/pkgconfig"
-        cmake -S test/installation -B build/consumer -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/relocated" -DTAOPQ_TEST_PKG_CONFIG=ON
+        cmake -S test/installation -B build/consumer -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/relocated" -DTAOPQ_TEST_PKG_CONFIG=ON
         cmake --build build/consumer
         ctest --test-dir build/consumer --output-on-failure --no-tests=error
