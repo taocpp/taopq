@@ -50,10 +50,9 @@ jobs:
     steps:
     - uses: actions/checkout@v5
 
-    - uses: awalsh128/cache-apt-pkgs-action@latest
+    - uses: ./.github/actions/install-linux-dependencies
       with:
-        packages: libpq-dev libc++-dev
-        version: 2.0
+        packages: libc++-dev
 
     - name: Install GCC-15
       if: matrix.compiler == 'g++-15'
@@ -112,10 +111,9 @@ jobs:
     steps:
     - uses: actions/checkout@v5
 
-    - uses: awalsh128/cache-apt-pkgs-action@latest
+    - uses: ./.github/actions/install-linux-dependencies
       with:
-        packages: libpq-dev libc++-dev
-        version: 2.0
+        packages: libc++-dev
 
     - name: Configure CMake Project
       run: cmake --preset ci -DCMAKE_CXX_FLAGS="-D_GLIBCXX_USE_CXX11_ABI=0"
@@ -156,10 +154,9 @@ jobs:
     steps:
     - uses: actions/checkout@v5
 
-    - uses: awalsh128/cache-apt-pkgs-action@latest
+    - uses: ./.github/actions/install-linux-dependencies
       with:
-        packages: libpq-dev libc++-dev
-        version: 2.0
+        packages: libc++-dev
 
     - name: Configure CMake Project
       run: cmake --preset ci -DCMAKE_CXX_FLAGS="${{ matrix.flags }}"
@@ -176,10 +173,11 @@ jobs:
       CXX: g++-13
     steps:
     - uses: actions/checkout@v5
-    - name: Install CMake 3.25 and libpq
+    - uses: ./.github/actions/install-linux-dependencies
+      with:
+        packages: pkg-config python3-venv
+    - name: Install CMake 3.25
       run: |
-        sudo apt-get update
-        sudo apt-get install -y libpq-dev pkg-config python3-venv
         python3 -m venv "$RUNNER_TEMP/cmake"
         "$RUNNER_TEMP/cmake/bin/pip" install cmake==3.25.2
         echo "$RUNNER_TEMP/cmake/bin" >> "$GITHUB_PATH"

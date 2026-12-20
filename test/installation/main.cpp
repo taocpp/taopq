@@ -10,5 +10,7 @@ static_assert( TAO_PQ_VERSION_PATCH == EXPECTED_PATCH );
 int main()
 {
    static_assert( tao::pq::result_traits< int >::from( "42" ) == 42 );
-   return PQlibVersion() > 0 && tao::pq::result_traits< bool >::from( "t" ) ? 0 : 1;
+   // Force the linker to resolve chunk mode without opening a connection.
+   auto volatile chunk_mode = &tao::pq::transaction_base::set_chunk_mode;
+   return chunk_mode != nullptr && PQlibVersion() >= 170000 && tao::pq::result_traits< bool >::from( "t" ) ? 0 : 1;
 }

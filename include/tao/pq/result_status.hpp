@@ -25,9 +25,7 @@ namespace tao::pq
       nonfatal_error = PGRES_NONFATAL_ERROR,
       fatal_error = PGRES_FATAL_ERROR,
       single_tuple = PGRES_SINGLE_TUPLE,
-#if defined( LIBPQ_HAS_CHUNK_MODE )
       tuples_chunk = PGRES_TUPLES_CHUNK,
-#endif
       pipeline_sync = PGRES_PIPELINE_SYNC,
       pipeline_aborted = PGRES_PIPELINE_ABORTED
    };
@@ -62,10 +60,8 @@ namespace tao::pq
          case result_status::single_tuple:
             return "single_tuple";
 
-#if defined( LIBPQ_HAS_CHUNK_MODE )
          case result_status::tuples_chunk:
             return "tuples_chunk";
-#endif
 
          case result_status::pipeline_sync:
             return "pipeline_sync";

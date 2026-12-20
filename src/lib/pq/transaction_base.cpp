@@ -57,7 +57,6 @@ namespace tao::pq
       m_connection->m_streaming_mode = m_connection->pipeline_status() == pq::pipeline_status::off;
    }
 
-#if defined( LIBPQ_HAS_CHUNK_MODE )
    void transaction_base::set_chunk_mode( const int rows )
    {
       check_current_transaction();
@@ -68,7 +67,6 @@ namespace tao::pq
       }
       m_connection->m_streaming_mode = m_connection->pipeline_status() == pq::pipeline_status::off;
    }
-#endif
 
    auto transaction_base::get_result( const std::chrono::steady_clock::time_point start ) -> result
    {
@@ -91,9 +89,7 @@ namespace tao::pq
          // A sync marker has no trailing empty result.
          case PGRES_PIPELINE_SYNC:
          case PGRES_SINGLE_TUPLE:
-#if defined( LIBPQ_HAS_CHUNK_MODE )
          case PGRES_TUPLES_CHUNK:
-#endif
             return pq::result( result.release() );
 
          default:;

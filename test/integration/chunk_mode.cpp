@@ -5,20 +5,13 @@
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 
+#include <cstddef>
 #include <exception>
+#include <initializer_list>
 #include <iostream>
-#include <string>
+#include <string_view>
 
 #include <tao/pq.hpp>
-
-#if !defined( LIBPQ_HAS_CHUNK_MODE )
-
-auto main() -> int
-{
-   return 77;  // CTest skip code for libpq without chunk mode.
-}
-
-#else
 
 namespace
 {
@@ -41,45 +34,28 @@ namespace
       conn->execute( "insert_user", "Bob", 19 );
       conn->execute( "insert_user", "Charlie", 45 );
 
-      std::size_t count = 0;
-
       const auto tr = conn->transaction();
-      tr->send( "SELECT name, age FROM tao_chunk_mode" );
-      tr->set_chunk_mode( 2 );
-
-      while( true ) {
-         const auto result = tr->get_result();
-         if( result.empty() ) {
-            break;
+      const auto check_chunks = [ & ]( const int rows, const std::initializer_list< std::size_t > sizes ) {
+         tr->send( "SELECT name, age FROM tao_chunk_mode ORDER BY age" );
+         int previous_age = 0;
+         tr->set_chunk_mode( rows );
+         for( const auto size : sizes ) {
+            const auto result = tr->get_result();
+            TEST_ASSERT( result.status() == tao::pq::result_status::tuples_chunk );
+            TEST_ASSERT( result.size() == size );
+            for( const auto& row : result ) {
+               TEST_ASSERT( !row[ "name" ].as< std::string_view >().empty() );
+               const auto age = row[ "age" ].as< int >();
+               TEST_ASSERT( age > previous_age );
+               previous_age = age;
+            }
          }
-
-         for( const auto& row : result ) {
-            ++count;
-            std::cout << row[ "name" ].as< std::string >() << " is "
-                      << row[ "age" ].as< unsigned >() << " years old.\n";
-         }
-      }
-
-      TEST_ASSERT( count == 6 );
-
-      count = 0;
-      tr->send( "SELECT name, age FROM tao_chunk_mode" );
-      tr->set_chunk_mode( 4 );
-
-      while( true ) {
-         const auto result = tr->get_result();
-         if( result.empty() ) {
-            break;
-         }
-
-         for( const auto& row : result ) {
-            ++count;
-            std::cout << row[ "name" ].as< std::string >() << " is "
-                      << row[ "age" ].as< unsigned >() << " years old.\n";
-         }
-      }
-
-      TEST_ASSERT( count == 6 );
+         const auto end = tr->get_result();
+         TEST_ASSERT( end.status() == tao::pq::result_status::tuples_ok );
+         TEST_ASSERT( end.empty() );
+      };
+      check_chunks( 2, { 2, 2, 2 } );
+      check_chunks( 4, { 4, 2 } );
 
       TEST_THROWS( tr->set_single_row_mode() );
       TEST_THROWS( tr->set_chunk_mode( 2 ) );
@@ -112,5 +88,3 @@ auto main() -> int  // NOLINT(bugprone-exception-escape)
    }
    // LCOV_EXCL_STOP
 }
-
-#endif

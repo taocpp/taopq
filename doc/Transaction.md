@@ -43,7 +43,6 @@ namespace tao::pq
       auto get_result( std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now() ) -> result;
 
       void set_single_row_mode();
-      // Available when building against libpq 17 or newer.
       void set_chunk_mode( int rows );
 
       // synchronous statement execution
@@ -94,7 +93,7 @@ Use `send()` followed by `get_result()` to submit a statement and retrieve its r
 
 ### Streaming Query Results
 
-For a query that returns many rows, call `set_single_row_mode()` immediately after `send()` and before reading from the connection. Each call to `get_result()` returns one row until an empty result marks successful completion. With libpq 17 or newer, `set_chunk_mode(rows)` can return up to `rows` rows per result. Pass a positive chunk size.
+For a query that returns many rows, call `set_single_row_mode()` immediately after `send()` and before reading from the connection. Each call to `get_result()` returns one row until an empty result marks successful completion. To receive up to `rows` rows per result instead, call `set_chunk_mode(rows)` after `send()`. Pass a positive chunk size.
 
 ```c++
 auto tr = connection->direct();

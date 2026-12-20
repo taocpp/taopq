@@ -286,7 +286,6 @@ namespace
       hooks.send_prepare.result = record_result( "prepared" );
       hooks.set_single_row_mode.before = [ & ]( auto& ) { events.emplace_back( "single" ); };
       hooks.set_single_row_mode.result = record_result( "single" );
-      // Registration must compile even when libpq lacks chunk mode.
       TEST_ASSERT( !hooks.set_chunk_mode.before );
       TEST_ASSERT( !hooks.set_chunk_mode.result );
       hooks.set_chunk_mode.before = [ & ]( auto&, int rows ) {
@@ -315,7 +314,6 @@ namespace
          TEST_ASSERT( tr->get_result().as< int >() == 42 );
          TEST_ASSERT( tr->get_result().empty() );
          TEST_ASSERT( events == std::vector< std::string >{ "single", "single 0", "prepare", "prepared 0", "single", "single 1" } );
-#if defined( LIBPQ_HAS_CHUNK_MODE )
          events.clear();
          TEST_THROWS( tr->set_chunk_mode( 2 ) );
          tr->send( "SELECT generate_series(1,2)" );
@@ -323,7 +321,6 @@ namespace
          TEST_ASSERT( tr->get_result().size() == 2 );
          TEST_ASSERT( tr->get_result().empty() );
          TEST_ASSERT( events == std::vector< std::string >{ "chunk", "chunk 0", "chunk", "chunk 1" } );
-#endif
       }
       events.clear();
       tao::pq::table_reader reader( conn->direct(), "COPY (SELECT 1) TO STDOUT" );

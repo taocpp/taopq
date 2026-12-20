@@ -51,9 +51,7 @@ namespace
          TEST_ASSERT( pool->size() == 1 );
       };
       check_pooled_mode( []( auto& tr ) { tr.set_single_row_mode(); } );
-#if defined( LIBPQ_HAS_CHUNK_MODE )
       check_pooled_mode( []( auto& tr ) { tr.set_chunk_mode( 2 ); } );
-#endif
 
       {
          const auto pl = connection->pipeline();
@@ -293,14 +291,10 @@ namespace
          TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::command_ok );
          pl->consume_sync();
          TEST_ASSERT( notifications == 1 );
-#if defined( LIBPQ_HAS_CHUNK_MODE )
          pl->set_chunk_mode( 2 );
          TEST_ASSERT( pl->get_result().size() == 2 );
          TEST_ASSERT( pl->get_result().size() == 1 );
          TEST_ASSERT( pl->get_result().empty() );
-#else
-         TEST_ASSERT( pl->get_result().size() == 3 );
-#endif
          pl->consume_sync();
          pl->finish();
          connection->unlisten( "taopq_pipeline" );

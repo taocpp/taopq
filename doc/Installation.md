@@ -2,7 +2,7 @@
 
 ## Using CMake
 
-Building the current taoPQ source with CMake requires CMake 3.25 or newer, a C++23 toolchain, and the libpq development headers and library. See [Requirements](Requirements.md).
+Building the current taoPQ source with CMake requires CMake 3.25 or newer, a C++23 toolchain, and the headers and library for libpq 17 or newer. See [Requirements](Requirements.md).
 
 ### Installing from source
 
@@ -13,6 +13,8 @@ cmake --preset release
 cmake --build --preset release --parallel
 cmake --install build/release --config Release --prefix "$HOME/.local"
 ```
+
+Ubuntu 24.04 ships libpq 16. Use the [PostgreSQL apt repository➚](https://www.postgresql.org/download/linux/ubuntu/) to install a newer `libpq-dev`.
 
 If CMake cannot locate libpq, pass `-DPostgreSQL_ROOT=/path/to/postgresql` when configuring both taoPQ and your application.
 For Homebrew's libpq, use `-DPostgreSQL_ROOT="$(brew --prefix libpq)"`.

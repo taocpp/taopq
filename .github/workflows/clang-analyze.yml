@@ -20,10 +20,9 @@ jobs:
     steps:
     - uses: actions/checkout@v5
 
-    - uses: awalsh128/cache-apt-pkgs-action@latest
+    - uses: ./.github/actions/install-linux-dependencies
       with:
-        packages: clang-tools libpq-dev
-        version: 1.0
+        packages: clang-tools
 
     - name: Configure CMake Project
       run: scan-build cmake --preset ci

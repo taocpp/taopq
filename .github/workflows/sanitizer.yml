@@ -46,10 +46,7 @@ jobs:
     steps:
     - uses: actions/checkout@v5
 
-    - uses: awalsh128/cache-apt-pkgs-action@latest
-      with:
-        packages: libpq-dev
-        version: 1.0
+    - uses: ./.github/actions/install-linux-dependencies
 
     - name: Configure CMake Project
       run: cmake --preset ${{ matrix.preset }}

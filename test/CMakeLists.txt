@@ -53,5 +53,4 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     traits
     transaction
   )
-  set_tests_properties(chunk_mode PROPERTIES SKIP_RETURN_CODE 77)
 endif()

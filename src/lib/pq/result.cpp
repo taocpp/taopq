@@ -39,9 +39,7 @@ namespace tao::pq
          case PGRES_COMMAND_OK:
          case PGRES_TUPLES_OK:
          case PGRES_SINGLE_TUPLE:
-#if defined( LIBPQ_HAS_CHUNK_MODE )
          case PGRES_TUPLES_CHUNK:
-#endif
          case PGRES_PIPELINE_SYNC:
          case PGRES_PIPELINE_ABORTED:
             return;

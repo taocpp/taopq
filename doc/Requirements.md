@@ -36,8 +36,8 @@ You can decide which options you want to use in your project, we just try to not
 
 ## Database Requirements
 
-* We require libpq 14 or newer. The [pipeline API➚](https://www.postgresql.org/docs/14/libpq-pipeline-mode.html) is available in libpq starting with version 14 and uses the existing version 3 protocol on the server.
-* Chunked query results (`set_chunk_mode()`) require libpq 17 or newer. Single-row mode is available with all supported libpq versions.
+* We require libpq 17 or newer at build time and at runtime. All builds support [chunked results➚](https://www.postgresql.org/docs/17/libpq-single-row-mode.html), single-row mode and pipelines.
+* This minimum applies to the client library. Chunk mode works with older PostgreSQL servers over protocol version 3.
 * We expect the database to use UTF-8 encoding.
 * We expect the database to send `BYTEA` data in [`bytea` hex format➚](https://www.postgresql.org/docs/current/datatype-binary.html).
 * We expect the database connection to use [protocol version 3➚](https://www.postgresql.org/docs/current/protocol.html).

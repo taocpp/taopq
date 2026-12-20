@@ -1,6 +1,6 @@
 # Development
 
-Install the [build requirements](Requirements.md), including the libpq development files.
+Install the [build requirements](Requirements.md), including the development files for libpq 17 or newer.
 CTest comes with CMake. The presets use CMake's default generator, typically Unix Makefiles on macOS and Linux or Visual Studio on Windows.
 To opt into Ninja, set `CMAKE_GENERATOR=Ninja` before the first configure.
 
@@ -60,7 +60,6 @@ ctest --test-dir build/consumer -C Release --output-on-failure --no-tests=error
 * Clean compiled files with `cmake --build --preset dev --target clean`.
 * Use `ci` for Release builds with tests or [`release` for installation](Installation.md#installing-from-source).
 * With a supported compiler, substitute `asan`, `ubsan`, `tsan` or `lsan` for `dev` in the separate configure, build and test commands to run with AddressSanitizer, UndefinedBehaviorSanitizer, ThreadSanitizer or LeakSanitizer respectively.
-* CTest reports `chunk_mode` as skipped when the libpq headers lack chunk mode support.
 
 ## Versioning
 

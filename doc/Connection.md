@@ -455,8 +455,6 @@ The following `.before` callbacks on `log->connection` run just before the corre
 | `set_single_row_mode` | `PQsetSingleRowMode` | None |
 | `set_chunk_mode` | `PQsetChunkedRowsMode` | Requested row count as `int` |
 
-You can register both chunk callbacks with any supported libpq version. They run only when taoPQ is built with `LIBPQ_HAS_CHUNK_MODE` and the application calls `set_chunk_mode()`.
-
 A successful `send_prepare.result` or `cancel.result` means libpq sent the request. The server's response arrives separately through `get_result.result`. Executing a prepared statement triggers `send_query_prepared`.
 
 ### Logging Query Parameters

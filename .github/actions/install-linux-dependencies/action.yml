@@ -1,0 +1,21 @@
+name: Install Linux dependencies
+description: Install libpq 17 or newer and the tools needed by this job
+inputs:
+  packages:
+    description: Additional apt packages
+    default: ''
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        # Ubuntu 24.04 ships libpq 16. Use the PostgreSQL apt repository.
+        source /etc/os-release
+        key=/etc/apt/keyrings/pgdg.asc
+        sudo curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$key"
+        echo "deb [signed-by=$key] https://apt.postgresql.org/pub/repos/apt $VERSION_CODENAME-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+        sudo apt-get update
+        read -ra packages <<< "$PACKAGES"
+        sudo apt-get install -y libpq-dev "${packages[@]}"

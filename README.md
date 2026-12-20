@@ -10,7 +10,7 @@
 [![Codecov](https://codecov.io/gh/taocpp/taopq/graph/badge.svg?token=jrFgbSi3wY)](https://codecov.io/gh/taocpp/taopq)
 
 taoPQ is a lightweight C++ client library for accessing a [PostgreSQL➚](https://www.postgresql.org/) database.
-It has no dependencies beyond [`libpq`➚](https://www.postgresql.org/docs/current/libpq.html), the C application programmer's interface to PostgreSQL.
+It has no dependencies beyond [`libpq`➚](https://www.postgresql.org/docs/current/libpq.html) 17 or newer, the C application programmer's interface to PostgreSQL.
 
 ## Introduction
 

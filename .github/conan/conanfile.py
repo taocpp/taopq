@@ -18,7 +18,7 @@ class TaopqRequirements(ConanFile):
         cmake_layout(self)
 
     def requirements(self):
-        self.requires("libpq/[*]")
+        self.requires("libpq/[>=17]")
 
     def generate(self):
         tc = CMakeToolchain(self)

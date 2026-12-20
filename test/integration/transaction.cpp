@@ -152,9 +152,7 @@ namespace
       connection->execute( "CREATE TABLE tao_transaction_test ( a INTEGER PRIMARY KEY )" );
 
       check_abandoned_stream( connection, []( const auto& tr ) { tr->set_single_row_mode(); } );
-#if defined( LIBPQ_HAS_CHUNK_MODE )
       check_abandoned_stream( connection, []( const auto& tr ) { tr->set_chunk_mode( 2 ); } );
-#endif
       {
          const auto tr = connection->transaction();
          tr->send( "SELECT 10 / i FROM generate_series(1, 0, -1) i" );

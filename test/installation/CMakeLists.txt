@@ -32,7 +32,7 @@ if(TAOPQ_TEST_PKG_CONFIG)
   )
   set_tests_properties(pkg_config_requires PROPERTIES
     ENVIRONMENT_MODIFICATION "PKG_CONFIG_PATH=path_list_prepend:${pc_dir}"
-    PASS_REGULAR_EXPRESSION "(^|\n)libpq([ \n]|$)"
+    PASS_REGULAR_EXPRESSION "(^|\n)libpq +>= +17([ \n]|$)"
   )
 
   add_executable(pkg_config_consumer main.cpp)
