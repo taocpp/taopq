@@ -16,17 +16,20 @@
 namespace
 {
    using connection_events = tao::pq::log::connection_t;
-   using simple_operation = tao::pq::log::connection_operation< int >;
+   using simple_operation = tao::pq::log::connection_operation< int() >;
+   static_assert( std::is_same_v< simple_operation, tao::pq::log::operation< connection_events::callback_t, connection_events::int_result_t > > );
+   using read_operation = tao::pq::log::connection_operation< int( int fd, std::size_t bytes ) >;
+   static_assert( std::is_same_v< read_operation, tao::pq::log::operation< tao::pq::log::connection_callback< int, std::size_t >, connection_events::int_result_t > > );
    static_assert( std::is_same_v< decltype( connection_events::is_busy ), simple_operation > );
    static_assert( std::is_same_v< decltype( connection_events::flush ), simple_operation > );
    static_assert( std::is_same_v< decltype( connection_events::cancel ), simple_operation > );
    static_assert( std::is_same_v< decltype( connection_events::put_copy_data.before ), std::function< void( const tao::pq::connection&, std::size_t ) > > );
    static_assert( std::is_same_v< decltype( connection_events::put_copy_end.before ), std::function< void( const tao::pq::connection&, bool ) > > );
    static_assert( std::is_same_v< decltype( connection_events::set_chunk_mode.before ), std::function< void( const tao::pq::connection&, int ) > > );
-   static_assert( std::is_same_v< decltype( tao::pq::log::large_object.close ), tao::pq::log::connection_operation< int, int > > );
-   static_assert( std::is_same_v< decltype( tao::pq::log::large_object.read ), tao::pq::log::connection_operation< int, int, std::size_t > > );
+   static_assert( std::is_same_v< decltype( tao::pq::log::large_object.close ), tao::pq::log::connection_operation< int( int fd ) > > );
+   static_assert( std::is_same_v< decltype( tao::pq::log::large_object.read ), read_operation > );
 
-   static_assert( std::is_same_v< decltype( connection_events::get_result ), tao::pq::log::connection_operation< const PGresult*, std::chrono::steady_clock::time_point > > );
+   static_assert( std::is_same_v< decltype( connection_events::get_result ), tao::pq::log::connection_operation< const PGresult*( std::chrono::steady_clock::time_point end ) > > );
    static_assert( std::is_same_v< decltype( connection_events::timeout ), decltype( connection_events::invalidated ) > );
    static_assert( std::is_same_v< decltype( connection_events::send_query.result ), decltype( connection_events::flush.result ) > );
 

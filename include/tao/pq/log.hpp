@@ -40,8 +40,21 @@ namespace tao::pq
       template< typename... Args >
       using connection_callback = std::function< void( const pq::connection&, Args... ) >;
 
+   private:
+      template< typename Signature >
+      struct connection_operation_traits;
+
       template< typename Result, typename... Args >
-      using connection_operation = operation< connection_callback< Args... >, connection_callback< Result > >;
+      struct connection_operation_traits< Result( Args... ) >
+      {
+         using type = operation< connection_callback< Args... >, connection_callback< Result > >;
+      };
+
+   public:
+      // The signature describes the observed operation. Both callbacks receive
+      // the connection first, followed by the arguments (before) or return value (result).
+      template< typename Signature >
+      using connection_operation = typename connection_operation_traits< Signature >::type;
 
       struct connection_pool_t
       {
@@ -83,20 +96,20 @@ namespace tao::pq
 
          operation< poll_t, poll_result_t > poll;
 
-         connection_operation< int > is_busy;
-         connection_operation< int > consume_input;
-         connection_operation< int > flush;
-         connection_operation< const PGresult*, std::chrono::steady_clock::time_point > get_result;
-         connection_operation< int > get_copy_data;
-         connection_operation< int, std::size_t > put_copy_data;
-         connection_operation< int, bool > put_copy_end;
-         connection_operation< int > cancel;
-         connection_operation< int > set_single_row_mode;
+         connection_operation< int() > is_busy;
+         connection_operation< int() > consume_input;
+         connection_operation< int() > flush;
+         connection_operation< const PGresult*( std::chrono::steady_clock::time_point end ) > get_result;
+         connection_operation< int() > get_copy_data;
+         connection_operation< int( std::size_t bytes ) > put_copy_data;
+         connection_operation< int( bool abort ) > put_copy_end;
+         connection_operation< int() > cancel;
+         connection_operation< int() > set_single_row_mode;
          // Keep the logger layout independent of libpq's chunk mode support.
-         connection_operation< int, int > set_chunk_mode;
-         connection_operation< int > enter_pipeline_mode;
-         connection_operation< int > exit_pipeline_mode;
-         connection_operation< int > pipeline_sync;
+         connection_operation< int( int rows ) > set_chunk_mode;
+         connection_operation< int() > enter_pipeline_mode;
+         connection_operation< int() > exit_pipeline_mode;
+         connection_operation< int() > pipeline_sync;
 
          callback_t timeout;
          callback_t invalidated;
@@ -133,17 +146,17 @@ namespace tao::pq
 
       struct large_object_t
       {
-         connection_operation< oid, oid > create;
-         connection_operation< int, oid > remove;
-         connection_operation< oid, oid > import_file;
-         connection_operation< int, oid > export_file;
-         connection_operation< int, oid, std::ios_base::openmode > open;
-         connection_operation< int, int > close;
-         connection_operation< int, int, std::size_t > read;
-         connection_operation< int, int, std::size_t > write;
-         connection_operation< int, int, std::int64_t > resize;
-         connection_operation< std::int64_t, int, std::int64_t, std::ios_base::seekdir > seek;
-         connection_operation< std::int64_t, int > tell;
+         connection_operation< oid( oid requested ) > create;
+         connection_operation< int( oid id ) > remove;
+         connection_operation< oid( oid requested ) > import_file;
+         connection_operation< int( oid id ) > export_file;
+         connection_operation< int( oid id, std::ios_base::openmode mode ) > open;
+         connection_operation< int( int fd ) > close;
+         connection_operation< int( int fd, std::size_t bytes ) > read;
+         connection_operation< int( int fd, std::size_t bytes ) > write;
+         connection_operation< int( int fd, std::int64_t size ) > resize;
+         connection_operation< std::int64_t( int fd, std::int64_t offset, std::ios_base::seekdir whence ) > seek;
+         connection_operation< std::int64_t( int fd ) > tell;
 
          std::function< void( const pq::large_object& ) > destructor_close_failed;
 
