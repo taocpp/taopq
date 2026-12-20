@@ -13,7 +13,7 @@ namespace tao::pq
 {
    auto field::name() const -> std::string
    {
-      return m_row->name( m_column );
+      return row_view().name( m_column );
    }
 
    auto field::index() const noexcept -> std::size_t
@@ -23,12 +23,12 @@ namespace tao::pq
 
    auto field::is_null() const -> bool
    {
-      return m_row->is_null( m_column );
+      return row_view().is_null( m_column );
    }
 
    auto field::get() const -> const char*
    {
-      return m_row->get( m_column );
+      return row_view().get( m_column );
    }
 
 }  // namespace tao::pq

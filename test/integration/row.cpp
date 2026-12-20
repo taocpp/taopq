@@ -19,6 +19,24 @@ namespace
 {
    void check_slice( const auto& row )
    {
+      auto source = row.slice( 1, 3 );
+      auto saved = source.at( 0 );
+      auto it_saved = source.begin();
+      source = row.slice( 0, 1 );
+      TEST_ASSERT( saved.template as< int >() == 2 );
+      TEST_ASSERT( it_saved->template as< int >() == 2 );
+
+      auto other = row.slice( 1, 3 ).slice( 1, 2 )[ 1 ];
+      swap( saved, other );
+      TEST_ASSERT( saved.index() == 1 );
+      TEST_ASSERT( saved.template as< int >() == 4 );
+      TEST_ASSERT( other.index() == 0 );
+      TEST_ASSERT( other.get() == std::string_view( "2" ) );
+
+      const auto from_slice = row.slice( 2, 2 ).begin();
+      TEST_ASSERT( !from_slice->template optional< int >() );
+      TEST_ASSERT( from_slice[ 1 ].template as< int >() == 4 );
+
       const auto slice = row.slice( 1, 3 );
       TEST_ASSERT( slice.at( 0 ).get() == std::string_view( "2" ) );
       TEST_ASSERT( slice[ 0 ].template as< int >() == 2 );
@@ -52,8 +70,17 @@ namespace
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
 
       {
-         const auto result = connection->execute( "SELECT 1 AS a, 2 AS b, NULL AS c, 4 AS d" );
+         const auto result = connection->execute( "SELECT i AS a, i + 1 AS b, NULL AS c, 4 AS d FROM generate_series(1, 2) i ORDER BY i" );
          check_slice( result[ 0 ] );
+         auto it = result.begin();
+         const auto first = ( *it )[ 1 ];
+         ++it;
+         const auto second = it->at( "b" );
+         TEST_ASSERT( first.as< int >() == 2 );
+         TEST_ASSERT( second.as< int >() == 3 );
+         const auto named = result[ 0 ][ "b" ];
+         TEST_ASSERT( named.name() == "b" );
+         TEST_ASSERT( named.as< int >() == 2 );
          const auto slice = result[ 0 ].slice( 1, 2 );
          TEST_ASSERT( slice.at( 0 ).name() == "b" );
          TEST_ASSERT( slice.at( "b" ).as< int >() == 2 );
@@ -65,6 +92,8 @@ namespace
          tao::pq::table_reader reader( connection->direct(), "COPY (SELECT 1, 2, NULL, 4) TO STDOUT" );
          TEST_ASSERT( reader.get_row() );
          check_slice( reader.row() );
+         const auto field = reader.row()[ 1 ];
+         TEST_ASSERT( field.as< int >() == 2 );
       }
 
       TEST_ASSERT( connection->execute( "SELECT 42" )[ 0 ].as< int >() == 42 );

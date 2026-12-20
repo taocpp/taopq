@@ -28,6 +28,7 @@ namespace tao::pq
    class row
    {
    protected:
+      friend class field;
       friend class result;
 
       const result* m_result = nullptr;
@@ -273,11 +274,24 @@ namespace tao::pq
       }
    };
 
+   inline field::field( const row& source, const std::size_t column ) noexcept
+      : m_result( source.m_result ),
+        m_row( source.m_row ),
+        m_offset( source.m_offset ),
+        m_columns( source.m_columns ),
+        m_column( column )
+   {}
+
+   inline auto field::row_view() const noexcept -> row
+   {
+      return { *m_result, m_row, m_offset, m_columns };
+   }
+
    template< result_type T >
       requires( result_traits_size< T > == 1 )
    auto field::as() const -> T
    {
-      return m_row->get< T >( m_column );
+      return row_view().get< T >( m_column );
    }
 
 }  // namespace tao::pq

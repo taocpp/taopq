@@ -14,6 +14,7 @@
 
 namespace tao::pq
 {
+   class table_reader;
    class table_row;
 
    class table_field
@@ -21,15 +22,15 @@ namespace tao::pq
    private:
       friend class table_row;
 
-      const table_row* m_row = nullptr;
+      table_reader* m_reader = nullptr;
+      std::size_t m_offset = 0;
+      std::size_t m_columns = 0;
       std::size_t m_column = 0;
 
       table_field() = default;
 
-      table_field( const table_row& row, const std::size_t column ) noexcept
-         : m_row( &row ),
-           m_column( column )
-      {}
+      table_field( const table_row& source, std::size_t column ) noexcept;
+      [[nodiscard]] auto row_view() const noexcept -> table_row;
 
    public:
       [[nodiscard]] auto index() const noexcept -> std::size_t;
@@ -55,7 +56,9 @@ namespace tao::pq
 
       friend void swap( table_field& lhs, table_field& rhs ) noexcept
       {
-         std::swap( lhs.m_row, rhs.m_row );
+         std::swap( lhs.m_reader, rhs.m_reader );
+         std::swap( lhs.m_offset, rhs.m_offset );
+         std::swap( lhs.m_columns, rhs.m_columns );
          std::swap( lhs.m_column, rhs.m_column );
       }
    };

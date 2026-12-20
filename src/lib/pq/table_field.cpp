@@ -17,12 +17,12 @@ namespace tao::pq
 
    auto table_field::is_null() const -> bool
    {
-      return m_row->is_null( m_column );
+      return row_view().is_null( m_column );
    }
 
    auto table_field::get() const -> const char*
    {
-      return m_row->get( m_column );
+      return row_view().get( m_column );
    }
 
 }  // namespace tao::pq

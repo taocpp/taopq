@@ -25,6 +25,7 @@ namespace tao::pq
    class table_row
    {
    protected:
+      friend class table_field;
       friend class table_reader;
 
       table_reader* m_reader;
@@ -248,11 +249,23 @@ namespace tao::pq
       }
    };
 
+   inline table_field::table_field( const table_row& source, const std::size_t column ) noexcept
+      : m_reader( source.m_reader ),
+        m_offset( source.m_offset ),
+        m_columns( source.m_columns ),
+        m_column( column )
+   {}
+
+   inline auto table_field::row_view() const noexcept -> table_row
+   {
+      return { *m_reader, m_offset, m_columns };
+   }
+
    template< result_type T >
       requires( result_traits_size< T > == 1 )
    auto table_field::as() const -> T
    {
-      return m_row->get< T >( m_column );
+      return row_view().get< T >( m_column );
    }
 
 }  // namespace tao::pq

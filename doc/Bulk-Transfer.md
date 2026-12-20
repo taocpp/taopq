@@ -33,6 +33,8 @@ while( reader.get_row() ) {
 }
 ```
 
+A field such as `const auto field = reader.row()[ 1 ];` remains valid after the temporary row or slice is destroyed. It borrows the current COPY buffer, so use it before reading again, cancelling the transfer, or destroying the reader.
+
 The reader or writer uses the connection for the duration of the COPY operation. Finish the transfer before issuing other statements on that connection.
 
 If you stop reading early, the reader's destructor drains the remaining rows. This can block until the transfer completes. Read through the end yourself to receive any errors from PostgreSQL.

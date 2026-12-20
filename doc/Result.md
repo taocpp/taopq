@@ -285,6 +285,8 @@ They do not fully implement the [container requirements➚](https://en.cpprefere
 
 :point_up: Rows and fields are non-owning, meaning they are only valid as long as the query result instance is still valid.
 
+A field stores its own position in the result. You can keep `const auto field = result[ 0 ][ 1 ];` after the temporary row or slice is destroyed. Keep the original result alive while using the field.
+
 ### Basics
 
 You can query the container's size, i.e. the number of rows it contains, by calling the `size()`-method.
