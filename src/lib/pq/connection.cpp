@@ -416,10 +416,19 @@ namespace tao::pq
       }
    }
 
-   auto connection::get_copy_data( char*& buffer, const std::chrono::steady_clock::time_point end ) -> std::size_t
+   auto connection::get_copy_data( copy_buffer& buffer, const std::chrono::steady_clock::time_point end ) -> std::size_t
    {
       while( true ) {
-         const auto read_data = [ & ] { return PQgetCopyData( m_pgconn.get(), &buffer, 1 ); };
+         const auto read_data = [ & ] {
+#if defined( __cpp_lib_out_ptr )
+            return PQgetCopyData( m_pgconn.get(), std::out_ptr( buffer ), 1 );
+#else
+            char* ptr = nullptr;
+            const auto size = PQgetCopyData( m_pgconn.get(), &ptr, 1 );
+            buffer.reset( ptr );
+            return size;
+#endif
+         };
          const auto result = internal::connection_log( m_log ).call( &events::get_copy_data, *this, read_data );
          if( result > 0 ) {
             return static_cast< std::size_t >( result );
@@ -443,7 +452,7 @@ namespace tao::pq
       }
    }
 
-   auto connection::get_copy_data( char*& buffer ) -> std::size_t
+   auto connection::get_copy_data( copy_buffer& buffer ) -> std::size_t
    {
       return connection::get_copy_data( buffer, timeout_end() );
    }
@@ -500,9 +509,9 @@ namespace tao::pq
 
    void connection::clear_copy_data( const std::chrono::steady_clock::time_point end )
    {
-      char* ptr;
-      while( connection::get_copy_data( ptr, end ) > 0 ) {
-         PQfreemem( ptr );
+      copy_buffer buffer( nullptr, &PQfreemem );
+      while( connection::get_copy_data( buffer, end ) > 0 ) {
+         // The next read releases the previous buffer.
       }
    }
 

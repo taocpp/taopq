@@ -115,8 +115,10 @@ namespace tao::pq
 
       [[nodiscard]] auto finish_copy( copy_end action, const std::chrono::steady_clock::time_point end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
 
-      [[nodiscard]] auto get_copy_data( char*& buffer, const std::chrono::steady_clock::time_point end ) -> std::size_t;
-      [[nodiscard]] auto get_copy_data( char*& buffer ) -> std::size_t;
+      using copy_buffer = std::unique_ptr< char, decltype( &PQfreemem ) >;
+
+      [[nodiscard]] auto get_copy_data( copy_buffer& buffer, const std::chrono::steady_clock::time_point end ) -> std::size_t;
+      [[nodiscard]] auto get_copy_data( copy_buffer& buffer ) -> std::size_t;
 
       void put_copy_data( const char* buffer, const std::size_t size );
       void put_copy_end( const char* error_message = nullptr );

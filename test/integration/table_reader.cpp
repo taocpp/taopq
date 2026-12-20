@@ -47,6 +47,21 @@ namespace
       check_start_failure( []( const auto& tr ) { tao::pq::table_reader reader( tr, "COPY (SELECT 1) TO STDOUT" ); } );
       check_start_failure( []( const auto& tr ) { tao::pq::table_writer writer( tr, "COPY tao_table_reader_test FROM STDIN" ); } );
 
+      {
+         tao::pq::table_reader reader( connection->direct(), "COPY (VALUES ('first'), ('second')) TO STDOUT" );
+         TEST_ASSERT( reader.get_raw_data() == "first\n" );
+         TEST_ASSERT( reader.parse_data() );
+         TEST_ASSERT( reader.row().as< std::string_view >() == "first" );
+         TEST_ASSERT( reader.get_raw_data() == "second\n" );
+         TEST_ASSERT( !reader.has_data() );
+         TEST_ASSERT( reader.parse_data() );
+         TEST_ASSERT( reader.row().as< std::string_view >() == "second" );
+         TEST_ASSERT( reader.get_raw_data().empty() );
+         TEST_ASSERT( !reader.parse_data() );
+         TEST_ASSERT( !reader.get_row() );
+         TEST_ASSERT( connection->execute( "SELECT 42" ).as< int >() == 42 );
+      }
+
       // we use a table_writer to fill the table with 100.000 rows.
       {
          tao::pq::table_writer tw( connection->direct(), "COPY tao_table_reader_test ( a, b, c ) FROM STDIN" );
@@ -92,6 +107,7 @@ namespace
          TEST_ASSERT( reader.get_row() );
          reader.cancel();
          reader.cancel();
+         TEST_ASSERT( !reader.parse_data() );
          TEST_ASSERT( !reader.has_data() );
          TEST_ASSERT( reader.begin() == reader.end() );
          TEST_ASSERT( !reader.get_row() );

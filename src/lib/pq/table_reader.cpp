@@ -64,12 +64,9 @@ namespace tao::pq
          m_buffer.reset();
          return {};
       }
-      char* buffer = nullptr;
-      const auto size = m_transaction->connection()->get_copy_data( buffer );
-      m_buffer.reset( buffer );
-
+      const auto size = m_transaction->connection()->get_copy_data( m_buffer );
       if( size > 0 ) {
-         return { static_cast< const char* >( buffer ), size };
+         return { m_buffer.get(), size };
       }
 
       const auto guard = std::move( m_transaction );
