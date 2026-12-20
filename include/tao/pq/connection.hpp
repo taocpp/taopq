@@ -65,6 +65,8 @@ namespace tao::pq
 
       std::unique_ptr< PGconn, decltype( &PQfinish ) > m_pgconn;
       transaction_base* m_current_transaction;
+      // libpq can retain a non-pipelined query's result mode until the next regular send.
+      bool m_streaming_mode = false;
       std::optional< std::chrono::milliseconds > m_timeout;
       std::set< std::string, std::less<> > m_prepared_statements;
       std::function< poll::callback > m_poll;

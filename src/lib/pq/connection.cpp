@@ -235,6 +235,7 @@ namespace tao::pq
       if( result == 0 ) {
          throw pq::connection_error( error_message() );  // LCOV_EXCL_LINE
       }
+      m_streaming_mode = false;
    }
 
    void connection::wait( const bool wait_for_write, const std::chrono::steady_clock::time_point end )
@@ -618,6 +619,7 @@ namespace tao::pq
       if( sent == 0 ) {
          throw pq::connection_error( error_message() );  // LCOV_EXCL_LINE
       }
+      m_streaming_mode = false;
 
       const auto result = connection::get_result( end );
       switch( PQresultStatus( result.get() ) ) {

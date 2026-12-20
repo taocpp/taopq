@@ -24,6 +24,38 @@ namespace
 
       TEST_THROWS( connection->pipeline_sync() );
 
+      const auto check_pooled_mode = [ & ]( const auto& set_mode ) {
+         const auto pool = tao::pq::connection_pool::create( connection_string );
+         {
+            const auto tr = pool->connection()->direct();
+            tr->send( "SELECT 1" );
+            set_mode( *tr );
+            TEST_ASSERT( tr->get_result().size() == 1 );
+            TEST_ASSERT( tr->get_result().empty() );
+         }
+         {
+            const auto pl = pool->connection()->pipeline();
+            pl->send( "SELECT generate_series(1, 3)" );
+            pl->sync();
+            TEST_ASSERT( pl->get_result().size() == 3 );
+            pl->consume_sync();
+            pl->finish();
+         }
+         {
+            const auto tr = pool->connection()->direct();
+            tr->send( "SELECT 1" );
+            set_mode( *tr );
+            TEST_ASSERT( tr->get_result().size() == 1 );
+            TEST_ASSERT( tr->get_result().empty() );
+            TEST_ASSERT( tr->execute( "SELECT generate_series(1, 3)" ).size() == 3 );
+         }
+         TEST_ASSERT( pool->size() == 1 );
+      };
+      check_pooled_mode( []( auto& tr ) { tr.set_single_row_mode(); } );
+#if defined( LIBPQ_HAS_CHUNK_MODE )
+      check_pooled_mode( []( auto& tr ) { tr.set_chunk_mode( 2 ); } );
+#endif
+
       {
          const auto pl = connection->pipeline();
          pl->send( "SET application_name TO DEFAULT" );

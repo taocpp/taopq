@@ -54,6 +54,7 @@ namespace tao::pq
       if( result == 0 ) {
          throw std::runtime_error( "unable to switch to single row mode" );
       }
+      m_connection->m_streaming_mode = m_connection->pipeline_status() == pq::pipeline_status::off;
    }
 
 #if defined( LIBPQ_HAS_CHUNK_MODE )
@@ -65,6 +66,7 @@ namespace tao::pq
       if( result == 0 ) {
          throw std::runtime_error( "unable to switch to chunk mode" );
       }
+      m_connection->m_streaming_mode = m_connection->pipeline_status() == pq::pipeline_status::off;
    }
 #endif
 

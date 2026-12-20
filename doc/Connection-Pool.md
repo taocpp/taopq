@@ -10,6 +10,10 @@ Connection pools reduce the number of times new connections must be opened.
 They keep a set of active connections alive and borrow them to the application on demand.
 When a connection is not in use, the pool retains ownership of it.
 
+If the last query outside a pipeline used single-row or chunked mode, the pool discards the connection on return.
+Even after all results have been read, libpq can carry that mode into the next borrower's first pipelined query.
+Running a regular query on the same connection before returning it clears the setting and allows reuse.
+
 ## Synopsis
 
 ```c++

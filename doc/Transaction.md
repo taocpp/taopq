@@ -116,7 +116,7 @@ The mode applies to one query. A query can still fail after returning some rows,
 
 Use `connection->pipeline()` to open a pipeline directly or `tr->pipeline()` to open one within an existing transaction. Queue commands with `send()`, then call `sync()` to send a synchronization point and flush the queued commands. Read each result in send order. At each synchronization point, either call `consume_sync()` or read the marker with `get_result()`, which returns a result with status `tao::pq::result_status::pipeline_sync`.
 
-When switching from single-row mode to pipeline mode on the same connection, finish a query in regular mode before opening the pipeline. libpq can carry the previous single-row setting into the first pipelined query.
+When switching from single-row or chunked mode to pipeline mode on the same connection, finish a query in regular mode before opening the pipeline. libpq can carry the previous result mode into the first pipelined query.
 
 Select single-row or chunked mode separately for each pipelined query. For the first query, call `pipeline->set_single_row_mode()` or `pipeline->set_chunk_mode(rows)` before reading results. For the next query, call it immediately after reading the previous query's final result (the empty result in single-row mode). If a synchronization point separates the queries, consume the sync marker first. Do this before checking `is_busy()` or reading any more input.
 
