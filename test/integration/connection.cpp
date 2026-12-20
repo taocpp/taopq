@@ -27,9 +27,6 @@ namespace
    {
       using namespace std::chrono_literals;
 
-      // overwrite the default with an environment variable if needed
-      const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );  // NOLINT(clang-analyzer-deadcode.DeadStores)
-
       // connection_string must be valid
       TEST_THROWS( tao::pq::connection::create( "=" ) );
 
@@ -37,6 +34,7 @@ namespace
       TEST_THROWS( tao::pq::connection::create( "dbname=DOES_NOT_EXIST" ) );
 
       // open a connection
+      const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       const auto connection = tao::pq::connection::create( connection_string );
       connection->set_timeout( 1s );
 

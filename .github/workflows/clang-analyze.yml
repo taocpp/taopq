@@ -27,5 +27,5 @@ jobs:
     - name: Configure CMake Project
       run: scan-build cmake --preset ci
 
-    - name: Build project files
-      run: scan-build cmake --build --preset ci
+    - name: Build and fail on static analyzer findings
+      run: scan-build --status-bugs cmake --build --preset ci
