@@ -31,6 +31,7 @@ set(SOURCE_INTEGRATION_TESTS
 
 set(SOURCE_UNIT_TESTS
   unit/getenv.cpp
+  unit/log_header.cpp
   unit/parameter_type.cpp
   unit/resize_uninitialized.cpp
   unit/result_type.cpp

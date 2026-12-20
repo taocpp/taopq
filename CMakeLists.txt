@@ -59,6 +59,7 @@ target_sources(${PROJECT_NAME}
   ${CMAKE_CURRENT_SOURCE_DIR}/include/tao/pq/internal/format_as.hpp
   ${CMAKE_CURRENT_SOURCE_DIR}/include/tao/pq/internal/from_chars.hpp
   ${CMAKE_CURRENT_SOURCE_DIR}/include/tao/pq/internal/gen.hpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/include/tao/pq/internal/log.hpp
   ${CMAKE_CURRENT_SOURCE_DIR}/include/tao/pq/internal/parameter_traits_helper.hpp
   ${CMAKE_CURRENT_SOURCE_DIR}/include/tao/pq/internal/poll.hpp
   ${CMAKE_CURRENT_SOURCE_DIR}/include/tao/pq/internal/pool.hpp

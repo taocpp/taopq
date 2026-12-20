@@ -7,7 +7,7 @@
 #include <chrono>
 
 #include <tao/pq/connection.hpp>
-#include <tao/pq/log.hpp>
+#include <tao/pq/internal/log.hpp>
 
 namespace tao::pq
 {

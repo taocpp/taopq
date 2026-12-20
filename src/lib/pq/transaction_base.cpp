@@ -14,7 +14,7 @@
 #include <libpq-fe.h>
 
 #include <tao/pq/connection.hpp>
-#include <tao/pq/log.hpp>
+#include <tao/pq/internal/log.hpp>
 #include <tao/pq/result.hpp>
 
 namespace tao::pq

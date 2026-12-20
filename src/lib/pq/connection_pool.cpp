@@ -9,8 +9,8 @@
 #include <utility>
 
 #include <tao/pq/connection.hpp>
+#include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/poll.hpp>
-#include <tao/pq/log.hpp>
 
 namespace tao::pq
 {

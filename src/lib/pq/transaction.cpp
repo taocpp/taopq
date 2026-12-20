@@ -15,7 +15,7 @@
 
 #include <tao/pq/connection.hpp>
 #include <tao/pq/exception.hpp>
-#include <tao/pq/log.hpp>
+#include <tao/pq/internal/log.hpp>
 #include <tao/pq/pipeline.hpp>
 
 namespace tao::pq
