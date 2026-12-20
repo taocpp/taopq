@@ -125,6 +125,17 @@ namespace
          TEST_ASSERT( r == v );
       }
 
+      {
+         const std::string plain( 4096, 'x' );
+         const std::string escaped = plain + ",\"\\";
+         const std::vector< std::string > values{ plain, escaped, "NULL", "" };
+         TEST_ASSERT( connection->execute( "SELECT $1::text[]", values ).as< std::vector< std::string > >() == values );
+
+         std::vector< std::optional< std::string > > nullable( values.begin(), values.end() );
+         nullable.emplace_back( std::nullopt );
+         TEST_ASSERT( connection->execute( "SELECT $1::text[]", nullable ).as< decltype( nullable ) >() == nullable );
+      }
+
       TEST_THROWS( connection->execute( "SELECT $1", "" ).as< std::vector< std::string > >() );
       TEST_THROWS( connection->execute( "SELECT $1", "{" ).as< std::vector< std::string > >() );
       TEST_THROWS( connection->execute( "SELECT $1", "{FOO" ).as< std::vector< std::string > >() );

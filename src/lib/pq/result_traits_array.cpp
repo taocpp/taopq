@@ -37,7 +37,7 @@ namespace tao::pq::internal
    auto parse_unquoted( const char*& value ) -> std::string
    {
       if( const auto* end = std::strpbrk( value, ",;}" ) ) {
-         const std::string result( value, end );
+         std::string result( value, end );
          value = end;
          return result;
       }

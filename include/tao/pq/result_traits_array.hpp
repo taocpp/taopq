@@ -5,6 +5,8 @@
 #ifndef TAO_PQ_RESULT_TRAITS_ARRAY_HPP
 #define TAO_PQ_RESULT_TRAITS_ARRAY_HPP
 
+#include <concepts>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -24,13 +26,9 @@ namespace tao::pq
       template< typename T >
       [[nodiscard]] auto parse( const char*& value ) -> T
       {
-         if( *value == '"' ) {
-            const std::string input = parse_quoted( ++value );
-            return result_traits< T >::from( input.c_str() );
-         }
-
-         const std::string input = parse_unquoted( value );
-         if( input == "NULL" ) {
+         const bool quoted = *value == '"';
+         auto input = quoted ? parse_quoted( ++value ) : parse_unquoted( value );
+         if( !quoted && input == "NULL" ) {
             if constexpr( requires { result_traits< T >::null(); } ) {
                return result_traits< T >::null();
             }
@@ -38,7 +36,12 @@ namespace tao::pq
                throw std::invalid_argument( "unexpected NULL value" );
             }
          }
-         return result_traits< T >::from( input.c_str() );
+         if constexpr( std::same_as< T, std::string > || std::same_as< T, std::optional< std::string > > ) {
+            return input;
+         }
+         else {
+            return result_traits< T >::from( input.c_str() );
+         }
       }
 
       template< typename T >
@@ -84,7 +87,7 @@ namespace tao::pq
    {
       static auto from( const char* value ) -> T
       {
-         const auto container = internal::parse< T >( value );
+         auto container = internal::parse< T >( value );
          if( *value != '\0' ) {
             throw std::invalid_argument( "unexpected additional data" );
          }
