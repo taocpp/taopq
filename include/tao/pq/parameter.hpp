@@ -86,7 +86,7 @@ namespace tao::pq
       };
 
       std::size_t m_pos = 0;
-      vbase* m_params[ Max ];
+      std::unique_ptr< vbase > m_params[ Max ];
 
       int m_size = 0;
       Oid m_types[ Max ];
@@ -124,7 +124,7 @@ namespace tao::pq
          auto bptr = std::make_unique< container_t >( std::forward< A >( a ) );
          parameter::fill( bptr->m_traits, std::make_index_sequence< columns >() );
 
-         m_params[ m_pos++ ] = bptr.release();
+         m_params[ m_pos++ ] = std::move( bptr );
          m_size += columns;
       }
 
@@ -162,19 +162,7 @@ namespace tao::pq
          parameter::bind( std::forward< As >( as )... );
       }
 
-      ~parameter()
-      {
-#if defined( __GNUC__ ) && !defined( __clang__ )
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
-#endif
-         for( std::size_t i = 0; i != m_pos; ++i ) {
-            delete m_params[ i ];
-         }
-#if defined( __GNUC__ ) && !defined( __clang__ )
-#pragma GCC diagnostic pop
-#endif
-      }
+      ~parameter() = default;
 
       explicit parameter( const parameter& p )
       {
@@ -196,7 +184,7 @@ namespace tao::pq
       void reset( As&&... as ) noexcept( noexcept( std::declval< parameter >().bind( std::forward< As >( as )... ) ) )
       {
          for( std::size_t i = 0; i != m_pos; ++i ) {
-            delete m_params[ i ];
+            m_params[ i ].reset();
          }
          m_pos = 0;
          m_size = 0;

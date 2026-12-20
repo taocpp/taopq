@@ -2,8 +2,11 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include "utils/macros.hpp"
+
 #include <array>
 #include <list>
+#include <memory>
 #include <optional>
 #include <set>
 #include <span>
@@ -108,7 +111,43 @@ inline constexpr bool tao::pq::is_aggregate< example::user > = true;
 static_assert( tao::pq::parameter_type< example::user > );
 static_assert( !tao::pq::parameter_type< example::user2 > );  // not registered
 
+namespace
+{
+   struct tracked_parameter
+   {
+      std::shared_ptr< int > value;
+   };
+
+}  // namespace
+
+template<>
+struct tao::pq::parameter_traits< tracked_parameter >
+   : tao::pq::parameter_traits< int >
+{
+   std::shared_ptr< int > value_owner;
+
+   explicit parameter_traits( const tracked_parameter& p )
+      : tao::pq::parameter_traits< int >( *p.value ),
+        value_owner( p.value )
+   {}
+};
+
 auto main() -> int
 {
+   const tracked_parameter p{ std::make_shared< int >( 42 ) };
+   TEST_THROWS( tao::pq::parameter< 1 >( p, 2 ) );
+   TEST_ASSERT( p.value.use_count() == 1 );
+
+   {
+      tao::pq::parameter< 2 > params( p, p );
+      TEST_ASSERT( p.value.use_count() == 3 );
+      params.reset( p );
+      TEST_ASSERT( p.value.use_count() == 2 );
+      params.reset();
+      TEST_ASSERT( p.value.use_count() == 1 );
+      params.bind( p );
+      TEST_ASSERT( p.value.use_count() == 2 );
+   }
+   TEST_ASSERT( p.value.use_count() == 1 );
    return 0;
 }
