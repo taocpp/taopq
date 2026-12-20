@@ -9,47 +9,36 @@
 
 namespace tao::pq::internal
 {
-   void array_append( std::string& buffer, std::string_view data )
+   namespace
    {
-      if( data.empty() ) {
-         buffer += "\"\"";
-      }
-      else if( data == "NULL" ) {
-         buffer += "\"NULL\"";
-      }
-      else if( data.find_first_of( "\\\"{},; \t" ) != std::string_view::npos ) {
-         buffer += '"';
+      void append_escaped( std::string& buffer, std::string_view data, const std::string_view special )
+      {
          while( true ) {
-            const auto n = data.find_first_of( "\\\"" );
+            const auto n = data.find_first_of( special );
             if( n == std::string_view::npos ) {
                buffer += data;
-               break;
+               return;
             }
-            buffer.append( data.data(), n );  // NOLINT(bugprone-suspicious-stringview-data-usage)
+            buffer += data.substr( 0, n );
             buffer += '\\';
             buffer += data[ n ];
             data.remove_prefix( n + 1 );
          }
-         buffer += '"';
       }
-      else {
-         buffer += data;
-      }
+
+   }  // namespace
+
+   void array_append( std::string& buffer, const std::string_view data )
+   {
+      // Quoting preserves whitespace and distinguishes every spelling of "NULL" from SQL NULL.
+      buffer += '"';
+      append_escaped( buffer, data, "\\\"" );
+      buffer += '"';
    }
 
-   void table_writer_append( std::string& buffer, std::string_view data )
+   void table_writer_append( std::string& buffer, const std::string_view data )
    {
-      while( true ) {
-         const auto n = data.find_first_of( "\b\f\n\r\t\v\\" );
-         if( n == std::string_view::npos ) {
-            buffer += data;
-            return;
-         }
-         buffer.append( data.data(), n );  // NOLINT(bugprone-suspicious-stringview-data-usage)
-         buffer += '\\';
-         buffer += data[ n ];
-         data.remove_prefix( n + 1 );
-      }
+      append_escaped( buffer, data, "\b\f\n\r\t\v\\" );
    }
 
 }  // namespace tao::pq::internal

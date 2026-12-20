@@ -57,16 +57,15 @@ namespace
          connection->execute( "CREATE TABLE tao_array_test ( a TEXT[] )" );
 
          using type = std::vector< std::optional< std::string > >;
-         const type v = { "FOO", "", "{BAR\\BAZ\"B,L;A}", "NULL", std::nullopt };
+         const type v = { "FOO", "", "{BAR\\BAZ\"B,L;A}", "NULL", "null", "NuLl", std::nullopt, " leading", "trailing ", "\t", "\ntext\r", "\ftext\v", "\"", "\\" };
          connection->execute( "INSERT INTO tao_array_test VALUES ( $1 )", v );
+         TEST_ASSERT( connection->execute( "SELECT * FROM tao_array_test" ).as< type >() == v );
 
-         const auto r = connection->execute( "SELECT * FROM tao_array_test" ).as< type >();
-         TEST_ASSERT( r.size() == 5 );
-         TEST_ASSERT( r[ 0 ] == "FOO" );
-         TEST_ASSERT( r[ 1 ]->empty() );  // NOLINT(bugprone-unchecked-optional-access)
-         TEST_ASSERT( r[ 2 ] == "{BAR\\BAZ\"B,L;A}" );
-         TEST_ASSERT( r[ 3 ] == "NULL" );
-         TEST_ASSERT( !r[ 4 ] );
+         connection->execute( "TRUNCATE tao_array_test" );
+         tao::pq::table_writer writer( connection->direct(), "COPY tao_array_test FROM STDIN" );
+         writer.insert( v );
+         TEST_ASSERT( writer.commit() == 1 );
+         TEST_ASSERT( connection->execute( "SELECT * FROM tao_array_test" ).as< type >() == v );
       }
 
       {
