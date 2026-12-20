@@ -73,24 +73,17 @@ namespace tao::pq
       struct connection_t
       {
          using callback_t = connection_callback<>;
-         using int_result_t = connection_callback< int >;
 
          using notification_t = connection_callback< const pq::notification& >;
-
-         using send_prepare_t = std::function< void( const connection&, const char* name, const char* statement ) >;
-
-         using send_query_t = std::function< void( const connection&, const char* statement, int n_params, const Oid types[], const char* const values[], const int lengths[], const int formats[] ) >;
-
-         using send_query_prepared_t = std::function< void( const connection&, const char* statement, int n_params, const char* const values[], const int lengths[], const int formats[] ) >;
 
          using wait_t = std::function< void( const connection&, bool wait_for_write, std::chrono::steady_clock::time_point end ) >;
 
          using poll_t = std::function< void( const connection&, int socket, bool wait_for_write, int timeout_ms ) >;
          using poll_result_t = std::function< void( const connection&, int socket, poll::status status ) >;
 
-         operation< send_prepare_t, int_result_t > send_prepare;
-         operation< send_query_t, int_result_t > send_query;
-         operation< send_query_prepared_t, int_result_t > send_query_prepared;
+         connection_operation< int( const char* name, const char* statement ) > send_prepare;
+         connection_operation< int( const char* statement, int n_params, const Oid types[], const char* const values[], const int lengths[], const int formats[] ) > send_query;
+         connection_operation< int( const char* statement, int n_params, const char* const values[], const int lengths[], const int formats[] ) > send_query_prepared;
 
          wait_t wait;
 

@@ -16,10 +16,11 @@
 namespace
 {
    using connection_events = tao::pq::log::connection_t;
+   using int_result = std::function< void( const tao::pq::connection&, int ) >;
    using simple_operation = tao::pq::log::connection_operation< int() >;
-   static_assert( std::is_same_v< simple_operation, tao::pq::log::operation< connection_events::callback_t, connection_events::int_result_t > > );
+   static_assert( std::is_same_v< simple_operation, tao::pq::log::operation< connection_events::callback_t, int_result > > );
    using read_operation = tao::pq::log::connection_operation< int( int fd, std::size_t bytes ) >;
-   static_assert( std::is_same_v< read_operation, tao::pq::log::operation< tao::pq::log::connection_callback< int, std::size_t >, connection_events::int_result_t > > );
+   static_assert( std::is_same_v< read_operation, tao::pq::log::operation< tao::pq::log::connection_callback< int, std::size_t >, int_result > > );
    static_assert( std::is_same_v< decltype( connection_events::is_busy ), simple_operation > );
    static_assert( std::is_same_v< decltype( connection_events::flush ), simple_operation > );
    static_assert( std::is_same_v< decltype( connection_events::cancel ), simple_operation > );
@@ -31,7 +32,13 @@ namespace
 
    static_assert( std::is_same_v< decltype( connection_events::get_result ), tao::pq::log::connection_operation< const PGresult*( std::chrono::steady_clock::time_point end ) > > );
    static_assert( std::is_same_v< decltype( connection_events::timeout ), decltype( connection_events::invalidated ) > );
-   static_assert( std::is_same_v< decltype( connection_events::send_query.result ), decltype( connection_events::flush.result ) > );
+
+   using prepare_callback = std::function< void( const tao::pq::connection&, const char*, const char* ) >;
+   using query_callback = std::function< void( const tao::pq::connection&, const char*, int, const Oid*, const char* const*, const int*, const int* ) >;
+   using prepared_callback = std::function< void( const tao::pq::connection&, const char*, int, const char* const*, const int*, const int* ) >;
+   static_assert( std::is_same_v< decltype( connection_events::send_prepare ), tao::pq::log::operation< prepare_callback, int_result > > );
+   static_assert( std::is_same_v< decltype( connection_events::send_query ), tao::pq::log::operation< query_callback, int_result > > );
+   static_assert( std::is_same_v< decltype( connection_events::send_query_prepared ), tao::pq::log::operation< prepared_callback, int_result > > );
 
    // A handler taking const references would also accept mutable arguments.
    // Check the callback types themselves with const objects.
