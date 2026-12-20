@@ -70,8 +70,8 @@ namespace tao::pq
 
       // default log handler
       auto log_handler() const noexcept
-         -> std::shared_ptr< pq::log >;
-      void set_log_handler( std::shared_ptr< pq::log > log ) noexcept;
+         -> std::shared_ptr< const pq::log >;
+      void set_log_handler( std::shared_ptr< const pq::log > log ) noexcept;
       void reset_log_handler() noexcept;
 
       // borrow a connection
@@ -144,9 +144,9 @@ Use a `std::weak_ptr` if a callback needs to refer back to its connection. Captu
 
 The same [logging exception policy](Connection.md#logging) applies to pool-wide and connection-specific handlers.
 
-Logging is disabled by default. Call `pool->set_log_handler(log)` with a configured `std::shared_ptr<tao::pq::log>` to enable it. The pool retains the handler until you replace it, call `pool->reset_log_handler()`, or destroy the pool. Changes apply to subsequent borrows. Connections already in use keep their current handler.
+Logging is disabled by default. Call `pool->set_log_handler(log)` with a configured `std::shared_ptr<const tao::pq::log>` to enable it. The pool retains the handler until you replace it, call `pool->reset_log_handler()`, or destroy the pool. Changes apply to subsequent borrows. Connections already in use keep their current handler.
 
-To customize logging for one borrow, install a separate handler with `connection->set_log_handler()` or disable logging with `connection->reset_log_handler()`. Editing the shared log object itself affects every connection that uses it.
+To customize logging for one borrow, install a separate handler with `connection->set_log_handler()` or disable logging with `connection->reset_log_handler()`. The pool shares the installed logger with borrowers. Never modify it through a retained mutable alias.
 
 ### Pool Lifecycle Events
 

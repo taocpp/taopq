@@ -52,8 +52,8 @@ namespace
       static_assert( !std::is_base_of_v< logger::connection_t::flush_t, flush_operation > );
       static_assert( !std::is_invocable_v< flush_operation&, tao::pq::connection& > );
       static_assert( !std::is_assignable_v< flush_operation&, logger::connection_t::flush_t > );
-      const auto log = std::make_shared< logger >();
-      auto& flush = log->connection.flush;
+      logger config;
+      auto& flush = config.connection.flush;
       std::vector< std::string > events;
       flush_operation source{
          .before = [ & ]( auto& ) { events.emplace_back( "before" ); },
@@ -64,14 +64,17 @@ namespace
       TEST_ASSERT( !source.before && !source.result );
       TEST_ASSERT( flush.before && flush.result );
 
-      conn->set_log_handler( log );
+      conn->set_log_handler( std::make_shared< const logger >( config ) );
       TEST_ASSERT( !conn->flush() );
       flush.before = nullptr;
+      conn->set_log_handler( std::make_shared< const logger >( config ) );
       TEST_ASSERT( !conn->flush() );
       flush.before = [ & ]( auto& ) { events.emplace_back( "replacement" ); };
       flush.result = nullptr;
+      conn->set_log_handler( std::make_shared< const logger >( config ) );
       TEST_ASSERT( !conn->flush() );
       flush = {};
+      conn->set_log_handler( std::make_shared< const logger >( config ) );
       TEST_ASSERT( !conn->flush() );
       conn->reset_log_handler();
       TEST_ASSERT( events == std::vector< std::string >{ "before", "result", "result", "replacement" } );
@@ -120,18 +123,18 @@ namespace
 
    void check_recursive_logging( const std::shared_ptr< tao::pq::connection_pool >& pool )
    {
-      const auto log = std::make_shared< tao::pq::log >();
-      pool->set_log_handler( log );
+      tao::pq::log config;
       const auto first = pool->connection();
       const auto second = pool->connection();
 
       int calls = 0;
-      log->connection.is_busy.result = [ & ]( const auto& c, int result ) {
+      config.connection.is_busy.result = [ & ]( const auto& c, int result ) {
          TEST_ASSERT( result == 0 );
          TEST_ASSERT( ++calls == 1 );
          TEST_ASSERT( !c.is_busy() );
          throw std::runtime_error( "logging failed" );
       };
+      first->set_log_handler( std::make_shared< const tao::pq::log >( config ) );
       TEST_ASSERT( !first->is_busy() );
       TEST_ASSERT( calls == 1 );
       calls = 0;
@@ -140,34 +143,39 @@ namespace
 
       // The same callback can observe a second connection, even in a cycle.
       std::vector< const tao::pq::connection* > observed;
-      log->connection.is_busy.result = [ & ]( const auto& c, int ) {
+      config.connection.is_busy.result = [ & ]( const auto& c, int ) {
          observed.push_back( &c );
          TEST_ASSERT( observed.size() <= 2 );
          TEST_ASSERT( !( &c == first.get() ? second : first )->is_busy() );
       };
+      const auto shared = std::make_shared< const tao::pq::log >( config );
+      first->set_log_handler( shared );
+      second->set_log_handler( shared );
       TEST_ASSERT( !first->is_busy() );
       TEST_ASSERT( observed == std::vector< const tao::pq::connection* >{ first.get(), second.get() } );
 
       // Suppress only the active phase. The nested flush still runs and logs its result.
       std::vector< std::string > events;
-      log->connection.flush.before = [ & ]( const auto& c ) {
+      config.connection.flush.before = [ & ]( const auto& c ) {
          TEST_ASSERT( events.empty() );
          events.emplace_back( "before" );
          TEST_ASSERT( !c.is_busy() );
       };
-      log->connection.is_busy.result = [ & ]( const auto&, int ) {
+      config.connection.is_busy.result = [ & ]( const auto&, int ) {
          events.emplace_back( "busy" );
          TEST_ASSERT( !first->flush() );
       };
-      log->connection.flush.result = [ & ]( const auto&, int ) { events.emplace_back( "result" ); };
+      config.connection.flush.result = [ & ]( const auto&, int ) { events.emplace_back( "result" ); };
+      first->set_log_handler( std::make_shared< const tao::pq::log >( config ) );
       TEST_ASSERT( !first->flush() );
       TEST_ASSERT( events == std::vector< std::string >{ "before", "busy", "result", "result" } );
 
       int borrows = 0;
-      log->connection_pool.borrow = [ & ]( const auto&, const auto& ) {
+      config.connection_pool.borrow = [ & ]( const auto&, const auto& ) {
          TEST_ASSERT( ++borrows == 1 );
          TEST_ASSERT( pool->connection()->is_open() );
       };
+      pool->set_log_handler( std::make_shared< const tao::pq::log >( config ) );
       TEST_ASSERT( pool->connection()->is_open() );
       TEST_ASSERT( borrows == 1 );
    }
@@ -177,6 +185,11 @@ namespace
       std::vector< std::string > events;
       const auto next = std::make_shared< tao::pq::log >();
       next->connection.send_query.result = [ & ]( auto&, int ) { events.emplace_back( "next result" ); };
+      next->connection.set_single_row_mode.before = [ &conn ]( auto& ) { conn->reset_log_handler(); };
+      next->connection.set_single_row_mode.result = [ & ]( auto&, int result ) {
+         TEST_ASSERT( result == 0 );
+         events.emplace_back( "reset result" );
+      };
       std::weak_ptr< tao::pq::log > original;
       {
          const auto log = std::make_shared< tao::pq::log >();
@@ -194,11 +207,6 @@ namespace
       TEST_ASSERT( events == std::vector< std::string >{ "send", "original result", "next result" } );
 
       events.clear();
-      next->connection.set_single_row_mode.before = [ &conn ]( auto& ) { conn->reset_log_handler(); };
-      next->connection.set_single_row_mode.result = [ & ]( auto&, int result ) {
-         TEST_ASSERT( result == 0 );
-         events.emplace_back( "reset result" );
-      };
       TEST_THROWS( conn->direct()->set_single_row_mode() );
       TEST_ASSERT( !conn->log_handler() );
       TEST_ASSERT( events == std::vector< std::string >{ "reset result" } );
@@ -484,21 +492,21 @@ namespace
    void check_throwing_logger( const std::shared_ptr< tao::pq::connection >& conn )
    {
       std::vector< std::string > events;
-      const auto log = std::make_shared< tao::pq::log >();
+      tao::pq::log config;
       const auto fail = [ &events ]( const char* event ) {
          return [ &events, event ]( const auto&... ) {
             events.emplace_back( event );
             throw std::runtime_error( "logging failed" );
          };
       };
-      log->connection.send_query.before = fail( "send" );
-      log->connection.send_query.result = fail( "sent" );
-      log->connection.send_query_prepared.before = fail( "prepared" );
-      log->connection.send_query_prepared.result = fail( "prepared.result" );
-      log->connection.get_result.before = fail( "get" );
-      log->connection.get_result.result = fail( "got" );
-      log->connection.is_busy.result = []( const auto&, int ) { throw 42; };
-      conn->set_log_handler( log );
+      config.connection.send_query.before = fail( "send" );
+      config.connection.send_query.result = fail( "sent" );
+      config.connection.send_query_prepared.before = fail( "prepared" );
+      config.connection.send_query_prepared.result = fail( "prepared.result" );
+      config.connection.get_result.before = fail( "get" );
+      config.connection.get_result.result = fail( "got" );
+      config.connection.is_busy.result = []( const auto&, int ) { throw 42; };
+      conn->set_log_handler( std::make_shared< const tao::pq::log >( config ) );
 
       TEST_ASSERT( conn->execute( "SELECT 42" ).as< int >() == 42 );
       TEST_ASSERT( events == std::vector< std::string >{ "send", "sent", "get", "got", "get", "got" } );
@@ -513,12 +521,13 @@ namespace
       catch( const tao::pq::division_by_zero& ) {
       }
 
-      log->connection.enter_pipeline_mode.before = fail( "enter" );
-      log->connection.enter_pipeline_mode.result = fail( "entered" );
-      log->connection.pipeline_sync.before = fail( "sync" );
-      log->connection.pipeline_sync.result = fail( "synced" );
-      log->connection.exit_pipeline_mode.before = fail( "exit" );
-      log->connection.exit_pipeline_mode.result = fail( "exited" );
+      config.connection.enter_pipeline_mode.before = fail( "enter" );
+      config.connection.enter_pipeline_mode.result = fail( "entered" );
+      config.connection.pipeline_sync.before = fail( "sync" );
+      config.connection.pipeline_sync.result = fail( "synced" );
+      config.connection.exit_pipeline_mode.before = fail( "exit" );
+      config.connection.exit_pipeline_mode.result = fail( "exited" );
+      conn->set_log_handler( std::make_shared< const tao::pq::log >( config ) );
       events.clear();
       {
          const auto pl = conn->pipeline();
@@ -530,24 +539,26 @@ namespace
       TEST_ASSERT( conn->pipeline_status() == tao::pq::pipeline_status::off );
 
       int polls = 0;
-      log->connection.wait = fail( "wait" );
-      log->connection.flush.before = fail( "flush" );
-      log->connection.flush.result = fail( "flushed" );
-      log->connection.poll.before = fail( "poll" );
-      log->connection.poll.result = [ &polls ]( auto&, int, auto ) {
+      config.connection.wait = fail( "wait" );
+      config.connection.flush.before = fail( "flush" );
+      config.connection.flush.result = fail( "flushed" );
+      config.connection.poll.before = fail( "poll" );
+      config.connection.poll.result = [ &polls ]( auto&, int, auto ) {
          ++polls;
          throw std::runtime_error( "poll logging failed" );
       };
-      log->connection.consume_input.before = fail( "consume" );
-      log->connection.consume_input.result = fail( "consumed" );
+      config.connection.consume_input.before = fail( "consume" );
+      config.connection.consume_input.result = fail( "consumed" );
+      conn->set_log_handler( std::make_shared< const tao::pq::log >( config ) );
       TEST_ASSERT( conn->execute( "SELECT 1" ).as< int >() == 1 );
       TEST_ASSERT( polls > 0 );
 
       bool rollback_failed = false;
-      log->transaction.destructor_rollback_failed = [ &rollback_failed ]( auto& ) {
+      config.transaction.destructor_rollback_failed = [ &rollback_failed ]( auto& ) {
          rollback_failed = ( std::current_exception() != nullptr );
          throw std::runtime_error( "rollback logging failed" );
       };
+      conn->set_log_handler( std::make_shared< const tao::pq::log >( config ) );
       {
          const auto tr = conn->transaction();
          {

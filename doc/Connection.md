@@ -144,8 +144,8 @@ namespace tao::pq
       void set_poll_callback( std::function< tao::pq::poll::callback > poll_cb ) noexcept;
       void reset_poll_callback();
 
-      auto log_handler() const noexcept -> std::shared_ptr< tao::pq::log >;
-      void set_log_handler( std::shared_ptr< tao::pq::log > log ) noexcept;
+      auto log_handler() const noexcept -> std::shared_ptr< const tao::pq::log >;
+      void set_log_handler( std::shared_ptr< const tao::pq::log > log ) noexcept;
       void reset_log_handler() noexcept;
 
       // access underlying connection pointer from libpq
@@ -374,19 +374,23 @@ void tao::pq::connection::get_notifications();
 
 Install a shared `tao::pq::log` with `set_log_handler()` or use the [pool-wide logger](Connection-Pool.md#pool-wide-logging). The connection calls each configured callback synchronously. Call `reset_log_handler()` to disable logging on that connection.
 
-Both connections and pools take and return the shared pointer by value. Passing an lvalue to `set_log_handler()` shares ownership. Passing `std::move(log)` transfers that pointer's ownership and leaves `log` empty. A pointer returned by `log_handler()` keeps the logger alive even after replacement or reset.
+Connections and pools take and return `std::shared_ptr<const tao::pq::log>` by value. Passing an lvalue to `set_log_handler()` shares ownership. Passing `std::move(log)` transfers that pointer's ownership and leaves `log` empty. A pointer returned by `log_handler()` keeps the logger alive even after replacement or reset.
+
+Configure callbacks before installation. You can pass a `std::shared_ptr<tao::pq::log>` directly, but installation shares the object without copying it. Do not edit an installed logger through a retained mutable pointer or reference. To change callbacks, configure a new logger and replace the old one.
 
 Logging callbacks receive const references to the objects they observe. Use `const tao::pq::connection&` or `const auto&` for the connection parameter. The `get_result.result` callback receives a borrowed `const PGresult*` that can be null. Inspect it only during the callback, for example with `PQresultStatus()` or `PQntuples()`. For affected row counts, use [`result::rows_affected()`](Result.md) on the returned result.
 
 Paired operations have two independent callbacks, `.before` and `.result`. If you previously assigned a callback directly to an operation, change `log->connection.flush = handler` to `log->connection.flush.before = handler`. Standalone callbacks such as `log->connection.wait` keep their existing syntax.
 
 ```cpp
-auto& flush = log->connection.flush;
+tao::pq::log config;
+auto& flush = config.connection.flush;
 flush.before = []( const tao::pq::connection& ) { /* about to flush */ };
 flush.result = []( const tao::pq::connection&, int status ) { /* inspect status */ };
+connection->set_log_handler( std::make_shared< const tao::pq::log >( config ) );
 ```
 
-Assign `nullptr` to either member to clear just that callback. Copying an operation copies both callbacks, and `flush = {};` clears both.
+In the configuration, assign `nullptr` to either member to clear just that callback. Copying an operation copies both callbacks, and `flush = {};` clears both. The example installs a const copy, so further edits to `config` leave the installed callbacks unchanged.
 
 Each operation keeps a shared pointer to the logger it started with. Replacing or resetting the logger inside a callback leaves the matching `.result` callback on the original logger. Nested operations and individual retries each use the logger installed when they start. For example, replacing the logger during `send_query.before` affects the subsequent `get_result` call while `send_query.result` still uses the original logger.
 

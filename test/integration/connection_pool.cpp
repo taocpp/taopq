@@ -223,10 +223,13 @@ namespace
    template< typename Owner >
    void check_logger_accessors( Owner& owner )
    {
-      using handler = std::shared_ptr< tao::pq::log >;
+      using handler = std::shared_ptr< const tao::pq::log >;
       static_assert( std::is_same_v< decltype( &Owner::log_handler ), handler ( Owner::* )() const noexcept > );
       static_assert( std::is_same_v< decltype( &Owner::set_log_handler ), void ( Owner::* )( handler ) noexcept > );
       static_assert( std::is_same_v< decltype( &Owner::reset_log_handler ), void ( Owner::* )() noexcept > );
+
+      static_assert( !std::is_assignable_v< decltype( ( owner.log_handler()->connection.flush.result ) ), std::nullptr_t > );
+      static_assert( !std::is_assignable_v< decltype( ( owner.log_handler()->connection_pool.borrow ) ), std::nullptr_t > );
 
       TEST_ASSERT( !owner.log_handler() );
       auto first = std::make_shared< tao::pq::log >();
@@ -236,8 +239,8 @@ namespace
       first.reset();
       auto snapshot = owner.log_handler();
 
-      auto second = std::make_shared< tao::pq::log >();
-      const std::weak_ptr< tao::pq::log > replacement = second;
+      auto second = std::make_shared< const tao::pq::log >();
+      const std::weak_ptr< const tao::pq::log > replacement = second;
       owner.set_log_handler( std::move( second ) );
       TEST_ASSERT( !second );
       TEST_ASSERT( !replacement.expired() && owner.log_handler() == replacement.lock() );
@@ -280,6 +283,13 @@ namespace
       {
          const auto conn = pool->connection();
          TEST_ASSERT( conn->log_handler() == log );
+         auto replacement = *pool->log_handler();
+         replacement.connection.send_query.result = [ &overrides ]( auto&, int ) { ++overrides; };
+         pool->set_log_handler( std::make_shared< const tao::pq::log >( std::move( replacement ) ) );
+         TEST_ASSERT( conn->log_handler() == log );
+         TEST_ASSERT( conn->log_handler() != pool->log_handler() );
+         pool->execute( "SELECT 4" );
+         TEST_ASSERT( overrides == 2 );
          pool->reset_log_handler();
          TEST_ASSERT( !pool->log_handler() );
          TEST_ASSERT( !pool->connection()->log_handler() );

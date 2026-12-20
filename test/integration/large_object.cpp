@@ -43,8 +43,8 @@ namespace
       using tao::pq::large_object;
       using tao::pq::oid;
       const auto tr = connection->transaction();
-      const auto log = std::make_shared< tao::pq::log >();
-      auto& hooks = log->large_object;
+      tao::pq::log config;
+      auto& hooks = config.large_object;
       std::vector< std::string > events;
       int descriptor = -1;
       oid created = oid::invalid;
@@ -112,7 +112,7 @@ namespace
          record( c, "remove" );
       };
       hooks.remove.result = expect_result( "removed", 1 );
-      connection->set_log_handler( log );
+      connection->set_log_handler( std::make_shared< const tao::pq::log >( config ) );
       const auto id = large_object::create( tr );
       TEST_ASSERT( created == id );
       {
@@ -123,6 +123,7 @@ namespace
          TEST_ASSERT( lo.tell() == 1 );
          TEST_ASSERT( lo.read< std::string >( 10 ) == "el" );
          hooks.read.result = expect_result( "eof", 0 );
+         connection->set_log_handler( std::make_shared< const tao::pq::log >( config ) );
          TEST_ASSERT( lo.read( 10 ).empty() );
          lo.close();
          lo.close();
@@ -136,6 +137,7 @@ namespace
          events.emplace_back( "cleanup failed" );
          throw std::runtime_error( "logging failed" );
       };
+      connection->set_log_handler( std::make_shared< const tao::pq::log >( config ) );
       {
          large_object lo( tr, id, mode );
          large_object moved( std::move( lo ) );

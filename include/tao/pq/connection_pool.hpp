@@ -33,7 +33,7 @@ namespace tao::pq
       std::optional< std::chrono::milliseconds > m_timeout;
       std::function< poll::callback > m_poll;
       mutable std::mutex m_log_mutex;
-      std::shared_ptr< pq::log > m_log;
+      std::shared_ptr< const pq::log > m_log;
 
    protected:
       [[nodiscard]] auto v_create() const -> std::unique_ptr< pq::connection > override;
@@ -95,13 +95,13 @@ namespace tao::pq
          m_poll = internal::poll;
       }
 
-      [[nodiscard]] auto log_handler() const noexcept -> std::shared_ptr< pq::log >
+      [[nodiscard]] auto log_handler() const noexcept -> std::shared_ptr< const pq::log >
       {
          const std::lock_guard lock( m_log_mutex );
          return m_log;
       }
 
-      void set_log_handler( std::shared_ptr< pq::log > log ) noexcept
+      void set_log_handler( std::shared_ptr< const pq::log > log ) noexcept
       {
          const std::lock_guard lock( m_log_mutex );
          m_log.swap( log );

@@ -244,7 +244,7 @@ namespace tao::pq
          std::shared_ptr< const Group > m_events;
 
       public:
-         log_dispatch( const std::shared_ptr< log >& logger, Group log::* group ) noexcept
+         log_dispatch( const std::shared_ptr< const log >& logger, Group log::* group ) noexcept
             : m_events( logger, logger ? &( logger.get()->*group ) : nullptr )
          {}
 
@@ -282,7 +282,7 @@ namespace tao::pq
          }
       };
 
-      [[nodiscard]] inline auto connection_log( const std::shared_ptr< log >& logger ) noexcept
+      [[nodiscard]] inline auto connection_log( const std::shared_ptr< const log >& logger ) noexcept
       {
          return log_dispatch( logger, &log::connection );
       }
