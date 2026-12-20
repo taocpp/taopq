@@ -28,12 +28,29 @@ ctest --preset dev -R '^transaction$'
 ctest --preset dev --rerun-failed
 ```
 
-To build and run only unit tests without a server, use a separate build directory.
+With `BUILD_TESTING=ON` (the default), unit tests are always built.
+Set `TAOPQ_BUILD_INTEGRATION_TESTS=OFF` to build only unit tests or `BUILD_TESTING=OFF` to disable all tests.
+To run the unit tests without a server, use a separate build directory.
 
 ```sh
-cmake -S . -B build/unit -DBUILD_INTEGRATION_TESTS=OFF -DTAOPQ_BUILD_EXAMPLES=OFF
+cmake -S . -B build/unit -DTAOPQ_BUILD_INTEGRATION_TESTS=OFF -DTAOPQ_BUILD_EXAMPLES=OFF
 cmake --build build/unit --config Debug --parallel
 ctest --test-dir build/unit -C Debug --output-on-failure --no-tests=error
+```
+
+The `ubsan` preset enables `TAOPQ_TEST_UBSAN` to verify that sanitizer errors terminate the test process.
+
+## Test an installation
+
+The standalone consumer project checks the installed CMake package.
+Enable `TAOPQ_TEST_PKG_CONFIG` to check the pkg-config metadata as well.
+After building the `release` preset, run the following commands.
+
+```sh
+cmake --install build/release --config Release --prefix "$PWD/build/stage"
+cmake -S test/installation -B build/consumer -DCMAKE_PREFIX_PATH="$PWD/build/stage" -DTAOPQ_TEST_PKG_CONFIG=ON
+cmake --build build/consumer --config Release
+ctest --test-dir build/consumer -C Release --output-on-failure --no-tests=error
 ```
 
 ## Other targets and presets

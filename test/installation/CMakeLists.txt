@@ -21,8 +21,8 @@ target_link_libraries(consumer PRIVATE taocpp::taopq)
 enable_testing()
 add_test(NAME installed_package COMMAND consumer)
 
-option(TEST_PKG_CONFIG "Test the installed pkg-config metadata" OFF)
-if(TEST_PKG_CONFIG)
+option(TAOPQ_TEST_PKG_CONFIG "Test the installed pkg-config metadata" OFF)
+if(TAOPQ_TEST_PKG_CONFIG)
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(TAOPQ REQUIRED IMPORTED_TARGET "taopq=${taopq_VERSION}")
 

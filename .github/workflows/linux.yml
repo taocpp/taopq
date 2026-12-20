@@ -182,12 +182,12 @@ jobs:
         echo "$RUNNER_TEMP/cmake/bin" >> "$GITHUB_PATH"
     - name: Build and test without a database
       run: |
-        cmake --preset dev -DBUILD_SHARED_LIBS=ON -DBUILD_INTEGRATION_TESTS=OFF -DCMAKE_INSTALL_LIBDIR=lib
+        cmake --preset dev -DBUILD_SHARED_LIBS=ON -DTAOPQ_BUILD_INTEGRATION_TESTS=OFF -DCMAKE_INSTALL_LIBDIR=lib
         cmake --workflow --preset dev
     - name: Test relocated installation with CMake and pkg-config
       run: |
         cmake --install build/dev --prefix "$RUNNER_TEMP/taopq"
         mv "$RUNNER_TEMP/taopq" "$RUNNER_TEMP/relocated"
-        cmake -S test/installation -B build/consumer -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/relocated" -DTEST_PKG_CONFIG=ON
+        cmake -S test/installation -B build/consumer -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/relocated" -DTAOPQ_TEST_PKG_CONFIG=ON
         cmake --build build/consumer
         ctest --test-dir build/consumer --output-on-failure --no-tests=error
