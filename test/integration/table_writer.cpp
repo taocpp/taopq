@@ -7,6 +7,9 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
 #include <tuple>
 
 #include "utils/getenv.hpp"
@@ -16,11 +19,60 @@
 
 namespace
 {
+   struct buffer_probe
+   {
+      std::size_t& capacity;
+   };
+
+}  // namespace
+
+template<>
+struct tao::pq::parameter_traits< buffer_probe >
+   : tao::pq::parameter_traits< std::string_view >
+{
+   std::size_t& capacity;
+
+   explicit parameter_traits( const buffer_probe& probe )
+      : tao::pq::parameter_traits< std::string_view >( "partial" ),
+        capacity( probe.capacity )
+   {}
+
+   template< std::size_t I >
+   void copy_to( std::string& data ) const
+   {
+      capacity = data.capacity();
+      data += "partial";
+      throw std::runtime_error( "serialization failed" );
+   }
+};
+
+namespace
+{
    void run()
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
       connection->execute( "DROP TABLE IF EXISTS tao_table_writer_test" );
       connection->execute( "CREATE TABLE tao_table_writer_test ( a INTEGER NOT NULL, b DOUBLE PRECISION, c TEXT )" );
+
+      {
+         const auto tr = connection->transaction();
+         tao::pq::table_writer writer( tr, "COPY tao_table_writer_test ( a, c ) FROM STDIN" );
+         const std::string large( 4096, 'x' );
+         writer.insert( 1, large );
+         std::size_t capacity = 0;
+         TEST_THROWS( writer.insert( 2, buffer_probe{ capacity } ) );
+         TEST_ASSERT( capacity >= large.size() );
+         writer.insert( 3, "short" );
+         writer.insert_raw( "4\traw\n" );
+         writer.insert( 5, "" );
+         TEST_ASSERT( writer.commit() == 4 );
+         const auto rows = tr->execute( "SELECT c FROM tao_table_writer_test ORDER BY a" );
+         TEST_ASSERT( rows[ 0 ].as< std::string >() == large );
+         TEST_ASSERT( rows[ 1 ].as< std::string >() == "short" );
+         TEST_ASSERT( rows[ 2 ].as< std::string >() == "raw" );
+         TEST_ASSERT( rows[ 3 ].as< std::string >().empty() );
+         tr->rollback();
+      }
 
       tao::pq::table_writer tw( connection->direct(), "COPY tao_table_writer_test ( a, b, c ) FROM STDIN" );
       TEST_THROWS( connection->direct() );

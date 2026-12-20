@@ -27,18 +27,22 @@ namespace tao::pq
    {
    protected:
       std::shared_ptr< transaction > m_transaction;
-
-#if defined( __cpp_pack_indexing ) && ( __cplusplus >= 202603L )
+      std::string m_buffer;
 
       template< std::size_t... Os, std::size_t... Is >
       void insert_indexed( std::index_sequence< Os... > /*unused*/,
                            std::index_sequence< Is... > /*unused*/,
                            const auto&... ts )
       {
-         std::string buffer;
-         ( ( ts...[ Os ].template copy_to< Is >( buffer ), buffer += '\t' ), ... );
-         *buffer.rbegin() = '\n';
-         table_writer::insert_raw( buffer );
+         m_buffer.clear();
+#if defined( __cpp_pack_indexing ) && ( __cplusplus >= 202603L )
+         ( ( ts...[ Os ].template copy_to< Is >( m_buffer ), m_buffer += '\t' ), ... );
+#else
+         const auto tuple = std::tie( ts... );
+         ( ( std::get< Os >( tuple ).template copy_to< Is >( m_buffer ), m_buffer += '\t' ), ... );
+#endif
+         m_buffer.back() = '\n';
+         table_writer::insert_raw( m_buffer );
       }
 
       template< typename... Ts >
@@ -47,28 +51,6 @@ namespace tao::pq
          using gen = internal::gen< Ts::columns... >;
          table_writer::insert_indexed( typename gen::outer_sequence(), typename gen::inner_sequence(), ts... );
       }
-
-#else
-
-      template< std::size_t... Os, std::size_t... Is, typename... Ts >
-      void insert_indexed( std::index_sequence< Os... > /*unused*/,
-                           std::index_sequence< Is... > /*unused*/,
-                           const std::tuple< Ts... >& tuple )
-      {
-         std::string buffer;
-         ( ( std::get< Os >( tuple ).template copy_to< Is >( buffer ), buffer += '\t' ), ... );
-         *buffer.rbegin() = '\n';
-         table_writer::insert_raw( buffer );
-      }
-
-      template< typename... Ts >
-      void insert_traits( const Ts&... ts )
-      {
-         using gen = internal::gen< Ts::columns... >;
-         table_writer::insert_indexed( typename gen::outer_sequence(), typename gen::inner_sequence(), std::tie( ts... ) );
-      }
-
-#endif
 
       void check_result();
 
