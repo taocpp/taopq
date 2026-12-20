@@ -83,6 +83,7 @@ namespace tao::pq
          using poll_t = std::function< void( const connection&, int socket, bool wait_for_write, int timeout_ms ) >;
          using poll_result_t = std::function< void( const connection&, int socket, poll::status status ) >;
 
+         using is_busy_t = callback_t;
          using is_busy_result_t = int_result_t;
          using get_result_t = std::function< void( const connection&, std::chrono::steady_clock::time_point end ) >;
          using get_result_result_t = connection_callback< const PGresult* >;
@@ -95,11 +96,7 @@ namespace tao::pq
 
          operation< poll_t, poll_result_t > poll;
 
-         struct
-         {
-            is_busy_result_t result;
-         } is_busy;
-
+         simple_operation_t is_busy;
          simple_operation_t consume_input;
          simple_operation_t flush;
          operation< get_result_t, get_result_result_t > get_result;

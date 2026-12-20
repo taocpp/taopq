@@ -26,6 +26,7 @@ namespace
 {
    using connection_events = tao::pq::log::connection_t;
    using simple_operation = tao::pq::log::connection_operation< int >;
+   static_assert( std::is_same_v< decltype( connection_events::is_busy ), simple_operation > );
    static_assert( std::is_same_v< simple_operation, tao::pq::log::operation< connection_events::flush_t, connection_events::flush_result_t > > );
    static_assert( std::is_same_v< decltype( connection_events::cancel ), simple_operation > );
    static_assert( std::is_same_v< connection_events::put_copy_data_t, std::function< void( const tao::pq::connection&, std::size_t ) > > );
@@ -130,6 +131,37 @@ namespace
          TEST_ASSERT( error == 3 );
       }
       TEST_ASSERT( events == std::vector< std::string >{ "before", "failure" } );
+   }
+
+   void check_is_busy_logging( tao::pq::connection& conn )
+   {
+      std::vector< std::string > events;
+      tao::pq::log config;
+      config.connection.is_busy.before = [ & ]( const auto& c ) {
+         TEST_ASSERT( &c == &conn );
+         TEST_ASSERT( events.empty() );
+         events.emplace_back( "before" );
+         TEST_ASSERT( !c.is_busy() );
+      };
+      conn.set_log_handler( std::make_shared< const tao::pq::log >( config ) );
+      TEST_ASSERT( !conn.is_busy() );
+      TEST_ASSERT( events == std::vector< std::string >{ "before" } );
+
+      events.clear();
+      config.connection.is_busy.before = [ & ]( const auto& ) {
+         events.emplace_back( "before" );
+         conn.reset_log_handler();
+         throw std::runtime_error( "logging failed" );
+      };
+      config.connection.is_busy.result = [ & ]( const auto& c, int result ) {
+         TEST_ASSERT( &c == &conn );
+         TEST_ASSERT( result == 0 );
+         events.emplace_back( "result" );
+      };
+      conn.set_log_handler( std::make_shared< const tao::pq::log >( config ) );
+      TEST_ASSERT( !conn.is_busy() );
+      TEST_ASSERT( !conn.log_handler() );
+      TEST_ASSERT( events == std::vector< std::string >{ "before", "result" } );
    }
 
    void check_recursive_logging( const std::shared_ptr< tao::pq::connection_pool >& pool )
@@ -653,6 +685,7 @@ namespace
       // open a connection to the database
       const auto conn = tao::pq::connection::create( connection_string );
       check_log_operation( conn );
+      check_is_busy_logging( *conn );
       check_log_dispatch( *conn );
       check_parameter_logging( conn );
       check_logger_snapshots( conn );

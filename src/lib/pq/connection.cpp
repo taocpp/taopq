@@ -539,8 +539,7 @@ namespace tao::pq
 
    auto connection::is_busy() const noexcept -> bool
    {
-      const auto result = PQisBusy( m_pgconn.get() );
-      internal::connection_log( m_log ).result( &events::is_busy, *this, result );
+      const auto result = internal::connection_log( m_log ).call( &events::is_busy, *this, [ this ] { return PQisBusy( m_pgconn.get() ); } );
       return result != 0;
    }
 
