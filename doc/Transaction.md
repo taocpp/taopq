@@ -118,6 +118,8 @@ Use `connection->pipeline()` to open a pipeline directly or `tr->pipeline()` to 
 
 When switching from single-row mode to pipeline mode on the same connection, finish a query in regular mode before opening the pipeline. libpq can carry the previous single-row setting into the first pipelined query.
 
+Select single-row or chunked mode separately for each pipelined query. For the first query, call `pipeline->set_single_row_mode()` or `pipeline->set_chunk_mode(rows)` before reading results. For the next query, call it immediately after reading the previous query's final result (the empty result in single-row mode). If a synchronization point separates the queries, call `consume_sync()` first. Do this before checking `is_busy()` or reading any more input.
+
 ```c++
 auto pipeline = connection->pipeline();
 pipeline->send( "SELECT $1::integer", 42 );

@@ -201,7 +201,53 @@ namespace
 
          TEST_EXECUTE( pl->consume_sync() );
 
+         // Choose the result mode separately for each queued query.
+         pl->send( "SELECT name, age FROM tao_pipeline_mode ORDER BY age" );
+         pl->send( "SELECT name, age FROM tao_pipeline_mode ORDER BY age" );
+         pl->sync();
+         pl->send( "SELECT name, age FROM tao_pipeline_mode ORDER BY age" );
+         pl->sync();
+         for( int query = 0; query < 3; ++query ) {
+            pl->set_single_row_mode();
+            for( const int age : { 29, 41, 42 } ) {
+               const auto row = pl->get_result();
+               TEST_ASSERT( row.status() == tao::pq::result_status::single_tuple );
+               TEST_ASSERT( row.size() == 1 );
+               TEST_ASSERT( row[ 0 ][ "age" ].as< int >() == age );
+            }
+            const auto end = pl->get_result();
+            TEST_ASSERT( end.status() == tao::pq::result_status::tuples_ok );
+            TEST_ASSERT( end.empty() );
+            if( query != 0 ) {
+               pl->consume_sync();
+            }
+         }
          pl->finish();
+      }
+
+      {
+         int notifications = 0;
+         connection->listen( "taopq_pipeline", [ & ]( const char* ) { ++notifications; } );
+         auto pl = connection->pipeline();
+         pl->send( "NOTIFY taopq_pipeline" );
+         pl->sync();
+         pl->send( "SELECT generate_series(1, 3)" );
+         pl->sync();
+         TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::command_ok );
+         pl->consume_sync();
+         TEST_ASSERT( notifications == 1 );
+#if defined( LIBPQ_HAS_CHUNK_MODE )
+         pl->set_chunk_mode( 2 );
+         TEST_ASSERT( pl->get_result().size() == 2 );
+         TEST_ASSERT( pl->get_result().size() == 1 );
+         TEST_ASSERT( pl->get_result().empty() );
+#else
+         TEST_ASSERT( pl->get_result().size() == 3 );
+#endif
+         pl->consume_sync();
+         pl->finish();
+         connection->unlisten( "taopq_pipeline" );
+         connection->reset_notification_handler( "taopq_pipeline" );
       }
    }
 

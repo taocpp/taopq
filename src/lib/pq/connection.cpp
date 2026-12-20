@@ -310,9 +310,17 @@ namespace tao::pq
          connection::wait( wait_for_write, end );
       }
 
+      // PQnotifies can parse buffered input. Drain notifications while the current
+      // result is ready, before PQgetResult can advance to the next pipeline command.
+      const bool pipelined = pipeline_status() != pq::pipeline_status::off;
+      if( pipelined ) {
+         handle_notifications();
+      }
       std::unique_ptr< PGresult, decltype( &PQclear ) > result( PQgetResult( m_pgconn.get() ), &PQclear );
       logger.result( &events::get_result, *this, result.get() );
-      handle_notifications();
+      if( !pipelined ) {
+         handle_notifications();
+      }
       return result;
    }
 
