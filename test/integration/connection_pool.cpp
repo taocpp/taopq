@@ -256,13 +256,13 @@ namespace
       conn->unlisten( "taopq_pool" );
    }
 
-   template< typename Owner >
-   void check_logger_accessors( Owner& owner )
+   template< typename T >
+   void check_logger_accessors( T& owner )
    {
       using handler = std::shared_ptr< const tao::pq::log >;
-      static_assert( std::is_same_v< decltype( &Owner::log_handler ), handler ( Owner::* )() const noexcept > );
-      static_assert( std::is_same_v< decltype( &Owner::set_log_handler ), void ( Owner::* )( handler ) noexcept > );
-      static_assert( std::is_same_v< decltype( &Owner::reset_log_handler ), void ( Owner::* )() noexcept > );
+      static_assert( std::is_same_v< decltype( &T::log_handler ), handler ( T::* )() const noexcept > );
+      static_assert( std::is_same_v< decltype( &T::set_log_handler ), void ( T::* )( handler ) noexcept > );
+      static_assert( std::is_same_v< decltype( &T::reset_log_handler ), void ( T::* )() noexcept > );
 
       static_assert( !std::is_assignable_v< decltype( ( owner.log_handler()->connection.flush.result ) ), std::nullptr_t > );
       static_assert( !std::is_assignable_v< decltype( ( owner.log_handler()->connection_pool.borrow ) ), std::nullptr_t > );

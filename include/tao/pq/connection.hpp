@@ -29,6 +29,7 @@
 #include <tao/pq/parameter.hpp>
 #include <tao/pq/pipeline_status.hpp>
 #include <tao/pq/poll.hpp>
+#include <tao/pq/result_status.hpp>
 #include <tao/pq/transaction.hpp>
 #include <tao/pq/transaction_base.hpp>
 #include <tao/pq/transaction_status.hpp>
@@ -101,7 +102,7 @@ namespace tao::pq
       [[nodiscard]] auto get_result( const std::chrono::steady_clock::time_point end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
       void consume_empty_result( const std::chrono::steady_clock::time_point end );
 
-      auto start_copy( ExecStatusType expected ) -> int;
+      auto start_copy( result_status expected ) -> int;
 
       enum class copy_end
       {

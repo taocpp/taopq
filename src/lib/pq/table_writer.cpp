@@ -35,7 +35,7 @@ namespace tao::pq
 
    void table_writer::check_result()
    {
-      m_transaction->connection()->start_copy( PGRES_COPY_IN );
+      m_transaction->connection()->start_copy( result_status::copy_in );
    }
 
    void table_writer::insert_raw( const std::string_view data )

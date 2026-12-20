@@ -327,7 +327,7 @@ namespace tao::pq
       return result;
    }
 
-   auto connection::start_copy( const ExecStatusType expected ) -> int
+   auto connection::start_copy( const result_status expected ) -> int
    {
       const auto end = timeout_end();
       std::unique_ptr< PGresult, decltype( &PQclear ) > result( nullptr, &PQclear );
@@ -336,14 +336,14 @@ namespace tao::pq
          if( !result ) {
             throw pq::error( "missing COPY response" );
          }
-         const auto status = PQresultStatus( result.get() );
+         const auto status = static_cast< result_status >( PQresultStatus( result.get() ) );
          if( status == expected ) {
             return PQnfields( result.get() );
          }
-         if( status == PGRES_COPY_IN ) {
+         if( status == result_status::copy_in ) {
             result = finish_copy( copy_end::abort, end );
          }
-         else if( status == PGRES_COPY_OUT ) {
+         else if( status == result_status::copy_out ) {
             static_cast< void >( finish_copy( copy_end::cancel, end ) );
          }
          else {
@@ -361,7 +361,7 @@ namespace tao::pq
             throw std::runtime_error( "unexpected COPY TO statement" );
          case PGRES_COMMAND_OK:
          case PGRES_TUPLES_OK:
-            throw std::runtime_error( expected == PGRES_COPY_IN ? "expected COPY FROM statement" : "expected COPY TO statement" );
+            throw std::runtime_error( expected == result_status::copy_in ? "expected COPY FROM statement" : "expected COPY TO statement" );
          case PGRES_EMPTY_QUERY:
             throw std::runtime_error( "unexpected empty query" );
          default:

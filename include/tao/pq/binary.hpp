@@ -14,8 +14,10 @@ namespace tao::pq
    using binary = std::vector< std::byte >;
    using binary_view = std::span< const std::byte >;
 
+   // clang-format off
    [[nodiscard]] auto to_binary_view( const auto* data, const std::size_t size ) noexcept -> binary_view
       requires( sizeof( *data ) == 1 )
+   // clang-format on
    {
       return { reinterpret_cast< const std::byte* >( data ), size };
    }
@@ -25,8 +27,10 @@ namespace tao::pq
       return pq::to_binary_view( std::data( value ), std::size( value ) );
    }
 
+   // clang-format off
    [[nodiscard]] auto to_binary( const auto* data, const std::size_t size ) -> binary
       requires( sizeof( *data ) == 1 )
+   // clang-format on
    {
       const auto* ptr = reinterpret_cast< const std::byte* >( data );
       return { ptr, ptr + size };

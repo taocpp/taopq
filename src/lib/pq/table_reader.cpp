@@ -55,7 +55,7 @@ namespace tao::pq
 
    void table_reader::check_result()
    {
-      m_columns = m_transaction->connection()->start_copy( PGRES_COPY_OUT );
+      m_columns = m_transaction->connection()->start_copy( result_status::copy_out );
    }
 
    auto table_reader::get_raw_data() -> std::string_view

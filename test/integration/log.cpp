@@ -717,8 +717,15 @@ namespace
       const char text[] = { 'x', 'y' };
       const auto check = [ & ]( const char* statement, std::string_view prefix ) {
          out.str( "" );
-         conn->execute( statement, tao::pq::null, "NULL", tao::pq::to_binary_view( bytes ), std::string_view( text, 2 ),
-                        tao::pq::to_binary_view( bytes, 0 ), std::optional< std::string >() );
+         // clang-format off
+         conn->execute( statement,
+                        tao::pq::null,
+                        "NULL",
+                        tao::pq::to_binary_view( bytes ),
+                        std::string_view( text, 2 ),
+                        tao::pq::to_binary_view( bytes, 0 ),
+                        std::optional< std::string >() );
+         // clang-format on
          const auto output = out.str();
          TEST_ASSERT( output.starts_with( prefix ) );
          TEST_ASSERT( output.ends_with( "  parameter[0]=NULL\n"

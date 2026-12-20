@@ -22,8 +22,8 @@ namespace tao::pq::internal
 
    inline thread_local const log_frame* active_log_frame = nullptr;
 
-   template< typename Callback, typename Object, typename... Args >
-   void invoke_log( const Callback& callback, const Object& object, Args&&... args ) noexcept
+   template< typename C, typename O, typename... As >
+   void invoke_log( const C& callback, const O& object, As&&... args ) noexcept
    {
       if( !callback ) {
          return;
@@ -36,7 +36,7 @@ namespace tao::pq::internal
       }
       active_log_frame = &frame;
       try {
-         callback( object, std::forward< Args >( args )... );
+         callback( object, std::forward< As >( args )... );
       }
       catch( ... ) {  // NOLINT(bugprone-empty-catch)
          // A logging failure must not change the outcome of an operation.
@@ -45,44 +45,44 @@ namespace tao::pq::internal
    }
 
    // Keep the selected group alive even if a callback replaces the logger.
-   template< typename Group >
+   template< typename G >
    class log_dispatch
    {
-      std::shared_ptr< const Group > m_events;
+      std::shared_ptr< const G > m_events;
 
    public:
-      log_dispatch( const std::shared_ptr< const log >& logger, Group log::* group ) noexcept
+      log_dispatch( const std::shared_ptr< const log >& logger, G log::* group ) noexcept
          : m_events( logger, logger ? &( logger.get()->*group ) : nullptr )
       {}
 
-      template< typename Event, typename... Args >
-      void invoke( Event Group::* event, Args&&... args ) const noexcept
+      template< typename E, typename... As >
+      void invoke( E G::* event, As&&... args ) const noexcept
       {
          if( m_events ) {
-            invoke_log( m_events.get()->*event, std::forward< Args >( args )... );
+            invoke_log( m_events.get()->*event, std::forward< As >( args )... );
          }
       }
 
-      template< typename Event, typename... Args >
-      void before( Event Group::* event, Args&&... args ) const noexcept
+      template< typename E, typename... As >
+      void before( E G::* event, As&&... args ) const noexcept
       {
          if( m_events ) {
-            invoke_log( ( m_events.get()->*event ).before, std::forward< Args >( args )... );
+            invoke_log( ( m_events.get()->*event ).before, std::forward< As >( args )... );
          }
       }
 
-      template< typename Event, typename... Args >
-      void result( Event Group::* event, Args&&... args ) const noexcept
+      template< typename E, typename... As >
+      void result( E G::* event, As&&... args ) const noexcept
       {
          if( m_events ) {
-            invoke_log( ( m_events.get()->*event ).result, std::forward< Args >( args )... );
+            invoke_log( ( m_events.get()->*event ).result, std::forward< As >( args )... );
          }
       }
 
-      template< typename Event, typename Object, typename F, typename... Args >
-      auto call( Event Group::* event, Object& object, F&& f, Args&&... args ) const
+      template< typename E, typename O, typename F, typename... As >
+      auto call( E G::* event, O& object, F&& f, As&&... args ) const
       {
-         before( event, object, std::forward< Args >( args )... );
+         before( event, object, std::forward< As >( args )... );
          const auto value = std::forward< F >( f )();
          result( event, object, value );
          return value;

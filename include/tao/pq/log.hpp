@@ -30,43 +30,43 @@ namespace tao::pq
    // Logging is observational. Exceptions from individual callbacks are ignored.
    struct log
    {
-      template< typename Before, typename After >
+      template< typename B, typename A >
       struct operation
       {
-         Before before;
-         After result;
+         B before;
+         A result;
       };
 
    private:
-      template< typename Signature >
+      template< typename S >
       struct connection_callback_traits;
 
-      template< typename... Args >
-      struct connection_callback_traits< void( Args... ) >
+      template< typename... As >
+      struct connection_callback_traits< void( As... ) >
       {
-         using type = std::function< void( const pq::connection&, Args... ) >;
+         using type = std::function< void( const pq::connection&, As... ) >;
       };
 
    public:
       // The observed connection is implicit in the callback signature.
-      template< typename Signature >
-      using connection_callback = typename connection_callback_traits< Signature >::type;
+      template< typename S >
+      using connection_callback = typename connection_callback_traits< S >::type;
 
    private:
-      template< typename Signature >
+      template< typename S >
       struct connection_operation_traits;
 
-      template< typename Result, typename... Args >
-      struct connection_operation_traits< Result( Args... ) >
+      template< typename R, typename... As >
+      struct connection_operation_traits< R( As... ) >
       {
-         using type = operation< connection_callback< void( Args... ) >, connection_callback< void( Result ) > >;
+         using type = operation< connection_callback< void( As... ) >, connection_callback< void( R ) > >;
       };
 
    public:
       // The signature describes the observed operation. Both callbacks receive
       // the connection first, followed by the arguments (before) or return value (result).
-      template< typename Signature >
-      using connection_operation = typename connection_operation_traits< Signature >::type;
+      template< typename S >
+      using connection_operation = typename connection_operation_traits< S >::type;
 
       struct connection_pool_t
       {
