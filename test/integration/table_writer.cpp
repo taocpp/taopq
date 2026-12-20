@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
@@ -19,6 +20,19 @@
 
 namespace
 {
+   template< typename... As >
+   concept can_insert = requires( tao::pq::table_writer& writer, As&&... as ) {
+      writer.insert( std::forward< As >( as )... );
+   };
+
+   static_assert( can_insert< int > );
+   static_assert( can_insert< int, const std::string&, std::optional< double > > );
+   static_assert( can_insert< std::tuple< int, std::string > > );
+   static_assert( !can_insert<> );
+   static_assert( !can_insert< tao::pq::parameter<> > );
+   static_assert( !can_insert< tao::pq::parameter< 2 >& > );
+   static_assert( !can_insert< int, const tao::pq::parameter< 2 >&, int > );
+
    struct buffer_probe
    {
       std::size_t& capacity;

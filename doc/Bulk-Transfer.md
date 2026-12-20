@@ -6,7 +6,7 @@ Both constructors require the current transaction. Passing a completed transacti
 
 ## Writing Rows
 
-Pass the current transaction and the COPY statement to the writer. Each call to `insert()` serializes one row in the COPY column order. Use `tao::pq::null` for SQL `NULL`.
+Pass the current transaction and the COPY statement to the writer. Each call to `insert()` serializes one row in the COPY column order. Pass one or more values directly to `insert()`. Dynamic `tao::pq::parameter< Max >` objects are unsupported. Use `tao::pq::null` for SQL `NULL`.
 
 ```c++
 auto tr = connection->transaction();
@@ -70,7 +70,8 @@ namespace tao::pq
 
       void insert_raw( const std::string_view data );
 
-      template< typename... As >
+      template< parameter_type_direct... As >
+         requires( sizeof...( As ) >= 1 )
       void insert( As&&... as );
 
       auto commit() -> std::size_t;

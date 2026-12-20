@@ -17,7 +17,6 @@
 
 #include <tao/pq/internal/gen.hpp>
 #include <tao/pq/internal/zsv.hpp>
-#include <tao/pq/parameter.hpp>
 #include <tao/pq/parameter_traits.hpp>
 #include <tao/pq/transaction.hpp>
 
@@ -72,7 +71,7 @@ namespace tao::pq
 
       void insert_raw( const std::string_view data );
 
-      template< parameter_type... As >
+      template< parameter_type_direct... As >
          requires( sizeof...( As ) >= 1 )
       void insert( As&&... as )
       {
