@@ -25,7 +25,7 @@ jobs:
         packages: clang-tidy
 
     - name: Configure CMake Project
-      run: cmake --preset dev -DTAOPQ_BUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF
+      run: cmake --preset dev -DTAOPQ_BUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF -DTAOPQ_REPORT_VERSIONS=ON
 
     - name: Build project files
       run: cmake --build --preset dev

@@ -40,6 +40,14 @@ ctest --test-dir build/unit -C Debug --output-on-failure --no-tests=error
 
 The `ubsan` preset enables `TAOPQ_TEST_UBSAN` to verify that sanitizer errors terminate the test process.
 
+## Checking toolchain versions
+
+CI configures builds with `-DTAOPQ_REPORT_VERSIONS=ON`.
+CMake reports its version, generator, C++ compiler and compiler path.
+The build runs a small executable that prints the standard library version and the linked libpq version.
+If `TAOPQ_TEST_DATABASE` is set, it also queries the server version.
+To repeat the check after configuration, run `cmake --build --preset dev --target report_versions` for a development build with this option enabled.
+
 ## Test an installation
 
 The standalone consumer project checks the installed CMake package.

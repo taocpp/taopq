@@ -49,7 +49,7 @@ jobs:
     - uses: ./.github/actions/install-linux-dependencies
 
     - name: Configure CMake Project
-      run: cmake --preset ${{ matrix.preset }}
+      run: cmake --preset ${{ matrix.preset }} -DTAOPQ_REPORT_VERSIONS=ON
 
     - name: Build project files
       run: cmake --build --preset ${{ matrix.preset }}

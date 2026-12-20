@@ -25,7 +25,7 @@ jobs:
         packages: clang-tools
 
     - name: Configure CMake Project
-      run: scan-build cmake --preset ci
+      run: scan-build cmake --preset ci -DTAOPQ_REPORT_VERSIONS=ON
 
     - name: Build and fail on static analyzer findings
       run: scan-build --status-bugs cmake --build --preset ci

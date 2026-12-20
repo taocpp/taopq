@@ -12,13 +12,13 @@
 #include <stdexcept>
 #include <string>
 
-#if defined( _MSC_VER )
+#ifdef _MSC_VER
 #include <memory>
 #endif
 
 namespace tao::pq::internal
 {
-#if defined( _MSC_VER )
+#ifdef _MSC_VER
 
    [[nodiscard]] inline auto getenv( const std::string& name ) -> std::string
    {

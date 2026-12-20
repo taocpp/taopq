@@ -24,15 +24,16 @@ jobs:
     steps:
     - uses: actions/checkout@v5
     - uses: ikalnytskyi/action-setup-postgres@v8
-    - uses: conan-io/setup-conan@v1
       with:
-        cache_packages: true
+        postgres-version: '17'
 
-    - name: Install dependencies with Conan
-      run: conan install ${{ github.workspace }}/.github/conan/conanfile.py -s compiler.cppstd=23 --build=missing --lockfile-partial
-
-    - name: Configure CMake Project
-      run: cmake --preset ci -DCMAKE_INSTALL_PREFIX=${{ github.workspace }}/taopq-install -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/.github/conan/build/Release/generators/conan_toolchain.cmake
+    - name: Configure CMake project
+      run: |
+        pg="$(brew --prefix postgresql@17)/bin/pg_config"
+        "$pg" --version
+        cmake --preset ci -DTAOPQ_REPORT_VERSIONS=ON \
+          -DPostgreSQL_INCLUDE_DIR="$("$pg" --includedir)" \
+          -DPostgreSQL_LIBRARY="$("$pg" --libdir)/libpq.dylib"
 
     - name: Build project files
       run: cmake --build --preset ci
@@ -45,5 +46,5 @@ jobs:
       env:
         PGDATABASE: ${{ env.TAOPQ_TEST_DATABASE }}
 
-    - name: Install Taocpp TaoPQ
-      run: cmake --install build/ci --config Release
+    - name: Install taoPQ
+      run: cmake --install build/ci --config Release --prefix "${{ runner.temp }}/taopq"

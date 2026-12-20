@@ -69,7 +69,7 @@ jobs:
         sudo apt-get install -y "$CXX"
 
     - name: Configure CMake project
-      run: cmake --preset ci
+      run: cmake --preset ci -DTAOPQ_REPORT_VERSIONS=ON
       env:
         CXXFLAGS: ${{ matrix.flags }}
 
@@ -103,12 +103,12 @@ jobs:
         echo "$RUNNER_TEMP/cmake/bin" >> "$GITHUB_PATH"
     - name: Build and test without a database
       run: |
-        cmake --preset dev -DTAOPQ_BUILD_INTEGRATION_TESTS=OFF -DCMAKE_INSTALL_LIBDIR=lib
+        cmake --preset dev -DTAOPQ_BUILD_INTEGRATION_TESTS=OFF -DCMAKE_INSTALL_LIBDIR=lib -DTAOPQ_REPORT_VERSIONS=ON
         cmake --build --preset dev
         ctest --preset dev
     - name: Build and install the release preset
       run: |
-        cmake --preset release -DBUILD_SHARED_LIBS=ON -DCMAKE_INSTALL_LIBDIR=lib
+        cmake --preset release -DBUILD_SHARED_LIBS=ON -DCMAKE_INSTALL_LIBDIR=lib -DTAOPQ_REPORT_VERSIONS=ON
         cmake --build --preset release
         cmake --install build/release --config Release --prefix "$RUNNER_TEMP/taopq"
     - name: Test relocated installation with CMake and pkg-config

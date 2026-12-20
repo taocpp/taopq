@@ -15,15 +15,20 @@ env:
   CTEST_PARALLEL_LEVEL: '4'
 
 jobs:
-  vs2022:
-    runs-on: windows-latest
+  compilers:
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - cxx: msvc
+          - runner: windows-2022
+            vs: 17
             compiler: cl
-          - cxx: clangcl
+          - runner: windows-2025
+            vs: 18
+            compiler: cl
+          - runner: windows-2025
+            vs: 18
             compiler: clang-cl
 
     env:
@@ -34,26 +39,28 @@ jobs:
     steps:
     - uses: actions/checkout@v5
 
-    - name: Set up PostgreSQL
-      uses: ikalnytskyi/action-setup-postgres@v8
+    - uses: ikalnytskyi/action-setup-postgres@v8
+      with:
+        postgres-version: '17'
 
-    - name: Set up MSVC dev cmd (x64)
-      uses: ilammy/msvc-dev-cmd@v1
+    - uses: ilammy/msvc-dev-cmd@v1
       with:
         arch: x64
 
-    - name: Set up Conan
-      uses: conan-io/setup-conan@v1
-      with:
-        cache_packages: true
-        config_urls: .github/conan
-
-    - name: Install dependencies with Conan
-      run: conan install ${{ github.workspace }}/.github/conan/conanfile.py --build=missing -pr ${{ matrix.cxx }} --lockfile-partial
-
-    - name: CMake Configure
+    - name: Configure CMake project
       shell: pwsh
-      run: cmake --preset ci -DCMAKE_INSTALL_PREFIX=${{ github.workspace }}/taopq-install -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/.github/conan/build/Release/generators/conan_toolchain.cmake
+      run: |
+        if (([version]$env:VisualStudioVersion).Major -ne ${{ matrix.vs }}) {
+          throw "Unexpected Visual Studio version: $env:VisualStudioVersion"
+        }
+        Write-Host "Visual Studio $env:VisualStudioVersion, MSVC tools $env:VCToolsVersion"
+        $pg = "$env:ProgramFiles/PostgreSQL/17/bin/pg_config.exe"
+        & $pg --version
+        $compiler = (Get-Command -Name $env:CXX -CommandType Application).Path
+        cmake --preset ci -DTAOPQ_REPORT_VERSIONS=ON `
+          "-DCMAKE_CXX_COMPILER=$compiler" `
+          "-DPostgreSQL_INCLUDE_DIR=$(& $pg --includedir)" `
+          "-DPostgreSQL_LIBRARY=$(& $pg --libdir)/libpq.lib"
 
     - name: Build project files
       run: cmake --build --preset ci
@@ -66,5 +73,5 @@ jobs:
       env:
         PGDATABASE: ${{ env.TAOPQ_TEST_DATABASE }}
 
-    - name: Install Taocpp TaoPQ
-      run: cmake --install build/ci --config Release
+    - name: Install taoPQ
+      run: cmake --install build/ci --config Release --prefix "${{ runner.temp }}/taopq"
