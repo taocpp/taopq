@@ -184,13 +184,10 @@ jobs:
       run: |
         cmake --preset dev -DBUILD_INTEGRATION_TESTS=OFF -DCMAKE_INSTALL_LIBDIR=lib
         cmake --workflow --preset dev
-    - name: Test installed package from an independent project
+    - name: Test relocated installation with CMake and pkg-config
       run: |
         cmake --install build/dev --prefix "$RUNNER_TEMP/taopq"
-        cmake -S test/installation -B build/consumer -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/taopq"
+        mv "$RUNNER_TEMP/taopq" "$RUNNER_TEMP/relocated"
+        cmake -S test/installation -B build/consumer -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/relocated" -DTEST_PKG_CONFIG=ON
         cmake --build build/consumer
         ctest --test-dir build/consumer --output-on-failure --no-tests=error
-    - name: Test relocated installation with pkg-config
-      run: |
-        mv "$RUNNER_TEMP/taopq" "$RUNNER_TEMP/relocated"
-        bash test/installation/pkg-config.sh "$RUNNER_TEMP/relocated/lib/pkgconfig" build/consumer
