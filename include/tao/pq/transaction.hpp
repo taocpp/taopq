@@ -64,7 +64,7 @@ namespace tao::pq
          : public transaction
       {
       private:
-         const std::shared_ptr< pq::transaction_base > m_previous;
+         std::shared_ptr< pq::transaction_base > m_previous;
 
       protected:
          explicit subtransaction_base( const std::shared_ptr< pq::connection >& connection )
@@ -89,6 +89,7 @@ namespace tao::pq
          void v_reset() noexcept final
          {
             current_transaction() = m_previous.get();
+            m_previous.reset();
             m_connection.reset();
          }
 

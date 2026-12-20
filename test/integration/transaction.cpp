@@ -125,7 +125,28 @@ namespace
 
    void run()
    {
-      const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+      const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+      const auto connection = tao::pq::connection::create( connection_string );
+
+      {
+         const auto child = connection->direct()->subtransaction();
+         child->commit();
+         TEST_ASSERT( connection->execute( "SELECT 42" ).as< int >() == 42 );
+      }
+      {
+         const auto child = connection->transaction()->subtransaction();
+         child->rollback();
+         TEST_ASSERT( connection->is_idle() );
+         TEST_ASSERT( connection->execute( "SELECT 42" ).as< int >() == 42 );
+      }
+      {
+         const auto pool = tao::pq::connection_pool::create( connection_string );
+         const auto child = pool->connection()->direct()->subtransaction();
+         TEST_ASSERT( pool->attached() == 1 );
+         child->commit();
+         TEST_ASSERT( pool->attached() == 0 );
+         TEST_ASSERT( pool->size() == 1 );
+      }
 
       connection->execute( "DROP TABLE IF EXISTS tao_transaction_test" );
       connection->execute( "CREATE TABLE tao_transaction_test ( a INTEGER PRIMARY KEY )" );
