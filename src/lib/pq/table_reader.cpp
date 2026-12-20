@@ -54,7 +54,16 @@ namespace tao::pq
 
    void table_reader::check_result()
    {
-      m_columns = m_transaction->connection()->start_copy( result_status::copy_out );
+      const auto& c = m_transaction->connection();
+      m_columns = c->start_copy( result_status::copy_out );
+      try {
+         m_data.reserve( m_columns );
+      }
+      catch( ... ) {
+         // COPY has started, but the reader destructor cannot run yet.
+         c->invalidate();
+         throw;
+      }
    }
 
    auto table_reader::get_raw_data() -> std::string_view
@@ -77,7 +86,10 @@ namespace tao::pq
 
    auto table_reader::parse_data() noexcept -> bool
    {
-      m_data.clear();
+      // Parsing modifies the buffer in place. Only a new read clears the fields.
+      if( has_data() ) {
+         return true;
+      }
       char* read = m_buffer.get();
       if( read == nullptr ) {
          return false;
@@ -85,14 +97,17 @@ namespace tao::pq
       char* write = read;
       char* begin = write;
       while( auto* pos = std::strpbrk( read, "\t\\\n" ) ) {
-         if( const auto prefix_size = pos - read ) {
+         if( write == read ) {
+            write = pos;
+         }
+         else if( const auto prefix_size = pos - read ) {
             std::memmove( write, read, prefix_size );
             write += prefix_size;
          }
          switch( *pos ) {
             case '\t':
                m_data.emplace_back( begin );
-               *write++ = '\0';
+               *write = '\0';
                begin = write = read = ++pos;
                break;
 
@@ -150,7 +165,7 @@ namespace tao::pq
 
             case '\n':
                m_data.emplace_back( begin );
-               *write++ = '\0';
+               *write = '\0';
                assert( m_data.size() == columns() );
                return true;
 

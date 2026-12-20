@@ -62,6 +62,28 @@ namespace
          TEST_ASSERT( connection->execute( "SELECT 42" ).as< int >() == 42 );
       }
 
+      {
+         tao::pq::table_reader reader( connection->direct(), "COPY (VALUES ('plain', E'a\\nb\\tc\\\\d', '', NULL), (NULL, 'next', 'row', 'last')) TO STDOUT" );
+         TEST_ASSERT( reader.columns() == 4 );
+         TEST_ASSERT( reader.raw_data().capacity() >= reader.columns() );
+         TEST_ASSERT( !reader.parse_data() );
+         TEST_ASSERT( reader.get_row() );
+         TEST_ASSERT( reader.row().get< std::string_view >( 0 ) == "plain" );
+         TEST_ASSERT( reader.row().get< std::string_view >( 1 ) == "a\nb\tc\\d" );
+         TEST_ASSERT( reader.row().get< std::string_view >( 2 ).empty() );
+         TEST_ASSERT( reader.row().is_null( 3 ) );
+         TEST_ASSERT( reader.parse_data() );
+         TEST_ASSERT( reader.raw_data().size() == 4 );
+         TEST_ASSERT( reader.row().get< std::string_view >( 1 ) == "a\nb\tc\\d" );
+         TEST_ASSERT( reader.get_raw_data() == "\\N\tnext\trow\tlast\n" );
+         TEST_ASSERT( !reader.has_data() );
+         TEST_ASSERT( reader.parse_data() );
+         TEST_ASSERT( reader.row().is_null( 0 ) );
+         TEST_ASSERT( reader.row().get< std::string_view >( 3 ) == "last" );
+         TEST_ASSERT( !reader.get_row() );
+         TEST_ASSERT( !reader.has_data() );
+      }
+
       // we use a table_writer to fill the table with 100.000 rows.
       {
          tao::pq::table_writer tw( connection->direct(), "COPY tao_table_reader_test ( a, b, c ) FROM STDIN" );
