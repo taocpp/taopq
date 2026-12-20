@@ -89,6 +89,40 @@ namespace
       }
    }
 
+   void check_abandoned_stream( const std::shared_ptr< tao::pq::connection >& connection, const auto& set_mode )
+   {
+      const auto start = [ & ]( const auto& tr ) {
+         tr->execute( "INSERT INTO tao_transaction_test VALUES ( 42 )" );
+         tr->send( "SELECT generate_series(1, 5)" );
+         set_mode( tr );
+         const auto rows = tr->get_result();
+         TEST_ASSERT( rows.size() > 0 && rows.size() < 5 );
+      };
+      {
+         const auto tr = connection->transaction();
+         start( tr );
+      }
+      TEST_ASSERT( connection->is_idle() );
+      TEST_ASSERT( connection->execute( "SELECT * FROM tao_transaction_test" ).empty() );
+
+      const auto parent = connection->transaction();
+      parent->execute( "INSERT INTO tao_transaction_test VALUES ( 7 )" );
+      {
+         const auto child = parent->subtransaction();
+         start( child );
+      }
+      parent->commit();
+      TEST_ASSERT( connection->execute( "SELECT * FROM tao_transaction_test" ).as< int >() == 7 );
+      connection->execute( "DELETE FROM tao_transaction_test" );
+
+      const auto tr = connection->direct()->subtransaction();
+      start( tr );
+      TEST_THROWS( tr->commit() );
+      tr->rollback();
+      TEST_ASSERT( connection->is_idle() );
+      TEST_ASSERT( tr->connection() == nullptr );
+   }
+
    void run()
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
@@ -96,6 +130,28 @@ namespace
       connection->execute( "DROP TABLE IF EXISTS tao_transaction_test" );
       connection->execute( "CREATE TABLE tao_transaction_test ( a INTEGER PRIMARY KEY )" );
 
+      check_abandoned_stream( connection, []( const auto& tr ) { tr->set_single_row_mode(); } );
+#if defined( LIBPQ_HAS_CHUNK_MODE )
+      check_abandoned_stream( connection, []( const auto& tr ) { tr->set_chunk_mode( 2 ); } );
+#endif
+      {
+         const auto tr = connection->transaction();
+         tr->send( "SELECT 10 / i FROM generate_series(1, 0, -1) i" );
+         tr->set_single_row_mode();
+         TEST_ASSERT( tr->get_result().as< int >() == 10 );
+         tr->rollback();
+         TEST_ASSERT( connection->is_idle() );
+      }
+      {
+         const auto c = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+         {
+            const auto tr = c->transaction();
+            tr->send( "SELECT 1" );
+            tr->set_single_row_mode();
+            c->set_poll_callback( []( int, bool, int ) -> tao::pq::poll::status { throw std::runtime_error( "poll failed" ); } );
+         }
+         TEST_ASSERT( !c->is_open() );
+      }
       TEST_ASSERT( connection->execute( "SELECT * FROM tao_transaction_test" ).empty() );
 
       {

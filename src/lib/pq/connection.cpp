@@ -193,10 +193,10 @@ namespace tao::pq
       switch( transaction_status() ) {
          // LCOV_EXCL_START
          case transaction_status::idle:
-         case transaction_status::active:
             return false;
             // LCOV_EXCL_STOP
 
+         case transaction_status::active:
          case transaction_status::in_transaction:
          case transaction_status::error:
             return true;

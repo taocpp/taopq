@@ -150,6 +150,9 @@ namespace tao::pq
    void transaction::commit()
    {
       check_current_transaction();
+      if( !v_is_direct() && m_connection->transaction_status() == transaction_status::active ) {
+         throw std::logic_error( "cannot commit with pending results" );
+      }
       try {
          v_commit();
       }
@@ -160,11 +163,42 @@ namespace tao::pq
       v_reset();
    }
 
+   void transaction::rollback_impl()
+   {
+      if( v_is_direct() || m_connection->transaction_status() != transaction_status::active ) {
+         v_rollback();
+         return;
+      }
+      try {
+         if( m_connection->pipeline_status() != pipeline_status::off ) {
+            throw std::logic_error( "cannot drain an active pipeline during rollback" );
+         }
+         // Consume the entire response, including the final null separator.
+         // A server error also needs draining before ROLLBACK can be sent.
+         const auto end = m_connection->timeout_end();
+         while( const auto result = m_connection->get_result( end ) ) {
+            switch( PQresultStatus( result.get() ) ) {
+               case PGRES_COPY_IN:
+               case PGRES_COPY_OUT:
+               case PGRES_COPY_BOTH:
+                  throw std::logic_error( "cannot drain an active COPY during rollback" );
+               default:
+                  break;
+            }
+         }
+         v_rollback();
+      }
+      catch( ... ) {
+         m_connection->invalidate();
+         throw;
+      }
+   }
+
    void transaction::rollback()
    {
       check_current_transaction();
       try {
-         v_rollback();
+         rollback_impl();
       }
       // LCOV_EXCL_START
       catch( ... ) {
@@ -179,7 +213,7 @@ namespace tao::pq
    {
       try {
          check_current_transaction();
-         v_rollback();
+         rollback_impl();
       }
       catch( ... ) {
          internal::log_dispatch( m_connection->log_handler(), &log::transaction ).invoke( &log::transaction_t::destructor_rollback_failed, *this );

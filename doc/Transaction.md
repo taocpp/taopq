@@ -164,6 +164,8 @@ void tao::pq::transaction::rollback();
 
 Rolling back the current transaction discards all updates made by it.
 
+If a database transaction or savepoint has unread query results, explicit and automatic rollback first drain the remaining results, including single rows and chunks. This can block until the query completes. If draining or the subsequent rollback fails, taoPQ closes the connection to prevent reuse of an unfinished transaction. Calling `commit()` with pending results throws `std::logic_error` and leaves the transaction available to finish reading or roll back.
+
 ## Transaction Ordering
 
 Any transaction created via taoPQ is registered in the connection object as the currently active transaction.

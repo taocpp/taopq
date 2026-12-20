@@ -27,6 +27,7 @@ namespace tao::pq
       friend class table_writer;
 
       [[nodiscard]] static auto acquire_guard( const std::shared_ptr< transaction >& parent ) -> std::shared_ptr< transaction >;
+      void rollback_impl();
 
    protected:
       using transaction_base::transaction_base;
