@@ -2,6 +2,12 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#if defined( _WIN32 )
+#include <winsock2.h>
+#else
+#include <unistd.h>
+#endif
+
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 
@@ -16,12 +22,6 @@
 #include <vector>
 
 #include <tao/pq.hpp>
-
-#if defined( _WIN32 )
-#include <winsock.h>
-#else
-#include <unistd.h>
-#endif
 
 namespace
 {
