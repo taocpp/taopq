@@ -5,6 +5,7 @@
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <exception>
 #include <iostream>
@@ -75,12 +76,87 @@ namespace
       connection->reset_notification_handler();
    }
 
+   void check_commit_notifications( const std::shared_ptr< tao::pq::connection >& connection )
+   {
+      connection->execute( "CREATE TEMP TABLE notification_commit (id INTEGER PRIMARY KEY)" );
+      connection->listen( "taopq_commit" );
+      std::vector< std::string > events;
+      connection->set_notification_handler( [ & ]( const auto& n ) {
+         events.emplace_back( n.payload() );
+         throw std::runtime_error( n.payload() );
+      } );
+      connection->set_notification_handler( "taopq_commit", [ & ]( const char* payload ) {
+         events.emplace_back( payload );
+         throw 42;
+      } );
+      const auto tr = connection->transaction();
+      tr->execute( "INSERT INTO notification_commit VALUES (1)" );
+      tr->execute( "NOTIFY taopq_commit, 'first'" );
+      tr->execute( "NOTIFY taopq_commit, 'second'" );
+      tr->commit();
+      TEST_ASSERT( connection->is_idle() );
+      TEST_ASSERT( connection->execute( "SELECT id FROM notification_commit" ).as< int >() == 1 );
+      TEST_ASSERT( events == std::vector< std::string >{ "first", "first", "second", "second" } );
+      const auto failure = connection->take_notification_exception();
+      TEST_ASSERT( failure );
+      try {
+         std::rethrow_exception( failure );
+      }
+      catch( const std::runtime_error& e ) {
+         TEST_ASSERT( std::string_view( e.what() ) == "first" );
+      }
+      TEST_ASSERT( !connection->take_notification_exception() );
+      connection->reset_notification_handler();
+      auto child = connection->direct()->subtransaction();
+      child->execute( "NOTIFY taopq_commit, 'channel'" );
+      child->commit();
+      child.reset();
+      TEST_ASSERT( connection->is_idle() );
+      const auto channel_failure = connection->take_notification_exception();
+      TEST_ASSERT( channel_failure );
+      try {
+         std::rethrow_exception( channel_failure );
+      }
+      catch( int error ) {
+         TEST_ASSERT( error == 42 );
+      }
+      connection->reset_notification_handler( "taopq_commit" );
+      connection->unlisten( "taopq_commit" );
+   }
+
+   void check_notification_delivery( const std::shared_ptr< tao::pq::connection_pool >& pool, const std::shared_ptr< tao::pq::connection >& sender )
+   {
+      {
+         const auto c = pool->connection();
+         c->listen( "taopq_delivery", []( const char* ) { throw 42; } );
+         sender->notify( "taopq_delivery" );
+         const auto end = std::chrono::steady_clock::now() + std::chrono::seconds( 2 );
+         try {
+            do {
+               c->get_notifications();
+            } while( std::chrono::steady_clock::now() < end );
+            TEST_FAILED;
+         }
+         catch( int error ) {
+            TEST_ASSERT( error == 42 );
+         }
+         TEST_ASSERT( !c->take_notification_exception() );
+         c->notify( "taopq_delivery" );
+         TEST_ASSERT( c->is_idle() );
+         c->unlisten( "taopq_delivery" );
+      }
+      TEST_ASSERT( pool->size() == 1 );
+      TEST_ASSERT( !pool->connection()->take_notification_exception() );
+   }
+
    void run()
    {
       // overwrite the default with an environment variable if needed
       const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       const auto connection = tao::pq::connection::create( connection_string );
       check_notification_logging( connection );
+      check_commit_notifications( connection );
+      check_notification_delivery( tao::pq::connection_pool::create( connection_string ), connection );
 
       TEST_EXECUTE( connection->set_notification_handler( handle_notification ) );
       TEST_EXECUTE( connection->listen( "FOO", handle_foo_notification ) );

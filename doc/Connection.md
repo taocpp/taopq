@@ -134,6 +134,7 @@ namespace tao::pq
       void set_notification_handler( const std::string_view channel, const std::function< void( const char* ) >& handler );
       void reset_notification_handler( const std::string_view channel ) noexcept;
 
+      auto take_notification_exception() noexcept -> std::exception_ptr;
       void handle_notifications();
       void get_notifications();
 
@@ -353,8 +354,20 @@ This registers the handler first by calling `set_notification_handler( channel, 
 
 ### Asynchronous Notifications
 
-taoPQ calls the registered notification handler(s) after successful execution by calling the `handle_notifications()`-method.
-As a user, you rarely need to call the `handle_notifications()`-method manually.
+taoPQ delivers notifications automatically while processing database responses, including during commit. If a global or channel handler throws during automatic delivery, taoPQ continues with the remaining handlers and notifications and finishes processing the database response. The connection saves the first exception until you retrieve it. Further failures during this interval are discarded.
+
+`take_notification_exception()` returns the saved exception and clears it, or returns an empty `std::exception_ptr` if no failure is pending. Check it separately from the transaction outcome. A handler failure alone is never a reason to retry a successful commit.
+
+```c++
+tr->commit();
+if( auto failure = connection->take_notification_exception() ) {
+   std::rethrow_exception( failure );  // The transaction has already committed.
+}
+```
+
+For pooled connections, retrieve the exception before returning the connection to the pool. Returning it clears any pending failure.
+
+Explicit calls to `handle_notifications()` and `get_notifications()` propagate handler exceptions immediately and leave any previously saved exception untouched.
 
 ```c++
 void tao::pq::connection::handle_notifications();

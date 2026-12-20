@@ -154,6 +154,8 @@ Committing a top-level database transaction makes its changes available to other
 
 If PostgreSQL rolls back an aborted transaction in response to `COMMIT`, `commit()` throws `tao::pq::error`. The transaction has ended and does not require a separate `rollback()` call.
 
+Exceptions from notification handlers during commit are reported separately through [`connection->take_notification_exception()`](Connection.md#asynchronous-notifications). They do not change the outcome of `commit()`.
+
 ### Aborting a Transaction
 
 To abort a transaction, call the `rollback()`-method.

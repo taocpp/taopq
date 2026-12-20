@@ -7,6 +7,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <exception>
 #include <functional>
 #include <map>
 #include <memory>
@@ -68,6 +69,7 @@ namespace tao::pq
       std::set< std::string, std::less<> > m_prepared_statements;
       std::function< poll::callback > m_poll;
       std::function< void( const notification& ) > m_notification_handler;
+      std::exception_ptr m_notification_exception;
       std::map< std::string, std::function< void( const char* ) >, std::less<> > m_notification_handlers;
       std::shared_ptr< const log > m_log;
 
@@ -92,6 +94,7 @@ namespace tao::pq
       void wait( const bool wait_for_write, const std::chrono::steady_clock::time_point end );
       void invalidate() noexcept;
       void cancel();
+      void dispatch_notifications( std::exception_ptr* failure );
 
       [[nodiscard]] auto get_result( const std::chrono::steady_clock::time_point end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
       void consume_empty_result( const std::chrono::steady_clock::time_point end );
@@ -236,6 +239,11 @@ namespace tao::pq
 
       void notify( const std::string_view channel );
       void notify( const std::string_view channel, const std::string_view payload );
+
+      [[nodiscard]] auto take_notification_exception() noexcept -> std::exception_ptr
+      {
+         return std::exchange( m_notification_exception, nullptr );
+      }
 
       void handle_notifications();
       void get_notifications();

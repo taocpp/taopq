@@ -8,6 +8,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstring>
+#include <exception>
 #include <format>
 #include <functional>
 #include <memory>
@@ -261,7 +262,8 @@ namespace tao::pq
                throw timeout_reached( "timeout reached" );
 
             case poll::status::readable:
-               get_notifications();
+               consume_input();
+               dispatch_notifications( &m_notification_exception );
                return;
 
                // LCOV_EXCL_START
@@ -314,12 +316,12 @@ namespace tao::pq
       // result is ready, before PQgetResult can advance to the next pipeline command.
       const bool pipelined = pipeline_status() != pq::pipeline_status::off;
       if( pipelined ) {
-         handle_notifications();
+         dispatch_notifications( &m_notification_exception );
       }
       std::unique_ptr< PGresult, decltype( &PQclear ) > result( PQgetResult( m_pgconn.get() ), &PQclear );
       logger.result( &events::get_result, *this, result.get() );
       if( !pipelined ) {
-         handle_notifications();
+         dispatch_notifications( &m_notification_exception );
       }
       return result;
    }
@@ -671,19 +673,38 @@ namespace tao::pq
       connection::execute( "SELECT pg_notify( $1, $2 )", channel, payload );
    }
 
-   void connection::handle_notifications()
+   void connection::dispatch_notifications( std::exception_ptr* failure )
    {
+      // Automatic delivery must not interrupt a pending database response.
+      const auto invoke = [ failure ]( const auto& handler, const auto& argument ) {
+         try {
+            handler( argument );
+         }
+         catch( ... ) {
+            if( !failure ) {
+               throw;
+            }
+            if( !*failure ) {
+               *failure = std::current_exception();
+            }
+         }
+      };
       while( PGnotify* pgnotify = PQnotifies( m_pgconn.get() ) ) {
          const notification notify( pgnotify );
          internal::connection_log( m_log ).invoke( &events::notification, *this, notify );
          if( m_notification_handler ) {
-            m_notification_handler( notify );
+            invoke( m_notification_handler, notify );
          }
          const auto it = m_notification_handlers.find( notify.channel() );
          if( it != m_notification_handlers.end() ) {
-            it->second( notify.payload() );
+            invoke( it->second, notify.payload() );
          }
       }
+   }
+
+   void connection::handle_notifications()
+   {
+      dispatch_notifications( nullptr );
    }
 
    void connection::get_notifications()

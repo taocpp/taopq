@@ -24,6 +24,7 @@ namespace tao::pq
       internal::log_dispatch( log_handler(), &log::connection_pool ).invoke( &log::connection_pool_t::release, *this, c );
       c.reset_notification_handler();
       c.m_notification_handlers.clear();
+      c.m_notification_exception = nullptr;
       c.reset_log_handler();
       c.reset_poll_callback();
    }
