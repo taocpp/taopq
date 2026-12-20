@@ -37,8 +37,20 @@ namespace tao::pq
          After result;
       };
 
+   private:
+      template< typename Signature >
+      struct connection_callback_traits;
+
       template< typename... Args >
-      using connection_callback = std::function< void( const pq::connection&, Args... ) >;
+      struct connection_callback_traits< void( Args... ) >
+      {
+         using type = std::function< void( const pq::connection&, Args... ) >;
+      };
+
+   public:
+      // The observed connection is implicit in the callback signature.
+      template< typename Signature >
+      using connection_callback = typename connection_callback_traits< Signature >::type;
 
    private:
       template< typename Signature >
@@ -47,7 +59,7 @@ namespace tao::pq
       template< typename Result, typename... Args >
       struct connection_operation_traits< Result( Args... ) >
       {
-         using type = operation< connection_callback< Args... >, connection_callback< Result > >;
+         using type = operation< connection_callback< void( Args... ) >, connection_callback< void( Result ) > >;
       };
 
    public:
@@ -72,22 +84,15 @@ namespace tao::pq
 
       struct connection_t
       {
-         using callback_t = connection_callback<>;
-
-         using notification_t = connection_callback< const pq::notification& >;
-
-         using wait_t = std::function< void( const connection&, bool wait_for_write, std::chrono::steady_clock::time_point end ) >;
-
-         using poll_t = std::function< void( const connection&, int socket, bool wait_for_write, int timeout_ms ) >;
-         using poll_result_t = std::function< void( const connection&, int socket, poll::status status ) >;
-
          connection_operation< int( const char* name, const char* statement ) > send_prepare;
          connection_operation< int( const char* statement, int n_params, const Oid types[], const char* const values[], const int lengths[], const int formats[] ) > send_query;
          connection_operation< int( const char* statement, int n_params, const char* const values[], const int lengths[], const int formats[] ) > send_query_prepared;
 
-         wait_t wait;
+         connection_callback< void( bool wait_for_write, std::chrono::steady_clock::time_point end ) > wait;
 
-         operation< poll_t, poll_result_t > poll;
+         operation< connection_callback< void( int socket, bool wait_for_write, int timeout_ms ) >,
+                    connection_callback< void( int socket, poll::status status ) > >
+            poll;
 
          connection_operation< int() > is_busy;
          connection_operation< int() > consume_input;
@@ -104,9 +109,9 @@ namespace tao::pq
          connection_operation< int() > exit_pipeline_mode;
          connection_operation< int() > pipeline_sync;
 
-         callback_t timeout;
-         callback_t invalidated;
-         notification_t notification;
+         connection_callback< void() > timeout;
+         connection_callback< void() > invalidated;
+         connection_callback< void( const pq::notification& notification ) > notification;
 
       } connection;
 

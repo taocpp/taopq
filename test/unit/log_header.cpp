@@ -18,9 +18,9 @@ namespace
    using connection_events = tao::pq::log::connection_t;
    using int_result = std::function< void( const tao::pq::connection&, int ) >;
    using simple_operation = tao::pq::log::connection_operation< int() >;
-   static_assert( std::is_same_v< simple_operation, tao::pq::log::operation< connection_events::callback_t, int_result > > );
+   static_assert( std::is_same_v< simple_operation, tao::pq::log::operation< tao::pq::log::connection_callback< void() >, int_result > > );
    using read_operation = tao::pq::log::connection_operation< int( int fd, std::size_t bytes ) >;
-   static_assert( std::is_same_v< read_operation, tao::pq::log::operation< tao::pq::log::connection_callback< int, std::size_t >, int_result > > );
+   static_assert( std::is_same_v< read_operation, tao::pq::log::operation< tao::pq::log::connection_callback< void( int, std::size_t ) >, int_result > > );
    static_assert( std::is_same_v< decltype( connection_events::is_busy ), simple_operation > );
    static_assert( std::is_same_v< decltype( connection_events::flush ), simple_operation > );
    static_assert( std::is_same_v< decltype( connection_events::cancel ), simple_operation > );
@@ -31,7 +31,14 @@ namespace
    static_assert( std::is_same_v< decltype( tao::pq::log::large_object.read ), read_operation > );
 
    static_assert( std::is_same_v< decltype( connection_events::get_result ), tao::pq::log::connection_operation< const PGresult*( std::chrono::steady_clock::time_point end ) > > );
-   static_assert( std::is_same_v< decltype( connection_events::timeout ), decltype( connection_events::invalidated ) > );
+
+   using connection_ref = const tao::pq::connection&;
+   static_assert( std::is_same_v< decltype( connection_events::timeout ), std::function< void( connection_ref ) > > );
+   static_assert( std::is_same_v< decltype( connection_events::invalidated ), std::function< void( connection_ref ) > > );
+   static_assert( std::is_same_v< decltype( connection_events::notification ), std::function< void( connection_ref, const tao::pq::notification& ) > > );
+   static_assert( std::is_same_v< decltype( connection_events::wait ), std::function< void( connection_ref, bool, std::chrono::steady_clock::time_point ) > > );
+   static_assert( std::is_same_v< decltype( connection_events::poll.before ), std::function< void( connection_ref, int, bool, int ) > > );
+   static_assert( std::is_same_v< decltype( connection_events::poll.result ), std::function< void( connection_ref, int, tao::pq::poll::status ) > > );
 
    using prepare_callback = std::function< void( const tao::pq::connection&, const char*, const char* ) >;
    using query_callback = std::function< void( const tao::pq::connection&, const char*, int, const Oid*, const char* const*, const int*, const int* ) >;
