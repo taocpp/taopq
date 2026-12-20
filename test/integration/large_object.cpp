@@ -183,6 +183,11 @@ namespace
          TEST_ASSERT( lo.read< std::string >( 0 ).empty() );
          TEST_ASSERT( lo.read< std::string >( data.size() + 1 ) == data );
          TEST_ASSERT( lo.read< std::string >( 1 ).empty() );
+
+         TEST_ASSERT( lo.seek( 0, std::ios_base::beg ) == 0 );
+         TEST_ASSERT( lo.read< tao::pq::binary >( 0 ).empty() );
+         TEST_ASSERT( lo.read< tao::pq::binary >( data.size() + 1 ) == tao::pq::to_binary( data ) );
+         TEST_ASSERT( lo.read< tao::pq::binary >( 1 ).empty() );
       }
 
       test< std::string >( connection, std::string( "hello" ) );

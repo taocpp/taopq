@@ -11,7 +11,6 @@
 #include <string>
 
 #include <tao/pq/binary.hpp>
-#include <tao/pq/internal/resize_uninitialized.hpp>
 #include <tao/pq/internal/strtox.hpp>
 
 namespace tao::pq
@@ -43,12 +42,12 @@ namespace tao::pq
          const auto size = ( input / 2 ) - 1;
 
          binary nrv;
-         internal::resize_uninitialized( nrv, size );
+         nrv.reserve( size );
 
          for( std::size_t pos = 0; pos < size; ++pos ) {
             const auto high = unhex( value[ 2 + ( 2 * pos ) ] );
             const auto low = unhex( value[ 2 + ( 2 * pos ) + 1 ] );
-            nrv[ pos ] = static_cast< std::byte >( ( high << 4 ) | low );
+            nrv.push_back( static_cast< std::byte >( ( high << 4 ) | low ) );
          }
          return nrv;
       }

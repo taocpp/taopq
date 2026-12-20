@@ -67,7 +67,6 @@ target_sources(taopq
   include/tao/pq/internal/parameter_traits_helper.hpp
   include/tao/pq/internal/poll.hpp
   include/tao/pq/internal/pool.hpp
-  include/tao/pq/internal/resize_uninitialized.hpp
   include/tao/pq/internal/strtox.hpp
   include/tao/pq/internal/zsv.hpp
   include/tao/pq/is_aggregate.hpp
@@ -114,11 +113,6 @@ target_link_libraries(taopq PUBLIC PostgreSQL::PostgreSQL)
 if(WIN32)
   target_link_libraries(taopq PUBLIC ws2_32)
 endif()
-
-set_target_properties(taopq PROPERTIES
-  CXX_VISIBILITY_PRESET hidden
-  VISIBILITY_INLINES_HIDDEN ON
-)
 
 if(NOT PROJECT_IS_TOP_LEVEL)
   return()

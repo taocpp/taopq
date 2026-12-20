@@ -15,10 +15,10 @@ function(taopq_add_tests category)
 endfunction()
 
 taopq_add_tests(unit
+  binary
   getenv
   log_header
   parameter_type
-  resize_uninitialized
   result_type
   strtox
 )

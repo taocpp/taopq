@@ -22,7 +22,6 @@
 #include <tao/pq/binary.hpp>
 #include <tao/pq/connection.hpp>
 #include <tao/pq/internal/log.hpp>
-#include <tao/pq/internal/resize_uninitialized.hpp>
 #include <tao/pq/oid.hpp>
 #include <tao/pq/transaction.hpp>
 
@@ -198,8 +197,7 @@ namespace tao::pq
    template<>
    auto large_object::read< binary >( const std::size_t size ) -> binary
    {
-      binary nrv;
-      internal::resize_uninitialized( nrv, size );
+      binary nrv( size );
       nrv.resize( read( nrv.data(), size ) );
       return nrv;
    }

@@ -138,15 +138,18 @@ namespace
       TEST_THROWS( connection->execute( "SELECT $1", "\\xa." ).as< tao::pq::binary >() );
 
       {
-         using callback_t = tao::pq::poll::status ( * )( int, bool, int );
-
-         const auto old_cb = *connection->poll_callback().target< callback_t >();
+         const auto current_callback = [ & ] {
+            const auto* target = connection->poll_callback().target< tao::pq::poll::callback* >();
+            TEST_ASSERT( target != nullptr );
+            return *target;
+         };
+         const auto old_cb = current_callback();
          TEST_ASSERT( old_cb != nullptr );
-         TEST_ASSERT( *connection->poll_callback().target< callback_t >() != &my_poll );
+         TEST_ASSERT( old_cb != &my_poll );
          connection->set_poll_callback( my_poll );
-         TEST_ASSERT( *connection->poll_callback().target< callback_t >() == &my_poll );
+         TEST_ASSERT( current_callback() == &my_poll );
          connection->reset_poll_callback();
-         TEST_ASSERT( *connection->poll_callback().target< callback_t >() == old_cb );
+         TEST_ASSERT( current_callback() == old_cb );
       }
 
       connection->reset_timeout();
