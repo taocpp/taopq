@@ -22,19 +22,13 @@ private:
    std::optional< U > m_forwarder;
 
 public:
-   explicit parameter_traits( const std::optional< T >& v ) noexcept( noexcept( m_forwarder.emplace( *v ) ) )
-   {
-      if( v ) {
-         m_forwarder.emplace( *v );
-      }
-   }
+   explicit constexpr parameter_traits( const std::optional< T >& v ) noexcept( std::is_nothrow_constructible_v< U, const T& > )
+      : m_forwarder( v.transform( []( const T& value ) { return U( value ); } ) )
+   {}
 
-   explicit parameter_traits( std::optional< T >&& v ) noexcept( noexcept( m_forwarder.emplace( std::move( *v ) ) ) )
-   {
-      if( v ) {
-         m_forwarder.emplace( std::move( *v ) );
-      }
-   }
+   explicit constexpr parameter_traits( std::optional< T >&& v ) noexcept( std::is_nothrow_constructible_v< U, T&& > )
+      : m_forwarder( std::move( v ).transform( []( T&& value ) { return U( std::move( value ) ); } ) )
+   {}
 
    static constexpr std::size_t columns = U::columns;
    static constexpr bool self_contained = U::self_contained;

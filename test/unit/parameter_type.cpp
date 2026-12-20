@@ -11,9 +11,11 @@
 #include <optional>
 #include <set>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -138,12 +140,38 @@ namespace
    static_assert( check_integer< long long >() );
    static_assert( check_integer< unsigned long long >() );
 
+   struct optional_value
+   {
+      int number;
+   };
+
    struct tracked_parameter
    {
       std::shared_ptr< int > value;
    };
 
 }  // namespace
+
+template<>
+struct tao::pq::parameter_traits< optional_value >
+   : tao::pq::parameter_traits< int >
+{
+   explicit parameter_traits( const optional_value& v ) noexcept
+      : tao::pq::parameter_traits< int >( v.number )
+   {}
+
+   explicit parameter_traits( optional_value&& v )
+      : tao::pq::parameter_traits< int >( v.number )
+   {
+      if( v.number < 0 ) {
+         throw std::invalid_argument( "negative value" );
+      }
+      v.number = 0;
+   }
+
+   parameter_traits( const parameter_traits& ) = delete;
+   parameter_traits( parameter_traits&& ) = delete;
+};
 
 template<>
 struct tao::pq::parameter_traits< tracked_parameter >
@@ -177,6 +205,28 @@ auto main() -> int
 
    TEST_THROWS( tao::pq::internal::from_chars< int >( "42x" ) );
    TEST_THROWS( tao::pq::internal::from_chars< unsigned long long >( "18446744073709551616" ) );
+
+   {
+      using input = std::optional< optional_value >;
+      using traits = parameter_traits< input >;
+      static_assert( std::is_nothrow_constructible_v< traits, const input& > );
+      static_assert( !std::is_nothrow_constructible_v< traits, input&& > );
+      TEST_ASSERT( traits( input{} ).value< 0 >() == nullptr );
+      input v{ optional_value{ 42 } };
+      TEST_ASSERT( traits( v ).value< 0 >() == std::string_view( "42" ) );
+      TEST_ASSERT( v->number == 42 );
+      TEST_ASSERT( traits( std::move( v ) ).value< 0 >() == std::string_view( "42" ) );
+      TEST_ASSERT( v->number == 0 );
+      TEST_THROWS( traits( input{ optional_value{ -1 } } ) );
+   }
+
+   {
+      constexpr std::optional< int > value = 42;
+      constexpr parameter_traits< std::optional< int > > present( value );
+      constexpr parameter_traits< std::optional< int > > absent( std::nullopt );
+      static_assert( std::string_view( present.value< 0 >() ) == "42" );
+      static_assert( absent.value< 0 >() == nullptr );
+   }
 
    const tracked_parameter p{ std::make_shared< int >( 42 ) };
    TEST_THROWS( tao::pq::parameter< 1 >( p, 2 ) );
