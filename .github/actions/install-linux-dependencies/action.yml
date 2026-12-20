@@ -11,11 +11,13 @@ runs:
       env:
         PACKAGES: ${{ inputs.packages }}
       run: |
-        # Ubuntu 24.04 ships libpq 16. Use the PostgreSQL apt repository.
+        # Only Ubuntu 24.04 needs the PostgreSQL repository for libpq >= 17.
         source /etc/os-release
-        key=/etc/apt/keyrings/pgdg.asc
-        sudo curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$key"
-        echo "deb [signed-by=$key] https://apt.postgresql.org/pub/repos/apt $VERSION_CODENAME-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+        if [[ "$VERSION_ID" == "24.04" ]]; then
+          key=/etc/apt/keyrings/pgdg.asc
+          sudo curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$key"
+          echo "deb [signed-by=$key] https://apt.postgresql.org/pub/repos/apt $VERSION_CODENAME-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+        fi
         sudo apt-get update
         read -ra packages <<< "$PACKAGES"
         sudo apt-get install -y libpq-dev "${packages[@]}"

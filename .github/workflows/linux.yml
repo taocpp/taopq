@@ -20,19 +20,42 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - compiler: g++-13
-          - compiler: g++-14
-          - compiler: g++-15
-          - compiler: g++-16
-          - compiler: clang++-18
-          - compiler: g++
+          - runner: ubuntu-24.04
+            compiler: g++-13
+          - runner: ubuntu-24.04
+            compiler: g++-13
             flags: -D_GLIBCXX_USE_CXX11_ABI=0
-          - compiler: clang++
+          - runner: ubuntu-24.04
+            compiler: g++-14
+          - runner: ubuntu-26.04
+            compiler: g++-15
+          - runner: ubuntu-26.04
+            compiler: g++-16
+            packages: g++-16
+          - runner: ubuntu-24.04
+            compiler: clang++-16
+          - runner: ubuntu-24.04
+            compiler: clang++-18
+          - runner: ubuntu-24.04
+            compiler: clang++-18
             flags: -stdlib=libc++
-          - compiler: clang++
+            packages: libc++-18-dev
+          - runner: ubuntu-24.04
+            compiler: clang++-18
+            flags: -fms-extensions
+          - runner: ubuntu-26.04
+            compiler: clang++-20
+          - runner: ubuntu-26.04
+            compiler: clang++-22
+          - runner: ubuntu-26.04
+            compiler: clang++-22
+            flags: -stdlib=libc++
+            packages: libc++-22-dev
+          - runner: ubuntu-26.04
+            compiler: clang++-22
             flags: -fms-extensions
 
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
 
     services:
       postgres:
@@ -59,14 +82,7 @@ jobs:
 
     - uses: ./.github/actions/install-linux-dependencies
       with:
-        packages: libc++-dev
-
-    - name: Install ${{ matrix.compiler }}
-      if: matrix.compiler == 'g++-15' || matrix.compiler == 'g++-16'
-      run: |
-        sudo add-apt-repository ppa:ubuntu-toolchain-r/test
-        sudo apt-get update
-        sudo apt-get install -y "$CXX"
+        packages: ${{ matrix.packages }}
 
     - name: Configure CMake project
       run: cmake --preset ci -DTAOPQ_REPORT_VERSIONS=ON
