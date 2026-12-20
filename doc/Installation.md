@@ -6,7 +6,7 @@ Building the current taoPQ source with CMake requires CMake 3.25 or newer, a C++
 
 ### Installing from source
 
-From the taoPQ checkout, build and install the library and headers without tests or examples.
+From the taoPQ checkout, build and install the static library and headers without tests or examples.
 
 ```sh
 cmake --preset release

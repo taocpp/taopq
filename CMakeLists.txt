@@ -1,12 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
-# Read version from version.hpp
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/include/tao/pq/version.hpp" taopq_VERSION_DATA)
-string(REGEX MATCH "#define TAO_PQ_VERSION \"([^\"]+)\"" _ ${taopq_VERSION_DATA})
-set(taopq_VERSION "${CMAKE_MATCH_1}")
-
 project(taopq
-  VERSION ${taopq_VERSION}
+  VERSION 0.9.0
   LANGUAGES CXX
   DESCRIPTION "A lightweight C++ client library for accessing a PostgreSQL database"
   HOMEPAGE_URL "https://github.com/taocpp/taopq"
@@ -21,7 +16,9 @@ include(cmake/Warnings.cmake)
 
 find_package(PostgreSQL REQUIRED)
 
-add_library(taopq)
+configure_file(cmake/version.hpp.in include/tao/pq/internal/version.hpp @ONLY)
+
+add_library(taopq STATIC)
 add_library(taocpp::taopq ALIAS taopq)
 
 target_sources(taopq
@@ -47,7 +44,7 @@ target_sources(taopq
   src/lib/pq/transaction.cpp
   src/lib/pq/transaction_base.cpp
   PUBLIC FILE_SET HEADERS
-  BASE_DIRS include
+  BASE_DIRS include "${CMAKE_CURRENT_BINARY_DIR}/include"
   FILES
   include/tao/pq.hpp
   include/tao/pq/access_mode.hpp
@@ -107,6 +104,7 @@ target_sources(taopq
   include/tao/pq/transaction_base.hpp
   include/tao/pq/transaction_status.hpp
   include/tao/pq/version.hpp
+  "${CMAKE_CURRENT_BINARY_DIR}/include/tao/pq/internal/version.hpp"
 )
 
 target_compile_features(taopq PUBLIC cxx_std_23)
@@ -117,8 +115,6 @@ if(WIN32)
 endif()
 
 set_target_properties(taopq PROPERTIES
-  VERSION ${PROJECT_VERSION}
-  SOVERSION ${PROJECT_VERSION_MAJOR}
   CXX_VISIBILITY_PRESET hidden
   VISIBILITY_INLINES_HIDDEN ON
 )

@@ -43,7 +43,20 @@
     {
       "name": "ubsan",
       "inherits": "dev",
-      "cacheVariables": { "CMAKE_CXX_FLAGS": "-fsanitize=undefined -fno-sanitize-recover=all" }
+      "cacheVariables": {
+        "CMAKE_CXX_FLAGS": "-fsanitize=undefined -fno-sanitize-recover=all",
+        "TAOPQ_TEST_UBSAN": "ON"
+      }
+    },
+    {
+      "name": "tsan",
+      "inherits": "dev",
+      "cacheVariables": { "CMAKE_CXX_FLAGS": "-fsanitize=thread" }
+    },
+    {
+      "name": "lsan",
+      "inherits": "dev",
+      "cacheVariables": { "CMAKE_CXX_FLAGS": "-fsanitize=leak" }
     }
   ],
   "buildPresets": [
@@ -51,7 +64,9 @@
     { "name": "release", "configurePreset": "release", "configuration": "Release" },
     { "name": "ci", "configurePreset": "ci", "configuration": "Release" },
     { "name": "asan", "configurePreset": "asan", "configuration": "Debug" },
-    { "name": "ubsan", "configurePreset": "ubsan", "configuration": "Debug" }
+    { "name": "ubsan", "configurePreset": "ubsan", "configuration": "Debug" },
+    { "name": "tsan", "configurePreset": "tsan", "configuration": "Debug" },
+    { "name": "lsan", "configurePreset": "lsan", "configuration": "Debug" }
   ],
   "testPresets": [
     {
@@ -63,7 +78,9 @@
     { "name": "dev", "configurePreset": "dev", "configuration": "Debug", "inherits": "tests" },
     { "name": "ci", "configurePreset": "ci", "configuration": "Release", "inherits": "tests" },
     { "name": "asan", "configurePreset": "asan", "configuration": "Debug", "inherits": "tests" },
-    { "name": "ubsan", "configurePreset": "ubsan", "configuration": "Debug", "inherits": "tests" }
+    { "name": "ubsan", "configurePreset": "ubsan", "configuration": "Debug", "inherits": "tests" },
+    { "name": "tsan", "configurePreset": "tsan", "configuration": "Debug", "inherits": "tests" },
+    { "name": "lsan", "configurePreset": "lsan", "configuration": "Debug", "inherits": "tests" }
   ],
   "workflowPresets": [
     {

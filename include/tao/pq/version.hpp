@@ -5,10 +5,10 @@
 #ifndef TAO_PQ_VERSION_HPP
 #define TAO_PQ_VERSION_HPP
 
-#define TAO_PQ_VERSION "0.9.0"
-
-#define TAO_PQ_VERSION_MAJOR 0
-#define TAO_PQ_VERSION_MINOR 9
-#define TAO_PQ_VERSION_PATCH 0
+#if __has_include( <tao/pq/internal/version.hpp> )
+#include <tao/pq/internal/version.hpp>
+#else
+#error "Missing generated taoPQ headers. Configure with CMake and link taocpp::taopq or add <build-dir>/include to the include path."
+#endif
 
 #endif

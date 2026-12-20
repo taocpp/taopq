@@ -15,7 +15,7 @@
 
 auto main() -> int
 {
-   return 0;
+   return 77;  // CTest skip code for libpq without chunk mode.
 }
 
 #else

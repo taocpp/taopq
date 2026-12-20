@@ -42,7 +42,14 @@ ctest --test-dir build/unit -C Debug --output-on-failure --no-tests=error
 * Run the version example with `PGDATABASE='dbname=taopq_test' cmake --build --preset dev --target examples`.
 * Clean compiled files with `cmake --build --preset dev --target clean`.
 * Use `ci` for Release builds with tests or [`release` for installation](Installation.md#installing-from-source).
-* With a supported compiler, substitute `asan` or `ubsan` for `dev` in the separate configure, build and test commands to run with AddressSanitizer or UndefinedBehaviorSanitizer.
+* With a supported compiler, substitute `asan`, `ubsan`, `tsan` or `lsan` for `dev` in the separate configure, build and test commands to run with AddressSanitizer, UndefinedBehaviorSanitizer, ThreadSanitizer or LeakSanitizer respectively.
+* CTest reports `chunk_mode` as skipped when the libpq headers lack chunk mode support.
+
+## Versioning
+
+Update `VERSION` in the top-level `project()` call for each release.
+CMake generates the version macros exposed by `tao/pq/version.hpp`, the CMake package version and `taopq.pc` from that value.
+Use the `taocpp::taopq` target to pick up both the source and generated headers.
 
 This document is part of [taoPQ](https://github.com/taocpp/taopq).
 

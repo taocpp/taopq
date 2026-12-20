@@ -3,6 +3,18 @@ project(taopq_consumer LANGUAGES CXX)
 
 find_package(taopq CONFIG REQUIRED)
 
+get_target_property(library_type taocpp::taopq TYPE)
+if(NOT library_type STREQUAL "STATIC_LIBRARY")
+  message(FATAL_ERROR "Expected a static taoPQ library, got ${library_type}")
+endif()
+
+add_compile_definitions(
+  EXPECTED_VERSION="${taopq_VERSION}"
+  EXPECTED_MAJOR=${taopq_VERSION_MAJOR}
+  EXPECTED_MINOR=${taopq_VERSION_MINOR}
+  EXPECTED_PATCH=${taopq_VERSION_PATCH}
+)
+
 add_executable(consumer main.cpp)
 target_link_libraries(consumer PRIVATE taocpp::taopq)
 

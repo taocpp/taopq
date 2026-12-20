@@ -14,7 +14,7 @@ jobs:
   sanitizer:
     strategy:
       matrix:
-        sanitizer: [address, undefined, thread, leak]
+        preset: [asan, ubsan, tsan, lsan]
 
     runs-on: ubuntu-24.04
 
@@ -48,10 +48,10 @@ jobs:
         version: 1.0
 
     - name: Configure CMake Project
-      run: cmake --preset dev -DCMAKE_CXX_FLAGS="-fsanitize=${{ matrix.sanitizer }}"
+      run: cmake --preset ${{ matrix.preset }}
 
     - name: Build project files
-      run: cmake --build --preset dev --parallel 4
+      run: cmake --build --preset ${{ matrix.preset }} --parallel 4
 
     - name: Run tests
-      run: ctest --preset dev --parallel 4
+      run: ctest --preset ${{ matrix.preset }} --parallel 4
