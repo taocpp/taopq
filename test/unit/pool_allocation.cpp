@@ -1,0 +1,110 @@
+// Copyright (c) 2026 Daniel Frey and Dr. Colin Hirsch
+// Distributed under the Boost Software License, Version 1.0.
+// (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
+
+#include "utils/macros.hpp"
+
+#include <cstddef>
+#include <cstdlib>
+#include <memory>
+#include <new>
+#include <utility>
+
+#include <tao/pq/internal/pool.hpp>
+
+namespace
+{
+   thread_local int allocations_before_failure = -1;
+
+   int destroyed = 0;
+
+   struct item
+   {
+      ~item()
+      {
+         ++destroyed;
+      }
+   };
+
+   struct test_pool final
+      : tao::pq::internal::pool< item >
+   {
+      mutable int discarded = 0;
+
+      [[nodiscard]] auto v_create() const -> std::unique_ptr< item > override
+      {
+         return std::make_unique< item >();
+      }
+
+      [[nodiscard]] auto v_is_valid( item& ) const noexcept -> bool override
+      {
+         return true;
+      }
+
+      void v_on_discard( item& ) const noexcept override
+      {
+         // The discard callback must run outside the pool lock.
+         TEST_ASSERT( empty() );
+         ++discarded;
+      }
+   };
+
+}  // namespace
+
+// This executable replaces scalar allocation to fail once during the last borrower's reset.
+auto operator new( const std::size_t size ) -> void*
+{
+   if( allocations_before_failure == 0 ) {
+      allocations_before_failure = -1;
+      throw std::bad_alloc();
+   }
+   if( allocations_before_failure > 0 ) {
+      --allocations_before_failure;
+   }
+   if( auto* p = std::malloc( size == 0 ? 1 : size ) ) {
+      return p;
+   }
+   throw std::bad_alloc();
+}
+
+// Inlining this replacement makes GCC diagnose a mismatched new/free pair.
+#ifdef __GNUC__
+[[gnu::noinline]]
+#endif
+void operator delete( void* p ) noexcept
+{
+   std::free( p );
+}
+
+void operator delete( void* p, std::size_t ) noexcept
+{
+   ::operator delete( p );
+}
+
+auto main() -> int
+{
+   auto pool = std::make_shared< test_pool >();
+   // Returning an item allocates a list node and a new shared ownership control block.
+   for( int i = 0; i < 2; ++i ) {
+      auto borrowed = pool->get();
+      allocations_before_failure = i;
+      borrowed.reset();
+      const auto remaining = std::exchange( allocations_before_failure, -1 );
+      TEST_ASSERT( remaining == -1 );
+      TEST_ASSERT( pool->attached() == 0 );
+      TEST_ASSERT( pool->empty() );
+      TEST_ASSERT( pool->discarded == i + 1 );
+      TEST_ASSERT( destroyed == i + 1 );
+   }
+
+   pool->get().reset();
+   TEST_ASSERT( pool->size() == 1 );
+   pool->get().reset();
+   TEST_ASSERT( pool->size() == 1 );
+   TEST_ASSERT( pool->attached() == 0 );
+   TEST_ASSERT( pool->discarded == 2 );
+   TEST_ASSERT( destroyed == 2 );
+   pool.reset();
+   TEST_ASSERT( destroyed == 3 );
+   return 0;
+}

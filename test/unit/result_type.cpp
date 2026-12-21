@@ -120,6 +120,23 @@ static_assert( !tao::pq::result_type< example::user2 > );  // not registered
 
 auto main() -> int
 {
+   // Use heap-backed strings so a copy cannot reuse the original buffer.
+   {
+      std::string input( 4096, 'a' );
+      const auto* data = input.data();
+      const auto result = tao::pq::internal::convert_array_element< std::string >( std::move( input ), false );
+      TEST_ASSERT( result.data() == data );
+      TEST_ASSERT( result == std::string( 4096, 'a' ) );
+   }
+   {
+      std::string input( 4096, 'b' );
+      const auto* data = input.data();
+      const auto result = tao::pq::internal::convert_array_element< std::optional< std::string > >( std::move( input ), true );
+      TEST_ASSERT( result.has_value() );
+      TEST_ASSERT( result->data() == data );
+      TEST_ASSERT( *result == std::string( 4096, 'b' ) );
+   }
+
    try {
       std::ignore = tao::pq::result_traits< int >::from( "42x" );
       TEST_FAILED;
