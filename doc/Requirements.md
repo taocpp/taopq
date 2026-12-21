@@ -22,6 +22,8 @@ Building taoPQ from source requires CMake 3.25 or newer.
 ## Language Requirements
 
 * We require [C++23➚](https://en.wikipedia.org/wiki/C%2B%2B23) or newer.
+* With libstdc++, taoPQ requires the C++11 ABI (`_GLIBCXX_USE_CXX11_ABI=1`).
+  The legacy ABI lacks `std::string::resize_and_overwrite()`.
 * We require exception support. The `-fno-exceptions` option is not supported.
 * We require RTTI support. The `-fno-rtti` option is not supported.
 
