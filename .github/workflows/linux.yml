@@ -42,6 +42,9 @@ jobs:
             compiler: clang++-16
             libpq: 19
             server: 15
+            # Clang 16 cannot parse <ranges> from Ubuntu 24.04's libstdc++ 13 or 14.
+            flags: -stdlib=libc++
+            packages: libc++-18-dev
           - runner: ubuntu-24.04
             compiler: clang++-18
             libpq: 19
