@@ -95,17 +95,6 @@ namespace tao::pq
       return column;
    }
 
-   auto result::begin() const noexcept -> result::const_iterator
-   {
-      assert( m_columns != 0 );
-      return const_iterator( row( *this, 0, 0, m_columns ) );
-   }
-
-   auto result::end() const noexcept -> result::const_iterator
-   {
-      return const_iterator( row( *this, size(), 0, m_columns ) );
-   }
-
    auto result::is_null( const std::size_t row, const std::size_t column ) const -> bool
    {
       check_row( row );

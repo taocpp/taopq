@@ -1,0 +1,145 @@
+// Copyright (c) 2026 Daniel Frey and Dr. Colin Hirsch
+// Distributed under the Boost Software License, Version 1.0.
+// (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
+
+#include "utils/getenv.hpp"
+#include "utils/macros.hpp"
+#include "utils/run.hpp"
+
+#include <algorithm>
+#include <concepts>
+#include <iterator>
+#include <ranges>
+#include <type_traits>
+
+#include <tao/pq.hpp>
+
+namespace
+{
+   namespace pq = tao::pq;
+
+   // clang-format off
+   template< typename Range, typename Value >
+   concept view_range = std::ranges::input_range< Range > &&
+                        std::ranges::common_range< Range > &&
+                        std::same_as< std::ranges::iterator_t< Range >, typename Range::const_iterator > &&
+                        std::same_as< typename Range::const_iterator::value_type, Value > &&
+                        std::same_as< std::ranges::range_reference_t< Range >, Value > &&
+                        std::is_trivially_copyable_v< typename Range::const_iterator >;
+
+   template< typename Range, typename Value >
+   concept indexed_range = view_range< Range, Value > &&
+                           std::ranges::random_access_range< const Range > &&
+                           std::ranges::sized_range< const Range > &&
+                           !std::ranges::contiguous_range< Range > &&
+                           !std::ranges::output_range< Range, Value >;
+   // clang-format on
+
+   static_assert( indexed_range< pq::result, pq::row > );
+   static_assert( indexed_range< pq::row, pq::field > );
+   static_assert( indexed_range< pq::table_row, pq::table_field > );
+   static_assert( view_range< pq::table_reader, pq::table_row > );
+   static_assert( !std::ranges::forward_range< pq::table_reader > );
+   static_assert( !std::ranges::sized_range< pq::table_reader > );
+
+   static_assert( sizeof( pq::result::const_iterator ) <= 2 * sizeof( void* ) );
+   static_assert( sizeof( pq::row::const_iterator ) <= sizeof( pq::field ) );
+   static_assert( sizeof( pq::table_row::const_iterator ) <= sizeof( pq::table_field ) );
+   static_assert( sizeof( pq::table_reader::const_iterator ) == sizeof( void* ) );
+
+   void check_positions( const auto& range )
+   {
+      const auto first = range.cbegin();
+      const auto last = range.cend();
+      TEST_ASSERT( first == range.begin() );
+      TEST_ASSERT( last == range.end() );
+      TEST_ASSERT( first < last );
+      TEST_ASSERT( last - first == 3 );
+      TEST_ASSERT( first - last == -3 );
+      TEST_ASSERT( std::ranges::distance( range ) == 3 );
+      TEST_ASSERT( first + 2 == 2 + first );
+      TEST_ASSERT( last - 1 == first + 2 );
+      auto it = last;
+      auto copy = first;
+      swap( it, copy );
+      TEST_ASSERT( copy == last );
+      TEST_ASSERT( it++ == first );
+      TEST_ASSERT( ++it == last - 1 );
+      TEST_ASSERT( it-- == last - 1 );
+      TEST_ASSERT( --it == first );
+      it -= -3;
+      TEST_ASSERT( it == last );
+      it += -3;
+      TEST_ASSERT( it == first );
+   }
+
+   void check_fields( const auto& source )
+   {
+      const auto slice = source.slice( 1, 3 );
+      check_positions( slice );
+      auto it = slice.begin();
+      const auto& first = *it;
+      const auto& saved = *source.slice( 1, 3 ).begin();
+      ++it;
+      TEST_ASSERT( first.template as< int >() == 2 );
+      TEST_ASSERT( saved.template as< int >() == 2 );
+      TEST_ASSERT( it->index() == 1 );
+      TEST_ASSERT( it->template as< int >() == 3 );
+      TEST_ASSERT( it[ -1 ].template as< int >() == 2 );
+      TEST_ASSERT( it[ 1 ].template as< int >() == 4 );
+      const auto reverse = std::make_reverse_iterator( slice.end() );
+      TEST_ASSERT( reverse->index() == 2 );
+      TEST_ASSERT( ( *reverse ).template as< int >() == 4 );
+      TEST_ASSERT( std::ranges::find_if( slice, []( const auto& f ) { return f.index() == 1; } ) == it );
+   }
+
+   void run()
+   {
+      const auto c = pq::connection::create( pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+      const auto empty = c->execute( "SELECT 1 WHERE FALSE" );
+      TEST_ASSERT( empty.begin() == empty.end() );
+      TEST_ASSERT( std::ranges::distance( empty ) == 0 );
+
+      const auto rows = c->execute( "VALUES (1, 2, 3, 4), (5, 6, 7, 8), (9, 10, 11, 12)" );
+      check_positions( rows );
+      auto it = rows.begin();
+      const auto& first = *it;
+      const auto& saved = *rows.begin();
+      const auto saved_iterator = it;
+      ++it;
+      TEST_ASSERT( saved_iterator->get< int >( 0 ) == 1 );
+      TEST_ASSERT( first.get< int >( 0 ) == 1 );
+      TEST_ASSERT( saved.get< int >( 0 ) == 1 );
+      TEST_ASSERT( it->get< int >( 0 ) == 5 );
+      TEST_ASSERT( it[ -1 ].get< int >( 0 ) == 1 );
+      TEST_ASSERT( it[ 1 ].get< int >( 0 ) == 9 );
+      const auto reverse = std::make_reverse_iterator( rows.end() );
+      TEST_ASSERT( reverse->get< int >( 0 ) == 9 );
+      TEST_ASSERT( ( *reverse ).get< int >( 1 ) == 10 );
+      check_fields( first );
+
+      pq::table_reader reader( c->direct(), "COPY (VALUES (1, 2, 3, 4), (5, 6, 7, 8)) TO STDOUT" );
+      auto current = reader.cend();
+      auto copy = reader.cbegin();
+      swap( current, copy );
+      TEST_ASSERT( copy == reader.end() );
+      TEST_ASSERT( current != reader.cend() );
+      check_fields( *current );
+      current++;
+      TEST_ASSERT( current->get< int >( 0 ) == 5 );
+      TEST_ASSERT( ++current == reader.end() );
+      TEST_ASSERT( current == pq::table_reader::const_iterator{} );
+
+      pq::table_reader stream( c->direct(), "COPY (VALUES (1), (2), (3)) TO STDOUT" );
+      int sum = 0;
+      const auto consumed = std::ranges::for_each( stream, [ & ]( const pq::table_row& r ) { sum += r.as< int >(); } );
+      TEST_ASSERT( consumed.in == stream.end() );
+      TEST_ASSERT( sum == 6 );
+   }
+
+}  // namespace
+
+auto main() -> int
+{
+   return tao::pq::internal::run_test( run );
+}

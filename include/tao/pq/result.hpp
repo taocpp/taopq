@@ -7,9 +7,7 @@
 
 #include <cassert>
 #include <cstddef>
-#include <cstdint>
 #include <format>
-#include <iterator>
 #include <list>
 #include <map>
 #include <memory>
@@ -25,6 +23,7 @@
 
 #include <libpq-fe.h>
 
+#include <tao/pq/internal/view_iterator.hpp>
 #include <tao/pq/internal/zsv.hpp>
 #include <tao/pq/result_status.hpp>
 #include <tao/pq/row.hpp>
@@ -78,124 +77,18 @@ namespace tao::pq
          return size() == 0;
       }
 
-   private:
-      class const_iterator
-         : private row
+      using const_iterator = internal::view_iterator< result, row, const result* >;
+
+      [[nodiscard]] auto begin() const noexcept -> const_iterator
       {
-      private:
-         friend class result;
+         assert( m_columns != 0 );
+         return { this, 0 };
+      }
 
-         explicit const_iterator( const row& r ) noexcept
-            : row( r )
-         {}
-
-      public:
-         using difference_type = std::int32_t;
-         using value_type = const row;
-         using pointer = const row*;
-         using reference = const row&;
-         using iterator_category = std::random_access_iterator_tag;
-
-         const_iterator() = default;
-
-         auto operator++() noexcept -> const_iterator&
-         {
-            ++m_row;
-            return *this;
-         }
-
-         auto operator++( int ) noexcept -> const_iterator
-         {
-            const_iterator nrv( *this );
-            ++*this;
-            return nrv;
-         }
-
-         auto operator+=( const difference_type n ) noexcept -> const_iterator&
-         {
-            m_row += n;
-            return *this;
-         }
-
-         auto operator--() noexcept -> const_iterator&
-         {
-            --m_row;
-            return *this;
-         }
-
-         auto operator--( int ) noexcept -> const_iterator
-         {
-            const_iterator nrv( *this );
-            --*this;
-            return nrv;
-         }
-
-         auto operator-=( const difference_type n ) noexcept -> const_iterator&
-         {
-            m_row -= n;
-            return *this;
-         }
-
-         [[nodiscard]] auto operator*() const noexcept -> const row&
-         {
-            return *this;
-         }
-
-         [[nodiscard]] auto operator->() const noexcept -> const row*
-         {
-            return this;
-         }
-
-         [[nodiscard]] auto operator[]( const difference_type n ) const noexcept -> row
-         {
-            return *( *this + n );
-         }
-
-         friend void swap( const_iterator& lhs, const_iterator& rhs ) noexcept
-         {
-            swap( static_cast< row& >( lhs ), static_cast< row& >( rhs ) );
-         }
-
-         [[nodiscard]] friend auto operator+( const const_iterator& lhs, const difference_type rhs ) noexcept -> const_iterator
-         {
-            const_iterator nrv( lhs );
-            nrv += rhs;
-            return nrv;
-         }
-
-         [[nodiscard]] friend auto operator+( const difference_type lhs, const const_iterator& rhs ) noexcept -> const_iterator
-         {
-            const_iterator nrv( rhs );
-            nrv += lhs;
-            return nrv;
-         }
-
-         [[nodiscard]] friend auto operator-( const const_iterator& lhs, const difference_type rhs ) noexcept -> const_iterator
-         {
-            const_iterator nrv( lhs );
-            nrv -= rhs;
-            return nrv;
-         }
-
-         [[nodiscard]] friend auto operator-( const const_iterator& lhs, const const_iterator& rhs ) noexcept -> difference_type
-         {
-            return static_cast< difference_type >( lhs.m_row ) - static_cast< difference_type >( rhs.m_row );
-         }
-
-         [[nodiscard]] friend auto operator==( const const_iterator& lhs, const const_iterator& rhs ) noexcept
-         {
-            return lhs.m_row == rhs.m_row;
-         }
-
-         [[nodiscard]] friend auto operator<=>( const const_iterator& lhs, const const_iterator& rhs ) noexcept
-         {
-            return lhs.m_row <=> rhs.m_row;
-         }
-      };
-
-   public:
-      [[nodiscard]] auto begin() const noexcept -> const_iterator;
-      [[nodiscard]] auto end() const noexcept -> const_iterator;
+      [[nodiscard]] auto end() const noexcept -> const_iterator
+      {
+         return { this, size() };
+      }
 
       [[nodiscard]] auto cbegin() const noexcept
       {

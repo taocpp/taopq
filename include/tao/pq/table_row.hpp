@@ -6,15 +6,14 @@
 #define TAO_PQ_TABLE_ROW_HPP
 
 #include <cstddef>
-#include <cstdint>
 #include <format>
-#include <iterator>
 #include <optional>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
 
 #include <tao/pq/internal/demangle.hpp>
+#include <tao/pq/internal/view_iterator.hpp>
 #include <tao/pq/result_traits.hpp>
 #include <tao/pq/table_field.hpp>
 
@@ -28,9 +27,11 @@ namespace tao::pq
       friend class table_field;
       friend class table_reader;
 
-      table_reader* m_reader;
-      std::size_t m_offset;
-      std::size_t m_columns;
+      table_reader* m_reader = nullptr;
+      std::size_t m_offset = 0;
+      std::size_t m_columns = 0;
+
+      table_row() = default;
 
       table_row( table_reader& in_reader, const std::size_t in_offset, const std::size_t in_columns ) noexcept
          : m_reader( &in_reader ),
@@ -48,124 +49,18 @@ namespace tao::pq
          return m_columns;
       }
 
-   private:
-      class const_iterator
-         : private table_field
+      using const_iterator = internal::view_iterator< table_row, table_field >;
+      friend const_iterator;
+
+      [[nodiscard]] auto begin() const noexcept -> const_iterator
       {
-      private:
-         friend class table_row;
+         return { *this, 0 };
+      }
 
-         explicit const_iterator( const table_field& f ) noexcept
-            : table_field( f )
-         {}
-
-      public:
-         using difference_type = std::int32_t;
-         using value_type = const table_field;
-         using pointer = const table_field*;
-         using reference = const table_field&;
-         using iterator_category = std::random_access_iterator_tag;
-
-         const_iterator() = default;
-
-         auto operator++() noexcept -> const_iterator&
-         {
-            ++m_column;
-            return *this;
-         }
-
-         auto operator++( int ) noexcept -> const_iterator
-         {
-            const_iterator nrv( *this );
-            ++*this;
-            return nrv;
-         }
-
-         auto operator+=( const difference_type n ) noexcept -> const_iterator&
-         {
-            m_column += n;
-            return *this;
-         }
-
-         auto operator--() noexcept -> const_iterator&
-         {
-            --m_column;
-            return *this;
-         }
-
-         auto operator--( int ) noexcept -> const_iterator
-         {
-            const_iterator nrv( *this );
-            --*this;
-            return nrv;
-         }
-
-         auto operator-=( const difference_type n ) noexcept -> const_iterator&
-         {
-            m_column -= n;
-            return *this;
-         }
-
-         [[nodiscard]] auto operator*() const noexcept -> const table_field&
-         {
-            return *this;
-         }
-
-         [[nodiscard]] auto operator->() const noexcept -> const table_field*
-         {
-            return this;
-         }
-
-         [[nodiscard]] auto operator[]( const difference_type n ) const noexcept -> table_field
-         {
-            return *( *this + n );
-         }
-
-         friend void swap( const_iterator& lhs, const_iterator& rhs ) noexcept
-         {
-            swap( static_cast< table_field& >( lhs ), static_cast< table_field& >( rhs ) );
-         }
-
-         [[nodiscard]] friend auto operator+( const const_iterator& lhs, const difference_type rhs ) noexcept -> const_iterator
-         {
-            const_iterator nrv( lhs );
-            nrv += rhs;
-            return nrv;
-         }
-
-         [[nodiscard]] friend auto operator+( const difference_type lhs, const const_iterator& rhs ) noexcept -> const_iterator
-         {
-            const_iterator nrv( rhs );
-            nrv += lhs;
-            return nrv;
-         }
-
-         [[nodiscard]] friend auto operator-( const const_iterator& lhs, const difference_type rhs ) noexcept -> const_iterator
-         {
-            const_iterator nrv( lhs );
-            nrv -= rhs;
-            return nrv;
-         }
-
-         [[nodiscard]] friend auto operator-( const const_iterator& lhs, const const_iterator& rhs ) noexcept -> difference_type
-         {
-            return static_cast< difference_type >( lhs.index() ) - static_cast< difference_type >( rhs.index() );
-         }
-
-         [[nodiscard]] friend auto operator==( const const_iterator& lhs, const const_iterator& rhs ) noexcept
-         {
-            return lhs.index() == rhs.index();
-         }
-
-         [[nodiscard]] friend auto operator<=>( const const_iterator& lhs, const const_iterator& rhs ) noexcept
-         {
-            return lhs.index() <=> rhs.index();
-         }
-      };
-
-   public:
-      [[nodiscard]] auto begin() const noexcept -> const_iterator;
-      [[nodiscard]] auto end() const noexcept -> const_iterator;
+      [[nodiscard]] auto end() const noexcept -> const_iterator
+      {
+         return { *this, m_columns };
+      }
 
       [[nodiscard]] auto cbegin() const noexcept
       {

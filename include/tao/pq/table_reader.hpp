@@ -7,7 +7,7 @@
 
 #include <cassert>
 #include <cstddef>
-#include <cstdint>
+#include <iterator>
 #include <list>
 #include <map>
 #include <memory>
@@ -16,10 +16,12 @@
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include <libpq-fe.h>
 
+#include <tao/pq/internal/view_iterator.hpp>
 #include <tao/pq/internal/zsv.hpp>
 #include <tao/pq/table_row.hpp>
 #include <tao/pq/transaction.hpp>
@@ -87,55 +89,65 @@ namespace tao::pq
          return { *this, 0, columns() };
       }
 
-   private:
       class const_iterator
-         : private table_row
       {
-      private:
          friend class table_reader;
 
-         const_iterator( const table_row& r ) noexcept
-            : table_row( r )
+         table_reader* m_reader = nullptr;
+
+         explicit const_iterator( table_reader& reader ) noexcept
+            : m_reader( &reader )
          {}
 
       public:
-         using difference_type = std::int32_t;
-         using value_type = const table_row;
-         using pointer = const table_row*;
-         using reference = const table_row&;
+         using value_type = table_row;
+         using difference_type = std::ptrdiff_t;
+         using reference = table_row;
+         using pointer = internal::arrow_proxy< table_row >;
+         using iterator_concept = std::input_iterator_tag;
+
+         const_iterator() = default;
+
+         [[nodiscard]] auto operator*() const noexcept -> reference
+         {
+            return m_reader->row();
+         }
+
+         [[nodiscard]] auto operator->() const noexcept -> pointer
+         {
+            return { **this };
+         }
 
          auto operator++() -> const_iterator&
          {
             if( !m_reader->get_row() ) {
-               m_columns = 0;
+               m_reader = nullptr;
             }
             return *this;
          }
 
-         [[nodiscard]] auto operator*() const noexcept -> const table_row&
+         void operator++( int )
          {
-            return *this;
-         }
-
-         [[nodiscard]] auto operator->() const noexcept -> const table_row*
-         {
-            return this;
+            ++*this;
          }
 
          friend void swap( const_iterator& lhs, const_iterator& rhs ) noexcept
          {
-            swap( static_cast< table_row& >( lhs ), static_cast< table_row& >( rhs ) );
+            std::swap( lhs.m_reader, rhs.m_reader );
          }
 
-         [[nodiscard]] friend auto operator==( const const_iterator& lhs, const const_iterator& rhs ) noexcept
-         {
-            return lhs.m_columns == rhs.m_columns;
-         }
+         [[nodiscard]] auto operator==( const const_iterator& ) const noexcept -> bool = default;
       };
 
-   public:
-      [[nodiscard]] auto begin() -> const_iterator;
-      [[nodiscard]] auto end() noexcept -> const_iterator;
+      [[nodiscard]] auto begin() -> const_iterator
+      {
+         return get_row() ? const_iterator( *this ) : end();
+      }
+
+      [[nodiscard]] auto end() noexcept -> const_iterator
+      {
+         return {};
+      }
 
       [[nodiscard]] auto cbegin()
       {

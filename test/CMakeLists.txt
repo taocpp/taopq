@@ -40,6 +40,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     connection_pool
     example
     exception
+    iterator
     large_object
     log
     notifications

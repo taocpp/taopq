@@ -33,7 +33,27 @@ while( reader.get_row() ) {
 }
 ```
 
-A field such as `const auto field = reader.row()[ 1 ];` remains valid after the temporary row or slice is destroyed. It borrows the current COPY buffer, so use it before reading again, cancelling the transfer, or destroying the reader.
+You can also iterate over `table_reader` as a C++23 input range. Its public `const_iterator` reads one row at a time.
+Calling `begin()` or `cbegin()` fetches the next row. Each increment reads another row, and reaching the end completes the transfer.
+
+```c++
+tao::pq::table_reader reader( connection->direct(), "COPY users ( name, age ) TO STDOUT" );
+for( const auto row : reader ) {
+   for( const auto field : row ) {
+      if( !field.is_null() ) {
+         std::cout << field.get() << '\n';
+      }
+   }
+}
+```
+
+The reader is single-pass. Iterator copies share the same stream. Postfix increment returns `void` because the previous row's storage is reused.
+Read the current row with `*it` or `it->member` before advancing. To retain data across reads, convert it to owning values such as `std::string`.
+
+Within the current row, `table_row` is a sized random-access range. Its public `const_iterator` yields `table_field` views by value, with the same indexing and [iteration semantics](Result.md#query-results) as a query row.
+Advancing a field iterator leaves previously obtained field views unchanged.
+
+Fields and field iterators survive a temporary row or slice. All row and field views and field iterators expire when the reader reads again, cancels the transfer or is destroyed.
 
 The reader or writer uses the connection for the duration of the COPY operation. Finish the transfer before issuing other statements on that connection.
 
@@ -84,10 +104,9 @@ namespace tao::pq
 
    class table_reader final
    {
-   private:
+   public:
       class const_iterator;
 
-   public:
       template< typename... As >
       table_reader( const std::shared_ptr< transaction >& transaction, const internal::zsv statement, As&&... as );
 
@@ -186,12 +205,9 @@ namespace tao::pq
 
    class table_row
    {
-   private:
-      // satisfies LegacyRandomAccessIterator, see
-      // https://en.cppreference.com/w/cpp/named_req/RandomAccessIterator
-      class const_iterator;
-
    public:
+      using const_iterator = internal::view_iterator< table_row, table_field >;
+
       auto slice( const std::size_t offset, const std::size_t in_columns ) const -> table_row;
 
       auto columns() const noexcept -> std::size_t;

@@ -178,14 +178,4 @@ namespace tao::pq
       std::unreachable();  // LCOV_EXCL_LINE
    }
 
-   auto table_reader::begin() -> table_reader::const_iterator
-   {
-      return table_row( *this, 0, get_row() ? columns() : 0 );
-   }
-
-   auto table_reader::end() noexcept -> table_reader::const_iterator
-   {
-      return table_row( *this, 0, 0 );
-   }
-
 }  // namespace tao::pq

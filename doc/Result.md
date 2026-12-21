@@ -32,12 +32,9 @@ namespace tao::pq
 
    class result final
    {
-   private:
-      // satisfies LegacyRandomAccessIterator, see
-      // https://en.cppreference.com/w/cpp/named_req/RandomAccessIterator
-      class const_iterator;
-
    public:
+      using const_iterator = internal::view_iterator< result, row, const result* >;
+
       // non-query result access
       bool has_rows_affected() const noexcept;
       auto rows_affected() const -> std::size_t;
@@ -161,12 +158,9 @@ namespace tao::pq
 
    class row
    {
-   private:
-      // satisfies LegacyRandomAccessIterator, see
-      // https://en.cppreference.com/w/cpp/named_req/RandomAccessIterator
-      class const_iterator;
-
    public:
+      using const_iterator = internal::view_iterator< row, field >;
+
       auto slice( const std::size_t offset, const std::size_t in_columns ) const -> row;
 
       auto columns() const noexcept -> std::size_t;
@@ -277,15 +271,27 @@ auto tao::pq::result::rows_affected() const -> std::size_t;
 ## Query Results
 
 [Query results➚](https://www.postgresql.org/docs/current/queries-overview.html) are immutable data sets that support repeated iteration and random access. Copy-constructing a `tao::pq::result` shares its underlying PostgreSQL data. Its assignment operators are deleted.
-Likewise, rows are also immutable, as well as fields.
-This also means iterators behave as constant iterators.
+Both `result` and `row` are read-only, sized C++23 random-access ranges. Their public `const_iterator` types yield `row` and `field` views respectively.
+Dereferencing, indexing and advancing an iterator take constant time. They do not allocate, copy database values or increment reference counts.
 
-Query results act similar to a random-access container.
-They do not fully implement the [container requirements➚](https://en.cppreference.com/w/cpp/named_req/Container), but a reasonable subset is provided.
+**Lifetime.** Keep the original result alive while using its iterators, rows or fields. A field iterator keeps its own slice coordinates, so it remains valid after a temporary row or slice is destroyed.
 
-:point_up: Rows and fields are non-owning, meaning they are only valid as long as the query result instance is still valid.
+```c++
+const auto result = connection->execute( "VALUES (1, 2), (3, 4)" );
+auto it = result.begin();
+const auto first = *it;
+++it;
+const auto a = first.get< int >( 0 );  // 1
+const auto b = it->get< int >( 0 );     // 3
+const auto last = result.end()[ -1 ];  // the second row
+```
 
-A field stores its own position in the result. You can keep `const auto field = result[ 0 ][ 1 ];` after the temporary row or slice is destroyed. Keep the original result alive while using the field.
+`*it` and `it[n]` return views by value. Use `auto` or `const auto&` in loops. Code that bound `auto&` to `*it` needs to change.
+A reference bound directly to `*result.begin()` extends the row view's lifetime. Advancing the iterator leaves the saved view unchanged.
+`it->member` uses a temporary proxy valid through the full expression.
+
+The C++23 iterator concept is `std::random_access_iterator`. The legacy `iterator_category` is `std::input_iterator_tag` because dereferencing yields a value.
+Use `std::ranges::distance` or subtract iterators for constant-time distances, and use `std::ranges::prev` for backward traversal.
 
 ### Basics
 

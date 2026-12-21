@@ -7,7 +7,6 @@
 #include "utils/run.hpp"
 
 #include <optional>
-#include <ranges>
 #include <stdexcept>
 #include <string_view>
 #include <tuple>
@@ -59,10 +58,6 @@ namespace
 
    void run()
    {
-      static_assert( std::ranges::range< tao::pq::row > );
-      static_assert( std::ranges::bidirectional_range< tao::pq::row > );
-      static_assert( std::ranges::sized_range< tao::pq::row > );
-
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
 
       {

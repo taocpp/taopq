@@ -30,16 +30,6 @@ namespace tao::pq
       return { *m_reader, m_offset + offset, in_columns };
    }
 
-   auto table_row::begin() const noexcept -> table_row::const_iterator
-   {
-      return const_iterator( table_field( *this, 0 ) );
-   }
-
-   auto table_row::end() const noexcept -> table_row::const_iterator
-   {
-      return const_iterator( table_field( *this, m_columns ) );
-   }
-
    auto table_row::is_null( const std::size_t column ) const -> bool
    {
       return get( column ) == nullptr;

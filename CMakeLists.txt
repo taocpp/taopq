@@ -68,6 +68,7 @@ target_sources(taopq
   include/tao/pq/internal/poll.hpp
   include/tao/pq/internal/pool.hpp
   include/tao/pq/internal/strtox.hpp
+  include/tao/pq/internal/view_iterator.hpp
   include/tao/pq/internal/zsv.hpp
   include/tao/pq/is_aggregate.hpp
   include/tao/pq/is_array.hpp
