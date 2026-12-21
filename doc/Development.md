@@ -3,6 +3,7 @@
 Install the [build requirements](Requirements.md), including the development files for libpq 17 or newer.
 CTest comes with CMake. The presets use CMake's default generator, typically Unix Makefiles on macOS and Linux or Visual Studio on Windows.
 To opt into Ninja, set `CMAKE_GENERATOR=Ninja` before the first configure.
+If you have several PostgreSQL installations, [select libpq](Installation.md#selecting-libpq) with `cmake --fresh --preset dev -DTAOPQ_PG_CONFIG=/path/to/pg_config` before running the workflow.
 
 ## Build and test
 

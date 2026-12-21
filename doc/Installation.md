@@ -16,8 +16,25 @@ cmake --install build/release --config Release --prefix "$HOME/.local"
 
 Ubuntu 24.04 ships libpq 16. Use the [PostgreSQL apt repository➚](https://www.postgresql.org/download/linux/ubuntu/) to install a newer `libpq-dev`.
 
-If CMake cannot locate libpq, pass `-DPostgreSQL_ROOT=/path/to/postgresql` when configuring both taoPQ and your application.
-For Homebrew's libpq, use `-DPostgreSQL_ROOT="$(brew --prefix libpq)"`.
+### Selecting libpq
+
+For native builds, taoPQ looks for `pg_config` and uses its `--includedir` and `--libdir` output as CMake search hints.
+This works with versioned Homebrew installations even when CMake does not know the PostgreSQL release.
+If the tool is missing or cannot report both directories, CMake uses its normal PostgreSQL search.
+In all cases, CMake checks for libpq 17 or newer.
+
+To select a specific installation, pass `-DTAOPQ_PG_CONFIG=/path/to/pg_config` when configuring taoPQ or an application that uses the installed package.
+For example, to use Homebrew's standalone libpq, run
+
+```sh
+cmake --fresh --preset release -DTAOPQ_PG_CONFIG="$(brew --prefix libpq)/bin/pg_config"
+```
+
+Use a fresh build directory or `--fresh` when switching installations because CMake caches the discovered headers and library.
+Setting `PostgreSQL_ROOT` or supplying `PostgreSQL_INCLUDE_DIR` and `PostgreSQL_LIBRARY` directly takes precedence over `pg_config`.
+Cross-compilation skips `pg_config` entirely. Use your toolchain's search paths or point CMake at the target installation.
+
+### Using the installed package
 
 In your application, link the installed target after defining your executable.
 

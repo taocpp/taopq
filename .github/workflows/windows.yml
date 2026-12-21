@@ -70,8 +70,6 @@ jobs:
           throw "Unexpected Visual Studio version: $env:VisualStudioVersion"
         }
         Write-Host "Visual Studio $env:VisualStudioVersion, MSVC tools $env:VCToolsVersion"
-        $pg = "$env:ProgramFiles/PostgreSQL/$env:TAOPQ_TEST_LIBPQ_MAJOR/bin/pg_config.exe"
-        & $pg --version
         # Use the Clang shipped with Visual Studio to match the installed MSVC headers.
         $compiler = if ($env:CXX -eq 'clang-cl') {
           (Resolve-Path "$env:VCINSTALLDIR/Tools/Llvm/x64/bin/clang-cl.exe").Path
@@ -80,8 +78,7 @@ jobs:
         }
         cmake --preset ci -DTAOPQ_REPORT_VERSIONS=ON `
           "-DCMAKE_CXX_COMPILER=$compiler" `
-          "-DPostgreSQL_INCLUDE_DIR=$(& $pg --includedir)" `
-          "-DPostgreSQL_LIBRARY=$(& $pg --libdir)/libpq.lib"
+          "-DTAOPQ_PG_CONFIG=$env:ProgramFiles/PostgreSQL/$env:TAOPQ_TEST_LIBPQ_MAJOR/bin/pg_config.exe"
 
     - name: Build project files
       run: cmake --build --preset ci

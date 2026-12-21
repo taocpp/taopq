@@ -29,6 +29,7 @@ install(EXPORT taopq-targets
   DESTINATION "${taopq_config_dir}"
 )
 
+configure_file(cmake/taopqPostgreSQL.cmake taopqPostgreSQL.cmake COPYONLY)
 configure_package_config_file(
   cmake/taopqConfig.cmake.in
   "${CMAKE_CURRENT_BINARY_DIR}/taopqConfig.cmake"
@@ -39,6 +40,7 @@ write_basic_package_version_file(
   COMPATIBILITY SameMajorVersion
 )
 install(FILES
+  "${CMAKE_CURRENT_BINARY_DIR}/taopqPostgreSQL.cmake"
   "${CMAKE_CURRENT_BINARY_DIR}/taopqConfig.cmake"
   "${CMAKE_CURRENT_BINARY_DIR}/taopqConfigVersion.cmake"
   DESTINATION "${taopq_config_dir}"

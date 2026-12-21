@@ -14,6 +14,11 @@ function(taopq_add_tests category)
   endforeach()
 endfunction()
 
+if(NOT CMAKE_CROSSCOMPILING)
+  add_test(NAME pg_config COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/installation/pg_config.cmake")
+  set_tests_properties(pg_config PROPERTIES LABELS unit)
+endif()
+
 taopq_add_tests(unit
   binary
   getenv

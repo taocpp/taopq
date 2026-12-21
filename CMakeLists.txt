@@ -15,7 +15,10 @@ endif()
 include(cmake/Warnings.cmake)
 
 set(taopq_minimum_libpq_version 17)
-find_package(PostgreSQL ${taopq_minimum_libpq_version} REQUIRED)
+block()
+  include(cmake/taopqPostgreSQL.cmake)
+  find_package(PostgreSQL ${taopq_minimum_libpq_version} REQUIRED)
+endblock()
 
 configure_file(cmake/version.hpp.in include/tao/pq/internal/version.hpp @ONLY)
 

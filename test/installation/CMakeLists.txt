@@ -1,7 +1,13 @@
 cmake_minimum_required(VERSION 3.25)
 project(taopq_consumer LANGUAGES CXX)
 
+set(original_include_path "${CMAKE_INCLUDE_PATH}")
+set(original_library_path "${CMAKE_LIBRARY_PATH}")
 find_package(taopq CONFIG REQUIRED)
+if(NOT "${CMAKE_INCLUDE_PATH}" STREQUAL "${original_include_path}"
+   OR NOT "${CMAKE_LIBRARY_PATH}" STREQUAL "${original_library_path}")
+  message(FATAL_ERROR "taopq changed the consumer's search paths")
+endif()
 
 get_target_property(library_type taocpp::taopq TYPE)
 if(NOT library_type STREQUAL "STATIC_LIBRARY")
