@@ -51,6 +51,13 @@ Run this check from the repository root to verify all tracked C++ files without 
 git ls-files -z -- '*.hpp' '*.cpp' | xargs -0 clang-format --dry-run --Werror
 ```
 
+## Static analysis
+
+CI uses the runner's clang-tidy with the checks listed in [`.clang-tidy`](../.clang-tidy).
+Add checks by name so that toolchain upgrades do not enable new rules automatically.
+Use `clang-tidy --verify-config` to validate the configuration and `clang-tidy --list-checks` to inspect the active checks.
+CI treats findings as errors and runs the Clang Static Analyzer separately with `scan-build`.
+
 ## Checking toolchain versions
 
 CI configures builds with `-DTAOPQ_REPORT_VERSIONS=ON`.
