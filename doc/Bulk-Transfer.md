@@ -64,6 +64,24 @@ To ask PostgreSQL to stop producing rows, call `reader.cancel()`. The reader dis
 
 If taoPQ cannot consume the final COPY response, it closes the connection.
 
+### Accessing COPY fields directly
+
+The experimental `table_reader::raw_data()` API returns a read-only `std::span< const char* const >` by value. It previously returned a reference to a vector. Code that used `capacity()` should use `reader.columns()` for the expected field count.
+
+The reader allocates one pointer slot per column when COPY starts and reuses those slots for every row. After a successful `get_row()`, the span contains one pointer per field. SQL `NULL` is represented by `nullptr`. An empty string has a non-null pointer to a terminating zero.
+
+```c++
+while( reader.get_row() ) {
+   for( const char* field : reader.raw_data() ) {
+      std::cout << ( field ? field : "NULL" ) << '\n';
+   }
+}
+```
+
+For separate reading and parsing, `get_raw_data()` returns the unparsed COPY line. Calling `parse_data()` decodes that line in place without allocating. Repeated calls on the same row leave the decoded fields unchanged.
+
+The span is empty before parsing, after cancellation and at the end of the transfer. Use `has_data()` to distinguish a parsed zero-column row from an unavailable row. Obtain a fresh span for each row. Copy any field values you need before the next read, cancellation or destruction of the reader.
+
 ## Synopsis
 
 ```c++
@@ -129,7 +147,7 @@ namespace tao::pq
       bool has_data() const noexcept;
 
       auto raw_data() const noexcept
-         -> const std::vector< const char* >&;
+         -> std::span< const char* const >;
 
       auto row() noexcept -> table_row;
 

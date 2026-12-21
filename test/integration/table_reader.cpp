@@ -7,9 +7,11 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <concepts>
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string_view>
 #include <tuple>
@@ -64,7 +66,10 @@ namespace
       {
          tao::pq::table_reader reader( connection->direct(), "COPY (VALUES ('plain', E'a\\nb\\tc\\\\d', '', NULL), (NULL, 'next', 'row', 'last')) TO STDOUT" );
          TEST_ASSERT( reader.columns() == 4 );
-         TEST_ASSERT( reader.raw_data().capacity() >= reader.columns() );
+         static_assert( std::same_as< decltype( reader.raw_data() ), std::span< const char* const > > );
+         static_assert( noexcept( reader.raw_data() ) );
+         static_assert( noexcept( reader.parse_data() ) );
+         TEST_ASSERT( reader.raw_data().empty() );
          TEST_ASSERT( !reader.parse_data() );
          TEST_ASSERT( reader.get_row() );
          TEST_ASSERT( reader.row().get< std::string_view >( 0 ) == "plain" );
@@ -72,13 +77,49 @@ namespace
          TEST_ASSERT( reader.row().get< std::string_view >( 2 ).empty() );
          TEST_ASSERT( reader.row().is_null( 3 ) );
          TEST_ASSERT( reader.parse_data() );
-         TEST_ASSERT( reader.raw_data().size() == 4 );
+         const auto fields = reader.raw_data();
+         TEST_ASSERT( fields.size() == reader.columns() );
+         TEST_ASSERT( std::string_view( fields[ 0 ] ) == "plain" );
+         TEST_ASSERT( std::string_view( fields[ 1 ] ) == "a\nb\tc\\d" );
+         TEST_ASSERT( std::string_view( fields[ 2 ] ).empty() );
+         TEST_ASSERT( fields[ 3 ] == nullptr );
          TEST_ASSERT( reader.row().get< std::string_view >( 1 ) == "a\nb\tc\\d" );
          TEST_ASSERT( reader.get_raw_data() == "\\N\tnext\trow\tlast\n" );
          TEST_ASSERT( !reader.has_data() );
+         TEST_ASSERT( reader.raw_data().empty() );
          TEST_ASSERT( reader.parse_data() );
+         TEST_ASSERT( reader.raw_data().data() == fields.data() );
+         TEST_ASSERT( reader.raw_data().front() == nullptr );
+         TEST_ASSERT( std::string_view( reader.raw_data().back() ) == "last" );
          TEST_ASSERT( reader.row().is_null( 0 ) );
          TEST_ASSERT( reader.row().get< std::string_view >( 3 ) == "last" );
+         TEST_ASSERT( !reader.get_row() );
+         TEST_ASSERT( !reader.has_data() );
+         TEST_ASSERT( reader.raw_data().empty() );
+      }
+
+      {
+         tao::pq::table_reader reader( connection->direct(), "COPY (SELECT NULL, NULL, E'\\\\N', NULL) TO STDOUT" );
+         TEST_ASSERT( reader.get_row() );
+         const auto fields = reader.raw_data();
+         TEST_ASSERT( fields.size() == 4 );
+         TEST_ASSERT( fields[ 0 ] == nullptr );
+         TEST_ASSERT( fields[ 1 ] == nullptr );
+         TEST_ASSERT( std::string_view( fields[ 2 ] ) == "\\N" );
+         TEST_ASSERT( fields[ 3 ] == nullptr );
+         TEST_ASSERT( !reader.get_row() );
+      }
+
+      {
+         tao::pq::table_reader reader( connection->direct(), "COPY (SELECT FROM generate_series(1, 2)) TO STDOUT" );
+         TEST_ASSERT( reader.columns() == 0 );
+         TEST_ASSERT( !reader.has_data() );
+         TEST_ASSERT( reader.get_row() );
+         TEST_ASSERT( reader.has_data() );
+         TEST_ASSERT( reader.raw_data().empty() );
+         TEST_ASSERT( reader.row().columns() == 0 );
+         TEST_ASSERT( reader.parse_data() );
+         TEST_ASSERT( reader.get_row() );
          TEST_ASSERT( !reader.get_row() );
          TEST_ASSERT( !reader.has_data() );
       }
@@ -127,6 +168,7 @@ namespace
          tao::pq::table_reader reader( connection->direct(), "COPY tao_table_reader_test TO STDOUT" );
          TEST_ASSERT( reader.get_row() );
          reader.cancel();
+         TEST_ASSERT( reader.raw_data().empty() );
          reader.cancel();
          TEST_ASSERT( !reader.parse_data() );
          TEST_ASSERT( !reader.has_data() );

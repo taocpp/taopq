@@ -12,6 +12,7 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <span>
 #include <string_view>
 #include <tuple>
 #include <unordered_map>
@@ -34,7 +35,8 @@ namespace tao::pq
       std::shared_ptr< transaction > m_transaction;
       std::size_t m_columns = 0;
       std::unique_ptr< char, decltype( &PQfreemem ) > m_buffer;
-      std::vector< const char* > m_data;
+      std::unique_ptr< const char*[] > m_data;
+      bool m_has_data = false;
 
       void check_result();
 
@@ -75,12 +77,12 @@ namespace tao::pq
 
       [[nodiscard]] auto has_data() const noexcept -> bool
       {
-         return !m_data.empty();
+         return m_has_data;
       }
 
-      [[nodiscard]] auto raw_data() const noexcept -> const std::vector< const char* >&
+      [[nodiscard]] auto raw_data() const noexcept -> std::span< const char* const >
       {
-         return m_data;
+         return { m_data.get(), m_has_data ? m_columns : 0 };
       }
 
       [[nodiscard]] auto row() noexcept -> table_row

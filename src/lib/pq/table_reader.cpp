@@ -5,7 +5,9 @@
 #include <tao/pq/table_reader.hpp>
 
 #include <cassert>
+#include <cstddef>
 #include <cstring>
+#include <memory>
 #include <stdexcept>
 #include <string_view>
 #include <tuple>
@@ -39,7 +41,7 @@ namespace tao::pq
    void table_reader::cancel()
    {
       if( const auto guard = std::move( m_transaction ) ) {
-         m_data.clear();
+         m_has_data = false;
          m_buffer.reset();
          const auto& c = guard->connection();
          auto result = c->finish_copy( connection::copy_end::cancel, c->timeout_end() );
@@ -58,7 +60,7 @@ namespace tao::pq
       const auto& c = m_transaction->connection();
       m_columns = c->start_copy( result_status::copy_out );
       try {
-         m_data.reserve( m_columns );
+         m_data = std::make_unique_for_overwrite< const char*[] >( m_columns );
       }
       catch( ... ) {
          // COPY has started, but the reader destructor cannot run yet.
@@ -69,7 +71,7 @@ namespace tao::pq
 
    auto table_reader::get_raw_data() -> std::string_view
    {
-      m_data.clear();
+      m_has_data = false;
       if( !m_transaction ) {
          m_buffer.reset();
          return {};
@@ -85,8 +87,7 @@ namespace tao::pq
       return {};
    }
 
-   // check_result() reserves one pointer per column before parsing any rows.
-   auto table_reader::parse_data() noexcept -> bool  // NOLINT(bugprone-exception-escape)
+   auto table_reader::parse_data() noexcept -> bool
    {
       // Parsing modifies the buffer in place. Only a new read clears the fields.
       if( has_data() ) {
@@ -96,6 +97,12 @@ namespace tao::pq
       if( read == nullptr ) {
          return false;
       }
+      if( m_columns == 0 ) {
+         // PostgreSQL sends a bare newline for each zero-column row.
+         m_has_data = true;
+         return true;
+      }
+      std::size_t column = 0;
       char* write = read;
       const char* begin = write;
       while( auto* pos = std::strpbrk( read, "\t\\\n" ) ) {
@@ -106,9 +113,17 @@ namespace tao::pq
             std::memmove( write, read, prefix_size );
             write += prefix_size;
          }
+         if( *pos == '\\' && pos[ 1 ] == 'N' ) {
+            assert( write == begin );
+            begin = nullptr;
+            pos += 2;
+         }
          switch( *pos ) {
             case '\t':
-               m_data.emplace_back( begin );
+               if( column + 1 >= m_columns ) {
+                  return false;
+               }
+               m_data[ column++ ] = begin;
                *write = '\0';
                begin = write = read = ++pos;
                break;
@@ -116,22 +131,6 @@ namespace tao::pq
             case '\\':
                read = pos + 1;
                switch( *read++ ) {
-                  case 'N':
-                     assert( write == begin );
-                     m_data.emplace_back( nullptr );
-                     switch( *read ) {
-                        case '\t':
-                           begin = write = ++read;
-                           break;
-
-                        case '\n':
-                           return true;
-
-                        default:                // LCOV_EXCL_LINE
-                           std::unreachable();  // LCOV_EXCL_LINE
-                     }
-                     break;
-
                   case 'b':
                      *write++ = '\b';
                      break;
@@ -166,9 +165,12 @@ namespace tao::pq
                break;
 
             case '\n':
-               m_data.emplace_back( begin );
+               if( column + 1 != m_columns ) {
+                  return false;
+               }
+               m_data[ column ] = begin;
                *write = '\0';
-               assert( m_data.size() == columns() );
+               m_has_data = true;
                return true;
 
             default:                // LCOV_EXCL_LINE
