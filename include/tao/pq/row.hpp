@@ -7,7 +7,6 @@
 
 #include <cstddef>
 #include <format>
-#include <iterator>
 #include <optional>
 #include <ranges>
 #include <stdexcept>
@@ -71,10 +70,11 @@ namespace tao::pq
 
       using const_iterator = internal::view_iterator< row, value_type >;
       using iterator = const_iterator;
-      using const_reverse_iterator = std::reverse_iterator< const_iterator >;
+      using const_reverse_iterator = internal::reverse_view_iterator< row, value_type >;
       using reverse_iterator = const_reverse_iterator;
 
       friend const_iterator;
+      friend const_reverse_iterator;
 
       [[nodiscard]] auto begin() const noexcept -> const_iterator
       {
@@ -83,7 +83,7 @@ namespace tao::pq
 
       [[nodiscard]] auto end() const noexcept -> const_iterator
       {
-         return { *this, m_columns };
+         return { *this, static_cast< difference_type >( m_columns ) };
       }
 
       [[nodiscard]] auto cbegin() const noexcept

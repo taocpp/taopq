@@ -42,7 +42,7 @@ namespace tao::pq
 
       using const_iterator = internal::view_iterator< result, value_type, const result* >;
       using iterator = const_iterator;
-      using const_reverse_iterator = std::reverse_iterator< const_iterator >;
+      using const_reverse_iterator = internal::reverse_view_iterator< result, value_type, const result* >;
       using reverse_iterator = const_reverse_iterator;
 
       // non-query result access
@@ -184,7 +184,7 @@ namespace tao::pq
 
       using const_iterator = internal::view_iterator< row, value_type >;
       using iterator = const_iterator;
-      using const_reverse_iterator = std::reverse_iterator< const_iterator >;
+      using const_reverse_iterator = internal::reverse_view_iterator< row, value_type >;
       using reverse_iterator = const_reverse_iterator;
 
       auto slice( const std::size_t offset, const std::size_t in_columns ) const -> row;
@@ -312,7 +312,8 @@ The unsigned `size_type` counts elements and the signed `difference_type` repres
 
 Use `rbegin()` and `rend()` to traverse rows or fields in reverse order. The read-only aliases `reverse_iterator` and `const_reverse_iterator` are identical, and `crbegin()` and `crend()` return the same iterators.
 For a nonempty result, `result.rbegin()->get< int >( 0 )` reads the first column of the last row as an integer.
-Reverse iteration uses `std::reverse_iterator` and preserves constant-time indexing.
+Reverse iterators support constant-time indexing. Their `base()` returns the forward iterator immediately after the referenced element.
+Prefer the member functions for reverse traversal. On older libc++ versions, `std::reverse_iterator` can access the wrong element through `operator->` for iterators that return views by value.
 
 Both `row` and `table_row` model `std::ranges::view` and `std::ranges::borrowed_range`.
 Range adaptors can copy the row coordinates, and algorithms such as `std::ranges::find_if` can return a field iterator from a temporary slice.

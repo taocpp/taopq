@@ -7,7 +7,6 @@
 
 #include <cstddef>
 #include <format>
-#include <iterator>
 #include <list>
 #include <map>
 #include <memory>
@@ -85,7 +84,7 @@ namespace tao::pq
 
       using const_iterator = internal::view_iterator< result, value_type, const result* >;
       using iterator = const_iterator;
-      using const_reverse_iterator = std::reverse_iterator< const_iterator >;
+      using const_reverse_iterator = internal::reverse_view_iterator< result, value_type, const result* >;
       using reverse_iterator = const_reverse_iterator;
 
       [[nodiscard]] auto begin() const noexcept -> const_iterator
@@ -95,7 +94,7 @@ namespace tao::pq
 
       [[nodiscard]] auto end() const noexcept -> const_iterator
       {
-         return { this, size() };
+         return { this, static_cast< difference_type >( size() ) };
       }
 
       [[nodiscard]] auto cbegin() const noexcept

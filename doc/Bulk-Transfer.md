@@ -216,7 +216,7 @@ namespace tao::pq
 
       using const_iterator = internal::view_iterator< table_row, value_type >;
       using iterator = const_iterator;
-      using const_reverse_iterator = std::reverse_iterator< const_iterator >;
+      using const_reverse_iterator = internal::reverse_view_iterator< table_row, value_type >;
       using reverse_iterator = const_reverse_iterator;
 
       auto slice( const std::size_t offset, const std::size_t in_columns ) const -> table_row;

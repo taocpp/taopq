@@ -52,7 +52,7 @@ namespace
                            std::same_as< typename Range::reference, std::ranges::range_reference_t< Range > > &&
                            std::same_as< typename Range::const_reference, std::ranges::range_reference_t< const Range > > &&
                            std::same_as< typename Range::reverse_iterator, typename Range::const_reverse_iterator > &&
-                           std::same_as< typename Range::const_reverse_iterator, std::reverse_iterator< typename Range::const_iterator > > &&
+                           ( sizeof( typename Range::const_reverse_iterator ) == sizeof( typename Range::const_iterator ) ) &&
                            indexed_iterator< typename Range::const_iterator > &&
                            indexed_iterator< typename Range::const_reverse_iterator > &&
                            std::ranges::random_access_range< const Range > &&
@@ -102,6 +102,10 @@ namespace
       TEST_ASSERT( range.rend() - reverse == 3 );
       TEST_ASSERT( ( ++reverse ).base() == last - 1 );
       TEST_ASSERT( reverse + 2 == range.crend() );
+      TEST_ASSERT( range.rbegin() < reverse );
+      TEST_ASSERT( reverse < range.rend() );
+      TEST_ASSERT( ( --reverse ).base() == last );
+      TEST_ASSERT( ( range.rend() - 1 ).base() == first + 1 );
 
       auto it = last;
       auto copy = first;
@@ -135,6 +139,9 @@ namespace
       const auto reverse = source.slice( 1, 3 ).rbegin();
       TEST_ASSERT( reverse[ 2 ].template as< int >() == 2 );
       TEST_ASSERT( reverse->index() == 2 );
+      TEST_ASSERT( reverse->template as< int >() == ( *reverse ).template as< int >() );
+      TEST_ASSERT( ( reverse + 1 )->index() == 1 );
+      TEST_ASSERT( ( reverse + 2 )->template as< int >() == 2 );
       TEST_ASSERT( ( *reverse ).template as< int >() == 4 );
       const auto found = std::ranges::find_if( source.slice( 1, 3 ), []( const auto& f ) { return f.index() == 1; } );
       TEST_ASSERT( found == it );
@@ -203,6 +210,9 @@ namespace
       const auto reverse = rows.rbegin();
       TEST_ASSERT( reverse[ 2 ].get< int >( 0 ) == 1 );
       TEST_ASSERT( reverse->get< int >( 0 ) == 9 );
+      TEST_ASSERT( reverse->get< int >( 0 ) == ( *reverse ).get< int >( 0 ) );
+      TEST_ASSERT( ( reverse + 1 )->get< int >( 0 ) == 5 );
+      TEST_ASSERT( ( reverse + 2 )->get< int >( 0 ) == 1 );
       TEST_ASSERT( ( *reverse ).get< int >( 1 ) == 10 );
       check_fields( first );
 
