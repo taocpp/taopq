@@ -15,12 +15,28 @@ namespace tao::pq::internal
    // Stack-local entries keep recursion checks allocation-free during cleanup.
    struct log_frame
    {
+      static inline thread_local const log_frame* active = nullptr;
+
       const void* callback;
       const void* object;
       const log_frame* previous;
-   };
 
-   inline thread_local const log_frame* active_log_frame = nullptr;
+      log_frame( const void* in_callback, const void* in_object ) noexcept
+         : callback( in_callback ),
+           object( in_object ),
+           previous( std::exchange( active, this ) )
+      {}
+
+      ~log_frame()
+      {
+         active = previous;
+      }
+
+      log_frame( const log_frame& ) = delete;
+      log_frame( log_frame&& ) = delete;
+      void operator=( const log_frame& ) = delete;
+      void operator=( log_frame&& ) = delete;
+   };
 
    template< typename C, typename O, typename... As >
    void invoke_log( const C& callback, const O& object, As&&... args ) noexcept
@@ -28,20 +44,19 @@ namespace tao::pq::internal
       if( !callback ) {
          return;
       }
-      const log_frame frame{ std::addressof( callback ), std::addressof( object ), active_log_frame };
-      for( auto* p = frame.previous; p; p = p->previous ) {
-         if( p->callback == frame.callback && p->object == frame.object ) {
+      for( auto* p = log_frame::active; p; p = p->previous ) {
+         if( p->callback == std::addressof( callback ) && p->object == std::addressof( object ) ) {
             return;
          }
       }
-      active_log_frame = &frame;
+      const log_frame frame( std::addressof( callback ), std::addressof( object ) );
       try {
          callback( object, std::forward< As >( args )... );
       }
-      catch( ... ) {  // NOLINT(bugprone-empty-catch)
+      catch( ... ) {
          // A logging failure must not change the outcome of an operation.
+         return;
       }
-      active_log_frame = frame.previous;
    }
 
    // Keep the selected group alive even if a callback replaces the logger.

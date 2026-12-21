@@ -173,6 +173,25 @@ namespace
       TEST_ASSERT( !first->is_busy() );
       TEST_ASSERT( observed == std::vector< const tao::pq::connection* >{ first.get(), second.get() } );
 
+      // A failing nested callback must leave only the outer callback suppressed.
+      observed.clear();
+      config.connection.is_busy.result = [ & ]( const auto& c, int ) {
+         observed.push_back( &c );
+         TEST_ASSERT( observed.size() <= 4 );
+         if( &c == second.get() ) {
+            throw std::runtime_error( "nested logging failed" );
+         }
+         TEST_ASSERT( !second->is_busy() );
+         TEST_ASSERT( !c.is_busy() );
+         TEST_ASSERT( !second->is_busy() );
+      };
+      const auto nested = std::make_shared< const tao::pq::log >( config );
+      first->set_log_handler( nested );
+      second->set_log_handler( nested );
+      TEST_ASSERT( !first->is_busy() );
+      TEST_ASSERT( !second->is_busy() );
+      TEST_ASSERT( observed == std::vector< const tao::pq::connection* >{ first.get(), second.get(), second.get(), second.get() } );
+
       // Suppress only the active phase. The nested flush still runs and logs its result.
       std::vector< std::string > events;
       config.connection.flush.before = [ & ]( const auto& c ) {
