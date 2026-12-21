@@ -4,11 +4,10 @@
 
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
+#include "utils/run.hpp"
 
 #include <cstddef>
-#include <exception>
 #include <initializer_list>
-#include <iostream>
 #include <string_view>
 
 #include <tao/pq.hpp>
@@ -72,19 +71,7 @@ namespace
 
 }  // namespace
 
-auto main() -> int  // NOLINT(bugprone-exception-escape)
+auto main() -> int
 {
-   try {
-      run();
-   }
-   // LCOV_EXCL_START
-   catch( const std::exception& e ) {
-      std::cerr << "exception: " << e.what() << '\n';
-      throw;
-   }
-   catch( ... ) {
-      std::cerr << "unknown exception\n";
-      throw;
-   }
-   // LCOV_EXCL_STOP
+   return tao::pq::internal::run_test( run );
 }

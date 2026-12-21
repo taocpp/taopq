@@ -4,11 +4,10 @@
 
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
+#include "utils/run.hpp"
 
 #include <array>
 #include <cstddef>
-#include <exception>
-#include <iostream>
 #include <optional>
 #include <set>
 #include <span>
@@ -79,7 +78,7 @@ namespace
          const auto r = connection->execute( "SELECT * FROM tao_array_test" ).as< type >();
          TEST_ASSERT( r.size() == 4 );
          TEST_ASSERT( r[ 0 ] == "FOO" );
-         TEST_ASSERT( r[ 1 ].empty() );  // NOLINT(bugprone-unchecked-optional-access)
+         TEST_ASSERT( r[ 1 ].empty() );
          TEST_ASSERT( r[ 2 ] == "{BAR\\BAZ\"B,L;A}" );
          TEST_ASSERT( r[ 3 ] == "NULL" );
       }
@@ -163,19 +162,7 @@ namespace
 
 }  // namespace
 
-auto main() -> int  // NOLINT(bugprone-exception-escape)
+auto main() -> int
 {
-   try {
-      run();
-   }
-   // LCOV_EXCL_START
-   catch( const std::exception& e ) {
-      std::cerr << "exception: " << e.what() << '\n';
-      throw;
-   }
-   catch( ... ) {
-      std::cerr << "unknown exception\n";
-      throw;
-   }
-   // LCOV_EXCL_STOP
+   return tao::pq::internal::run_test( run );
 }

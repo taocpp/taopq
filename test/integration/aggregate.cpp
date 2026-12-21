@@ -4,9 +4,8 @@
 
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
+#include "utils/run.hpp"
 
-#include <exception>
-#include <iostream>
 #include <string>
 
 #include <tao/pq.hpp>
@@ -43,7 +42,7 @@ namespace
          TEST_EXECUTE( connection->execute( "INSERT INTO tao_aggregate_test VALUES ( $1, $2, $3 )", u ) );
       }
 
-      for( const example::user u : connection->execute( "SELECT name, age, planet FROM tao_aggregate_test" ) ) {  // NOLINT(performance-for-range-copy)
+      for( const example::user u : connection->execute( "SELECT name, age, planet FROM tao_aggregate_test" ) ) {
          TEST_ASSERT( u.name == "R. Giskard Reventlov" );
          TEST_ASSERT( u.age == 42 );
          TEST_ASSERT( u.planet == "Aurora" );
@@ -52,19 +51,7 @@ namespace
 
 }  // namespace
 
-auto main() -> int  // NOLINT(bugprone-exception-escape)
+auto main() -> int
 {
-   try {
-      run();
-   }
-   // LCOV_EXCL_START
-   catch( const std::exception& e ) {
-      std::cerr << "exception: " << e.what() << '\n';
-      throw;
-   }
-   catch( ... ) {
-      std::cerr << "unknown exception\n";
-      throw;
-   }
-   // LCOV_EXCL_STOP
+   return tao::pq::internal::run_test( run );
 }

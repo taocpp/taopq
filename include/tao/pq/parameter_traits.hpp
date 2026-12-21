@@ -10,7 +10,6 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdio>
-#include <cstring>
 #include <span>
 #include <string>
 #include <string_view>
@@ -47,21 +46,9 @@ namespace tao::pq
             assert( result > 0 );
             assert( static_cast< std::size_t >( result ) < N );
          }
-         else if( std::isnan( v ) ) {
-#ifdef _MSC_VER
-            [[maybe_unused]] const auto result = strncpy_s( buffer, "NAN", N );
-            assert( result == 0 );
-#else
-            std::strcpy( buffer, "NAN" );  // NOLINT(clang-analyzer-security.insecureAPI.strcpy)
-#endif
-         }
          else {
-#ifdef _MSC_VER
-            [[maybe_unused]] const auto result = strncpy_s( buffer, ( v < 0 ) ? "-INF" : "INF", N );
-            assert( result == 0 );
-#else
-            std::strcpy( buffer, ( v < 0 ) ? "-INF" : "INF" );  // NOLINT(clang-analyzer-security.insecureAPI.strcpy)
-#endif
+            const auto* literal = std::isnan( v ) ? "NAN" : ( v < 0 ? "-INF" : "INF" );
+            std::snprintf( buffer, N, "%s", literal );
          }
       }
 
@@ -439,7 +426,7 @@ namespace tao::pq
       using typename internal::parameter_holder< T >::result_t;
 
       explicit parameter_traits( const T& t ) noexcept( noexcept( internal::parameter_holder< T >( t ),
-                                                                  parameter_traits< result_t >( std::declval< result_t >() ) ) )
+                                                                  parameter_traits< result_t >( this->result ) ) )
          : internal::parameter_holder< T >( t ),
            parameter_traits< result_t >( this->result )
       {}

@@ -4,15 +4,16 @@
 
 #include <chrono>
 #include <cmath>
-#include <exception>
 #include <iostream>
 #include <limits>
 #include <memory>
 #include <string>
+#include <type_traits>
 
 #include "utils/compare.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
+#include "utils/run.hpp"
 
 #include <tao/pq.hpp>
 
@@ -53,22 +54,18 @@ namespace
       TEST_ASSERT( my_connection->execute( "UPDATE tao_basic_datatypes_test SET a=$1", value ).rows_affected() == 1 );
 
       const auto result = my_connection->execute( "SELECT * FROM tao_basic_datatypes_test" );
-      if( value == value ) {  // NOLINT(misc-redundant-expression)
-         if( result[ 0 ][ 0 ].as< T >() != value ) {
-            // LCOV_EXCL_START
-            std::cout << "check: " << datatype << " value: " << value << " result: " << result.get( 0, 0 ) << " FAILED!\n";
-            TEST_ASSERT( false );
-            // LCOV_EXCL_STOP
+      const auto actual = result[ 0 ][ 0 ].as< T >();
+      if constexpr( std::is_floating_point_v< T > ) {
+         if( std::isnan( value ) ) {
+            TEST_ASSERT( std::isnan( actual ) );
+            return;
          }
       }
-      else {
-         const auto v = result[ 0 ][ 0 ].as< T >();
-         if( v == v ) {  // NOLINT(misc-redundant-expression)
-            // LCOV_EXCL_START
-            std::cout << "check: " << datatype << " value: NaN result: " << result.get( 0, 0 ) << " FAILED!\n";
-            TEST_ASSERT( false );
-            // LCOV_EXCL_STOP
-         }
+      if( actual != value ) {
+         // LCOV_EXCL_START
+         std::cerr << "Expected " << value << " for " << datatype << ", received " << result.get( 0, 0 ) << '\n';
+         TEST_FAILED;
+         // LCOV_EXCL_STOP
       }
    }
 
@@ -173,9 +170,9 @@ namespace
       check< float >( "REAL", 1.25F );
       check< float >( "REAL", 1e37F );
       check< float >( "REAL", std::numeric_limits< float >::max() );
-      check< float >( "REAL", INFINITY );
-      check< float >( "REAL", -INFINITY );
-      check< float >( "REAL", NAN );
+      check< float >( "REAL", std::numeric_limits< float >::infinity() );
+      check< float >( "REAL", -std::numeric_limits< float >::infinity() );
+      check< float >( "REAL", std::numeric_limits< float >::quiet_NaN() );
 
       check_null( "DOUBLE PRECISION" );
       check< double >( "DOUBLE PRECISION", std::numeric_limits< double >::lowest() );
@@ -201,10 +198,12 @@ namespace
       check< double >( "DOUBLE PRECISION", 1.25 );
       check< double >( "DOUBLE PRECISION", 1e308 );
       check< double >( "DOUBLE PRECISION", std::numeric_limits< double >::max() );
-      check< double >( "DOUBLE PRECISION", INFINITY );
-      check< double >( "DOUBLE PRECISION", -INFINITY );  // NOLINT(bugprone-narrowing-conversions)
-      check< double >( "DOUBLE PRECISION", NAN );
+      check< double >( "DOUBLE PRECISION", std::numeric_limits< double >::infinity() );
+      check< double >( "DOUBLE PRECISION", -std::numeric_limits< double >::infinity() );
+      check< double >( "DOUBLE PRECISION", std::numeric_limits< double >::quiet_NaN() );
 
+      // GCC 15 failed NUMERIC and TEXT round trips for the smallest normal float,
+      // long double extrema and adjacent long double values.
       check_null( "NUMERIC" );
       check< float >( "NUMERIC", std::numeric_limits< float >::lowest() );
       check< float >( "NUMERIC", -1e37F );
@@ -213,7 +212,6 @@ namespace
       check< float >( "NUMERIC", -0.25F );
       check< float >( "NUMERIC", -1e-37F );
       check< float >( "NUMERIC", 0.F );
-      // check< float >( "NUMERIC", std::numeric_limits< float >::min() );
       check< float >( "NUMERIC", 1e-37F );
       {
          float value = 0.123456F;
@@ -228,7 +226,7 @@ namespace
       check< float >( "NUMERIC", 1.25F );
       check< float >( "NUMERIC", 1e37F );
       check< float >( "NUMERIC", std::numeric_limits< float >::max() );
-      check< float >( "NUMERIC", NAN );
+      check< float >( "NUMERIC", std::numeric_limits< float >::quiet_NaN() );
 
       check< double >( "NUMERIC", std::numeric_limits< double >::lowest() );
       check< double >( "NUMERIC", -1e308 );
@@ -252,32 +250,21 @@ namespace
       check< double >( "NUMERIC", 1.25 );
       check< double >( "NUMERIC", 1e308 );
       check< double >( "NUMERIC", std::numeric_limits< double >::max() );
-      check< double >( "NUMERIC", NAN );
+      check< double >( "NUMERIC", std::numeric_limits< double >::quiet_NaN() );
 
-      // check< long double >( "NUMERIC", std::numeric_limits< long double >::lowest() );
       check< long double >( "NUMERIC", -1e308L );
       check< long double >( "NUMERIC", -1.25L );
       check< long double >( "NUMERIC", -1L );
       check< long double >( "NUMERIC", -0.25L );
       check< long double >( "NUMERIC", -1e-307L );
       check< long double >( "NUMERIC", 0 );
-      // check< long double >( "NUMERIC", std::numeric_limits< long double >::min() );
       check< long double >( "NUMERIC", 1e-307L );
-      // {
-      //    long double value = 0.123456789012345L;
-      //    for( int i = 0; i < 32; ++i ) {
-      //       check< long double >( "NUMERIC", value );
-      //       value = std::nextafterl( value, 1 );
-      //    }
-      // }
       check< long double >( "NUMERIC", 0.25L );
       check< long double >( "NUMERIC", 1L );
       check< long double >( "NUMERIC", 1e-307L );
-      // check< long double >( "NUMERIC", 1.L + std::numeric_limits< long double >::epsilon() );
       check< long double >( "NUMERIC", 1.25L );
       check< long double >( "NUMERIC", 1e308L );
-      // check< long double >( "NUMERIC", std::numeric_limits< long double >::max() );
-      check< long double >( "NUMERIC", NAN );
+      check< long double >( "NUMERIC", std::numeric_limits< long double >::quiet_NaN() );
 
       check_null( "TEXT" );
       check< float >( "TEXT", std::numeric_limits< float >::lowest() );
@@ -288,7 +275,6 @@ namespace
       check< float >( "TEXT", -0.25F );
       check< float >( "TEXT", -1e-37F );
       check< float >( "TEXT", 0.F );
-      // check< float >( "TEXT", std::numeric_limits< float >::min() );
       check< float >( "TEXT", 1e-37F );
       {
          float value = 0.123456F;
@@ -303,9 +289,9 @@ namespace
       check< float >( "TEXT", 1.25F );
       check< float >( "TEXT", 1e37F );
       check< float >( "TEXT", std::numeric_limits< float >::max() );
-      check< float >( "TEXT", INFINITY );
-      check< float >( "TEXT", -INFINITY );
-      check< float >( "TEXT", NAN );
+      check< float >( "TEXT", std::numeric_limits< float >::infinity() );
+      check< float >( "TEXT", -std::numeric_limits< float >::infinity() );
+      check< float >( "TEXT", std::numeric_limits< float >::quiet_NaN() );
 
       check< double >( "TEXT", std::numeric_limits< double >::lowest() );
       check< double >( "TEXT", -1e308 );
@@ -329,37 +315,25 @@ namespace
       check< double >( "TEXT", 1.25 );
       check< double >( "TEXT", 1e308 );
       check< double >( "TEXT", std::numeric_limits< double >::max() );
-      check< double >( "TEXT", INFINITY );
-      check< double >( "TEXT", -INFINITY );  // NOLINT(bugprone-narrowing-conversions)
-      check< double >( "TEXT", NAN );
+      check< double >( "TEXT", std::numeric_limits< double >::infinity() );
+      check< double >( "TEXT", -std::numeric_limits< double >::infinity() );
+      check< double >( "TEXT", std::numeric_limits< double >::quiet_NaN() );
 
-      // there is no data type to store 'long double' to PostgreSQL - but TEXT should do just fine...
-      // check< long double >( "TEXT", std::numeric_limits< long double >::lowest() );
       check< long double >( "TEXT", -1e308L );
       check< long double >( "TEXT", -1.25L );
       check< long double >( "TEXT", -1.L );
       check< long double >( "TEXT", -0.25L );
       check< long double >( "TEXT", -1e-307L );
       check< long double >( "TEXT", 0 );
-      // check< long double >( "TEXT", std::numeric_limits< long double >::min() );
       check< long double >( "TEXT", 1e-307L );
-      // {
-      //    long double value = 0.123456789012345L;
-      //    for( int i = 0; i < 32; ++i ) {
-      //       check< long double >( "TEXT", value );
-      //       value = std::nextafterl( value, 1 );
-      //    }
-      // }
       check< long double >( "TEXT", 0.25L );
       check< long double >( "TEXT", 1.L );
       check< long double >( "TEXT", 1e-307L );
-      // check< long double >( "TEXT", 1.L + std::numeric_limits< long double >::epsilon() );
       check< long double >( "TEXT", 1.25L );
       check< long double >( "TEXT", 1e308L );
-      // check< long double >( "TEXT", std::numeric_limits< long double >::max() );
-      check< long double >( "TEXT", INFINITY );
-      check< long double >( "TEXT", -INFINITY );  // NOLINT(bugprone-narrowing-conversions)
-      check< long double >( "TEXT", NAN );
+      check< long double >( "TEXT", std::numeric_limits< long double >::infinity() );
+      check< long double >( "TEXT", -std::numeric_limits< long double >::infinity() );
+      check< long double >( "TEXT", std::numeric_limits< long double >::quiet_NaN() );
 
       check< std::string >( "TEXT", "" );
       check< std::string >( "TEXT", " " );
@@ -388,17 +362,5 @@ namespace
 
 auto main() -> int
 {
-   try {
-      run();
-   }
-   // LCOV_EXCL_START
-   catch( const std::exception& e ) {
-      std::cerr << "exception: " << e.what() << '\n';
-      throw;
-   }
-   catch( ... ) {
-      std::cerr << "unknown exception\n";
-      throw;
-   }
-   // LCOV_EXCL_STOP
+   return tao::pq::internal::run_test( run );
 }

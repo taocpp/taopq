@@ -41,15 +41,10 @@ namespace tao::pq::internal
    template< std::size_t >
    using indexed_convert_to_any = convert_to_any;
 
-   template< typename, typename >
-   inline constexpr bool check_aggregate_args_impl = false;
-
-   template< typename T, std::size_t... Is >
-      requires requires { T{ std::declval< indexed_convert_to_any< Is > >()... }; }
-   inline constexpr bool check_aggregate_args_impl< T, std::index_sequence< Is... > > = true;
-
    template< typename T, std::size_t N >
-   inline constexpr bool check_aggregate_args = check_aggregate_args_impl< T, std::make_index_sequence< N > >;
+   concept check_aggregate_args = []< std::size_t... Is >( std::index_sequence< Is... > ) {
+      return requires { T{ indexed_convert_to_any< Is >{}... }; };
+   }( std::make_index_sequence< N >() );
 
    template< typename T, std::size_t N = 1 >
    inline constexpr std::size_t minimum_aggregate_args = minimum_aggregate_args< T, N + 1 >;

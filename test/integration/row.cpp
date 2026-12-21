@@ -4,9 +4,8 @@
 
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
+#include "utils/run.hpp"
 
-#include <exception>
-#include <iostream>
 #include <optional>
 #include <ranges>
 #include <stdexcept>
@@ -63,10 +62,6 @@ namespace
       static_assert( std::ranges::range< tao::pq::row > );
       static_assert( std::ranges::bidirectional_range< tao::pq::row > );
       static_assert( std::ranges::sized_range< tao::pq::row > );
-
-      // Even though we are *almost* a random access range,
-      // we can't fully satisfy the requirements.
-      // static_assert( std::ranges::random_access_range< tao::pq::row > );
 
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
 
@@ -180,19 +175,7 @@ namespace
 
 }  // namespace
 
-auto main() -> int  // NOLINT(bugprone-exception-escape)
+auto main() -> int
 {
-   try {
-      run();
-   }
-   // LCOV_EXCL_START
-   catch( const std::exception& e ) {
-      std::cerr << "exception: " << e.what() << '\n';
-      throw;
-   }
-   catch( ... ) {
-      std::cerr << "unknown exception\n";
-      throw;
-   }
-   // LCOV_EXCL_STOP
+   return tao::pq::internal::run_test( run );
 }

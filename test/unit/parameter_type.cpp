@@ -21,6 +21,11 @@
 
 #include <tao/pq.hpp>
 
+static_assert( std::is_nothrow_default_constructible_v< tao::pq::parameter<> > );
+static_assert( !std::is_nothrow_constructible_v< tao::pq::parameter<>, int > );
+static_assert( noexcept( std::declval< tao::pq::parameter<>& >().reset() ) );
+static_assert( !noexcept( std::declval< tao::pq::parameter<>& >().reset( 42 ) ) );
+
 static_assert( !tao::pq::parameter_type< void > );
 
 static_assert( tao::pq::parameter_type< decltype( tao::pq::null ) > );

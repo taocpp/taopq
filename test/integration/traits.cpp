@@ -4,9 +4,8 @@
 
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
+#include "utils/run.hpp"
 
-#include <exception>
-#include <iostream>
 #include <tuple>
 #include <utility>
 
@@ -65,7 +64,7 @@ namespace example
       {}
    };
 
-   [[nodiscard]] auto to_taopq( const user3& v ) noexcept  // NOLINT(misc-use-internal-linkage)
+   [[nodiscard]] auto to_taopq( const user3& v ) noexcept
    {
       return std::tie( v.a, v.b, v.c, v.d );
    }
@@ -97,9 +96,9 @@ namespace
 
       TEST_EXECUTE( connection->execute( "INSERT INTO tao_traits_test VALUES ( 1, 2, 3, 4 )" ) );
       TEST_EXECUTE( connection->execute( "INSERT INTO tao_traits_test VALUES ( $1, $2, $3, $4 )", 2, 3, 4, 5 ) );
-      TEST_EXECUTE( connection->execute( "INSERT INTO tao_traits_test VALUES ( $1, $2, $3, $4 )", 3, std::make_pair( 4, 5 ), 6 ) );
-      TEST_EXECUTE( connection->execute( "INSERT INTO tao_traits_test VALUES ( $1, $2, $3, $4 )", std::make_tuple( 4, 5 ), std::make_tuple( 6, 7 ) ) );
-      TEST_EXECUTE( connection->execute( "INSERT INTO tao_traits_test VALUES ( $1, $2, $3, $4 )", std::make_tuple( 5, std::make_pair( 6, 7 ), 8 ) ) );
+      TEST_EXECUTE( connection->execute( "INSERT INTO tao_traits_test VALUES ( $1, $2, $3, $4 )", 3, std::pair( 4, 5 ), 6 ) );
+      TEST_EXECUTE( connection->execute( "INSERT INTO tao_traits_test VALUES ( $1, $2, $3, $4 )", std::tuple( 4, 5 ), std::tuple( 6, 7 ) ) );
+      TEST_EXECUTE( connection->execute( "INSERT INTO tao_traits_test VALUES ( $1, $2, $3, $4 )", std::tuple( 5, std::pair( 6, 7 ), 8 ) ) );
       TEST_EXECUTE( connection->execute( "INSERT INTO tao_traits_test VALUES ( $1, $2, $3, $4 )", example::user( 6 ) ) );
       TEST_EXECUTE( connection->execute( "INSERT INTO tao_traits_test VALUES ( $1, $2, $3, $4 )", example::user2( 7 ) ) );
 
@@ -166,19 +165,7 @@ namespace
 
 }  // namespace
 
-auto main() -> int  //NOLINT(bugprone-exception-escape)
+auto main() -> int
 {
-   try {
-      run();
-   }
-   // LCOV_EXCL_START
-   catch( const std::exception& e ) {
-      std::cerr << "exception: " << e.what() << '\n';
-      throw;
-   }
-   catch( ... ) {
-      std::cerr << "unknown exception\n";
-      throw;
-   }
-   // LCOV_EXCL_STOP
+   return tao::pq::internal::run_test( run );
 }

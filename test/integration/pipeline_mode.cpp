@@ -4,9 +4,7 @@
 
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
-
-#include <exception>
-#include <iostream>
+#include "utils/run.hpp"
 
 #include <tao/pq.hpp>
 
@@ -15,7 +13,7 @@ namespace
    void run()
    {
       // overwrite the default with an environment variable if needed
-      const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );  // NOLINT(clang-analyzer-deadcode.DeadStores)
+      const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
 
       // open a connection
       const auto connection = tao::pq::connection::create( connection_string );
@@ -304,19 +302,7 @@ namespace
 
 }  // namespace
 
-auto main() -> int  // NOLINT(bugprone-exception-escape)
+auto main() -> int
 {
-   try {
-      run();
-   }
-   // LCOV_EXCL_START
-   catch( const std::exception& e ) {
-      std::cerr << "exception: " << e.what() << '\n';
-      throw;
-   }
-   catch( ... ) {
-      std::cerr << "unknown exception\n";
-      throw;
-   }
-   // LCOV_EXCL_STOP
+   return tao::pq::internal::run_test( run );
 }

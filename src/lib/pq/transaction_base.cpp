@@ -19,7 +19,7 @@
 
 namespace tao::pq
 {
-   transaction_base::transaction_base( const std::shared_ptr< pq::connection >& connection ) noexcept  // NOLINT(modernize-pass-by-value)
+   transaction_base::transaction_base( const std::shared_ptr< pq::connection >& connection ) noexcept
       : m_connection( connection )
    {}
 

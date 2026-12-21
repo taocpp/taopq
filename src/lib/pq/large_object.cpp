@@ -109,7 +109,7 @@ namespace tao::pq
       }
    }
 
-   auto large_object::operator=( large_object&& rhs ) -> large_object&  // NOLINT
+   auto large_object::operator=( large_object&& rhs ) noexcept( false ) -> large_object&
    {
       close();
       m_transaction = std::move( rhs.m_transaction );

@@ -44,7 +44,7 @@ namespace tao::pq
       ~large_object();
 
       void operator=( const large_object& ) = delete;
-      auto operator=( large_object&& rhs ) -> large_object&;  // NOLINT(performance-noexcept-move-constructor)
+      auto operator=( large_object&& rhs ) noexcept( false ) -> large_object&;
 
       void close();
 

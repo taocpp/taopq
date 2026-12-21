@@ -143,7 +143,7 @@ namespace tao::pq
             m_formats[ m_size + n ] = p.m_formats[ n ];
          }
 
-         m_size += static_cast< int >( columns );
+         m_size += p.m_size;
       }
 
       template< std::size_t N >
@@ -153,11 +153,11 @@ namespace tao::pq
       }
 
       template< std::size_t N >
-      void bind_impl( parameter< N >&& p ) = delete;  // NOLINT(modernize-use-equals-delete)
+      void bind_impl( parameter< N >&& p ) = delete;
 
    public:
       template< parameter_type... As >
-      explicit parameter( As&&... as ) noexcept( noexcept( std::declval< parameter >().bind( std::forward< As >( as )... ) ) )
+      explicit parameter( As&&... as ) noexcept( sizeof...( As ) == 0 )
       {
          parameter::bind( std::forward< As >( as )... );
       }
@@ -181,7 +181,7 @@ namespace tao::pq
       }
 
       template< parameter_type... As >
-      void reset( As&&... as ) noexcept( noexcept( std::declval< parameter >().bind( std::forward< As >( as )... ) ) )
+      void reset( As&&... as ) noexcept( sizeof...( As ) == 0 )
       {
          for( std::size_t i = 0; i != m_pos; ++i ) {
             m_params[ i ].reset();

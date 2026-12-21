@@ -35,7 +35,7 @@ namespace tao::pq
       using typename internal::parameter_tie_aggregate< T >::result_t;
 
       explicit parameter_traits( const T& t ) noexcept( noexcept( internal::parameter_tie_aggregate< T >( t ),
-                                                                  parameter_traits< result_t >( std::declval< result_t >() ) ) )
+                                                                  parameter_traits< result_t >( this->result ) ) )
          : internal::parameter_tie_aggregate< T >( t ),
            parameter_traits< result_t >( this->result )
       {}

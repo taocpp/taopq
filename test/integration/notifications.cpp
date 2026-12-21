@@ -2,7 +2,7 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
-#if defined( _WIN32 )
+#ifdef _WIN32
 #include <winsock2.h>
 #else
 #include <unistd.h>
@@ -10,6 +10,7 @@
 
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
+#include "utils/run.hpp"
 
 #include <chrono>
 #include <cstddef>
@@ -185,7 +186,7 @@ namespace
       TEST_EXECUTE( connection->reset_notification_handler() );
       TEST_ASSERT( !connection->notification_handler() );
 
-#if defined( _WIN32 )
+#ifdef _WIN32
       closesocket( connection->socket() );
 #else
       close( connection->socket() );
@@ -196,19 +197,7 @@ namespace
 
 }  // namespace
 
-auto main() -> int  // NOLINT(bugprone-exception-escape)
+auto main() -> int
 {
-   try {
-      run();
-   }
-   // LCOV_EXCL_START
-   catch( const std::exception& e ) {
-      std::cerr << "exception: " << e.what() << '\n';
-      throw;
-   }
-   catch( ... ) {
-      std::cerr << "unknown exception\n";
-      throw;
-   }
-   // LCOV_EXCL_STOP
+   return tao::pq::internal::run_test( run );
 }
