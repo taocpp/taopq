@@ -12,6 +12,7 @@
 #include <iterator>
 #include <string>
 #include <system_error>
+#include <type_traits>
 
 #include <tao/pq/oid.hpp>
 
@@ -111,7 +112,7 @@ namespace tao::pq::internal
          const auto [ ptr, ec ] = std::to_chars( std::begin( m_buffer ), std::end( m_buffer ), v );
          assert( ec == std::errc() );
          *ptr = '\0';
-         if consteval {
+         if( std::is_constant_evaluated() ) {
             // A constexpr object cannot contain uninitialized buffer elements.
             std::fill( ptr + 1, std::end( m_buffer ), '\0' );
          }
