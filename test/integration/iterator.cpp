@@ -21,16 +21,30 @@ namespace
    namespace pq = tao::pq;
 
    // clang-format off
-   template< typename Range, typename Value >
-   concept view_range = std::ranges::input_range< Range > &&
-                        std::ranges::common_range< Range > &&
-                        std::same_as< std::ranges::iterator_t< Range >, typename Range::const_iterator > &&
-                        std::same_as< typename Range::const_iterator::value_type, Value > &&
-                        std::same_as< std::ranges::range_reference_t< Range >, Value > &&
-                        std::is_trivially_copyable_v< typename Range::const_iterator >;
+   template< typename Iterator >
+   concept read_only_iterator = !std::indirectly_swappable< Iterator > &&
+                                !std::indirectly_writable< Iterator, std::iter_value_t< Iterator > > &&
+                                !std::permutable< Iterator >;
+
+   template< typename Iterator >
+   concept indexed_iterator = std::random_access_iterator< Iterator > &&
+                              read_only_iterator< Iterator > &&
+                              std::same_as< typename std::iterator_traits< Iterator >::iterator_category, std::input_iterator_tag >;
 
    template< typename Range, typename Value >
-   concept indexed_range = view_range< Range, Value > &&
+   concept read_only_range = std::ranges::input_range< Range > &&
+                             std::ranges::common_range< Range > &&
+                             std::same_as< std::ranges::iterator_t< Range >, typename Range::const_iterator > &&
+                             std::same_as< typename Range::const_iterator::value_type, Value > &&
+                             std::same_as< std::ranges::range_reference_t< Range >, Value > &&
+                             read_only_iterator< typename Range::const_iterator > &&
+                             std::is_trivially_copyable_v< typename Range::const_iterator > &&
+                             std::is_nothrow_copy_constructible_v< typename Range::const_iterator > &&
+                             std::is_nothrow_move_constructible_v< typename Range::const_iterator > &&
+                             std::is_nothrow_swappable_v< typename Range::const_iterator >;
+
+   template< typename Range, typename Value >
+   concept indexed_range = read_only_range< Range, Value > &&
                            std::same_as< typename Range::value_type, Value > &&
                            std::same_as< typename Range::size_type, std::size_t > &&
                            std::same_as< typename Range::difference_type, std::ranges::range_difference_t< Range > > &&
@@ -39,7 +53,8 @@ namespace
                            std::same_as< typename Range::const_reference, std::ranges::range_reference_t< const Range > > &&
                            std::same_as< typename Range::reverse_iterator, typename Range::const_reverse_iterator > &&
                            std::same_as< typename Range::const_reverse_iterator, std::reverse_iterator< typename Range::const_iterator > > &&
-                           std::random_access_iterator< typename Range::const_reverse_iterator > &&
+                           indexed_iterator< typename Range::const_iterator > &&
+                           indexed_iterator< typename Range::const_reverse_iterator > &&
                            std::ranges::random_access_range< const Range > &&
                            std::ranges::sized_range< const Range > &&
                            !std::ranges::contiguous_range< Range > &&
@@ -49,9 +64,18 @@ namespace
    static_assert( indexed_range< pq::result, pq::row > );
    static_assert( indexed_range< pq::row, pq::field > );
    static_assert( indexed_range< pq::table_row, pq::table_field > );
-   static_assert( view_range< pq::table_reader, pq::table_row > );
+   static_assert( read_only_range< pq::table_reader, pq::table_row > );
    static_assert( !std::ranges::forward_range< pq::table_reader > );
    static_assert( !std::ranges::sized_range< pq::table_reader > );
+
+   static_assert( std::ranges::borrowed_range< pq::row > );
+   static_assert( std::ranges::borrowed_range< pq::table_row > );
+   static_assert( !std::ranges::borrowed_range< pq::result > );
+   static_assert( !std::ranges::borrowed_range< pq::table_reader > );
+   static_assert( std::ranges::view< pq::row > );
+   static_assert( std::ranges::view< pq::table_row > );
+   static_assert( !std::ranges::view< pq::result > );
+   static_assert( !std::ranges::view< pq::table_reader > );
 
    static_assert( sizeof( pq::result::const_iterator ) <= 2 * sizeof( void* ) );
    static_assert( sizeof( pq::row::const_iterator ) <= sizeof( pq::field ) );
@@ -111,7 +135,13 @@ namespace
       TEST_ASSERT( reverse[ 2 ].template as< int >() == 2 );
       TEST_ASSERT( reverse->index() == 2 );
       TEST_ASSERT( ( *reverse ).template as< int >() == 4 );
-      TEST_ASSERT( std::ranges::find_if( slice, []( const auto& f ) { return f.index() == 1; } ) == it );
+      const auto found = std::ranges::find_if( source.slice( 1, 3 ), []( const auto& f ) { return f.index() == 1; } );
+      TEST_ASSERT( found == it );
+      TEST_ASSERT( found->template as< int >() == 3 );
+
+      const auto reversed = source.slice( 1, 3 ) | std::views::reverse;
+      TEST_ASSERT( reversed[ 0 ].template as< int >() == 4 );
+      TEST_ASSERT( reversed[ 2 ].template as< int >() == 2 );
    }
 
    void run()

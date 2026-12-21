@@ -9,6 +9,7 @@
 #include <format>
 #include <iterator>
 #include <optional>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -226,5 +227,11 @@ namespace tao::pq
    }
 
 }  // namespace tao::pq
+
+template<>
+inline constexpr bool std::ranges::enable_borrowed_range< tao::pq::row > = true;
+
+template<>
+inline constexpr bool std::ranges::enable_view< tao::pq::row > = true;
 
 #endif

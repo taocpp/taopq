@@ -54,7 +54,7 @@ Within the current row, `table_row` is a sized random-access range. Its public `
 Use `row.rbegin()` and `row.rend()` to visit fields from last to first within a row or slice. The reader itself remains forward-only and single-pass.
 Advancing a field iterator leaves previously obtained field views unchanged.
 
-Fields and field iterators survive a temporary row or slice. All row and field views and field iterators expire when the reader reads again, cancels the transfer or is destroyed.
+Like `row`, `table_row` models `std::ranges::view` and `std::ranges::borrowed_range`. Fields and field iterators survive a temporary row or slice. All row and field views and field iterators expire when the reader reads again, cancels the transfer or is destroyed.
 
 The reader or writer uses the connection for the duration of the COPY operation. Finish the transfer before issuing other statements on that connection.
 

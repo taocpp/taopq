@@ -314,6 +314,13 @@ Use `rbegin()` and `rend()` to traverse rows or fields in reverse order. The rea
 For a nonempty result, `result.rbegin()->get< int >( 0 )` reads the first column of the last row as an integer.
 Reverse iteration uses `std::reverse_iterator` and preserves constant-time indexing.
 
+Both `row` and `table_row` model `std::ranges::view` and `std::ranges::borrowed_range`.
+Range adaptors can copy the row coordinates, and algorithms such as `std::ranges::find_if` can return a field iterator from a temporary slice.
+
+```c++
+const auto it = std::ranges::find_if( row.slice( 1, 3 ), []( const auto& field ) { return field.is_null(); } );
+```
+
 **Lifetime.** Keep the original result alive while using its iterators, rows or fields. A field iterator keeps its own slice coordinates, so it remains valid after a temporary row or slice is destroyed.
 
 ```c++
