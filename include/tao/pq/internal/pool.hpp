@@ -6,8 +6,8 @@
 #define TAO_PQ_INTERNAL_POOL_HPP
 
 #include <atomic>
-#include <cassert>
 #include <cstddef>
+#include <exception>
 #include <list>
 #include <memory>
 #include <mutex>
@@ -82,7 +82,9 @@ namespace tao::pq::internal
       static void attach( const std::shared_ptr< T >& sp, std::weak_ptr< pool >&& p ) noexcept
       {
          const auto d = std::get_deleter< deleter >( sp );
-         assert( d );
+         if( !d ) {
+            std::terminate();
+         }
          if( const auto o = d->m_pool.lock() ) {
             --( o->m_attached );
          }
@@ -94,12 +96,7 @@ namespace tao::pq::internal
 
       static void detach( const std::shared_ptr< T >& sp ) noexcept
       {
-         const auto d = std::get_deleter< deleter >( sp );
-         assert( d );
-         if( const auto o = d->m_pool.lock() ) {
-            --( o->m_attached );
-         }
-         d->m_pool.reset();
+         attach( sp, {} );
       }
 
       // create a new T which is put into the pool when no longer used

@@ -336,6 +336,26 @@ namespace
       TEST_ASSERT( queries == 3 );
    }
 
+   void check_attachment( const std::shared_ptr< tao::pq::connection_pool >& pool )
+   {
+      {
+         const auto c = pool->connection();
+         tao::pq::connection_pool::detach( c );
+         TEST_ASSERT( pool->attached() == 0 );
+         tao::pq::connection_pool::attach( c, pool );
+         TEST_ASSERT( pool->attached() == 1 );
+      }
+      TEST_ASSERT( pool->attached() == 0 );
+      TEST_ASSERT( pool->size() == 1 );
+      {
+         const auto c = pool->connection();
+         TEST_ASSERT( pool->attached() == 1 );
+         tao::pq::connection_pool::detach( c );
+      }
+      TEST_ASSERT( pool->attached() == 0 );
+      TEST_ASSERT( pool->empty() );
+   }
+
    void run()
    {
       // overwrite the default with an environment variable if needed
@@ -344,6 +364,7 @@ namespace
       check_lifecycle( tao::pq::connection_pool::create< test_connection_pool >( connection_string ) );
       check_callback_getters( tao::pq::connection_pool::create( connection_string ) );
       check_pool_logger( tao::pq::connection_pool::create( connection_string ) );
+      check_attachment( tao::pq::connection_pool::create( connection_string ) );
 
       const auto pool = tao::pq::connection_pool::create< limited_connection_pool >( connection_string );
 
