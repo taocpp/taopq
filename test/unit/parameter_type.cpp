@@ -206,9 +206,31 @@ auto main() -> int
 {
    using tao::pq::parameter_traits;
    TEST_ASSERT( parameter_traits< bool >( true ).value< 0 >() == std::string_view( "TRUE" ) );
-   TEST_ASSERT( parameter_traits< char >( 'A' ).value< 0 >() == std::string_view( "A" ) );
    TEST_ASSERT( parameter_traits< signed char >( -42 ).value< 0 >() == std::string_view( "-42" ) );
    TEST_ASSERT( parameter_traits< unsigned char >( 255 ).value< 0 >() == std::string_view( "255" ) );
+
+   {
+      constexpr parameter_traits< char > letter( 'A' );
+      static_assert( letter.columns == 1 );
+      static_assert( letter.self_contained );
+      static_assert( letter.type< 0 >() == tao::pq::oid::invalid );
+      static_assert( letter.length< 0 >() == 0 );
+      static_assert( letter.format< 0 >() == 0 );
+      static_assert( std::string_view( letter.value< 0 >() ) == "A" );
+
+      std::string data;
+      parameter_traits< char >( '"' ).element< 0 >( data );
+      TEST_ASSERT( data == R"("\"")" );
+      data.clear();
+      parameter_traits< char >( '\t' ).copy_to< 0 >( data );
+      TEST_ASSERT( data == "\\\t" );
+
+      data.clear();
+      constexpr parameter_traits< char > zero( '\0' );
+      zero.element< 0 >( data );
+      zero.copy_to< 0 >( data );
+      TEST_ASSERT( data == std::string_view( "\"\0\"\0", 4 ) );
+   }
 
    {
       constexpr parameter_traits< int > number( -42 );

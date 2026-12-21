@@ -147,50 +147,24 @@ namespace tao::pq
 
    template<>
    struct parameter_traits< char >
+      : internal::buffer_helper< 2 >
    {
-      const char m_value[ 2 ];  // NOLINT(modernize-use-default-member-init)
-
-      explicit parameter_traits( const char v ) noexcept
-         : m_value{ v, '\0' }
-      {}
-
-      static constexpr std::size_t columns = 1;
-      static constexpr bool self_contained = true;
-
-      template< std::size_t I >
-      [[nodiscard]] static constexpr auto type() noexcept -> oid
+      explicit constexpr parameter_traits( const char v ) noexcept
       {
-         return oid::invalid;
-      }
-
-      template< std::size_t I >
-      [[nodiscard]] auto value() const noexcept -> const char*
-      {
-         return m_value;
-      }
-
-      template< std::size_t I >
-      [[nodiscard]] static constexpr auto length() noexcept -> int
-      {
-         return 0;
-      }
-
-      template< std::size_t I >
-      [[nodiscard]] static constexpr auto format() noexcept -> int
-      {
-         return 0;
+         m_buffer[ 0 ] = v;
+         m_buffer[ 1 ] = '\0';
       }
 
       template< std::size_t I >
       void element( std::string& data ) const
       {
-         internal::array_append( data, std::string_view( m_value, 1 ) );
+         internal::array_append( data, std::string_view( m_buffer, 1 ) );
       }
 
       template< std::size_t I >
       void copy_to( std::string& data ) const
       {
-         internal::table_writer_append( data, std::string_view( m_value, 1 ) );
+         internal::table_writer_append( data, std::string_view( m_buffer, 1 ) );
       }
    };
 
