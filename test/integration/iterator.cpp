@@ -10,6 +10,7 @@
 #include <concepts>
 #include <cstddef>
 #include <iterator>
+#include <limits>
 #include <ranges>
 #include <type_traits>
 
@@ -120,6 +121,40 @@ namespace
       TEST_ASSERT( empty.rbegin() == empty.rend() );
       TEST_ASSERT( empty.begin() == empty.end() );
       TEST_ASSERT( std::ranges::distance( empty ) == 0 );
+
+      const auto zero_columns = c->execute( "SELECT FROM generate_series(1, 3)" );
+      TEST_ASSERT( zero_columns.columns() == 0 );
+      TEST_ASSERT( zero_columns.size() == 3 );
+      TEST_ASSERT( !zero_columns.empty() );
+      check_positions( zero_columns );
+      std::size_t count = 0;
+      for( const auto row : zero_columns ) {
+         TEST_ASSERT( row.begin() == row.end() );
+         ++count;
+      }
+      TEST_ASSERT( count == 3 );
+      for( auto it = zero_columns.rbegin(); it != zero_columns.rend(); ++it ) {
+         TEST_ASSERT( it->rbegin() == it->rend() );
+         --count;
+      }
+      TEST_ASSERT( count == 0 );
+      TEST_ASSERT( zero_columns.at( 2 ).columns() == 0 );
+      TEST_THROWS( zero_columns.at( 3 ) );
+      TEST_THROWS( zero_columns.name( 0 ) );
+      TEST_THROWS( zero_columns.index( "missing" ) );
+      TEST_THROWS( zero_columns.get( 0, 0 ) );
+      TEST_THROWS( zero_columns[ 0 ].at( 0 ) );
+      TEST_THROWS( zero_columns[ 0 ].slice( 0, 1 ) );
+      TEST_THROWS( zero_columns[ 0 ].slice( std::numeric_limits< std::size_t >::max(), 1 ) );
+      TEST_THROWS( zero_columns.vector< int >() );
+
+      const auto command = c->execute( "RESET application_name" );
+      TEST_ASSERT( command.columns() == 0 );
+      TEST_ASSERT( command.empty() );
+      TEST_ASSERT( command.begin() == command.end() );
+      TEST_ASSERT( command.rbegin() == command.rend() );
+      TEST_ASSERT( command.vector< int >().empty() );
+      TEST_THROWS( command.at( 0 ) );
 
       const auto rows = c->execute( "VALUES (1, 2, 3, 4), (5, 6, 7, 8), (9, 10, 11, 12)" );
       check_positions( rows );

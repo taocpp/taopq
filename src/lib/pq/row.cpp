@@ -18,7 +18,7 @@ namespace tao::pq
    void row::ensure_column( const std::size_t column ) const
    {
       if( column >= m_columns ) {
-         throw std::out_of_range( std::format( "column {} out of range (0-{})", column, m_columns - 1 ) );
+         throw std::out_of_range( std::format( "column {} out of range [0, {})", column, m_columns ) );
       }
    }
 
@@ -28,8 +28,8 @@ namespace tao::pq
       if( in_columns == 0 ) {
          throw std::invalid_argument( "slice requires at least one column" );
       }
-      if( offset + in_columns > m_columns ) {
-         throw std::out_of_range( std::format( "slice ({}-{}) out of range (0-{})", offset, offset + in_columns - 1, m_columns - 1 ) );
+      if( offset > m_columns || in_columns > m_columns - offset ) {
+         throw std::out_of_range( std::format( "slice with offset {} and length {} out of range [0, {})", offset, in_columns, m_columns ) );
       }
       return { *m_result, m_row, m_offset + offset, in_columns };
    }

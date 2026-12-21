@@ -5,7 +5,6 @@
 #ifndef TAO_PQ_RESULT_HPP
 #define TAO_PQ_RESULT_HPP
 
-#include <cassert>
 #include <cstddef>
 #include <format>
 #include <iterator>
@@ -69,7 +68,6 @@ namespace tao::pq
 
       [[nodiscard]] auto size() const noexcept -> std::size_t
       {
-         assert( m_columns != 0 );
          return m_rows;
       }
 
@@ -92,7 +90,6 @@ namespace tao::pq
 
       [[nodiscard]] auto begin() const noexcept -> const_iterator
       {
-         assert( m_columns != 0 );
          return { this, 0 };
       }
 
@@ -187,7 +184,6 @@ namespace tao::pq
          requires result_type< typename T::value_type >
       [[nodiscard]] auto as_container() const -> T
       {
-         assert( m_columns != 0 );
          T nrv;
          if constexpr( requires { nrv.reserve( size() ); } ) {
             nrv.reserve( size() );

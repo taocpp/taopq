@@ -337,6 +337,7 @@ Use `std::ranges::distance` or subtract iterators for constant-time distances, a
 
 You can query the container's size, i.e. the number of rows it contains, by calling the `size()`-method.
 The `empty()`-method returns whether the container has zero rows.
+The row count is independent of the column count. For example, `SELECT FROM generate_series(1, 3)` returns three rows, each with an empty field range.
 
 ```c++
 bool tao::pq::result::empty() const noexcept;

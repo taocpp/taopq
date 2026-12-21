@@ -21,7 +21,6 @@ namespace tao::pq
 {
    void result::check_row( const std::size_t row ) const
    {
-      assert( m_columns != 0 );
       if( !( row < m_rows ) ) {
          if( m_rows == 0 ) {
             throw std::out_of_range( std::format( "row {} out of range, result is empty", row ) );
@@ -79,14 +78,13 @@ namespace tao::pq
    auto result::name( const std::size_t column ) const -> std::string
    {
       if( column >= m_columns ) {
-         throw std::out_of_range( std::format( "column {} out of range (0-{})", column, m_columns - 1 ) );
+         throw std::out_of_range( std::format( "column {} out of range [0, {})", column, m_columns ) );
       }
       return PQfname( m_pgresult.get(), static_cast< int >( column ) );
    }
 
    auto result::index( const internal::zsv in_name ) const -> std::size_t
    {
-      assert( m_columns != 0 );
       const int column = PQfnumber( m_pgresult.get(), in_name );
       if( column < 0 ) {
          assert( column == -1 );
@@ -99,7 +97,7 @@ namespace tao::pq
    {
       check_row( row );
       if( column >= m_columns ) {
-         throw std::out_of_range( std::format( "column {} out of range (0-{})", column, m_columns - 1 ) );
+         throw std::out_of_range( std::format( "column {} out of range [0, {})", column, m_columns ) );
       }
       return PQgetisnull( m_pgresult.get(), static_cast< int >( row ), static_cast< int >( column ) ) != 0;
    }
