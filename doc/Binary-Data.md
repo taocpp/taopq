@@ -38,10 +38,19 @@ auto tao::pq::to_binary_view( const auto& data ) noexcept
 }
 ```
 
-The first function requires (and checks) that `T` is exactly one byte in size.
-If you want to store larger `T`s as binary data, you need to manually convert the pointer and size appropriately.
+The first overload requires one-byte elements. It uses `std::as_bytes()` to view the original storage without copying it.
+If you already have a span, you can use `std::as_bytes()` directly. For larger elements this exposes their native object representation, including any padding.
 
-The second method requires the data type `T` to be a suitable candidate for [`std::data()`➚](https://en.cppreference.com/w/cpp/iterator/data) and [`std::size()`➚](https://en.cppreference.com/w/cpp/iterator/size), which requires the data to be stored in a contiguous block of memory.
+Use `tao::pq::to_binary()` with the same arguments when you need an independent copy. For example, changing a byte in `data` affects `view` while `copy` keeps the original bytes.
+
+```c++
+std::string data = "abc";
+const auto view = tao::pq::to_binary_view( data );
+const auto copy = tao::pq::to_binary( data );
+data[ 0 ] = 'x';
+```
+
+The single-argument overload requires the data type `T` to be a suitable candidate for [`std::data()`➚](https://en.cppreference.com/w/cpp/iterator/data) and [`std::size()`➚](https://en.cppreference.com/w/cpp/iterator/size), which requires the data to be stored in a contiguous block of memory.
 We do not offer any convenience methods to create binary data from distributed data structures, i.e. `std::list<std::byte>` is not supported.
 
 ## Receiving Binary Data

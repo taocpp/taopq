@@ -4,6 +4,7 @@
 
 #include "utils/macros.hpp"
 
+#include <array>
 #include <cstddef>
 #include <string>
 
@@ -11,6 +12,21 @@
 
 int main()
 {
+   std::array< unsigned char, 3 > data{ 0x41, 0x00, 0xff };
+   const auto view = tao::pq::to_binary_view( data );
+   const auto copy = tao::pq::to_binary( data );
+   TEST_ASSERT( view.size() == data.size() );
+   TEST_ASSERT( copy == tao::pq::binary{ std::byte{ 0x41 }, std::byte{ 0 }, std::byte{ 0xff } } );
+   data[ 1 ] = 0x42;
+   TEST_ASSERT( view[ 1 ] == std::byte{ 0x42 } );
+   TEST_ASSERT( copy[ 1 ] == std::byte{ 0 } );
+
+   TEST_ASSERT( tao::pq::to_binary_view( data.data() + 1, 2 ).data() == view.data() + 1 );
+   TEST_ASSERT( tao::pq::to_binary( data.data() + 1, 2 ) == tao::pq::binary{ std::byte{ 0x42 }, std::byte{ 0xff } } );
+   TEST_ASSERT( tao::pq::to_binary_view( data.data(), 0 ).empty() );
+   TEST_ASSERT( tao::pq::to_binary( data.data(), 0 ).empty() );
+   TEST_ASSERT( tao::pq::to_binary( "A" ) == tao::pq::binary{ std::byte{ 0x41 }, std::byte{ 0 } } );
+
    using traits = tao::pq::result_traits< tao::pq::binary >;
 
    TEST_ASSERT( traits::from( "\\x" ).empty() );

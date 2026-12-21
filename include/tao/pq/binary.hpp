@@ -6,6 +6,7 @@
 #define TAO_PQ_BINARY_HPP
 
 #include <cstddef>
+#include <iterator>
 #include <span>
 #include <vector>
 
@@ -19,7 +20,7 @@ namespace tao::pq
       requires( sizeof( *data ) == 1 )
    // clang-format on
    {
-      return { reinterpret_cast< const std::byte* >( data ), size };
+      return std::as_bytes( std::span( data, size ) );
    }
 
    [[nodiscard]] auto to_binary_view( const auto& value ) noexcept -> binary_view
@@ -32,8 +33,8 @@ namespace tao::pq
       requires( sizeof( *data ) == 1 )
    // clang-format on
    {
-      const auto* ptr = reinterpret_cast< const std::byte* >( data );
-      return { ptr, ptr + size };
+      const auto view = pq::to_binary_view( data, size );
+      return { view.begin(), view.end() };
    }
 
    [[nodiscard]] auto to_binary( const auto& value ) -> binary
