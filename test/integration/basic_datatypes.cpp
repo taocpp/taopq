@@ -104,6 +104,41 @@ namespace
       TEST_ASSERT( tao::pq::internal::compare( result, t ) );
    }
 
+   template< typename T >
+   void check_floating_point( const std::string& datatype, const T small, T value, const T large )
+   {
+      using limits = std::numeric_limits< T >;
+      check_null( datatype );
+      check( datatype, limits::lowest() );
+      check_null( datatype );
+      check( datatype, -large );
+      check( datatype, T( -1.25 ) );
+      check( datatype, T( -1 ) );
+      check( datatype, T( -0.25 ) );
+      check( datatype, -small );
+      check( datatype, -limits::min() );
+      check( datatype, -limits::denorm_min() );
+      check( datatype, T( 0 ) );
+      check( datatype, limits::denorm_min() );
+      check( datatype, limits::min() );
+      check( datatype, small );
+      for( int i = 0; i < 32; ++i ) {
+         check( datatype, value );
+         value = std::nextafter( value, T( 1 ) );
+      }
+      check( datatype, T( 0.25 ) );
+      check( datatype, T( 1 ) );
+      check( datatype, T( 1 ) + limits::epsilon() );
+      check( datatype, T( 1.25 ) );
+      check( datatype, large );
+      check( datatype, limits::max() );
+      if( datatype != "NUMERIC" ) {
+         check( datatype, limits::infinity() );
+         check( datatype, -limits::infinity() );
+      }
+      check( datatype, limits::quiet_NaN() );
+   }
+
    void run()
    {
       my_connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
@@ -146,194 +181,13 @@ namespace
       // this allows precise floating point values
       my_connection->execute( "SET extra_float_digits=3" );
 
-      check_null( "REAL" );
-      check< float >( "REAL", std::numeric_limits< float >::lowest() );
-      check_null( "REAL" );
-      check< float >( "REAL", -1e37F );
-      check< float >( "REAL", -1.25F );
-      check< float >( "REAL", -1.F );
-      check< float >( "REAL", -0.25F );
-      check< float >( "REAL", -1e-37F );
-      check< float >( "REAL", 0.F );
-      check< float >( "REAL", std::numeric_limits< float >::min() );
-      check< float >( "REAL", 1e-37F );
-      {
-         float value = 0.123456F;
-         for( int i = 0; i < 32; ++i ) {
-            check< float >( "REAL", value );
-            value = std::nextafterf( value, 1 );
-         }
+      check_floating_point( "REAL", 1e-37F, 0.123456F, 1e37F );
+      check_floating_point( "DOUBLE PRECISION", 1e-307, 0.123456789012345, 1e308 );
+      for( const auto* datatype : { "NUMERIC", "TEXT" } ) {
+         check_floating_point( datatype, 1e-37F, 0.123456F, 1e37F );
+         check_floating_point( datatype, 1e-307, 0.123456789012345, 1e308 );
+         check_floating_point( datatype, 1e-307L, 0.123456789012345L, 1e308L );
       }
-      check< float >( "REAL", 0.25F );
-      check< float >( "REAL", 1.F );
-      check< float >( "REAL", 1.F + std::numeric_limits< float >::epsilon() );
-      check< float >( "REAL", 1.25F );
-      check< float >( "REAL", 1e37F );
-      check< float >( "REAL", std::numeric_limits< float >::max() );
-      check< float >( "REAL", std::numeric_limits< float >::infinity() );
-      check< float >( "REAL", -std::numeric_limits< float >::infinity() );
-      check< float >( "REAL", std::numeric_limits< float >::quiet_NaN() );
-
-      check_null( "DOUBLE PRECISION" );
-      check< double >( "DOUBLE PRECISION", std::numeric_limits< double >::lowest() );
-      check_null( "DOUBLE PRECISION" );
-      check< double >( "DOUBLE PRECISION", -1e308 );
-      check< double >( "DOUBLE PRECISION", -1.25 );
-      check< double >( "DOUBLE PRECISION", -1 );
-      check< double >( "DOUBLE PRECISION", -0.25 );
-      check< double >( "DOUBLE PRECISION", -1e-307 );
-      check< double >( "DOUBLE PRECISION", 0 );
-      check< double >( "DOUBLE PRECISION", std::numeric_limits< double >::min() );
-      check< double >( "DOUBLE PRECISION", 1e-307 );
-      {
-         double value = 0.123456789012345;
-         for( int i = 0; i < 32; ++i ) {
-            check< double >( "DOUBLE PRECISION", value );
-            value = std::nextafter( value, 1 );
-         }
-      }
-      check< double >( "DOUBLE PRECISION", 0.25 );
-      check< double >( "DOUBLE PRECISION", 1 );
-      check< double >( "DOUBLE PRECISION", 1 + std::numeric_limits< double >::epsilon() );
-      check< double >( "DOUBLE PRECISION", 1.25 );
-      check< double >( "DOUBLE PRECISION", 1e308 );
-      check< double >( "DOUBLE PRECISION", std::numeric_limits< double >::max() );
-      check< double >( "DOUBLE PRECISION", std::numeric_limits< double >::infinity() );
-      check< double >( "DOUBLE PRECISION", -std::numeric_limits< double >::infinity() );
-      check< double >( "DOUBLE PRECISION", std::numeric_limits< double >::quiet_NaN() );
-
-      // GCC 15 failed NUMERIC and TEXT round trips for the smallest normal float,
-      // long double extrema and adjacent long double values.
-      check_null( "NUMERIC" );
-      check< float >( "NUMERIC", std::numeric_limits< float >::lowest() );
-      check< float >( "NUMERIC", -1e37F );
-      check< float >( "NUMERIC", -1.25F );
-      check< float >( "NUMERIC", -1.F );
-      check< float >( "NUMERIC", -0.25F );
-      check< float >( "NUMERIC", -1e-37F );
-      check< float >( "NUMERIC", 0.F );
-      check< float >( "NUMERIC", 1e-37F );
-      {
-         float value = 0.123456F;
-         for( int i = 0; i < 32; ++i ) {
-            check< float >( "NUMERIC", value );
-            value = std::nextafterf( value, 1 );
-         }
-      }
-      check< float >( "NUMERIC", 0.25F );
-      check< float >( "NUMERIC", 1.F );
-      check< float >( "NUMERIC", 1.F + std::numeric_limits< float >::epsilon() );
-      check< float >( "NUMERIC", 1.25F );
-      check< float >( "NUMERIC", 1e37F );
-      check< float >( "NUMERIC", std::numeric_limits< float >::max() );
-      check< float >( "NUMERIC", std::numeric_limits< float >::quiet_NaN() );
-
-      check< double >( "NUMERIC", std::numeric_limits< double >::lowest() );
-      check< double >( "NUMERIC", -1e308 );
-      check< double >( "NUMERIC", -1.25 );
-      check< double >( "NUMERIC", -1 );
-      check< double >( "NUMERIC", -0.25 );
-      check< double >( "NUMERIC", -1e-307 );
-      check< double >( "NUMERIC", 0 );
-      check< double >( "NUMERIC", std::numeric_limits< double >::min() );
-      check< double >( "NUMERIC", 1e-307 );
-      {
-         double value = 0.123456789012345;
-         for( int i = 0; i < 32; ++i ) {
-            check< double >( "NUMERIC", value );
-            value = std::nextafter( value, 1 );
-         }
-      }
-      check< double >( "NUMERIC", 0.25 );
-      check< double >( "NUMERIC", 1 );
-      check< double >( "NUMERIC", 1 + std::numeric_limits< double >::epsilon() );
-      check< double >( "NUMERIC", 1.25 );
-      check< double >( "NUMERIC", 1e308 );
-      check< double >( "NUMERIC", std::numeric_limits< double >::max() );
-      check< double >( "NUMERIC", std::numeric_limits< double >::quiet_NaN() );
-
-      check< long double >( "NUMERIC", -1e308L );
-      check< long double >( "NUMERIC", -1.25L );
-      check< long double >( "NUMERIC", -1L );
-      check< long double >( "NUMERIC", -0.25L );
-      check< long double >( "NUMERIC", -1e-307L );
-      check< long double >( "NUMERIC", 0 );
-      check< long double >( "NUMERIC", 1e-307L );
-      check< long double >( "NUMERIC", 0.25L );
-      check< long double >( "NUMERIC", 1L );
-      check< long double >( "NUMERIC", 1e-307L );
-      check< long double >( "NUMERIC", 1.25L );
-      check< long double >( "NUMERIC", 1e308L );
-      check< long double >( "NUMERIC", std::numeric_limits< long double >::quiet_NaN() );
-
-      check_null( "TEXT" );
-      check< float >( "TEXT", std::numeric_limits< float >::lowest() );
-      check_null( "TEXT" );
-      check< float >( "TEXT", -1e37F );
-      check< float >( "TEXT", -1.25F );
-      check< float >( "TEXT", -1.F );
-      check< float >( "TEXT", -0.25F );
-      check< float >( "TEXT", -1e-37F );
-      check< float >( "TEXT", 0.F );
-      check< float >( "TEXT", 1e-37F );
-      {
-         float value = 0.123456F;
-         for( int i = 0; i < 32; ++i ) {
-            check< float >( "TEXT", value );
-            value = std::nextafterf( value, 1 );
-         }
-      }
-      check< float >( "TEXT", 0.25F );
-      check< float >( "TEXT", 1.F );
-      check< float >( "TEXT", 1.F + std::numeric_limits< float >::epsilon() );
-      check< float >( "TEXT", 1.25F );
-      check< float >( "TEXT", 1e37F );
-      check< float >( "TEXT", std::numeric_limits< float >::max() );
-      check< float >( "TEXT", std::numeric_limits< float >::infinity() );
-      check< float >( "TEXT", -std::numeric_limits< float >::infinity() );
-      check< float >( "TEXT", std::numeric_limits< float >::quiet_NaN() );
-
-      check< double >( "TEXT", std::numeric_limits< double >::lowest() );
-      check< double >( "TEXT", -1e308 );
-      check< double >( "TEXT", -1.25 );
-      check< double >( "TEXT", -1 );
-      check< double >( "TEXT", -0.25 );
-      check< double >( "TEXT", -1e-307 );
-      check< double >( "TEXT", 0 );
-      check< double >( "TEXT", std::numeric_limits< double >::min() );
-      check< double >( "TEXT", 1e-307 );
-      {
-         double value = 0.123456789012345;
-         for( int i = 0; i < 32; ++i ) {
-            check< double >( "TEXT", value );
-            value = std::nextafter( value, 1 );
-         }
-      }
-      check< double >( "TEXT", 0.25 );
-      check< double >( "TEXT", 1 );
-      check< double >( "TEXT", 1 + std::numeric_limits< double >::epsilon() );
-      check< double >( "TEXT", 1.25 );
-      check< double >( "TEXT", 1e308 );
-      check< double >( "TEXT", std::numeric_limits< double >::max() );
-      check< double >( "TEXT", std::numeric_limits< double >::infinity() );
-      check< double >( "TEXT", -std::numeric_limits< double >::infinity() );
-      check< double >( "TEXT", std::numeric_limits< double >::quiet_NaN() );
-
-      check< long double >( "TEXT", -1e308L );
-      check< long double >( "TEXT", -1.25L );
-      check< long double >( "TEXT", -1.L );
-      check< long double >( "TEXT", -0.25L );
-      check< long double >( "TEXT", -1e-307L );
-      check< long double >( "TEXT", 0 );
-      check< long double >( "TEXT", 1e-307L );
-      check< long double >( "TEXT", 0.25L );
-      check< long double >( "TEXT", 1.L );
-      check< long double >( "TEXT", 1e-307L );
-      check< long double >( "TEXT", 1.25L );
-      check< long double >( "TEXT", 1e308L );
-      check< long double >( "TEXT", std::numeric_limits< long double >::infinity() );
-      check< long double >( "TEXT", -std::numeric_limits< long double >::infinity() );
-      check< long double >( "TEXT", std::numeric_limits< long double >::quiet_NaN() );
 
       check< std::string >( "TEXT", "" );
       check< std::string >( "TEXT", " " );

@@ -11,6 +11,7 @@ auto main() -> int {}
 
 #include <cmath>
 #include <format>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -53,6 +54,12 @@ namespace
 
    void run()
    {
+      // These decimals round to nonzero values even when strtof sets ERANGE.
+      TEST_ASSERT( tao::pq::internal::strtof( "1.17549435e-38" ) == std::numeric_limits< float >::min() );
+      TEST_ASSERT( tao::pq::internal::strtof( "1e-45" ) == std::numeric_limits< float >::denorm_min() );
+      TEST_ASSERT( tao::pq::internal::strtof( "-1e-45" ) == -std::numeric_limits< float >::denorm_min() );
+      reject_floating_point< std::runtime_error >( "1e-45x" );
+
       TEST_ASSERT( tao::pq::internal::strtof( "0" ) == 0 );
       TEST_ASSERT( tao::pq::internal::strtof( "1" ) == 1 );
       TEST_ASSERT( tao::pq::internal::strtof( "00" ) == 0 );

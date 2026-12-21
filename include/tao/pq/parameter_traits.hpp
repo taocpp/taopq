@@ -10,6 +10,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdio>
+#include <limits>
 #include <span>
 #include <string>
 #include <string_view>
@@ -37,18 +38,23 @@ namespace tao::pq
       // helper for table_writer
       void table_writer_append( std::string& buffer, std::string_view data );
 
-      template< std::size_t N >
-      void snprintf( char ( &buffer )[ N ], const char* format, const auto v ) noexcept
+      // Allow for the sign, decimal point, signed exponent and terminating zero.
+      template< typename T >
+      inline constexpr std::size_t floating_point_buffer_size = std::numeric_limits< T >::max_digits10 + 10;
+
+      template< typename T >
+      void format_floating_point( char ( &buffer )[ floating_point_buffer_size< T > ], const T v ) noexcept
       {
-         static_assert( N >= 32 );
+         constexpr auto size = sizeof( buffer );
          if( std::isfinite( v ) ) {
-            [[maybe_unused]] const auto result = std::snprintf( buffer, N, format, v );
+            constexpr auto* format = std::same_as< T, long double > ? "%.*Lg" : "%.*g";
+            [[maybe_unused]] const auto result = std::snprintf( buffer, size, format, std::numeric_limits< T >::max_digits10, v );
             assert( result > 0 );
-            assert( static_cast< std::size_t >( result ) < N );
+            assert( static_cast< std::size_t >( result ) < size );
          }
          else {
             const auto* literal = std::isnan( v ) ? "NAN" : ( v < 0 ? "-INF" : "INF" );
-            std::snprintf( buffer, N, "%s", literal );
+            std::snprintf( buffer, size, "%s", literal );
          }
       }
 
@@ -195,33 +201,14 @@ namespace tao::pq
       using internal::to_chars_helper::to_chars_helper;
    };
 
-   template<>
-   struct parameter_traits< float >
-      : internal::buffer_helper
+   template< typename T >
+      requires( std::same_as< T, float > || std::same_as< T, double > || std::same_as< T, long double > )
+   struct parameter_traits< T >
+      : internal::buffer_helper< internal::floating_point_buffer_size< T > >
    {
-      explicit parameter_traits( const float v ) noexcept
+      explicit parameter_traits( const T v ) noexcept
       {
-         internal::snprintf( m_buffer, "%.9g", v );
-      }
-   };
-
-   template<>
-   struct parameter_traits< double >
-      : internal::buffer_helper
-   {
-      explicit parameter_traits( const double v ) noexcept
-      {
-         internal::snprintf( m_buffer, "%.17g", v );
-      }
-   };
-
-   template<>
-   struct parameter_traits< long double >
-      : internal::buffer_helper
-   {
-      explicit parameter_traits( const long double v ) noexcept
-      {
-         internal::snprintf( m_buffer, "%.21Lg", v );
+         internal::format_floating_point( this->m_buffer, v );
       }
    };
 

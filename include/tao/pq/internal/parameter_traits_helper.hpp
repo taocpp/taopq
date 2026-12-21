@@ -56,11 +56,11 @@ namespace tao::pq::internal
       }
    };
 
-   // note the size of the buffer is hardcoded
+   template< std::size_t Size = 32 >
    struct buffer_helper
    {
    protected:
-      char m_buffer[ 32 ];
+      char m_buffer[ Size ];
 
    public:
       static constexpr std::size_t columns = 1;
@@ -103,9 +103,8 @@ namespace tao::pq::internal
       }
    };
 
-   // all uses of this helper need to fit into the buffer, see above
    struct to_chars_helper
-      : buffer_helper
+      : buffer_helper<>
    {
       explicit constexpr to_chars_helper( const auto v ) noexcept
       {

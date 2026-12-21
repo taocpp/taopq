@@ -5,8 +5,10 @@
 #include <cassert>
 #include <cctype>
 #include <cerrno>
+#include <cmath>
 #include <cstdlib>
 #include <format>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -62,24 +64,22 @@ namespace tao::pq::internal
          char* end;
          errno = 0;
          const T result = call_floating_point< T >( input, &end );
-         switch( errno ) {
-            case 0:
-               if( *end == '\0' ) {
-                  return result;
-               }
-               throw std::runtime_error( failure_message< T >( input ) );
-
-            case ERANGE:
-               if( result == 0 ) {
-                  throw std::underflow_error( failure_message< T >( input ) );
-               }
-               else {
-                  throw std::overflow_error( failure_message< T >( input ) );
-               }
-
-            default:
-               throw std::runtime_error( std::format( "code should be unreachable, errno: {}, input: \"{}\"", errno, input ) );  // LCOV_EXCL_LINE
+         if( errno == ERANGE ) {
+            if( result == 0 ) {
+               throw std::underflow_error( failure_message< T >( input ) );
+            }
+            // Underflow can round to a subnormal or even the smallest normal value.
+            if( std::abs( result ) > std::numeric_limits< T >::min() ) {
+               throw std::overflow_error( failure_message< T >( input ) );
+            }
          }
+         else if( errno != 0 ) {
+            throw std::runtime_error( std::format( "code should be unreachable, errno: {}, input: \"{}\"", errno, input ) );  // LCOV_EXCL_LINE
+         }
+         if( *end != '\0' ) {
+            throw std::runtime_error( failure_message< T >( input ) );
+         }
+         return result;
       }
 
    }  // namespace
