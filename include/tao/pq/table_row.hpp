@@ -168,13 +168,6 @@ namespace tao::pq
       {
          return { *this, column };
       }
-
-      friend void swap( table_row& lhs, table_row& rhs ) noexcept
-      {
-         std::swap( lhs.m_reader, rhs.m_reader );
-         std::swap( lhs.m_offset, rhs.m_offset );
-         std::swap( lhs.m_columns, rhs.m_columns );
-      }
    };
 
    inline table_field::table_field( const table_row& source, const std::size_t column ) noexcept

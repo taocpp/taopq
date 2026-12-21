@@ -6,10 +6,13 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <concepts>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 
 #include <tao/pq.hpp>
@@ -26,7 +29,9 @@ namespace
       TEST_ASSERT( it_saved->template as< int >() == 2 );
 
       auto other = row.slice( 1, 3 ).slice( 1, 2 )[ 1 ];
-      swap( saved, other );
+      static_assert( std::is_nothrow_swappable_v< decltype( saved ) > );
+      static_assert( noexcept( std::ranges::swap( saved, other ) ) );
+      std::ranges::swap( saved, other );
       TEST_ASSERT( saved.index() == 1 );
       TEST_ASSERT( saved.template as< int >() == 4 );
       TEST_ASSERT( other.index() == 0 );
@@ -36,7 +41,15 @@ namespace
       TEST_ASSERT( !from_slice->template optional< int >() );
       TEST_ASSERT( from_slice[ 1 ].template as< int >() == 4 );
 
-      const auto slice = row.slice( 1, 3 );
+      auto slice = row.slice( 1, 3 );
+      static_assert( std::is_nothrow_swappable_v< decltype( source ) > );
+      static_assert( noexcept( std::ranges::swap( source, slice ) ) );
+      std::ranges::swap( source, slice );
+      TEST_ASSERT( source.columns() == 3 );
+      TEST_ASSERT( source[ 0 ].template as< int >() == 2 );
+      TEST_ASSERT( slice.columns() == 1 );
+      TEST_ASSERT( slice[ 0 ].template as< int >() == 1 );
+      std::ranges::swap( source, slice );
       TEST_ASSERT( slice.at( 0 ).get() == std::string_view( "2" ) );
       TEST_ASSERT( slice[ 0 ].template as< int >() == 2 );
       TEST_ASSERT( slice.at( 1 ).is_null() );

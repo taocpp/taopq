@@ -7,7 +7,6 @@
 
 #include <cstddef>
 #include <optional>
-#include <utility>
 
 #include <tao/pq/null.hpp>
 #include <tao/pq/result_traits.hpp>
@@ -52,14 +51,6 @@ namespace tao::pq
       [[nodiscard]] auto operator==( null_t /*unused*/ ) const
       {
          return is_null();
-      }
-
-      friend void swap( table_field& lhs, table_field& rhs ) noexcept
-      {
-         std::swap( lhs.m_reader, rhs.m_reader );
-         std::swap( lhs.m_offset, rhs.m_offset );
-         std::swap( lhs.m_columns, rhs.m_columns );
-         std::swap( lhs.m_column, rhs.m_column );
       }
    };
 
