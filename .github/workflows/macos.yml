@@ -15,8 +15,19 @@ env:
   CTEST_PARALLEL_LEVEL: '4'
 
 jobs:
-  xcode-macos-15:
-    runs-on: macos-15
+  compilers:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            compiler: apple-clang
+          - runner: macos-26
+            compiler: apple-clang
+          - runner: macos-26
+            compiler: llvm@23
+
     env:
       CMAKE_GENERATOR: Ninja
       TAOPQ_TEST_DATABASE: host=localhost dbname=postgres user=postgres password=postgres
@@ -26,6 +37,17 @@ jobs:
     - uses: ikalnytskyi/action-setup-postgres@v8
       with:
         postgres-version: '17'
+
+    - name: Select Homebrew LLVM 23 and libc++
+      if: matrix.compiler == 'llvm@23'
+      run: |
+        brew install llvm@23
+        llvm="$(brew --prefix llvm@23)"
+        {
+          echo "CXX=$llvm/bin/clang++"
+          echo "CXXFLAGS=-nostdinc++ -isystem $llvm/include/c++/v1"
+          echo "LDFLAGS=-L$llvm/lib/c++ -Wl,-rpath,$llvm/lib/c++"
+        } >> "$GITHUB_ENV"
 
     - name: Configure CMake project
       run: |
@@ -37,6 +59,13 @@ jobs:
 
     - name: Build project files
       run: cmake --build --preset ci
+
+    - name: Verify Homebrew libc++ linkage
+      if: matrix.compiler == 'llvm@23'
+      run: |
+        runtime=$(otool -L build/ci/taopq_versions | awk '/libc\+\+\.1\.dylib/ { print $1 }')
+        echo "Linked libc++: $runtime"
+        [[ "$runtime" -ef "$(brew --prefix llvm@23)/lib/c++/libc++.1.dylib" ]]
 
     - name: Run tests
       run: ctest --preset ci
