@@ -42,6 +42,8 @@ namespace tao::pq
 
       using const_iterator = internal::view_iterator< result, value_type, const result* >;
       using iterator = const_iterator;
+      using const_reverse_iterator = std::reverse_iterator< const_iterator >;
+      using reverse_iterator = const_reverse_iterator;
 
       // non-query result access
       bool has_rows_affected() const noexcept;
@@ -63,6 +65,12 @@ namespace tao::pq
 
       auto cbegin() const -> const_iterator;
       auto cend() const -> const_iterator;
+
+      auto rbegin() const noexcept -> const_reverse_iterator;
+      auto rend() const noexcept -> const_reverse_iterator;
+
+      auto crbegin() const noexcept -> const_reverse_iterator;
+      auto crend() const noexcept -> const_reverse_iterator;
 
       // get basic information about a field
       bool is_null( const std::size_t row, const std::size_t column ) const;
@@ -176,6 +184,8 @@ namespace tao::pq
 
       using const_iterator = internal::view_iterator< row, value_type >;
       using iterator = const_iterator;
+      using const_reverse_iterator = std::reverse_iterator< const_iterator >;
+      using reverse_iterator = const_reverse_iterator;
 
       auto slice( const std::size_t offset, const std::size_t in_columns ) const -> row;
 
@@ -190,6 +200,12 @@ namespace tao::pq
 
       auto cbegin() const -> const_iterator;
       auto cend() const -> const_iterator;
+
+      auto rbegin() const noexcept -> const_reverse_iterator;
+      auto rend() const noexcept -> const_reverse_iterator;
+
+      auto crbegin() const noexcept -> const_reverse_iterator;
+      auto crend() const noexcept -> const_reverse_iterator;
 
       bool is_null( const std::size_t column ) const;
       auto get( const std::size_t column ) const -> const char*;
@@ -293,6 +309,10 @@ Dereferencing, indexing and advancing an iterator take constant time. They do no
 For `result`, `row` and [`table_row`](Bulk-Transfer.md), `iterator` is an alias for `const_iterator` because all three ranges are read-only.
 Both `reference` and `const_reference` name the same type as `value_type` because dereferencing returns a view by value.
 The unsigned `size_type` counts elements and the signed `difference_type` represents the distance between iterators.
+
+Use `rbegin()` and `rend()` to traverse rows or fields in reverse order. The read-only aliases `reverse_iterator` and `const_reverse_iterator` are identical, and `crbegin()` and `crend()` return the same iterators.
+For a nonempty result, `result.rbegin()->get< int >( 0 )` reads the first column of the last row as an integer.
+Reverse iteration uses `std::reverse_iterator` and preserves constant-time indexing.
 
 **Lifetime.** Keep the original result alive while using its iterators, rows or fields. A field iterator keeps its own slice coordinates, so it remains valid after a temporary row or slice is destroyed.
 

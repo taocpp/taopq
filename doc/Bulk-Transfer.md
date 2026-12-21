@@ -51,6 +51,7 @@ The reader is single-pass. Iterator copies share the same stream. Postfix increm
 Read the current row with `*it` or `it->member` before advancing. To retain data across reads, convert it to owning values such as `std::string`.
 
 Within the current row, `table_row` is a sized random-access range. Its public `const_iterator` yields `table_field` views by value, with the same indexing and [iteration semantics](Result.md#query-results) as a query row.
+Use `row.rbegin()` and `row.rend()` to visit fields from last to first within a row or slice. The reader itself remains forward-only and single-pass.
 Advancing a field iterator leaves previously obtained field views unchanged.
 
 Fields and field iterators survive a temporary row or slice. All row and field views and field iterators expire when the reader reads again, cancels the transfer or is destroyed.
@@ -215,6 +216,8 @@ namespace tao::pq
 
       using const_iterator = internal::view_iterator< table_row, value_type >;
       using iterator = const_iterator;
+      using const_reverse_iterator = std::reverse_iterator< const_iterator >;
+      using reverse_iterator = const_reverse_iterator;
 
       auto slice( const std::size_t offset, const std::size_t in_columns ) const -> table_row;
 
@@ -226,6 +229,12 @@ namespace tao::pq
 
       auto cbegin() const -> const_iterator;
       auto cend() const -> const_iterator;
+
+      auto rbegin() const noexcept -> const_reverse_iterator;
+      auto rend() const noexcept -> const_reverse_iterator;
+
+      auto crbegin() const noexcept -> const_reverse_iterator;
+      auto crend() const noexcept -> const_reverse_iterator;
 
       bool is_null( const std::size_t column ) const;
       auto get( const std::size_t column ) const -> const char*;

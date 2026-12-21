@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <format>
+#include <iterator>
 #include <optional>
 #include <stdexcept>
 #include <tuple>
@@ -58,6 +59,8 @@ namespace tao::pq
 
       using const_iterator = internal::view_iterator< table_row, value_type >;
       using iterator = const_iterator;
+      using const_reverse_iterator = std::reverse_iterator< const_iterator >;
+      using reverse_iterator = const_reverse_iterator;
 
       friend const_iterator;
 
@@ -79,6 +82,26 @@ namespace tao::pq
       [[nodiscard]] auto cend() const noexcept
       {
          return end();
+      }
+
+      [[nodiscard]] auto rbegin() const noexcept -> const_reverse_iterator
+      {
+         return const_reverse_iterator( end() );
+      }
+
+      [[nodiscard]] auto rend() const noexcept -> const_reverse_iterator
+      {
+         return const_reverse_iterator( begin() );
+      }
+
+      [[nodiscard]] auto crbegin() const noexcept
+      {
+         return rbegin();
+      }
+
+      [[nodiscard]] auto crend() const noexcept
+      {
+         return rend();
       }
 
       [[nodiscard]] auto is_null( const std::size_t column ) const -> bool;
