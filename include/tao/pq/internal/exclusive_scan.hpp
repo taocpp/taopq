@@ -5,7 +5,9 @@
 #ifndef TAO_PQ_INTERNAL_EXCLUSIVE_SCAN_HPP
 #define TAO_PQ_INTERNAL_EXCLUSIVE_SCAN_HPP
 
+#include <array>
 #include <cstddef>
+#include <numeric>
 #include <utility>
 
 namespace tao::pq::internal
@@ -16,10 +18,13 @@ namespace tao::pq::internal
    template< typename T, T... Ns, std::size_t... Is >
    struct exclusive_scan< std::integer_sequence< T, Ns... >, std::index_sequence< Is... > >
    {
-      template< std::size_t I >
-      static constexpr T partial_sum = ( T( 0 ) + ... + ( ( Is < I ) ? Ns : T( 0 ) ) );
+      static constexpr auto offsets = []() consteval {
+         std::array< T, sizeof...( Ns ) > values{ Ns... };
+         std::exclusive_scan( values.begin(), values.end(), values.begin(), T{} );
+         return values;
+      }();
 
-      using type = std::integer_sequence< T, partial_sum< Is >... >;
+      using type = std::integer_sequence< T, offsets[ Is ]... >;
    };
 
    template< typename S >

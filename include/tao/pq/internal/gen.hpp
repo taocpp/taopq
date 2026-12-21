@@ -5,40 +5,43 @@
 #ifndef TAO_PQ_INTERNAL_GEN_HPP
 #define TAO_PQ_INTERNAL_GEN_HPP
 
+#include <array>
 #include <cstddef>
 #include <utility>
 
-#include <tao/pq/internal/exclusive_scan.hpp>
-
 namespace tao::pq::internal
 {
-   template< typename, typename, typename >
-   struct make;
+   template< typename, std::size_t... Ns >
+   struct parameter_indices;
 
-   template< std::size_t... Is,
-             std::size_t... Js,
-             std::size_t... Ns >
-   struct make< std::index_sequence< Is... >,
-                std::index_sequence< Js... >,
-                std::index_sequence< Ns... > >
+   template< std::size_t... Is, std::size_t... Ns >
+   struct parameter_indices< std::index_sequence< Is... >, Ns... >
    {
-      template< std::size_t I >
-      static constexpr std::size_t outer = ( 0 + ... + ( ( Ns <= I ) ? 1 : 0 ) ) - 1;
+      struct index
+      {
+         std::size_t outer;
+         std::size_t inner;
+      };
 
-      template< std::size_t J >
-      static constexpr std::size_t select = ( 0 + ... + ( ( Js == J ) ? Ns : 0 ) );
+      // Map each flattened column to its parameter and the column within it.
+      static constexpr auto indices = []() consteval {
+         constexpr std::array< std::size_t, sizeof...( Ns ) > widths{ Ns... };
+         std::array< index, sizeof...( Is ) > result{};
+         std::size_t pos = 0;
+         for( std::size_t i = 0; i < widths.size(); ++i ) {
+            for( std::size_t j = 0; j < widths[ i ]; ++j ) {
+               result[ pos++ ] = { i, j };
+            }
+         }
+         return result;
+      }();
 
-      template< std::size_t I >
-      static constexpr std::size_t inner = I - select< outer< I > >;
-
-      using outer_sequence = std::index_sequence< outer< Is >... >;
-      using inner_sequence = std::index_sequence< inner< Is >... >;
+      using outer_sequence = std::index_sequence< indices[ Is ].outer... >;
+      using inner_sequence = std::index_sequence< indices[ Is ].inner... >;
    };
 
    template< std::size_t... Ns >
-   using gen = make< std::make_index_sequence< ( 0 + ... + Ns ) >,
-                     std::make_index_sequence< sizeof...( Ns ) >,
-                     exclusive_scan_t< std::index_sequence< Ns... > > >;
+   using gen = parameter_indices< std::make_index_sequence< ( 0 + ... + Ns ) >, Ns... >;
 
 }  // namespace tao::pq::internal
 

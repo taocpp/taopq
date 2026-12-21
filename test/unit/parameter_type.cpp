@@ -5,6 +5,7 @@
 #include "utils/macros.hpp"
 
 #include <array>
+#include <concepts>
 #include <limits>
 #include <list>
 #include <memory>
@@ -20,6 +21,15 @@
 #include <vector>
 
 #include <tao/pq.hpp>
+#include <tao/pq/internal/gen.hpp>
+
+using empty_indices = tao::pq::internal::gen<>;
+static_assert( std::same_as< empty_indices::outer_sequence, std::index_sequence<> > );
+static_assert( std::same_as< empty_indices::inner_sequence, std::index_sequence<> > );
+
+using mixed_indices = tao::pq::internal::gen< 0, 2, 0, 1, 3, 0 >;
+static_assert( std::same_as< mixed_indices::outer_sequence, std::index_sequence< 1, 1, 3, 4, 4, 4 > > );
+static_assert( std::same_as< mixed_indices::inner_sequence, std::index_sequence< 0, 1, 0, 0, 1, 2 > > );
 
 static_assert( std::is_nothrow_default_constructible_v< tao::pq::parameter<> > );
 static_assert( std::is_nothrow_destructible_v< tao::pq::parameter<> > );

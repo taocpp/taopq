@@ -91,6 +91,13 @@ namespace
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
 
+      {
+         using nested_type = std::pair< std::tuple< int, int, int >, std::pair< int, int > >;
+         const nested_type nested{ { 1, 2, 3 }, { 4, 5 } };
+         const auto result = connection->execute( "SELECT $1::int, $2::int, $3::int, $4::int, $5::int, $6::int", nested, 6 );
+         TEST_ASSERT( result.tuple< nested_type, int >() == std::tuple( nested, 6 ) );
+      }
+
       connection->execute( "DROP TABLE IF EXISTS tao_traits_test" );
       connection->execute( "CREATE TABLE tao_traits_test ( a INTEGER PRIMARY KEY, b INTEGER, c INTEGER, d INTEGER )" );
 

@@ -39,33 +39,33 @@ public:
    static constexpr bool self_contained = first_t::self_contained && second_t::self_contained;
 
    template< std::size_t I >
-   [[nodiscard]] constexpr auto type() const noexcept( noexcept( std::get< gen::template outer< I > >( m_pair ).template type< gen::template inner< I > >() ) ) -> oid
+   [[nodiscard]] constexpr auto type() const noexcept( noexcept( std::get< gen::indices[ I ].outer >( m_pair ).template type< gen::indices[ I ].inner >() ) ) -> oid
    {
-      return std::get< gen::template outer< I > >( m_pair ).template type< gen::template inner< I > >();
+      return std::get< gen::indices[ I ].outer >( m_pair ).template type< gen::indices[ I ].inner >();
    }
 
    template< std::size_t I >
-   [[nodiscard]] constexpr auto value() const noexcept( noexcept( std::get< gen::template outer< I > >( m_pair ).template value< gen::template inner< I > >() ) ) -> const char*
+   [[nodiscard]] constexpr auto value() const noexcept( noexcept( std::get< gen::indices[ I ].outer >( m_pair ).template value< gen::indices[ I ].inner >() ) ) -> const char*
    {
-      return std::get< gen::template outer< I > >( m_pair ).template value< gen::template inner< I > >();
+      return std::get< gen::indices[ I ].outer >( m_pair ).template value< gen::indices[ I ].inner >();
    }
 
    template< std::size_t I >
-   [[nodiscard]] constexpr auto length() const noexcept( noexcept( std::get< gen::template outer< I > >( m_pair ).template length< gen::template inner< I > >() ) ) -> int
+   [[nodiscard]] constexpr auto length() const noexcept( noexcept( std::get< gen::indices[ I ].outer >( m_pair ).template length< gen::indices[ I ].inner >() ) ) -> int
    {
-      return std::get< gen::template outer< I > >( m_pair ).template length< gen::template inner< I > >();
+      return std::get< gen::indices[ I ].outer >( m_pair ).template length< gen::indices[ I ].inner >();
    }
 
    template< std::size_t I >
-   [[nodiscard]] constexpr auto format() const noexcept( noexcept( std::get< gen::template outer< I > >( m_pair ).template format< gen::template inner< I > >() ) ) -> int
+   [[nodiscard]] constexpr auto format() const noexcept( noexcept( std::get< gen::indices[ I ].outer >( m_pair ).template format< gen::indices[ I ].inner >() ) ) -> int
    {
-      return std::get< gen::template outer< I > >( m_pair ).template format< gen::template inner< I > >();
+      return std::get< gen::indices[ I ].outer >( m_pair ).template format< gen::indices[ I ].inner >();
    }
 
    template< std::size_t I >
    void copy_to( std::string& data ) const
    {
-      std::get< gen::template outer< I > >( m_pair ).template copy_to< gen::template inner< I > >( data );
+      std::get< gen::indices[ I ].outer >( m_pair ).template copy_to< gen::indices[ I ].inner >( data );
    }
 };
 
