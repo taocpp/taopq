@@ -10,6 +10,7 @@
 # For that reason it is disabled, but it should be enabled
 # manually from time to time.
 
+# Prefer anonymous namespaces (misc-use-anonymous-namespace) over LLVM's static functions.
 Checks: >-
   bugprone-*,
   -bugprone-easily-swappable-parameters,
@@ -21,6 +22,7 @@ Checks: >-
   google-global-names-in-headers,
   google-readability-casting,
   llvm-*,
+  -llvm-prefer-static-over-anonymous-namespace,
   misc-*,
   -misc-include-cleaner,
   -misc-non-private-member-variables-in-classes,
@@ -38,6 +40,8 @@ Checks: >-
   -readability-non-const-parameter,
 
 CheckOptions:
+  # Require trailing return types on functions while allowing lambdas to deduce theirs.
+  - { key: modernize-use-trailing-return-type.TransformLambdas, value: none }
   - { key: readability-identifier-naming.ClassCase,     value: lower_case }
   - { key: readability-identifier-naming.FunctionCase,  value: lower_case }
   - { key: readability-identifier-naming.ParameterCase, value: lower_case }

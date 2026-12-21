@@ -48,6 +48,7 @@ namespace tao::pq
          }
          catch( const pq::query_canceled& ) {
             // Cancellation reached the server before COPY completed.
+            return;
          }
       }
    }
@@ -84,7 +85,8 @@ namespace tao::pq
       return {};
    }
 
-   auto table_reader::parse_data() noexcept -> bool
+   // check_result() reserves one pointer per column before parsing any rows.
+   auto table_reader::parse_data() noexcept -> bool  // NOLINT(bugprone-exception-escape)
    {
       // Parsing modifies the buffer in place. Only a new read clears the fields.
       if( has_data() ) {
@@ -95,7 +97,7 @@ namespace tao::pq
          return false;
       }
       char* write = read;
-      char* begin = write;
+      const char* begin = write;
       while( auto* pos = std::strpbrk( read, "\t\\\n" ) ) {
          if( write == read ) {
             write = pos;

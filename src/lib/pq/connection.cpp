@@ -420,7 +420,7 @@ namespace tao::pq
    {
       while( true ) {
          const auto read_data = [ & ] {
-#if defined( __cpp_lib_out_ptr )
+#ifdef __cpp_lib_out_ptr
             return PQgetCopyData( m_pgconn.get(), std::out_ptr( buffer ), 1 );
 #else
             char* ptr = nullptr;

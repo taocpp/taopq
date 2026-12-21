@@ -11,7 +11,7 @@
 #include <string>
 #include <utility>
 
-#if defined( _WIN32 )
+#ifdef _WIN32
 #include <winsock2.h>
 #else
 #include <poll.h>
@@ -41,7 +41,7 @@ namespace tao::pq::internal
       [[nodiscard]] auto errno_to_string( const int e ) -> std::string
       {
          char buffer[ 256 ];
-#if defined( _WIN32 )
+#ifdef _WIN32
 #ifdef _MSC_VER
          return errno_result_to_string( e, buffer, strerror_s( buffer, e ) );
 #else
@@ -57,7 +57,7 @@ namespace tao::pq::internal
 
    auto poll( const int socket, const bool wait_for_write, const int timeout_ms ) -> pq::poll::status
    {
-#if defined( _WIN32 )
+#ifdef _WIN32
 
       const short events = POLLIN | ( wait_for_write ? POLLOUT : 0 );
       WSAPOLLFD pfd = { static_cast< SOCKET >( socket ), events, 0 };
