@@ -25,7 +25,7 @@ namespace tao::pq::internal
    namespace
    {
       // LCOV_EXCL_START
-      [[nodiscard, maybe_unused]] auto errno_result_to_string( const int e, char* buffer, int result ) -> std::string
+      [[nodiscard, maybe_unused]] auto errno_result_to_string( const int e, const char* buffer, int result ) -> std::string
       {
          if( result == 0 ) {
             return buffer;
@@ -33,7 +33,7 @@ namespace tao::pq::internal
          return std::format( "unknown error code {}", e );
       }
 
-      [[nodiscard, maybe_unused]] auto errno_result_to_string( const int /*unused*/, char* /*unused*/, char* result ) -> std::string
+      [[nodiscard, maybe_unused]] auto errno_result_to_string( const int /*unused*/, const char* /*unused*/, const char* result ) -> std::string
       {
          return result;
       }

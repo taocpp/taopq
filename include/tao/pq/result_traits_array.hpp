@@ -24,10 +24,8 @@ namespace tao::pq
       [[nodiscard]] auto parse_unquoted( const char*& value ) -> std::string;
 
       template< typename T >
-      [[nodiscard]] auto parse( const char*& value ) -> T
+      [[nodiscard]] auto convert_array_element( std::string&& input, const bool quoted ) -> T
       {
-         const bool quoted = *value == '"';
-         auto input = quoted ? parse_quoted( ++value ) : parse_unquoted( value );
          if( !quoted && input == "NULL" ) {
             if constexpr( requires { result_traits< T >::null(); } ) {
                return result_traits< T >::null();
@@ -42,6 +40,13 @@ namespace tao::pq
          else {
             return result_traits< T >::from( input.c_str() );
          }
+      }
+
+      template< typename T >
+      [[nodiscard]] auto parse( const char*& value ) -> T
+      {
+         const bool quoted = *value == '"';
+         return convert_array_element< T >( quoted ? parse_quoted( ++value ) : parse_unquoted( value ), quoted );
       }
 
       template< typename T >

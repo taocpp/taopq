@@ -65,7 +65,7 @@ namespace tao::pq
       friend class internal::nested_subtransaction;
 
       std::unique_ptr< PGconn, decltype( &PQfinish ) > m_pgconn;
-      transaction_base* m_current_transaction;
+      transaction_base* m_current_transaction = nullptr;
       // libpq can retain a non-pipelined query's result mode until the next regular send.
       bool m_streaming_mode = false;
       std::optional< std::chrono::milliseconds > m_timeout;

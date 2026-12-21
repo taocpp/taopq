@@ -1614,7 +1614,7 @@ namespace tao::pq
 
    namespace internal
    {
-      [[noreturn]] void throw_sqlstate( PGresult* pgresult );
+      [[noreturn]] void throw_sqlstate( const PGresult* pgresult );
       [[noreturn]] void throw_sqlstate( const char* error_message, const std::string_view sql_state );
 
    }  // namespace internal

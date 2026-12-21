@@ -51,14 +51,19 @@ namespace tao::pq::internal
       void push( std::unique_ptr< T >& up ) noexcept
       {
          this->v_on_return( *up );
-         if( this->v_is_valid( *up ) ) {
-            std::shared_ptr< T > sp( up.release(), deleter() );
-            const std::lock_guard lock( m_mutex );
-            // potentially throws -> calls abort() due to noexcept!
-            m_items.emplace_back( std::move( sp ) );
-         }
-         else {
+         if( !this->v_is_valid( *up ) ) {
             this->v_on_discard( *up );
+            return;
+         }
+
+         // Keep ownership if allocating the list node or shared control block fails.
+         std::unique_ptr< T, deleter > item( up.release() );
+         try {
+            const std::lock_guard lock( m_mutex );
+            m_items.emplace_back( std::move( item ) );
+         }
+         catch( ... ) {
+            this->v_on_discard( *item );
          }
       }
 

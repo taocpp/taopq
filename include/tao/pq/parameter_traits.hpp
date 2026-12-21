@@ -48,7 +48,7 @@ namespace tao::pq
             assert( static_cast< std::size_t >( result ) < N );
          }
          else if( std::isnan( v ) ) {
-#if defined( _MSC_VER )
+#ifdef _MSC_VER
             [[maybe_unused]] const auto result = strncpy_s( buffer, "NAN", N );
             assert( result == 0 );
 #else
@@ -56,7 +56,7 @@ namespace tao::pq
 #endif
          }
          else {
-#if defined( _MSC_VER )
+#ifdef _MSC_VER
             [[maybe_unused]] const auto result = strncpy_s( buffer, ( v < 0 ) ? "-INF" : "INF", N );
             assert( result == 0 );
 #else

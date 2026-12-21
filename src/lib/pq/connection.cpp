@@ -517,7 +517,6 @@ namespace tao::pq
 
    connection::connection( const private_key /*unused*/, const std::string& connection_info )
       : m_pgconn( PQconnectdb( connection_info.c_str() ), &PQfinish ),
-        m_current_transaction( nullptr ),
         m_poll( internal::poll )
    {
       if( !is_open() ) {

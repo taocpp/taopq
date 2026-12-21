@@ -175,7 +175,7 @@ Install callbacks on `log->connection_pool` to trace the pool itself. A connecti
 | `create_failed` | When creation throws after `create.before`, taoPQ calls `create_failed` instead of `create.result`. Use `std::current_exception()` to inspect the exception before taoPQ rethrows it. |
 | `borrow` | After applying defaults to a new or reused connection. |
 | `release` | When the last borrower releases the connection, before clearing callbacks and checking whether it can be reused. |
-| `discard` | When a connection fails validation on return, on checkout, or during `erase_invalid()`. |
+| `discard` | When a connection fails validation on return, on checkout, or during `erase_invalid()`, or when the pool cannot store a returned connection. |
 
 Every callback receives a `const tao::pq::connection_pool&`. All except `create.before` and `create_failed` also receive a `const tao::pq::connection&`. Use these references only during the callback. Callbacks run outside the pool's locks, so they can inspect `size()` and `attached()`.
 

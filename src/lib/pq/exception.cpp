@@ -22,7 +22,7 @@ namespace tao::pq
 
    namespace internal
    {
-      void throw_sqlstate( PGresult* pgresult )
+      void throw_sqlstate( const PGresult* pgresult )
       {
          const char* error_message = PQresultErrorMessage( pgresult );
          const char* sql_state = PQresultErrorField( pgresult, PG_DIAG_SQLSTATE );
