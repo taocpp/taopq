@@ -16,6 +16,17 @@ namespace
 {
    thread_local int allocations_before_failure = -1;
 
+   void check_allocation()
+   {
+      if( allocations_before_failure == 0 ) {
+         allocations_before_failure = -1;
+         throw std::bad_alloc();
+      }
+      if( allocations_before_failure > 0 ) {
+         --allocations_before_failure;
+      }
+   }
+
    int destroyed = 0;
 
    struct item
@@ -51,16 +62,20 @@ namespace
 
 }  // namespace
 
-// This executable replaces scalar allocation to fail once during the last borrower's reset.
+// Fail one scalar allocation during the last borrower's reset.
+#ifdef TAOPQ_TEST_WRAP_NEW
+extern "C" auto real_new( std::size_t ) -> void* asm( "__real__Znwm" );
+extern "C" auto wrap_new( std::size_t ) -> void* asm( "__wrap__Znwm" );
+
+extern "C" auto wrap_new( const std::size_t size ) -> void*
+{
+   check_allocation();
+   return real_new( size );
+}
+#else
 auto operator new( const std::size_t size ) -> void*
 {
-   if( allocations_before_failure == 0 ) {
-      allocations_before_failure = -1;
-      throw std::bad_alloc();
-   }
-   if( allocations_before_failure > 0 ) {
-      --allocations_before_failure;
-   }
+   check_allocation();
    if( auto* p = std::malloc( size == 0 ? 1 : size ) ) {
       return p;
    }
@@ -80,6 +95,8 @@ void operator delete( void* p, std::size_t ) noexcept
 {
    ::operator delete( p );
 }
+
+#endif
 
 auto main() -> int
 {

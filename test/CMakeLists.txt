@@ -24,6 +24,13 @@ taopq_add_tests(unit
   strtox
 )
 
+# Wrap scalar operator new on LP64 Linux so sanitizer runtimes retain their
+# allocation operators. _Znwm is operator new(unsigned long) in the Itanium ABI.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+  target_compile_definitions(taopq_test_pool_allocation PRIVATE TAOPQ_TEST_WRAP_NEW)
+  target_link_options(taopq_test_pool_allocation PRIVATE "LINKER:--wrap=_Znwm")
+endif()
+
 if(TAOPQ_TEST_UBSAN)
   taopq_add_tests(unit ubsan)
   # CTest treats an abort as a failure even with WILL_FAIL.
