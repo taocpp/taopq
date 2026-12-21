@@ -45,9 +45,23 @@ jobs:
       with:
         postgres-version: ${{ env.TAOPQ_TEST_SERVER_MAJOR }}
 
-    - uses: ilammy/msvc-dev-cmd@v1
-      with:
-        arch: x64
+    - name: Initialize Visual Studio x64 environment
+      shell: pwsh
+      run: |
+        $major = ${{ matrix.vs }}
+        $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
+        $installation = & $vswhere -latest -products '*' -version "[$major,$($major + 1))" `
+          -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        if (!$installation) {
+          throw "Visual Studio $major with x64 C++ tools was not found"
+        }
+
+        $before = [Environment]::GetEnvironmentVariables()
+        & "$installation/Common7/Tools/Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+
+        # Each subsequent step starts a fresh shell.
+        Get-ChildItem Env: | Where-Object { $before[$_.Name] -cne $_.Value } |
+          ForEach-Object { "$($_.Name)=$($_.Value)" } >> $env:GITHUB_ENV
 
     - name: Configure CMake project
       shell: pwsh
