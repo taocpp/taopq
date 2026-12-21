@@ -41,7 +41,6 @@ jobs:
     env:
       CXX: clang++
       CC: clang
-      TAOPQ_TEST_LIBPQ_MAJOR: '18'
       TAOPQ_TEST_SERVER_MAJOR: '18'
       TAOPQ_TEST_DATABASE: host=localhost dbname=postgres user=postgres password=postgres
 

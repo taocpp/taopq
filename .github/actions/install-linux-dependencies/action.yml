@@ -12,22 +12,35 @@ runs:
         PACKAGES: ${{ inputs.packages }}
       run: |
         major="${TAOPQ_TEST_LIBPQ_MAJOR:-}"
-        # Only Ubuntu 24.04 needs the PostgreSQL repository for libpq >= 17.
-        source /etc/os-release
-        if [[ "$VERSION_ID" == "24.04" ]]; then
-          component=main
-          if [[ "$major" == 17 ]]; then
-            component=17
-          fi
-          key=/etc/apt/keyrings/pgdg.asc
-          sudo curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$key"
-          echo "deb [signed-by=$key] https://apt.postgresql.org/pub/repos/apt $VERSION_CODENAME-pgdg $component" | sudo tee /etc/apt/sources.list.d/pgdg.list
-        fi
-        sudo apt-get update
         read -ra packages <<< "$PACKAGES"
-        if [[ -n "$major" ]]; then
-          packages+=("libpq-dev=$major.*" "libpq5=$major.*")
-        else
-          packages+=(libpq-dev)
+        installed_major() {
+          dpkg-query -W -f='${db:Status-Status} ${Version}\n' "$1" 2>/dev/null | awk -F '[ .]' '$1 == "installed" { print $2 }' || true
+        }
+
+        installed=$(installed_major libpq-dev)
+        if [[ -n "$major" && "$installed" != "$major" ]] || (( installed < 17 )); then
+          source /etc/os-release
+          if [[ "$VERSION_ID" == "24.04" ]]; then
+            component=main
+            if [[ "$major" == 17 ]]; then
+              component=17
+            fi
+            key=/etc/apt/keyrings/pgdg.asc
+            sudo curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$key"
+            echo "deb [signed-by=$key] https://apt.postgresql.org/pub/repos/apt $VERSION_CODENAME-pgdg $component" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          fi
+          if [[ -n "$major" ]]; then
+            runtime=$(installed_major libpq5)
+            if (( runtime > major )); then
+              packages+=(--allow-downgrades)
+            fi
+            packages+=("libpq-dev=$major.*" "libpq5=$major.*")
+          else
+            packages+=(libpq-dev)
+          fi
         fi
-        sudo apt-get install -y "${packages[@]}"
+
+        if (( ${#packages[@]} )); then
+          sudo apt-get update
+          sudo apt-get install -y "${packages[@]}"
+        fi

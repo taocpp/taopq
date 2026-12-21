@@ -69,11 +69,13 @@ The version requirements apply to major releases so that patch updates are picke
 |---|---|---|
 | 17 | 15 | GCC 13 on Ubuntu 24.04 |
 | 17 | 17 | macOS and Windows |
-| 18 | 18 | Ubuntu 26.04 compiler jobs, sanitizers and coverage |
+| 18 | 18 | GCC 15 on Ubuntu 26.04 x64 |
 | 19 | 15 | Clang 16 on Ubuntu 24.04 |
-| 19 | 19 | Remaining Ubuntu 24.04 compiler jobs |
+| 19 | 19 | Clang 18 with libstdc++ on Ubuntu 24.04 (default flags) |
 
-The minimum-CMake job also checks libpq 17 without a database server.
+Other Linux jobs reuse the installed libpq if it is at least version 17.
+The remaining compiler jobs use PostgreSQL 19 on Ubuntu 24.04 and PostgreSQL 18 on Ubuntu 26.04.
+Sanitizers and coverage use PostgreSQL 18. The minimum-CMake job runs without a server.
 
 ## Test an installation
 

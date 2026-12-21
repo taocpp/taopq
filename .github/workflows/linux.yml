@@ -26,20 +26,21 @@ jobs:
             server: 15
           - runner: ubuntu-24.04
             compiler: g++-13
-            libpq: 19
+            server: 19
             flags: -D_GLIBCXX_USE_CXX11_ABI=0
           - runner: ubuntu-24.04
             compiler: g++-14
-            libpq: 19
+            server: 19
           - runner: ubuntu-26.04
             compiler: g++-15
             libpq: 18
+            server: 18
           - runner: ubuntu-26.04-arm
             compiler: g++-15
-            libpq: 18
+            server: 18
           - runner: ubuntu-26.04
             compiler: g++-16
-            libpq: 18
+            server: 18
             packages: g++-16
           - runner: ubuntu-24.04
             compiler: clang++-16
@@ -48,36 +49,37 @@ jobs:
           - runner: ubuntu-24.04
             compiler: clang++-18
             libpq: 19
+            server: 19
           - runner: ubuntu-24.04
             compiler: clang++-18
-            libpq: 19
+            server: 19
             flags: -stdlib=libc++
             packages: libc++-18-dev
           - runner: ubuntu-24.04
             compiler: clang++-18
-            libpq: 19
+            server: 19
             flags: -fms-extensions
           - runner: ubuntu-26.04
             compiler: clang++-20
-            libpq: 18
+            server: 18
           - runner: ubuntu-26.04
             compiler: clang++-22
-            libpq: 18
+            server: 18
           - runner: ubuntu-26.04
             compiler: clang++-22
-            libpq: 18
+            server: 18
             flags: -stdlib=libc++
             packages: libc++-22-dev
           - runner: ubuntu-26.04
             compiler: clang++-22
-            libpq: 18
+            server: 18
             flags: -fms-extensions
 
     runs-on: ${{ matrix.runner }}
 
     services:
       postgres:
-        image: postgres:${{ matrix.server || matrix.libpq }}
+        image: postgres:${{ matrix.server }}
         env:
           POSTGRES_DB: postgres
           POSTGRES_PASSWORD: postgres
@@ -94,7 +96,7 @@ jobs:
     env:
       CXX: ${{ matrix.compiler }}
       TAOPQ_TEST_LIBPQ_MAJOR: ${{ matrix.libpq }}
-      TAOPQ_TEST_SERVER_MAJOR: ${{ matrix.server || matrix.libpq }}
+      TAOPQ_TEST_SERVER_MAJOR: ${{ matrix.server }}
       TAOPQ_TEST_DATABASE: host=localhost dbname=postgres user=postgres password=postgres
 
     steps:
@@ -127,7 +129,6 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       CXX: g++-13
-      TAOPQ_TEST_LIBPQ_MAJOR: '17'
     steps:
     - uses: actions/checkout@v5
     - uses: ./.github/actions/install-linux-dependencies
