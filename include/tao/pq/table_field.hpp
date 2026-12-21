@@ -21,12 +21,10 @@ namespace tao::pq
    private:
       friend class table_row;
 
-      table_reader* m_reader = nullptr;
-      std::size_t m_offset = 0;
-      std::size_t m_columns = 0;
-      std::size_t m_column = 0;
-
-      table_field() = default;
+      table_reader* m_reader;
+      std::size_t m_offset;
+      std::size_t m_columns;
+      std::size_t m_column;
 
       table_field( const table_row& source, std::size_t column ) noexcept;
       [[nodiscard]] auto row_view() const noexcept -> table_row;

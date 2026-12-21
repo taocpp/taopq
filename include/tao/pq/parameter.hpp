@@ -162,8 +162,6 @@ namespace tao::pq
          parameter::bind( std::forward< As >( as )... );
       }
 
-      ~parameter() = default;
-
       explicit parameter( const parameter& p )
       {
          parameter::bind( p );

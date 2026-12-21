@@ -141,8 +141,6 @@ namespace tao::pq
       void operator=( const connection& ) = delete;
       void operator=( connection&& ) = delete;
 
-      ~connection() = default;
-
       [[nodiscard]] static auto create( const std::string& connection_info ) -> std::shared_ptr< connection >;
 
       [[nodiscard]] auto error_message() const -> const char*;

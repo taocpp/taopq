@@ -39,7 +39,7 @@ namespace tao::pq
       large_object( const std::shared_ptr< transaction >& transaction, const oid id, const std::ios_base::openmode m );
 
       large_object( const large_object& ) = delete;
-      large_object( large_object&& other ) noexcept;
+      large_object( large_object&& ) noexcept = default;
 
       ~large_object();
 

@@ -22,13 +22,11 @@ namespace tao::pq
    private:
       friend class row;
 
-      const result* m_result = nullptr;
-      std::size_t m_row = 0;
-      std::size_t m_offset = 0;
-      std::size_t m_columns = 0;
-      std::size_t m_column = 0;
-
-      field() = default;
+      const result* m_result;
+      std::size_t m_row;
+      std::size_t m_offset;
+      std::size_t m_columns;
+      std::size_t m_column;
 
       field( const row& source, std::size_t column ) noexcept;
       [[nodiscard]] auto row_view() const noexcept -> row;

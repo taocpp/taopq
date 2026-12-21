@@ -19,6 +19,11 @@
 
 namespace
 {
+   static_assert( !std::is_default_constructible_v< tao::pq::field > );
+   static_assert( std::is_trivially_copyable_v< tao::pq::field > );
+   static_assert( !std::is_default_constructible_v< tao::pq::table_field > );
+   static_assert( std::is_trivially_copyable_v< tao::pq::table_field > );
+
    void check_slice( const auto& row )
    {
       auto source = row.slice( 1, 3 );

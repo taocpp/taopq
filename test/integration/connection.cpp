@@ -9,12 +9,17 @@
 #include <chrono>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 
 #include <tao/pq.hpp>
 
 namespace
 {
+   static_assert( std::is_nothrow_destructible_v< tao::pq::connection > );
+   static_assert( !std::is_copy_constructible_v< tao::pq::connection > );
+   static_assert( !std::is_move_constructible_v< tao::pq::connection > );
+
    // LCOV_EXCL_START
    auto my_poll( const int /*unused*/, const bool /*unused*/, const int /*unused*/ ) -> tao::pq::poll::status
    {

@@ -94,11 +94,6 @@ namespace tao::pq
       }
    }
 
-   large_object::large_object( large_object&& other ) noexcept
-      : m_transaction( std::move( other.m_transaction ) ),
-        m_fd( other.m_fd )
-   {}
-
    large_object::~large_object()
    {
       try {

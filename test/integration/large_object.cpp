@@ -18,6 +18,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -25,6 +26,10 @@
 
 namespace
 {
+   static_assert( std::is_nothrow_move_constructible_v< tao::pq::large_object > );
+   static_assert( !std::is_copy_constructible_v< tao::pq::large_object > );
+   static_assert( std::is_nothrow_destructible_v< tao::pq::large_object > );
+
    template< typename R, typename T >
    void test( const std::shared_ptr< tao::pq::connection >& connection, const T& data )
    {
@@ -160,6 +165,7 @@ namespace
          const auto oid = tao::pq::large_object::create( transaction );
          tao::pq::large_object lo( transaction, oid, std::ios_base::in | std::ios_base::out );
          tao::pq::large_object lo2 = std::move( lo );
+         TEST_ASSERT( lo2.tell() == 0 );
          lo = std::move( lo2 );
          TEST_ASSERT( lo.tell() == 0 );
          lo.resize( 42 );
