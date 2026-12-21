@@ -33,7 +33,15 @@ namespace tao::pq
    class result final
    {
    public:
-      using const_iterator = internal::view_iterator< result, row, const result* >;
+      using value_type = row;
+      using size_type = std::size_t;
+      using difference_type = std::ptrdiff_t;
+
+      using reference = value_type;
+      using const_reference = value_type;
+
+      using const_iterator = internal::view_iterator< result, value_type, const result* >;
+      using iterator = const_iterator;
 
       // non-query result access
       bool has_rows_affected() const noexcept;
@@ -159,7 +167,15 @@ namespace tao::pq
    class row
    {
    public:
-      using const_iterator = internal::view_iterator< row, field >;
+      using value_type = field;
+      using size_type = std::size_t;
+      using difference_type = std::ptrdiff_t;
+
+      using reference = value_type;
+      using const_reference = value_type;
+
+      using const_iterator = internal::view_iterator< row, value_type >;
+      using iterator = const_iterator;
 
       auto slice( const std::size_t offset, const std::size_t in_columns ) const -> row;
 
@@ -273,6 +289,10 @@ auto tao::pq::result::rows_affected() const -> std::size_t;
 [Query results➚](https://www.postgresql.org/docs/current/queries-overview.html) are immutable data sets that support repeated iteration and random access. Copy-constructing a `tao::pq::result` shares its underlying PostgreSQL data. Its assignment operators are deleted.
 Both `result` and `row` are read-only, sized C++23 random-access ranges. Their public `const_iterator` types yield `row` and `field` views respectively.
 Dereferencing, indexing and advancing an iterator take constant time. They do not allocate, copy database values or increment reference counts.
+
+For `result`, `row` and [`table_row`](Bulk-Transfer.md), `iterator` is an alias for `const_iterator` because all three ranges are read-only.
+Both `reference` and `const_reference` name the same type as `value_type` because dereferencing returns a view by value.
+The unsigned `size_type` counts elements and the signed `difference_type` represents the distance between iterators.
 
 **Lifetime.** Keep the original result alive while using its iterators, rows or fields. A field iterator keeps its own slice coordinates, so it remains valid after a temporary row or slice is destroyed.
 

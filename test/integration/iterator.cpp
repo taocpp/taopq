@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <concepts>
+#include <cstddef>
 #include <iterator>
 #include <ranges>
 #include <type_traits>
@@ -29,6 +30,12 @@ namespace
 
    template< typename Range, typename Value >
    concept indexed_range = view_range< Range, Value > &&
+                           std::same_as< typename Range::value_type, Value > &&
+                           std::same_as< typename Range::size_type, std::size_t > &&
+                           std::same_as< typename Range::difference_type, std::ranges::range_difference_t< Range > > &&
+                           std::same_as< typename Range::iterator, typename Range::const_iterator > &&
+                           std::same_as< typename Range::reference, std::ranges::range_reference_t< Range > > &&
+                           std::same_as< typename Range::const_reference, std::ranges::range_reference_t< const Range > > &&
                            std::ranges::random_access_range< const Range > &&
                            std::ranges::sized_range< const Range > &&
                            !std::ranges::contiguous_range< Range > &&

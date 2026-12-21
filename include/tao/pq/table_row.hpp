@@ -49,7 +49,16 @@ namespace tao::pq
          return m_columns;
       }
 
-      using const_iterator = internal::view_iterator< table_row, table_field >;
+      using value_type = table_field;
+      using size_type = std::size_t;
+      using difference_type = std::ptrdiff_t;
+
+      using reference = value_type;
+      using const_reference = value_type;
+
+      using const_iterator = internal::view_iterator< table_row, value_type >;
+      using iterator = const_iterator;
+
       friend const_iterator;
 
       [[nodiscard]] auto begin() const noexcept -> const_iterator

@@ -206,7 +206,15 @@ namespace tao::pq
    class table_row
    {
    public:
-      using const_iterator = internal::view_iterator< table_row, table_field >;
+      using value_type = table_field;
+      using size_type = std::size_t;
+      using difference_type = std::ptrdiff_t;
+
+      using reference = value_type;
+      using const_reference = value_type;
+
+      using const_iterator = internal::view_iterator< table_row, value_type >;
+      using iterator = const_iterator;
 
       auto slice( const std::size_t offset, const std::size_t in_columns ) const -> table_row;
 

@@ -77,7 +77,15 @@ namespace tao::pq
          return size() == 0;
       }
 
-      using const_iterator = internal::view_iterator< result, row, const result* >;
+      using value_type = row;
+      using size_type = std::size_t;
+      using difference_type = std::ptrdiff_t;
+
+      using reference = value_type;
+      using const_reference = value_type;
+
+      using const_iterator = internal::view_iterator< result, value_type, const result* >;
+      using iterator = const_iterator;
 
       [[nodiscard]] auto begin() const noexcept -> const_iterator
       {

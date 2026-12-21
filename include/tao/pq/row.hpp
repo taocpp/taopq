@@ -60,7 +60,16 @@ namespace tao::pq
       [[nodiscard]] auto name( const std::size_t column ) const -> std::string;
       [[nodiscard]] auto index( const internal::zsv in_name ) const -> std::size_t;
 
-      using const_iterator = internal::view_iterator< row, field >;
+      using value_type = field;
+      using size_type = std::size_t;
+      using difference_type = std::ptrdiff_t;
+
+      using reference = value_type;
+      using const_reference = value_type;
+
+      using const_iterator = internal::view_iterator< row, value_type >;
+      using iterator = const_iterator;
+
       friend const_iterator;
 
       [[nodiscard]] auto begin() const noexcept -> const_iterator
