@@ -9,7 +9,6 @@
 #include <cstddef>
 #include <iterator>
 #include <type_traits>
-#include <utility>
 
 namespace tao::pq::internal
 {
@@ -110,12 +109,6 @@ namespace tao::pq::internal
       {
          m_index -= n;
          return *this;
-      }
-
-      friend constexpr void swap( view_iterator& lhs, view_iterator& rhs ) noexcept
-      {
-         std::swap( lhs.m_source, rhs.m_source );
-         std::swap( lhs.m_index, rhs.m_index );
       }
 
       [[nodiscard]] friend constexpr auto operator+( view_iterator it, const difference_type n ) noexcept -> view_iterator

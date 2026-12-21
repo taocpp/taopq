@@ -131,11 +131,6 @@ namespace tao::pq
             ++*this;
          }
 
-         friend void swap( const_iterator& lhs, const_iterator& rhs ) noexcept
-         {
-            std::swap( lhs.m_reader, rhs.m_reader );
-         }
-
          [[nodiscard]] auto operator==( const const_iterator& ) const noexcept -> bool = default;
       };
 

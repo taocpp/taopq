@@ -105,7 +105,8 @@ namespace
 
       auto it = last;
       auto copy = first;
-      swap( it, copy );
+      static_assert( noexcept( std::ranges::swap( it, copy ) ) );
+      std::ranges::swap( it, copy );
       TEST_ASSERT( copy == last );
       TEST_ASSERT( it++ == first );
       TEST_ASSERT( ++it == last - 1 );
@@ -208,7 +209,8 @@ namespace
       pq::table_reader reader( c->direct(), "COPY (VALUES (1, 2, 3, 4), (5, 6, 7, 8)) TO STDOUT" );
       auto current = reader.cend();
       auto copy = reader.cbegin();
-      swap( current, copy );
+      static_assert( noexcept( std::ranges::swap( current, copy ) ) );
+      std::ranges::swap( current, copy );
       TEST_ASSERT( copy == reader.end() );
       TEST_ASSERT( current != reader.cend() );
       check_fields( *current );
