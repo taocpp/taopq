@@ -15,7 +15,7 @@ env:
 
 jobs:
   clang-analyze:
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
 
     steps:
     - uses: actions/checkout@v5
@@ -25,7 +25,7 @@ jobs:
         packages: clang-tools
 
     - name: Configure CMake Project
-      run: scan-build cmake --preset ci -DTAOPQ_REPORT_VERSIONS=ON
+      run: scan-build --use-c++=clang++ cmake --preset ci -DTAOPQ_REPORT_VERSIONS=ON
 
     - name: Build and fail on static analyzer findings
-      run: scan-build --status-bugs cmake --build --preset ci
+      run: scan-build --use-c++=clang++ --status-bugs cmake --build --preset ci

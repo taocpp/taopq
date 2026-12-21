@@ -34,6 +34,8 @@ jobs:
     env:
       CMAKE_GENERATOR: Ninja
       CXX: ${{ matrix.compiler }}
+      TAOPQ_TEST_LIBPQ_MAJOR: '17'
+      TAOPQ_TEST_SERVER_MAJOR: '17'
       TAOPQ_TEST_DATABASE: host=localhost dbname=postgres user=postgres password=postgres
 
     steps:
@@ -41,7 +43,7 @@ jobs:
 
     - uses: ikalnytskyi/action-setup-postgres@v8
       with:
-        postgres-version: '17'
+        postgres-version: ${{ env.TAOPQ_TEST_SERVER_MAJOR }}
 
     - uses: ilammy/msvc-dev-cmd@v1
       with:
@@ -54,7 +56,7 @@ jobs:
           throw "Unexpected Visual Studio version: $env:VisualStudioVersion"
         }
         Write-Host "Visual Studio $env:VisualStudioVersion, MSVC tools $env:VCToolsVersion"
-        $pg = "$env:ProgramFiles/PostgreSQL/17/bin/pg_config.exe"
+        $pg = "$env:ProgramFiles/PostgreSQL/$env:TAOPQ_TEST_LIBPQ_MAJOR/bin/pg_config.exe"
         & $pg --version
         $compiler = (Get-Command -Name $env:CXX -CommandType Application).Path
         cmake --preset ci -DTAOPQ_REPORT_VERSIONS=ON `

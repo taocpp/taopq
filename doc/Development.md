@@ -40,6 +40,17 @@ ctest --test-dir build/unit -C Debug --output-on-failure --no-tests=error
 
 The `ubsan` preset enables `TAOPQ_TEST_UBSAN` to verify that sanitizer errors terminate the test process.
 
+## Formatting
+
+Use clang-format 22.x or 23.x locally with the repository's [`.clang-format`](../.clang-format).
+CI uses the latest available 23.x release. If the results differ, follow CI.
+
+Run this check from the repository root to verify all tracked C++ files without modifying them.
+
+```sh
+git ls-files -z -- '*.hpp' '*.cpp' | xargs -0 clang-format --dry-run --Werror
+```
+
 ## Checking toolchain versions
 
 CI configures builds with `-DTAOPQ_REPORT_VERSIONS=ON`.
@@ -47,6 +58,22 @@ CMake reports its version, generator, C++ compiler and compiler path.
 The build runs a small executable that prints the standard library version and the linked libpq version.
 If `TAOPQ_TEST_DATABASE` is set, it also queries the server version.
 To repeat the check after configuration, run `cmake --build --preset dev --target report_versions` for a development build with this option enabled.
+
+### PostgreSQL version coverage
+
+CI checks the linked libpq and connected server against `TAOPQ_TEST_LIBPQ_MAJOR` and `TAOPQ_TEST_SERVER_MAJOR`.
+Both checks are optional locally. Set `TAOPQ_TEST_DATABASE` when checking a server.
+The version requirements apply to major releases so that patch updates are picked up automatically.
+
+| libpq | PostgreSQL server | Jobs |
+|---|---|---|
+| 17 | 15 | GCC 13 on Ubuntu 24.04 |
+| 17 | 17 | macOS and Windows |
+| 18 | 18 | Ubuntu 26.04 compiler jobs, sanitizers and coverage |
+| 19 | 15 | Clang 16 on Ubuntu 24.04 |
+| 19 | 19 | Remaining Ubuntu 24.04 compiler jobs |
+
+The minimum-CMake job also checks libpq 17 without a database server.
 
 ## Test an installation
 

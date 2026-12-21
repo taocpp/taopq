@@ -30,13 +30,15 @@ jobs:
 
     env:
       CMAKE_GENERATOR: Ninja
+      TAOPQ_TEST_LIBPQ_MAJOR: '17'
+      TAOPQ_TEST_SERVER_MAJOR: '17'
       TAOPQ_TEST_DATABASE: host=localhost dbname=postgres user=postgres password=postgres
 
     steps:
     - uses: actions/checkout@v5
     - uses: ikalnytskyi/action-setup-postgres@v8
       with:
-        postgres-version: '17'
+        postgres-version: ${{ env.TAOPQ_TEST_SERVER_MAJOR }}
 
     - name: Select Homebrew LLVM 23 and libc++
       if: matrix.compiler == 'llvm@23'
@@ -51,7 +53,7 @@ jobs:
 
     - name: Configure CMake project
       run: |
-        pg="$(brew --prefix postgresql@17)/bin/pg_config"
+        pg="$(brew --prefix "postgresql@$TAOPQ_TEST_LIBPQ_MAJOR")/bin/pg_config"
         "$pg" --version
         cmake --preset ci -DTAOPQ_REPORT_VERSIONS=ON \
           -DPostgreSQL_INCLUDE_DIR="$("$pg" --includedir)" \

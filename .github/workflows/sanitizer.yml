@@ -20,11 +20,11 @@ jobs:
       matrix:
         preset: [asan, ubsan, tsan, lsan]
 
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
 
     services:
       postgres:
-        image: postgres:latest
+        image: postgres:18
         env:
           POSTGRES_DB: postgres
           POSTGRES_PASSWORD: postgres
@@ -41,12 +41,16 @@ jobs:
     env:
       CXX: clang++
       CC: clang
+      TAOPQ_TEST_LIBPQ_MAJOR: '18'
+      TAOPQ_TEST_SERVER_MAJOR: '18'
       TAOPQ_TEST_DATABASE: host=localhost dbname=postgres user=postgres password=postgres
 
     steps:
     - uses: actions/checkout@v5
 
     - uses: ./.github/actions/install-linux-dependencies
+      with:
+        packages: libclang-rt-dev
 
     - name: Configure CMake Project
       run: cmake --preset ${{ matrix.preset }} -DTAOPQ_REPORT_VERSIONS=ON

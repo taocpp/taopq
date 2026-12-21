@@ -20,7 +20,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:latest
+        image: postgres:18
         env:
           POSTGRES_DB: postgres
           POSTGRES_PASSWORD: postgres
@@ -35,6 +35,8 @@ jobs:
           --health-retries 5
 
     env:
+      TAOPQ_TEST_LIBPQ_MAJOR: '18'
+      TAOPQ_TEST_SERVER_MAJOR: '18'
       TAOPQ_TEST_DATABASE: host=localhost dbname=postgres user=postgres password=postgres
 
     steps:

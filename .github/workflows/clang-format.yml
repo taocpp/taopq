@@ -12,10 +12,18 @@ on:
 
 jobs:
   clang-format:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
 
     steps:
     - uses: actions/checkout@v5
-    - uses: DoozyX/clang-format-lint-action@v0.20
-      with:
-        extensions: 'hpp,cpp'
+
+    - name: Install clang-format
+      run: |
+        python3 -m venv "$RUNNER_TEMP/formatter"
+        "$RUNNER_TEMP/formatter/bin/pip" install 'clang-format==23.*'
+        echo "$RUNNER_TEMP/formatter/bin" >> "$GITHUB_PATH"
+
+    - name: Check formatting
+      run: |
+        clang-format --version
+        git ls-files -z -- '*.hpp' '*.cpp' | xargs -0 clang-format --dry-run --Werror
