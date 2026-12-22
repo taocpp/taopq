@@ -40,9 +40,19 @@ You can decide which options you want to use in your project, we just try to not
 
 * We require libpq 17 or newer at build time and at runtime. All builds support [chunked results➚](https://www.postgresql.org/docs/17/libpq-single-row-mode.html), single-row mode and pipelines.
 * This minimum applies to the client library. Chunk mode works with older PostgreSQL servers over protocol version 3.
-* We expect the database to use UTF-8 encoding. [Typed COPY](Bulk-Transfer.md#copy-format-and-encoding) also requires UTF-8 for the transferred data.
+* Both the database and the client connection must use [UTF-8](#text-encoding).
 * We expect the database to send `BYTEA` data in [`bytea` hex format➚](https://www.postgresql.org/docs/current/datatype-binary.html).
 * We expect the database connection to use [protocol version 3➚](https://www.postgresql.org/docs/current/protocol.html).
+
+### Text encoding
+
+Use UTF-8 for all text exchanged with PostgreSQL, including SQL statements, identifiers, text parameters and results, notification channels and payloads, and [typed COPY data](Bulk-Transfer.md#copy-format-and-encoding).
+Binary data such as `bytea` values can contain arbitrary bytes.
+
+taoPQ [checks both encodings when opening a connection](Connection.md#creating-a-connection).
+Keep `client_encoding` set to `UTF8` throughout the session, including in pool initializers.
+taoPQ does not monitor later changes, transcode text or validate every byte sequence for UTF-8.
+Convert text from other encodings before passing it to taoPQ.
 
 ---
 

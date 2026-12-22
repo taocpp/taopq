@@ -8,6 +8,7 @@
 
 #include <chrono>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -27,6 +28,42 @@ namespace
    }
    // LCOV_EXCL_STOP
 
+   void check_encoding_failure( const std::string& info, const std::string_view parameter )
+   {
+      const auto reject = [ parameter ]( const auto& open ) {
+         try {
+            std::ignore = open();
+            TEST_FAILED;
+         }
+         catch( const tao::pq::connection_error& e ) {
+            const std::string_view message = e.what();
+            TEST_ASSERT( message.contains( parameter ) );
+            TEST_ASSERT( message.contains( "UTF8" ) );
+         }
+      };
+      reject( [ & ] { return tao::pq::connection::create( info ); } );
+
+      tao::pq::connection_pool_options options;
+      options.initialize = []( tao::pq::connection& ) { TEST_FAILED; };
+      const auto pool = tao::pq::connection_pool::create( info, options );
+      reject( [ & ] { return pool->connection(); } );
+      TEST_ASSERT( pool->statistics().total() == 0 );
+      reject( [ & ] { return pool->add_connection(); } );
+      TEST_ASSERT( pool->statistics().total() == 0 );
+   }
+
+   void check_encodings( const std::string& info )
+   {
+      const bool uri = info.starts_with( "postgresql://" ) || info.starts_with( "postgres://" );
+      const auto separator = uri ? ( info.contains( '?' ) ? "&" : "?" ) : " ";
+      check_encoding_failure( info + separator + "client_encoding=LATIN1", "client_encoding" );
+
+      const auto other = tao::pq::internal::getenv( "TAOPQ_TEST_NON_UTF8_DATABASE", "" );
+      if( !other.empty() ) {
+         check_encoding_failure( other, "server_encoding" );
+      }
+   }
+
    void run()
    {
       using namespace std::chrono_literals;
@@ -39,6 +76,7 @@ namespace
 
       // open a connection
       const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+      check_encodings( connection_string );
       const auto connection = tao::pq::connection::create( connection_string );
       connection->set_timeout( 1s );
 

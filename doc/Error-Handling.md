@@ -262,6 +262,7 @@ Release an existing checkout, use a connection you already hold, or use [`try_bo
 ## Connection Errors
 
 A failed [connection attempt](Connection.md) throws `tao::pq::connection_error` when libpq provides only an error message.
+The same exception reports a missing or unsupported [database or client encoding](Connection.md#creating-a-connection) during connection creation.
 This type derives directly from `tao::pq::error`. Use `what()` for the message.
 
 PostgreSQL errors in SQLSTATE class `08` derive from `tao::pq::connection_exception`, which derives from `tao::pq::sql_error`.

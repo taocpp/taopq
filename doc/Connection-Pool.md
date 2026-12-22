@@ -207,6 +207,9 @@ const auto name = pool->execute( "find_user"_prepared, 42 ).as< std::string >();
 ```
 
 Creating the pool opens no connections. When checkout or `add_connection()` opens a new connection, the pool applies its timeout, polling callback and log handler, then calls `initialize` exactly once on that connection.
+Each new connection must pass the [UTF-8 checks](Connection.md#creating-a-connection) before initialization.
+If a check fails, the operation that opened the connection throws `tao::pq::connection_error`, releases the reserved slot and skips `initialize`.
+Set `client_encoding=UTF8` in the connection string if needed. The initializer runs too late to correct an unsupported encoding.
 The initializer can temporarily override these defaults. Before the first checkout, the pool clears notification handlers and any stored notification exception and applies the checkout defaults. This applies equally to on-demand creation, including `pool->execute()`, and to connections opened with `add_connection()`.
 PostgreSQL session state, including prepared statements, survives this reset.
 

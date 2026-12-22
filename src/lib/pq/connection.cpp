@@ -11,6 +11,7 @@
 #include <exception>
 #include <format>
 #include <functional>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -527,6 +528,13 @@ namespace tao::pq
          // note that we can not access the sqlstate after PQconnectdb(),
          // see https://stackoverflow.com/q/23349086/2073257
          throw pq::connection_error( error_message() );
+      }
+
+      for( const auto* name : { "server_encoding", "client_encoding" } ) {
+         const auto* value = PQparameterStatus( m_pgconn.get(), name );
+         if( !value || std::string_view( value ) != "UTF8" ) {
+            throw pq::connection_error( std::format( "taoPQ requires {} = UTF8 (reported: {})", name, value ? value : "unknown" ) );
+         }
       }
 
       if( PQsetnonblocking( m_pgconn.get(), 1 ) != 0 ) {

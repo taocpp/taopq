@@ -193,6 +193,18 @@ The connection string contains parameters and options, such as the server addres
 An empty string uses libpq defaults. If the string contains a NUL character, `create()` throws `std::invalid_argument` before attempting a connection. The exception message omits the connection string.
 Connection parameters that are not specified in the connection string can also be set via [environment variables➚](https://www.postgresql.org/docs/current/libpq-envars.html).
 
+taoPQ requires [UTF-8](Requirements.md#text-encoding) for both the database (`server_encoding`) and the connection (`client_encoding`).
+After libpq connects, taoPQ checks the reported settings without issuing SQL or changing the configuration.
+If either setting is missing or differs from `UTF8`, taoPQ closes the connection and throws `tao::pq::connection_error` identifying the setting.
+
+If your client defaults to another encoding, override it in the connection string.
+
+```c++
+const auto connection = tao::pq::connection::create( "dbname=example client_encoding=UTF8" );
+```
+
+This setting cannot change the database encoding. Keep the client encoding at `UTF8` for the lifetime of the connection.
+
 To configure polling on an open connection, call [`set_poll_callback()`](#customizable-poll-callback).
 
 The method returns a `std::shared_ptr<tao::pq::connection>` or, in case of an error, throws an exception.

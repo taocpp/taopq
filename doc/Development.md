@@ -52,6 +52,17 @@ The `pool_allocation` integration test injects allocation failures while opening
 
 The `ubsan` preset enables `TAOPQ_TEST_UBSAN` to verify that sanitizer errors terminate the test process.
 
+## Testing connection encodings
+
+Use a UTF-8 test database and a UTF-8 client connection. The `connection` test also requests a LATIN1 client to check that direct and pooled connections reject it.
+To exercise rejection of a non-UTF-8 database independently, optionally provide a second connection string.
+
+```sh
+createdb --template=template0 --locale=C --encoding=LATIN1 taopq_latin1
+export TAOPQ_TEST_NON_UTF8_DATABASE='dbname=taopq_latin1 client_encoding=UTF8'
+ctest --preset dev -R '^connection$'
+```
+
 ## Testing callback reentrancy
 
 The [recursion guard unit test](../test/unit/recursion_guard.cpp) checks that rejecting a nested call leaves the outer guard active and that returning or throwing clears the flag.
@@ -69,7 +80,7 @@ To check that a listener has stopped receiving messages, send a final message fr
 As in `check_channel_delivery()`, wait for delivery and check the entire sequence. This avoids relying on a delay to infer that a notification was absent.
 
 The channel delivery test sets the client encoding to UTF-8 on both connections so the 63-byte channel keeps its byte length on a UTF-8 database.
-Run `PGCLIENTENCODING=LATIN1 ctest --preset dev -R '^notifications$'` to verify that the test works with a different client default.
+If `PGCLIENTENCODING` specifies another default, include `client_encoding=UTF8` in `TAOPQ_TEST_DATABASE` so connection creation succeeds.
 
 For tests that need a specific delivery path, use `wait_for_input()` with the same five-second deadline across retries. Readability alone does not guarantee a complete notification.
 
