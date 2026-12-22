@@ -2,7 +2,9 @@
 
 Use `tao::pq::table_writer` to send rows with `COPY FROM STDIN` and `tao::pq::table_reader` to receive rows with `COPY TO STDOUT`. Use PostgreSQL's default text COPY format with the typed row APIs.
 
-Both constructors accept SQL strings or [prepared identifiers](Statement.md#prepared-statements) and require the current transaction. Passing a completed transaction or a parent with an active subtransaction throws `std::logic_error` before sending the COPY statement.
+Both constructors accept [SQL text](Statement.md#statement-types) or [prepared identifiers](Statement.md#prepared-statements) and require the current transaction.
+You can release the statement buffer as soon as the constructor returns, even if the transfer is still in progress.
+Passing a completed transaction or a parent with an active subtransaction throws `std::logic_error` before sending the COPY statement.
 
 The [statement parameter limit](Statement.md#positional-parameters) applies to arguments bound to the COPY command. Rows transferred by COPY do not count toward this limit.
 

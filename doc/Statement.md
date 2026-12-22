@@ -38,10 +38,10 @@ conn->prepare( "lookup", "SELECT $1::integer" );
 conn->execute( "lookup"_prepared, 42 );
 ```
 
-taoPQ copies SQL supplied as a `std::string_view`. It borrows other SQL text and prepared names for the duration of the call.
+taoPQ copies SQL supplied as a [string view](#string-views). It borrows other SQL text and prepared names for the duration of the call.
 Keep borrowed storage alive and its contents unchanged until the call returns.
 This also applies to code that runs during the call, including pool checkout callbacks, parameter conversions and logging callbacks.
-For example, a callback that captures the SQL string by reference must leave it untouched.
+For example, a callback that captures a borrowed SQL string by reference must leave it untouched.
 
 Temporary statements are safe. You can reuse a buffer as soon as `send()` returns, even before pipeline synchronization or result retrieval.
 For COPY, the statement is needed only until the reader or writer constructor returns.
@@ -53,8 +53,9 @@ should pass a supported type directly. Let the compiler deduce the statement typ
 
 The `tao::pq::text_type` concept is available from `<tao/pq/text_type.hpp>` and `<tao/pq.hpp>`.
 It constrains prepared statement names, the SQL argument of `prepare()`, column names and each argument of `connection::password()`.
-Pass the original string, pointer or array directly. Temporary strings are valid for the duration of the call.
+Pass the original string, view, pointer or array directly. Temporary strings are valid for the duration of the call.
 A `tao::pq::prepared` identifier satisfies `statement_type` but cannot be used as text.
+Bound parameter values follow their own [conversion rules](Parameter-Type-Conversion.md).
 
 The same validation applies to ordinary SQL sent through `execute()`, `send()` and COPY.
 Invalid input throws `std::invalid_argument` before the operation starts. In particular, `connection_pool::execute()` checks SQL before borrowing a connection.
@@ -91,9 +92,11 @@ query( *conn, std::string_view( buffer, sizeof( "SELECT 42" ) - 1 ) );
 query( *conn, std::as_const( buffer ) );  // Throws std::invalid_argument.
 ```
 
-taoPQ validates a view and copies its contents into terminated storage for libpq.
-This can allocate and allocation failures propagate to the caller. For repeated execution, keep a `std::string` to avoid copying SQL on each call.
-An empty or default-constructed view supplies empty text. It never represents SQL `NULL` and is invalid as a prepared name.
+### String views
+
+Pass a `std::string_view` directly when the text occupies part of a larger buffer.
+taoPQ validates and copies exactly the supplied range into NUL-terminated storage for libpq.
+Passing `view.data()` loses the length and requires a valid NUL-terminated string.
 
 ```c++
 using namespace std::string_view_literals;
@@ -102,9 +105,13 @@ const auto sql = "SELECT 42; SELECT 0"sv;
 conn->execute( sql.substr( 0, 9 ) );  // Sends only SELECT 42.
 ```
 
-Pass the view itself. Passing `view.data()` loses the length and requires a valid NUL-terminated string.
-Types that only convert implicitly to a view must supply the view explicitly.
-Bound parameter values follow their own [conversion rules](Parameter-Type-Conversion.md).
+The view must refer to valid storage when passed to taoPQ. For SQL, the copy happens before pool checkout,
+parameter conversion and logging. A [prepared identifier](#prepared-statements) owns its name even after the source buffer is destroyed.
+Copying can allocate and allocation failures propagate to the caller. For repeated execution, keep a `std::string` to avoid copying SQL on each call.
+
+An empty or default-constructed view supplies empty text. It never represents SQL `NULL`.
+An empty prepared name throws `std::invalid_argument`. Executing an empty query throws `tao::pq::error`, just like `execute( "" )`.
+For types that only convert implicitly to a view, construct the view explicitly.
 
 ## Positional Parameters
 

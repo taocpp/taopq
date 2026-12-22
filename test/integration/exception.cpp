@@ -98,6 +98,10 @@ namespace
       check_diagnostics( *connection );
 
       check_error( "unexpected empty query", [ & ] { connection->execute( "" ); } );
+      check_error( "unexpected empty query", [ & ] { connection->execute( std::string_view{} ); } );
+      // An empty prefix must not execute the query at data().
+      const auto prefix = std::string_view( "SELECT 1" ).substr( 0, 0 );
+      check_error( "unexpected empty query", [ & ] { connection->execute( prefix ); } );
       check_error( "unable to obtain result", [ & ] { std::ignore = connection->direct()->get_result(); } );
       check_error( "unable to switch to single row mode", [ & ] { connection->direct()->set_single_row_mode(); } );
       check_error( "unable to switch to chunk mode", [ & ] { connection->direct()->set_chunk_mode( 2 ); } );

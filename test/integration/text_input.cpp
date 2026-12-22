@@ -94,7 +94,7 @@ namespace
       const char sql[] = { 'S', 'E', 'L', 'E', 'C', 'T', ' ', '4', '2' };
       TEST_ASSERT( conn.execute( std::string_view( sql, sizeof( sql ) ) ).as< int >() == 42 );
       const auto query = "SELECT 42 AS answer; SELECT 0"sv.substr( 0, 19 );
-      const auto id = conn.prepare( "lookup_view_suffix"sv.substr( 0, 11 ), query );
+      const auto id = conn.prepare( std::string_view( "lookup_view_suffix"s ).substr( 0, 11 ), query );
       TEST_ASSERT( id.name() == "lookup_view" );
       const auto result = conn.execute( id );
       const auto column = "answer_suffix"sv.substr( 0, 6 );
@@ -114,6 +114,38 @@ namespace
       check_invalid( [ & ] { const table_reader reader( tr, "COPY bad\0"sv ); } );
       check_invalid( [ & ] { const table_writer writer( tr, "COPY bad\0"sv ); } );
       TEST_ASSERT( tr->execute( query ).at( 0 ).at( column ).as< int >() == 42 );
+      tr->send( std::string_view( "SELECT $1::integer + 1"s ), 41 );
+      TEST_ASSERT( tr->get_result().as< int >() == 42 );
+   }
+
+   void check_pool_views( const std::string_view info )
+   {
+      std::string sql = "SELECT 42";
+      const auto pool = connection_pool::create( info, { .initialize = [ & ]( connection& ) { sql.back() = '3'; } } );
+
+      // Validation and copying precede checkout, even for an already terminated view.
+      TEST_ASSERT( pool->execute( std::string_view( sql ) ).as< int >() == 42 );
+      TEST_ASSERT( sql == "SELECT 43" );
+      TEST_ASSERT( pool->execute( std::string_view( sql ) ).as< int >() == 43 );
+   }
+
+   void check_copy_views( connection& conn )
+   {
+      const auto tr = conn.direct();
+      tr->execute( "CREATE TEMP TABLE view_copy (value integer)" );
+      {
+         table_writer writer( tr, std::string_view( "COPY view_copy FROM STDIN"s ) );
+         writer.insert( 42 );
+         TEST_ASSERT( writer.commit() == 1 );
+      }
+      {
+         std::string sql = "COPY view_copy TO STDOUT";
+         const auto length = sql.size();
+         sql += " invalid suffix";
+         table_reader reader( tr, std::string_view( sql.data(), length ) );
+         sql.clear();
+         TEST_ASSERT( reader.vector< int >() == std::vector< int >{ 42 } );
+      }
    }
 
    void check_forwarding( connection& conn )
@@ -184,12 +216,18 @@ namespace
       sql[ 0 ] = '\0';  // The buffer can be reused before sync or result retrieval.
       pl->send( prepared( "add_one" ), 41 );
       pl->send( std::string( "SELECT 43" ) );
+      {
+         std::string source = "SELECT $1::integer + 1; SELECT 0";
+         pl->send( std::string_view( source ).substr( 0, source.find( ';' ) ), 43 );
+         source.clear();
+      }
       conn.reset_log_handler();
-      TEST_ASSERT( logged == std::vector< std::string >{ "SELECT $1::integer + $2::integer", "add_one", "SELECT 43" } );
+      TEST_ASSERT( logged == std::vector< std::string >{ "SELECT $1::integer + $2::integer", "add_one", "SELECT 43", "SELECT $1::integer + 1" } );
       pl->sync();
       TEST_ASSERT( pl->get_result().as< int >() == 41 );
       TEST_ASSERT( pl->get_result().as< int >() == 42 );
       TEST_ASSERT( pl->get_result().as< int >() == 43 );
+      TEST_ASSERT( pl->get_result().as< int >() == 44 );
       pl->consume_sync();
       pl->finish();
    }
@@ -220,10 +258,12 @@ namespace
       check_invalid( [ & ] { pool->execute( "SELECT 1\0ignored"s ); } );
       check_invalid( [ & ] { pool->execute( "SELECT 1\0ignored"sv ); } );
       TEST_ASSERT( pool->statistics().total() == 0 );
+      check_pool_views( info );
 
       const auto conn = connection::create( info );
       check_sql( *conn );
       check_views( *conn );
+      check_copy_views( *conn );
       check_forwarding( *conn );
       check_prepared_names( *conn );
       check_pipeline( *conn );

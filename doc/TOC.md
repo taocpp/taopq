@@ -60,6 +60,7 @@
   * [`execute()`](Statement.md#execute)
     * [Statement types](Statement.md#statement-types)
     * [Text arguments](Statement.md#text-arguments)
+    * [String views](Statement.md#string-views)
   * [Positional Parameters](Statement.md#positional-parameters)
   * [Multi-Query Commands](Statement.md#multi-query-commands)
   * [Prepared Statements](Statement.md#prepared-statements)

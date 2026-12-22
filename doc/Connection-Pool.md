@@ -551,7 +551,8 @@ Use separate pools for different security contexts unless your application relia
 You can [execute statements](Statement.md) on a connection pool directly, which is equivalent to borrowing a temporary connection (as if calling the `connection()`-method) and executing the statement on that [connection](Connection.md).
 After the statement was executed, the temporary connection is returned to the pool.
 
-`connection_pool::execute()` accepts SQL strings and [prepared statement identifiers](Statement.md#prepared-statements).
+`connection_pool::execute()` validates SQL and copies [string views](Statement.md#string-views) before checkout.
+Keep [borrowed SQL text](Statement.md#statement-types) and [prepared statement identifiers](Statement.md#prepared-statements) unchanged throughout the call, including during initialization.
 A prepared name resolves on whichever session the pool lends for that call. Use [initialization](#initializing-new-connections) to provide the same definition on every session, or borrow a single connection for both preparation and execution.
 A missing name raises `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`). The pool never retries on a different session.
 

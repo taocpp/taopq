@@ -87,6 +87,7 @@ Executing a statement on a connection object directly creates an implicit direct
 The `execute()`-method itself is documented in the [Statement](Statement.md) chapter.
 
 Use `send()` followed by `get_result()` to submit a statement and retrieve its result in separate calls. Outside pipeline mode, consume the result before sending the next statement on that connection.
+You can reuse the [SQL buffer](Statement.md#statement-types) as soon as `send()` returns, even before calling `sync()` on a pipeline.
 
 ### Streaming Query Results
 
