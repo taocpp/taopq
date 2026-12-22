@@ -19,7 +19,17 @@ tr->commit();
 
 `writer.commit()` finishes the COPY operation and returns the number of inserted rows. If you opened an explicit database transaction, commit it separately to keep the changes. `insert_raw()` sends data in the format specified by the COPY command. Use `insert()` to let taoPQ serialize and escape field values.
 
-Destroying a writer without calling `commit()` aborts the COPY operation. If PostgreSQL rejects the data, `commit()` throws and releases the writer's transaction guard. Roll back the enclosing transaction before continuing.
+An empty `insert_raw()` call on an active writer sends nothing. To write a row containing one empty text field in the default format, use `writer.insert( "" )` or `writer.insert_raw( "\n" )`.
+
+taoPQ sends large buffers in chunks of at most 1 MiB. You can pass a buffer larger than `INT_MAX` bytes to `insert_raw()` without splitting it yourself.
+Chunks can span rows or split a field or escape sequence. All chunks and retries for one call share a single timeout deadline.
+The writer reads directly from the supplied buffer during `insert_raw()`. The typed `insert()` API first serializes the whole row into the writer's buffer.
+
+If serialization throws, the writer remains usable because it has sent no part of the row.
+If sending data throws, the writer attempts to abort COPY, releases its transaction guard and rethrows the original exception.
+Further writes and `commit()` on that writer fail with `std::logic_error`. This prevents committing a partially sent buffer.
+
+Destroying a writer without calling `commit()` aborts the COPY operation. If PostgreSQL rejects the data, `commit()` throws and releases the writer's transaction guard. Roll back the enclosing transaction after a failed or aborted COPY before continuing.
 
 ## Reading Rows
 

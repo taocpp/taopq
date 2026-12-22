@@ -52,6 +52,7 @@ namespace tao::pq
       }
 
       void check_result();
+      void abort_copy() noexcept;
 
    public:
       template< typename... As >

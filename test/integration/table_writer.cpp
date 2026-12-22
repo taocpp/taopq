@@ -10,6 +10,7 @@
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
@@ -61,9 +62,49 @@ struct tao::pq::parameter_traits< buffer_probe >
 
 namespace
 {
+   constexpr std::size_t chunk_size = 1024 * 1024;
+
+   void test_copy_chunks( const std::shared_ptr< tao::pq::connection >& connection )
+   {
+      connection->execute( "CREATE TEMP TABLE copy_chunks ( value TEXT )" );
+      std::vector< std::size_t > accepted;
+      std::size_t requested = 0;
+      const auto log = std::make_shared< tao::pq::log >();
+      log->connection.put_copy_data.before = [ & ]( auto&, const std::size_t size ) {
+         TEST_ASSERT( size > 0 && size <= chunk_size );
+         requested = size;
+      };
+      log->connection.put_copy_data.result = [ & ]( auto&, const int result ) {
+         if( result == 1 ) {
+            accepted.push_back( requested );
+         }
+      };
+      connection->set_log_handler( log );
+
+      const std::string exact( chunk_size - 1, 'a' );
+      const std::string split( chunk_size, 'b' );
+      const std::string large = std::string( chunk_size - 1, 'c' ) + '\t' + std::string( chunk_size, 'd' );
+      tao::pq::table_writer writer( connection->direct(), "COPY copy_chunks FROM STDIN" );
+      writer.insert_raw( {} );
+      writer.insert_raw( "\n" );
+      writer.insert_raw( exact + '\n' );
+      writer.insert_raw( split + '\n' );
+      writer.insert( large );  // The escape sequence for the tab crosses a chunk boundary.
+      TEST_ASSERT( writer.commit() == 4 );
+      connection->reset_log_handler();
+      TEST_ASSERT( accepted == std::vector< std::size_t >{ 1, chunk_size, chunk_size, 1, chunk_size, chunk_size, 2 } );
+
+      const auto rows = connection->execute( "SELECT value FROM copy_chunks ORDER BY octet_length(value)" );
+      TEST_ASSERT( rows[ 0 ].as< std::string_view >().empty() );
+      TEST_ASSERT( rows[ 1 ].as< std::string_view >() == exact );
+      TEST_ASSERT( rows[ 2 ].as< std::string_view >() == split );
+      TEST_ASSERT( rows[ 3 ].as< std::string_view >() == large );
+   }
+
    void run()
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+      test_copy_chunks( connection );
       connection->execute( "DROP TABLE IF EXISTS tao_table_writer_test" );
       connection->execute( "CREATE TABLE tao_table_writer_test ( a INTEGER NOT NULL, b DOUBLE PRECISION, c TEXT )" );
 
@@ -160,16 +201,31 @@ namespace
       }
       {
          tao::pq::table_writer tw2( connection->direct(), "COPY tao_table_writer_test ( a, b, c ) FROM STDIN" );
-         tw2.insert_raw( "4\t0\tXXX\n" );
-         PQclear( PQexec( connection->underlying_raw_ptr(), "SELECT 42" ) );
-         int result = 0;
+         std::vector< int > results;
          const auto log = std::make_shared< tao::pq::log >();
-         log->connection.put_copy_data.result = [ &result ]( auto&, int r ) { result = r; };
+         log->connection.put_copy_data.result = [ & ]( auto&, int r ) {
+            if( r != 0 ) {
+               results.push_back( r );
+            }
+            if( r == 1 ) {
+               // Force COPY to end after the first chunk so the second write fails.
+               PQclear( PQexec( connection->underlying_raw_ptr(), "SELECT 42" ) );
+            }
+         };
          connection->set_log_handler( log );
-         TEST_THROWS( tw2.insert_raw( "5\t0\tXXX\n" ) );
-         TEST_ASSERT( result == -1 );
+         TEST_THROWS( tw2.insert_raw( "4\t0\t" + std::string( chunk_size, 'x' ) + '\n' ) );
          connection->reset_log_handler();
+         TEST_ASSERT( results == std::vector< int >{ 1, -1 } );
+         TEST_THROWS( tw2.insert_raw( "5\t0\tXXX\n" ) );
+         try {
+            std::ignore = tw2.commit();
+            TEST_FAILED;
+         }
+         catch( const std::logic_error& ) {
+            // The writer is already finished, so commit cannot send a COPY end marker.
+         }
       }
+      TEST_ASSERT( connection->execute( "SELECT COUNT(*) FROM tao_table_writer_test" ).as< std::size_t >() == 0 );
 
       connection->execute( "DROP TABLE tao_table_writer_test" );
    }

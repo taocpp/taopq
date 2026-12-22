@@ -22,8 +22,13 @@ namespace tao::pq
 {
    table_writer::~table_writer()
    {
-      if( m_transaction ) {
-         const auto& c = m_transaction->connection();
+      abort_copy();
+   }
+
+   void table_writer::abort_copy() noexcept
+   {
+      if( const auto guard = std::move( m_transaction ) ) {
+         const auto& c = guard->connection();
          try {
             std::ignore = c->finish_copy( connection::copy_end::abort, c->timeout_end() );
          }
@@ -43,7 +48,14 @@ namespace tao::pq
       if( !m_transaction ) {
          throw std::logic_error( "COPY writer already finished" );
       }
-      m_transaction->connection()->put_copy_data( data.data(), data.size() );
+      try {
+         m_transaction->connection()->put_copy_data( data );
+      }
+      catch( ... ) {
+         // Earlier chunks may already have been accepted. Never commit a partial write.
+         abort_copy();
+         throw;
+      }
    }
 
    auto table_writer::commit() -> std::size_t

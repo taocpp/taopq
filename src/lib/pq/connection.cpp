@@ -457,15 +457,19 @@ namespace tao::pq
       return connection::get_copy_data( buffer, timeout_end() );
    }
 
-   void connection::put_copy_data( const char* buffer, const std::size_t size )
+   void connection::put_copy_data( std::string_view data )
    {
+      constexpr std::size_t chunk_size = 1024 * 1024;
+      static_assert( std::in_range< int >( chunk_size ) );
       const auto end = timeout_end();
-      while( true ) {
-         const auto write_data = [ & ] { return PQputCopyData( m_pgconn.get(), buffer, static_cast< int >( size ) ); };
+      while( !data.empty() ) {
+         const auto size = std::min( data.size(), chunk_size );
+         const auto write_data = [ & ] { return PQputCopyData( m_pgconn.get(), data.data(), static_cast< int >( size ) ); };
          const auto result = internal::connection_log( m_log ).call( &events::put_copy_data, *this, write_data, size );
          switch( result ) {
             case 1:
-               return;
+               data.remove_prefix( size );
+               break;
 
                // LCOV_EXCL_START
             case 0:

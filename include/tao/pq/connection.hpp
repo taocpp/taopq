@@ -120,7 +120,7 @@ namespace tao::pq
       [[nodiscard]] auto get_copy_data( copy_buffer& buffer, const std::chrono::steady_clock::time_point end ) -> std::size_t;
       [[nodiscard]] auto get_copy_data( copy_buffer& buffer ) -> std::size_t;
 
-      void put_copy_data( const char* buffer, const std::size_t size );
+      void put_copy_data( std::string_view data );
       void put_copy_end( const char* error_message = nullptr );
 
       void clear_copy_data( const std::chrono::steady_clock::time_point end );

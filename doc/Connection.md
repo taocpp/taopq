@@ -482,10 +482,10 @@ The COPY `.before` callbacks on `log->connection` receive the connection and the
 | Operation | Additional `.before` argument | `.result` value |
 | --- | --- | --- |
 | `get_copy_data` | None | Positive byte count, `0` to retry, `-1` at end of data, `-2` on error |
-| `put_copy_data` | Requested byte count as `std::size_t` | `1` accepted, `0` to retry, `-1` on error |
+| `put_copy_data` | Requested byte count for this chunk as `std::size_t` | `1` accepted, `0` to retry, `-1` on error |
 | `put_copy_end` | A `bool` that is true for abort and false for normal completion | `1` accepted, `0` to retry, `-1` on error |
 
-Each retry produces another pair of callbacks. Count bytes written only when `put_copy_data.result` reports `1`. Read counts include rows drained during cleanup. The server's final COPY status is available through `get_result.result`, even when libpq accepted the end marker successfully.
+Each chunk and each retry produces a pair of callbacks. A large write can produce several pairs, while an empty `insert_raw()` produces none. Count bytes written only when `put_copy_data.result` reports `1`. Read counts include rows drained during cleanup. The server's final COPY status is available through `get_result.result`, even when libpq accepted the end marker successfully.
 
 ### Failure and Cleanup Events
 
@@ -499,7 +499,7 @@ Each callback receives a const reference to the object named by its group. For e
 | `transaction.destructor_rollback_failed` | An automatic rollback fails. |
 | `pipeline.destructor_finish_failed` | The destructor cannot exit pipeline mode. |
 | `table_reader.destructor_cleanup_failed` | Draining unread rows fails or the final COPY response reports a server error. |
-| `table_writer.destructor_cleanup_failed` | The destructor cannot complete the COPY abort. A successful abort is expected when a writer goes out of scope without a commit. |
+| `table_writer.destructor_cleanup_failed` | Automatic COPY abort fails during destruction or while handling a write failure. The original write exception still propagates. |
 | `large_object.destructor_close_failed` | The destructor cannot close a [large object descriptor](Large-Object.md#logging). |
 
 Use `std::current_exception()` inside a destructor failure callback to inspect the cleanup exception. If the destructor runs during stack unwinding, the original application exception continues to propagate.
