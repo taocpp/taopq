@@ -5,7 +5,9 @@
 #ifndef TAO_PQ_INTERNAL_ZSV_HPP
 #define TAO_PQ_INTERNAL_ZSV_HPP
 
+#include <concepts>
 #include <cstddef>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 
@@ -18,13 +20,43 @@ namespace tao::pq::internal
 
       zsv( std::nullptr_t ) = delete;
 
-      constexpr zsv( const char* v ) noexcept
+      // Preserve array bounds instead of letting the pointer overload win for literals.
+      template< typename T >
+         requires( std::same_as< T, const char* > || std::same_as< T, char* > )
+      constexpr zsv( const T& v )
          : value( v )
-      {}
+      {
+         if( !value ) {
+            throw std::invalid_argument( "null text pointer" );
+         }
+      }
 
-      zsv( const std::string& v ) noexcept
+      template< std::size_t N >
+      constexpr zsv( const char ( &v )[ N ] )
+         : value( v )
+      {
+         if( std::char_traits< char >::find( v, N, '\0' ) != v + N - 1 ) {
+            throw std::invalid_argument( "expected exactly one trailing NUL in text" );
+         }
+      }
+
+      // A mutable buffer may have unused capacity after its terminator.
+      template< std::size_t N >
+      constexpr zsv( char ( &v )[ N ] )
+         : value( v )
+      {
+         if( !std::char_traits< char >::find( v, N, '\0' ) ) {
+            throw std::invalid_argument( "unterminated text buffer" );
+         }
+      }
+
+      zsv( const std::string& v )
          : value( v.c_str() )
-      {}
+      {
+         if( v.contains( '\0' ) ) {
+            throw std::invalid_argument( "embedded NUL in text" );
+         }
+      }
 
       constexpr operator const char*() const noexcept
       {

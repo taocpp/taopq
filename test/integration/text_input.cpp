@@ -1,0 +1,122 @@
+// Copyright (c) 2026 Daniel Frey and Dr. Colin Hirsch
+// Distributed under the Boost Software License, Version 1.0.
+// (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
+
+#include "utils/getenv.hpp"
+#include "utils/macros.hpp"
+#include "utils/run.hpp"
+
+#include <cstddef>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <tuple>
+
+#include <tao/pq.hpp>
+
+namespace
+{
+   using namespace tao::pq;
+   using namespace std::string_literals;
+
+   template< typename T >
+   concept column_name = requires( const result& r, const T& name ) {
+      r.index( name );
+   };
+
+   static_assert( column_name< const char* > );
+   static_assert( column_name< std::string > );
+   static_assert( !column_name< std::nullptr_t > );
+   static_assert( !column_name< std::string_view > );
+
+   void check_invalid( const auto& operation )
+   {
+      try {
+         operation();
+         TEST_FAILED;
+      }
+      catch( const std::invalid_argument& e ) {
+         TEST_ASSERT( !std::string_view( e.what() ).contains( "secret" ) );
+      }
+   }
+
+   void check_sql( connection& conn )
+   {
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.send_query.before = []( const auto&... ) { TEST_FAILED; };
+      logger->connection.send_prepare.before = []( const auto&... ) { TEST_FAILED; };
+      conn.set_log_handler( logger );
+
+      const char* missing = nullptr;
+      const char padded[ 16 ] = "SELECT 1";
+      const char unterminated[] = { 'S', 'Q', 'L' };
+      char buffer[] = { 'S', 'Q', 'L' };
+      check_invalid( [ & ] { conn.execute( missing ); } );
+      check_invalid( [ & ] { conn.execute( padded ); } );
+      check_invalid( [ & ] { conn.execute( unterminated ); } );
+      check_invalid( [ & ] { conn.execute( buffer ); } );
+      check_invalid( [ & ] { conn.execute( "SELECT 1\0" ); } );
+      check_invalid( [ & ] { conn.execute( "SELECT 1\0ignored", 42 ); } );
+      check_invalid( [ & ] { conn.prepare( "lookup", "SELECT 1\0ignored"s ); } );
+
+      const auto sql = "SELECT 1\0ignored"s;
+      {
+         const auto tr = conn.direct();
+         check_invalid( [ & ] { tr->execute( sql ); } );
+         check_invalid( [ & ] { tr->send( sql ); } );
+         check_invalid( [ & ] { const table_reader reader( tr, sql ); } );
+         check_invalid( [ & ] { const table_writer writer( tr, sql ); } );
+      }
+      {
+         const auto pl = conn.pipeline();
+         check_invalid( [ & ] { pl->send( sql ); } );
+         pl->finish();
+      }
+      conn.reset_log_handler();
+      TEST_ASSERT( conn.is_idle() );
+
+      char query[ 64 ] = "SELECT 42";
+      query[ 12 ] = 'x';  // Unused buffer capacity.
+      TEST_ASSERT( conn.execute( query ).as< int >() == 42 );
+      const char* pointer = "SELECT 43\0ignored";
+      TEST_ASSERT( conn.execute( pointer ).as< int >() == 43 );
+      TEST_ASSERT( conn.execute( std::string( "SELECT 44" ) ).as< int >() == 44 );
+   }
+
+   void check_names( connection& conn )
+   {
+      const auto result = conn.execute( "SELECT 42 AS answer" );
+      const auto row = result.at( 0 );
+      const auto name = "answer\0ignored"s;
+      char* missing = nullptr;
+      check_invalid( [ & ] { std::ignore = result.index( name ); } );
+      check_invalid( [ & ] { std::ignore = row.index( missing ); } );
+      check_invalid( [ & ] { std::ignore = row.at( "answer\0ignored" ); } );
+      check_invalid( [ & ] { std::ignore = row[ name ]; } );
+      char buffer[ 16 ] = "answer";
+      TEST_ASSERT( row[ buffer ].as< int >() == 42 );
+      TEST_ASSERT( row[ 0 ].as< int >() == 42 );
+   }
+
+   void run()
+   {
+      const auto info = internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+      const auto pool = connection_pool::create( info, { .initialize = []( connection& ) { TEST_FAILED; } } );
+      check_invalid( [ & ] { pool->execute( "SELECT 1\0ignored"s ); } );
+      TEST_ASSERT( pool->statistics().total() == 0 );
+
+      const auto conn = connection::create( info );
+      check_sql( *conn );
+      check_names( *conn );
+      const auto invalid = "secret\0ignored"s;
+      check_invalid( [ & ] { std::ignore = conn->password( invalid, "user" ); } );
+      check_invalid( [ & ] { std::ignore = conn->password( "password", invalid ); } );
+      check_invalid( [ & ] { std::ignore = conn->password( "password", "user", invalid ); } );
+   }
+}  // namespace
+
+auto main() -> int
+{
+   return tao::pq::internal::run_test( run );
+}

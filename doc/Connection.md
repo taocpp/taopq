@@ -169,7 +169,8 @@ namespace tao::pq
 }
 ```
 
-:point_up: Note that `tao::pq::internal::zsv` is explained in the [Statement](Statement.md) chapter.
+The SQL argument to `prepare()` and the password, user and algorithm arguments to `password()` follow the
+[text argument rules](Statement.md#text-arguments). Validation errors omit the supplied values.
 
 ## Creating a Connection
 

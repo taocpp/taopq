@@ -64,6 +64,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     sql_diagnostics
     table_reader
     table_writer
+    text_input
     traits
     transaction
   )

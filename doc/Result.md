@@ -364,6 +364,8 @@ auto tao::pq::result::size() const noexcept -> std::size_t;
 The number of columns, column order, and the column name is the same for all rows of a result set.
 You can query the number of columns by calling the `columns()`-method.
 The column name can be retrieved using the `name()`-method, and the column index using the `index()`-method.
+Column names passed to `result::index()`, `row::index()`, `row::at()` and `row::operator[]` follow the [text argument rules](Statement.md#text-arguments).
+Invalid text throws `std::invalid_argument`. A valid name that cannot be found throws `std::out_of_range`.
 
 ```c++
 auto tao::pq::result::columns() const -> std::size_t;

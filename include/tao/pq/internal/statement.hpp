@@ -5,9 +5,10 @@
 #ifndef TAO_PQ_INTERNAL_STATEMENT_HPP
 #define TAO_PQ_INTERNAL_STATEMENT_HPP
 
+#include <concepts>
 #include <cstddef>
 #include <stdexcept>
-#include <string>
+#include <utility>
 
 #include <tao/pq/internal/zsv.hpp>
 #include <tao/pq/prepared.hpp>
@@ -22,16 +23,9 @@ namespace tao::pq::internal
 
       statement( std::nullptr_t ) = delete;
 
-      statement( const char* sql ) noexcept
-         : value( sql )
-      {}
-
-      statement( const std::string& sql ) noexcept
-         : value( sql.c_str() )
-      {}
-
-      statement( const zsv sql ) noexcept
-         : value( sql.value )
+      template< std::convertible_to< zsv > T >
+      statement( T&& sql )
+         : value( zsv( std::forward< T >( sql ) ).value )
       {}
 
       statement( const prepared& id )

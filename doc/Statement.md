@@ -27,10 +27,25 @@ If statement execution fails, an exception is thrown as documented in the [Error
 Use a string literal, `const char*` or `std::string` for SQL. The internal `statement` type also accepts a `tao::pq::prepared` identifier and keeps the execution mode explicit.
 Both `statement` and `zsv` borrow their input for the duration of the call. Store the original string or identifier if you need to reuse it.
 
-The `tao::pq::internal::zsv` type represents a zero-terminated string view.
-It is a non-owning type which has non-explicit constructor overloads for `const char*` and `const std::string&`.
-For safety reasons, there is another overload for `std::nullptr_t` that is deleted.
-Note that we do not accept `std::string_view`, as the underlying C-API of `libpq` requires a zero-terminated string.
+### Text arguments
+
+The same validation applies to SQL text (including `prepare()`, pipelines and COPY), column names, and all three arguments to `connection::password()`.
+Invalid input throws `std::invalid_argument` before the operation starts. In particular, `connection_pool::execute()` checks SQL before borrowing a connection.
+
+| Argument | Interpretation |
+|---|---|
+| `std::string` | The entire string is text. Any NUL within its size is invalid. |
+| String literal or `const char[N]` | The only NUL must be the final element. This also rejects zero-padded constant arrays. |
+| Mutable `char[N]` buffer | The first NUL ends the text. Unused capacity is ignored. A terminator must occur within the array. |
+| `const char*` or `char*` | The pointer must be non-null and point to a valid NUL-terminated string. Only the caller knows the buffer size. |
+
+A literal `nullptr` is rejected at compile time. A null value in a pointer variable throws `std::invalid_argument`.
+An array passed through a pointer loses its bound. For example, `conn->execute( "SELECT 1\0ignored" )` throws,
+while passing a pointer to the same literal sends only `SELECT 1`.
+For a padded constant buffer, pass a `std::string` constructed with the actual text length.
+
+`std::string_view` is rejected because the supplied range might lack a terminator.
+Use `std::string( view )` to pass exactly that range. Bound parameter values follow their own [conversion rules](Parameter-Type-Conversion.md).
 
 ## Positional Parameters
 
