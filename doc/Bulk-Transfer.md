@@ -4,6 +4,8 @@ Use `tao::pq::table_writer` to send rows with `COPY FROM STDIN` and `tao::pq::ta
 
 Both constructors accept SQL strings or [prepared identifiers](Statement.md#prepared-statements) and require the current transaction. Passing a completed transaction or a parent with an active subtransaction throws `std::logic_error` before sending the COPY statement.
 
+The [statement parameter limit](Statement.md#positional-parameters) applies to arguments bound to the COPY command. Rows transferred by COPY do not count toward this limit.
+
 ## Writing Rows
 
 Pass the current transaction and the COPY statement to the writer. Each call to `insert()` serializes one row in the COPY column order. Pass one or more values directly to `insert()`. Dynamic `tao::pq::parameter< Max >` objects are unsupported. Use `tao::pq::null` for SQL `NULL`.

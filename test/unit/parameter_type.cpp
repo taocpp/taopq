@@ -39,23 +39,49 @@ using mixed_indices = tao::pq::internal::gen< 0, 2, 0, 1, 3, 0 >;
 static_assert( std::same_as< mixed_indices::outer_sequence, std::index_sequence< 1, 1, 3, 4, 4, 4 > > );
 static_assert( std::same_as< mixed_indices::inner_sequence, std::index_sequence< 0, 1, 0, 0, 1, 2 > > );
 
+template< std::size_t Width >
 struct wide_parameter
 {};
 
-template<>
-struct tao::pq::parameter_traits< wide_parameter >
+template< std::size_t Width >
+struct tao::pq::parameter_traits< wide_parameter< Width > >
    : tao::pq::parameter_traits< int >
 {
-   static constexpr std::size_t columns = PQ_QUERY_PARAM_MAX_LIMIT - 2;
+   static constexpr std::size_t columns = Width;
 };
 
-template< typename... Ts >
-concept can_send = requires( tao::pq::transaction_base& tr, const Ts&... values ) {
-   tr.send( "SELECT 1", values... );
-};
+template< bool Expected, typename S, typename... As >
+consteval void check_parameter_count()
+{
+   using namespace tao::pq;
+   static_assert( requires( connection& c, const S& s, const As&... as ) {
+      { c.execute( s, as... ) } -> std::same_as< result >;
+   } == Expected );
+   static_assert( requires( connection_pool& pool, const S& s, const As&... as ) {
+      { pool.execute( s, as... ) } -> std::same_as< result >;
+   } == Expected );
+   static_assert( requires( transaction& tr, const S& s, const As&... as ) {
+      { tr.execute( s, as... ) } -> std::same_as< result >;
+   } == Expected );
+   static_assert( requires( transaction& tr, const S& s, const As&... as ) { tr.send( s, as... ); } == Expected );
+   static_assert( requires( pipeline& pl, const S& s, const As&... as ) { pl.send( s, as... ); } == Expected );
+   static_assert( std::constructible_from< table_reader, const std::shared_ptr< transaction >&, const S&, const As&... > == Expected );
+   static_assert( std::constructible_from< table_writer, const std::shared_ptr< transaction >&, const S&, const As&... > == Expected );
+}
 
-static_assert( can_send< wide_parameter, std::pair< int, int > > );
-static_assert( !can_send< wide_parameter, std::pair< int, int >, int > );
+template< typename S >
+consteval void check_parameter_limits()
+{
+   using wide = wide_parameter< PQ_QUERY_PARAM_MAX_LIMIT - 2 >;
+   check_parameter_count< true, S >();
+   check_parameter_count< true, S, wide, std::pair< int, int > >();
+   check_parameter_count< false, S, wide, std::pair< int, int >, int >();
+   check_parameter_count< false, S, wide_parameter< std::numeric_limits< std::size_t >::max() >, int >();
+   // A dynamic list can be partially filled, even when its capacity is the protocol limit.
+   check_parameter_count< true, S, tao::pq::parameter< PQ_QUERY_PARAM_MAX_LIMIT >, int >();
+   check_parameter_count< false, S, wide, tao::pq::parameter< 1 >, std::pair< int, int >, int >();
+}
+
 static_assert( tao::pq::parameter< PQ_QUERY_PARAM_MAX_LIMIT >::capacity() == PQ_QUERY_PARAM_MAX_LIMIT );
 static_assert( tao::pq::parameter<>::capacity() == 16 );
 static_assert( tao::pq::parameter< 3 >::capacity() == 3 );
@@ -341,6 +367,9 @@ static_assert( !tao::pq::parameter_traits< std::optional< view_parameter > >::se
 
 auto main() -> int
 {
+   check_parameter_limits< std::string >();
+   check_parameter_limits< tao::pq::prepared >();
+
    using tao::pq::parameter_traits;
    {
       using traits = parameter_traits< std::optional< throwing_metadata > >;

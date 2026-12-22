@@ -13,6 +13,7 @@
 
 #include <tao/pq/internal/statement.hpp>
 #include <tao/pq/parameter.hpp>
+#include <tao/pq/result.hpp>
 #include <tao/pq/statement_type.hpp>
 #include <tao/pq/transaction_base.hpp>
 
@@ -33,7 +34,7 @@ namespace tao::pq
       void rollback_impl();
 
       template< parameter_type... As >
-      auto execute_impl( const internal::statement statement, As&&... as )
+      auto execute_impl( const internal::statement statement, As&&... as ) -> result
       {
          const auto start = std::chrono::steady_clock::now();
          transaction_base::send_impl( statement, std::forward< As >( as )... );
@@ -58,7 +59,8 @@ namespace tao::pq
       [[nodiscard]] auto pipeline() -> std::shared_ptr< pq::pipeline >;
 
       template< statement_type S, parameter_type... As >
-      auto execute( S&& statement, As&&... as )
+         requires internal::valid_parameter_count< As... >
+      auto execute( S&& statement, As&&... as ) -> result
       {
          return execute_impl( internal::statement( statement ), std::forward< As >( as )... );
       }

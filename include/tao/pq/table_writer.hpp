@@ -17,6 +17,7 @@
 
 #include <tao/pq/internal/gen.hpp>
 #include <tao/pq/internal/statement.hpp>
+#include <tao/pq/parameter.hpp>
 #include <tao/pq/parameter_traits.hpp>
 #include <tao/pq/statement_type.hpp>
 #include <tao/pq/transaction.hpp>
@@ -66,6 +67,7 @@ namespace tao::pq
 
    public:
       template< statement_type S, parameter_type... As >
+         requires internal::valid_parameter_count< As... >
       table_writer( const std::shared_ptr< transaction >& transaction, S&& statement, As&&... as )
          : table_writer( transaction, internal::statement( statement ), std::forward< As >( as )... )
       {}

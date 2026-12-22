@@ -44,6 +44,20 @@ namespace tao::pq
       template< std::size_t Max >
       inline constexpr std::size_t parameter_size< parameter< Max > > = Max;
 
+      // Subtract each fixed width to avoid overflow. Dynamic lists are checked at binding time.
+      template< typename... As >
+      inline constexpr bool valid_parameter_count = [] {
+         constexpr std::array< std::size_t, sizeof...( As ) > widths = { (is_parameter< std::decay_t< As > > ? 0 : parameter_size< std::decay_t< As > >)... };
+         std::size_t remaining = PQ_QUERY_PARAM_MAX_LIMIT;
+         for( const auto width : widths ) {
+            if( width > remaining ) {
+               return false;
+            }
+            remaining -= width;
+         }
+         return true;
+      }();
+
    }  // namespace internal
 
    template< typename T >

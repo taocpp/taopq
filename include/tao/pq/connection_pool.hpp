@@ -174,7 +174,8 @@ namespace tao::pq
       void erase_invalid();
 
       template< statement_type S, parameter_type... As >
-      auto execute( S&& statement, As&&... as )
+         requires internal::valid_parameter_count< As... >
+      auto execute( S&& statement, As&&... as ) -> result
       {
          const internal::statement checked( statement );
          return connection()->direct()->execute_impl( checked, std::forward< As >( as )... );

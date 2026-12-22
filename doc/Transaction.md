@@ -82,7 +82,7 @@ All transactions then offer the above, unified interface.
 
 ## Statement Execution
 
-Both `execute()` and `send()` accept SQL strings or [prepared identifiers](Statement.md#prepared-statements). This also applies to `send()` on a pipeline.
+Both `execute()` and `send()` accept SQL strings or [prepared identifiers](Statement.md#prepared-statements). This also applies to `send()` on a pipeline. All three follow the same [parameter count rules](Statement.md#positional-parameters).
 Executing a statement on a connection object directly creates an implicit direct transaction and forwards the execution to that temporary transaction.
 The `execute()`-method itself is documented in the [Statement](Statement.md) chapter.
 

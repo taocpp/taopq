@@ -24,6 +24,7 @@
 
 #include <tao/pq/internal/statement.hpp>
 #include <tao/pq/internal/view_iterator.hpp>
+#include <tao/pq/parameter.hpp>
 #include <tao/pq/statement_type.hpp>
 #include <tao/pq/table_row.hpp>
 #include <tao/pq/transaction.hpp>
@@ -53,6 +54,7 @@ namespace tao::pq
 
    public:
       template< statement_type S, parameter_type... As >
+         requires internal::valid_parameter_count< As... >
       table_reader( const std::shared_ptr< transaction >& transaction, S&& statement, As&&... as )
          : table_reader( transaction, internal::statement( statement ), std::forward< As >( as )... )
       {}

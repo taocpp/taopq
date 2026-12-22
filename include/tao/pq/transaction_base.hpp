@@ -109,16 +109,13 @@ namespace tao::pq
 
 #endif
 
-      template< typename... As >
-      static constexpr bool valid_parameter_count = ( parameter_type_dynamic< As > || ... ) || internal::parameter_size< std::decay_t< As >... > <= PQ_QUERY_PARAM_MAX_LIMIT;
-
       void send_impl( const internal::statement statement )
       {
          send_params( statement, 0, nullptr, nullptr, nullptr, nullptr );
       }
 
       template< parameter_type_direct... As >
-         requires valid_parameter_count< As... >
+         requires internal::valid_parameter_count< As... >
       void send_impl( const internal::statement statement, As&&... as )
       {
          send_traits( statement, parameter_traits< std::decay_t< As > >( std::forward< As >( as ) )... );
@@ -154,7 +151,7 @@ namespace tao::pq
       }
 
       template< statement_type S, parameter_type... As >
-         requires valid_parameter_count< As... >
+         requires internal::valid_parameter_count< As... >
       void send( S&& statement, As&&... as )
       {
          send_impl( internal::statement( statement ), std::forward< As >( as )... );

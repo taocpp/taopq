@@ -31,6 +31,7 @@
 #include <tao/pq/pipeline_status.hpp>
 #include <tao/pq/poll.hpp>
 #include <tao/pq/prepared.hpp>
+#include <tao/pq/result.hpp>
 #include <tao/pq/result_status.hpp>
 #include <tao/pq/statement_type.hpp>
 #include <tao/pq/text_type.hpp>
@@ -275,7 +276,8 @@ namespace tao::pq
       }
 
       template< statement_type S, parameter_type... As >
-      auto execute( S&& statement, As&&... as )
+         requires internal::valid_parameter_count< As... >
+      auto execute( S&& statement, As&&... as ) -> result
       {
          const internal::statement checked( statement );
          return direct()->execute_impl( checked, std::forward< As >( as )... );
