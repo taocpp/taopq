@@ -13,6 +13,7 @@ on:
 jobs:
   sanitizer:
     strategy:
+      fail-fast: false
       matrix:
         preset: [asan, ubsan, tsan, lsan]
 
@@ -22,9 +23,7 @@ jobs:
       postgres:
         image: postgres:18
         env:
-          POSTGRES_DB: postgres
           POSTGRES_PASSWORD: postgres
-          POSTGRES_USER: postgres
         ports:
           - 5432:5432
         # Set health checks to wait until postgres has started
@@ -36,7 +35,6 @@ jobs:
 
     env:
       CXX: clang++
-      CC: clang
       TAOPQ_TEST_SERVER_MAJOR: '18'
       TAOPQ_TEST_DATABASE: host=localhost dbname=postgres user=postgres password=postgres
 
