@@ -47,14 +47,28 @@ namespace
       const auto connection = tao::pq::connection::create( connection_string );
 
       {
+         using matrix = std::vector< std::vector< std::optional< int > > >;
+         const matrix expected{ { 10, std::nullopt }, { 30, 40 } };
+         const auto result = connection->execute( "SELECT '[-2:-1][0:1]={{10,NULL},{30,40}}'::int[]" );
+         TEST_ASSERT( result.as< matrix >() == expected );
+
+         tao::pq::table_reader reader( connection->direct(), "COPY (SELECT '[-2:-1][0:1]={{10,NULL},{30,40}}'::int[]) TO STDOUT" );
+         TEST_ASSERT( reader.get_row() );
+         TEST_ASSERT( reader.row().as< matrix >() == expected );
+         TEST_ASSERT( !reader.get_row() );
+      }
+
+      {
          const box_text first{ "(1,1),(0,0)" };
          const box_text second{ "(3,3),(2,2)" };
          const std::vector< box_text > boxes{ first, second };
          TEST_ASSERT( connection->execute( "SELECT ARRAY[box '(1,1),(0,0)', box '(3,3),(2,2)']" ).as< std::vector< box_text > >() == boxes );
+         TEST_ASSERT( connection->execute( "SELECT '[0:1]={(1,1),(0,0);(3,3),(2,2)}'::box[]" ).as< std::vector< box_text > >() == boxes );
          TEST_ASSERT( connection->execute( "SELECT $1::box[]", std::span{ boxes } ).as< std::vector< box_text > >() == boxes );
 
          using matrix = std::vector< std::vector< std::optional< box_text > > >;
          const matrix values{ { first, std::nullopt }, { second, first } };
+         TEST_ASSERT( connection->execute( "SELECT '[0:1]={(1,1),(0,0);(3,3),(2,2)}'::box[]" ).as< std::vector< box_text > >() == boxes );
          TEST_ASSERT( connection->execute( "SELECT $1::box[]", values ).as< matrix >() == values );
 
          connection->execute( "CREATE TEMP TABLE tao_box_test ( boxes BOX[] )" );

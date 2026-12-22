@@ -36,10 +36,19 @@ namespace tao::pq
       };
 
       [[nodiscard]] auto parse_array_element( const char*& value, char delimiter ) -> array_element;
+      [[nodiscard]] auto parse_array_extent( const char*& value ) -> std::size_t;
 
       template< typename T >
       struct array_shape
-      {};
+      {
+         static void parse_dimensions( const char*& value )
+         {
+            if( *value != '=' ) {
+               throw std::invalid_argument( "expected '=' after array dimensions" );
+            }
+            ++value;
+         }
+      };
 
       template< typename T >
          requires pq::is_array_result< T >
@@ -47,6 +56,12 @@ namespace tao::pq
       {
          std::size_t extent = 0;
          array_shape< typename T::value_type > child;
+
+         void parse_dimensions( const char*& value )
+         {
+            extent = parse_array_extent( value );
+            child.parse_dimensions( value );
+         }
       };
 
       template< typename T >
@@ -127,6 +142,9 @@ namespace tao::pq
             return {};
          }
          internal::array_shape< T > shape;
+         if( *value == '[' ) {
+            shape.parse_dimensions( value );
+         }
          auto container = internal::parse< T >( value, shape );
          if( *value != '\0' ) {
             throw std::invalid_argument( "unexpected additional data" );

@@ -64,7 +64,23 @@ For example, read `{{a,b},{c,d}}` as `std::vector< std::vector< std::string > >`
 All subarrays at the same depth must have the same number of elements. Each occurrence counts, even when the destination is a set that discards duplicates.
 
 The parser throws `std::invalid_argument` for malformed array syntax, including missing elements (`{a,,b}`), incomplete escapes, unmatched quotes, unexpected nesting, empty subarrays and unequal dimensions (`{{a},{b,c}}`).
-Explicit dimension prefixes such as `[0:1]={a,b}` remain unsupported.
+
+### Explicit array bounds
+
+PostgreSQL includes a `[lower:upper]` prefix for each dimension when an array has a lower bound other than one.
+taoPQ checks that the number of ranges matches the nesting depth and that each inclusive range matches the number of elements in that dimension.
+Malformed bounds, reversed ranges and mismatched lengths throw `std::invalid_argument`.
+
+```c++
+const auto result = connection->execute( "SELECT '[-2:-1][0:1]={{10,20},{30,40}}'::int[]" );
+const auto values = result.as< std::vector< std::vector< int > > >();
+// PostgreSQL element [-2][0] is values[0][0] (10).
+// PostgreSQL element [-1][1] is values[1][1] (40).
+```
+
+The same conversion applies to COPY rows. Sequence containers preserve element order and discard the original subscripts.
+Sending the container back as an array parameter uses PostgreSQL's default lower bound of one.
+If you need to retain the original subscripts, select `array_lower(column, dimension)` alongside the array for each dimension.
 
 ## Self-contained and borrowed results
 

@@ -247,6 +247,29 @@ auto main() -> int
    {
       using strings = std::vector< std::string >;
       using matrix = std::vector< strings >;
+      using sets = std::vector< std::set< std::string > >;
+
+      TEST_ASSERT( tao::pq::result_traits< strings >::from( "[0:1]={a,b}" ) == strings{ "a", "b" } );
+      TEST_ASSERT( tao::pq::result_traits< strings >::from( "[-2147483648:-2147483648]={min}" ) == strings{ "min" } );
+      TEST_ASSERT( tao::pq::result_traits< matrix >::from( "[2:3][-1:0]={{a,b},{c,d}}" ) == matrix{ { "a", "b" }, { "c", "d" } } );
+      TEST_ASSERT( tao::pq::result_traits< sets >::from( "[0:1][4:5]={{a,a},{b,c}}" ) == sets{ { "a" }, { "b", "c" } } );
+
+      for( const auto* input : { "[", "[]", "[0:1", "[:1]={a}", "[1:]={a}", "[1]={a}", "[1x:1]={a}", "[1:1x]={a}", "[0:0]{a}", "[0:0]=", "[0:0]={}", "[0:0]={a}x" } ) {
+         check_invalid_array< strings >( input );
+      }
+      for( const auto* input : { "[1:0]={}", "[2:0]={a}", "[0:1]={a}", "[0:0]={a,b}", "[-2147483649:0]={a}", "[0:2147483648]={a}", "[-2147483648:2147483647]={a}" } ) {
+         check_invalid_array< strings >( input );
+      }
+      check_invalid_array< strings >( "[0:0][1:1]={a}" );
+      check_invalid_array< matrix >( "[0:0]={{a}}" );
+      check_invalid_array< matrix >( "[0:1][1:1]={{a}}" );
+      check_invalid_array< matrix >( "[0:0][1:2]={{a}}" );
+      check_invalid_array< matrix >( "[0:1][1:2]={{a,b},{c}}" );
+   }
+
+   {
+      using strings = std::vector< std::string >;
+      using matrix = std::vector< strings >;
       using cube = std::vector< matrix >;
       using sets = std::vector< std::set< std::string > >;
 
