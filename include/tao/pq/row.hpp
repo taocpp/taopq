@@ -9,11 +9,11 @@
 #include <format>
 #include <optional>
 #include <ranges>
-#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <utility>
 
+#include <tao/pq/exception.hpp>
 #include <tao/pq/field.hpp>
 #include <tao/pq/internal/demangle.hpp>
 #include <tao/pq/internal/view_iterator.hpp>
@@ -149,7 +149,7 @@ namespace tao::pq
       [[nodiscard]] auto as() const -> T
       {
          if( result_traits_size< T > != m_columns ) {
-            throw std::out_of_range( std::format( "datatype '{}' requires {} columns, but row/slice has {} columns", internal::demangle< T >(), result_traits_size< T >, m_columns ) );
+            throw result_error( std::format( "datatype '{}' requires {} columns, but row/slice has {} columns", internal::demangle< T >(), result_traits_size< T >, m_columns ) );
          }
          return get< T >( 0 );
       }

@@ -8,10 +8,10 @@
 #include <concepts>
 #include <cstddef>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <utility>
 
+#include <tao/pq/exception.hpp>
 #include <tao/pq/is_array.hpp>
 #include <tao/pq/result_traits.hpp>
 
@@ -44,7 +44,7 @@ namespace tao::pq
          static void parse_dimensions( const char*& value )
          {
             if( *value != '=' ) {
-               throw std::invalid_argument( "expected '=' after array dimensions" );
+               throw conversion_error( "expected '=' after array dimensions" );
             }
             ++value;
          }
@@ -72,7 +72,7 @@ namespace tao::pq
                return result_traits< T >::null();
             }
             else {
-               throw std::invalid_argument( "unexpected NULL value" );
+               throw conversion_error( "unexpected NULL value" );
             }
          }
          if constexpr( std::same_as< T, std::string > || std::same_as< T, std::optional< std::string > > ) {
@@ -95,7 +95,7 @@ namespace tao::pq
       [[nodiscard]] auto parse( const char*& value, array_shape< T >& shape ) -> T
       {
          if( *value != '{' ) {
-            throw std::invalid_argument( "expected '{' at start of array" );
+            throw conversion_error( "expected '{' at start of array" );
          }
          ++value;
 
@@ -104,7 +104,7 @@ namespace tao::pq
          std::size_t count = 0;
          while( true ) {
             if( *value == '}' || *value == array_result_delimiter< T > ) {
-               throw std::invalid_argument( "missing array element" );
+               throw conversion_error( "missing array element" );
             }
             if constexpr( requires { container.push_back( parse( value, shape.child ) ); } ) {
                container.push_back( parse( value, shape.child ) );
@@ -116,13 +116,13 @@ namespace tao::pq
             if( *value == '}' ) {
                ++value;
                if( shape.extent != 0 && shape.extent != count ) {
-                  throw std::invalid_argument( "inconsistent array dimensions" );
+                  throw conversion_error( "inconsistent array dimensions" );
                }
                shape.extent = count;
                return container;
             }
             if( *value != array_result_delimiter< T > ) {
-               throw std::invalid_argument( "expected array delimiter or '}'" );
+               throw conversion_error( "expected array delimiter or '}'" );
             }
             ++value;
          }
@@ -147,7 +147,7 @@ namespace tao::pq
          }
          auto container = internal::parse< T >( value, shape );
          if( *value != '\0' ) {
-            throw std::invalid_argument( "unexpected additional data" );
+            throw conversion_error( "unexpected additional data" );
          }
          return container;
       }

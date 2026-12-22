@@ -8,7 +8,6 @@
 
 #include <concepts>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -101,7 +100,7 @@ namespace
             std::ignore = slice.get< int >( 1 );
             TEST_FAILED;
          }
-         catch( const std::runtime_error& e ) {
+         catch( const tao::pq::conversion_error& e ) {
             TEST_ASSERT( std::string_view( e.what() ) == "unexpected NULL value in row 0 column 2/'c'" );
          }
          TEST_THROWS( slice.at( "d" ) );

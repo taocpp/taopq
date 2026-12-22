@@ -11,6 +11,15 @@ Query results can be iterated or conveniently converted into a C++ data structur
 Predefined types include most arithmetic C++ data types, STL containers, `std::pair`/`std::tuple`, and `std::optional` for [nullable➚](https://en.wikipedia.org/wiki/Nullable_type) values.
 Again custom types can be added with custom conversion functions.
 
+## Expected rows and columns
+
+`result::as<T>()` requires exactly one row. `result::optional<T>()` accepts zero or one row and returns `std::nullopt` for zero rows.
+For a returned row, both require the number of columns expected by `T`. The same column check applies to `row::as<T>()` and `table_row::as<T>()`, including slices.
+A count mismatch throws [`tao::pq::result_error`](Error-Handling.md#result-errors).
+
+An empty result and a row containing SQL NULL are different. For example, `result::optional<int>()` throws `tao::pq::conversion_error` for one row containing NULL.
+Use `result::as<std::optional<int>>()` for exactly one row with a nullable integer.
+
 ## Synopsis
 
 Don't be intimidated by the size of the API, as you can see several methods are just single-line convenience forwarders.

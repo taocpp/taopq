@@ -4,6 +4,18 @@ Depending on what type of [statement](Statement.md) was executed, you receive a 
 Those results then offer conversions to C++ data types through various methods, e.g. `tao::pq::row::as<T>()`.
 This chapter discusses the data types that are available by default and how to register your own custom data types when needed.
 
+## Conversion errors
+
+Built-in conversions throw [`tao::pq::conversion_error`](Error-Handling.md#result-errors) when a value cannot be represented by the requested type.
+This includes invalid boolean and character values, invalid numeric input, integer range errors, floating-point overflow or underflow to zero, malformed hexadecimal BYTEA values and invalid arrays.
+A nonzero floating-point result rounded to a subnormal value or the smallest normal value remains valid.
+
+The same rules apply to ordinary query results and COPY rows. Reading SQL NULL into a type without a `result_traits<T>::null()` function throws `conversion_error`.
+Use `std::optional<T>` for nullable values. A malformed non-null value still throws.
+
+Exceptions raised by your own `result_traits<T>` propagate unchanged, including when converting array elements.
+You can throw `tao::pq::conversion_error` or a subclass if you want callers to handle your errors together with built-in conversion failures.
+
 ## Fundamental Types
 
 By default, the following C++ types are available for use as result types.
@@ -63,13 +75,13 @@ For a nonempty array, use one level of C++ containers per dimension.
 For example, read `{{a,b},{c,d}}` as `std::vector< std::vector< std::string > >`.
 All subarrays at the same depth must have the same number of elements. Each occurrence counts, even when the destination is a set that discards duplicates.
 
-The parser throws `std::invalid_argument` for malformed array syntax, including missing elements (`{a,,b}`), incomplete escapes, unmatched quotes, unexpected nesting, empty subarrays and unequal dimensions (`{{a},{b,c}}`).
+The parser throws `tao::pq::conversion_error` for malformed array syntax, including missing elements (`{a,,b}`), incomplete escapes, unmatched quotes, unexpected nesting, empty subarrays and unequal dimensions (`{{a},{b,c}}`).
 
 ### Explicit array bounds
 
 PostgreSQL includes a `[lower:upper]` prefix for each dimension when an array has a lower bound other than one.
 taoPQ checks that the number of ranges matches the nesting depth and that each inclusive range matches the number of elements in that dimension.
-Malformed bounds, reversed ranges and mismatched lengths throw `std::invalid_argument`.
+Malformed bounds, reversed ranges and mismatched lengths throw `tao::pq::conversion_error`.
 
 ```c++
 const auto result = connection->execute( "SELECT '[-2:-1][0:1]={{10,20},{30,40}}'::int[]" );

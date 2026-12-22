@@ -7,10 +7,10 @@
 #include <cstddef>
 #include <cstring>
 #include <format>
-#include <stdexcept>
 #include <string>
 
 #include <tao/pq/binary.hpp>
+#include <tao/pq/exception.hpp>
 #include <tao/pq/internal/strtox.hpp>
 
 namespace tao::pq
@@ -25,18 +25,18 @@ namespace tao::pq
          if( ( c >= 'a' ) && ( c <= 'f' ) ) {
             return c - 'a' + 10;
          }
-         throw std::invalid_argument( "unhex failed" );
+         throw conversion_error( "unhex failed" );
       }
 
       [[nodiscard]] auto unescape_bytea( const char* value ) -> binary
       {
          if( ( value[ 0 ] != '\\' ) || ( value[ 1 ] != 'x' ) ) {
-            throw std::invalid_argument( std::format( "unescape BYTEA failed: {}", value ) );
+            throw conversion_error( std::format( "unescape BYTEA failed: {}", value ) );
          }
 
          const auto input = std::strlen( value );
          if( input % 2 == 1 ) {
-            throw std::invalid_argument( std::format( "unescape BYTEA failed: {}", value ) );
+            throw conversion_error( std::format( "unescape BYTEA failed: {}", value ) );
          }
 
          const auto size = ( input / 2 ) - 1;
@@ -64,13 +64,13 @@ namespace tao::pq
             return false;
          }
       }
-      throw std::runtime_error( std::format( "invalid value in tao::pq::result_traits<bool> for input: {}", value ) );
+      throw conversion_error( std::format( "invalid value in tao::pq::result_traits<bool> for input: {}", value ) );
    }
 
    auto result_traits< char >::from( const char* value ) -> char
    {
       if( ( value[ 0 ] == '\0' ) || ( value[ 1 ] != '\0' ) ) {
-         throw std::runtime_error( std::format( "invalid value in tao::pq::result_traits<char> for input: {}", value ) );
+         throw conversion_error( std::format( "invalid value in tao::pq::result_traits<char> for input: {}", value ) );
       }
       return value[ 0 ];
    }

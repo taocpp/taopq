@@ -10,6 +10,8 @@ Choose a more specific handler when your application can respond to that failure
 | Connection establishment fails without a SQLSTATE | `tao::pq::connection_error` |
 | PostgreSQL reports SQLSTATE class `08` | `tao::pq::connection_exception` |
 | Any SQLSTATE exception, including class `08` | `tao::pq::sql_error` |
+| Unexpected row count or column count during conversion | [`tao::pq::result_error`](#result-errors) |
+| Invalid field value or unexpected SQL NULL | [`tao::pq::conversion_error`](#result-errors) |
 | The default polling function reports a network failure | `tao::pq::network_error` |
 | The operation reaches its polling deadline | `tao::pq::timeout_reached` |
 | A bounded pool has no available capacity | [`tao::pq::pool_exhausted`](#pool-exhaustion) |
@@ -17,7 +19,6 @@ Choose a more specific handler when your application can respond to that failure
 | The outcome of a commit is uncertain | [`tao::pq::transaction_outcome_unknown`](#taopqtransaction_outcome_unknown) |
 
 Incorrect API usage can throw standard exceptions such as `std::invalid_argument` and `std::logic_error`.
-Result cardinality checks and value conversions can also throw standard exceptions directly.
 A handler for `tao::pq::error` does not cover those exceptions, allocation failures or arbitrary exceptions propagated from user code.
 
 ## Operational failures
@@ -31,6 +32,36 @@ Catch `tao::pq::error` after any more specific handlers. taoPQ throws this base 
 
 These failures previously threw `std::runtime_error` directly. Existing handlers for `std::runtime_error` still catch them because `tao::pq::error` derives from it.
 The message is available through `what()`. Only `tao::pq::sql_error` and its subclasses carry a SQLSTATE.
+
+## Result errors
+
+`tao::pq::result_error` derives from `tao::pq::error`. It covers a mismatch between the returned rows or columns and the requested C++ type.
+Its subclass `tao::pq::conversion_error` covers failures to convert individual values, including array elements and COPY fields.
+Catch the subclass first if you handle these failures differently.
+
+```c++
+try {
+   const auto id = result.as< int >();
+   std::cout << id << '\n';
+}
+catch( const tao::pq::conversion_error& e ) {
+   std::cerr << "Invalid integer or unexpected NULL. " << e.what() << '\n';
+}
+catch( const tao::pq::result_error& e ) {
+   std::cerr << "Expected one row and one column. " << e.what() << '\n';
+}
+```
+
+These exceptions describe client-side failures and have no SQLSTATE.
+For example, converting the text returned by `SELECT 'abc'` to `int` throws `conversion_error`.
+In contrast, PostgreSQL rejects `SELECT 'abc'::integer` with `invalid_text_representation` (SQLSTATE `22P02`).
+
+### Migrating result handlers
+
+Use `result_error` for row and column count mismatches previously reported as `std::runtime_error` or `std::out_of_range`.
+Use `conversion_error` for built-in conversions that previously threw `std::invalid_argument`, `std::out_of_range`, `std::overflow_error`, `std::underflow_error` or `std::runtime_error`.
+Both types derive indirectly from `std::runtime_error`. Explicit invalid indices and slice bounds still throw `std::out_of_range`.
+Exceptions from [user-defined conversions](Result-Type-Conversion.md#conversion-errors) propagate unchanged.
 
 ## SQL errors
 

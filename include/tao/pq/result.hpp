@@ -12,7 +12,6 @@
 #include <memory>
 #include <optional>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -22,6 +21,7 @@
 
 #include <libpq-fe.h>
 
+#include <tao/pq/exception.hpp>
 #include <tao/pq/internal/view_iterator.hpp>
 #include <tao/pq/internal/zsv.hpp>
 #include <tao/pq/result_status.hpp>
@@ -142,13 +142,13 @@ namespace tao::pq
       {
          switch( size() ) {
             case 0:
-               throw std::runtime_error( "invalid empty result, expected 1 row" );
+               throw result_error( "invalid empty result, expected 1 row" );
 
             case 1:
                return ( *this )[ 0 ].as< T >();
 
             default:
-               throw std::runtime_error( std::format( "invalid result size: {} rows, expected 1 row", m_rows ) );
+               throw result_error( std::format( "invalid result size: {} rows, expected 1 row", m_rows ) );
          }
       }
 
@@ -163,7 +163,7 @@ namespace tao::pq
                return ( *this )[ 0 ].as< T >();
 
             default:
-               throw std::runtime_error( std::format( "invalid result size: {} rows, expected 0 or 1 rows", m_rows ) );
+               throw result_error( std::format( "invalid result size: {} rows, expected 0 or 1 rows", m_rows ) );
          }
       }
 

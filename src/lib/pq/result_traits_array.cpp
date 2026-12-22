@@ -9,33 +9,34 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
-#include <stdexcept>
 #include <system_error>
+
+#include <tao/pq/exception.hpp>
 
 namespace tao::pq::internal
 {
    auto parse_array_extent( const char*& value ) -> std::size_t
    {
       if( *value != '[' ) {
-         throw std::invalid_argument( "expected '[' at start of array dimension" );
+         throw conversion_error( "expected '[' at start of array dimension" );
       }
       const auto* end = std::strchr( ++value, ']' );
       if( !end ) {
-         throw std::invalid_argument( "unterminated array dimension" );
+         throw conversion_error( "unterminated array dimension" );
       }
       std::int32_t lower;
       const auto [ colon, lower_error ] = std::from_chars( value, end, lower );
       if( lower_error != std::errc() || colon == end || *colon != ':' ) {
-         throw std::invalid_argument( "invalid array lower bound" );
+         throw conversion_error( "invalid array lower bound" );
       }
       std::int32_t upper;
       const auto [ ptr, upper_error ] = std::from_chars( colon + 1, end, upper );
       if( upper_error != std::errc() || ptr != end ) {
-         throw std::invalid_argument( "invalid array upper bound" );
+         throw conversion_error( "invalid array upper bound" );
       }
       const auto extent = static_cast< std::int64_t >( upper ) - lower + 1;
       if( extent <= 0 || extent > std::numeric_limits< std::int32_t >::max() ) {
-         throw std::invalid_argument( "invalid array dimension length" );
+         throw conversion_error( "invalid array dimension length" );
       }
       value = end + 1;
       return static_cast< std::size_t >( extent );
@@ -53,7 +54,7 @@ namespace tao::pq::internal
          result.text.append( value, pos );
          if( *pos == '\\' ) {
             if( pos[ 1 ] == '\0' ) {
-               throw std::invalid_argument( "unterminated array escape sequence" );
+               throw conversion_error( "unterminated array escape sequence" );
             }
             result.quoted_or_escaped = true;
             result.text += pos[ 1 ];
@@ -65,13 +66,13 @@ namespace tao::pq::internal
          }
          else {
             if( *pos == '{' || *pos == '"' ) {
-               throw std::invalid_argument( "unexpected brace or quote in array element" );
+               throw conversion_error( "unexpected brace or quote in array element" );
             }
             value = pos;
          }
          return result;
       }
-      throw std::invalid_argument( quoted ? "unterminated quoted array element" : "unterminated array element" );
+      throw conversion_error( quoted ? "unterminated quoted array element" : "unterminated array element" );
    }
 
 }  // namespace tao::pq::internal

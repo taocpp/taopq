@@ -7,11 +7,10 @@
 #include <cerrno>
 #include <cmath>
 #include <cstdlib>
-#include <format>
 #include <limits>
-#include <stdexcept>
 #include <string>
 
+#include <tao/pq/exception.hpp>
 #include <tao/pq/internal/strtox.hpp>
 
 namespace tao::pq::internal
@@ -58,26 +57,16 @@ namespace tao::pq::internal
       [[nodiscard]] auto str_to_floating_point( const char* input ) -> T
       {
          assert( input );
-         if( *input == '\0' || std::isspace( *input ) ) {
-            throw std::runtime_error( failure_message< T >( input ) );
+         if( *input == '\0' || std::isspace( static_cast< unsigned char >( *input ) ) ) {
+            throw conversion_error( failure_message< T >( input ) );
          }
          char* end;
          errno = 0;
          const T result = call_floating_point< T >( input, &end );
-         if( errno == ERANGE ) {
-            if( result == 0 ) {
-               throw std::underflow_error( failure_message< T >( input ) );
-            }
-            // Underflow can round to a subnormal or even the smallest normal value.
-            if( std::abs( result ) > std::numeric_limits< T >::min() ) {
-               throw std::overflow_error( failure_message< T >( input ) );
-            }
-         }
-         else if( errno != 0 ) {
-            throw std::runtime_error( std::format( "code should be unreachable, errno: {}, input: \"{}\"", errno, input ) );  // LCOV_EXCL_LINE
-         }
-         if( *end != '\0' ) {
-            throw std::runtime_error( failure_message< T >( input ) );
+         // Underflow can round to a subnormal or even the smallest normal value.
+         const bool rounded = errno == ERANGE && result != 0 && std::abs( result ) <= std::numeric_limits< T >::min();
+         if( ( errno != 0 && !rounded ) || *end != '\0' ) {
+            throw conversion_error( failure_message< T >( input ) );
          }
          return result;
       }

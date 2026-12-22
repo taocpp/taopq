@@ -7,14 +7,58 @@
 #include "utils/run.hpp"
 
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <tuple>
+#include <typeinfo>
 #include <utility>
+#include <vector>
 
 #include <tao/pq.hpp>
 
+namespace example
+{
+   struct rejected
+   {};
+}  // namespace example
+
+template<>
+struct tao::pq::result_traits< example::rejected >
+{
+   static constexpr bool self_contained = true;
+
+   static auto from( const char* ) -> example::rejected
+   {
+      throw std::invalid_argument( "application conversion failed" );
+   }
+};
+
 namespace
 {
+   template< typename Exception >
+   void check_exception( const auto& operation )
+   {
+      try {
+         std::ignore = operation();
+         TEST_FAILED;
+      }
+      catch( const Exception& e ) {
+         TEST_ASSERT( typeid( e ) == typeid( Exception ) );
+      }
+   }
+
+   void check_row_errors( const auto& row )
+   {
+      check_exception< tao::pq::result_error >( [ & ] { return row.template as< int >(); } );
+      check_exception< tao::pq::conversion_error >( [ & ] { return row.template get< int >( 0 ); } );
+      check_exception< tao::pq::conversion_error >( [ & ] { return row[ 1 ].template as< int >(); } );
+      check_exception< tao::pq::conversion_error >( [ & ] { return row.template get< std::vector< int > >( 2 ); } );
+      check_exception< std::invalid_argument >( [ & ] { return row.template get< example::rejected >( 0 ); } );
+      check_exception< std::invalid_argument >( [ & ] { return row.template get< std::vector< example::rejected > >( 2 ); } );
+      check_exception< std::out_of_range >( [ & ] { return row.at( 3 ); } );
+      TEST_ASSERT( !row[ 1 ].template optional< int >() );
+   }
+
    void run()
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
@@ -114,11 +158,24 @@ namespace
       TEST_THROWS( result.index( "\"c\"" ) );
       TEST_ASSERT( result.index( "\"C\"" ) == 2 );
 
-      TEST_THROWS( connection->execute( "SELECT 42 WHERE FALSE" ).as< int >() );
-      TEST_THROWS( connection->execute( "SELECT 1 UNION ALL SELECT 2" ).as< int >() );
+      const auto empty = connection->execute( "SELECT 42 WHERE FALSE" );
+      const auto multiple = connection->execute( "SELECT 1 UNION ALL SELECT 2" );
+      check_exception< tao::pq::result_error >( [ & ] { return empty.as< int >(); } );
+      check_exception< tao::pq::result_error >( [ & ] { return multiple.as< int >(); } );
+      check_exception< tao::pq::result_error >( [ & ] { return multiple.optional< int >(); } );
+      check_exception< tao::pq::result_error >( [ & ] { return connection->execute( "SELECT 42" ).pair< int, int >(); } );
+      check_exception< tao::pq::result_error >( [ & ] { return connection->execute( "SELECT 1, 2" ).as< int >(); } );
 
-      TEST_THROWS( connection->execute( "SELECT 42" ).pair< int, int >() );
-      TEST_THROWS( connection->execute( "SELECT 1, 2" ).as< int >() );
+      check_exception< tao::pq::conversion_error >( [ & ] { return connection->execute( "SELECT NULL" ).optional< int >(); } );
+      check_exception< tao::pq::conversion_error >( [ & ] { return connection->execute( "SELECT 'abc'" ).as< int >(); } );
+      check_exception< tao::pq::invalid_text_representation >( [ & ] { return connection->execute( "SELECT 'abc'::integer" ); } );
+
+      check_row_errors( connection->execute( "SELECT 'bad', NULL, '{bad}'" )[ 0 ] );
+      {
+         tao::pq::table_reader reader( connection->direct(), "COPY (SELECT 'bad', NULL, '{bad}') TO STDOUT" );
+         TEST_ASSERT( reader.get_row() );
+         check_row_errors( reader.row() );
+      }
 
       TEST_THROWS( connection->execute( "SELECT ''" ).as< char >() );
       TEST_THROWS( connection->execute( "SELECT 'Hallo'" ).as< char >() );

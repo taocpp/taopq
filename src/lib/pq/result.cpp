@@ -115,7 +115,7 @@ namespace tao::pq
       if( const auto* value = get_nullable( row, column ) ) {
          return value;
       }
-      throw std::runtime_error( std::format( "unexpected NULL value in row {} column {}/'{}'", row, column, name( column ) ) );
+      throw conversion_error( std::format( "unexpected NULL value in row {} column {}/'{}'", row, column, name( column ) ) );
    }
 
    auto result::at( const std::size_t row ) const -> pq::row

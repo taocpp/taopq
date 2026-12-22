@@ -11,7 +11,6 @@
 #include <optional>
 #include <set>
 #include <span>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -231,14 +230,18 @@ static_assert( can_copy_map< int, std::string > );
 static_assert( !can_copy_map< std::string_view, int > );
 static_assert( !can_copy_map< int, std::optional< const char* > > );
 
+static_assert( std::derived_from< tao::pq::result_error, tao::pq::error > );
+static_assert( std::derived_from< tao::pq::conversion_error, tao::pq::result_error > );
+static_assert( !std::derived_from< tao::pq::result_error, tao::pq::sql_error > );
+
 template< typename T >
-void check_invalid_array( const char* input )
+void check_invalid_conversion( const char* input )
 {
    try {
       std::ignore = tao::pq::result_traits< T >::from( input );
       TEST_FAILED;
    }
-   catch( const std::invalid_argument& ) {
+   catch( const tao::pq::conversion_error& ) {
    }
 }
 
@@ -255,16 +258,16 @@ auto main() -> int
       TEST_ASSERT( tao::pq::result_traits< sets >::from( "[0:1][4:5]={{a,a},{b,c}}" ) == sets{ { "a" }, { "b", "c" } } );
 
       for( const auto* input : { "[", "[]", "[0:1", "[:1]={a}", "[1:]={a}", "[1]={a}", "[1x:1]={a}", "[1:1x]={a}", "[0:0]{a}", "[0:0]=", "[0:0]={}", "[0:0]={a}x" } ) {
-         check_invalid_array< strings >( input );
+         check_invalid_conversion< strings >( input );
       }
       for( const auto* input : { "[1:0]={}", "[2:0]={a}", "[0:1]={a}", "[0:0]={a,b}", "[-2147483649:0]={a}", "[0:2147483648]={a}", "[-2147483648:2147483647]={a}" } ) {
-         check_invalid_array< strings >( input );
+         check_invalid_conversion< strings >( input );
       }
-      check_invalid_array< strings >( "[0:0][1:1]={a}" );
-      check_invalid_array< matrix >( "[0:0]={{a}}" );
-      check_invalid_array< matrix >( "[0:1][1:1]={{a}}" );
-      check_invalid_array< matrix >( "[0:0][1:2]={{a}}" );
-      check_invalid_array< matrix >( "[0:1][1:2]={{a,b},{c}}" );
+      check_invalid_conversion< strings >( "[0:0][1:1]={a}" );
+      check_invalid_conversion< matrix >( "[0:0]={{a}}" );
+      check_invalid_conversion< matrix >( "[0:1][1:1]={{a}}" );
+      check_invalid_conversion< matrix >( "[0:0][1:2]={{a}}" );
+      check_invalid_conversion< matrix >( "[0:1][1:2]={{a,b},{c}}" );
    }
 
    {
@@ -274,15 +277,15 @@ auto main() -> int
       using sets = std::vector< std::set< std::string > >;
 
       for( const auto* input : { "", "{", "{a", "{,}", "{,a}", "{a,}", "{a,,b}", "{a,", "{a{b}", "{{a,b}}", "{a,\"b\"c}", "{a\"b}", "{\"a}", "{a\\", "{\"a\\", "{a\\}", "{}x", "{a}x" } ) {
-         check_invalid_array< strings >( input );
+         check_invalid_conversion< strings >( input );
       }
       for( const auto* input : { "{a,b}", "{{a},b}", "{a,{b}}", "{{}}", "{{},{}}", "{{a},}", "{{a},{b,c}}", "{{a,b},{c}}" } ) {
-         check_invalid_array< matrix >( input );
+         check_invalid_conversion< matrix >( input );
       }
-      check_invalid_array< cube >( "{{{a},{b}},{{c,d},{e,f}}}" );
-      check_invalid_array< cube >( "{{{a},{b}},{{c}}}" );
-      check_invalid_array< sets >( "{{a,a},{b}}" );
-      check_invalid_array< std::vector< example::label > >( "{a||b}" );
+      check_invalid_conversion< cube >( "{{{a},{b}},{{c,d},{e,f}}}" );
+      check_invalid_conversion< cube >( "{{{a},{b}},{{c}}}" );
+      check_invalid_conversion< sets >( "{{a,a},{b}}" );
+      check_invalid_conversion< std::vector< example::label > >( "{a||b}" );
 
       TEST_ASSERT( tao::pq::result_traits< matrix >::from( "{}" ).empty() );
       const auto rows = tao::pq::result_traits< sets >::from( "{{a,a},{b,c}}" );
@@ -340,17 +343,15 @@ auto main() -> int
       TEST_ASSERT( *result == std::string( 4096, 'b' ) );
    }
 
-   try {
-      std::ignore = tao::pq::result_traits< int >::from( "42x" );
-      TEST_FAILED;
-   }
-   catch( const std::invalid_argument& ) {
-   }
-   try {
-      std::ignore = tao::pq::result_traits< unsigned long long >::from( "18446744073709551616" );
-      TEST_FAILED;
-   }
-   catch( const std::out_of_range& ) {
-   }
+   check_invalid_conversion< int >( "42x" );
+   check_invalid_conversion< unsigned long long >( "18446744073709551616" );
+   check_invalid_conversion< bool >( "yes" );
+   check_invalid_conversion< char >( "ab" );
+   check_invalid_conversion< double >( "1.5x" );
+   check_invalid_conversion< tao::pq::binary >( "abc" );
+   check_invalid_conversion< tao::pq::binary >( "\\xa" );
+   check_invalid_conversion< tao::pq::binary >( "\\x0z" );
+   check_invalid_conversion< std::vector< int > >( "{1,NULL}" );
+   check_invalid_conversion< std::vector< int > >( "{1,x}" );
    return 0;
 }

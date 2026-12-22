@@ -7,11 +7,10 @@
 
 #include <charconv>
 #include <format>
-#include <stdexcept>
 #include <string_view>
 #include <system_error>
-#include <utility>
 
+#include <tao/pq/exception.hpp>
 #include <tao/pq/internal/demangle.hpp>
 
 namespace tao::pq::internal
@@ -21,19 +20,10 @@ namespace tao::pq::internal
    {
       T result;
       const auto [ ptr, ec ] = std::from_chars( value.data(), value.data() + value.size(), result );
-      if( ec == std::errc() ) {
-         if( ptr == value.data() + value.size() ) {
-            return result;
-         }
+      if( ec == std::errc() && ptr == value.data() + value.size() ) {
+         return result;
       }
-      const auto type = internal::demangle< T >();
-      if( ( ec == std::errc() ) || ( ec == std::errc::invalid_argument ) ) {
-         throw std::invalid_argument( std::format( "tao::pq::internal::from_chars<{}>(): {}", type, value ) );
-      }
-      if( ec == std::errc::result_out_of_range ) {
-         throw std::out_of_range( std::format( "tao::pq::internal::from_chars<{}>(): {}", type, value ) );
-      }
-      std::unreachable();  // LCOV_EXCL_LINE
+      throw conversion_error( std::format( "tao::pq::internal::from_chars<{}>(): {}", internal::demangle< T >(), value ) );
    }
 
 }  // namespace tao::pq::internal
