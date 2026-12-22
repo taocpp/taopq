@@ -20,6 +20,9 @@ namespace
    consteval void check_text_type()
    {
       static_assert( text_type< T > == Expected );
+      static_assert( requires( connection& c, T&& t ) { c.prepare( std::forward< T >( t ), "SELECT 1" ); } == Expected );
+      static_assert( std::constructible_from< prepared, T > == (Expected || std::same_as< T, prepared >));
+      static_assert( requires( connection& c, T&& t ) { c.deallocate( std::forward< T >( t ) ); } == (Expected || std::same_as< T, prepared > || std::same_as< T, std::string_view >));
       static_assert( requires( connection& c, T&& t ) { c.prepare( "lookup", std::forward< T >( t ) ); } == Expected );
       static_assert( requires( connection& c, T&& t ) { c.password( std::forward< T >( t ), "user" ); } == Expected );
       static_assert( requires( connection& c, T&& t ) { c.password( "password", std::forward< T >( t ) ); } == Expected );

@@ -6,6 +6,7 @@
 #define TAO_PQ_CONNECTION_HPP
 
 #include <chrono>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -105,7 +106,8 @@ namespace tao::pq
       void dispatch_notifications( std::exception_ptr* failure );
 
       [[nodiscard]] auto get_result( const std::chrono::steady_clock::time_point end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
-      auto prepare_impl( std::string&& name, const char* statement ) -> prepared;
+      auto prepare_impl( prepared id, const char* statement ) -> prepared;
+      void deallocate_impl( std::string_view name );
       [[nodiscard]] auto password_impl( const char* passwd, const char* user, const char* algorithm ) -> std::string;
       void finish_prepared_command( int sent, std::chrono::steady_clock::time_point end );
       void consume_empty_result( const std::chrono::steady_clock::time_point end );
@@ -247,17 +249,29 @@ namespace tao::pq
 
       [[nodiscard]] auto pipeline() -> std::shared_ptr< pq::pipeline >;
 
-      template< text_type T >
-      auto prepare( std::string name, T&& statement ) -> prepared
+      template< text_type N, text_type T >
+      auto prepare( N&& name, T&& statement ) -> prepared
       {
-         return prepare_impl( std::move( name ), internal::checked_c_str( statement ) );
+         const auto* sql = internal::checked_c_str( statement );
+         return prepare_impl( prepared( std::forward< N >( name ) ), sql );
       }
 
-      void deallocate( const std::string_view name );
+      template< text_type T >
+      void deallocate( T&& name )
+      {
+         deallocate_impl( internal::checked_c_str( name ) );
+      }
+
+      // Only accept an actual view here. Implicit conversion would lose array bounds.
+      template< std::same_as< std::string_view > T >
+      void deallocate( T name )
+      {
+         deallocate_impl( name );
+      }
 
       void deallocate( const prepared& id )
       {
-         deallocate( id.name() );
+         deallocate_impl( id.name() );
       }
 
       template< statement_type S, parameter_type... As >

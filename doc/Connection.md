@@ -103,9 +103,15 @@ namespace tao::pq
       void reset_timeout() noexcept;
 
       // prepared statements
+      template< text_type N, text_type T >
+      auto prepare( N&& name, T&& statement ) -> prepared;
+
       template< text_type T >
-      auto prepare( std::string name, T&& statement ) -> prepared;
-      void deallocate( const std::string_view name );
+      void deallocate( T&& name );
+
+      template< std::same_as< std::string_view > T >
+      void deallocate( T name );
+
       void deallocate( const prepared& id );
 
       // direct statement execution
@@ -164,9 +170,9 @@ namespace tao::pq
 }
 ```
 
-The SQL argument to `prepare()` and the password, user and algorithm arguments to `password()` follow the
+Both arguments to `prepare()` and the password, user and algorithm arguments to `password()` follow the
 [text argument rules](Statement.md#text-arguments). Each argument can use a different supported text type.
-Omitting the algorithm selects `"scram-sha-256"`. Text validation errors omit the supplied values.
+Omitting the algorithm selects `"scram-sha-256"`. Password argument validation errors omit the supplied values.
 
 ## Creating a Connection
 
@@ -262,8 +268,8 @@ Prepared statements only last for the duration of a connection, and are bound to
 You can [prepare➚](https://www.postgresql.org/docs/current/sql-prepare.html) a statement by calling the `prepare()`-method.
 
 ```c++
-template< tao::pq::text_type T >
-auto tao::pq::connection::prepare( std::string name, T&& statement ) -> tao::pq::prepared;
+template< tao::pq::text_type N, tao::pq::text_type T >
+auto tao::pq::connection::prepare( N&& name, T&& statement ) -> tao::pq::prepared;
 ```
 
 Pass the name and SQL text. On success, `prepare()` returns an owning [prepared statement identifier](Statement.md#prepared-statements).
@@ -273,15 +279,27 @@ In pipeline mode, calling either method throws `std::logic_error` without sendin
 taoPQ limits the name to classic C-style identifiers, i.e. a non-empty sequence of digits, underscores, and lowercase and uppercase Latin letters.
 A valid identifier must begin with a non-digit character.
 Identifiers are case-sensitive (lowercase and uppercase letters are distinct).
+The `prepared` constructor, `prepare()` and `deallocate()` validate names before sending any command.
+For example, `deallocate( "lookup\0suffix" )` throws `std::invalid_argument` and leaves `lookup` available.
+As with other [text arguments](Statement.md#text-arguments), a raw pointer supplies only the text up to its first NUL.
 
 Use `deallocate()` to release a prepared statement before the session ends.
 
 ```c++
-void tao::pq::connection::deallocate( std::string_view name );
+template< tao::pq::text_type T >
+void tao::pq::connection::deallocate( T&& name );
+
+template< std::same_as< std::string_view > T >
+void tao::pq::connection::deallocate( T name );
+
 void tao::pq::connection::deallocate( const tao::pq::prepared& id );
 ```
 
-Both overloads validate the name, send a PostgreSQL [Close message➚](https://www.postgresql.org/docs/current/protocol-flow.html#PROTOCOL-FLOW-EXT-QUERY) using `PQsendClosePrepared`, and wait for completion.
+In addition to text and prepared identifiers, `deallocate()` accepts an explicit `std::string_view`.
+It validates and copies exactly that range, so `deallocate( std::string_view( "lookup_suffix", 6 ) )` closes `lookup`.
+An embedded NUL within the range is invalid. Types that only convert implicitly to a view must supply the view explicitly.
+
+All overloads validate the name, send a PostgreSQL [Close message➚](https://www.postgresql.org/docs/current/protocol-flow.html#PROTOCOL-FLOW-EXT-QUERY) using `PQsendClosePrepared`, and wait for completion.
 Closing a valid name that is already absent succeeds, even inside a transaction.
 You can safely repeat the call as long as the name has not been reused. If it has, the same identifier closes the newly prepared statement.
 Executing a missing statement still throws `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`).

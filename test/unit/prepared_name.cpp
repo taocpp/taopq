@@ -90,5 +90,17 @@ auto main() -> int
    check_invalid( [] { return "2bad"_prepared; } );
    check_invalid( [] { return "has space"_prepared; } );
    check_invalid( [] { return "bad\0name"_prepared; } );
+   check_invalid( [] { return prepared( "bad\0name" ); } );
+   check_invalid( [] { return prepared( std::string( "bad\0name", 8 ) ); } );
+   const char* missing = nullptr;
+   check_invalid( [ & ] { return prepared( missing ); } );
+   const char padded[ 16 ] = "lookup";
+   check_invalid( [ & ] { return prepared( padded ); } );
+   char unterminated[] = { 'a', 'b' };
+   check_invalid( [ & ] { return prepared( unterminated ); } );
+   char buffer[ 16 ] = "lookup";
+   const prepared id( buffer );
+   buffer[ 0 ] = 'x';
+   TEST_ASSERT( id.name() == "lookup" );
    return 0;
 }

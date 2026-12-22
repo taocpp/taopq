@@ -45,7 +45,7 @@ should pass a supported type directly. Let the compiler deduce the statement typ
 ### Text arguments
 
 The `tao::pq::text_type` concept is available from `<tao/pq/text_type.hpp>` and `<tao/pq.hpp>`.
-It constrains the SQL argument of `prepare()`, column names and each argument of `connection::password()`.
+It constrains prepared statement names, the SQL argument of `prepare()`, column names and each argument of `connection::password()`.
 Pass the original string, pointer or array directly. Temporary strings are valid for the duration of the call.
 A `tao::pq::prepared` identifier satisfies `statement_type` but cannot be used as text.
 
@@ -64,7 +64,8 @@ An array passed through a pointer loses its bound. For example, `conn->execute( 
 while passing a pointer to the same literal sends only `SELECT 1`.
 For a padded constant buffer, pass a `std::string` constructed with the actual text length.
 
-`std::string_view` is rejected because the supplied range might lack a terminator.
+`text_type` excludes `std::string_view` because the supplied range might lack a terminator.
+[`deallocate()`](Connection.md#prepared-statements) has a separate overload for explicit views.
 Use `std::string( view )` to pass exactly that range. Bound parameter values follow their own [conversion rules](Parameter-Type-Conversion.md).
 
 ## Positional Parameters
@@ -178,6 +179,8 @@ After deallocation and preparation under the same name, an existing identifier r
 
 If the statement already exists, construct an identifier explicitly or use the opt-in `_prepared` literal.
 Both forms validate the name at runtime and throw `std::invalid_argument` for invalid names.
+For example, `prepared( "bad\0name" )` and `"bad\0name"_prepared` both reject the embedded NUL.
+The constructor accepts [text arguments](#text-arguments) and copies the name or moves it from an rvalue `std::string`.
 Neither form sends a database request until you use the identifier.
 
 ```c++

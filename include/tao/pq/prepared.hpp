@@ -5,10 +5,14 @@
 #ifndef TAO_PQ_PREPARED_HPP
 #define TAO_PQ_PREPARED_HPP
 
+#include <concepts>
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
+
+#include <tao/pq/text_type.hpp>
 
 namespace tao::pq
 {
@@ -22,12 +26,25 @@ namespace tao::pq
 
       static void check_name( std::string_view name );
 
-   public:
-      explicit prepared( std::string name )
-         : m_name( std::move( name ) )
+      template< text_type T >
+      [[nodiscard]] static auto validated_name( T&& name ) -> std::string
       {
-         check_name( m_name );
+         if constexpr( std::same_as< std::remove_cvref_t< T >, std::string > ) {
+            check_name( name );
+            return std::forward< T >( name );
+         }
+         else {
+            const auto* text = internal::checked_c_str( name );
+            check_name( text );
+            return text;
+         }
       }
+
+   public:
+      template< text_type T >
+      explicit prepared( T&& name )
+         : m_name( validated_name( std::forward< T >( name ) ) )
+      {}
 
       [[nodiscard]] auto name() const noexcept -> const std::string&
       {

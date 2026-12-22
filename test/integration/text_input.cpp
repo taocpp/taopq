@@ -86,6 +86,36 @@ namespace
       TEST_ASSERT( conn.execute( std::string( "SELECT 44" ) ).as< int >() == 44 );
    }
 
+   void check_prepared_names( connection& conn )
+   {
+      char buffer[ 16 ] = "prefix";
+      const auto id = conn.prepare( buffer, "SELECT 42" );
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.send_prepare.before = []( const auto&... ) { TEST_FAILED; };
+      logger->connection.send_close_prepared.before = []( const auto&... ) { TEST_FAILED; };
+      conn.set_log_handler( logger );
+
+      const auto reject = [ & ]( auto& name ) {
+         check_invalid( [ & ] { conn.prepare( name, "SELECT 0" ); } );
+         check_invalid( [ & ] { conn.deallocate( name ); } );
+      };
+      reject( "prefix\0suffix" );
+      const auto embedded = "prefix\0suffix"s;
+      reject( embedded );
+      const char* missing = nullptr;
+      reject( missing );
+      char unterminated[] = { 'a', 'b' };
+      reject( unterminated );
+      check_invalid( [ & ] { conn.deallocate( std::string_view( embedded ) ); } );
+
+      conn.reset_log_handler();
+      TEST_ASSERT( conn.execute( id ).as< int >() == 42 );
+      conn.deallocate( buffer );
+      const auto replacement = conn.prepare( std::string( "prefix" ), "SELECT 17" );
+      TEST_ASSERT( conn.execute( replacement ).as< int >() == 17 );
+      conn.deallocate( std::string_view( "prefix_suffix", 6 ) );
+   }
+
    void check_pipeline( connection& conn )
    {
       conn.prepare( "add_one", "SELECT $1::integer + 1" );
@@ -131,6 +161,7 @@ namespace
 
       const auto conn = connection::create( info );
       check_sql( *conn );
+      check_prepared_names( *conn );
       check_pipeline( *conn );
       check_names( *conn );
       char user[ 16 ] = "user";

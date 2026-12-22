@@ -670,9 +670,8 @@ namespace tao::pq
       return direct()->pipeline();
    }
 
-   auto connection::prepare_impl( std::string&& name, const char* statement ) -> prepared
+   auto connection::prepare_impl( prepared id, const char* statement ) -> prepared
    {
-      prepared id( std::move( name ) );
       if( pipeline_status() != pq::pipeline_status::off ) {
          throw std::logic_error( "cannot prepare a statement in pipeline mode" );
       }
@@ -684,7 +683,7 @@ namespace tao::pq
       return id;
    }
 
-   void connection::deallocate( const std::string_view name )
+   void connection::deallocate_impl( const std::string_view name )
    {
       prepared::check_name( name );
       if( pipeline_status() != pq::pipeline_status::off ) {
