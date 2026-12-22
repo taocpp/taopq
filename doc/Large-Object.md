@@ -79,12 +79,13 @@ namespace tao::pq
 Use the current database transaction for large object operations. This can be a transaction from `connection->transaction()` or a current subtransaction, including one started with `direct->subtransaction()`.
 A direct transaction itself is rejected even if you issued `BEGIN` manually.
 
-The constructor and the static functions `create()`, `remove()`, `import_file()` and `export_file()` check the transaction before invoking large object logging callbacks or calling the corresponding libpq function.
+The constructor, the static functions and the descriptor operations `read()`, `write()`, `resize()`, `seek()` and `tell()` check the transaction before invoking large object logging callbacks or calling the corresponding libpq function.
 They leave pending results and active transfers untouched when validation fails.
 
 | Condition | Exception |
 |---|---|
 | Null transaction pointer | `std::invalid_argument` |
+| Descriptor operation on a closed or moved-from object | `std::logic_error` |
 | Direct, completed or non-current transaction | `std::logic_error` |
 | Pending results, active COPY, pipeline mode or no database transaction | `std::logic_error` |
 | Aborted database transaction | `tao::pq::error` |
@@ -173,13 +174,18 @@ tao::pq::large_object::large_object( const std::shared_ptr<tao::pq::transaction>
 The mode `m` bits control whether the object is opened for reading (`std::ios_base::in`), writing (`std::ios_base::out`), or both.
 If an error occurs an exception will be thrown.
 
+Moving a large object transfers its descriptor and current file position. The source behaves like a closed object.
+Move assignment first closes the destination. If closing throws, the source retains its descriptor. Self-move assignment has no effect.
+You can assign another large object to a closed or moved-from object.
+
 ## Closing a Large Object
 
 Call `close()` explicitly to handle errors from [closing the descriptor➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-CLOSE).
 Repeated calls after a successful close have no effect. Closing a moved-from object is also safe.
 
 * After the owning transaction or subtransaction finishes, or the connection is lost, `close()` releases local ownership without sending a command.
-  Never use the descriptor for I/O after that point. Use taoPQ's transaction methods to end transactions. Manually ending and restarting a transaction through SQL can make a stale descriptor indistinguishable from a new one.
+  Descriptor operations after transaction completion throw `std::logic_error`, even if another transaction has since opened a descriptor with the same number.
+  Use taoPQ's transaction methods to end transactions. Manually ending and restarting a transaction through SQL can make a stale descriptor indistinguishable from a new one.
 * While a child transaction, pipeline, COPY operation or pending result prevents closing, `close()` throws `std::logic_error`. Finish that work and retry the close.
 * An aborted transaction or a failed `lo_close()` raises `tao::pq::error`. If the transaction is aborted, roll it back before retrying.
 

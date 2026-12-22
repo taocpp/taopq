@@ -5,7 +5,6 @@
 #include <tao/pq/large_object.hpp>
 
 #include <algorithm>
-#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -54,12 +53,27 @@ namespace tao::pq
          return logger.call( Event, c, [ & ] { return call( c.underlying_raw_ptr(), args... ); }, args... );
       }
 
+      // Validate before entering the non-throwing resize_and_overwrite callback.
+      [[nodiscard]] auto read_noexcept( connection& conn, const int fd, char* data, const std::size_t size ) noexcept -> int
+      {
+         return logged_call< &events::read >( conn, [ data ]( PGconn* c, int descriptor, std::size_t bytes ) { return lo_read( c, descriptor, data, bytes ); }, fd, size );
+      }
+
+      void check_read_result( const connection& conn, const int result )
+      {
+         if( result == -1 ) {
+            throw pq::error( std::format( "tao::pq::large_object::read() failed: {}", conn.error_message() ) );
+         }
+      }
+
    }  // namespace
 
-   auto large_object::read_noexcept( char* data, const std::size_t size ) noexcept -> int
+   auto large_object::checked_connection() const -> connection&
    {
-      assert( m_transaction );
-      return logged_call< &events::read >( *m_transaction->connection(), [ data ]( PGconn* c, int fd, std::size_t bytes ) { return lo_read( c, fd, data, bytes ); }, m_fd, size );
+      if( !m_transaction ) {
+         throw std::logic_error( "large object is closed" );
+      }
+      return checked_connection( m_transaction );
    }
 
    auto large_object::checked_connection( const std::shared_ptr< transaction >& tr ) -> connection&
@@ -147,9 +161,11 @@ namespace tao::pq
 
    auto large_object::operator=( large_object&& rhs ) noexcept( false ) -> large_object&
    {
-      close();
-      m_transaction = std::move( rhs.m_transaction );
-      m_fd = rhs.m_fd;
+      if( this != &rhs ) {
+         close();
+         m_transaction = std::move( rhs.m_transaction );
+         m_fd = rhs.m_fd;
+      }
       return *this;
    }
 
@@ -172,21 +188,20 @@ namespace tao::pq
 
    auto large_object::read( char* data, const std::size_t size ) -> std::size_t
    {
+      auto& conn = checked_connection();
       check_transfer_size( size );
-      const auto result = read_noexcept( data, size );
-      if( result == -1 ) {
-         throw pq::error( std::format( "tao::pq::large_object::read() failed: {}", m_transaction->connection()->error_message() ) );
-      }
+      const auto result = read_noexcept( conn, m_fd, data, size );
+      check_read_result( conn, result );
       return result;
    }
 
    void large_object::write( const char* data, const std::size_t size )
    {
-      assert( m_transaction );
+      auto& conn = checked_connection();
       check_transfer_size( size );
-      const auto result = logged_call< &events::write >( *m_transaction->connection(), [ data ]( PGconn* c, int fd, std::size_t bytes ) { return lo_write( c, fd, data, bytes ); }, m_fd, size );
+      const auto result = logged_call< &events::write >( conn, [ data ]( PGconn* c, int fd, std::size_t bytes ) { return lo_write( c, fd, data, bytes ); }, m_fd, size );
       if( result == -1 ) {
-         throw pq::error( std::format( "tao::pq::large_object::write() failed: {}", m_transaction->connection()->error_message() ) );
+         throw pq::error( std::format( "tao::pq::large_object::write() failed: {}", conn.error_message() ) );
       }
       if( !std::cmp_equal( result, size ) ) {
          throw pq::error( std::format( "tao::pq::large_object::write() wrote {} of {} bytes", result, size ) );
@@ -195,10 +210,10 @@ namespace tao::pq
 
    void large_object::resize( const std::int64_t size )
    {
-      assert( m_transaction );
-      const auto result = logged_call< &events::resize >( *m_transaction->connection(), lo_truncate64, m_fd, size );
+      auto& conn = checked_connection();
+      const auto result = logged_call< &events::resize >( conn, lo_truncate64, m_fd, size );
       if( result == -1 ) {
-         throw pq::error( std::format( "tao::pq::large_object::resize() failed: {}", m_transaction->connection()->error_message() ) );
+         throw pq::error( std::format( "tao::pq::large_object::resize() failed: {}", conn.error_message() ) );
       }
    }
 
@@ -208,20 +223,20 @@ namespace tao::pq
       static_assert( std::ios_base::cur == SEEK_CUR );
       static_assert( std::ios_base::end == SEEK_END );
 
-      assert( m_transaction );
-      const auto result = logged_call< &events::seek >( *m_transaction->connection(), lo_lseek64, m_fd, offset, whence );
+      auto& conn = checked_connection();
+      const auto result = logged_call< &events::seek >( conn, lo_lseek64, m_fd, offset, whence );
       if( result == -1 ) {
-         throw pq::error( std::format( "tao::pq::large_object::seek() failed: {}", m_transaction->connection()->error_message() ) );
+         throw pq::error( std::format( "tao::pq::large_object::seek() failed: {}", conn.error_message() ) );
       }
       return result;
    }
 
    auto large_object::tell() const -> std::int64_t
    {
-      assert( m_transaction );
-      const auto pos = logged_call< &events::tell >( *m_transaction->connection(), lo_tell64, m_fd );
+      auto& conn = checked_connection();
+      const auto pos = logged_call< &events::tell >( conn, lo_tell64, m_fd );
       if( pos == -1 ) {
-         throw pq::error( std::format( "tao::pq::large_object::tell() failed: {}", m_transaction->connection()->error_message() ) );
+         throw pq::error( std::format( "tao::pq::large_object::tell() failed: {}", conn.error_message() ) );
       }
       return pos;
    }
@@ -229,25 +244,27 @@ namespace tao::pq
    template<>
    auto large_object::read< std::string >( const std::size_t size ) -> std::string
    {
+      auto& conn = checked_connection();
       check_transfer_size( size );
       std::string nrv;
       int result = 0;
       nrv.resize_and_overwrite( size, [ & ]( char* buf, std::size_t buf_size ) noexcept {
-         result = read_noexcept( buf, buf_size );
+         result = read_noexcept( conn, m_fd, buf, buf_size );
          return std::max( result, 0 );
       } );
-      if( result == -1 ) {
-         throw pq::error( std::format( "tao::pq::large_object::read() failed: {}", m_transaction->connection()->error_message() ) );
-      }
+      check_read_result( conn, result );
       return nrv;
    }
 
    template<>
    auto large_object::read< binary >( const std::size_t size ) -> binary
    {
+      auto& conn = checked_connection();
       check_transfer_size( size );
       binary nrv( size );
-      nrv.resize( read( nrv ) );
+      const auto result = read_noexcept( conn, m_fd, reinterpret_cast< char* >( nrv.data() ), size );
+      check_read_result( conn, result );
+      nrv.resize( result );
       return nrv;
    }
 

@@ -28,7 +28,7 @@ namespace tao::pq
       int m_fd;
 
       [[nodiscard]] static auto checked_connection( const std::shared_ptr< transaction >& tr ) -> connection&;
-      [[nodiscard]] auto read_noexcept( char* data, const std::size_t size ) noexcept -> int;
+      [[nodiscard]] auto checked_connection() const -> connection&;
 
    public:
       [[nodiscard]] static auto create( const std::shared_ptr< transaction >& transaction, const oid desired_id = oid::invalid ) -> oid;

@@ -49,19 +49,34 @@ namespace
    }
 
    template< typename Exception >
+   void expect_exception( const auto& operation )
+   {
+      try {
+         operation();
+         TEST_FAILED;
+      }
+      catch( const Exception& e ) {
+         TEST_ASSERT( typeid( e ) == typeid( Exception ) );
+      }
+   }
+
+   template< typename Exception = std::logic_error >
+   void check_rejected_io( tao::pq::large_object& object )
+   {
+      char byte = 'a';
+      expect_exception< Exception >( [ & ] { std::ignore = object.read( &byte, 1 ); } );
+      expect_exception< Exception >( [ & ] { std::ignore = object.read< std::string >( 1 ); } );
+      expect_exception< Exception >( [ & ] { std::ignore = object.read< tao::pq::binary >( 1 ); } );
+      expect_exception< Exception >( [ & ] { object.write( &byte, 1 ); } );
+      expect_exception< Exception >( [ & ] { object.resize( 0 ); } );
+      expect_exception< Exception >( [ & ] { std::ignore = object.seek( 0, std::ios::beg ); } );
+      expect_exception< Exception >( [ & ] { std::ignore = object.tell(); } );
+   }
+
+   template< typename Exception >
    void check_rejected( const std::shared_ptr< tao::pq::transaction >& tr )
    {
       using namespace tao::pq;
-      const auto reject = []( const auto& operation ) {
-         try {
-            operation();
-            TEST_FAILED;
-         }
-         catch( const Exception& e ) {
-            TEST_ASSERT( typeid( e ) == typeid( Exception ) );
-         }
-      };
-
       const auto conn = tr ? tr->connection() : nullptr;
       if( conn ) {
          const auto unexpected = []( const auto&... ) { TEST_FAILED; };
@@ -73,11 +88,11 @@ namespace
          logger->large_object.open.before = unexpected;
          conn->set_log_handler( logger );
       }
-      reject( [ & ] { std::ignore = large_object::create( tr ); } );
-      reject( [ & ] { large_object::remove( tr, oid::invalid ); } );
-      reject( [ & ] { std::ignore = large_object::import_file( tr, "" ); } );
-      reject( [ & ] { large_object::export_file( tr, oid::invalid, "" ); } );
-      reject( [ & ] { const large_object object( tr, oid::invalid, std::ios::in ); } );
+      expect_exception< Exception >( [ & ] { std::ignore = large_object::create( tr ); } );
+      expect_exception< Exception >( [ & ] { large_object::remove( tr, oid::invalid ); } );
+      expect_exception< Exception >( [ & ] { std::ignore = large_object::import_file( tr, "" ); } );
+      expect_exception< Exception >( [ & ] { large_object::export_file( tr, oid::invalid, "" ); } );
+      expect_exception< Exception >( [ & ] { const large_object object( tr, oid::invalid, std::ios::in ); } );
       if( conn ) {
          conn->reset_log_handler();
       }
@@ -153,6 +168,7 @@ namespace
       TEST_THROWS( tr->execute( "SELECT 1" ) );
       TEST_ASSERT( !conn->is_open() );
       check_rejected< connection_error >( tr );
+      check_rejected_io< connection_error >( object );
       object.close();
       object.close();
    }
@@ -168,8 +184,9 @@ namespace
       const auto id = large_object::create( tr );
       const auto child = tr->subtransaction();
       {
-         const large_object object( child, id, std::ios::in );
+         large_object object( child, id, std::ios::in );
          child->commit();
+         check_rejected_io( object );
       }
       large_object previous( tr, id, std::ios::in );
       {
@@ -180,16 +197,19 @@ namespace
          const auto next = conn.transaction();
          large_object object( next, id, std::ios::in );
          const large_object automatic( next, id, std::ios::in );
+         check_rejected_io( previous );
          previous.close();
          previous.close();
          TEST_ASSERT( object.tell() == 0 );
          next->rollback();
+         check_rejected_io( object );
          object.close();
       }
       {
          const auto manual = conn.transaction();
          large_object object( manual, id, std::ios::in );
          manual->execute( "ROLLBACK" );
+         check_rejected_io( object );
          object.close();
       }
       conn.reset_log_handler();
@@ -212,6 +232,7 @@ namespace
       catch( const error& e ) {
          TEST_ASSERT( std::string_view( e.what() ).starts_with( "tao::pq::large_object::close() failed:" ) );
       }
+      check_rejected_io< error >( object );
       tr->rollback();
       object.close();
    }
@@ -223,17 +244,18 @@ namespace
       const auto id = large_object::create( tr );
       large_object object( tr, id, std::ios::in );
       const auto reject = [ & ] {
-         try {
-            object.close();
-            TEST_FAILED;
-         }
-         catch( const std::logic_error& e ) {
-            TEST_ASSERT( typeid( e ) == typeid( std::logic_error ) );
-         }
+         check_rejected_io( object );
+         expect_exception< std::logic_error >( [ & ] { object.close(); } );
       };
       unsigned failures = 0;
       const auto logger = std::make_shared< tao::pq::log >();
       logger->large_object.close.before = []( const auto&, int ) { TEST_FAILED; };
+      const auto unexpected = []( const auto&... ) { TEST_FAILED; };
+      logger->large_object.read.before = unexpected;
+      logger->large_object.write.before = unexpected;
+      logger->large_object.resize.before = unexpected;
+      logger->large_object.seek.before = unexpected;
+      logger->large_object.tell.before = unexpected;
       logger->large_object.destructor_close_failed = [ & ]( const auto& ) { ++failures; };
       conn.set_log_handler( logger );
       std::optional< large_object > automatic( std::in_place, tr, id, std::ios::in );
@@ -264,6 +286,45 @@ namespace
       TEST_ASSERT( object.tell() == 0 );
       object.close();
       tr->rollback();
+   }
+
+   void check_moves( tao::pq::connection& conn )
+   {
+      using namespace tao::pq;
+      const auto tr = conn.transaction();
+      const auto id = large_object::create( tr );
+      large_object source( tr, id, std::ios::in );
+      TEST_ASSERT( source.seek( 7, std::ios::beg ) == 7 );
+      large_object moved( std::move( source ) );
+      check_rejected_io( source );
+      source.close();
+
+      large_object target( tr, id, std::ios::in );
+      const auto child = tr->subtransaction();
+      expect_exception< std::logic_error >( [ & ] { target = std::move( moved ); } );
+      child->rollback();
+      TEST_ASSERT( target.tell() == 0 );
+      TEST_ASSERT( moved.tell() == 7 );
+
+      auto& alias = moved;
+      moved = std::move( alias );
+      TEST_ASSERT( moved.tell() == 7 );
+      target = std::move( moved );
+      check_rejected_io( moved );
+      TEST_ASSERT( target.tell() == 7 );
+      target.close();
+      check_rejected_io( target );
+   }
+
+   void check_failed_read( tao::pq::connection& conn )
+   {
+      using namespace tao::pq;
+      const auto tr = conn.transaction();
+      const auto id = large_object::create( tr );
+      // libpq reports this failure inside resize_and_overwrite. Throw only after it returns.
+      large_object reader( tr, id, std::ios::in );
+      large_object::remove( tr, id );
+      expect_exception< error >( [ & ] { std::ignore = reader.read< std::string >( 1 ); } );
    }
 
    void check_logging( const std::shared_ptr< tao::pq::connection >& connection )
@@ -393,6 +454,8 @@ namespace
       check_expired_close( *connection );
       check_failed_close( *connection );
       check_busy_close( *connection );
+      check_moves( *connection );
+      check_failed_read( *connection );
       check_logging( connection );
 
       {
