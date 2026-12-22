@@ -30,9 +30,13 @@ To select specific tests, use CTest's filters.
 ```sh
 ctest --preset dev -L unit
 ctest --preset dev -L integration
+ctest --preset dev -L example -V
 ctest --preset dev -R '^transaction$'
 ctest --preset dev --rerun-failed
 ```
+
+With `TAOPQ_BUILD_EXAMPLES=ON` (the default), the integration suite includes the `get_version` example.
+It reads `TAOPQ_TEST_DATABASE` first and falls back to `PGDATABASE`. Use `-V` to see its output.
 
 With `BUILD_TESTING=ON` (the default), unit tests are always built.
 Set `TAOPQ_BUILD_INTEGRATION_TESTS=OFF` to build only unit tests or `BUILD_TESTING=OFF` to disable all tests.
@@ -106,7 +110,6 @@ ctest --test-dir build/consumer -C Release --output-on-failure --no-tests=error
 ## Other targets and presets
 
 * Build just the library with `cmake --build --preset dev --target taopq`.
-* Run the version example with `PGDATABASE='dbname=taopq_test' cmake --build --preset dev --target examples`.
 * Clean compiled files with `cmake --build --preset dev --target clean`.
 * Use `ci` for Release builds with tests or [`release` for installation](Installation.md#installing-from-source).
 * With a supported compiler, substitute `asan`, `ubsan`, `tsan` or `lsan` for `dev` in the separate configure, build and test commands to run with AddressSanitizer, UndefinedBehaviorSanitizer, ThreadSanitizer or LeakSanitizer respectively.

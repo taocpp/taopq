@@ -25,7 +25,10 @@ static std::string get_env( std::string_view name )
 
 int main()
 {
-   const auto database = get_env( "PGDATABASE" );
+   auto database = get_env( "TAOPQ_TEST_DATABASE" );
+   if( database.empty() ) {
+      database = get_env( "PGDATABASE" );
+   }
    const auto connection = tao::pq::connection::create( database );
    const auto result = connection->execute( "SELECT version()" );
    std::cout << "PostgreSQL version: " << result.as< std::string >() << std::endl;

@@ -10,10 +10,6 @@ on:
       - 'README.md'
       - 'doc/**'
 
-env:
-  CMAKE_BUILD_PARALLEL_LEVEL: '4'
-  CTEST_PARALLEL_LEVEL: '4'
-
 jobs:
   code-coverage:
     runs-on: ubuntu-26.04

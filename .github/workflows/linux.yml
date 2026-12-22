@@ -10,10 +10,6 @@ on:
       - 'README.md'
       - 'doc/**'
 
-env:
-  CMAKE_BUILD_PARALLEL_LEVEL: '4'
-  CTEST_PARALLEL_LEVEL: '4'
-
 jobs:
   compilers:
     strategy:
@@ -116,11 +112,6 @@ jobs:
     - name: Run tests
       run: ctest --preset ci
 
-    - name: Run examples
-      run: cmake --build --preset ci --target examples
-      env:
-        PGDATABASE: ${{ env.TAOPQ_TEST_DATABASE }}
-
     - name: Install taoPQ
       run: cmake --install build/ci --config Release --prefix "$RUNNER_TEMP/taopq"
 
@@ -155,5 +146,5 @@ jobs:
         cmake --install build/dev --prefix "$RUNNER_TEMP/other"
         export PKG_CONFIG_PATH="$RUNNER_TEMP/other/lib/pkgconfig"
         cmake -S test/installation -B build/consumer -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/relocated" -DTAOPQ_TEST_PKG_CONFIG=ON
-        cmake --build build/consumer
-        ctest --test-dir build/consumer --output-on-failure --no-tests=error
+        cmake --build build/consumer -j 4
+        ctest --test-dir build/consumer -j 4 --output-on-failure --no-tests=error

@@ -10,10 +10,6 @@ on:
       - 'README.md'
       - 'doc/**'
 
-env:
-  CMAKE_BUILD_PARALLEL_LEVEL: '4'
-  CTEST_PARALLEL_LEVEL: '4'
-
 jobs:
   compilers:
     runs-on: ${{ matrix.runner }}
@@ -68,11 +64,6 @@ jobs:
 
     - name: Run tests
       run: ctest --preset ci
-
-    - name: Run examples
-      run: cmake --build --preset ci --target examples
-      env:
-        PGDATABASE: ${{ env.TAOPQ_TEST_DATABASE }}
 
     - name: Install taoPQ
       run: cmake --install build/ci --config Release --prefix "${{ runner.temp }}/taopq"
