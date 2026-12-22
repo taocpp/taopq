@@ -60,7 +60,7 @@ Use decimal text with a period as the decimal separator. A leading sign and a si
 The conversion consumes the entire value. Leading or trailing whitespace causes a `tao::pq::conversion_error`.
 PostgreSQL's `Infinity`, `-Infinity` and `NaN` are supported.
 
-**Current limitation:** Parsing depends on the C numeric locale, just like [parameter formatting](Parameter-Type-Conversion.md#floating-point-parameters).
+**Current limitation:** Parsing depends on the C numeric locale. [Parameter formatting](Parameter-Type-Conversion.md#floating-point-parameters) is locale-independent.
 Use the C numeric locale. The current C parser can also accept hexadecimal floating-point input. Avoid relying on that extension.
 
 ## Array delimiters

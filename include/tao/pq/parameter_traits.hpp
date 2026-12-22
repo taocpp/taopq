@@ -5,11 +5,8 @@
 #ifndef TAO_PQ_PARAMETER_TRAITS_HPP
 #define TAO_PQ_PARAMETER_TRAITS_HPP
 
-#include <cassert>
-#include <cmath>
 #include <concepts>
 #include <cstddef>
-#include <cstdio>
 #include <limits>
 #include <span>
 #include <stdexcept>
@@ -44,20 +41,7 @@ namespace tao::pq
       inline constexpr std::size_t floating_point_buffer_size = std::numeric_limits< T >::max_digits10 + 10;
 
       template< typename T >
-      void format_floating_point( char ( &buffer )[ floating_point_buffer_size< T > ], const T v ) noexcept
-      {
-         constexpr auto size = sizeof( buffer );
-         if( std::isfinite( v ) ) {
-            constexpr auto* format = std::same_as< T, long double > ? "%.*Lg" : "%.*g";
-            [[maybe_unused]] const auto result = std::snprintf( buffer, size, format, std::numeric_limits< T >::max_digits10, v );
-            assert( result > 0 );
-            assert( static_cast< std::size_t >( result ) < size );
-         }
-         else {
-            const auto* literal = std::isnan( v ) ? "NAN" : ( v < 0 ? "-INF" : "INF" );
-            std::snprintf( buffer, size, "%s", literal );
-         }
-      }
+      void format_floating_point( std::span< char > buffer, T value );
 
       template< typename T >
       concept parameter_type_has_element = requires( const parameter_traits< std::decay_t< T > >& t, std::string& s ) {
@@ -187,7 +171,7 @@ namespace tao::pq
    struct parameter_traits< T >
       : internal::buffer_helper< internal::floating_point_buffer_size< T > >
    {
-      explicit parameter_traits( const T v ) noexcept
+      explicit parameter_traits( const T v )
       {
          internal::format_floating_point( this->m_buffer, v );
       }

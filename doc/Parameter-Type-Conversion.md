@@ -61,12 +61,15 @@ For a multibyte character, pass its complete UTF-8 representation as a string or
 ## Floating-point parameters
 
 taoPQ formats finite `float`, `double` and `long double` values as text using the type's `max_digits10` precision.
+Formatting uses a decimal point and no digit grouping, regardless of the application's locale.
+This applies to individual parameters, dynamic bindings, arrays and typed COPY.
+For example, `std::vector<double>{ 1.5, 2.5 }` produces `{1.5,2.5}` even in a decimal-comma locale.
 It preserves the sign of zero and writes infinities and NaNs as `INF`, `-INF` and `NAN`.
 The PostgreSQL destination type can impose its own precision and range limits.
 
-**Current limitation:** Use the C numeric locale for floating-point conversions.
-In a decimal-comma locale, the current formatter can turn a single array element such as `1.5` into two elements, `1` and `5`.
-This also affects dynamic parameters and typed COPY.
+Floating-point parameter traits own the formatted text. Their constructors are no longer `noexcept`.
+If formatting fails or the text cannot fit in the buffer, taoPQ throws `tao::pq::error` before sending the parameter or COPY row.
+[Reading floating-point results](Result-Type-Conversion.md#floating-point-results) still depends on the C numeric locale.
 
 ## Parameter lengths
 

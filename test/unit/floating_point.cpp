@@ -91,6 +91,7 @@ namespace
                 << ") to_chars=" << ( format ? format : "passed" ) << " from_chars=" << ( parse ? parse : "passed" ) << '\n';
 
       TEST_ASSERT( std::string_view( parameter( T( 1.5 ) ).template value< 0 >() ) == "1.5" );
+      TEST_ASSERT( std::string_view( parameter( -T( 0 ) ).template value< 0 >() ) == "-0" );
       TEST_ASSERT( std::string_view( parameter( limits::infinity() ).template value< 0 >() ) == "INF" );
       TEST_ASSERT( std::string_view( parameter( -limits::infinity() ).template value< 0 >() ) == "-INF" );
       TEST_ASSERT( std::string_view( parameter( limits::quiet_NaN() ).template value< 0 >() ) == "NAN" );
@@ -114,6 +115,17 @@ namespace
       check< float >( "float" );
       check< double >( "double" );
       check< long double >( "long double" );
+
+      // Keep max_digits10 precision even when a shorter string would round trip.
+      TEST_ASSERT( std::string_view( tao::pq::parameter_traits< double >( 0.1 ).value< 0 >() ) == "0.10000000000000001" );
+      char buffer[ 4 ] = { 'x', 'x', 'x', 'x' };
+      tao::pq::internal::format_floating_point( buffer, 1.5 );
+      TEST_ASSERT( std::string_view( buffer, 3 ) == "1.5" );
+      TEST_ASSERT( buffer[ 3 ] == '\0' );
+      char too_small[ 3 ];
+      TEST_THROWS( tao::pq::internal::format_floating_point( too_small, 1.5 ) );
+      TEST_THROWS( tao::pq::internal::format_floating_point( too_small, std::numeric_limits< double >::infinity() ) );
+      TEST_THROWS( tao::pq::internal::format_floating_point( {}, 1.5 ) );
    }
 }  // namespace
 

@@ -54,6 +54,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     connection_pool
     example
     exception
+    floating_point_parameters
     iterator
     large_object
     log

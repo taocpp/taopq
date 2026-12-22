@@ -4,8 +4,19 @@
 
 #include <tao/pq/parameter_traits.hpp>
 
+#include <cfloat>
+#include <charconv>
+#include <cmath>
+#include <concepts>
+#include <limits>
+#include <locale>
+#include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
+#include <system_error>
+
+#include <tao/pq/exception.hpp>
 
 namespace tao::pq::internal
 {
@@ -27,6 +38,56 @@ namespace tao::pq::internal
       }
 
    }  // namespace
+
+   template< typename T >
+   void format_floating_point( const std::span< char > buffer, const T value )
+   {
+      if( buffer.empty() ) {
+         throw error( "empty floating-point parameter buffer" );
+      }
+      const auto store = [ buffer ]( const std::string_view text ) {
+         if( text.empty() || text.size() >= buffer.size() ) {
+            throw error( "floating-point formatting failed" );
+         }
+         text.copy( buffer.data(), text.size() );
+         buffer[ text.size() ] = '\0';
+      };
+
+      if( !std::isfinite( value ) ) {
+         store( std::isnan( value ) ? "NAN" : ( value < 0 ? "-INF" : "INF" ) );
+         return;
+      }
+
+      constexpr auto precision = std::numeric_limits< T >::max_digits10;
+      auto* const first = buffer.data();
+      auto* const last = first + buffer.size() - 1;
+#if defined( _LIBCPP_VERSION ) && ( LDBL_MANT_DIG != DBL_MANT_DIG || LDBL_MAX_EXP != DBL_MAX_EXP || LDBL_MIN_EXP != DBL_MIN_EXP )
+      // libc++ implements long double to_chars by converting to double.
+      constexpr bool narrows = std::same_as< T, long double >;
+#else
+      constexpr bool narrows = false;
+#endif
+      if constexpr( !narrows && requires { std::to_chars( first, last, value, std::chars_format::general, precision ); } ) {
+         const auto [ ptr, ec ] = std::to_chars( first, last, value, std::chars_format::general, precision );
+         if( ec != std::errc() ) {
+            throw error( "floating-point formatting failed" );
+         }
+         *ptr = '\0';
+      }
+      else {
+         std::ostringstream stream;
+         stream.imbue( std::locale::classic() );
+         stream.precision( precision );
+         if( !( stream << value ) ) {
+            throw error( "floating-point formatting failed" );
+         }
+         store( stream.str() );
+      }
+   }
+
+   template void format_floating_point( std::span< char >, float );
+   template void format_floating_point( std::span< char >, double );
+   template void format_floating_point( std::span< char >, long double );
 
    void array_append( std::string& buffer, const std::string_view data )
    {
