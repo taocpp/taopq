@@ -196,7 +196,7 @@ namespace
          }
          catch( const tao::pq::division_by_zero& e ) {
             TEST_ASSERT( e.sqlstate == "22012" );
-            TEST_ASSERT( e.diagnostics.message_primary() );
+            TEST_ASSERT( e.diagnostics.message_primary );
          }
          TEST_ASSERT( connection->execute( "SELECT 42" ).as< int >() == 42 );
       }

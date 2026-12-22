@@ -51,8 +51,8 @@ namespace
          }
          catch( const Cause& nested ) {
             if constexpr( std::derived_from< Cause, sql_error > ) {
-               TEST_ASSERT( nested.diagnostics.message_primary() == "commit failed" );
-               TEST_ASSERT( nested.diagnostics.detail() == nested.sqlstate );
+               TEST_ASSERT( nested.diagnostics.message_primary == "commit failed" );
+               TEST_ASSERT( nested.diagnostics.detail == nested.sqlstate );
             }
          }
       }
@@ -67,7 +67,7 @@ namespace
       }
       catch( const Cause& logged ) {
          if constexpr( std::derived_from< Cause, sql_error > ) {
-            TEST_ASSERT( logged.diagnostics.detail() == logged.sqlstate );
+            TEST_ASSERT( logged.diagnostics.detail == logged.sqlstate );
          }
       }
    }
@@ -173,7 +173,7 @@ namespace
          }
          catch( const serialization_failure& e ) {
             TEST_ASSERT( e.sqlstate == state );
-            TEST_ASSERT( e.diagnostics.detail() == state );
+            TEST_ASSERT( e.diagnostics.detail == state );
          }
          TEST_ASSERT( conn->is_idle() );
       }

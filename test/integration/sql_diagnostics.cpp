@@ -7,13 +7,10 @@
 #include "utils/run.hpp"
 
 #include <exception>
-#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
-
-#include <libpq-fe.h>
 
 #include <tao/pq.hpp>
 
@@ -24,13 +21,12 @@ namespace
    void check_unique( const unique_violation& e )
    {
       TEST_ASSERT( e.sqlstate == "23505" );
-      TEST_ASSERT( e.diagnostics.severity() == "ERROR" );
-      TEST_ASSERT( e.diagnostics.message_primary() );
-      TEST_ASSERT( e.diagnostics.detail() );
-      const auto schema = e.diagnostics.schema_name();
-      TEST_ASSERT( schema && schema->starts_with( "pg_temp_" ) );
-      TEST_ASSERT( e.diagnostics.table_name() == "diagnostic_items" );
-      TEST_ASSERT( e.diagnostics.constraint_name() == "diagnostic_items_key" );
+      TEST_ASSERT( e.diagnostics.severity == "ERROR" );
+      TEST_ASSERT( e.diagnostics.message_primary );
+      TEST_ASSERT( e.diagnostics.detail );
+      TEST_ASSERT( e.diagnostics.schema_name && e.diagnostics.schema_name->starts_with( "pg_temp_" ) );
+      TEST_ASSERT( e.diagnostics.table_name == "diagnostic_items" );
+      TEST_ASSERT( e.diagnostics.constraint_name == "diagnostic_items_key" );
    }
 
    void check_constraints( connection& conn )
@@ -54,8 +50,8 @@ namespace
       }
       catch( const not_null_violation& e ) {
          TEST_ASSERT( e.sqlstate == "23502" );
-         TEST_ASSERT( e.diagnostics.table_name() == "diagnostic_items" );
-         TEST_ASSERT( e.diagnostics.column_name() == "name" );
+         TEST_ASSERT( e.diagnostics.table_name == "diagnostic_items" );
+         TEST_ASSERT( e.diagnostics.column_name == "name" );
       }
       try {
          conn.execute( "INSERT INTO diagnostic_items VALUES (2, 'second', 42)" );
@@ -63,8 +59,8 @@ namespace
       }
       catch( const foreign_key_violation& e ) {
          TEST_ASSERT( e.sqlstate == "23503" );
-         TEST_ASSERT( e.diagnostics.constraint_name() == "diagnostic_parent_fk" );
-         TEST_ASSERT( e.diagnostics.detail() );
+         TEST_ASSERT( e.diagnostics.constraint_name == "diagnostic_parent_fk" );
+         TEST_ASSERT( e.diagnostics.detail );
       }
       try {
          conn.execute( "INSERT INTO diagnostic_items VALUES (-1, 'negative')" );
@@ -72,8 +68,8 @@ namespace
       }
       catch( const check_violation& e ) {
          TEST_ASSERT( e.sqlstate == "23514" );
-         TEST_ASSERT( e.diagnostics.table_name() == "diagnostic_items" );
-         TEST_ASSERT( e.diagnostics.constraint_name() == "diagnostic_positive" );
+         TEST_ASSERT( e.diagnostics.table_name == "diagnostic_items" );
+         TEST_ASSERT( e.diagnostics.constraint_name == "diagnostic_positive" );
       }
    }
 
@@ -84,7 +80,7 @@ namespace
          TEST_FAILED;
       }
       catch( const syntax_error& e ) {
-         TEST_ASSERT( e.diagnostics.statement_position() == 8 );
+         TEST_ASSERT( e.diagnostics.statement_position == 8 );
       }
 
       const auto insert = conn.prepare( "insert_item", "INSERT INTO diagnostic_items VALUES ($1, $2)" );
@@ -133,7 +129,7 @@ namespace
          }
          catch( const division_by_zero& e ) {
             TEST_ASSERT( e.sqlstate == "22012" );
-            TEST_ASSERT( e.diagnostics.message_primary() );
+            TEST_ASSERT( e.diagnostics.message_primary );
          }
       }
    }
@@ -145,7 +141,7 @@ namespace
          TEST_FAILED;
       }
       catch( const syntax_error& e ) {
-         TEST_ASSERT( e.diagnostics.statement_position() );
+         TEST_ASSERT( e.diagnostics.statement_position );
       }
 
       table_writer writer( conn.direct(), "COPY diagnostic_items (id, name) FROM STDIN" );
@@ -156,7 +152,7 @@ namespace
       }
       catch( const unique_violation& e ) {
          check_unique( e );
-         TEST_ASSERT( e.diagnostics.context() );
+         TEST_ASSERT( e.diagnostics.context );
       }
       TEST_ASSERT( conn.execute( "SELECT count(*) FROM diagnostic_items" ).as< int >() == 1 );
    }
@@ -187,48 +183,20 @@ namespace
 
       TEST_ASSERT( copy );
       check_unique( *copy );
-      copy->diagnostics = {};
-      TEST_ASSERT( !copy->diagnostics.constraint_name() );
+      copy->diagnostics.constraint_name.reset();
       TEST_ASSERT( original );
       try {
          std::rethrow_exception( original );
       }
       catch( const unique_violation& e ) {
          check_unique( e );
-         TEST_ASSERT( saved.detail() == e.diagnostics.detail() );
+         TEST_ASSERT( saved.detail == e.diagnostics.detail );
          TEST_ASSERT( std::string_view( e.what() ) == copy->what() );
       }
       original = nullptr;
       copy.reset();
-      TEST_ASSERT( saved.constraint_name() == "diagnostic_items_key" );
-      const auto detail = saved.detail();
-      TEST_ASSERT( detail && !detail->empty() );
-   }
-
-   void check_result_owner( const std::string& info )
-   {
-      sql_diagnostics saved;
-      std::weak_ptr< const PGresult > owner;
-      {
-         const auto conn = connection::create( info );
-         const std::shared_ptr< PGresult > result( PQexec( conn->underlying_raw_ptr(), "SELECT )" ), &PQclear );
-         TEST_ASSERT( result );
-         owner = result;
-         try {
-            internal::throw_sqlstate( result );
-         }
-         catch( const syntax_error& e ) {
-            saved = e.diagnostics;
-         }
-      }
-      // First lookup after the exception, connection and original owner are gone.
-      TEST_ASSERT( !owner.expired() );
-      TEST_ASSERT( saved.statement_position() == 8 );
-      const auto message = saved.message_primary();
-      TEST_ASSERT( message == saved.message_primary() );
-      saved = {};
-      TEST_ASSERT( owner.expired() );
-      TEST_ASSERT( message && !message->empty() );
+      TEST_ASSERT( saved.constraint_name == "diagnostic_items_key" );
+      TEST_ASSERT( saved.detail && !saved.detail->empty() );
    }
 
    void run()
@@ -240,7 +208,6 @@ namespace
       check_streaming( *conn );
       check_copy( *conn );
       check_lifetime( info );
-      check_result_owner( info );
    }
 
 }  // namespace

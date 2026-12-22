@@ -12,10 +12,10 @@
 #include <iostream>
 #include <limits>
 #include <memory>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <type_traits>
 #include <typeinfo>
 #include <utility>
 
@@ -33,26 +33,40 @@ namespace
    static_assert( !std::derived_from< connection_exception, connection_error > );
    static_assert( !std::constructible_from< connection_exception, const char* > );
 
-   static_assert( std::same_as< decltype( std::declval< const sql_diagnostics& >().detail() ), std::optional< std::string > > );
-   static_assert( noexcept( std::declval< const sql_diagnostics& >().statement_position() ) );
+   static_assert( std::is_aggregate_v< sql_diagnostics > );
+   static_assert( std::is_nothrow_move_constructible_v< sql_diagnostics > );
+   static_assert( std::is_nothrow_move_constructible_v< unique_violation > );
 
    void check_diagnostics()
    {
       const unique_violation original( "test", "23505" );
-      TEST_ASSERT( !original.diagnostics.constraint_name() );
-      TEST_ASSERT( !original.diagnostics.message_primary() );
-      TEST_ASSERT( !original.diagnostics.statement_position() );
+      TEST_ASSERT( !original.diagnostics.constraint_name );
+      TEST_ASSERT( !original.diagnostics.message_primary );
+      TEST_ASSERT( !original.diagnostics.statement_position );
 
-      sql_diagnostics::fields fields;
-      fields.constraint_name = "users_email_key";
-      fields.detail = "";
-      fields.statement_position = 3;
-      sql_diagnostics copy( fields );
+      sql_diagnostics fields{ .detail = "", .statement_position = 3, .constraint_name = "users_email_key" };
+      const unique_violation annotated( "test", "23505", fields );
       fields.constraint_name.reset();
-      const unique_violation annotated( "test", "23505", std::move( copy ) );
-      TEST_ASSERT( annotated.diagnostics.constraint_name() == "users_email_key" );
-      TEST_ASSERT( annotated.diagnostics.detail() == "" );
-      TEST_ASSERT( annotated.diagnostics.statement_position() == 3 );
+      TEST_ASSERT( annotated.diagnostics.constraint_name == "users_email_key" );
+      TEST_ASSERT( annotated.diagnostics.detail == "" );
+      TEST_ASSERT( annotated.diagnostics.statement_position == 3 );
+
+      auto copy = annotated;
+      copy.diagnostics.detail = std::string( 256, 'x' );
+      const auto moved = std::move( copy );
+      TEST_ASSERT( moved.sqlstate == "23505" );
+      TEST_ASSERT( std::string_view( moved.what() ) == "test" );
+      TEST_ASSERT( moved.diagnostics.detail == std::string( 256, 'x' ) );
+      TEST_ASSERT( annotated.diagnostics.detail == "" );
+
+      auto snapshot = moved.diagnostics;
+      const unique_violation from_snapshot( "test", "23505", std::move( snapshot ) );
+      TEST_ASSERT( from_snapshot.diagnostics.detail == moved.diagnostics.detail );
+      TEST_ASSERT( from_snapshot.diagnostics.statement_position == 3 );
+
+      const unique_violation manual( "test", "23505", { .constraint_name = "users_email_key" } );
+      TEST_ASSERT( manual.diagnostics.constraint_name == "users_email_key" );
+      TEST_ASSERT( !manual.diagnostics.detail );
 
       TEST_ASSERT( !internal::diagnostic_number( nullptr ) );
       for( const auto* invalid : { "", "0", "-1", "+1", " 1", "1 ", "1x" } ) {
@@ -68,12 +82,12 @@ namespace
    void check_dispatch( const std::string_view state, const std::type_info& expected )
    {
       try {
-         sql_diagnostics::fields fields;
+         sql_diagnostics fields;
          fields.hint = "test hint";
-         internal::throw_sqlstate( "test message", state, sql_diagnostics( std::move( fields ) ) );
+         internal::throw_sqlstate( "test message", state, std::move( fields ) );
       }
       catch( const sql_error& e ) {
-         if( typeid( e ) != expected || e.sqlstate != state || e.diagnostics.hint() != "test hint" || std::string_view( e.what() ) != "test message" ) {
+         if( typeid( e ) != expected || e.sqlstate != state || e.diagnostics.hint != "test hint" || std::string_view( e.what() ) != "test message" ) {
             std::cerr << "SQLSTATE " << state << " expected " << expected.name()
                       << ", got " << typeid( e ).name() << " (" << e.sqlstate << ") " << e.what() << '\n';
             TEST_FAILED;
@@ -472,9 +486,9 @@ auto main() -> int
    check_state< sql_error >( "1ZZZZ" );
    check_state< sql_error >( "ZZZZZ" );
 
-   const std::shared_ptr< PGresult > result( PQmakeEmptyPGresult( nullptr, PGRES_FATAL_ERROR ), &PQclear );
+   const std::unique_ptr< PGresult, decltype( &PQclear ) > result( PQmakeEmptyPGresult( nullptr, PGRES_FATAL_ERROR ), &PQclear );
    TEST_ASSERT( result );
-   check_no_state( [ & ] { internal::throw_sqlstate( result ); }, PQresultErrorMessage( result.get() ) );
+   check_no_state( [ & ] { internal::throw_sqlstate( result.get() ); }, PQresultErrorMessage( result.get() ) );
    for( const auto* state : { "", "0", "080000", "08!00" } ) {
       check_no_state( [ state ] { internal::throw_sqlstate( "test message", state ); }, "test message" );
    }

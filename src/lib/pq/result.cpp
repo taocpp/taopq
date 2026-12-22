@@ -51,7 +51,7 @@ namespace tao::pq
             std::unreachable();  // LCOV_EXCL_LINE
 
          default:
-            internal::throw_sqlstate( m_pgresult );
+            internal::throw_sqlstate( pgresult );
       }
    }
 

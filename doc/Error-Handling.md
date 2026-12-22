@@ -117,7 +117,9 @@ namespace tao::pq
       sql_diagnostics diagnostics;
 
       sql_error( const char* what, std::string_view in_sqlstate,
-                 sql_diagnostics in_diagnostics = {} );
+                 sql_diagnostics&& in_diagnostics = {} );
+      sql_error( const char* what, std::string_view in_sqlstate,
+                 const sql_diagnostics& in_diagnostics );
    };
 }
 ```
@@ -132,25 +134,31 @@ try {
    conn->execute( "INSERT INTO users (email) VALUES ($1)", email );
 }
 catch( const tao::pq::unique_violation& e ) {
-   if( e.diagnostics.table_name() == "users" &&
-       e.diagnostics.constraint_name() == "users_email_key" ) {
+   if( e.diagnostics.table_name == "users" &&
+       e.diagnostics.constraint_name == "users_email_key" ) {
       throw duplicate_email();
    }
    throw;
 }
 ```
 
-The [lazy diagnostics prototype](Diagnostics-Experiment.md) uses an owning handle available from `<tao/pq/sql_diagnostics.hpp>` and `<tao/pq.hpp>`.
-The accessor syntax is experimental. Each call looks up one field and returns an independent value.
-Text access can allocate and throw `std::bad_alloc`. Numeric access is non-throwing. There is no cache.
+`tao::pq::sql_diagnostics` is an owning aggregate available from `<tao/pq/sql_diagnostics.hpp>` and `<tao/pq.hpp>`.
+taoPQ copies the text and parses numeric fields before throwing. The exception retains no libpq result or connection.
+Reading its public members requires no allocation or parsing. Constructing or copying the exception can allocate.
+Copy `e.diagnostics` to keep an independent snapshot after the handler returns.
 
-Copying `e.diagnostics` shares the underlying result and keeps it alive even after the exception and connection are gone.
-If only one field is needed later, save its value instead. The last owner releases the entire result with `PQclear`.
-Constructing an exception with only a message and a SQLSTATE leaves all diagnostic fields absent.
-For manually supplied values, construct a `sql_diagnostics` from a `sql_diagnostics::fields` aggregate.
-The handle stores an immutable snapshot of those values.
+When constructing an exception manually, use designated initializers to supply only the fields you need.
+Omitted fields are absent. Passing just the message and SQLSTATE leaves all fields absent.
 
-| Accessors | Meaning |
+```c++
+throw tao::pq::unique_violation( "duplicate email address", "23505",
+                                 { .constraint_name = "users_email_key" } );
+```
+
+Passing an existing `sql_diagnostics` lvalue copies its fields. Use `std::move` to transfer them from a mutable value.
+See the [design decision and measurements](Diagnostics-Experiment.md) for the rationale.
+
+| Members | Meaning |
 |---|---|
 | `severity`, `severity_localized` | Non-localized severity such as `ERROR`, and the server's localized severity |
 | `message_primary`, `detail`, `hint` | Primary message, additional explanation and suggested action |
@@ -164,7 +172,7 @@ Each field is independently optional. Text fields use `std::optional<std::string
 The two positions and `source_line` use `std::optional<std::size_t>`. Positions count characters starting at one, even for multibyte text.
 Missing, malformed, zero or out-of-range numbers leave the corresponding field empty and preserve the original exception type.
 
-`e.what()` still returns the formatted libpq error message. Use `e.diagnostics.message_primary()` for the primary message alone.
+`e.what()` still returns the formatted libpq error message. Use `e.diagnostics.message_primary` for the primary message alone.
 Both the formatted message and individual fields can contain sensitive values or SQL fragments. Select and redact fields before logging them.
 
 ### When diagnostics are available
