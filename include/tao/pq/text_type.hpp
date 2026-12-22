@@ -26,6 +26,13 @@ namespace tao::pq
 
    namespace internal
    {
+      constexpr void check_no_nul( const std::string_view value )
+      {
+         if( value.contains( '\0' ) ) {
+            throw std::invalid_argument( "embedded NUL in text" );
+         }
+      }
+
       template< text_type T >
          requires( !std::same_as< std::remove_cv_t< T >, std::string_view > )
       [[nodiscard]] constexpr auto checked_c_str( T& value ) -> const char*
@@ -49,51 +56,32 @@ namespace tao::pq
             return value;
          }
          else {
-            if( value.contains( '\0' ) ) {
-               throw std::invalid_argument( "embedded NUL in text" );
-            }
+            check_no_nul( value );
             return value.c_str();
          }
       }
 
-      template< text_type T >
-      class checked_text
+      struct borrowed_text
       {
-      private:
-         const char* m_value;
-
-      public:
-         explicit constexpr checked_text( T& value )
-            : m_value( checked_c_str( value ) )
-         {}
+         const char* value;
 
          [[nodiscard]] constexpr auto c_str() const noexcept -> const char*
          {
-            return m_value;
+            return value;
          }
       };
 
       template< text_type T >
-         requires std::same_as< std::remove_cv_t< T >, std::string_view >
-      class checked_text< T >
+      [[nodiscard]] constexpr auto checked_text( T& value )
       {
-      private:
-         std::string m_value;
-
-      public:
-         explicit checked_text( const std::string_view value )
-         {
-            if( value.contains( '\0' ) ) {
-               throw std::invalid_argument( "embedded NUL in text" );
-            }
-            m_value.assign( value );
+         if constexpr( std::same_as< std::remove_cv_t< T >, std::string_view > ) {
+            check_no_nul( value );
+            return std::string( value );
          }
-
-         [[nodiscard]] auto c_str() const noexcept -> const char*
-         {
-            return m_value.c_str();
+         else {
+            return borrowed_text{ checked_c_str( value ) };
          }
-      };
+      }
 
    }  // namespace internal
 

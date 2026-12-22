@@ -46,7 +46,8 @@ namespace
          events.emplace_back( "prepared" );
       };
       conn->set_log_handler( logger );
-      conn->execute( "BEGIN" );
+      // The same name selects ordinary SQL as a view and prepared execution as an identifier.
+      conn->execute( std::string_view( begin.name() ) );
       TEST_ASSERT( conn->transaction_status() == tao::pq::transaction_status::in_transaction );
       TEST_ASSERT( conn->execute( begin ).as< int >() == 42 );
       conn->reset_log_handler();

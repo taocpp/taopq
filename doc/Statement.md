@@ -30,6 +30,8 @@ It constrains the statement argument of `execute()`, transaction and pipeline `s
 * Ordinary SQL accepts `std::string`, `std::string_view`, `char*`, `const char*` and fixed-size character arrays, including string literals.
 * Only a [`tao::pq::prepared` identifier](#prepared-statements) selects prepared execution.
 
+The argument type determines how taoPQ sends the statement. Passing `id.name()` or a view of that name sends the text as ordinary SQL, even when a prepared statement with that name exists.
+
 ```c++
 using namespace tao::pq::literals;
 
@@ -226,8 +228,9 @@ connection->execute( insert_user, "Jerry", 29 );
 ```
 
 A `tao::pq::prepared` owns its case-sensitive name. It is copyable and movable. Its `name()` accessor returns a reference to the stored string.
+Execution borrows the validated name directly from the identifier. If a move leaves the name empty, executing that identifier throws `std::invalid_argument` before sending a command.
 Use `auto name = insert_user.name();` to keep a copy independent of the identifier.
-It holds no connection or SQL text. Destroying the identifier leaves the server-side statement intact.
+The identifier holds no connection or SQL text. Destroying it leaves the server-side statement intact.
 Execution resolves the name on the current connection, so the same identifier can refer to different statements in different sessions.
 After deallocation and preparation under the same name, an existing identifier refers to the new statement.
 

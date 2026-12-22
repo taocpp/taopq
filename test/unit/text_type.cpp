@@ -56,14 +56,23 @@ namespace
    void check_storage()
    {
       const std::string_view empty;
-      TEST_ASSERT( std::string_view( internal::checked_text( empty ).c_str() ).empty() );
+      TEST_ASSERT( internal::checked_text( empty ).empty() );
       char data[] = { 'a', 'b', 'c' };
       const std::string_view view( data, sizeof( data ) );
-      const internal::checked_text text( view );
+      const internal::checked_statement owned( view );
       data[ 0 ] = 'x';
-      TEST_ASSERT( std::string_view( text.c_str() ) == "abc" );
+      TEST_ASSERT( !owned.get().is_prepared );
+      TEST_ASSERT( std::string_view( owned.get().value ) == "abc" );
+
       const std::string sql = "SELECT 42";
-      TEST_ASSERT( internal::checked_text( sql ).c_str() == sql.c_str() );
+      const internal::checked_statement borrowed( sql );
+      TEST_ASSERT( !borrowed.get().is_prepared );
+      TEST_ASSERT( borrowed.get().value == sql.c_str() );
+
+      const prepared id( "lookup" );
+      const internal::checked_statement named( id );
+      TEST_ASSERT( named.get().is_prepared );
+      TEST_ASSERT( named.get().value == id.name().c_str() );
    }
 }  // namespace
 

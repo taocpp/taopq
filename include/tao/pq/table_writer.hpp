@@ -57,11 +57,11 @@ namespace tao::pq
       void abort_copy() noexcept;
 
    private:
-      template< parameter_type... As >
-      table_writer( const std::shared_ptr< transaction >& transaction, const internal::statement statement, As&&... as )
+      template< statement_type S, parameter_type... As >
+      table_writer( const std::shared_ptr< transaction >& transaction, const internal::checked_statement< S >& checked, As&&... as )
          : m_transaction( pq::transaction::acquire_guard( transaction ) )
       {
-         m_transaction->send_impl( statement, std::forward< As >( as )... );
+         m_transaction->send_impl( checked.get(), std::forward< As >( as )... );
          check_result();
       }
 
@@ -69,7 +69,7 @@ namespace tao::pq
       template< statement_type S, parameter_type... As >
          requires internal::valid_parameter_count< As... >
       table_writer( const std::shared_ptr< transaction >& transaction, S&& statement, As&&... as )
-         : table_writer( transaction, internal::checked_statement( statement ).get(), std::forward< As >( as )... )
+         : table_writer( transaction, internal::checked_statement( statement ), std::forward< As >( as )... )
       {}
 
       ~table_writer();

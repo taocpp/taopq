@@ -254,7 +254,7 @@ namespace tao::pq
       template< text_type N, text_type T >
       auto prepare( N&& name, T&& statement ) -> prepared
       {
-         const internal::checked_text sql( statement );
+         const auto sql = internal::checked_text( statement );
          // Moving from the name could invalidate SQL borrowed from the same string.
          return prepare_impl( prepared( name ), sql.c_str() );
       }
