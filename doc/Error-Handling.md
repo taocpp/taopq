@@ -114,13 +114,53 @@ namespace tao::pq
       : error
    {
       std::string sqlstate;
+      sql_diagnostics diagnostics;
 
-      // ctor...
+      sql_error( const char* what, std::string_view in_sqlstate,
+                 sql_diagnostics in_diagnostics = {} );
    };
 }
 ```
 
-The exception's `what()`-method will return the error message returned from the server.
+### Structured diagnostics
+
+Every `sql_error` and its subclasses expose the [diagnostic fields supplied by libpq](https://www.postgresql.org/docs/17/libpq-exec.html#LIBPQ-PQRESULTERRORFIELD) through `e.diagnostics`, including for an unknown SQLSTATE.
+Use these fields to identify the affected object without parsing localized error messages.
+
+```c++
+try {
+   conn->execute( "INSERT INTO users (email) VALUES ($1)", email );
+}
+catch( const tao::pq::unique_violation& e ) {
+   if( e.diagnostics.table_name == "users" &&
+       e.diagnostics.constraint_name == "users_email_key" ) {
+      throw duplicate_email();
+   }
+   throw;
+}
+```
+
+`tao::pq::sql_diagnostics` is an owning value type available from `<tao/pq/sql_diagnostics.hpp>` and `<tao/pq.hpp>`.
+The exception keeps its own data after libpq releases the result or the connection closes.
+Copy `e.diagnostics` to retain the fields beyond the exception's lifetime. Copying strings can allocate.
+Constructing an exception with only a message and a SQLSTATE leaves all diagnostic fields absent.
+
+| Members | Meaning |
+|---|---|
+| `severity`, `severity_localized` | Non-localized severity such as `ERROR`, and the server's localized severity |
+| `message_primary`, `detail`, `hint` | Primary message, additional explanation and suggested action |
+| `statement_position` | Error position in the submitted SQL |
+| `internal_query`, `internal_position` | SQL generated inside the server and the position within it |
+| `context` | Execution context, such as a function call stack |
+| `schema_name`, `table_name`, `column_name`, `datatype_name`, `constraint_name` | Object names supplied by the server |
+| `source_file`, `source_line`, `source_function` | Location in the PostgreSQL server source code |
+
+Each field is independently optional. Text fields use `std::optional<std::string>`, so a present empty string remains distinct from an absent field.
+The two positions and `source_line` use `std::optional<std::size_t>`. Positions count characters starting at one, even for multibyte text.
+Missing, malformed, zero or out-of-range numbers leave the corresponding field empty and preserve the original exception type.
+
+`e.what()` still returns the formatted libpq error message. Use `e.diagnostics.message_primary` for the primary message alone.
+Both the formatted message and individual fields can contain sensitive values or SQL fragments. Select and redact fields before logging them.
 
 ## SQLSTATE
 

@@ -29,6 +29,61 @@ namespace
       }
    }
 
+   void check_diagnostics( tao::pq::connection& connection )
+   {
+      // Supply known fields independently of server language and catalog contents.
+      try {
+         connection.execute( "DO $$ BEGIN RAISE SQLSTATE 'ZZ999' USING MESSAGE = 'test message', "
+                             "DETAIL = 'test detail', HINT = 'test hint', SCHEMA = 'test_schema', "
+                             "TABLE = 'test_table', COLUMN = 'test_column', DATATYPE = 'test_type', "
+                             "CONSTRAINT = 'test_constraint'; END $$" );
+         TEST_FAILED;
+      }
+      catch( const tao::pq::sql_error& e ) {
+         TEST_ASSERT( typeid( e ) == typeid( tao::pq::sql_error ) );
+         TEST_ASSERT( e.sqlstate == "ZZ999" );
+         TEST_ASSERT( std::string_view( e.what() ).contains( "test message" ) );
+         const auto& d = e.diagnostics;
+         TEST_ASSERT( d.severity == "ERROR" );
+         TEST_ASSERT( d.severity_localized );
+         TEST_ASSERT( d.message_primary == "test message" );
+         TEST_ASSERT( d.detail == "test detail" );
+         TEST_ASSERT( d.hint == "test hint" );
+         TEST_ASSERT( d.schema_name == "test_schema" );
+         TEST_ASSERT( d.table_name == "test_table" );
+         TEST_ASSERT( d.column_name == "test_column" );
+         TEST_ASSERT( d.datatype_name == "test_type" );
+         TEST_ASSERT( d.constraint_name == "test_constraint" );
+         TEST_ASSERT( d.context );
+         TEST_ASSERT( !d.statement_position );
+         TEST_ASSERT( !d.internal_position );
+         TEST_ASSERT( !d.internal_query );
+         TEST_ASSERT( d.source_file );
+         TEST_ASSERT( d.source_line );
+         TEST_ASSERT( d.source_function );
+      }
+
+      // The two-byte UTF-8 character counts as one character.
+      try {
+         connection.execute( "SELECT '\xc3\xa9', )" );
+         TEST_FAILED;
+      }
+      catch( const tao::pq::syntax_error& e ) {
+         TEST_ASSERT( e.diagnostics.statement_position == 13 );
+         TEST_ASSERT( !e.diagnostics.constraint_name );
+      }
+
+      try {
+         connection.execute( "DO $$ BEGIN EXECUTE 'SELECT )'; END $$" );
+         TEST_FAILED;
+      }
+      catch( const tao::pq::syntax_error& e ) {
+         TEST_ASSERT( e.diagnostics.internal_query == "SELECT )" );
+         TEST_ASSERT( e.diagnostics.internal_position == 8 );
+         TEST_ASSERT( !e.diagnostics.statement_position );
+      }
+   }
+
    void run()
    {
       // overwrite the default with an environment variable if needed
@@ -39,6 +94,8 @@ namespace
       check_error( {}, [ & ] { std::ignore = connection->password( "test", "user", "unsupported" ); } );
       connection->execute( "SET client_encoding TO 'UTF8'" );
       check_error( {}, [ & ] { connection->notify( "\xc3" ); } );  // Incomplete UTF-8 identifier.
+
+      check_diagnostics( *connection );
 
       check_error( "unexpected empty query", [ & ] { connection->execute( "" ); } );
       check_error( "unable to obtain result", [ & ] { std::ignore = connection->direct()->get_result(); } );

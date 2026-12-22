@@ -2,16 +2,21 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include <tao/pq/sql_diagnostics.hpp>
+
 #include <tao/pq/exception.hpp>
 
 #include "utils/macros.hpp"
 
 #include <concepts>
 #include <iostream>
+#include <limits>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <tuple>
 #include <typeinfo>
+#include <utility>
 
 #include <libpq-fe.h>
 
@@ -27,13 +32,44 @@ namespace
    static_assert( !std::derived_from< connection_exception, connection_error > );
    static_assert( !std::constructible_from< connection_exception, const char* > );
 
+   void check_diagnostics()
+   {
+      const unique_violation original( "test", "23505" );
+      TEST_ASSERT( !original.diagnostics.constraint_name );
+      TEST_ASSERT( !original.diagnostics.message_primary );
+      TEST_ASSERT( !original.diagnostics.statement_position );
+
+      sql_diagnostics fields;
+      fields.constraint_name = "users_email_key";
+      fields.detail = "";
+      fields.statement_position = 3;
+      auto copy = fields;
+      fields.constraint_name.reset();
+      const unique_violation annotated( "test", "23505", std::move( copy ) );
+      TEST_ASSERT( annotated.diagnostics.constraint_name == "users_email_key" );
+      TEST_ASSERT( annotated.diagnostics.detail == "" );
+      TEST_ASSERT( annotated.diagnostics.statement_position == 3 );
+
+      TEST_ASSERT( !internal::diagnostic_number( nullptr ) );
+      for( const auto* invalid : { "", "0", "-1", "+1", " 1", "1 ", "1x" } ) {
+         TEST_ASSERT( !internal::diagnostic_number( invalid ) );
+      }
+      TEST_ASSERT( internal::diagnostic_number( "1" ) == 1 );
+      const auto limit = std::numeric_limits< std::size_t >::max();
+      const auto digits = std::to_string( limit );
+      TEST_ASSERT( internal::diagnostic_number( digits.c_str() ) == limit );
+      TEST_ASSERT( !internal::diagnostic_number( ( digits + "0" ).c_str() ) );
+   }
+
    void check_dispatch( const std::string_view state, const std::type_info& expected )
    {
       try {
-         internal::throw_sqlstate( "test message", state );
+         sql_diagnostics fields;
+         fields.hint = "test hint";
+         internal::throw_sqlstate( "test message", state, std::move( fields ) );
       }
       catch( const sql_error& e ) {
-         if( typeid( e ) != expected || e.sqlstate != state || std::string_view( e.what() ) != "test message" ) {
+         if( typeid( e ) != expected || e.sqlstate != state || e.diagnostics.hint != "test hint" || std::string_view( e.what() ) != "test message" ) {
             std::cerr << "SQLSTATE " << state << " expected " << expected.name()
                       << ", got " << typeid( e ).name() << " (" << e.sqlstate << ") " << e.what() << '\n';
             TEST_FAILED;
@@ -63,6 +99,8 @@ namespace
 
 auto main() -> int
 {
+   check_diagnostics();
+
    // libpq rejects this connection string before contacting a server.
    try {
       std::ignore = connection::create( "=" );

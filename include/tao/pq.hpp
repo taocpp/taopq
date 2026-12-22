@@ -28,6 +28,7 @@
 #include <tao/pq/exception.hpp>
 #include <tao/pq/log.hpp>
 #include <tao/pq/result.hpp>
+#include <tao/pq/sql_diagnostics.hpp>
 
 #include <tao/pq/result_traits.hpp>
 #include <tao/pq/result_traits_aggregate.hpp>

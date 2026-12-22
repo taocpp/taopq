@@ -5,11 +5,15 @@
 #ifndef TAO_PQ_EXCEPTION_HPP
 #define TAO_PQ_EXCEPTION_HPP
 
+#include <cstddef>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 
 #include <libpq-fe.h>
+
+#include <tao/pq/sql_diagnostics.hpp>
 
 namespace tao::pq
 {
@@ -72,8 +76,9 @@ namespace tao::pq
       : error
    {
       std::string sqlstate;
+      sql_diagnostics diagnostics;
 
-      sql_error( const char* what, const std::string_view in_sqlstate );
+      sql_error( const char* what, const std::string_view in_sqlstate, sql_diagnostics in_diagnostics = {} );
    };
 
    // when a condition name from PostgreSQL is ambiguous,
@@ -1690,8 +1695,10 @@ namespace tao::pq
 
    namespace internal
    {
+      [[nodiscard]] auto diagnostic_number( const char* value ) noexcept -> std::optional< std::size_t >;
+
       [[noreturn]] void throw_sqlstate( const PGresult* pgresult );
-      [[noreturn]] void throw_sqlstate( const char* error_message, const std::string_view sql_state );
+      [[noreturn]] void throw_sqlstate( const char* error_message, const std::string_view sql_state, sql_diagnostics diagnostics = {} );
 
    }  // namespace internal
 
