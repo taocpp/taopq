@@ -15,6 +15,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <tuple>
 #include <type_traits>
@@ -35,28 +36,25 @@ namespace
       }
    }
 
-   class test_connection_pool final
-      : public tao::pq::connection_pool
-   {
-      using tao::pq::connection_pool::connection_pool;
+   template< typename Pool >
+   concept can_get = requires( Pool& pool ) { pool.get(); };
 
-      [[nodiscard]] auto v_create() const -> std::unique_ptr< tao::pq::connection > override
-      {
-         if( fail_creation ) {
-            throw std::runtime_error( "creation failed" );
-         }
-         return connection_pool::v_create();
-      }
+   using pool_type = tao::pq::connection_pool;
+   static_assert( std::is_final_v< pool_type > );
+   static_assert( !std::is_polymorphic_v< pool_type > );
+   static_assert( !can_get< pool_type > );
+   static_assert( std::is_same_v< decltype( std::declval< pool_type& >().shared_from_this() ), std::shared_ptr< pool_type > > );
+   static_assert( std::is_same_v< decltype( std::declval< pool_type& >().weak_from_this() ), std::weak_ptr< pool_type > > );
+   static_assert( std::is_same_v< decltype( &pool_type::create ), std::shared_ptr< pool_type > ( * )( std::string_view, tao::pq::connection_pool_options ) > );
 
-   public:
-      bool fail_creation = false;
-   };
+   // libpq rejects this option before attempting a network connection.
+   constexpr auto invalid_info = "taopq_unknown_option=1";
 
    void check_lifecycle( const std::string& info )
    {
       bool reject_next = false;
       const auto validate = [ & ]( const auto& ) { return !std::exchange( reject_next, false ); };
-      const auto pool = tao::pq::connection_pool::create< test_connection_pool >( info, { .validate = validate, .max_connections = 1 } );
+      const auto pool = tao::pq::connection_pool::create( info, { .validate = validate, .max_connections = 1 } );
       std::vector< std::string > events;
       const auto log = std::make_shared< tao::pq::log >();
       auto& hooks = log->connection_pool;
@@ -88,16 +86,17 @@ namespace
       hooks.discard = record( "discard" );
       pool->set_log_handler( log );
 
-      pool->fail_creation = true;
+      const auto failing = pool_type::create( invalid_info );
+      failing->set_log_handler( log );
       try {
-         std::ignore = pool->connection();
+         std::ignore = failing->connection();
          TEST_FAILED;
       }
-      catch( const std::runtime_error& e ) {
-         TEST_ASSERT( std::string( e.what() ) == "creation failed" );
+      catch( const tao::pq::connection_error& ) {
       }
       TEST_ASSERT( events == std::vector< std::string >{ "create", "failed" } );
-      pool->fail_creation = false;
+      TEST_ASSERT( pool->shared_from_this() == pool );
+      TEST_ASSERT( pool->weak_from_this().lock() == pool );
       events.clear();
       {
          auto conn = pool->connection();
@@ -703,7 +702,7 @@ namespace
       };
       bool valid = false;
       options.validate = [ & ]( const auto& ) { return valid; };
-      const auto pool = tao::pq::connection_pool::create< test_connection_pool >( info, options );
+      const auto pool = tao::pq::connection_pool::create( info, options );
       int failures = 0;
       const auto log = std::make_shared< tao::pq::log >();
       log->connection_pool.create_failed = [ & ]( const auto& source ) {
@@ -712,9 +711,9 @@ namespace
          ++failures;
       };
       pool->set_log_handler( log );
-      pool->fail_creation = true;
-      TEST_THROWS( pool->add_connection() );
-      pool->fail_creation = false;
+      const auto failing = pool_type::create( invalid_info, options );
+      failing->set_log_handler( log );
+      TEST_THROWS( failing->add_connection() );
       try {
          std::ignore = pool->add_connection();
          TEST_FAILED;
@@ -763,7 +762,6 @@ namespace
 
    void check_limits( const std::string& info )
    {
-      using pool_type = tao::pq::connection_pool;
       const auto invalid = [ & ]( const tao::pq::connection_pool_options& options ) {
          try {
             std::ignore = pool_type::create( info, options );
@@ -918,7 +916,7 @@ namespace
          ++calls;
          throw std::logic_error( "maintenance failed" );
       };
-      const auto pool = tao::pq::connection_pool::create< test_connection_pool >( info, options );
+      const auto pool = tao::pq::connection_pool::create( info, options );
       const auto log = std::make_shared< tao::pq::log >();
       log->connection_pool.on_change_failed = [ & ]( const auto& source ) {
          TEST_ASSERT( source.statistics().creating == 0 );
@@ -933,18 +931,17 @@ namespace
          throw std::runtime_error( "logging failed" );
       };
       pool->set_log_handler( log );
-      pool->fail_creation = true;
+      const auto failing = pool_type::create( invalid_info, options );
+      failing->set_log_handler( log );
       try {
-         std::ignore = pool->add_connection();
+         std::ignore = failing->add_connection();
          TEST_FAILED;
       }
-      catch( const std::runtime_error& e ) {
-         TEST_ASSERT( std::string( e.what() ) == "creation failed" );
+      catch( const tao::pq::connection_error& ) {
       }
       TEST_ASSERT( calls == 1 && logged == 1 );
-      TEST_THROWS( pool->connection() );
+      TEST_THROWS( failing->connection() );
       TEST_ASSERT( calls == 2 && logged == 2 );
-      pool->fail_creation = false;
       TEST_ASSERT( pool->add_connection() );
       TEST_ASSERT( calls == 3 && logged == 3 );
       auto conn = pool->try_borrow();
@@ -959,7 +956,6 @@ namespace
 
    void check_statistics( const std::string& info )
    {
-      using pool_type = tao::pq::connection_pool;
       static_assert( std::is_same_v< decltype( std::declval< const pool_type& >().statistics() ), tao::pq::connection_pool_statistics > );
       std::latch started( 2 );
       std::latch resume( 1 );

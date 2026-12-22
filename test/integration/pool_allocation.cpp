@@ -2,16 +2,16 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 
-#include <chrono>
 #include <cstddef>
 #include <cstdlib>
 #include <memory>
 #include <new>
 #include <utility>
 
-#include <tao/pq/internal/pool.hpp>
+#include <tao/pq/connection_pool.hpp>
 
 namespace
 {
@@ -28,57 +28,9 @@ namespace
       }
    }
 
-   int destroyed = 0;
-
-   struct item
-   {
-      [[nodiscard]] auto created_at() const noexcept -> std::chrono::steady_clock::time_point
-      {
-         return {};
-      }
-
-      ~item()
-      {
-         ++destroyed;
-      }
-   };
-
-   struct test_pool final
-      : tao::pq::internal::pool< item >
-   {
-      mutable int discarded = 0;
-
-      test_pool()
-         : pool( 1 )
-      {}
-
-      [[nodiscard]] auto add() -> bool
-      {
-         return add_idle( [] {}, []( item& ) {}, []( item& ) {} );
-      }
-
-      [[nodiscard]] auto v_create() const -> std::unique_ptr< item > override
-      {
-         return std::make_unique< item >();
-      }
-
-      [[nodiscard]] auto v_is_valid( item& ) const noexcept -> bool override
-      {
-         return true;
-      }
-
-      void v_on_discard( item& ) const noexcept override
-      {
-         // The discard callback must run outside the pool lock.
-         TEST_ASSERT( empty() );
-         TEST_ASSERT( statistics().processing == 1 );
-         ++discarded;
-      }
-   };
-
 }  // namespace
 
-// Fail one scalar allocation during the last borrower's reset.
+// Fail one scalar allocation during a pool operation.
 #ifdef TAOPQ_TEST_WRAP_NEW
 extern "C" auto real_new( std::size_t ) -> void* asm( "__real__Znwm" );
 extern "C" auto wrap_new( std::size_t ) -> void* asm( "__wrap__Znwm" );
@@ -116,60 +68,66 @@ void operator delete( void* p, std::size_t ) noexcept
 
 auto main() -> int
 {
-   auto pool = std::make_shared< test_pool >();
+   const auto info = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+   auto pool = tao::pq::connection_pool::create( info, { .max_connections = 1 } );
+   int discarded = 0;
+   const auto log = std::make_shared< tao::pq::log >();
+   log->connection_pool.discard = [ & ]( const auto& source, const auto& ) {
+      TEST_ASSERT( source.empty() );
+      TEST_ASSERT( source.statistics().processing == 1 );
+      ++discarded;
+   };
+   pool->set_log_handler( log );
    // Failure to allocate the object or its shared control block frees the reservation.
    for( int i = 0; i < 2; ++i ) {
       allocations_before_failure = i;
       try {
-         static_cast< void >( pool->get() );
+         static_cast< void >( pool->connection() );
          TEST_FAILED;
       }
       catch( const std::bad_alloc& ) {
       }
       TEST_ASSERT( pool->statistics().total() == 0 );
-      TEST_ASSERT( pool->discarded == 0 );
-      TEST_ASSERT( destroyed == i );
+      TEST_ASSERT( discarded == 0 );
    }
-   destroyed = 0;
 
    // Returning an item allocates a list node and a new shared ownership control block.
    for( int i = 0; i < 2; ++i ) {
-      auto borrowed = pool->get();
+      auto borrowed = pool->connection();
+      const std::weak_ptr checkout = borrowed;
       allocations_before_failure = i;
       borrowed.reset();
       const auto remaining = std::exchange( allocations_before_failure, -1 );
       TEST_ASSERT( remaining == -1 );
+      TEST_ASSERT( checkout.expired() );
       TEST_ASSERT( pool->attached() == 0 );
       TEST_ASSERT( pool->empty() );
       TEST_ASSERT( pool->statistics().total() == 0 );
-      TEST_ASSERT( pool->discarded == i + 1 );
-      TEST_ASSERT( destroyed == i + 1 );
+      TEST_ASSERT( discarded == i + 1 );
    }
 
-   pool->get().reset();
+   pool->connection().reset();
    TEST_ASSERT( pool->size() == 1 );
-   pool->get().reset();
+   pool->connection().reset();
    TEST_ASSERT( pool->size() == 1 );
    TEST_ASSERT( pool->attached() == 0 );
-   TEST_ASSERT( pool->discarded == 2 );
-   TEST_ASSERT( destroyed == 2 );
+   TEST_ASSERT( discarded == 2 );
    pool.reset();
-   TEST_ASSERT( destroyed == 3 );
 
    // Explicit creation also needs an idle list node. Both reservations must
    // be available again after any of these allocations fails.
-   pool = std::make_shared< test_pool >();
+   pool = tao::pq::connection_pool::create( info, { .max_connections = 1 } );
    for( int i = 0; i < 3; ++i ) {
       allocations_before_failure = i;
       try {
-         static_cast< void >( pool->add() );
+         static_cast< void >( pool->add_connection() );
          TEST_FAILED;
       }
       catch( const std::bad_alloc& ) {
       }
       TEST_ASSERT( pool->statistics().total() == 0 );
    }
-   TEST_ASSERT( pool->add() );
+   TEST_ASSERT( pool->add_connection() );
    allocations_before_failure = 0;
    try {
       static_cast< void >( pool->snapshot() );

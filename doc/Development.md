@@ -48,6 +48,8 @@ cmake --build build/unit --config Debug --parallel 4
 ctest --test-dir build/unit -C Debug --parallel 4 --output-on-failure --no-tests=error
 ```
 
+The `pool_allocation` integration test injects allocation failures while opening, returning and inspecting real pooled connections. It uses the same dedicated database as the other integration tests.
+
 The `ubsan` preset enables `TAOPQ_TEST_UBSAN` to verify that sanitizer errors terminate the test process.
 
 ## Formatting

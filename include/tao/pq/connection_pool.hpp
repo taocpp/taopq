@@ -8,16 +8,17 @@
 #include <chrono>
 #include <cstddef>
 #include <functional>
+#include <list>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <tao/pq/connection.hpp>
 #include <tao/pq/internal/poll.hpp>
-#include <tao/pq/internal/pool.hpp>
 #include <tao/pq/internal/statement.hpp>
 #include <tao/pq/log.hpp>
 #include <tao/pq/parameter.hpp>
@@ -26,8 +27,24 @@
 
 namespace tao::pq
 {
-   using connection_pool_statistics = internal::pool_statistics;
-   using connection_pool_snapshot = internal::pool_snapshot;
+   struct connection_pool_statistics
+   {
+      std::size_t idle = 0;
+      std::size_t borrowed = 0;
+      std::size_t creating = 0;
+      std::size_t processing = 0;
+
+      [[nodiscard]] auto total() const noexcept -> std::size_t
+      {
+         return idle + borrowed + creating + processing;
+      }
+   };
+
+   struct connection_pool_snapshot
+   {
+      connection_pool_statistics statistics;
+      std::vector< std::chrono::steady_clock::time_point > idle_created_at;
+   };
 
    struct connection_pool_options
    {
@@ -38,8 +55,8 @@ namespace tao::pq
       std::function< void() > on_change = {};
    };
 
-   class connection_pool
-      : public internal::pool< pq::connection >
+   class connection_pool final
+      : public std::enable_shared_from_this< connection_pool >
    {
    private:
       const std::string m_connection_info;
@@ -49,14 +66,31 @@ namespace tao::pq
       mutable std::mutex m_log_mutex;
       std::shared_ptr< const pq::log > m_log;
 
-   protected:
-      [[nodiscard]] auto v_create() const -> std::unique_ptr< pq::connection > override;
+      mutable std::mutex m_mutex;
+      std::list< std::shared_ptr< pq::connection > > m_idle;
+      std::size_t m_borrowed = 0;
+      std::size_t m_creating = 0;
+      std::size_t m_adding = 0;  // Subset of m_creating reserved for the idle list.
+      std::size_t m_processing = 0;
 
-   private:
-      [[nodiscard]] auto v_is_valid( pq::connection& c ) const noexcept -> bool final;
-      void v_on_return( pq::connection& c ) const noexcept final;
-      void v_on_discard( pq::connection& c ) const noexcept final;
-      void v_on_change() const noexcept final;
+      struct deleter;
+      struct change_notification;
+      class reservation;
+
+      enum class checkout
+      {
+         idle_only,
+         allow_creation
+      };
+
+      [[nodiscard]] auto statistics_unlocked() const noexcept -> connection_pool_statistics;
+      [[nodiscard]] auto idle_space_unlocked() const noexcept -> bool;
+      [[nodiscard]] auto capacity_available_unlocked() const noexcept -> bool;
+      [[nodiscard]] auto is_valid( const pq::connection& c ) const noexcept -> bool;
+      void notify_change() const noexcept;
+      void log_discard( const pq::connection& c ) const noexcept;
+      void return_connection( std::unique_ptr< pq::connection > c ) noexcept;
+      [[nodiscard]] auto create_connection( std::function< poll::callback > poll, const std::shared_ptr< const pq::log >& snapshot ) const -> std::shared_ptr< pq::connection >;
 
       static void clear_callbacks( pq::connection& c ) noexcept;
       void configure( pq::connection& c, std::function< poll::callback > poll, const std::shared_ptr< const pq::log >& snapshot ) const;
@@ -72,19 +106,12 @@ namespace tao::pq
    public:
       connection_pool( const private_key /*unused*/, std::string_view connection_info, connection_pool_options options = {} );
 
-      void get() const = delete;
+      connection_pool( const connection_pool& ) = delete;
+      connection_pool( connection_pool&& ) = delete;
+      void operator=( const connection_pool& ) = delete;
+      void operator=( connection_pool&& ) = delete;
 
-      template< typename T = connection_pool >
-      [[nodiscard]] static auto create( const std::string_view connection_info ) -> std::shared_ptr< T >
-      {
-         return std::make_shared< T >( private_key(), connection_info );
-      }
-
-      template< typename T = connection_pool >
-      [[nodiscard]] static auto create( const std::string_view connection_info, connection_pool_options options ) -> std::shared_ptr< T >
-      {
-         return std::make_shared< T >( private_key(), connection_info, std::move( options ) );
-      }
+      [[nodiscard]] static auto create( std::string_view connection_info, connection_pool_options options = {} ) -> std::shared_ptr< connection_pool >;
 
       [[nodiscard]] auto timeout() const noexcept -> decltype( auto )
       {
@@ -136,6 +163,13 @@ namespace tao::pq
       [[nodiscard]] auto connection() -> std::shared_ptr< pq::connection >;
       [[nodiscard]] auto try_borrow() -> std::shared_ptr< pq::connection >;
       [[nodiscard]] auto add_connection() -> bool;
+
+      [[nodiscard]] auto empty() const noexcept -> bool;
+      [[nodiscard]] auto size() const noexcept -> std::size_t;
+      [[nodiscard]] auto attached() const noexcept -> std::size_t;
+      [[nodiscard]] auto statistics() const noexcept -> connection_pool_statistics;
+      [[nodiscard]] auto snapshot() const -> connection_pool_snapshot;
+      void erase_invalid();
 
       template< parameter_type... As >
       auto execute( const internal::statement statement, As&&... as )

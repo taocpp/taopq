@@ -62,17 +62,12 @@ namespace tao::pq
       std::vector< std::chrono::steady_clock::time_point > idle_created_at;
    };
 
-   class connection_pool
+   class connection_pool final
+      : public std::enable_shared_from_this< connection_pool >
    {
    public:
-      // create a new connection pool
-      template< typename T = connection_pool >
-      static auto create( const std::string_view connection_info )
-         -> std::shared_ptr< T >;
-
-      template< typename T = connection_pool >
-      static auto create( std::string_view connection_info, connection_pool_options options )
-         -> std::shared_ptr< T >;
+      static auto create( std::string_view connection_info, connection_pool_options options = {} )
+         -> std::shared_ptr< connection_pool >;
 
       // non-copyable, non-movable
       connection_pool( const connection_pool& ) = delete;
@@ -80,11 +75,9 @@ namespace tao::pq
       void operator=( const connection_pool& ) = delete;
       void operator=( connection_pool&& ) = delete;
 
-      virtual ~connection_pool() = default;
-
       // timeout handling
       auto timeout() const noexcept
-         -> const std::optional< std::chrono::milliseconds >&;
+         -> std::optional< std::chrono::milliseconds >;
 
       void set_timeout( const std::chrono::milliseconds timeout ) noexcept;
       void reset_timeout() noexcept;
@@ -148,9 +141,9 @@ namespace tao::pq
 A connection pool is created by calling `tao::pq::connection_pool`'s static `create()`-method.
 
 ```c++
-template< typename T = tao::pq::connection_pool >
-auto tao::pq::connection_pool::create( std::string_view connection_info )
-    -> std::shared_ptr< T >;
+auto tao::pq::connection_pool::create( std::string_view connection_info,
+                                       tao::pq::connection_pool_options options = {} )
+    -> std::shared_ptr< tao::pq::connection_pool >;
 ```
 
 It takes a mandatory parameter, the [connection string➚](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING), that is used when new connections are opened by the pool.
@@ -158,6 +151,18 @@ It takes a mandatory parameter, the [connection string➚](https://www.postgresq
 To configure the default polling function, call [`set_poll_callback()`](#customizable-poll-callback) on the pool.
 
 Pass a `connection_pool_options` object as the second argument to `create()` to configure limits, initialization, validation and [maintenance notifications](#maintenance-notifications). The pool stores the options for its lifetime.
+
+### Migrating derived pools
+
+`connection_pool` is now final. Existing calls to `create( info )` and `create( info, options )` are unchanged.
+Replace `create< my_pool >( info )` with `create( info, options )` and store the resulting shared pointer in your application class.
+
+- Use [connection limits](#connection-limits) to bound capacity, [`initialize`](#initializing-new-connections) to configure new sessions and [`validate`](#custom-validation) to reject connections.
+- Keep scheduling and retries in the application. Use [`try_borrow()` and `add_connection()`](#application-managed-creation) to separate checkout from creation.
+- The virtual `v_create()` factory is gone. Each pool uses its own connection string. Applications that select different endpoints or credentials can select a pool before checkout.
+
+`shared_from_this()` and `weak_from_this()` now refer to `tao::pq::connection_pool` directly.
+Use `connection()` for checkout. The former internal base class and its `get()` method are gone, so all checkout paths apply the pool's configuration and validation.
 
 ### Connection limits
 
@@ -254,8 +259,6 @@ Keep the callback fast, nonblocking and thread-safe. It can run concurrently on 
 Inspect only local state. Do not execute SQL, retain the connection or recursively borrow from or clean up the same pool.
 Make sure any captured references remain valid for the lifetime of the pool.
 For new connections, validation follows initialization. For idle connections, validation precedes application of checkout defaults. On return it runs after clearing the borrower's callbacks.
-
-**Migration for derived pools** — The built-in validation method `v_is_valid()` is now final. Move additional checks into `connection_pool_options::validate` and pass the options to `create()`.
 
 ## Borrowing Connections
 

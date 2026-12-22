@@ -25,18 +25,10 @@ taopq_add_tests(unit
   log_header
   parameter_type
   poll
-  pool_allocation
   prepared_name
   result_type
   strtox
 )
-
-# Wrap scalar operator new on LP64 Linux so sanitizer runtimes retain their
-# allocation operators. _Znwm is operator new(unsigned long) in the Itanium ABI.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 8)
-  target_compile_definitions(taopq_test_pool_allocation PRIVATE TAOPQ_TEST_WRAP_NEW)
-  target_link_options(taopq_test_pool_allocation PRIVATE "LINKER:--wrap=_Znwm")
-endif()
 
 if(TAOPQ_TEST_UBSAN)
   taopq_add_tests(unit ubsan)
@@ -62,6 +54,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     parameter
     password
     pipeline_mode
+    pool_allocation
     prepared
     result
     row
@@ -71,6 +64,14 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     traits
     transaction
   )
+
+  # Wrap scalar operator new on LP64 Linux so sanitizer runtimes retain their
+  # allocation operators. _Znwm is operator new(unsigned long) in the Itanium ABI.
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+    target_compile_definitions(taopq_test_pool_allocation PRIVATE TAOPQ_TEST_WRAP_NEW)
+    target_link_options(taopq_test_pool_allocation PRIVATE "LINKER:--wrap=_Znwm")
+  endif()
+
   find_package(Threads REQUIRED)
   target_link_libraries(taopq_test_connection_pool PRIVATE Threads::Threads)
 endif()
