@@ -28,6 +28,7 @@ taopq_add_tests(unit
   parameter_type
   poll
   prepared_name
+  recursion_guard
   result_type
   sqlstate
   strtox

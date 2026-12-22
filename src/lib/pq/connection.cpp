@@ -25,6 +25,7 @@
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/poll.hpp>
+#include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/isolation_level.hpp>
 #include <tao/pq/notification.hpp>
 #include <tao/pq/oid.hpp>
@@ -784,33 +785,7 @@ namespace tao::pq
 
    void connection::dispatch_notifications( const notification_delivery mode )
    {
-      if( m_dispatching_notifications ) {
-         if( mode == notification_delivery::automatic ) {
-            return;  // The outer loop will drain pending notifications.
-         }
-         throw std::logic_error( "recursive notification delivery" );
-      }
-      struct dispatch_guard
-      {
-         bool& active;
-
-         explicit dispatch_guard( bool& flag ) noexcept
-            : active( flag )
-         {
-            active = true;
-         }
-
-         dispatch_guard( const dispatch_guard& ) = delete;
-         dispatch_guard( dispatch_guard&& ) = delete;
-         void operator=( const dispatch_guard& ) = delete;
-         void operator=( dispatch_guard&& ) = delete;
-
-         ~dispatch_guard()
-         {
-            active = false;
-         }
-      };
-      const dispatch_guard guard{ m_dispatching_notifications };
+      const internal::recursion_guard guard( m_dispatching_notifications, "recursive notification delivery" );
       if( mode == notification_delivery::read_input ) {
          consume_input_impl();
       }

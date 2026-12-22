@@ -6,7 +6,6 @@
 
 #include <cstddef>
 #include <memory>
-#include <stdexcept>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -17,38 +16,11 @@
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/copy_parser.hpp>
 #include <tao/pq/internal/log.hpp>
+#include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/result.hpp>
 
 namespace tao::pq
 {
-   namespace
-   {
-      // Callbacks can run after libpq replaces the buffer but before we know its size.
-      struct reader_operation
-      {
-         bool& busy;
-
-         explicit reader_operation( bool& active )
-            : busy( active )
-         {
-            if( busy ) {
-               throw std::logic_error( "recursive COPY reader operation" );
-            }
-            busy = true;
-         }
-
-         ~reader_operation()
-         {
-            busy = false;
-         }
-
-         reader_operation( const reader_operation& ) = delete;
-         reader_operation( reader_operation&& ) = delete;
-         void operator=( const reader_operation& ) = delete;
-         void operator=( reader_operation&& ) = delete;
-      };
-   }  // namespace
-
    table_reader::~table_reader()
    {
       m_busy = true;
@@ -68,7 +40,7 @@ namespace tao::pq
 
    void table_reader::cancel()
    {
-      const reader_operation operation( m_busy );
+      const internal::recursion_guard operation( m_busy, "recursive COPY reader operation" );
       if( m_transaction ) {
          m_transaction->check_current_transaction();
       }
@@ -116,13 +88,13 @@ namespace tao::pq
 
    auto table_reader::get_raw_data() -> std::string_view
    {
-      const reader_operation operation( m_busy );
+      const internal::recursion_guard operation( m_busy, "recursive COPY reader operation" );
       return read_data();
    }
 
    auto table_reader::get_row() -> bool
    {
-      const reader_operation operation( m_busy );
+      const internal::recursion_guard operation( m_busy, "recursive COPY reader operation" );
       check_text_format();
       if( read_data().empty() ) {
          return false;
@@ -156,7 +128,7 @@ namespace tao::pq
 
    auto table_reader::parse_row() -> bool
    {
-      const reader_operation operation( m_busy );
+      const internal::recursion_guard operation( m_busy, "recursive COPY reader operation" );
       if( m_has_row ) {
          return true;
       }

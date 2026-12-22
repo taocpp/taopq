@@ -52,6 +52,21 @@ The `pool_allocation` integration test injects allocation failures while opening
 
 The `ubsan` preset enables `TAOPQ_TEST_UBSAN` to verify that sanitizer errors terminate the test process.
 
+## Testing callback reentrancy
+
+The [recursion guard unit test](../test/unit/recursion_guard.cpp) checks that rejecting a nested call leaves the outer guard active and that returning or throwing clears the flag.
+The guard borrows a flag from the connection or COPY reader for the duration of the operation. It provides no synchronization between threads.
+
+Run the unit test and both PostgreSQL integration tests together with
+
+```sh
+ctest --preset dev -R '^(recursion_guard|notifications|table_reader)$'
+```
+
+In the [notification tests](../test/integration/notifications.cpp), use `receive_until()` to process buffered notifications before waiting for socket input.
+The completion check runs each time `get_notifications()` returns normally. If a handler can release the last owner of the connection, check the owning pointer and signal completion before the helper accesses the connection again.
+For tests that need a specific delivery path, use `wait_for_input()` with the same five-second deadline across retries. Readability alone does not guarantee a complete notification.
+
 ## Testing the text COPY parser
 
 The [copy_parser unit test](../test/unit/copy_parser.cpp) exercises `tao::pq::internal::parse_copy_row()` independently of libpq and the reader.

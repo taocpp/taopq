@@ -29,6 +29,43 @@
 
 namespace
 {
+   using clock_type = std::chrono::steady_clock;
+
+   [[nodiscard]] auto input_deadline() -> clock_type::time_point
+   {
+      return clock_type::now() + std::chrono::seconds( 5 );
+   }
+
+   void wait_for_input( const tao::pq::connection& c, const clock_type::time_point end = input_deadline() )
+   {
+      while( true ) {
+         const auto remaining = std::chrono::ceil< std::chrono::milliseconds >( end - clock_type::now() );
+         if( remaining.count() <= 0 ) {
+            throw std::runtime_error( "timed out waiting for notification input" );
+         }
+         const auto status = c.poll_callback()( c.socket(), false, static_cast< int >( remaining.count() ) );
+         if( status == tao::pq::poll::status::readable ) {
+            return;
+         }
+         if( status != tao::pq::poll::status::again ) {
+            throw std::runtime_error( "notification socket did not become readable" );
+         }
+      }
+   }
+
+   void receive_until( tao::pq::connection& c, const auto& done )
+   {
+      const auto end = input_deadline();
+      // Try buffered notifications first. A handler can release the last connection owner.
+      while( true ) {
+         c.get_notifications();
+         if( done() ) {
+            return;
+         }
+         wait_for_input( c, end );
+      }
+   }
+
    std::size_t counter = 0;
 
    void handle_notification( const tao::pq::notification& n )
@@ -379,11 +416,8 @@ namespace
       }
 
       sender.notify( "taopq_recursive" );
-      const auto end = std::chrono::steady_clock::now() + std::chrono::seconds( 2 );
       try {
-         do {
-            c.get_notifications();
-         } while( std::chrono::steady_clock::now() < end );
+         receive_until( c, [ & ] { return logged == 2; } );
          TEST_FAILED;
       }
       catch( const std::logic_error& ) {
@@ -445,10 +479,7 @@ namespace
          c.reset_notification_handler();
       } );
       other.notify( "taopq_operations" );
-      const auto end = std::chrono::steady_clock::now() + std::chrono::seconds( 2 );
-      do {
-         c.get_notifications();
-      } while( !delivered && std::chrono::steady_clock::now() < end );
+      receive_until( c, [ & ] { return delivered; } );
       TEST_ASSERT( logged && delivered && !c.notification_handler() );
       TEST_ASSERT( c.execute( prepared ).as< int >() == 42 );
       c.deallocate( prepared );
@@ -617,11 +648,8 @@ namespace
             }
          } );
          sender.notify( "taopq_destroy" );
-         const auto end = std::chrono::steady_clock::now() + std::chrono::seconds( 2 );
          try {
-            do {
-               c->get_notifications();
-            } while( std::chrono::steady_clock::now() < end );
+            receive_until( *c, [ & ] { return !pipeline; } );
             TEST_FAILED;
          }
          catch( const tao::pq::connection_error& ) {
@@ -636,7 +664,7 @@ namespace
 
    void check_delivery_lifetime( const std::string& info, tao::pq::connection& sender )
    {
-      const auto check = [ & ]( auto deliver ) {
+      const auto check = [ & ]( const auto& deliver ) {
          auto c = tao::pq::connection::create( info );
          const std::weak_ptr< tao::pq::connection > lifetime = c;
          bool delivered = false;
@@ -649,18 +677,22 @@ namespace
             delivered = true;
          } );
          sender.notify( "taopq_lifetime" );
-         const auto end = std::chrono::steady_clock::now() + std::chrono::seconds( 2 );
-         do {
-            deliver( *c );
-         } while( c && std::chrono::steady_clock::now() < end );
+         deliver( c );
          TEST_ASSERT( delivered && lifetime.expired() );
       };
-      check( []( auto& c ) { c.get_notifications(); } );
+      check( []( auto& c ) { receive_until( *c, [ & ] { return !c; } ); } );
       check( []( auto& c ) {
-         c.consume_input();
-         c.handle_notifications();
+         const auto end = input_deadline();
+         while( c ) {
+            wait_for_input( *c, end );
+            c->consume_input();
+            c->handle_notifications();
+         }
       } );
-      check( [ id = 0 ]( auto& c ) mutable { c.prepare( "lookup" + std::to_string( ++id ), "SELECT 1" ); } );
+      check( []( auto& c ) {
+         wait_for_input( *c );
+         c->prepare( "lookup", "SELECT 1" );
+      } );
    }
 
    void check_notification_timeout( tao::pq::connection& c, tao::pq::connection& sender )
@@ -670,7 +702,7 @@ namespace
       c.listen( "taopq_timeout" );
       sender.notify( "taopq_timeout" );
       const auto poll = c.poll_callback();
-      TEST_ASSERT( poll( c.socket(), false, 5000 ) == tao::pq::poll::status::readable );
+      wait_for_input( c );
 
       // Keep the response pending until the first read has delivered the notification.
       const auto blocker = sender.transaction();
@@ -738,9 +770,9 @@ namespace
       tr->execute( "NOTIFY taopq_recovery, 'resumed'" );
       tr->commit();
 
-      const auto end = std::chrono::steady_clock::now() + std::chrono::seconds( 2 );
+      const auto end = input_deadline();
       int failures = 0;
-      do {
+      while( events.size() < 3 ) {
          try {
             if( failures == 0 ) {
                c.consume_input();
@@ -753,8 +785,12 @@ namespace
          catch( int error ) {
             ++failures;
             TEST_ASSERT( error == failures );
+            continue;  // More notifications may already be buffered.
          }
-      } while( events.size() < 3 && std::chrono::steady_clock::now() < end );
+         if( events.size() < 3 ) {
+            wait_for_input( c, end );
+         }
+      }
       TEST_ASSERT( failures == 2 );
       TEST_ASSERT( events == std::vector< std::string >{ "global", "channel", "resumed" } );
 
@@ -855,11 +891,8 @@ namespace
       const auto snapshot = c->notification_handler( channel );
       TEST_ASSERT( snapshot && !saved.expired() );
       sender.notify( channel );
-      const auto end = std::chrono::steady_clock::now() + std::chrono::seconds( 2 );
       try {
-         do {
-            c->get_notifications();
-         } while( c && std::chrono::steady_clock::now() < end );
+         receive_until( *c, [ & ] { return !c; } );
          TEST_FAILED;
       }
       catch( int error ) {

@@ -42,6 +42,7 @@ namespace tao::pq
       std::unique_ptr< const char*[] > m_fields;
       bool m_has_row = false;
       bool m_binary = false;
+      // Callbacks can run after libpq replaces the buffer but before we know its size.
       bool m_busy = true;
 
       void check_result( internal::deadline end );
