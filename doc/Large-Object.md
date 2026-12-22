@@ -205,7 +205,7 @@ The method template returns an object of type `T` sized to the bytes actually re
 * `std::string`
 * [`tao::pq::binary`](Binary-Data.md) aka `std::vector<std::byte>`
 
-Keep each request at or below `INT_MAX` bytes, the limit of libpq's large object read API. The overload that returns `T` allocates storage for the requested size before reading.
+Keep each request at or below `INT_MAX` bytes, the limit of libpq's large object read API. The overloads returning `std::string` or `tao::pq::binary` reject larger requests with `std::runtime_error` before allocating the destination or calling libpq.
 
 If an error occurs an exception will be thrown.
 

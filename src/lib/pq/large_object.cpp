@@ -34,6 +34,14 @@ namespace tao::pq
          return ( ( ( m & std::ios_base::in ) != 0 ) ? INV_READ : 0 ) | ( ( ( m & std::ios_base::out ) != 0 ) ? INV_WRITE : 0 );
       }
 
+      // libpq rejects larger reads. Check before allocating the destination.
+      void check_read_size( const std::size_t size )
+      {
+         if( !std::in_range< int >( size ) ) {
+            throw std::runtime_error( "tao::pq::large_object::read() failed: argument of lo_read exceeds integer range" );
+         }
+      }
+
       using events = log::large_object_t;
 
       template< auto Event, typename F, typename... Args >
@@ -177,6 +185,7 @@ namespace tao::pq
    template<>
    auto large_object::read< std::string >( const std::size_t size ) -> std::string
    {
+      check_read_size( size );
       std::string nrv;
       int result = 0;
       nrv.resize_and_overwrite( size, [ & ]( char* buf, std::size_t buf_size ) noexcept {
@@ -192,6 +201,7 @@ namespace tao::pq
    template<>
    auto large_object::read< binary >( const std::size_t size ) -> binary
    {
+      check_read_size( size );
       binary nrv( size );
       nrv.resize( read( nrv ) );
       return nrv;

@@ -18,6 +18,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -228,7 +229,19 @@ namespace
          const auto transaction = connection->transaction();
          const auto oid = tao::pq::large_object::create( transaction );
          tao::pq::large_object lo( transaction, oid, std::ios_base::out );
-         TEST_THROWS( lo.read( std::numeric_limits< unsigned >::max() ) );
+         // A container length error or allocation failure must not satisfy this test.
+         const auto check_oversized_read = [ &lo ]< typename T > {
+            try {
+               std::ignore = lo.read< T >( std::numeric_limits< std::size_t >::max() );
+               TEST_FAILED;
+            }
+            catch( const std::runtime_error& ) {
+               return;
+            }
+         };
+         check_oversized_read.operator()< tao::pq::binary >();
+         check_oversized_read.operator()< std::string >();
+         TEST_ASSERT( lo.tell() == 0 );
       }
 
       {

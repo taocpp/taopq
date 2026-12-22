@@ -17,12 +17,17 @@ cmake --workflow --preset dev
 ```
 
 The workflow configures a Debug build in `build/dev`, builds with strict warnings treated as errors, and runs CTest.
-To run the steps separately or select tests, use the following commands.
+The build and test presets run up to four jobs in parallel by default. To select a job count based on the available CPUs, pass `--parallel` to the individual build and test commands. On systems with `nproc`, for example, use the following commands.
 
 ```sh
 cmake --preset dev
-cmake --build --preset dev --parallel
-ctest --preset dev --parallel 4
+cmake --build --preset dev --parallel "$(nproc)"
+ctest --preset dev --parallel "$(nproc)"
+```
+
+To select specific tests, use CTest's filters.
+
+```sh
 ctest --preset dev -L unit
 ctest --preset dev -L integration
 ctest --preset dev -R '^transaction$'

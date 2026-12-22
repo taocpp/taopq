@@ -60,20 +60,21 @@
     }
   ],
   "buildPresets": [
-    { "name": "dev", "configurePreset": "dev", "configuration": "Debug" },
-    { "name": "release", "configurePreset": "release", "configuration": "Release" },
-    { "name": "ci", "configurePreset": "ci", "configuration": "Release" },
-    { "name": "asan", "configurePreset": "asan", "configuration": "Debug" },
-    { "name": "ubsan", "configurePreset": "ubsan", "configuration": "Debug" },
-    { "name": "tsan", "configurePreset": "tsan", "configuration": "Debug" },
-    { "name": "lsan", "configurePreset": "lsan", "configuration": "Debug" }
+    { "name": "parallel", "hidden": true, "jobs": 4 },
+    { "name": "dev", "inherits": "parallel", "configurePreset": "dev", "configuration": "Debug" },
+    { "name": "release", "inherits": "parallel", "configurePreset": "release", "configuration": "Release" },
+    { "name": "ci", "inherits": "parallel", "configurePreset": "ci", "configuration": "Release" },
+    { "name": "asan", "inherits": "parallel", "configurePreset": "asan", "configuration": "Debug" },
+    { "name": "ubsan", "inherits": "parallel", "configurePreset": "ubsan", "configuration": "Debug" },
+    { "name": "tsan", "inherits": "parallel", "configurePreset": "tsan", "configuration": "Debug" },
+    { "name": "lsan", "inherits": "parallel", "configurePreset": "lsan", "configuration": "Debug" }
   ],
   "testPresets": [
     {
       "name": "tests",
       "hidden": true,
       "output": { "outputOnFailure": true },
-      "execution": { "noTestsAction": "error" }
+      "execution": { "jobs": 4, "noTestsAction": "error" }
     },
     { "name": "dev", "configurePreset": "dev", "configuration": "Debug", "inherits": "tests" },
     { "name": "ci", "configurePreset": "ci", "configuration": "Release", "inherits": "tests" },
