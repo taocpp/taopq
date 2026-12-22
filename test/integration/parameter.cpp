@@ -112,6 +112,26 @@ namespace
       }
 
       {
+         const std::string input( "a\0b", 3 );
+         const std::string_view view( input );
+         const auto sql = "SELECT $1::text";
+         conn->prepare( "checked_text", sql );
+         const auto tr = conn->transaction();
+         TEST_THROWS( tr->execute( sql, '\0' ) );
+         TEST_THROWS( tr->execute( "checked_text", view ) );
+         TEST_THROWS( tr->execute( "SELECT $1::text[]", std::vector< std::string >{ input } ) );
+
+         tao::pq::parameter< 2 > params( "original" );
+         TEST_THROWS( params.bind( input ) );
+         TEST_THROWS( params.reset( "replacement", view ) );
+         TEST_ASSERT( tr->execute( sql, params ).as< std::string >() == "original" );
+         TEST_ASSERT( tr->execute( sql, input.c_str() ).as< std::string >() == "a" );
+         TEST_ASSERT( tr->execute( "checked_text", view.substr( 0, 1 ) ).as< std::string >() == "a" );
+         TEST_ASSERT( tr->execute( "SELECT $1::bytea", tao::pq::to_binary_view( view ) ).as< tao::pq::binary >() == tao::pq::to_binary( input ) );
+         tr->commit();
+      }
+
+      {
          const char* missing = nullptr;
          const std::vector< const char* > values{ missing, "", "NULL" };
          TEST_ASSERT( conn->execute( "SELECT $1::text[] = ARRAY[NULL, '', 'NULL']", values ).as< bool >() );
@@ -119,6 +139,7 @@ namespace
          conn->execute( "CREATE TEMP TABLE empty_values_test ( a text, b text, c text, d bytea, e text[] )" );
          {
             tao::pq::table_writer writer( conn->direct(), "COPY empty_values_test FROM STDIN" );
+            TEST_THROWS( writer.insert( missing, "", std::string_view( "a\0b", 3 ), tao::pq::binary_view{}, values ) );
             writer.insert( missing, "", std::string_view{}, tao::pq::binary_view{}, values );
             TEST_ASSERT( writer.commit() == 1 );
          }

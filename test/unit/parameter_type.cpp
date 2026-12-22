@@ -304,12 +304,23 @@ auto main() -> int
       data.clear();
       parameter_traits< char >( '\t' ).copy_to< 0 >( data );
       TEST_ASSERT( data == "\\\t" );
+   }
 
-      data.clear();
-      constexpr parameter_traits< char > zero( '\0' );
-      zero.element< 0 >( data );
-      zero.copy_to< 0 >( data );
-      TEST_ASSERT( data == std::string_view( "\"\0\"\0", 4 ) );
+   {
+      const auto check_invalid_text = []< typename T >( const T& value ) {
+         try {
+            (void)parameter_traits< T >( value );
+            TEST_FAILED;
+         }
+         catch( const std::invalid_argument& ) {
+         }
+      };
+      check_invalid_text( '\0' );
+      check_invalid_text( std::string_view( "\0a", 2 ) );
+      check_invalid_text( std::string( "a\0b", 3 ) );
+      check_invalid_text( std::string_view( "a\0", 2 ) );
+      check_invalid_text( std::optional< char >( '\0' ) );
+      check_invalid_text( std::vector< std::string >{ "ok", std::string( "a\0b", 3 ) } );
    }
 
    {

@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <limits>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -149,8 +150,11 @@ namespace tao::pq
    struct parameter_traits< char >
       : internal::buffer_helper< 2 >
    {
-      explicit constexpr parameter_traits( const char v ) noexcept
+      explicit constexpr parameter_traits( const char v )
       {
+         if( v == '\0' ) {
+            throw std::invalid_argument( "zero byte in text parameter" );
+         }
          m_buffer[ 0 ] = v;
          m_buffer[ 1 ] = '\0';
       }
@@ -215,9 +219,6 @@ namespace tao::pq
       }
    };
 
-   // for string_views (which are not zero-terminated) we can use binary format and,
-   // surprisingly, it does not seem to cause any issues
-
    template<>
    struct parameter_traits< std::string_view >
    {
@@ -225,9 +226,13 @@ namespace tao::pq
       const std::string_view m_v;
 
    public:
-      explicit parameter_traits( const std::string_view v ) noexcept
+      explicit parameter_traits( const std::string_view v )
          : m_v( v )
-      {}
+      {
+         if( v.find( '\0' ) != std::string_view::npos ) {
+            throw std::invalid_argument( "zero byte in text parameter" );
+         }
+      }
 
       static constexpr std::size_t columns = 1;
       static constexpr bool self_contained = false;

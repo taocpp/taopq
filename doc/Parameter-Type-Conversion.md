@@ -55,6 +55,26 @@ If you used `std::string_view{}` or `tao::pq::binary_view{}` to indicate a missi
   * `std::unordered_set< T >`
   * `std::vector< T >`
 
+## Zero bytes in text
+
+taoPQ throws `std::invalid_argument` for a `char` equal to `'\0'` or a `std::string` or `std::string_view` containing a zero byte anywhere within its size.
+This includes a zero byte at the end of the supplied range. The terminating zero outside a string's size is fine.
+The check also applies to values inside optionals, tuples and arrays.
+
+Validation happens before sending the statement or the row passed to `table_writer::insert()`.
+If validation fails during `parameter::bind()` or `parameter::reset()`, the existing parameters remain unchanged.
+
+A C string ends at the first zero byte. This applies to string literals passed directly as parameters, too.
+Use a string or a view with an explicit length to check the entire input.
+For arbitrary bytes, use [binary data](Binary-Data.md).
+
+```cpp
+const std::string input( "a\0b", 3 );
+conn->execute( "SELECT $1::text", input.c_str() );                      // Sends "a".
+conn->execute( "SELECT $1::bytea", tao::pq::to_binary_view( input ) );  // Sends all three bytes.
+conn->execute( "SELECT $1::text", input );                              // Throws std::invalid_argument.
+```
+
 ## Array delimiters
 
 taoPQ uses `tao::pq::array_delimiter<T>` for the scalar element type `T` when writing and reading arrays, including COPY transfers.
