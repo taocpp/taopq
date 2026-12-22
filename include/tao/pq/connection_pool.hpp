@@ -6,6 +6,7 @@
 #define TAO_PQ_CONNECTION_POOL_HPP
 
 #include <chrono>
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -31,6 +32,8 @@ namespace tao::pq
    {
       std::function< bool( const pq::connection& ) > validate = {};
       std::function< void( pq::connection& ) > initialize = {};
+      std::optional< std::size_t > max_connections = std::nullopt;
+      std::optional< std::size_t > max_idle_connections = std::nullopt;
    };
 
    class connection_pool

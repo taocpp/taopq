@@ -42,6 +42,10 @@ namespace
    {
       mutable int discarded = 0;
 
+      test_pool()
+         : pool( 1 )
+      {}
+
       [[nodiscard]] auto v_create() const -> std::unique_ptr< item > override
       {
          return std::make_unique< item >();

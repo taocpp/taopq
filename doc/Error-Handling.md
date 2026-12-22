@@ -62,6 +62,12 @@ vs these exceptions from class "external routine exception":
 * `tao::pq::prohibited_sql_statement_attempted< tao::pq::external_routine_exception >` (SQLSTATE "38003")
 * `tao::pq::reading_sql_data_not_permitted< tao::pq::external_routine_exception >` (SQLSTATE "38004")
 
+## Pool Exhaustion
+
+When a [bounded connection pool](Connection-Pool.md#connection-limits) has no reusable connection and cannot reserve another slot, checkout throws `tao::pq::pool_exhausted`.
+This exception derives directly from `tao::pq::error` and has no SQLSTATE. The pool has not sent the requested statement.
+Release an existing checkout, use a connection you already hold, or handle the capacity limit in your application.
+
 ## Connection Errors
 
 PostgreSQL only delivers an SQLSTATE when a statement is executed.

@@ -31,6 +31,12 @@ namespace tao::pq
       using error::error;
    };
 
+   struct pool_exhausted
+      : error
+   {
+      using error::error;
+   };
+
    struct timeout_reached
       : error
    {

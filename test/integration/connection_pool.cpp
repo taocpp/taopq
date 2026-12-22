@@ -24,20 +24,15 @@
 
 namespace
 {
-   class limited_connection_pool
-      : public tao::pq::connection_pool
+   void check_exhausted( const auto& operation )
    {
-      using tao::pq::connection_pool::connection_pool;
-
-      [[nodiscard]] auto v_create() const -> std::unique_ptr< tao::pq::connection > override
-      {
-         const auto stats = statistics();
-         if( stats.total() > 4 || stats.creating > 3 ) {
-            throw std::runtime_error( "connection limit reached" );
-         }
-         return connection_pool::v_create();
+      try {
+         operation();
+         TEST_FAILED;
       }
-   };
+      catch( const tao::pq::pool_exhausted& ) {
+      }
+   }
 
    class test_connection_pool final
       : public tao::pq::connection_pool
@@ -60,7 +55,7 @@ namespace
    {
       bool reject_next = false;
       const auto validate = [ & ]( const auto& ) { return !std::exchange( reject_next, false ); };
-      const auto pool = tao::pq::connection_pool::create< test_connection_pool >( info, { .validate = validate } );
+      const auto pool = tao::pq::connection_pool::create< test_connection_pool >( info, { .validate = validate, .max_connections = 1 } );
       std::vector< std::string > events;
       const auto log = std::make_shared< tao::pq::log >();
       auto& hooks = log->connection_pool;
@@ -215,6 +210,7 @@ namespace
       std::shared_ptr< tao::pq::connection > retained;
       int attempt = 0;
       tao::pq::connection_pool_options options;
+      options.max_connections = 1;
       options.initialize = [ & ]( tao::pq::connection& c ) {
          candidate = c.weak_from_this();
          c.prepare( "ready", "SELECT 42" );
@@ -619,6 +615,86 @@ namespace
       TEST_ASSERT( pool->size() == 1 );
    }
 
+   void check_limits( const std::string& info )
+   {
+      using pool_type = tao::pq::connection_pool;
+      const auto invalid = [ & ]( const tao::pq::connection_pool_options& options ) {
+         try {
+            std::ignore = pool_type::create( info, options );
+            TEST_FAILED;
+         }
+         catch( const std::invalid_argument& ) {
+         }
+      };
+      invalid( { .max_connections = 0 } );
+      invalid( { .max_connections = 1, .max_idle_connections = 2 } );
+
+      const auto pool = pool_type::create( info, { .max_connections = 1, .max_idle_connections = 1 } );
+      const auto log = std::make_shared< tao::pq::log >();
+      log->connection_pool.create.before = []( const auto& ) { TEST_FAILED; };
+      log->connection_pool.create_failed = []( const auto& ) { TEST_FAILED; };
+      {
+         const auto tr = pool->connection()->transaction();
+         pool->set_log_handler( log );
+         check_exhausted( [ & ] { pool->execute( "SELECT 1" ); } );
+         TEST_ASSERT( tr->execute( "SELECT 42" ).as< int >() == 42 );
+         tr->commit();
+      }
+      TEST_ASSERT( pool->execute( "SELECT 2" ).as< int >() == 2 );
+      pool->reset_log_handler();
+
+      const auto no_idle = pool_type::create( info, { .max_idle_connections = 0 } );
+      int discarded = 0;
+      const auto discard_log = std::make_shared< tao::pq::log >();
+      discard_log->connection_pool.discard = [ & ]( const auto& source, const auto& ) {
+         TEST_ASSERT( source.statistics().processing == 1 );
+         ++discarded;
+      };
+      no_idle->set_log_handler( discard_log );
+      auto first = no_idle->connection();
+      auto second = no_idle->connection();
+      TEST_ASSERT( no_idle->attached() == 2 );
+      first.reset();
+      second.reset();
+      TEST_ASSERT( discarded == 2 );
+      TEST_ASSERT( no_idle->statistics().total() == 0 );
+      no_idle->reset_log_handler();
+   }
+
+   void check_cleanup_limit( const std::string& info )
+   {
+      // Pause cleanup while another borrower fills the last idle slot.
+      std::latch checking( 1 );
+      std::latch resume( 1 );
+      const auto main_thread = std::this_thread::get_id();
+      const auto validate = [ & ]( const auto& ) {
+         if( std::this_thread::get_id() != main_thread ) {
+            checking.count_down();
+            resume.wait();
+         }
+         return true;
+      };
+      const auto pool = tao::pq::connection_pool::create( info, { .validate = validate, .max_connections = 2, .max_idle_connections = 1 } );
+      auto held = pool->connection();
+      TEST_ASSERT( pool->connection() );
+      std::jthread cleanup( [ & ] { pool->erase_invalid(); } );
+      checking.wait();
+      TEST_ASSERT( pool->statistics().processing == 1 );
+      check_exhausted( [ & ] { std::ignore = pool->connection(); } );
+      held.reset();
+      TEST_ASSERT( pool->size() == 1 );
+      resume.count_down();
+      cleanup.join();
+      TEST_ASSERT( pool->statistics().total() == 1 );
+      TEST_ASSERT( pool->size() == 1 );
+
+      held = pool->connection();
+      TEST_ASSERT( pool->connection() );
+      held.reset();
+      TEST_ASSERT( pool->statistics().total() == 1 );
+      TEST_ASSERT( pool->size() == 1 );
+   }
+
    void check_statistics( const std::string& info )
    {
       using pool_type = tao::pq::connection_pool;
@@ -627,6 +703,7 @@ namespace
       std::latch resume( 1 );
       bool pause = false;
       tao::pq::connection_pool_options options;
+      options.max_connections = 4;
       options.initialize = [ & ]( auto& ) {
          if( pause ) {
             started.count_down();
@@ -652,6 +729,8 @@ namespace
       std::jthread worker1( borrow );
       std::jthread worker2( borrow );
       started.wait();
+      pause = false;
+      check_exhausted( [ & ] { std::ignore = pool->connection(); } );
       check( 0, 2, 2, 0 );
       first.reset();
       check( 1, 1, 2, 0 );
@@ -675,7 +754,7 @@ namespace
    void check_attachment( const std::string& info )
    {
       const auto pool = tao::pq::connection_pool::create( info );
-      const auto other = tao::pq::connection_pool::create( info );
+      const auto other = tao::pq::connection_pool::create( info, { .max_connections = 1 } );
       {
          const auto c = pool->connection();
          tao::pq::connection_pool::detach( c );
@@ -697,7 +776,13 @@ namespace
       {
          const auto c = pool->connection();
          TEST_ASSERT( pool->attached() == 1 );
+         const auto full = other->connection();
+         tao::pq::connection_pool::attach( full, other );  // Already attached, even at capacity.
+         check_exhausted( [ & ] { tao::pq::connection_pool::attach( c, other ); } );
+         TEST_ASSERT( pool->attached() == 1 && other->attached() == 1 );
          tao::pq::connection_pool::detach( c );
+         check_exhausted( [ & ] { tao::pq::connection_pool::attach( c, other ); } );
+         TEST_ASSERT( pool->attached() == 0 && other->attached() == 1 );
       }
       TEST_ASSERT( pool->attached() == 0 );
       TEST_ASSERT( pool->empty() );
@@ -718,10 +803,12 @@ namespace
       check_ownership( connection_string );
       check_session_reuse( tao::pq::connection_pool::create( connection_string ) );
       check_transaction_discard( tao::pq::connection_pool::create( connection_string ) );
+      check_limits( connection_string );
+      check_cleanup_limit( connection_string );
       check_statistics( connection_string );
       check_attachment( connection_string );
 
-      const auto pool = tao::pq::connection_pool::create< limited_connection_pool >( connection_string );
+      const auto pool = tao::pq::connection_pool::create( connection_string, { .max_connections = 4 } );
 
       TEST_ASSERT( pool->empty() );
       TEST_ASSERT( pool->attached() == 0 );

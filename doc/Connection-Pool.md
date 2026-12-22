@@ -41,6 +41,8 @@ namespace tao::pq
    {
       std::function< bool( const connection& ) > validate = {};
       std::function< void( connection& ) > initialize = {};
+      std::optional< std::size_t > max_connections = std::nullopt;
+      std::optional< std::size_t > max_idle_connections = std::nullopt;
    };
 
    struct connection_pool_statistics
@@ -141,7 +143,43 @@ It takes a mandatory parameter, the [connection string➚](https://www.postgresq
 
 To configure the default polling function, call [`set_poll_callback()`](#customizable-poll-callback) on the pool.
 
-Pass a `connection_pool_options` object as the second argument to `create()` to configure initialization and validation. The pool stores the options for its lifetime.
+Pass a `connection_pool_options` object as the second argument to `create()` to configure limits, initialization and validation. The pool stores the options for its lifetime.
+
+### Connection limits
+
+By default the pool opens connections on demand and keeps all reusable connections idle.
+Set either or both limits when creating the pool. They remain fixed for its lifetime.
+
+```c++
+const auto pool = tao::pq::connection_pool::create(
+   connection_info,
+   { .max_connections = 16, .max_idle_connections = 4 }
+);
+```
+
+This pool can manage up to 16 connections. After a burst of activity, it keeps up to four idle connections for reuse.
+Setting a limit does not open any connections.
+
+| Option | Meaning | Default |
+| --- | --- | --- |
+| `max_connections` | Maximum [total](#pool-statistics), including connections being opened, initialized, checked or returned | Unlimited |
+| `max_idle_connections` | Maximum number of idle connections retained for reuse | No additional limit |
+
+A zero idle limit closes every returned connection. This can be useful when only the concurrency limit matters.
+A zero total limit or an idle limit greater than an explicit total limit causes `create()` to throw `std::invalid_argument`.
+
+The pool tries to reuse an idle connection first, even at the total limit.
+If no suitable idle connection is available and all slots are occupied, `connection()` and `execute()` throw [`tao::pq::pool_exhausted`](Error-Handling.md#pool-exhaustion) immediately.
+They never wait for a borrower to release a connection. Opening a connection and running its initializer can still take time.
+For example, with a limit of one, use the transaction's `execute()` while it holds the only connection. Calling `pool->execute()` would require a second checkout.
+
+The pool checks the idle limit when storing a returned connection and when restoring one after cleanup.
+If another return has filled the last idle slot, the pool discards the connection it just checked.
+A borrowed connection remains usable even when the idle pool is full.
+
+**Compatibility** — Transferring a borrowed connection or reattaching a detached connection with `attach()` also requires room in the destination pool.
+The method is no longer `noexcept`. If it throws `tao::pq::pool_exhausted`, the connection keeps its previous attachment and neither pool's counts change.
+Attaching a connection to its current pool is a no-op.
 
 ### Initializing new connections
 
@@ -219,7 +257,7 @@ auto tao::pq::connection_pool::connection()
 ```
 
 The pool checks idle connections for reuse and opens a new connection if none is suitable.
-The default pool has no connection limit. Borrowing a second connection while holding the first can open another session.
+Borrowing a second connection while holding the first can open another session, subject to the [connection limits](#connection-limits).
 
 ### Ownership and return
 
@@ -269,7 +307,7 @@ Returning a connection moves its slot from `borrowed` to `processing` until the 
 A detached connection no longer counts toward the pool's total.
 
 The snapshot does not reserve anything for the caller. Counts may change as soon as the call returns.
-The default pool continues to open connections on demand without imposing a maximum.
+The pool checks the total limit and reserves a new slot together under the same mutex.
 
 ### Reuse checks
 
@@ -326,10 +364,11 @@ Install callbacks on `log->connection_pool` to trace the pool itself. A connecti
 | `borrow` | After applying defaults to a new or reused connection. |
 | `release` | After the last borrower releases the connection and the slot moves to `processing`, before clearing callbacks and checking whether it can be reused. |
 | `validation_failed` | When the validation callback throws. Inspect the exception using `std::current_exception()`. Returning `false` skips this event. |
-| `discard` | When initialization fails or a connection fails validation during creation, on return, on checkout, or during `erase_invalid()`, or when the pool cannot store a returned connection. |
+| `discard` | When initialization fails or a connection fails validation during creation, on return, on checkout, or during `erase_invalid()`, or when the pool cannot store a connection because of the idle limit or an allocation failure. |
 
 Every callback receives a `const tao::pq::connection_pool&`. All except `create.before` and `create_failed` also receive a `const tao::pq::connection&`. Use these references only during the callback. Callbacks run outside the pool's locks, so they can inspect [pool statistics](#pool-statistics).
 
+An exhausted checkout makes no creation attempt and emits no `create` or `create_failed` events.
 A checkout uses one logger for creation and borrowing. Release and discard each use the pool's current logger. A failed initialization or rejected new connection emits `discard` followed by `create_failed`, without `borrow` or `release`. An invalid return emits both `release` and `discard`. Destroying the pool does not emit discard events for idle connections. Connections that outlive the pool no longer report lifecycle events.
 
 ### Session State

@@ -50,7 +50,8 @@ namespace tao::pq
    }
 
    connection_pool::connection_pool( const private_key /*unused*/, const std::string_view connection_info, connection_pool_options options )
-      : m_connection_info( connection_info ),
+      : internal::pool< pq::connection >( options.max_connections, options.max_idle_connections ),
+        m_connection_info( connection_info ),
         m_options( std::move( options ) ),
         m_poll( internal::poll )
    {}
@@ -89,7 +90,9 @@ namespace tao::pq
          }
       }
       catch( ... ) {
-         logger.invoke( &log::connection_pool_t::create_failed, *this );
+         if( creating ) {
+            logger.invoke( &log::connection_pool_t::create_failed, *this );
+         }
          throw;
       }
       if( creating ) {
