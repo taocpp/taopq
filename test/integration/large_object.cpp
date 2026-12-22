@@ -20,6 +20,7 @@
 #include <string_view>
 #include <tuple>
 #include <type_traits>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -222,7 +223,14 @@ namespace
          const auto transaction = connection->transaction();
          const auto oid = tao::pq::large_object::create( transaction );
          tao::pq::large_object lo( transaction, oid, std::ios_base::in );
-         TEST_THROWS( lo.write( "abc" ) );
+         try {
+            lo.write( "abc" );
+            TEST_FAILED;
+         }
+         catch( const tao::pq::error& e ) {
+            TEST_ASSERT( typeid( e ) == typeid( tao::pq::error ) );
+            TEST_ASSERT( std::string_view( e.what() ).starts_with( "tao::pq::large_object::write() failed:" ) );
+         }
       }
 
       {
@@ -239,8 +247,8 @@ namespace
                transfer();
                TEST_FAILED;
             }
-            catch( const std::runtime_error& ) {
-               return;
+            catch( const tao::pq::error& e ) {
+               TEST_ASSERT( std::string_view( e.what() ) == "large object transfer size exceeds integer range" );
             }
          };
          constexpr auto limit = static_cast< std::size_t >( std::numeric_limits< int >::max() );

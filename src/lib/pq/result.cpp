@@ -44,7 +44,7 @@ namespace tao::pq
             return;
 
          case PGRES_EMPTY_QUERY:
-            throw std::runtime_error( "unexpected empty query" );
+            throw pq::error( "unexpected empty query" );
 
          case PGRES_COPY_IN:
          case PGRES_COPY_OUT:

@@ -6,16 +6,50 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
-#include <tao/pq/connection.hpp>
-#include <tao/pq/exception.hpp>
+#include <string_view>
+#include <tuple>
+#include <typeinfo>
+
+#include <tao/pq.hpp>
 
 namespace
 {
+   void check_error( const std::string_view message, const auto& operation )
+   {
+      try {
+         operation();
+         TEST_FAILED;
+      }
+      catch( const tao::pq::error& e ) {
+         TEST_ASSERT( typeid( e ) == typeid( tao::pq::error ) );
+         TEST_ASSERT( e.what() == message );
+      }
+   }
+
    void run()
    {
       // overwrite the default with an environment variable if needed
       const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       const auto connection = tao::pq::connection::create( connection_string );
+
+      check_error( "unexpected empty query", [ & ] { connection->execute( "" ); } );
+      check_error( "unable to obtain result", [ & ] { std::ignore = connection->direct()->get_result(); } );
+      check_error( "unable to switch to single row mode", [ & ] { connection->direct()->set_single_row_mode(); } );
+      check_error( "unable to switch to chunk mode", [ & ] { connection->direct()->set_chunk_mode( 2 ); } );
+      check_error( "expected COPY TO statement", [ & ] { tao::pq::table_reader reader( connection->direct(), "SELECT 1" ); } );
+      check_error( "expected COPY FROM statement", [ & ] { tao::pq::table_writer writer( connection->direct(), "SELECT 1" ); } );
+      check_error( "unexpected empty query", [ & ] { tao::pq::table_writer writer( connection->direct(), "" ); } );
+      check_error( "unexpected COPY TO statement", [ & ] { connection->execute( "COPY (SELECT 1) TO STDOUT" ); } );
+      TEST_ASSERT( connection->execute( "SELECT 42" ).as< int >() == 42 );
+
+      {
+         const auto pipeline = connection->pipeline();
+         check_error( "unable to obtain result", [ & ] { pipeline->consume_sync(); } );
+         pipeline->sync();
+         pipeline->consume_sync();
+         pipeline->finish();
+      }
+
       // A server-reported 08000 must remain distinguishable from a local connection failure.
       try {
          connection->execute( "DO $$ BEGIN RAISE EXCEPTION 'test' USING ERRCODE = '08000'; END $$" );
@@ -43,7 +77,13 @@ namespace
       TEST_THROWS( connection->execute( "SELECT c FROM tao_exception_test" ) );
 
       TEST_THROWS( connection->execute( "FOO BAR BAZ" ) );
-      TEST_THROWS( connection->execute( "SELECT 1/0" ) );
+      try {
+         connection->execute( "SELECT 1/0" );
+         TEST_FAILED;
+      }
+      catch( const tao::pq::division_by_zero& e ) {
+         TEST_ASSERT( e.sqlstate == "22012" );
+      }
       TEST_THROWS( connection->execute( "SELECT * FROM tao_exception_test WHERE a = 42" ) );
       TEST_THROWS( connection->execute( "SELECT * FROM tao_exception_test WHERE a[0] = 'FOO'" ) );
    }

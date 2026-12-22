@@ -10,12 +10,27 @@ Choose a more specific handler when your application can respond to that failure
 | Connection establishment fails without a SQLSTATE | `tao::pq::connection_error` |
 | PostgreSQL reports SQLSTATE class `08` | `tao::pq::connection_exception` |
 | Any SQLSTATE exception, including class `08` | `tao::pq::sql_error` |
+| The default polling function reports a network failure | `tao::pq::network_error` |
+| The operation reaches its polling deadline | `tao::pq::timeout_reached` |
+| A bounded pool has no available capacity | [`tao::pq::pool_exhausted`](#pool-exhaustion) |
 | A libpq error result has no usable SQLSTATE | `tao::pq::error` |
 | The outcome of a commit is uncertain | [`tao::pq::transaction_outcome_unknown`](#taopqtransaction_outcome_unknown) |
 
 Incorrect API usage can throw standard exceptions such as `std::invalid_argument` and `std::logic_error`.
-Some operations and result conversions still throw standard exceptions directly.
+Result cardinality checks and value conversions can also throw standard exceptions directly.
 A handler for `tao::pq::error` does not cover those exceptions, allocation failures or arbitrary exceptions propagated from user code.
+
+## Operational failures
+
+Catch `tao::pq::error` after any more specific handlers. taoPQ throws this base type directly for the following operational failures.
+
+* An empty query or a missing or unexpected result, including a missing pipeline synchronization marker.
+* Failure to enable single-row or chunked mode.
+* A statement that returns ordinary rows when a COPY operation was expected, or an unexpected `COPY TO STDOUT`.
+* [Large object](Large-Object.md) operation failures, oversized transfers and short writes.
+
+These failures previously threw `std::runtime_error` directly. Existing handlers for `std::runtime_error` still catch them because `tao::pq::error` derives from it.
+The message is available through `what()`. Only `tao::pq::sql_error` and its subclasses carry a SQLSTATE.
 
 ## SQL errors
 

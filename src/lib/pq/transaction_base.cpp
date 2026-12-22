@@ -14,6 +14,7 @@
 #include <libpq-fe.h>
 
 #include <tao/pq/connection.hpp>
+#include <tao/pq/exception.hpp>
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/result.hpp>
 
@@ -52,7 +53,7 @@ namespace tao::pq
       const auto set_mode = [ & ] { return PQsetSingleRowMode( m_connection->underlying_raw_ptr() ); };
       const auto result = internal::connection_log( m_connection->log_handler() ).call( &log::connection_t::set_single_row_mode, *m_connection, set_mode );
       if( result == 0 ) {
-         throw std::runtime_error( "unable to switch to single row mode" );
+         throw pq::error( "unable to switch to single row mode" );
       }
       m_connection->m_streaming_mode = m_connection->pipeline_status() == pq::pipeline_status::off;
    }
@@ -63,7 +64,7 @@ namespace tao::pq
       const auto set_mode = [ & ] { return PQsetChunkedRowsMode( m_connection->underlying_raw_ptr(), rows ); };
       const auto result = internal::connection_log( m_connection->log_handler() ).call( &log::connection_t::set_chunk_mode, *m_connection, set_mode, rows );
       if( result == 0 ) {
-         throw std::runtime_error( "unable to switch to chunk mode" );
+         throw pq::error( "unable to switch to chunk mode" );
       }
       m_connection->m_streaming_mode = m_connection->pipeline_status() == pq::pipeline_status::off;
    }
@@ -75,7 +76,7 @@ namespace tao::pq
 
       auto result = m_connection->get_result( end );
       if( !result ) {
-         throw std::runtime_error( "unable to obtain result" );
+         throw pq::error( "unable to obtain result" );
       }
 
       switch( PQresultStatus( result.get() ) ) {
@@ -84,7 +85,7 @@ namespace tao::pq
 
          case PGRES_COPY_OUT:
             std::ignore = m_connection->finish_copy( pq::connection::copy_end::cancel, end );
-            throw std::runtime_error( "unexpected COPY TO statement" );
+            throw pq::error( "unexpected COPY TO statement" );
 
          // A sync marker has no trailing empty result.
          case PGRES_PIPELINE_SYNC:
@@ -106,12 +107,12 @@ namespace tao::pq
 
       const auto result = m_connection->get_result( end );
       if( !result ) {
-         throw std::runtime_error( "unable to obtain result" );
+         throw pq::error( "unable to obtain result" );
       }
 
       const auto status = PQresultStatus( result.get() );
       if( status != PGRES_PIPELINE_SYNC ) {
-         throw std::runtime_error( std::format( "unexpected result status: {}", PQresStatus( status ) ) );
+         throw pq::error( std::format( "unexpected result status: {}", PQresStatus( status ) ) );
       }
    }
 

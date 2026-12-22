@@ -78,6 +78,9 @@ namespace tao::pq
 
 Use a database transaction created with `connection->transaction()` for large object operations. A large object descriptor is valid only within that transaction. Close each `large_object` or let it go out of scope before committing or rolling back its transaction.
 
+If a libpq large object operation fails, taoPQ throws [`tao::pq::error`](Error-Handling.md#operational-failures) with the operation name and libpq error message.
+Call `close()` explicitly to handle a close failure. The destructor reports failures through the logger and suppresses the exception.
+
 ## Logging
 
 Configure `log->large_object` on the [connection's logger](Connection.md#logging). Each `.before` callback receives a `const tao::pq::connection&` and the arguments below. Its `.result` callback receives the connection and the return value before taoPQ checks for errors. The callbacks omit data buffers and local filenames.
@@ -182,8 +185,8 @@ The third method writes a zero-terminated string up to its terminator.
 The pointer template accepts other one-byte element types, such as `unsigned char`.
 The single-argument template converts its input with [`tao::pq::to_binary_view()`](Binary-Data.md).
 
-Each write accepts up to `INT_MAX` bytes. Larger requests throw `std::runtime_error` before calling libpq.
-If libpq reports a short write, taoPQ throws `std::runtime_error` with the actual and requested byte counts.
+Each write accepts up to `INT_MAX` bytes. Larger requests throw `tao::pq::error` before calling libpq.
+If libpq reports a short write, taoPQ throws `tao::pq::error` with the actual and requested byte counts.
 Some data may already have been written. Roll back the transaction to discard it.
 
 ## Reading Data from a Large Object
@@ -215,7 +218,7 @@ The method template returns an object of type `T` sized to the bytes actually re
 * `std::string`
 * [`tao::pq::binary`](Binary-Data.md) aka `std::vector<std::byte>`
 
-All read overloads reject requests larger than `INT_MAX` bytes with `std::runtime_error` before allocating a destination or calling libpq.
+All read overloads reject requests larger than `INT_MAX` bytes with `tao::pq::error` before allocating a destination or calling libpq.
 Use multiple calls to read or write larger objects.
 
 If an error occurs an exception will be thrown.

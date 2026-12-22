@@ -360,12 +360,12 @@ namespace tao::pq
 
       switch( PQresultStatus( result.get() ) ) {
          case PGRES_COPY_OUT:
-            throw std::runtime_error( "unexpected COPY TO statement" );
+            throw pq::error( "unexpected COPY TO statement" );
          case PGRES_COMMAND_OK:
          case PGRES_TUPLES_OK:
-            throw std::runtime_error( expected == result_status::copy_in ? "expected COPY FROM statement" : "expected COPY TO statement" );
+            throw pq::error( expected == result_status::copy_in ? "expected COPY FROM statement" : "expected COPY TO statement" );
          case PGRES_EMPTY_QUERY:
-            throw std::runtime_error( "unexpected empty query" );
+            throw pq::error( "unexpected empty query" );
          default:
             internal::throw_sqlstate( result.get() );
       }
@@ -415,7 +415,7 @@ namespace tao::pq
    {
       if( const auto result = connection::get_result( end ) ) {
          const auto status = PQresultStatus( result.get() );
-         throw std::runtime_error( std::format( "unexpected result status: {}", PQresStatus( status ) ) );
+         throw pq::error( std::format( "unexpected result status: {}", PQresStatus( status ) ) );
       }
    }
 
