@@ -34,6 +34,7 @@ namespace tao::pq
       if( !m_connection || this != current_transaction() ) {
          throw std::logic_error( "invalid transaction order" );
       }
+      m_connection->check_not_dispatching();
    }
 
    void transaction_base::send_params( const internal::statement statement,

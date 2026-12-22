@@ -181,6 +181,7 @@ namespace tao::pq
 
    auto connection::escape_identifier( const std::string_view identifier ) const -> std::unique_ptr< char, decltype( &PQfreemem ) >
    {
+      check_not_dispatching();
       std::unique_ptr< char, decltype( &PQfreemem ) > buffer( PQescapeIdentifier( m_pgconn.get(), identifier.data(), identifier.size() ), &PQfreemem );
       if( !buffer ) {
          throw pq::error( error_message() );
@@ -610,6 +611,7 @@ namespace tao::pq
 
    void connection::enter_pipeline_mode()
    {
+      check_not_dispatching();
       const auto result = internal::connection_log( m_log ).call( &events::enter_pipeline_mode, *this, [ & ] { return PQenterPipelineMode( m_pgconn.get() ); } );
       if( result == 0 ) {
          throw pq::connection_error( "unable to enter pipeline mode" );
@@ -618,6 +620,7 @@ namespace tao::pq
 
    void connection::exit_pipeline_mode()
    {
+      check_not_dispatching();
       const auto result = internal::connection_log( m_log ).call( &events::exit_pipeline_mode, *this, [ & ] { return PQexitPipelineMode( m_pgconn.get() ); } );
       if( result == 0 ) {
          throw pq::connection_error( error_message() );
@@ -626,20 +629,23 @@ namespace tao::pq
 
    void connection::pipeline_sync()
    {
+      check_not_dispatching();
       const auto result = internal::connection_log( m_log ).call( &events::pipeline_sync, *this, [ & ] { return PQpipelineSync( m_pgconn.get() ); } );
       if( result == 0 ) {
          throw pq::connection_error( "unable to sync pipeline" );
       }
    }
 
-   auto connection::is_busy() const noexcept -> bool
+   auto connection::is_busy() const -> bool
    {
+      check_not_dispatching();
       const auto result = internal::connection_log( m_log ).call( &events::is_busy, *this, [ this ] { return PQisBusy( m_pgconn.get() ); } );
       return result != 0;
    }
 
    auto connection::flush() -> bool
    {
+      check_not_dispatching();
       const auto result = internal::connection_log( m_log ).call( &events::flush, *this, [ & ] { return PQflush( m_pgconn.get() ); } );
       switch( result ) {
          case 0:
@@ -655,6 +661,12 @@ namespace tao::pq
 
    void connection::consume_input()
    {
+      check_not_dispatching();
+      consume_input_impl();
+   }
+
+   void connection::consume_input_impl()
+   {
       const auto result = internal::connection_log( m_log ).call( &events::consume_input, *this, [ & ] { return PQconsumeInput( m_pgconn.get() ); } );
       if( result == 0 ) {
          throw pq::connection_error( error_message() );
@@ -663,21 +675,23 @@ namespace tao::pq
 
    auto connection::direct() -> std::shared_ptr< pq::transaction >
    {
+      check_not_dispatching();
       return std::make_shared< internal::autocommit_transaction >( shared_from_this() );
    }
 
    auto connection::transaction() -> std::shared_ptr< pq::transaction >
    {
-      return std::make_shared< internal::top_level_transaction >( shared_from_this(), isolation_level::default_isolation_level, access_mode::default_access_mode );
+      return transaction( isolation_level::default_isolation_level );
    }
 
    auto connection::transaction( const access_mode am, const isolation_level il ) -> std::shared_ptr< pq::transaction >
    {
-      return std::make_shared< internal::top_level_transaction >( shared_from_this(), il, am );
+      return transaction( il, am );
    }
 
    auto connection::transaction( const isolation_level il, const access_mode am ) -> std::shared_ptr< pq::transaction >
    {
+      check_not_dispatching();
       return std::make_shared< internal::top_level_transaction >( shared_from_this(), il, am );
    }
 
@@ -688,6 +702,7 @@ namespace tao::pq
 
    auto connection::prepare_impl( prepared id, const char* statement ) -> prepared
    {
+      check_not_dispatching();
       if( pipeline_status() != pq::pipeline_status::off ) {
          throw std::logic_error( "cannot prepare a statement in pipeline mode" );
       }
@@ -701,6 +716,7 @@ namespace tao::pq
 
    void connection::deallocate_impl( const prepared id )
    {
+      check_not_dispatching();
       if( id.name().empty() ) {
          throw std::invalid_argument( "empty prepared statement name" );
       }
@@ -739,6 +755,7 @@ namespace tao::pq
 
    void connection::listen( const std::string_view channel, std::function< void( const char* payload ) > handler )
    {
+      check_not_dispatching();
       connection::set_notification_handler( channel, std::move( handler ) );
       connection::listen( channel );
    }
@@ -756,6 +773,13 @@ namespace tao::pq
    void connection::notify( const std::string_view channel, const std::string_view payload )
    {
       connection::execute( "SELECT pg_notify( $1, $2 )", channel, payload );
+   }
+
+   void connection::check_not_dispatching() const
+   {
+      if( m_dispatching_notifications ) {
+         throw std::logic_error( "connection operation during notification delivery" );
+      }
    }
 
    void connection::dispatch_notifications( const notification_delivery mode )
@@ -788,7 +812,7 @@ namespace tao::pq
       };
       const dispatch_guard guard{ m_dispatching_notifications };
       if( mode == notification_delivery::read_input ) {
-         consume_input();
+         consume_input_impl();
       }
 
       // Automatic delivery must not interrupt a pending database response.

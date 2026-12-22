@@ -115,6 +115,8 @@ namespace tao::pq
          read_input
       };
 
+      void check_not_dispatching() const;
+      void consume_input_impl();
       void dispatch_notifications( notification_delivery mode );
 
       [[nodiscard]] auto get_result( const std::chrono::steady_clock::time_point end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
@@ -244,7 +246,7 @@ namespace tao::pq
          return transaction_status() == transaction_status::idle;
       }
 
-      [[nodiscard]] auto is_busy() const noexcept -> bool;
+      [[nodiscard]] auto is_busy() const -> bool;
 
       [[nodiscard]] auto flush() -> bool;
 

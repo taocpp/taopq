@@ -445,9 +445,22 @@ taoPQ keeps the connection alive during delivery, even if a callback releases th
 For a pooled connection this also delays its return until delivery has finished.
 Keep any other objects used by the callbacks alive independently.
 
+### Using a connection during notification delivery
+
 Calling `handle_notifications()` or `get_notifications()` recursively on the same connection throws `std::logic_error` before reading input or removing another notification.
 This applies during both automatic and explicit delivery, including the notification logger.
-You can process notifications on a different connection. Avoid issuing commands on the connection currently delivering notifications.
+
+While taoPQ delivers notifications, operations that could interfere with the same connection's database protocol throw `std::logic_error`.
+This restriction also covers the input step of `get_notifications()` and applies through existing transactions and pipelines.
+
+* You cannot execute, prepare or deallocate statements, start or finish transactions, send commands or retrieve results.
+* You cannot change result or pipeline modes, synchronize a pipeline, perform COPY transfers or operate on large objects.
+* `listen()`, `unlisten()` and `notify()` are commands. A rejected `listen(channel, handler)` leaves the installed handler unchanged.
+* `consume_input()`, `flush()` and `is_busy()` are also restricted. Because libpq can process buffered input when checking readiness, `is_busy()` is no longer `noexcept`.
+
+You can inspect connection status, change notification handlers and retrieve a saved handler exception.
+Use another connection for database work or defer it until delivery returns.
+Keep active transactions, pipelines and COPY objects alive until their operations return. Direct libpq calls through `underlying_raw_ptr()` bypass these checks.
 
 ### Asynchronous Notifications
 
@@ -465,7 +478,7 @@ if( auto failure = connection->take_notification_exception() ) {
 For pooled connections, retrieve the exception before returning the connection to the pool. Returning it clears any pending failure.
 
 Explicit calls to `handle_notifications()` and `get_notifications()` propagate handler exceptions immediately and leave any previously saved exception untouched. If the global handler throws during explicit delivery, the channel handler is skipped for that notification.
-Later notifications remain available for the next call. These exception rules also apply to uncaught recursion errors in handlers.
+Later notifications remain available for the next call. These exception rules also apply when a handler lets a `std::logic_error` from a prohibited operation escape.
 
 ```c++
 void tao::pq::connection::handle_notifications();

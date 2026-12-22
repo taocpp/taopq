@@ -69,6 +69,9 @@ namespace tao::pq
    void table_reader::cancel()
    {
       const reader_operation operation( m_busy );
+      if( m_transaction ) {
+         m_transaction->check_current_transaction();
+      }
       if( const auto guard = std::move( m_transaction ) ) {
          m_has_row = false;
          m_buffer_size = 0;
@@ -130,6 +133,9 @@ namespace tao::pq
 
    auto table_reader::read_data() -> std::string_view
    {
+      if( m_transaction ) {
+         m_transaction->check_current_transaction();
+      }
       m_has_row = false;
       m_buffer_size = 0;
       if( !m_transaction ) {

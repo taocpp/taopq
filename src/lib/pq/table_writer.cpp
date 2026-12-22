@@ -43,11 +43,22 @@ namespace tao::pq
       std::ignore = m_transaction->connection()->start_copy( result_status::copy_in );
    }
 
-   void table_writer::insert_raw( const std::string_view data )
+   void table_writer::check_active() const
    {
       if( !m_transaction ) {
          throw std::logic_error( "COPY writer already finished" );
       }
+      m_transaction->check_current_transaction();
+   }
+
+   void table_writer::insert_raw( const std::string_view data )
+   {
+      check_active();
+      write_data( data );
+   }
+
+   void table_writer::write_data( const std::string_view data )
+   {
       try {
          m_transaction->connection()->put_copy_data( data );
       }
@@ -60,10 +71,8 @@ namespace tao::pq
 
    auto table_writer::commit() -> std::size_t
    {
+      check_active();
       const auto guard = std::move( m_transaction );
-      if( !guard ) {
-         throw std::logic_error( "COPY writer already finished" );
-      }
       const auto& c = guard->connection();
       return pq::result( c->finish_copy( connection::copy_end::commit, c->timeout_end() ).release() ).rows_affected();
    }

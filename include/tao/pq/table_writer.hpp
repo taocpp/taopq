@@ -35,6 +35,7 @@ namespace tao::pq
                            std::index_sequence< Is... > /*unused*/,
                            const auto&... ts )
       {
+         check_active();
          m_buffer.clear();
 #if defined( __cpp_pack_indexing ) && ( __cplusplus >= 202603L )
          ( ( ts...[ Os ].template copy_to< Is >( m_buffer ), m_buffer += '\t' ), ... );
@@ -43,7 +44,7 @@ namespace tao::pq
          ( ( std::get< Os >( tuple ).template copy_to< Is >( m_buffer ), m_buffer += '\t' ), ... );
 #endif
          m_buffer.back() = '\n';
-         table_writer::insert_raw( m_buffer );
+         write_data( m_buffer );
       }
 
       template< typename... Ts >
@@ -57,6 +58,9 @@ namespace tao::pq
       void abort_copy() noexcept;
 
    private:
+      void check_active() const;
+      void write_data( std::string_view data );
+
       template< statement_type S, parameter_type... As >
       table_writer( const std::shared_ptr< transaction >& transaction, const internal::checked_statement< S >& checked, As&&... as )
          : m_transaction( pq::transaction::acquire_guard( transaction ) )

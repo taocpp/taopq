@@ -399,6 +399,145 @@ namespace
       c.unlisten( "taopq_recursive" );
    }
 
+   void expect_logic_error( const auto& operation )
+   {
+      try {
+         operation();
+         TEST_FAILED;
+      }
+      catch( const std::logic_error& ) {
+         return;
+      }
+   }
+
+   void check_connection_operations( tao::pq::connection& c, tao::pq::connection& other )
+   {
+      static_assert( !noexcept( c.is_busy() ) );
+      const auto prepared = c.prepare( "notification_query", "SELECT 42" );
+      bool delivered = false;
+      c.listen( "taopq_operations", [ & ]( const char* ) { delivered = true; } );
+      const auto original = c.notification_handler( "taopq_operations" );
+      bool logged = false;
+      const auto log = std::make_shared< tao::pq::log >();
+      log->connection.notification = [ & ]( const auto& connection, const auto& ) {
+         expect_logic_error( [ & ] { (void)connection.is_busy(); } );
+         logged = true;
+      };
+      c.set_log_handler( log );
+      c.set_notification_handler( [ & ]( const auto& ) {
+         TEST_ASSERT( c.is_open() && c.is_idle() );
+         TEST_ASSERT( c.pipeline_status() == tao::pq::pipeline_status::off );
+         expect_logic_error( [ & ] { c.execute( "SELECT 1" ); } );
+         expect_logic_error( [ & ] { (void)c.transaction(); } );
+         expect_logic_error( [ & ] { (void)c.pipeline(); } );
+         expect_logic_error( [ & ] { c.prepare( "forbidden", "SELECT 1" ); } );
+         expect_logic_error( [ & ] { c.deallocate( prepared ); } );
+         expect_logic_error( [ & ] { c.enter_pipeline_mode(); } );
+         expect_logic_error( [ & ] { c.exit_pipeline_mode(); } );
+         expect_logic_error( [ & ] { c.pipeline_sync(); } );
+         expect_logic_error( [ & ] { c.consume_input(); } );
+         expect_logic_error( [ & ] { (void)c.flush(); } );
+         expect_logic_error( [ & ] { c.listen( "taopq_operations", {} ); } );
+         TEST_ASSERT( original == c.notification_handler( "taopq_operations" ) );
+         expect_logic_error( [ & ] { c.unlisten( "taopq_operations" ); } );
+         expect_logic_error( [ & ] { c.notify( "taopq_operations", "nested" ); } );
+         TEST_ASSERT( other.execute( "SELECT 1" ).as< int >() == 1 );
+         c.reset_notification_handler();
+      } );
+      other.notify( "taopq_operations" );
+      const auto end = std::chrono::steady_clock::now() + std::chrono::seconds( 2 );
+      do {
+         c.get_notifications();
+      } while( !delivered && std::chrono::steady_clock::now() < end );
+      TEST_ASSERT( logged && delivered && !c.notification_handler() );
+      TEST_ASSERT( c.execute( prepared ).as< int >() == 42 );
+      c.deallocate( prepared );
+      c.reset_log_handler();
+      c.reset_notification_handler( "taopq_operations" );
+      c.unlisten( "taopq_operations" );
+   }
+
+   void check_transaction_operations( tao::pq::connection& c )
+   {
+      c.listen( "taopq_active" );
+      {
+         const auto tr = c.transaction();
+         c.set_notification_handler( [ & ]( const auto& ) {
+            expect_logic_error( [ & ] { tr->send( "SELECT 1" ); } );
+            expect_logic_error( [ & ] { (void)tr->get_result(); } );
+            expect_logic_error( [ & ] { (void)tr->subtransaction(); } );
+            expect_logic_error( [ & ] { tr->commit(); } );
+            tr->rollback();
+         } );
+         tr->execute( "NOTIFY taopq_active" );
+         tr->commit();
+         const auto failure = c.take_notification_exception();
+         TEST_ASSERT( failure );
+         expect_logic_error( [ & ] { std::rethrow_exception( failure ); } );
+         c.reset_notification_handler();
+      }
+      {
+         const auto pl = c.pipeline();
+         bool delivered = false;
+         c.set_notification_handler( "taopq_active", [ & ]( const char* ) {
+            expect_logic_error( [ & ] { pl->sync(); } );
+            expect_logic_error( [ & ] { pl->consume_sync(); } );
+            expect_logic_error( [ & ] { pl->finish(); } );
+            expect_logic_error( [ & ] { pl->set_single_row_mode(); } );
+            expect_logic_error( [ & ] { pl->set_chunk_mode( 2 ); } );
+            delivered = true;
+         } );
+         pl->send( "NOTIFY taopq_active" );
+         pl->sync();
+         pl->send( "SELECT 42" );
+         pl->sync();
+         TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::command_ok );
+         pl->consume_sync();
+         TEST_ASSERT( delivered && !c.take_notification_exception() );
+         TEST_ASSERT( pl->get_result().as< int >() == 42 );
+         pl->consume_sync();
+         pl->finish();
+         c.reset_notification_handler( "taopq_active" );
+      }
+      c.unlisten( "taopq_active" );
+   }
+
+   void check_copy_operations( tao::pq::connection& c )
+   {
+      // Use the input callback to exercise explicit delivery while COPY is active.
+      const auto during_input = [ & ]( const auto& check ) {
+         bool checked = false;
+         const auto log = std::make_shared< tao::pq::log >();
+         log->connection.consume_input.before = [ & ]( const auto& ) {
+            check();
+            checked = true;
+         };
+         c.set_log_handler( log );
+         c.get_notifications();
+         c.reset_log_handler();
+         TEST_ASSERT( checked );
+      };
+
+      c.execute( "CREATE TEMP TABLE notification_copy (i INTEGER)" );
+      tao::pq::table_writer writer( c.direct(), "COPY notification_copy FROM STDIN" );
+      during_input( [ & ] {
+         expect_logic_error( [ & ] { writer.insert( 1 ); } );
+         expect_logic_error( [ & ] { writer.insert_raw( "2\n" ); } );
+         expect_logic_error( [ & ] { (void)writer.commit(); } );
+      } );
+      writer.insert( 42 );
+      TEST_ASSERT( writer.commit() == 1 );
+
+      tao::pq::table_reader reader( c.direct(), "COPY notification_copy TO STDOUT" );
+      TEST_ASSERT( reader.get_row() );
+      during_input( [ & ] {
+         expect_logic_error( [ & ] { (void)reader.get_raw_data(); } );
+         expect_logic_error( [ & ] { reader.cancel(); } );
+      } );
+      TEST_ASSERT( reader.has_row() && reader.row().as< int >() == 42 );
+      TEST_ASSERT( !reader.get_row() );
+   }
+
    void check_delivery_lifetime( const std::string& info, tao::pq::connection& sender )
    {
       const auto check = [ & ]( auto deliver ) {
@@ -461,6 +600,9 @@ namespace
       const auto connection = tao::pq::connection::create( connection_string );
       check_delivery_lifetime( connection_string, *connection );
       check_recursive_delivery( *tao::pq::connection::create( connection_string ), *connection );
+      check_connection_operations( *connection, *tao::pq::connection::create( connection_string ) );
+      check_transaction_operations( *connection );
+      check_copy_operations( *connection );
       check_notification_logging( connection );
       check_self_removal( *connection );
       check_handler_snapshots( *connection );
