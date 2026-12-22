@@ -134,6 +134,12 @@ jobs:
         cmake --preset dev -DTAOPQ_BUILD_INTEGRATION_TESTS=OFF -DCMAKE_INSTALL_LIBDIR=lib -DTAOPQ_REPORT_VERSIONS=ON
         cmake --build --preset dev
         ctest --preset dev
+    - name: Check test registration after reconfiguring the same build
+      run: |
+        cmake --preset dev -DBUILD_TESTING=OFF
+        ctest --test-dir build/dev -N | grep -Fx 'Total Tests: 0'
+        cmake --preset dev
+        ctest --preset dev
     - name: Build and install the release preset
       run: |
         cmake --preset release -DBUILD_SHARED_LIBS=ON -DCMAKE_INSTALL_LIBDIR=lib -DTAOPQ_REPORT_VERSIONS=ON

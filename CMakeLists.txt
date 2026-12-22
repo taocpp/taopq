@@ -77,8 +77,9 @@ if(TAOPQ_REPORT_VERSIONS)
 endif()
 
 option(BUILD_TESTING "Build the tests" ON)
+# Regenerate CTestTestfile.cmake even when tests have just been disabled.
+enable_testing()
 if(BUILD_TESTING)
-  enable_testing()
   add_subdirectory(test)
 endif()
 
