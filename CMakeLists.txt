@@ -22,11 +22,7 @@ endblock()
 
 configure_file(cmake/version.hpp.in include/tao/pq/internal/version.hpp @ONLY)
 
-add_library(taopq STATIC)
-add_library(taocpp::taopq ALIAS taopq)
-
-target_sources(taopq
-  PRIVATE
+add_library(taopq STATIC
   src/lib/pq/connection.cpp
   src/lib/pq/connection_pool.cpp
   src/lib/pq/exception.cpp
@@ -48,6 +44,7 @@ target_sources(taopq
   src/lib/pq/transaction.cpp
   src/lib/pq/transaction_base.cpp
 )
+add_library(taocpp::taopq ALIAS taopq)
 
 target_include_directories(taopq PUBLIC
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
