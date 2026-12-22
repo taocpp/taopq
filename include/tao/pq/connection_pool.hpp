@@ -55,6 +55,10 @@ namespace tao::pq
       void v_on_return( pq::connection& c ) const noexcept final;
       void v_on_discard( pq::connection& c ) const noexcept final;
 
+      static void clear_callbacks( pq::connection& c ) noexcept;
+      void configure( pq::connection& c, std::function< poll::callback > poll, const std::shared_ptr< const pq::log >& snapshot ) const;
+      [[nodiscard]] auto borrow( checkout mode ) -> std::shared_ptr< pq::connection >;
+
       // pass-key idiom
       class private_key final
       {
@@ -127,6 +131,8 @@ namespace tao::pq
       }
 
       [[nodiscard]] auto connection() -> std::shared_ptr< pq::connection >;
+      [[nodiscard]] auto try_borrow() -> std::shared_ptr< pq::connection >;
+      [[nodiscard]] auto add_connection() -> bool;
 
       template< parameter_type... As >
       auto execute( const internal::statement statement, As&&... as )

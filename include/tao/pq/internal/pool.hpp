@@ -43,6 +43,7 @@ namespace tao::pq::internal
       mutable std::mutex m_mutex;
       std::size_t m_borrowed = 0;
       std::size_t m_creating = 0;
+      std::size_t m_adding = 0;  // Subset of m_creating reserved for the idle list.
       std::size_t m_processing = 0;
 
       struct deleter final
@@ -83,6 +84,11 @@ namespace tao::pq::internal
       [[nodiscard]] auto statistics_unlocked() const noexcept -> pool_statistics
       {
          return { m_items.size(), m_borrowed, m_creating, m_processing };
+      }
+
+      [[nodiscard]] auto idle_space_unlocked() const noexcept -> bool
+      {
+         return m_items.size() + m_adding < m_max_idle_connections;
       }
 
       void check_capacity_unlocked() const
@@ -143,7 +149,7 @@ namespace tao::pq::internal
             std::unique_ptr< T, deleter > item( up.release() );
             try {
                const std::lock_guard lock( m_mutex );
-               if( m_items.size() < m_max_idle_connections ) {
+               if( idle_space_unlocked() ) {
                   m_items.emplace_back( std::move( item ) );
                   slot.release();
                   return;
@@ -172,7 +178,7 @@ namespace tao::pq::internal
          }
          if( item.use_count() != 1 || !this->v_is_valid( *item ) ) {
             this->v_on_discard( *item );
-            return {};
+            throw pq::error( "new connection failed pool validation" );
          }
          return item;
       }
@@ -218,8 +224,14 @@ namespace tao::pq::internal
       }
 
    protected:
+      enum class checkout
+      {
+         idle_only,
+         allow_creation
+      };
+
       template< typename Before, typename Initialize >
-      [[nodiscard]] auto acquire( Before before, Initialize initialize ) -> std::shared_ptr< T >
+      [[nodiscard]] auto acquire( const checkout mode, Before before, Initialize initialize ) -> std::shared_ptr< T >
       {
          for( ;; ) {
             reservation slot( *this );
@@ -227,6 +239,9 @@ namespace tao::pq::internal
             {
                const std::lock_guard lock( m_mutex );
                if( m_items.empty() ) {
+                  if( mode == checkout::idle_only ) {
+                     return {};
+                  }
                   check_capacity_unlocked();
                   slot.reserve( m_creating );
                }
@@ -240,9 +255,6 @@ namespace tao::pq::internal
             if( !item ) {
                before();
                item = create_candidate( initialize );
-               if( !item ) {
-                  return {};
-               }
             }
             else if( !this->v_is_valid( *item ) ) {
                this->v_on_discard( *item );
@@ -257,10 +269,37 @@ namespace tao::pq::internal
          }
       }
 
+      template< typename Before, typename Initialize, typename Ready >
+      [[nodiscard]] auto add_idle( Before before, Initialize initialize, Ready ready ) -> bool
+      {
+         reservation creation( *this );
+         reservation idle( *this );
+         {
+            const std::lock_guard lock( m_mutex );
+            if( !idle_space_unlocked() || statistics_unlocked().total() >= m_max_connections ) {
+               return false;
+            }
+            creation.reserve( m_creating );
+            idle.reserve( m_adding );
+         }
+
+         before();
+         // Allocate the node before reporting success. Publish only after all
+         // callbacks finish, so a borrower cannot race with the creation logger.
+         std::list< std::shared_ptr< T > > pending( 1 );
+         pending.front() = create_candidate( initialize );
+         ready( *pending.front() );
+         const std::lock_guard lock( m_mutex );
+         m_items.splice( m_items.end(), pending );
+         idle.release();
+         creation.release();
+         return true;
+      }
+
    public:
       [[nodiscard]] auto get() -> std::shared_ptr< T >
       {
-         return acquire( [] {}, []( T& ) {} );
+         return acquire( checkout::allow_creation, [] {}, []( T& ) {} );
       }
 
       [[nodiscard]] auto statistics() const noexcept -> pool_statistics
@@ -305,7 +344,7 @@ namespace tao::pq::internal
             if( this->v_is_valid( *item.front() ) ) {
                const std::lock_guard lock( m_mutex );
                // Another return can fill the idle slot during validation.
-               if( m_items.size() < m_max_idle_connections ) {
+               if( idle_space_unlocked() ) {
                   m_items.splice( m_items.end(), item );
                   slot.release();
                   continue;

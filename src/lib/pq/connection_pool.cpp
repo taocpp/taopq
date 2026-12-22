@@ -4,12 +4,12 @@
 
 #include <tao/pq/connection_pool.hpp>
 
+#include <functional>
 #include <memory>
 #include <string_view>
 #include <utility>
 
 #include <tao/pq/connection.hpp>
-#include <tao/pq/exception.hpp>
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/poll.hpp>
 
@@ -37,6 +37,11 @@ namespace tao::pq
    void connection_pool::v_on_return( pq::connection& c ) const noexcept
    {
       internal::log_dispatch( log_handler(), &log::connection_pool ).invoke( &log::connection_pool_t::release, *this, c );
+      clear_callbacks( c );
+   }
+
+   void connection_pool::clear_callbacks( pq::connection& c ) noexcept
+   {
       c.reset_notification_handler();
       c.m_notification_handlers.clear();
       c.m_notification_exception = nullptr;
@@ -56,37 +61,48 @@ namespace tao::pq
         m_poll( internal::poll )
    {}
 
+   void connection_pool::configure( pq::connection& c, std::function< poll::callback > poll, const std::shared_ptr< const pq::log >& snapshot ) const
+   {
+      c.m_timeout = m_timeout;
+      c.set_poll_callback( std::move( poll ) );
+      c.set_log_handler( snapshot );
+   }
+
    auto connection_pool::connection() -> std::shared_ptr< pq::connection >
+   {
+      return borrow( checkout::allow_creation );
+   }
+
+   auto connection_pool::try_borrow() -> std::shared_ptr< pq::connection >
+   {
+      // Avoid copying the polling callback when there is nothing to borrow.
+      if( empty() ) {
+         return {};
+      }
+      return borrow( checkout::idle_only );
+   }
+
+   auto connection_pool::borrow( const checkout mode ) -> std::shared_ptr< pq::connection >
    {
       auto poll = m_poll;
       std::shared_ptr< pq::connection > result;
       const auto snapshot = log_handler();
       const internal::log_dispatch logger( snapshot, &log::connection_pool );
-      const auto configure = [ & ]( pq::connection& c ) {
-         if( m_timeout ) {
-            c.set_timeout( *m_timeout );
-         }
-         else {
-            c.reset_timeout();
-         }
-         c.set_poll_callback( std::move( poll ) );
-         c.set_log_handler( snapshot );
-      };
       bool creating = false;
       const auto before = [ & ] {
          creating = true;
          logger.before( &log::connection_pool_t::create, *this );
       };
       const auto initialize = [ & ]( pq::connection& c ) {
-         configure( c );
+         configure( c, std::move( poll ), snapshot );
          if( m_options.initialize ) {
             m_options.initialize( c );
          }
       };
       try {
-         result = acquire( before, initialize );
+         result = acquire( mode, before, initialize );
          if( !result ) {
-            throw pq::error( "new connection failed pool validation" );
+            return {};
          }
       }
       catch( ... ) {
@@ -99,10 +115,34 @@ namespace tao::pq
          logger.result( &log::connection_pool_t::create, *this, *result );
       }
       else {
-         configure( *result );
+         configure( *result, std::move( poll ), snapshot );
       }
       logger.invoke( &log::connection_pool_t::borrow, *this, *result );
       return result;
+   }
+
+   auto connection_pool::add_connection() -> bool
+   {
+      const auto snapshot = log_handler();
+      const internal::log_dispatch logger( snapshot, &log::connection_pool );
+      const auto before = [ & ] { logger.before( &log::connection_pool_t::create, *this ); };
+      const auto initialize = [ & ]( pq::connection& c ) {
+         configure( c, m_poll, snapshot );
+         if( m_options.initialize ) {
+            m_options.initialize( c );
+         }
+      };
+      const auto ready = [ & ]( pq::connection& c ) {
+         logger.result( &log::connection_pool_t::create, *this, c );
+         clear_callbacks( c );
+      };
+      try {
+         return add_idle( before, initialize, ready );
+      }
+      catch( ... ) {
+         logger.invoke( &log::connection_pool_t::create_failed, *this );
+         throw;
+      }
    }
 
 }  // namespace tao::pq

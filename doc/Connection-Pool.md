@@ -99,6 +99,12 @@ namespace tao::pq
       auto connection()
          -> std::shared_ptr< pq::connection >;
 
+      // borrow only an existing idle connection
+      auto try_borrow() -> std::shared_ptr< pq::connection >;
+
+      // open one new idle connection
+      auto add_connection() -> bool;
+
       // direct statement execution
       template< typename... As >
       auto execute( const internal::statement statement, As&&... as )
@@ -168,7 +174,7 @@ Setting a limit does not open any connections.
 A zero idle limit closes every returned connection. This can be useful when only the concurrency limit matters.
 A zero total limit or an idle limit greater than an explicit total limit causes `create()` to throw `std::invalid_argument`.
 
-The pool tries to reuse an idle connection first, even at the total limit.
+`connection()` and `execute()` try to reuse an idle connection first, even at the total limit.
 If no suitable idle connection is available and all slots are occupied, `connection()` and `execute()` throw [`tao::pq::pool_exhausted`](Error-Handling.md#pool-exhaustion) immediately.
 They never wait for a borrower to release a connection. Opening a connection and running its initializer can still take time.
 For example, with a limit of one, use the transaction's `execute()` while it holds the only connection. Calling `pool->execute()` would require a second checkout.
@@ -198,7 +204,7 @@ const auto pool = tao::pq::connection_pool::create( connection_info, options );
 const auto name = pool->execute( "find_user"_prepared, 42 ).as< std::string >();
 ```
 
-Creating the pool opens no connections. When checkout needs a new connection, the pool applies its timeout, polling callback and log handler, then calls `initialize` exactly once on that connection.
+Creating the pool opens no connections. When checkout or `add_connection()` opens a new connection, the pool applies its timeout, polling callback and log handler, then calls `initialize` exactly once on that connection.
 The callback can execute SQL, use transactions and prepare statements. It runs synchronously outside the pool mutex and may run concurrently for different connections.
 Capture configuration by value or ensure it remains valid and safe to read throughout the pool's lifetime.
 
@@ -233,7 +239,7 @@ The pool checks the connection when it opens, before lending an idle connection,
 Built-in checks always run first. The callback runs only if they pass. Return `true` to accept the connection or `false` to discard it.
 
 - On checkout, the pool skips rejected idle connections. If none qualify, it tries to open one new connection.
-- If the new connection fails validation, checkout throws `tao::pq::error` without retrying. The connection never reaches a borrower.
+- If a new connection fails validation, `connection()` or `add_connection()` throws `tao::pq::error` without retrying. The connection never reaches a borrower.
 - On return or cleanup, a rejected connection is simply closed.
 - If the callback throws, the pool reports the exception through [`validation_failed`](#pool-lifecycle-events) and treats the connection as rejected. The callback exception never escapes, including during destruction.
 
@@ -249,15 +255,66 @@ For new connections, validation follows initialization. For idle connections, va
 
 ## Borrowing Connections
 
-When you need a connection, you simply call the `connection()`-method.
+Choose how much work the caller should perform.
+
+| Method | Uses idle connections | Can open a session | When capacity is unavailable |
+| --- | --- | --- | --- |
+| `connection()` | Yes | Yes, if needed | Throws `pool_exhausted` |
+| `try_borrow()` | Yes | No | Returns an empty `shared_ptr` |
+| `add_connection()` | No | Yes, exactly one per successful call | Returns `false` |
 
 ```c++
-auto tao::pq::connection_pool::connection()
-    -> std::shared_ptr< tao::pq::connection >;
+auto tao::pq::connection_pool::connection() -> std::shared_ptr< tao::pq::connection >;
+auto tao::pq::connection_pool::try_borrow() -> std::shared_ptr< tao::pq::connection >;
+auto tao::pq::connection_pool::add_connection() -> bool;
 ```
 
-The pool checks idle connections for reuse and opens a new connection if none is suitable.
+`connection()` checks idle connections for reuse and opens a new connection if none is suitable.
 Borrowing a second connection while holding the first can open another session, subject to the [connection limits](#connection-limits).
+
+### Application-managed creation
+
+Use `try_borrow()` on request paths where establishing a connection would take too long.
+It skips and discards invalid idle connections, applies the current checkout defaults to a valid connection and returns it.
+If no valid idle connection is available, it returns an empty pointer even when the pool has room to grow.
+It never waits for capacity, initiates a connection, runs the initializer or sends a query.
+It still takes the pool mutex briefly and can run validation and logging callbacks.
+
+```c++
+if( const auto conn = pool->try_borrow() ) {
+   // Use conn for this request.
+}
+else {
+   // Defer the request or report that no connection is available.
+}
+```
+
+Call `add_connection()` from startup code or an application-owned maintenance thread to open, initialize and validate one new connection synchronously.
+Existing idle connections remain available to borrowers.
+The method returns `true` once the new connection has entered the idle list. Another thread can immediately borrow it.
+The pool starts no threads and performs no retries.
+
+```c++
+// One maintenance pass. Handle exceptions in the calling application.
+pool->erase_invalid();
+while( pool->size() < target_idle ) {
+   if( !pool->add_connection() ) {
+      break;
+   }
+}
+```
+
+An addition reserves both a total slot and an idle slot before opening the connection.
+If either is unavailable, the call returns `false` without attempting creation. This includes a pool with `max_idle_connections` set to zero.
+Pending additions count once in `creating` and do not appear in `idle` until ready.
+A concurrent return or cleanup cannot use a reserved idle slot and can therefore discard a connection while an addition is pending.
+
+Creation and initialization exceptions propagate to the caller. A failed validation raises `tao::pq::error`.
+Failure releases both reservations. The pool clears client callbacks before storing the new connection, as it does on return.
+[Prepared statements](#initializing-new-connections) and other session state survive.
+
+Keep ordinary requests on `try_borrow()` if the application must control all connection creation.
+Calling `connection()` or `pool->execute()` can still open a connection independently of the maintenance thread.
 
 ### Ownership and return
 
@@ -359,7 +416,7 @@ Install callbacks on `log->connection_pool` to trace the pool itself. A connecti
 | Callback | When it runs |
 | --- | --- |
 | `create.before` | After reserving a slot in `creating`, before attempting to open a connection. |
-| `create.result` | After initialization and validation succeed and the slot moves to `borrowed`. |
+| `create.result` | After initialization and validation succeed. For `connection()` the slot has moved to `borrowed`. For `add_connection()` it is still in `creating` until the callback finishes. |
 | `create_failed` | After releasing the failed creation reservation. Use `std::current_exception()` to inspect the exception before taoPQ rethrows it. |
 | `borrow` | After applying defaults to a new or reused connection. |
 | `release` | After the last borrower releases the connection and the slot moves to `processing`, before clearing callbacks and checking whether it can be reused. |
@@ -368,7 +425,9 @@ Install callbacks on `log->connection_pool` to trace the pool itself. A connecti
 
 Every callback receives a `const tao::pq::connection_pool&`. All except `create.before` and `create_failed` also receive a `const tao::pq::connection&`. Use these references only during the callback. Callbacks run outside the pool's locks, so they can inspect [pool statistics](#pool-statistics).
 
-An exhausted checkout makes no creation attempt and emits no `create` or `create_failed` events.
+An exhausted checkout or an addition refused for lack of capacity emits no `create` or `create_failed` events.
+A successful `add_connection()` emits `create.before` and `create.result` without `borrow` or `release`.
+A successful `try_borrow()` emits `borrow` and the usual `release` when the last owner lets go.
 A checkout uses one logger for creation and borrowing. Release and discard each use the pool's current logger. A failed initialization or rejected new connection emits `discard` followed by `create_failed`, without `borrow` or `release`. An invalid return emits both `release` and `discard`. Destroying the pool does not emit discard events for idle connections. Connections that outlive the pool no longer report lifecycle events.
 
 ### Session State
@@ -434,9 +493,9 @@ void reset_poll_callback();
 
 ## Thread Safety
 
-Multiple threads can borrow or return connections simultaneously.
+Multiple threads can borrow, return or add connections simultaneously.
 You can also call the `erase_invalid()`-method at any time.
-Set pool-wide timeout and polling options before concurrent use, or synchronize changes with calls to `connection()` and the corresponding getters.
+Set pool-wide timeout and polling options before concurrent use, or synchronize changes with `connection()`, `execute()`, `try_borrow()`, `add_connection()` and the corresponding getters.
 You can read, replace or reset the pool logger concurrently. `log_handler()` returns a shared pointer by value. Configure the logger before installing it and ensure its callbacks are thread-safe.
 
 Internally, the connection pool uses a [mutex➚](https://en.cppreference.com/w/cpp/thread/mutex) to serialize the above operations, with as little work as possible performed within the [critical sections➚](https://en.wikipedia.org/wiki/Critical_section).

@@ -46,6 +46,11 @@ namespace
          : pool( 1 )
       {}
 
+      [[nodiscard]] auto add() -> bool
+      {
+         return add_idle( [] {}, []( item& ) {}, []( item& ) {} );
+      }
+
       [[nodiscard]] auto v_create() const -> std::unique_ptr< item > override
       {
          return std::make_unique< item >();
@@ -144,5 +149,21 @@ auto main() -> int
    TEST_ASSERT( destroyed == 2 );
    pool.reset();
    TEST_ASSERT( destroyed == 3 );
+
+   // Explicit creation also needs an idle list node. Both reservations must
+   // be available again after any of these allocations fails.
+   pool = std::make_shared< test_pool >();
+   for( int i = 0; i < 3; ++i ) {
+      allocations_before_failure = i;
+      try {
+         static_cast< void >( pool->add() );
+         TEST_FAILED;
+      }
+      catch( const std::bad_alloc& ) {
+      }
+      TEST_ASSERT( pool->statistics().total() == 0 );
+   }
+   TEST_ASSERT( pool->add() );
+   TEST_ASSERT( pool->size() == 1 );
    return 0;
 }

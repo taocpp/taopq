@@ -405,6 +405,7 @@ namespace
       static_assert( std::is_same_v< decltype( conn->notification_handler() ), notification_ref > );
 
       pool->set_poll_callback( throwing_copy{} );
+      TEST_ASSERT( !pool->try_borrow() );
       conn->set_poll_callback( throwing_copy{} );
       conn->set_notification_handler( throwing_copy{} );
       TEST_ASSERT( pool->poll_callback().target< throwing_copy >() );
@@ -615,6 +616,137 @@ namespace
       TEST_ASSERT( pool->size() == 1 );
    }
 
+   void check_explicit_checkout( const std::string& info )
+   {
+      using namespace std::chrono_literals;
+      using namespace tao::pq::literals;
+      int initialized = 0;
+      bool valid = true;
+      std::vector< std::string > events;
+      const auto log = std::make_shared< tao::pq::log >();
+      log->connection_pool.create.before = [ & ]( const auto& ) { events.emplace_back( "create" ); };
+      log->connection_pool.create.result = [ & ]( const auto& source, const auto& ) {
+         TEST_ASSERT( source.statistics().creating == 1 );
+         events.emplace_back( "created" );
+      };
+      log->connection_pool.borrow = [ & ]( const auto&, const auto& ) { events.emplace_back( "borrow" ); };
+      log->connection_pool.release = [ & ]( const auto&, const auto& ) { events.emplace_back( "release" ); };
+      log->connection_pool.discard = [ & ]( const auto&, const auto& ) { events.emplace_back( "discard" ); };
+      tao::pq::connection_pool_options options;
+      options.max_connections = 2;
+      options.validate = [ & ]( const auto& ) { return valid; };
+      options.initialize = [ & ]( tao::pq::connection& c ) {
+         TEST_ASSERT( c.timeout() == 30s );
+         TEST_ASSERT( c.log_handler() == log );
+         c.prepare( "answer", "SELECT 42" );
+         c.set_notification_handler( []( const auto& ) {} );
+         ++initialized;
+      };
+      const auto pool = tao::pq::connection_pool::create( info, options );
+      pool->set_timeout( 30s );
+      pool->set_log_handler( log );
+      TEST_ASSERT( !pool->try_borrow() );
+      TEST_ASSERT( events.empty() );
+      TEST_ASSERT( pool->add_connection() );
+      TEST_ASSERT( pool->add_connection() );
+      TEST_ASSERT( !pool->add_connection() );
+      TEST_ASSERT( initialized == 2 );
+      TEST_ASSERT( pool->size() == 2 && pool->attached() == 0 );
+      TEST_ASSERT( events == std::vector< std::string >{ "create", "created", "create", "created" } );
+      events.clear();
+
+      pool->set_timeout( 15s );
+      {
+         const auto first = pool->try_borrow();
+         const auto second = pool->try_borrow();
+         TEST_ASSERT( first && second && first != second );
+         TEST_ASSERT( first->timeout() == 15s );
+         TEST_ASSERT( !first->notification_handler() );
+         TEST_ASSERT( first->execute( "answer"_prepared ).as< int >() == 42 );
+         TEST_ASSERT( second->execute( "answer"_prepared ).as< int >() == 42 );
+         TEST_ASSERT( !pool->try_borrow() );
+         TEST_ASSERT( !pool->add_connection() );
+         TEST_ASSERT( pool->attached() == 2 );
+      }
+      TEST_ASSERT( events == std::vector< std::string >{ "borrow", "borrow", "release", "release" } );
+      events.clear();
+      valid = false;
+      TEST_ASSERT( !pool->try_borrow() );
+      TEST_ASSERT( events == std::vector< std::string >{ "discard", "discard" } );
+      TEST_ASSERT( pool->statistics().total() == 0 );
+      TEST_ASSERT( initialized == 2 );
+   }
+
+   void check_add_failures( const std::string& info )
+   {
+      tao::pq::connection_pool_options options;
+      options.max_connections = 1;
+      bool fail = true;
+      options.initialize = [ & ]( auto& ) {
+         if( fail ) {
+            throw std::logic_error( "initializer failed" );
+         }
+      };
+      bool valid = false;
+      options.validate = [ & ]( const auto& ) { return valid; };
+      const auto pool = tao::pq::connection_pool::create< test_connection_pool >( info, options );
+      int failures = 0;
+      const auto log = std::make_shared< tao::pq::log >();
+      log->connection_pool.create_failed = [ & ]( const auto& source ) {
+         TEST_ASSERT( std::current_exception() );
+         TEST_ASSERT( source.statistics().total() == 0 );
+         ++failures;
+      };
+      pool->set_log_handler( log );
+      pool->fail_creation = true;
+      TEST_THROWS( pool->add_connection() );
+      pool->fail_creation = false;
+      try {
+         std::ignore = pool->add_connection();
+         TEST_FAILED;
+      }
+      catch( const std::logic_error& e ) {
+         TEST_ASSERT( std::string( e.what() ) == "initializer failed" );
+      }
+      fail = false;
+      TEST_THROWS( pool->add_connection() );
+      valid = true;
+      TEST_ASSERT( pool->add_connection() );
+      TEST_ASSERT( !pool->add_connection() );
+      TEST_ASSERT( failures == 3 );
+      TEST_ASSERT( pool->size() == 1 );
+   }
+
+   void check_add_reservation( const std::string& info )
+   {
+      std::latch started( 1 );
+      std::latch resume( 1 );
+      const auto main_thread = std::this_thread::get_id();
+      tao::pq::connection_pool_options options;
+      options.max_idle_connections = 1;
+      options.initialize = [ & ]( auto& ) {
+         if( std::this_thread::get_id() != main_thread ) {
+            started.count_down();
+            resume.wait();
+         }
+      };
+      const auto pool = tao::pq::connection_pool::create( info, options );
+      auto held = pool->connection();
+      std::jthread worker( [ & ] { TEST_ASSERT( pool->add_connection() ); } );
+      started.wait();
+      TEST_ASSERT( pool->statistics().creating == 1 );
+      TEST_ASSERT( !pool->try_borrow() );
+      TEST_ASSERT( !pool->add_connection() );
+      held.reset();
+      TEST_ASSERT( pool->empty() );
+      resume.count_down();
+      worker.join();
+      TEST_ASSERT( pool->size() == 1 );
+      TEST_ASSERT( pool->statistics().total() == 1 );
+      TEST_ASSERT( !pool->add_connection() );
+      TEST_ASSERT( pool->try_borrow() );
+   }
+
    void check_limits( const std::string& info )
    {
       using pool_type = tao::pq::connection_pool;
@@ -644,6 +776,7 @@ namespace
       pool->reset_log_handler();
 
       const auto no_idle = pool_type::create( info, { .max_idle_connections = 0 } );
+      TEST_ASSERT( !no_idle->add_connection() );
       int discarded = 0;
       const auto discard_log = std::make_shared< tao::pq::log >();
       discard_log->connection_pool.discard = [ & ]( const auto& source, const auto& ) {
@@ -731,6 +864,7 @@ namespace
       started.wait();
       pause = false;
       check_exhausted( [ & ] { std::ignore = pool->connection(); } );
+      TEST_ASSERT( !pool->add_connection() );
       check( 0, 2, 2, 0 );
       first.reset();
       check( 1, 1, 2, 0 );
@@ -803,6 +937,9 @@ namespace
       check_ownership( connection_string );
       check_session_reuse( tao::pq::connection_pool::create( connection_string ) );
       check_transaction_discard( tao::pq::connection_pool::create( connection_string ) );
+      check_explicit_checkout( connection_string );
+      check_add_failures( connection_string );
+      check_add_reservation( connection_string );
       check_limits( connection_string );
       check_cleanup_limit( connection_string );
       check_statistics( connection_string );

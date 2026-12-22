@@ -64,9 +64,9 @@ vs these exceptions from class "external routine exception":
 
 ## Pool Exhaustion
 
-When a [bounded connection pool](Connection-Pool.md#connection-limits) has no reusable connection and cannot reserve another slot, checkout throws `tao::pq::pool_exhausted`.
+When a [bounded connection pool](Connection-Pool.md#connection-limits) has no reusable connection and cannot reserve another slot, `connection()` and `execute()` throw `tao::pq::pool_exhausted`.
 This exception derives directly from `tao::pq::error` and has no SQLSTATE. The pool has not sent the requested statement.
-Release an existing checkout, use a connection you already hold, or handle the capacity limit in your application.
+Release an existing checkout, use a connection you already hold, or use [`try_borrow()`](Connection-Pool.md#application-managed-creation) for an idle-only checkout that returns an empty pointer when none is available.
 
 ## Connection Errors
 
