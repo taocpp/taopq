@@ -62,6 +62,47 @@ namespace
       TEST_EXECUTE( std::ignore = connection->transaction() );
    }
 
+   void check_savepoint_names( const std::string& connection_string )
+   {
+      std::vector< std::string > commands;
+      const auto log = std::make_shared< tao::pq::log >();
+      log->connection.send_query.before = [ & ]( const auto&, std::string_view sql, const auto&... ) {
+         if( sql.contains( "SAVEPOINT" ) ) {
+            commands.emplace_back( sql );
+         }
+      };
+      const auto pool = tao::pq::connection_pool::create( connection_string );
+      pool->set_log_handler( log );
+      {
+         const auto parent = pool->connection()->transaction();
+         const auto outer = parent->subtransaction();
+         outer->subtransaction()->commit();
+         outer->subtransaction()->rollback();
+         outer->commit();
+         parent->commit();
+      }
+      // Borrow the same connection again, then create an independent connection.
+      const auto first = pool->connection();
+      const auto second = pool->connection();
+      first->transaction()->subtransaction()->commit();
+      second->transaction()->subtransaction()->commit();
+
+      const std::vector< std::string > expected{
+         "SAVEPOINT \"TAOPQ_1\"",
+         "SAVEPOINT \"TAOPQ_2\"",
+         "RELEASE SAVEPOINT \"TAOPQ_2\"",
+         "SAVEPOINT \"TAOPQ_3\"",
+         "ROLLBACK TO SAVEPOINT \"TAOPQ_3\"",
+         "RELEASE SAVEPOINT \"TAOPQ_3\"",
+         "RELEASE SAVEPOINT \"TAOPQ_1\"",
+         "SAVEPOINT \"TAOPQ_4\"",
+         "RELEASE SAVEPOINT \"TAOPQ_4\"",
+         "SAVEPOINT \"TAOPQ_1\"",
+         "RELEASE SAVEPOINT \"TAOPQ_1\""
+      };
+      TEST_ASSERT( commands == expected );
+   }
+
    void check_savepoint_lifetime( const std::shared_ptr< tao::pq::connection >& connection )
    {
       const auto parent = connection->transaction();
@@ -244,6 +285,7 @@ namespace
       connection->execute( "DROP TABLE IF EXISTS tao_transaction_test" );
       connection->execute( "CREATE TABLE tao_transaction_test ( a INTEGER PRIMARY KEY )" );
 
+      check_savepoint_names( connection_string );
       check_savepoint_lifetime( connection );
       check_savepoint_failures( connection_string );
       check_abandoned_stream( connection, []( const auto& tr ) { tr->set_single_row_mode(); } );

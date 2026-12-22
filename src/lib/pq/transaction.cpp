@@ -5,9 +5,12 @@
 #include <tao/pq/transaction.hpp>
 
 #include <chrono>
-#include <cstdio>
+#include <cstdint>
+#include <format>
+#include <limits>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -59,13 +62,22 @@ namespace tao::pq
       class nested_subtransaction final
          : public subtransaction_base
       {
+      private:
+         std::string m_release;
+         std::string m_rollback;
+
       public:
          explicit nested_subtransaction( const std::shared_ptr< pq::connection >& connection )
             : subtransaction_base( connection )
          {
-            char buffer[ 64 ];
-            std::snprintf( buffer, 64, "SAVEPOINT \"TAOPQ_%p\"", static_cast< void* >( this ) );
-            execute( buffer );
+            if( connection->m_savepoint_id == std::numeric_limits< std::uint64_t >::max() ) {
+               throw std::overflow_error( "savepoint identifiers exhausted" );
+            }
+            // Prepare both cleanup commands before creating the server-side savepoint.
+            const auto savepoint = std::format( "SAVEPOINT \"TAOPQ_{}\"", ++connection->m_savepoint_id );
+            m_release = "RELEASE " + savepoint;
+            m_rollback = "ROLLBACK TO " + savepoint;
+            execute( savepoint );
          }
 
          ~nested_subtransaction() override
@@ -81,26 +93,17 @@ namespace tao::pq
          void operator=( nested_subtransaction&& ) = delete;
 
       private:
-         void release_savepoint()
-         {
-            char buffer[ 64 ];
-            std::snprintf( buffer, sizeof( buffer ), "RELEASE SAVEPOINT \"TAOPQ_%p\"", static_cast< void* >( this ) );
-            execute( buffer );
-         }
-
          void v_commit() override
          {
-            release_savepoint();
+            execute( m_release );
          }
 
          void v_rollback() override
          {
             try {
-               char buffer[ 64 ];
-               std::snprintf( buffer, sizeof( buffer ), "ROLLBACK TO SAVEPOINT \"TAOPQ_%p\"", static_cast< void* >( this ) );
-               execute( buffer );
+               execute( m_rollback );
                // PostgreSQL keeps the target savepoint active after ROLLBACK TO.
-               release_savepoint();
+               execute( m_release );
             }
             catch( ... ) {
                m_connection->invalidate();

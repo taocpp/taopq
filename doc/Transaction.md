@@ -81,6 +81,11 @@ auto tao::pq::transaction::subtransaction()
 
 It returns another `tao::pq::transaction`-derived object, from which you may create further nested subtransactions if needed.
 
+Within a database transaction, taoPQ creates a savepoint for each nested subtransaction.
+In SQL logs you will see names such as `"TAOPQ_1"` and `"TAOPQ_2"`. The same name identifies the savepoint when taoPQ rolls back to it or releases it.
+Each connection has its own sequence, which continues across transactions and when the connection returns to a pool.
+Different connections can use the same name. The names are internal and applications should not rely on their exact values.
+
 All transactions then offer the above, unified interface.
 
 ## Statement Execution
@@ -210,6 +215,7 @@ Opening a subtransaction from a direct transaction is possible and simply starts
 
 You can manually begin, commit, or rollback transactions by executing [`BEGIN`➚](https://www.postgresql.org/docs/current/sql-begin.html), [`COMMIT`➚](https://www.postgresql.org/docs/current/sql-commit.html), or [`ROLLBACK`➚](https://www.postgresql.org/docs/current/sql-rollback.html) statements directly via the `execute()`-method.
 Likewise, you can manually create, commit, or rollback subtransactions by executing [`SAVEPOINT`➚](https://www.postgresql.org/docs/current/sql-savepoint.html), [`RELEASE SAVEPOINT`➚](https://www.postgresql.org/docs/current/sql-release-savepoint.html), or [`ROLLBACK TO SAVEPOINT`➚](https://www.postgresql.org/docs/current/sql-rollback-to.html) statements directly via the `execute()`-method.
+Reserve the `TAOPQ_` prefix for taoPQ's own savepoints. A manual savepoint with the same name can hide a savepoint managed by the library.
 
 :point_up: We strongly advise against manual transaction handling, as it will not be tracked by taoPQ and may confuse the library's transaction ordering framework.
 We recommend using the methods offered by taoPQ instead.

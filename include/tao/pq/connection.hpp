@@ -7,6 +7,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <functional>
 #include <map>
@@ -66,6 +67,7 @@ namespace tao::pq
 
       std::unique_ptr< PGconn, decltype( &PQfinish ) > m_pgconn;
       transaction_base* m_current_transaction = nullptr;
+      std::uint64_t m_savepoint_id = 0;
       // libpq can retain a non-pipelined query's result mode until the next regular send.
       bool m_streaming_mode = false;
       std::optional< std::chrono::milliseconds > m_timeout;
