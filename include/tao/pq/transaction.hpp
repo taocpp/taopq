@@ -5,7 +5,6 @@
 #ifndef TAO_PQ_TRANSACTION_HPP
 #define TAO_PQ_TRANSACTION_HPP
 
-#include <chrono>
 #include <memory>
 #include <utility>
 
@@ -37,9 +36,9 @@ namespace tao::pq
       template< parameter_type... As >
       auto execute_impl( const internal::statement statement, As&&... as ) -> result
       {
-         const auto start = std::chrono::steady_clock::now();
+         const auto end = operation_deadline();
          transaction_base::send_impl( statement, std::forward< As >( as )... );
-         return transaction_base::get_result( start );
+         return get_result_impl( end );
       }
 
    protected:
@@ -48,10 +47,11 @@ namespace tao::pq
       [[nodiscard]] virtual auto v_is_direct() const noexcept -> bool = 0;
 
       virtual void v_commit() = 0;
-      virtual void v_rollback() = 0;
+      virtual void v_rollback( internal::deadline end ) = 0;
 
       virtual void v_reset() noexcept = 0;
 
+      void execute_rollback( const char* statement, internal::deadline end );
       void commit_top_level();
       void rollback_in_dtor() noexcept;
 

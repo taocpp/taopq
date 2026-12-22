@@ -44,7 +44,7 @@ namespace tao::pq
       bool m_binary = false;
       bool m_busy = true;
 
-      void check_result();
+      void check_result( internal::deadline end );
       void check_text_format() const;
       [[nodiscard]] auto read_data() -> std::string_view;
       void parse_buffer();
@@ -61,8 +61,9 @@ namespace tao::pq
          : m_transaction( pq::transaction::acquire_guard( transaction ) ),
            m_buffer( nullptr, &PQfreemem )
       {
+         const auto end = m_transaction->operation_deadline();
          m_transaction->send_impl( checked.get(), std::forward< As >( as )... );
-         check_result();
+         check_result( end );
          m_busy = false;
       }
 

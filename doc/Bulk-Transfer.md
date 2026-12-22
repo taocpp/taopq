@@ -138,6 +138,10 @@ The guard does not synchronize threads or protect against destroying the reader 
 The reader or writer holds a guard that keeps the supplied transaction and its connection alive for the duration of COPY.
 Finish the transfer before issuing other statements on that connection. Reading through the end releases the guard even if the reader remains in scope.
 
+Starting COPY, reading a row, writing a buffer and finishing the transfer each use their own [timeout](Connection.md#timeouts).
+The read that reaches the end of the stream keeps its deadline while consuming the final result.
+Likewise, `writer.commit()` uses one deadline to send the end marker and receive the response.
+
 If you stop reading early, the reader's destructor drains the remaining rows. This can block until the transfer completes. Read through the end yourself to receive any errors from PostgreSQL.
 If the destructor encounters a server error while draining the stream, it suppresses the exception. A [`table_reader.destructor_cleanup_failed` logging callback](Connection.md#failure-and-cleanup-events) can capture it with `std::current_exception()` for later inspection.
 

@@ -652,6 +652,86 @@ namespace
       conn->reset_log_handler();
    }
 
+   void check_timeout_changes( tao::pq::connection& c )
+   {
+      using namespace std::chrono_literals;
+      // Changing the configured timeout before the first wait must not change this operation.
+      for( const bool timed : { false, true } ) {
+         if( timed ) {
+            c.set_timeout( 1min );
+         }
+         else {
+            c.reset_timeout();
+         }
+         const auto log = std::make_shared< tao::pq::log >();
+         log->connection.get_result.before = [ & ]( const auto&, auto ) {
+            if( timed ) {
+               c.reset_timeout();
+            }
+            else {
+               c.set_timeout( 1min );
+            }
+         };
+         c.set_log_handler( log );
+         bool expect_timeout = timed;
+         int polls = 0;
+         c.set_poll_callback( [ &, poll = c.poll_callback() ]( int socket, bool write, int ms ) {
+            TEST_ASSERT( expect_timeout ? ( ms > 0 && ms <= 60000 ) : ms == -1 );
+            ++polls;
+            return poll( socket, write, ms );
+         } );
+         TEST_ASSERT( c.execute( "SELECT 1" ).as< int >() == 1 );
+         TEST_ASSERT( polls > 0 && c.timeout().has_value() != timed );
+         c.reset_log_handler();
+         expect_timeout = !timed;
+         polls = 0;
+         TEST_ASSERT( c.execute( "SELECT 2" ).as< int >() == 2 );
+         TEST_ASSERT( polls > 0 );
+         c.reset_poll_callback();
+      }
+      c.reset_timeout();
+   }
+
+   void check_shared_deadline( tao::pq::connection& c )
+   {
+      using clock = std::chrono::steady_clock;
+      const auto log = std::make_shared< tao::pq::log >();
+      int results = 0;
+      log->connection.get_result.before = [ & ]( const auto&, const auto end ) {
+         TEST_ASSERT( end == clock::time_point::max() );
+         ++results;
+      };
+      log->connection.send_query.before = [ & ]( const auto&... ) { c.reset_timeout(); };
+      c.set_log_handler( log );
+      c.set_timeout( std::chrono::milliseconds::max() );
+      TEST_ASSERT( c.execute( "SELECT 42" ).as< int >() == 42 );
+      TEST_ASSERT( !c.timeout() && results == 2 );
+      c.reset_log_handler();
+
+      const auto parent = c.transaction();
+      const auto child = parent->subtransaction();
+      child->send( "SELECT 1" );
+      results = 0;
+      c.set_timeout( std::chrono::milliseconds::max() );
+      c.set_log_handler( log );
+      // Drain the pending query, roll back to the savepoint and release it.
+      child->rollback();
+      TEST_ASSERT( !c.timeout() && results == 6 );
+      c.reset_log_handler();
+      parent->rollback();
+
+      results = 0;
+      log->connection.get_copy_data.before = [ & ]( const auto& ) { c.reset_timeout(); };
+      c.set_log_handler( log );
+      c.set_timeout( std::chrono::milliseconds::max() );
+      tao::pq::table_reader reader( c.direct(), "COPY (SELECT 1 WHERE FALSE) TO STDOUT" );
+      TEST_ASSERT( !c.timeout() && results == 1 );
+      c.set_timeout( std::chrono::milliseconds::max() );
+      TEST_ASSERT( !reader.get_row() );
+      TEST_ASSERT( !c.timeout() && results == 3 );
+      c.reset_log_handler();
+   }
+
    void check_throwing_logger( const std::shared_ptr< tao::pq::connection >& conn )
    {
       std::vector< std::string > events;
@@ -811,6 +891,8 @@ namespace
       const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       check_failure_events( tao::pq::connection_pool::create( connection_string ) );
       check_poll_budget( tao::pq::connection_pool::create( connection_string ) );
+      check_timeout_changes( *tao::pq::connection::create( connection_string ) );
+      check_shared_deadline( *tao::pq::connection::create( connection_string ) );
       check_interrupted_results( tao::pq::connection_pool::create( connection_string ) );
       check_recursive_logging( tao::pq::connection_pool::create( connection_string ) );
 

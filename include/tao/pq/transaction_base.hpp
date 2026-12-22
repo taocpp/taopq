@@ -19,6 +19,7 @@
 
 #include <tao/pq/internal/gen.hpp>
 #include <tao/pq/internal/parameter_traits_helper.hpp>
+#include <tao/pq/internal/poll.hpp>
 #include <tao/pq/internal/statement.hpp>
 #include <tao/pq/parameter.hpp>
 #include <tao/pq/parameter_traits.hpp>
@@ -53,6 +54,8 @@ namespace tao::pq
    protected:
       [[nodiscard]] auto current_transaction() const noexcept -> transaction_base*&;
       void check_current_transaction() const;
+      [[nodiscard]] auto operation_deadline() const -> internal::deadline;
+      [[nodiscard]] auto get_result_impl( internal::deadline end ) -> result;
 
       void send_params( const internal::statement statement,
                         const int n_params,

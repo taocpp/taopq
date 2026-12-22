@@ -54,7 +54,7 @@ namespace tao::pq
          table_writer::insert_indexed( typename gen::outer_sequence(), typename gen::inner_sequence(), ts... );
       }
 
-      void check_result();
+      void check_result( internal::deadline end );
       void abort_copy() noexcept;
 
    private:
@@ -65,8 +65,9 @@ namespace tao::pq
       table_writer( const std::shared_ptr< transaction >& transaction, const internal::checked_statement< S >& checked, As&&... as )
          : m_transaction( pq::transaction::acquire_guard( transaction ) )
       {
+         const auto end = m_transaction->operation_deadline();
          m_transaction->send_impl( checked.get(), std::forward< As >( as )... );
-         check_result();
+         check_result( end );
       }
 
    public:

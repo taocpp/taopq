@@ -30,7 +30,7 @@ namespace tao::pq
       if( const auto guard = std::move( m_transaction ) ) {
          const auto& c = guard->connection();
          try {
-            std::ignore = c->finish_copy( connection::copy_end::abort, c->timeout_end() );
+            std::ignore = c->finish_copy( connection::copy_end::abort, c->operation_deadline() );
          }
          catch( ... ) {
             internal::log_dispatch( c->log_handler(), &log::table_writer ).invoke( &log::table_writer_t::destructor_cleanup_failed, *this );
@@ -38,9 +38,9 @@ namespace tao::pq
       }
    }
 
-   void table_writer::check_result()
+   void table_writer::check_result( const internal::deadline end )
    {
-      std::ignore = m_transaction->connection()->start_copy( result_status::copy_in );
+      std::ignore = m_transaction->connection()->start_copy( result_status::copy_in, end );
    }
 
    void table_writer::check_active() const
@@ -74,7 +74,7 @@ namespace tao::pq
       check_active();
       const auto guard = std::move( m_transaction );
       const auto& c = guard->connection();
-      return pq::result( c->finish_copy( connection::copy_end::commit, c->timeout_end() ).release() ).rows_affected();
+      return pq::result( c->finish_copy( connection::copy_end::commit, c->operation_deadline() ).release() ).rows_affected();
    }
 
 }  // namespace tao::pq

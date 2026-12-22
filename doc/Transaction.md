@@ -89,6 +89,9 @@ The `execute()`-method itself is documented in the [Statement](Statement.md) cha
 Use `send()` followed by `get_result()` to submit a statement and retrieve its result in separate calls. Outside pipeline mode, consume the result before sending the next statement on that connection.
 You can reuse the [SQL buffer](Statement.md#statement-types) as soon as `send()` returns, even before calling `sync()` on a pipeline.
 
+`execute()` takes its [timeout](Connection.md#timeouts) before sending the statement and keeps it through result processing.
+When using separate calls, each `get_result()` or `consume_sync()` uses the timeout configured at that call. Passing a start time supplies the reference point for calculating its deadline.
+
 ### Streaming Query Results
 
 For a query that returns many rows, call `set_single_row_mode()` immediately after `send()` and before reading from the connection. Each call to `get_result()` returns one row until an empty result marks successful completion. To receive up to `rows` rows per result instead, call `set_chunk_mode(rows)` after `send()`. Pass a positive chunk size.
@@ -201,6 +204,7 @@ For example, releasing the last owner of a subtransaction during [notification d
 Closing the connection prevents a later commit of the parent transaction from including the child's changes.
 
 If a database transaction or savepoint has unread query results, explicit and automatic rollback first drain the remaining results, including single rows and chunks. This can block until the query completes. If draining or the subsequent rollback fails, taoPQ closes the connection to prevent reuse of an unfinished transaction. Calling `commit()` with pending results throws `std::logic_error` and leaves the transaction available to finish reading or roll back.
+One [deadline](Connection.md#timeouts) covers draining pending results, rolling back and releasing the savepoint when applicable.
 
 ## Transaction Ordering
 

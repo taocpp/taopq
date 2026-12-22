@@ -517,6 +517,10 @@ connection->execute( "SELECT 42" );
 connection->reset_timeout();
 ```
 
+Each operation takes a snapshot of the configured timeout. All socket waits and retries for that operation share it.
+Calling `set_timeout()` or `reset_timeout()` from a notification handler, logger or polling callback changes the setting returned by `timeout()` immediately.
+The new setting applies to subsequent operations. For example, resetting a timeout while `execute()` is waiting for a response leaves that call's original deadline in effect.
+
 Zero and negative durations request a nonblocking check. An operation can still succeed if the socket is ready.
 Finite waits use a fixed `std::chrono::steady_clock` deadline. Deadlines beyond the clock's range saturate at `time_point::max()`.
 If polling times out on the final interval, taoPQ closes the connection and throws `tao::pq::timeout_reached`.
@@ -576,6 +580,9 @@ For example, `get_result.before` runs before taoPQ waits for input. If the final
 If you use these callbacks for tracing or counting outstanding operations, handle unfinished work when the enclosing call throws. A logging callback that throws does not interrupt the operation.
 
 ### Connection Events
+
+`get_result.before` and `wait` receive the operation's deadline for a finite timeout and its start time for an unlimited wait.
+`poll.before` reports an unlimited interval as `-1`. A finite timeout can produce a zero interval if the deadline has already passed.
 
 `poll.before` receives the next polling interval in milliseconds at callback entry. After the callback returns, taoPQ recalculates the interval from the original deadline before polling. Each retry uses that same deadline.
 

@@ -55,7 +55,7 @@ namespace tao::pq
       if( const auto guard = std::move( m_transaction ) ) {
          const auto& c = guard->connection();
          try {
-            const auto result = c->finish_copy( connection::copy_end::drain, c->timeout_end() );
+            const auto result = c->finish_copy( connection::copy_end::drain, c->operation_deadline() );
             if( PQresultStatus( result.get() ) == PGRES_FATAL_ERROR ) {
                internal::throw_sqlstate( result.get() );
             }
@@ -77,7 +77,7 @@ namespace tao::pq
          m_buffer_size = 0;
          m_buffer.reset();
          const auto& c = guard->connection();
-         auto result = c->finish_copy( connection::copy_end::cancel, c->timeout_end() );
+         auto result = c->finish_copy( connection::copy_end::cancel, c->operation_deadline() );
          try {
             std::ignore = pq::result( result.release() );
          }
@@ -88,10 +88,10 @@ namespace tao::pq
       }
    }
 
-   void table_reader::check_result()
+   void table_reader::check_result( const internal::deadline end )
    {
       const auto& c = m_transaction->connection();
-      const auto result = c->start_copy( result_status::copy_out );
+      const auto result = c->start_copy( result_status::copy_out, end );
       m_columns = PQnfields( result.get() );
       m_binary = PQbinaryTuples( result.get() ) != 0;
       if( m_binary ) {
@@ -142,14 +142,15 @@ namespace tao::pq
          m_buffer.reset();
          return {};
       }
-      m_buffer_size = m_transaction->connection()->get_copy_data( m_buffer );
+      const auto end = m_transaction->connection()->operation_deadline();
+      m_buffer_size = m_transaction->connection()->get_copy_data( m_buffer, end );
       if( m_buffer_size > 0 ) {
          return { m_buffer.get(), m_buffer_size };
       }
 
       const auto guard = std::move( m_transaction );
       const auto& c = guard->connection();
-      std::ignore = pq::result( c->finish_copy( connection::copy_end::read, c->timeout_end() ).release() );
+      std::ignore = pq::result( c->finish_copy( connection::copy_end::read, end ).release() );
       return {};
    }
 

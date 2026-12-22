@@ -29,6 +29,13 @@ namespace tao::pq::internal
       return start;
    }
 
+   // An unlimited wait still reports the operation start time to logging callbacks.
+   struct deadline
+   {
+      std::chrono::steady_clock::time_point time;
+      bool timed;
+   };
+
    struct poll_interval
    {
       int milliseconds;

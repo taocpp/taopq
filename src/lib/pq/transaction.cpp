@@ -54,9 +54,9 @@ namespace tao::pq
             commit_top_level();
          }
 
-         void v_rollback() override
+         void v_rollback( const internal::deadline end ) override
          {
-            execute( "ROLLBACK TRANSACTION" );
+            execute_rollback( "ROLLBACK TRANSACTION", end );
          }
       };
 
@@ -99,12 +99,12 @@ namespace tao::pq
             execute( m_release );
          }
 
-         void v_rollback() override
+         void v_rollback( const internal::deadline end ) override
          {
             try {
-               execute( m_rollback );
+               execute_rollback( m_rollback.c_str(), end );
                // PostgreSQL keeps the target savepoint active after ROLLBACK TO.
-               execute( m_release );
+               execute_rollback( m_release.c_str(), end );
             }
             catch( ... ) {
                m_connection->invalidate();
@@ -125,7 +125,7 @@ namespace tao::pq
       private:
          // LCOV_EXCL_START
          void v_commit() override {}
-         void v_rollback() override {}
+         void v_rollback( const internal::deadline /*unused*/ ) override {}
          // LCOV_EXCL_STOP
       };
 
@@ -205,7 +205,7 @@ namespace tao::pq
       if( !m_connection->is_open() ) {
          throw pq::connection_error( "connection closed before COMMIT" );
       }
-      const auto end = m_connection->timeout_end();
+      const auto end = m_connection->operation_deadline();
       std::unique_ptr< PGresult, decltype( &PQclear ) > result( nullptr, &PQclear );
       commit_outcome outcome;
       try {
@@ -255,10 +255,17 @@ namespace tao::pq
       v_reset();
    }
 
+   void transaction::execute_rollback( const char* statement, const internal::deadline end )
+   {
+      send( statement );
+      static_cast< void >( get_result_impl( end ) );
+   }
+
    void transaction::rollback_impl()
    {
+      const auto end = m_connection->operation_deadline();
       if( v_is_direct() || m_connection->transaction_status() != transaction_status::active ) {
-         v_rollback();
+         v_rollback( end );
          return;
       }
       try {
@@ -267,7 +274,6 @@ namespace tao::pq
          }
          // Consume the entire response, including the final null separator.
          // A server error also needs draining before ROLLBACK can be sent.
-         const auto end = m_connection->timeout_end();
          while( const auto result = m_connection->get_result( end ) ) {
             switch( PQresultStatus( result.get() ) ) {
                case PGRES_COPY_IN:
@@ -278,7 +284,7 @@ namespace tao::pq
                   break;
             }
          }
-         v_rollback();
+         v_rollback( end );
       }
       catch( ... ) {
          m_connection->invalidate();

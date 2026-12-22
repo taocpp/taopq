@@ -86,7 +86,7 @@ namespace tao::pq
          void v_commit() override
          {}
 
-         void v_rollback() override
+         void v_rollback( const internal::deadline /*unused*/ ) override
          {}
       };
 
@@ -157,9 +157,9 @@ namespace tao::pq
             commit_top_level();
          }
 
-         void v_rollback() override
+         void v_rollback( const internal::deadline end ) override
          {
-            execute( "ROLLBACK TRANSACTION" );
+            execute_rollback( "ROLLBACK TRANSACTION", end );
          }
       };
 
@@ -238,15 +238,15 @@ namespace tao::pq
       m_streaming_mode = false;
    }
 
-   void connection::wait( const bool wait_for_write, const std::chrono::steady_clock::time_point end )
+   void connection::wait( const bool wait_for_write, const internal::deadline end )
    {
-      const auto remaining = [ end, timed = m_timeout.has_value() ] {
-         if( !timed ) {
+      const auto remaining = [ end ] {
+         if( !end.timed ) {
             return internal::poll_interval{ -1, false };
          }
-         return internal::remaining_poll_interval( std::chrono::steady_clock::now(), end );
+         return internal::remaining_poll_interval( std::chrono::steady_clock::now(), end.time );
       };
-      internal::connection_log( m_log ).invoke( &events::wait, *this, wait_for_write, end );
+      internal::connection_log( m_log ).invoke( &events::wait, *this, wait_for_write, end.time );
       while( true ) {
          const auto so = socket();
          const auto logger = internal::connection_log( m_log );
@@ -258,7 +258,7 @@ namespace tao::pq
          logger.result( &events::poll, *this, so, status );
          switch( status ) {
             case poll::status::timeout:
-               if( interval.capped && std::chrono::steady_clock::now() < end ) {
+               if( interval.capped && std::chrono::steady_clock::now() < end.time ) {
                   continue;
                }
                internal::connection_log( m_log ).invoke( &events::timeout, *this );
@@ -304,10 +304,10 @@ namespace tao::pq
       }
    }
 
-   auto connection::get_result( const std::chrono::steady_clock::time_point end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >
+   auto connection::get_result( const internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >
    {
       const auto logger = internal::connection_log( m_log );
-      logger.before( &events::get_result, *this, end );
+      logger.before( &events::get_result, *this, end.time );
       bool wait_for_write = true;
       while( is_busy() ) {
          if( wait_for_write ) {
@@ -330,9 +330,8 @@ namespace tao::pq
       return result;
    }
 
-   auto connection::start_copy( const result_status expected ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >
+   auto connection::start_copy( const result_status expected, const internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >
    {
-      const auto end = timeout_end();
       std::unique_ptr< PGresult, decltype( &PQclear ) > result( nullptr, &PQclear );
       try {
          result = get_result( end );
@@ -372,7 +371,7 @@ namespace tao::pq
       }
    }
 
-   auto connection::finish_copy( const copy_end action, const std::chrono::steady_clock::time_point end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >
+   auto connection::finish_copy( const copy_end action, const internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >
    {
       if( is_idle() ) {
          throw pq::error( "COPY already ended" );
@@ -393,10 +392,10 @@ namespace tao::pq
             case copy_end::read:
                break;
             case copy_end::commit:
-               put_copy_end();
+               put_copy_end( end );
                break;
             case copy_end::abort:
-               put_copy_end( "COPY FROM aborted" );
+               put_copy_end( end, "COPY FROM aborted" );
                break;
          }
 
@@ -414,7 +413,7 @@ namespace tao::pq
       }
    }
 
-   void connection::consume_empty_result( const std::chrono::steady_clock::time_point end )
+   void connection::consume_empty_result( const internal::deadline end )
    {
       if( const auto result = connection::get_result( end ) ) {
          const auto status = PQresultStatus( result.get() );
@@ -422,7 +421,7 @@ namespace tao::pq
       }
    }
 
-   auto connection::get_copy_data( copy_buffer& buffer, const std::chrono::steady_clock::time_point end ) -> std::size_t
+   auto connection::get_copy_data( copy_buffer& buffer, const internal::deadline end ) -> std::size_t
    {
       while( true ) {
          const auto read_data = [ & ] {
@@ -458,16 +457,11 @@ namespace tao::pq
       }
    }
 
-   auto connection::get_copy_data( copy_buffer& buffer ) -> std::size_t
-   {
-      return connection::get_copy_data( buffer, timeout_end() );
-   }
-
    void connection::put_copy_data( std::string_view data )
    {
       constexpr std::size_t chunk_size = 1024 * 1024;
       static_assert( std::in_range< int >( chunk_size ) );
-      const auto end = timeout_end();
+      const auto end = operation_deadline();
       while( !data.empty() ) {
          const auto size = std::min( data.size(), chunk_size );
          const auto write_data = [ & ] { return PQputCopyData( m_pgconn.get(), data.data(), static_cast< int >( size ) ); };
@@ -492,9 +486,8 @@ namespace tao::pq
       }
    }
 
-   void connection::put_copy_end( const char* error_message )
+   void connection::put_copy_end( const internal::deadline end, const char* error_message )
    {
-      const auto end = timeout_end();
       while( true ) {
          const auto end_copy = [ & ] { return PQputCopyEnd( m_pgconn.get(), error_message ); };
          const auto result = internal::connection_log( m_log ).call( &events::put_copy_end, *this, end_copy, error_message != nullptr );
@@ -517,7 +510,7 @@ namespace tao::pq
       }
    }
 
-   void connection::clear_copy_data( const std::chrono::steady_clock::time_point end )
+   void connection::clear_copy_data( const internal::deadline end )
    {
       copy_buffer buffer( nullptr, &PQfreemem );
       while( connection::get_copy_data( buffer, end ) > 0 ) {
@@ -713,7 +706,7 @@ namespace tao::pq
       if( pipeline_status() != pq::pipeline_status::off ) {
          throw std::logic_error( "cannot prepare a statement in pipeline mode" );
       }
-      const auto end = timeout_end();
+      const auto end = operation_deadline();
 
       const auto send = [ & ] { return PQsendPrepare( m_pgconn.get(), id.name().c_str(), statement, 0, nullptr ); };
       const auto sent = internal::connection_log( m_log ).call( &events::send_prepare, *this, send, id.name().c_str(), statement );
@@ -730,13 +723,13 @@ namespace tao::pq
       if( pipeline_status() != pq::pipeline_status::off ) {
          throw std::logic_error( "cannot deallocate a statement in pipeline mode" );
       }
-      const auto end = timeout_end();
+      const auto end = operation_deadline();
       const auto send = [ & ] { return PQsendClosePrepared( m_pgconn.get(), id.name().c_str() ); };
       const auto sent = internal::connection_log( m_log ).call( &events::send_close_prepared, *this, send, id.name().c_str() );
       finish_prepared_command( sent, end );
    }
 
-   void connection::finish_prepared_command( const int sent, const std::chrono::steady_clock::time_point end )
+   void connection::finish_prepared_command( const int sent, const internal::deadline end )
    {
       if( sent == 0 ) {
          throw pq::connection_error( error_message() );

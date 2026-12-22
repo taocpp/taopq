@@ -73,8 +73,18 @@ namespace tao::pq
    auto transaction_base::get_result( const std::chrono::steady_clock::time_point start ) -> result
    {
       check_current_transaction();
-      const auto end = m_connection->timeout_end( start );
+      return get_result_impl( m_connection->operation_deadline( start ) );
+   }
 
+   auto transaction_base::operation_deadline() const -> internal::deadline
+   {
+      check_current_transaction();
+      return m_connection->operation_deadline();
+   }
+
+   auto transaction_base::get_result_impl( const internal::deadline end ) -> result
+   {
+      check_current_transaction();
       auto result = m_connection->get_result( end );
       if( !result ) {
          throw pq::error( "unable to obtain result" );
@@ -104,7 +114,7 @@ namespace tao::pq
    void transaction_base::consume_pipeline_sync( const std::chrono::steady_clock::time_point start )
    {
       check_current_transaction();
-      const auto end = m_connection->timeout_end( start );
+      const auto end = m_connection->operation_deadline( start );
 
       const auto result = m_connection->get_result( end );
       if( !result ) {

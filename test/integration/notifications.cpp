@@ -663,6 +663,38 @@ namespace
       check( [ id = 0 ]( auto& c ) mutable { c.prepare( "lookup" + std::to_string( ++id ), "SELECT 1" ); } );
    }
 
+   void check_notification_timeout( tao::pq::connection& c, tao::pq::connection& sender )
+   {
+      using namespace std::chrono_literals;
+      const auto key = sender.execute( "SELECT pg_backend_pid()" ).as< int >();
+      c.listen( "taopq_timeout" );
+      sender.notify( "taopq_timeout" );
+      const auto poll = c.poll_callback();
+      TEST_ASSERT( poll( c.socket(), false, 5000 ) == tao::pq::poll::status::readable );
+
+      // Keep the response pending until the first read has delivered the notification.
+      const auto blocker = sender.transaction();
+      blocker->execute( "SELECT pg_advisory_xact_lock($1::bigint)", key );
+      bool delivered = false;
+      bool waited_again = false;
+      c.set_notification_handler( "taopq_timeout", [ & ]( const char* ) {
+         c.reset_timeout();
+         blocker->commit();
+         delivered = true;
+      } );
+      c.set_timeout( 1min );
+      c.set_poll_callback( [ & ]( int socket, bool write, int ms ) {
+         TEST_ASSERT( ms > 0 && ms <= 60000 );
+         waited_again = delivered;
+         return poll( socket, write, 5000 );
+      } );
+      c.execute( "SELECT pg_advisory_xact_lock($1::bigint)", key );
+      TEST_ASSERT( waited_again && !c.timeout() && !c.take_notification_exception() );
+      c.reset_poll_callback();
+      c.reset_notification_handler( "taopq_timeout" );
+      c.unlisten( "taopq_timeout" );
+   }
+
    void check_delivery_recovery( tao::pq::connection& c, tao::pq::connection& sender )
    {
       static_assert( noexcept( c.take_notification_exception() ) );
@@ -820,6 +852,7 @@ namespace
       check_self_replacement( *connection );
       check_registration( *connection );
       check_commit_notifications( connection );
+      check_notification_timeout( *connection, *tao::pq::connection::create( connection_string ) );
       check_delivery_recovery( *connection, *tao::pq::connection::create( connection_string ) );
       check_pooled_delivery( *tao::pq::connection_pool::create( connection_string ), *connection );
 

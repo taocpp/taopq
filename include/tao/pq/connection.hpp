@@ -99,12 +99,12 @@ namespace tao::pq
                         const int lengths[],
                         const int formats[] );
 
-      [[nodiscard]] auto timeout_end( const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now() ) const noexcept -> std::chrono::steady_clock::time_point
+      [[nodiscard]] auto operation_deadline( const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now() ) const noexcept -> internal::deadline
       {
-         return m_timeout ? internal::timeout_deadline( start, *m_timeout ) : start;
+         return { m_timeout ? internal::timeout_deadline( start, *m_timeout ) : start, m_timeout.has_value() };
       }
 
-      void wait( const bool wait_for_write, const std::chrono::steady_clock::time_point end );
+      void wait( const bool wait_for_write, const internal::deadline end );
       void invalidate() noexcept;
       void cancel();
 
@@ -119,14 +119,14 @@ namespace tao::pq
       void consume_input_impl();
       void dispatch_notifications( notification_delivery mode );
 
-      [[nodiscard]] auto get_result( const std::chrono::steady_clock::time_point end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
+      [[nodiscard]] auto get_result( const internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
       auto prepare_impl( prepared id, const char* statement ) -> prepared;
       void deallocate_impl( prepared id );
       [[nodiscard]] auto password_impl( const char* passwd, const char* user, const char* algorithm ) -> std::string;
-      void finish_prepared_command( int sent, std::chrono::steady_clock::time_point end );
-      void consume_empty_result( const std::chrono::steady_clock::time_point end );
+      void finish_prepared_command( int sent, internal::deadline end );
+      void consume_empty_result( const internal::deadline end );
 
-      [[nodiscard]] auto start_copy( result_status expected ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
+      [[nodiscard]] auto start_copy( result_status expected, internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
 
       enum class copy_end
       {
@@ -137,17 +137,16 @@ namespace tao::pq
          abort
       };
 
-      [[nodiscard]] auto finish_copy( copy_end action, const std::chrono::steady_clock::time_point end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
+      [[nodiscard]] auto finish_copy( copy_end action, const internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
 
       using copy_buffer = std::unique_ptr< char, decltype( &PQfreemem ) >;
 
-      [[nodiscard]] auto get_copy_data( copy_buffer& buffer, const std::chrono::steady_clock::time_point end ) -> std::size_t;
-      [[nodiscard]] auto get_copy_data( copy_buffer& buffer ) -> std::size_t;
+      [[nodiscard]] auto get_copy_data( copy_buffer& buffer, const internal::deadline end ) -> std::size_t;
 
       void put_copy_data( std::string_view data );
-      void put_copy_end( const char* error_message = nullptr );
+      void put_copy_end( internal::deadline end, const char* error_message = nullptr );
 
-      void clear_copy_data( const std::chrono::steady_clock::time_point end );
+      void clear_copy_data( const internal::deadline end );
 
       // pass-key idiom
       class private_key final
