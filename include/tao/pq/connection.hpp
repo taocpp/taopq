@@ -68,6 +68,9 @@ namespace tao::pq
       friend class internal::top_level_subtransaction;
       friend class internal::nested_subtransaction;
 
+      using global_handler = std::function< void( const notification& ) >;
+      using channel_handler = std::function< void( const char* ) >;
+
       const std::chrono::steady_clock::time_point m_created_at = std::chrono::steady_clock::now();
       std::unique_ptr< PGconn, decltype( &PQfinish ) > m_pgconn;
       transaction_base* m_current_transaction = nullptr;
@@ -77,9 +80,9 @@ namespace tao::pq
       bool m_discard_on_return = false;
       std::optional< std::chrono::milliseconds > m_timeout;
       std::function< poll::callback > m_poll;
-      std::function< void( const notification& ) > m_notification_handler;
+      std::shared_ptr< const global_handler > m_notification_handler;
       std::exception_ptr m_notification_exception;
-      std::map< std::string, std::function< void( const char* ) >, std::less<> > m_notification_handlers;
+      std::map< std::string, std::shared_ptr< const channel_handler >, std::less<> > m_notification_handlers;
       std::shared_ptr< const log > m_log;
 
       static void validate_connection_info( std::string_view connection_info );
@@ -103,6 +106,7 @@ namespace tao::pq
       void wait( const bool wait_for_write, const std::chrono::steady_clock::time_point end );
       void invalidate() noexcept;
       void cancel();
+      [[nodiscard]] auto find_notification_handler( std::string_view channel ) const -> std::shared_ptr< const channel_handler >;
       void dispatch_notifications( std::exception_ptr* failure );
 
       [[nodiscard]] auto get_result( const std::chrono::steady_clock::time_point end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
@@ -182,17 +186,15 @@ namespace tao::pq
 
       [[nodiscard]] auto notification_handler() const noexcept -> const std::function< void( const notification& ) >&
       {
-         return m_notification_handler;
+         static const global_handler empty;
+         return m_notification_handler ? *m_notification_handler : empty;
       }
 
-      void set_notification_handler( std::function< void( const notification& ) > handler ) noexcept
-      {
-         m_notification_handler = std::move( handler );
-      }
+      void set_notification_handler( std::function< void( const notification& ) > handler );
 
       void reset_notification_handler() noexcept
       {
-         m_notification_handler = nullptr;
+         m_notification_handler.reset();
       }
 
       [[nodiscard]] auto notification_handler( const std::string_view channel ) const -> std::function< void( const char* payload ) >;

@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cstddef>
 #include <exception>
+#include <functional>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -75,6 +76,175 @@ namespace
       connection->unlisten( "taopq_log" );
       connection->reset_notification_handler( "taopq_log" );
       connection->reset_notification_handler();
+   }
+
+   void check_self_removal( tao::pq::connection& c )
+   {
+      c.listen( "taopq_once" );
+      std::weak_ptr< int > global;
+      std::weak_ptr< int > channel;
+      const auto capture = []( std::weak_ptr< int >& observer ) {
+         auto state = std::make_shared< int >( 42 );
+         observer = state;
+         return state;
+      };
+      c.set_notification_handler( [ &, state = capture( global ) ]( const auto& ) {
+         c.reset_notification_handler();
+         TEST_ASSERT( !c.notification_handler() );
+         TEST_ASSERT( !global.expired() );
+         TEST_ASSERT( *state == 42 );
+      } );
+      c.set_notification_handler( "taopq_once", [ &, state = capture( channel ) ]( const char* ) {
+         c.reset_notification_handler( "taopq_once" );
+         TEST_ASSERT( !c.notification_handler( "taopq_once" ) );
+         TEST_ASSERT( !channel.expired() );
+         throw *state;
+      } );
+      c.notify( "taopq_once" );
+      TEST_ASSERT( global.expired() );
+      TEST_ASSERT( channel.expired() );
+      const auto failure = c.take_notification_exception();
+      TEST_ASSERT( failure );
+      try {
+         std::rethrow_exception( failure );
+      }
+      catch( int value ) {
+         TEST_ASSERT( value == 42 );
+      }
+      c.unlisten( "taopq_once" );
+   }
+
+   void check_handler_snapshots( tao::pq::connection& c )
+   {
+      c.listen( "taopq_snapshot" );
+      std::vector< std::string > events;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.notification = [ & ]( const auto&, const auto& n ) {
+         events.emplace_back( n.payload() );
+         if( events.size() == 1 ) {
+            c.set_notification_handler( [ & ]( const auto& ) {
+               events.emplace_back( "second global" );
+               c.reset_notification_handler( "taopq_snapshot" );
+            } );
+         }
+      };
+      c.set_log_handler( logger );
+      c.set_notification_handler( [ & ]( const auto& ) {
+         events.emplace_back( "first global" );
+         c.set_notification_handler( "taopq_snapshot", [ & ]( const char* ) {
+            events.emplace_back( "second channel" );
+            c.reset_notification_handler();
+         } );
+      } );
+      c.set_notification_handler( "taopq_snapshot", [ & ]( const char* ) { events.emplace_back( "first channel" ); } );
+      const auto tr = c.transaction();
+      tr->execute( "NOTIFY taopq_snapshot, 'one'" );
+      tr->execute( "NOTIFY taopq_snapshot, 'two'" );
+      tr->execute( "NOTIFY taopq_snapshot, 'three'" );
+      tr->commit();
+      c.reset_log_handler();
+      TEST_ASSERT( events == std::vector< std::string >{ "one", "first global", "first channel", "two", "second global", "second channel", "three" } );
+      TEST_ASSERT( !c.take_notification_exception() );
+      c.unlisten( "taopq_snapshot" );
+   }
+
+   void check_self_replacement( tao::pq::connection& c )
+   {
+      c.listen( "taopq_replace" );
+      std::vector< std::string > events;
+      c.set_notification_handler( [ & ]( const auto& ) {
+         c.set_notification_handler( [ & ]( const auto& ) { events.emplace_back( "new global" ); } );
+         c.set_notification_handler( "taopq_replace", [ & ]( const char* ) {
+            c.set_notification_handler( "taopq_replace", [ & ]( const char* ) { events.emplace_back( "new channel" ); } );
+            events.emplace_back( "old channel" );
+         } );
+         events.emplace_back( "old global" );
+      } );
+      c.notify( "taopq_replace" );
+      c.notify( "taopq_replace" );
+      c.notify( "taopq_replace" );
+      TEST_ASSERT( events == std::vector< std::string >{ "old global", "new global", "old channel", "new global", "new channel" } );
+      TEST_ASSERT( !c.take_notification_exception() );
+      c.reset_notification_handler();
+      c.reset_notification_handler( "taopq_replace" );
+      c.unlisten( "taopq_replace" );
+   }
+
+   struct copy_failure
+   {};
+
+   struct counting_handler
+   {
+      bool& reject_copy;
+      std::vector< int >& calls;
+      int count = 0;
+
+      counting_handler( bool& reject, std::vector< int >& result ) noexcept
+         : reject_copy( reject ),
+           calls( result )
+      {}
+
+      counting_handler( const counting_handler& other )
+         : counting_handler( other.reject_copy, other.calls )
+      {
+         if( reject_copy ) {
+            throw copy_failure{};
+         }
+         count = other.count;
+      }
+
+      counting_handler( counting_handler&& ) noexcept = default;
+      ~counting_handler() = default;
+      void operator=( const counting_handler& ) = delete;
+      void operator=( counting_handler&& ) = delete;
+
+      void operator()( const auto& )
+      {
+         calls.push_back( ++count );
+      }
+   };
+
+   void check_registration( tao::pq::connection& c )
+   {
+      static_assert( noexcept( c.reset_notification_handler() ) );
+      static_assert( noexcept( c.reset_notification_handler( std::string_view{} ) ) );
+      static_assert( !noexcept( c.set_notification_handler( {} ) ) );
+      c.listen( "taopq_count" );
+      c.listen( "taopq_missing" );
+      bool reject_copy = false;
+      std::vector< int > calls;
+      const std::function< void( const char* ) > channel = counting_handler( reject_copy, calls );
+      const std::function< void( const tao::pq::notification& ) > global = counting_handler( reject_copy, calls );
+      c.set_notification_handler( global );
+      c.set_notification_handler( "taopq_count", channel );
+      reject_copy = true;
+      const auto expect_failure = []( const auto& operation ) {
+         try {
+            operation();
+            TEST_FAILED;
+         }
+         catch( const copy_failure& ) {
+            return;
+         }
+      };
+      expect_failure( [ & ] { c.set_notification_handler( global ); } );
+      expect_failure( [ & ] { c.set_notification_handler( "taopq_count", channel ); } );
+      expect_failure( [ & ] { c.set_notification_handler( "taopq_missing", channel ); } );
+      c.notify( "taopq_count" );
+      c.notify( "taopq_count" );
+      TEST_ASSERT( calls == std::vector< int >{ 1, 1, 2, 2 } );
+
+      c.set_notification_handler( {} );
+      c.set_notification_handler( "taopq_count", {} );
+      TEST_ASSERT( !c.notification_handler() );
+      TEST_ASSERT( !c.notification_handler( "taopq_count" ) );
+      // Neither a failed insertion nor an empty registration may leave an empty callable in the map.
+      c.notify( "taopq_missing" );
+      c.notify( "taopq_count" );
+      TEST_ASSERT( calls.size() == 4 );
+      TEST_ASSERT( !c.take_notification_exception() );
+      c.unlisten( "taopq_count" );
+      c.unlisten( "taopq_missing" );
    }
 
    void check_commit_notifications( const std::shared_ptr< tao::pq::connection >& connection )
@@ -156,6 +326,10 @@ namespace
       const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       const auto connection = tao::pq::connection::create( connection_string );
       check_notification_logging( connection );
+      check_self_removal( *connection );
+      check_handler_snapshots( *connection );
+      check_self_replacement( *connection );
+      check_registration( *connection );
       check_commit_notifications( connection );
       check_notification_delivery( tao::pq::connection_pool::create( connection_string ), connection );
 

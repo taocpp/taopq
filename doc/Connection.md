@@ -127,10 +127,10 @@ namespace tao::pq
       auto notification_handler() const noexcept
          -> const std::function< void( const notification& ) >&;
 
-      void set_notification_handler( std::function< void( const notification& ) > handler ) noexcept;
+      void set_notification_handler( std::function< void( const notification& ) > handler );
       void reset_notification_handler() noexcept;
 
-      auto notification_handler( const std::string_view channel )
+      auto notification_handler( const std::string_view channel ) const
          -> std::function< void( const char* ) >;
 
       void set_notification_handler( const std::string_view channel, const std::function< void( const char* ) >& handler );
@@ -364,11 +364,13 @@ Note that subscriptions are per connection.
 
 ### Handling Messages
 
-Processing received messages requires you to register a notification handler.
-Each connection has its own notification handler.
-The notification handler is managed by a `std::function< void( const tao::pq::notification& >` object.
+A connection owns one optional global handler and one optional handler per channel.
+Passing an empty `std::function` to either setter removes that registration, just like calling the corresponding reset method.
+Registering or replacing a handler can allocate. The global setter is no longer `noexcept`.
+If allocation or copying a handler fails, the previous registration remains unchanged. Both reset methods are `noexcept`.
 
-The no-argument `notification_handler()` returns a const reference to the global handler. Copy it if you need to keep the current handler after replacement, reset, or destruction of the connection.
+The global setter takes its handler by value. The no-argument `notification_handler()` borrows the installed function.
+Treat the reference as invalid after replacement, reset, return to a pool or connection destruction. Copy the function first if you need to keep it.
 
 ```c++
 auto tao::pq::connection::notification_handler() const noexcept
@@ -380,7 +382,7 @@ If no notification handler is set, the [`std::function`➚](https://en.cpprefere
 Setting a notification handler is done by calling the `set_notification_handler()`-method.
 
 ```c++
-void tao::pq::connection::set_notification_handler( std::function< void( const tao::pq::notification& ) > handler ) noexcept;
+void tao::pq::connection::set_notification_handler( std::function< void( const tao::pq::notification& ) > handler );
 ```
 
 If you want to deregister the current notification handler, you can call the `reset_notification_handler()`-method.
@@ -391,11 +393,11 @@ void tao::pq::connection::reset_notification_handler() noexcept;
 
 ### Per Channel Handlers
 
-Besides the above general notification handler, there is also the option to register a per channel handler.
-Per channel handlers only receive the payload as a parameter.
+Channel handlers receive only the payload. The channel setter copies the supplied function, and `notification_handler(channel)` returns a copy or an empty function if none is registered.
+Registering or resetting a handler alone leaves the PostgreSQL subscription unchanged.
 
 ```c++
-auto tao::pq::connection::notification_handler( const std::string_view channel )
+auto tao::pq::connection::notification_handler( const std::string_view channel ) const
    -> std::function< void( const char* ) >;
 
 void tao::pq::connection::set_notification_handler( const std::string_view channel,
@@ -412,6 +414,33 @@ void tao::pq::connection::listen( const std::string_view channel,
 
 This registers the handler first by calling `set_notification_handler( channel, handler )`, then calls `listen( channel )`.
 
+### Notification delivery order
+
+For each notification, taoPQ selects the global and matching channel handler before invoking any callback.
+It calls the notification logger first, then the global handler, then the channel handler.
+Dispatch keeps the selected handlers alive without copying their callables, so mutable captures retain their state across invocations.
+
+A handler can remove or replace itself or another handler. The getters reflect the change immediately.
+The current notification keeps its original selection. The next notification uses the updated registrations, even during the same commit.
+This rule also applies to changes made by the notification logger.
+
+For example, a one-shot handler can unregister itself before processing its payload.
+
+```c++
+connection->set_notification_handler(
+   "events",
+   [ weak = std::weak_ptr( connection ), prefix = std::string( "Event " ) ]( const char* payload ) {
+      if( const auto c = weak.lock() ) {
+         c->reset_notification_handler( "events" );
+         std::cout << prefix << payload << '\n';
+      }
+   } );
+```
+
+The notification, channel name and payload are borrowed for the callback. Copy any bytes you need to retain.
+Capturing the connection by shared ownership can create a cycle and prevent its return to a pool.
+Keep the connection alive throughout delivery and avoid recursively processing notifications or issuing commands on the same connection.
+
 ### Asynchronous Notifications
 
 taoPQ delivers notifications automatically while processing database responses, including during commit. If a global or channel handler throws during automatic delivery, taoPQ continues with the remaining handlers and notifications and finishes processing the database response. The connection saves the first exception until you retrieve it. Further failures during this interval are discarded.
@@ -427,7 +456,7 @@ if( auto failure = connection->take_notification_exception() ) {
 
 For pooled connections, retrieve the exception before returning the connection to the pool. Returning it clears any pending failure.
 
-Explicit calls to `handle_notifications()` and `get_notifications()` propagate handler exceptions immediately and leave any previously saved exception untouched.
+Explicit calls to `handle_notifications()` and `get_notifications()` propagate handler exceptions immediately and leave any previously saved exception untouched. If the global handler throws during explicit delivery, the channel handler is skipped for that notification.
 
 ```c++
 void tao::pq::connection::handle_notifications();

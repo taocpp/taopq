@@ -555,7 +555,16 @@ namespace tao::pq
       return PQerrorMessage( m_pgconn.get() );
    }
 
-   auto connection::notification_handler( const std::string_view channel ) const -> std::function< void( const char* payload ) >
+   void connection::set_notification_handler( std::function< void( const notification& ) > handler )
+   {
+      if( !handler ) {
+         reset_notification_handler();
+         return;
+      }
+      m_notification_handler = std::make_shared< const global_handler >( std::move( handler ) );
+   }
+
+   auto connection::find_notification_handler( const std::string_view channel ) const -> std::shared_ptr< const channel_handler >
    {
       const auto it = m_notification_handlers.find( channel );
       if( it != m_notification_handlers.end() ) {
@@ -564,16 +573,31 @@ namespace tao::pq
       return {};
    }
 
+   auto connection::notification_handler( const std::string_view channel ) const -> std::function< void( const char* payload ) >
+   {
+      if( const auto handler = find_notification_handler( channel ) ) {
+         return *handler;
+      }
+      return {};
+   }
+
    void connection::set_notification_handler( const std::string_view channel, const std::function< void( const char* payload ) >& handler )
    {
-      m_notification_handlers[ std::string( channel ) ] = handler;
+      if( !handler ) {
+         reset_notification_handler( channel );
+         return;
+      }
+      std::string key( channel );
+      auto replacement = std::make_shared< const channel_handler >( handler );
+      // Release the old callable only after the map update has completed.
+      m_notification_handlers[ std::move( key ) ].swap( replacement );
    }
 
    void connection::reset_notification_handler( const std::string_view channel ) noexcept
    {
       const auto it = m_notification_handlers.find( channel );
       if( it != m_notification_handlers.end() ) {
-         m_notification_handlers.erase( it );
+         static_cast< void >( m_notification_handlers.extract( it ) );
       }
    }
 
@@ -758,13 +782,15 @@ namespace tao::pq
       };
       while( PGnotify* pgnotify = PQnotifies( m_pgconn.get() ) ) {
          const notification notify( pgnotify );
+         // Select both handlers before any callback can change the registrations.
+         const auto global = m_notification_handler;
+         const auto channel = find_notification_handler( notify.channel() );
          internal::connection_log( m_log ).invoke( &events::notification, *this, notify );
-         if( m_notification_handler ) {
-            invoke( m_notification_handler, notify );
+         if( global ) {
+            invoke( *global, notify );
          }
-         const auto it = m_notification_handlers.find( notify.channel() );
-         if( it != m_notification_handlers.end() ) {
-            invoke( it->second, notify.payload() );
+         if( channel ) {
+            invoke( *channel, notify.payload() );
          }
       }
    }
