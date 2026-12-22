@@ -441,7 +441,13 @@ connection->set_notification_handler(
 
 The notification, channel name and payload are borrowed for the callback. Copy any bytes you need to retain.
 Capturing the connection by shared ownership can create a cycle and prevent its return to a pool.
-Keep the connection alive throughout delivery and avoid recursively processing notifications or issuing commands on the same connection.
+taoPQ keeps the connection alive during delivery, even if a callback releases the last external owner.
+For a pooled connection this also delays its return until delivery has finished.
+Keep any other objects used by the callbacks alive independently.
+
+Calling `handle_notifications()` or `get_notifications()` recursively on the same connection throws `std::logic_error` before reading input or removing another notification.
+This applies during both automatic and explicit delivery, including the notification logger.
+You can process notifications on a different connection. Avoid issuing commands on the connection currently delivering notifications.
 
 ### Asynchronous Notifications
 
@@ -459,12 +465,14 @@ if( auto failure = connection->take_notification_exception() ) {
 For pooled connections, retrieve the exception before returning the connection to the pool. Returning it clears any pending failure.
 
 Explicit calls to `handle_notifications()` and `get_notifications()` propagate handler exceptions immediately and leave any previously saved exception untouched. If the global handler throws during explicit delivery, the channel handler is skipped for that notification.
+Later notifications remain available for the next call. These exception rules also apply to uncaught recursion errors in handlers.
 
 ```c++
 void tao::pq::connection::handle_notifications();
 ```
 
-When you don't have any statement to execute, you can call the `get_notifications()`-method which will actively query the server for new events.
+`handle_notifications()` processes notifications already buffered by libpq.
+`get_notifications()` first reads available input from the connection, then processes buffered notifications.
 
 ```c++
 void tao::pq::connection::get_notifications();

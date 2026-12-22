@@ -341,6 +341,93 @@ namespace
       connection->unlisten( "taopq_commit" );
    }
 
+   void check_recursive_delivery( tao::pq::connection& c, tao::pq::connection& sender )
+   {
+      c.listen( "taopq_recursive" );
+      int reads = 0;
+      int logged = 0;
+      int delivered = 0;
+      const auto log = std::make_shared< tao::pq::log >();
+      log->connection.consume_input.before = [ & ]( const auto& ) { ++reads; };
+      log->connection.notification = [ & ]( const auto&, const auto& ) {
+         const auto before = reads;
+         try {
+            c.get_notifications();
+            TEST_FAILED;
+         }
+         catch( const std::logic_error& ) {
+            TEST_ASSERT( reads == before );
+            ++logged;
+         }
+      };
+      c.set_log_handler( log );
+      c.set_notification_handler( [ & ]( const auto& ) {
+         sender.handle_notifications();
+         c.handle_notifications();
+      } );
+      c.set_notification_handler( "taopq_recursive", [ & ]( const char* ) { ++delivered; } );
+      c.notify( "taopq_recursive" );
+      TEST_ASSERT( logged == 1 && delivered == 1 );
+      const auto failure = c.take_notification_exception();
+      TEST_ASSERT( failure );
+      try {
+         std::rethrow_exception( failure );
+         TEST_FAILED;
+      }
+      catch( const std::logic_error& ) {
+         TEST_ASSERT( !c.take_notification_exception() );
+      }
+
+      sender.notify( "taopq_recursive" );
+      const auto end = std::chrono::steady_clock::now() + std::chrono::seconds( 2 );
+      try {
+         do {
+            c.get_notifications();
+         } while( std::chrono::steady_clock::now() < end );
+         TEST_FAILED;
+      }
+      catch( const std::logic_error& ) {
+         TEST_ASSERT( logged == 2 && delivered == 1 );
+      }
+      TEST_ASSERT( !c.take_notification_exception() );
+      c.reset_notification_handler();
+      c.get_notifications();
+      c.notify( "taopq_recursive" );
+      TEST_ASSERT( logged == 3 && delivered == 2 );
+      c.reset_log_handler();
+      c.reset_notification_handler( "taopq_recursive" );
+      c.unlisten( "taopq_recursive" );
+   }
+
+   void check_delivery_lifetime( const std::string& info, tao::pq::connection& sender )
+   {
+      const auto check = [ & ]( auto deliver ) {
+         auto c = tao::pq::connection::create( info );
+         const std::weak_ptr< tao::pq::connection > lifetime = c;
+         bool delivered = false;
+         c->set_notification_handler( [ & ]( const auto& ) {
+            c.reset();
+            TEST_ASSERT( !lifetime.expired() );
+         } );
+         c->listen( "taopq_lifetime", [ & ]( const char* ) {
+            TEST_ASSERT( !c && !lifetime.expired() );
+            delivered = true;
+         } );
+         sender.notify( "taopq_lifetime" );
+         const auto end = std::chrono::steady_clock::now() + std::chrono::seconds( 2 );
+         do {
+            deliver( *c );
+         } while( c && std::chrono::steady_clock::now() < end );
+         TEST_ASSERT( delivered && lifetime.expired() );
+      };
+      check( []( auto& c ) { c.get_notifications(); } );
+      check( []( auto& c ) {
+         c.consume_input();
+         c.handle_notifications();
+      } );
+      check( [ id = 0 ]( auto& c ) mutable { c.prepare( "lookup" + std::to_string( ++id ), "SELECT 1" ); } );
+   }
+
    void check_notification_delivery( const std::shared_ptr< tao::pq::connection_pool >& pool, const std::shared_ptr< tao::pq::connection >& sender )
    {
       {
@@ -372,6 +459,8 @@ namespace
       const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       check_handler_getters( connection_string );
       const auto connection = tao::pq::connection::create( connection_string );
+      check_delivery_lifetime( connection_string, *connection );
+      check_recursive_delivery( *tao::pq::connection::create( connection_string ), *connection );
       check_notification_logging( connection );
       check_self_removal( *connection );
       check_handler_snapshots( *connection );

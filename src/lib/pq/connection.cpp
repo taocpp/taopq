@@ -266,7 +266,7 @@ namespace tao::pq
 
             case poll::status::readable:
                consume_input();
-               dispatch_notifications( &m_notification_exception );
+               dispatch_notifications( notification_delivery::automatic );
                return;
 
                // LCOV_EXCL_START
@@ -319,12 +319,12 @@ namespace tao::pq
       // result is ready, before PQgetResult can advance to the next pipeline command.
       const bool pipelined = pipeline_status() != pq::pipeline_status::off;
       if( pipelined ) {
-         dispatch_notifications( &m_notification_exception );
+         dispatch_notifications( notification_delivery::automatic );
       }
       std::unique_ptr< PGresult, decltype( &PQclear ) > result( PQgetResult( m_pgconn.get() ), &PQclear );
       logger.result( &events::get_result, *this, result.get() );
       if( !pipelined ) {
-         dispatch_notifications( &m_notification_exception );
+         dispatch_notifications( notification_delivery::automatic );
       }
       return result;
    }
@@ -720,6 +720,8 @@ namespace tao::pq
       }
       m_streaming_mode = false;
 
+      // Prepared commands have no transaction to keep the connection alive during delivery.
+      const auto keep_alive = shared_from_this();
       const auto result = connection::get_result( end );
       if( !result ) {
          throw pq::error( "missing prepared statement response" );
@@ -756,19 +758,50 @@ namespace tao::pq
       connection::execute( "SELECT pg_notify( $1, $2 )", channel, payload );
    }
 
-   void connection::dispatch_notifications( std::exception_ptr* failure )
+   void connection::dispatch_notifications( const notification_delivery mode )
    {
+      if( m_dispatching_notifications ) {
+         if( mode == notification_delivery::automatic ) {
+            return;  // The outer loop will drain pending notifications.
+         }
+         throw std::logic_error( "recursive notification delivery" );
+      }
+      struct dispatch_guard
+      {
+         bool& active;
+
+         explicit dispatch_guard( bool& flag ) noexcept
+            : active( flag )
+         {
+            active = true;
+         }
+
+         dispatch_guard( const dispatch_guard& ) = delete;
+         dispatch_guard( dispatch_guard&& ) = delete;
+         void operator=( const dispatch_guard& ) = delete;
+         void operator=( dispatch_guard&& ) = delete;
+
+         ~dispatch_guard()
+         {
+            active = false;
+         }
+      };
+      const dispatch_guard guard{ m_dispatching_notifications };
+      if( mode == notification_delivery::read_input ) {
+         consume_input();
+      }
+
       // Automatic delivery must not interrupt a pending database response.
-      const auto invoke = [ failure ]( const auto& handler, const auto& argument ) {
+      const auto invoke = [ this, mode ]( const auto& handler, const auto& argument ) {
          try {
             handler( argument );
          }
          catch( ... ) {
-            if( !failure ) {
+            if( mode != notification_delivery::automatic ) {
                throw;
             }
-            if( !*failure ) {
-               *failure = std::current_exception();
+            if( !m_notification_exception ) {
+               m_notification_exception = std::current_exception();
             }
          }
       };
@@ -789,13 +822,12 @@ namespace tao::pq
 
    void connection::handle_notifications()
    {
-      dispatch_notifications( nullptr );
+      shared_from_this()->dispatch_notifications( notification_delivery::buffered );
    }
 
    void connection::get_notifications()
    {
-      consume_input();
-      handle_notifications();
+      shared_from_this()->dispatch_notifications( notification_delivery::read_input );
    }
 
    auto connection::socket() const -> int

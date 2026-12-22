@@ -77,6 +77,7 @@ namespace tao::pq
       std::uint64_t m_savepoint_id = 0;
       // libpq can retain a non-pipelined query's result mode until the next regular send.
       bool m_streaming_mode = false;
+      bool m_dispatching_notifications = false;
       bool m_discard_on_return = false;
       std::optional< std::chrono::milliseconds > m_timeout;
       std::function< poll::callback > m_poll;
@@ -106,7 +107,15 @@ namespace tao::pq
       void wait( const bool wait_for_write, const std::chrono::steady_clock::time_point end );
       void invalidate() noexcept;
       void cancel();
-      void dispatch_notifications( std::exception_ptr* failure );
+
+      enum class notification_delivery
+      {
+         automatic,
+         buffered,
+         read_input
+      };
+
+      void dispatch_notifications( notification_delivery mode );
 
       [[nodiscard]] auto get_result( const std::chrono::steady_clock::time_point end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
       auto prepare_impl( prepared id, const char* statement ) -> prepared;
