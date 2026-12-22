@@ -74,10 +74,18 @@ namespace tao::pq
          write( data, std::strlen( data ) );
       }
 
-      template< typename... Ts >
-      void write( Ts&&... ts )
+      template< typename T >
+         requires( sizeof( T ) == 1 )
+      void write( const T* data, const std::size_t size )
       {
-         const auto bv = pq::to_binary_view( std::forward< Ts >( ts )... );
+         // Validate the byte count before forming a view over the caller's buffer.
+         write( reinterpret_cast< const char* >( data ), size );
+      }
+
+      template< typename T >
+      void write( T&& data )
+      {
+         const auto bv = pq::to_binary_view( data );
          write( bv.data(), bv.size() );
       }
 

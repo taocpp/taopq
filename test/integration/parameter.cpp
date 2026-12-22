@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -68,6 +69,20 @@ namespace
 
       // open a connection to the database
       const auto conn = tao::pq::connection::create( connection_string );
+
+      {
+         const auto params = std::make_unique< tao::pq::parameter< PQ_QUERY_PARAM_MAX_LIMIT > >( 41 );
+         TEST_ASSERT( conn->execute( "SELECT $1::int + $2::int", *params, 1 ).as< int >() == 42 );
+         while( params->size() <= params->capacity() / 2 ) {
+            params->bind( *params );
+         }
+         try {
+            conn->execute( "SELECT 1", *params, *params );
+            TEST_FAILED;
+         }
+         catch( const std::length_error& ) {
+         }
+      }
 
       {
          const auto sql = "SELECT $1::int, $2::text";

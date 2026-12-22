@@ -55,6 +55,8 @@ namespace tao::pq
    template< std::size_t Max >
    class parameter
    {
+      static_assert( Max > 0 && Max <= PQ_QUERY_PARAM_MAX_LIMIT, "invalid PostgreSQL parameter capacity" );
+
    private:
       std::size_t m_pos = 0;
       // One owner per binding, which may supply several libpq columns.

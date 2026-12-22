@@ -60,8 +60,12 @@ namespace tao::pq
       template< typename T = binary >
       auto read( const std::size_t size ) -> T;
 
-      template< typename... Ts >
-      void write( Ts&&... ts );
+      template< typename T >
+         requires( sizeof( T ) == 1 )
+      void write( const T* data, const std::size_t size );
+
+      template< typename T >
+      void write( T&& data );
 
       void resize( const std::int64_t size );
 
@@ -163,18 +167,24 @@ void tao::pq::large_object::write( const std::byte* data, const std::size_t size
 
 void tao::pq::large_object::write( const char* data );
 
-template< typename... Ts >
-void tao::pq::large_object::write( Ts&&... ts );
+template< typename T >
+   requires( sizeof( T ) == 1 )
+void tao::pq::large_object::write( const T* data, const std::size_t size );
+
+template< typename T >
+void tao::pq::large_object::write( T&& data );
 ```
 
 The first two methods write `size` bytes starting at `data` to the large object.
 
 The third method writes a zero-terminated string up to its terminator.
 
-The method template forwards its arguments to [`tao::pq::to_binary_view()`](Binary-Data.md), then writes the binary data to the large object.
-This allows all data types that are accepted by `tao::pq::to_binary_view()` to be written seamlessly into large objects.
+The pointer template accepts other one-byte element types, such as `unsigned char`.
+The single-argument template converts its input with [`tao::pq::to_binary_view()`](Binary-Data.md).
 
-If an error occurs an exception will be thrown.
+Each write accepts up to `INT_MAX` bytes. Larger requests throw `std::runtime_error` before calling libpq.
+If libpq reports a short write, taoPQ throws `std::runtime_error` with the actual and requested byte counts.
+Some data may already have been written. Roll back the transaction to discard it.
 
 ## Reading Data from a Large Object
 
@@ -205,7 +215,8 @@ The method template returns an object of type `T` sized to the bytes actually re
 * `std::string`
 * [`tao::pq::binary`](Binary-Data.md) aka `std::vector<std::byte>`
 
-Keep each request at or below `INT_MAX` bytes, the limit of libpq's large object read API. The overloads returning `std::string` or `tao::pq::binary` reject larger requests with `std::runtime_error` before allocating the destination or calling libpq.
+All read overloads reject requests larger than `INT_MAX` bytes with `std::runtime_error` before allocating a destination or calling libpq.
+Use multiple calls to read or write larger objects.
 
 If an error occurs an exception will be thrown.
 

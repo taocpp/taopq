@@ -45,10 +45,16 @@ auto find_user( tao::pq::connection& connection, const std::string& name )
 
 Placeholders work where SQL expects a value. To vary a table name, column name, or sort direction, select a statement with the desired SQL syntax.
 
+PostgreSQL accepts up to [65,535 parameters per statement](https://www.postgresql.org/docs/17/limits.html).
+The limit applies after expanding multi-column values such as pairs and tuples.
+For statements with only direct arguments, taoPQ checks the count at compile time.
+When combining dynamic lists with other arguments, taoPQ counts their bound positions and throws `std::length_error` before sending an oversized statement. Unused capacity does not count.
+
 ## Dynamic parameters
 
 Use `tao::pq::parameter< Max >` to build a parameter list before calling `execute()` or `send()`.
-`Max` defaults to 16. The static `capacity()` method returns this limit at compile time.
+`Max` defaults to 16 and must be between 1 and `PQ_QUERY_PARAM_MAX_LIMIT` (65,535), inclusive.
+The static `capacity()` method returns this limit at compile time.
 `size()` counts the SQL parameter positions currently bound, including NULLs. A pair of scalar values takes two positions.
 `empty()` returns `true` when no positions are bound. All three methods are `noexcept`.
 

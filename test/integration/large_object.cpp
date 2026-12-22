@@ -228,20 +228,38 @@ namespace
       {
          const auto transaction = connection->transaction();
          const auto oid = tao::pq::large_object::create( transaction );
-         tao::pq::large_object lo( transaction, oid, std::ios_base::out );
+         tao::pq::large_object lo( transaction, oid, std::ios_base::in | std::ios_base::out );
+         const auto log = std::make_shared< tao::pq::log >();
+         log->large_object.read.before = []( const auto&, int, std::size_t ) { TEST_FAILED; };
+         log->large_object.write.before = []( const auto&, int, std::size_t ) { TEST_FAILED; };
+         connection->set_log_handler( log );
          // A container length error or allocation failure must not satisfy this test.
-         const auto check_oversized_read = [ &lo ]< typename T > {
+         const auto check_oversized = []( const auto& transfer ) {
             try {
-               std::ignore = lo.read< T >( std::numeric_limits< std::size_t >::max() );
+               transfer();
                TEST_FAILED;
             }
             catch( const std::runtime_error& ) {
                return;
             }
          };
-         check_oversized_read.operator()< tao::pq::binary >();
-         check_oversized_read.operator()< std::string >();
+         constexpr auto limit = static_cast< std::size_t >( std::numeric_limits< int >::max() );
+         char buffer = 'a';
+         unsigned char byte = 'b';
+         for( const auto size : { limit + 1, std::numeric_limits< std::size_t >::max() } ) {
+            check_oversized( [ & ] { std::ignore = lo.read< tao::pq::binary >( size ); } );
+            check_oversized( [ & ] { std::ignore = lo.read< std::string >( size ); } );
+            check_oversized( [ & ] { std::ignore = lo.read( &buffer, size ); } );
+            check_oversized( [ & ] { lo.write( &buffer, size ); } );
+            check_oversized( [ & ] { lo.write( &byte, size ); } );
+         }
+         connection->reset_log_handler();
          TEST_ASSERT( lo.tell() == 0 );
+         lo.write( &buffer, 0 );
+         lo.write( &byte, 1 );
+         TEST_ASSERT( lo.seek( 0, std::ios_base::beg ) == 0 );
+         TEST_ASSERT( lo.read( &buffer, 1 ) == 1 );
+         TEST_ASSERT( buffer == 'b' );
       }
 
       {

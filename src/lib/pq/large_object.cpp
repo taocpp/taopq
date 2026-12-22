@@ -34,11 +34,11 @@ namespace tao::pq
          return ( ( ( m & std::ios_base::in ) != 0 ) ? INV_READ : 0 ) | ( ( ( m & std::ios_base::out ) != 0 ) ? INV_WRITE : 0 );
       }
 
-      // libpq rejects larger reads. Check before allocating the destination.
-      void check_read_size( const std::size_t size )
+      // Check before allocating a read buffer or passing a request to libpq.
+      void check_transfer_size( const std::size_t size )
       {
          if( !std::in_range< int >( size ) ) {
-            throw std::runtime_error( "tao::pq::large_object::read() failed: argument of lo_read exceeds integer range" );
+            throw std::runtime_error( "large object transfer size exceeds integer range" );
          }
       }
 
@@ -133,6 +133,7 @@ namespace tao::pq
 
    auto large_object::read( char* data, const std::size_t size ) -> std::size_t
    {
+      check_transfer_size( size );
       const auto result = read_noexcept( data, size );
       if( result == -1 ) {
          throw std::runtime_error( std::format( "tao::pq::large_object::read() failed: {}", m_transaction->connection()->error_message() ) );
@@ -143,9 +144,13 @@ namespace tao::pq
    void large_object::write( const char* data, const std::size_t size )
    {
       assert( m_transaction );
+      check_transfer_size( size );
       const auto result = logged_call< &events::write >( *m_transaction->connection(), [ data ]( PGconn* c, int fd, std::size_t bytes ) { return lo_write( c, fd, data, bytes ); }, m_fd, size );
       if( result == -1 ) {
          throw std::runtime_error( std::format( "tao::pq::large_object::write() failed: {}", m_transaction->connection()->error_message() ) );
+      }
+      if( !std::cmp_equal( result, size ) ) {
+         throw std::runtime_error( std::format( "tao::pq::large_object::write() wrote {} of {} bytes", result, size ) );
       }
    }
 
@@ -185,7 +190,7 @@ namespace tao::pq
    template<>
    auto large_object::read< std::string >( const std::size_t size ) -> std::string
    {
-      check_read_size( size );
+      check_transfer_size( size );
       std::string nrv;
       int result = 0;
       nrv.resize_and_overwrite( size, [ & ]( char* buf, std::size_t buf_size ) noexcept {
@@ -201,7 +206,7 @@ namespace tao::pq
    template<>
    auto large_object::read< binary >( const std::size_t size ) -> binary
    {
-      check_read_size( size );
+      check_transfer_size( size );
       binary nrv( size );
       nrv.resize( read( nrv ) );
       return nrv;

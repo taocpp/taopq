@@ -38,6 +38,24 @@ using mixed_indices = tao::pq::internal::gen< 0, 2, 0, 1, 3, 0 >;
 static_assert( std::same_as< mixed_indices::outer_sequence, std::index_sequence< 1, 1, 3, 4, 4, 4 > > );
 static_assert( std::same_as< mixed_indices::inner_sequence, std::index_sequence< 0, 1, 0, 0, 1, 2 > > );
 
+struct wide_parameter
+{};
+
+template<>
+struct tao::pq::parameter_traits< wide_parameter >
+   : tao::pq::parameter_traits< int >
+{
+   static constexpr std::size_t columns = PQ_QUERY_PARAM_MAX_LIMIT - 2;
+};
+
+template< typename... Ts >
+concept can_send = requires( tao::pq::transaction_base& tr, const Ts&... values ) {
+   tr.send( "SELECT 1", values... );
+};
+
+static_assert( can_send< wide_parameter, std::pair< int, int > > );
+static_assert( !can_send< wide_parameter, std::pair< int, int >, int > );
+static_assert( tao::pq::parameter< PQ_QUERY_PARAM_MAX_LIMIT >::capacity() == PQ_QUERY_PARAM_MAX_LIMIT );
 static_assert( tao::pq::parameter<>::capacity() == 16 );
 static_assert( tao::pq::parameter< 3 >::capacity() == 3 );
 static_assert( noexcept( std::declval< const tao::pq::parameter<>& >().size() ) );
