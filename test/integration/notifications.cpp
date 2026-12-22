@@ -82,6 +82,32 @@ namespace
       ++foo_counter;
    }
 
+   void check_notify_parameters( tao::pq::connection& c )
+   {
+      constexpr std::string_view channel = "taopq \"Mixed\" 'channel'";
+      std::vector< std::string > received;
+      c.listen( channel, [ & ]( const char* payload ) { received.emplace_back( payload ); } );
+
+      int queries = 0;
+      const auto log = std::make_shared< tao::pq::log >();
+      log->connection.send_query.before = [ & ]( const auto&, const std::string_view sql, const int count, const auto*, const auto* values, const auto&... ) {
+         TEST_ASSERT( sql == "SELECT pg_catalog.pg_notify( $1, $2 )" );
+         TEST_ASSERT( count == 2 );
+         TEST_ASSERT( values[ 1 ] != nullptr );
+         ++queries;
+      };
+      c.set_log_handler( log );
+      c.notify( channel );
+      c.notify( channel, "" );
+      c.notify( channel, "it's $1" );
+      c.reset_log_handler();
+      TEST_ASSERT( queries == 3 );
+      TEST_ASSERT( received == std::vector< std::string >{ "", "", "it's $1" } );
+
+      c.unlisten( channel );
+      c.reset_notification_handler( channel );
+   }
+
    void check_notification_logging( const std::shared_ptr< tao::pq::connection >& connection )
    {
       std::vector< std::string > events;
@@ -933,6 +959,7 @@ namespace
       check_connection_operations( *connection, *tao::pq::connection::create( connection_string ) );
       check_transaction_operations( *connection );
       check_copy_operations( *connection );
+      check_notify_parameters( *connection );
       check_notification_logging( connection );
       check_self_removal( *connection );
       check_handler_snapshots( *connection );

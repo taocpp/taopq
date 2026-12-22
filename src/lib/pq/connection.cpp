@@ -759,14 +759,9 @@ namespace tao::pq
       connection::execute( std::format( "UNLISTEN {}", connection::escape_identifier( channel ).get() ) );
    }
 
-   void connection::notify_impl( const std::string_view channel )
-   {
-      connection::execute( std::format( "NOTIFY {}", connection::escape_identifier( channel ).get() ) );
-   }
-
    void connection::notify_impl( const std::string_view channel, const std::string_view payload )
    {
-      connection::execute( "SELECT pg_notify( $1, $2 )", channel, payload );
+      connection::execute( "SELECT pg_catalog.pg_notify( $1, $2 )", channel, payload );
    }
 
    void connection::check_not_dispatching() const

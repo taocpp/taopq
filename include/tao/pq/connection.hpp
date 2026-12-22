@@ -122,7 +122,6 @@ namespace tao::pq
 
       void listen_impl( std::string_view channel );
       void unlisten_impl( std::string_view channel );
-      void notify_impl( std::string_view channel );
       void notify_impl( std::string_view channel, std::string_view payload );
 
       void check_not_dispatching() const;
@@ -337,7 +336,7 @@ namespace tao::pq
       template< text_type C >
       void notify( C&& channel )
       {
-         notify_impl( internal::checked_channel_name( channel ) );
+         notify_impl( internal::checked_channel_name( channel ), {} );
       }
 
       template< text_type C, text_type P >
