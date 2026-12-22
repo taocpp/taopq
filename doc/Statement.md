@@ -44,7 +44,12 @@ should pass a supported type directly. Let the compiler deduce the statement typ
 
 ### Text arguments
 
-The same validation applies to SQL text (including `prepare()`, pipelines and COPY), column names, and all three arguments to `connection::password()`.
+The `tao::pq::text_type` concept is available from `<tao/pq/text_type.hpp>` and `<tao/pq.hpp>`.
+It constrains the SQL argument of `prepare()`, column names and each argument of `connection::password()`.
+Pass the original string, pointer or array directly. Temporary strings are valid for the duration of the call.
+A `tao::pq::prepared` identifier satisfies `statement_type` but cannot be used as text.
+
+The same validation applies to ordinary SQL sent through `execute()`, `send()` and COPY.
 Invalid input throws `std::invalid_argument` before the operation starts. In particular, `connection_pool::execute()` checks SQL before borrowing a connection.
 
 | Argument | Interpretation |

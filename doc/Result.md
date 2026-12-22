@@ -29,11 +29,6 @@ We will first give the synopsis of everything, afterwards we will break down the
 ```c++
 namespace tao::pq
 {
-   namespace internal
-   {
-      class zsv;  // zero-terminated string view
-   }
-
    using null_t = decltype( null );
 
    class row;
@@ -62,7 +57,8 @@ namespace tao::pq
       auto columns() const noexcept -> std::size_t;
 
       auto name( const std::size_t column ) const -> std::string;
-      auto index( const internal::zsv in_name ) const -> std::size_t;
+      template< text_type T >
+      auto index( T&& in_name ) const -> std::size_t;
 
       // size of the result set
       bool empty() const noexcept;
@@ -201,7 +197,8 @@ namespace tao::pq
       auto columns() const noexcept -> std::size_t;
 
       auto name( const std::size_t column ) const -> std::string;
-      auto index( const internal::zsv in_name ) const -> std::size_t;
+      template< text_type T >
+      auto index( T&& in_name ) const -> std::size_t;
 
       // iteration
       auto begin() const -> const_iterator;
@@ -252,8 +249,10 @@ namespace tao::pq
       auto at( const std::size_t column ) const -> field;
       auto operator[]( const std::size_t column ) const noexcept -> field;
 
-      auto at( const internal::zsv in_name ) const -> field;
-      auto operator[]( const internal::zsv in_name ) const -> field;
+      template< text_type T >
+      auto at( T&& in_name ) const -> field;
+      template< text_type T >
+      auto operator[]( T&& in_name ) const -> field;
 
       friend void swap( row& lhs, row& rhs ) noexcept;
    };
@@ -370,7 +369,8 @@ Invalid text throws `std::invalid_argument`. A valid name that cannot be found t
 ```c++
 auto tao::pq::result::columns() const -> std::size_t;
 auto tao::pq::result::name( std::size_t column ) const -> std::string;
-auto tao::pq::result::index( tao::pq::internal::zsv name ) const -> std::size_t;
+template< tao::pq::text_type T >
+auto tao::pq::result::index( T&& name ) const -> std::size_t;
 ```
 
 Direct access to the data is provided by the `is_null()`- and `get()`-methods.
@@ -436,7 +436,8 @@ Given a row, you can query information about the fields with the same methods as
 ```c++
 auto tao::pq::row::columns() const -> std::size_t;
 auto tao::pq::row::name( std::size_t column ) const -> std::string;
-auto tao::pq::row::index( tao::pq::internal::zsv name ) const -> std::size_t;
+template< tao::pq::text_type T >
+auto tao::pq::row::index( T&& name ) const -> std::size_t;
 ```
 
 Direct access to the data is provided by the `is_null()`- and `get()`-methods.
@@ -495,7 +496,16 @@ This is enabled by the accessors `at()` and `operator[]`.
 ```c++
 auto tao::pq::row::at( std::size_t index ) const -> tao::pq::field;
 auto tao::pq::row::operator[]( std::size_t index ) const noexcept -> tao::pq::field;
+
+template< tao::pq::text_type T >
+auto tao::pq::row::at( T&& name ) const -> tao::pq::field;
+
+template< tao::pq::text_type T >
+auto tao::pq::row::operator[]( T&& name ) const -> tao::pq::field;
 ```
+
+For example, `row[ 0 ]` selects the first column and `row[ "email" ]` looks up the column named `email`.
+The name is needed only during lookup. The resulting field still borrows its data from the result.
 
 More conversion methods will be discussed later, after we have covered the basics for fields.
 

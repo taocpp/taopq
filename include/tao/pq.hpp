@@ -16,6 +16,7 @@
 #include <tao/pq/pipeline.hpp>
 #include <tao/pq/prepared.hpp>
 #include <tao/pq/statement_type.hpp>
+#include <tao/pq/text_type.hpp>
 #include <tao/pq/transaction.hpp>
 
 #include <tao/pq/parameter.hpp>

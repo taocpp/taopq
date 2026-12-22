@@ -63,7 +63,6 @@ namespace
    static_assert( check_statement_type< volatile char*, false >() );
    static_assert( check_statement_type< const char ( & )[], false >() );
    static_assert( check_statement_type< tao::pq::internal::statement, false >() );
-   static_assert( check_statement_type< tao::pq::internal::zsv, false >() );
 
    void check_invalid( const auto& make_name )
    {

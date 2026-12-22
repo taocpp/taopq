@@ -30,6 +30,7 @@ taopq_add_tests(unit
   result_type
   sqlstate
   strtox
+  text_type
 )
 
 if(TAOPQ_TEST_UBSAN)

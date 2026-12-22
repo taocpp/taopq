@@ -7,8 +7,8 @@
 
 #include <stdexcept>
 
-#include <tao/pq/internal/zsv.hpp>
 #include <tao/pq/prepared.hpp>
+#include <tao/pq/text_type.hpp>
 
 namespace tao::pq::internal
 {
@@ -18,8 +18,9 @@ namespace tao::pq::internal
       const char* value;
       bool is_prepared = false;
 
-      explicit statement( const zsv sql ) noexcept
-         : value( sql.value )
+      template< text_type T >
+      explicit statement( T& sql )
+         : value( checked_c_str( sql ) )
       {}
 
       explicit statement( const prepared& id )

@@ -670,7 +670,7 @@ namespace tao::pq
       return direct()->pipeline();
    }
 
-   auto connection::prepare( std::string name, const internal::zsv statement ) -> prepared
+   auto connection::prepare_impl( std::string&& name, const char* statement ) -> prepared
    {
       prepared id( std::move( name ) );
       if( pipeline_status() != pq::pipeline_status::off ) {
@@ -789,7 +789,7 @@ namespace tao::pq
       return fd;
    }
 
-   auto connection::password( const internal::zsv passwd, const internal::zsv user, const internal::zsv algorithm ) -> std::string
+   auto connection::password_impl( const char* passwd, const char* user, const char* algorithm ) -> std::string
    {
       const std::unique_ptr< char, decltype( &PQfreemem ) > buffer( PQencryptPasswordConn( m_pgconn.get(), passwd, user, algorithm ), &PQfreemem );
       if( !buffer ) {

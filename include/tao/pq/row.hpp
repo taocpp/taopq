@@ -17,9 +17,9 @@
 #include <tao/pq/field.hpp>
 #include <tao/pq/internal/demangle.hpp>
 #include <tao/pq/internal/view_iterator.hpp>
-#include <tao/pq/internal/zsv.hpp>
 #include <tao/pq/is_aggregate.hpp>
 #include <tao/pq/result_traits.hpp>
+#include <tao/pq/text_type.hpp>
 
 namespace tao::pq
 {
@@ -48,6 +48,7 @@ namespace tao::pq
       void ensure_column( const std::size_t column ) const;
 
    private:
+      [[nodiscard]] auto index_impl( const char* in_name ) const -> std::size_t;
       [[nodiscard]] auto get_nullable( std::size_t column ) const -> const char*;
 
    public:
@@ -59,7 +60,12 @@ namespace tao::pq
       }
 
       [[nodiscard]] auto name( const std::size_t column ) const -> std::string;
-      [[nodiscard]] auto index( const internal::zsv in_name ) const -> std::size_t;
+
+      template< text_type T >
+      [[nodiscard]] auto index( T&& in_name ) const -> std::size_t
+      {
+         return index_impl( internal::checked_c_str( in_name ) );
+      }
 
       using value_type = field;
       using size_type = std::size_t;
@@ -186,13 +192,15 @@ namespace tao::pq
          return { *this, column };
       }
 
-      [[nodiscard]] auto at( const internal::zsv in_name ) const -> field
+      template< text_type T >
+      [[nodiscard]] auto at( T&& in_name ) const -> field
       {
          // row::index does the necessary checks, so we forward to operator[]
          return ( *this )[ row::index( in_name ) ];
       }
 
-      [[nodiscard]] auto operator[]( const internal::zsv in_name ) const -> field
+      template< text_type T >
+      [[nodiscard]] auto operator[]( T&& in_name ) const -> field
       {
          return ( *this )[ row::index( in_name ) ];
       }

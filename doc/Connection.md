@@ -8,11 +8,6 @@ A connection object manages [transactions](Transaction.md), handles [error repor
 ```c++
 namespace tao::pq
 {
-   namespace internal
-   {
-      struct zsv;  // zero-terminated string view
-   }
-
    class prepared;
 
    namespace poll
@@ -108,7 +103,8 @@ namespace tao::pq
       void reset_timeout() noexcept;
 
       // prepared statements
-      auto prepare( std::string name, const internal::zsv statement ) -> prepared;
+      template< text_type T >
+      auto prepare( std::string name, T&& statement ) -> prepared;
       void deallocate( const std::string_view name );
       void deallocate( const prepared& id );
 
@@ -152,6 +148,9 @@ namespace tao::pq
       void set_log_handler( std::shared_ptr< const tao::pq::log > log ) noexcept;
       void reset_log_handler() noexcept;
 
+      template< text_type P, text_type U, text_type A = const char* >
+      auto password( P&& passwd, U&& user, A&& algorithm = "scram-sha-256" ) -> std::string;
+
       // access underlying connection pointer from libpq
       auto underlying_raw_ptr() noexcept -> PGconn*;
       auto underlying_raw_ptr() const noexcept -> const PGconn*;
@@ -166,7 +165,8 @@ namespace tao::pq
 ```
 
 The SQL argument to `prepare()` and the password, user and algorithm arguments to `password()` follow the
-[text argument rules](Statement.md#text-arguments). Validation errors omit the supplied values.
+[text argument rules](Statement.md#text-arguments). Each argument can use a different supported text type.
+Omitting the algorithm selects `"scram-sha-256"`. Text validation errors omit the supplied values.
 
 ## Creating a Connection
 
@@ -262,7 +262,8 @@ Prepared statements only last for the duration of a connection, and are bound to
 You can [prepare➚](https://www.postgresql.org/docs/current/sql-prepare.html) a statement by calling the `prepare()`-method.
 
 ```c++
-auto tao::pq::connection::prepare( std::string name, tao::pq::internal::zsv statement ) -> tao::pq::prepared;
+template< tao::pq::text_type T >
+auto tao::pq::connection::prepare( std::string name, T&& statement ) -> tao::pq::prepared;
 ```
 
 Pass the name and SQL text. On success, `prepare()` returns an owning [prepared statement identifier](Statement.md#prepared-statements).

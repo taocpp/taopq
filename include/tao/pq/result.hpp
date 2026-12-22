@@ -23,9 +23,9 @@
 
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/view_iterator.hpp>
-#include <tao/pq/internal/zsv.hpp>
 #include <tao/pq/result_status.hpp>
 #include <tao/pq/row.hpp>
+#include <tao/pq/text_type.hpp>
 
 namespace tao::pq
 {
@@ -48,6 +48,7 @@ namespace tao::pq
       const std::size_t m_rows;
 
       void check_row( const std::size_t row ) const;
+      [[nodiscard]] auto index_impl( const char* in_name ) const -> std::size_t;
       [[nodiscard]] auto get_nullable( std::size_t row, std::size_t column ) const -> const char*;
 
       explicit result( PGresult* pgresult );
@@ -63,7 +64,12 @@ namespace tao::pq
       }
 
       [[nodiscard]] auto name( const std::size_t column ) const -> std::string;
-      [[nodiscard]] auto index( const internal::zsv in_name ) const -> std::size_t;
+
+      template< text_type T >
+      [[nodiscard]] auto index( T&& in_name ) const -> std::size_t
+      {
+         return index_impl( internal::checked_c_str( in_name ) );
+      }
 
       [[nodiscard]] auto size() const noexcept -> std::size_t
       {

@@ -10,7 +10,6 @@
 #include <stdexcept>
 #include <string>
 
-#include <tao/pq/internal/zsv.hpp>
 #include <tao/pq/result.hpp>
 
 namespace tao::pq
@@ -41,10 +40,10 @@ namespace tao::pq
       return m_result->name( m_offset + column );
    }
 
-   auto row::index( const internal::zsv in_name ) const -> std::size_t
+   auto row::index_impl( const char* in_name ) const -> std::size_t
    {
       assert( m_result );
-      const std::size_t n = m_result->index( in_name );
+      const std::size_t n = m_result->index_impl( in_name );
       if( n >= m_offset ) {
          if( n - m_offset < m_columns ) {
             return n - m_offset;
@@ -58,7 +57,7 @@ namespace tao::pq
             }
          }
       }
-      throw std::out_of_range( std::format( "column not found: {}", static_cast< const char* >( in_name ) ) );
+      throw std::out_of_range( std::format( "column not found: {}", in_name ) );
    }
 
    auto row::is_null( const std::size_t column ) const -> bool

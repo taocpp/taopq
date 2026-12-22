@@ -15,7 +15,6 @@
 
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/from_chars.hpp>
-#include <tao/pq/internal/zsv.hpp>
 
 namespace tao::pq
 {
@@ -83,12 +82,12 @@ namespace tao::pq
       return PQfname( m_pgresult.get(), static_cast< int >( column ) );
    }
 
-   auto result::index( const internal::zsv in_name ) const -> std::size_t
+   auto result::index_impl( const char* in_name ) const -> std::size_t
    {
       const int column = PQfnumber( m_pgresult.get(), in_name );
       if( column < 0 ) {
          assert( column == -1 );
-         throw std::out_of_range( std::format( "column '{}' not found", in_name.value ) );
+         throw std::out_of_range( std::format( "column '{}' not found", in_name ) );
       }
       return column;
    }

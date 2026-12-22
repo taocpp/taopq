@@ -6,7 +6,6 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
-#include <cstddef>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -19,16 +18,6 @@ namespace
 {
    using namespace tao::pq;
    using namespace std::string_literals;
-
-   template< typename T >
-   concept column_name = requires( const result& r, const T& name ) {
-      r.index( name );
-   };
-
-   static_assert( column_name< const char* > );
-   static_assert( column_name< std::string > );
-   static_assert( !column_name< std::nullptr_t > );
-   static_assert( !column_name< std::string_view > );
 
    void check_invalid( const auto& operation )
    {
@@ -67,6 +56,8 @@ namespace
       check_invalid( [ & ] { conn.execute( "SELECT 1\0" ); } );
       check_invalid( [ & ] { conn.execute( "SELECT 1\0ignored", 42 ); } );
       check_invalid( [ & ] { conn.prepare( "lookup", "SELECT 1\0ignored"s ); } );
+      check_invalid( [ & ] { conn.prepare( "lookup", missing ); } );
+      check_invalid( [ & ] { conn.prepare( "lookup", buffer ); } );
 
       const auto sql = "SELECT 1\0ignored"s;
       {
@@ -88,6 +79,8 @@ namespace
       char query[ 64 ] = "SELECT 42";
       query[ 12 ] = 'x';  // Unused buffer capacity.
       TEST_ASSERT( conn.execute( query ).as< int >() == 42 );
+      const auto lookup = conn.prepare( "lookup", query );
+      TEST_ASSERT( conn.execute( lookup ).as< int >() == 42 );
       const char* pointer = "SELECT 43\0ignored";
       TEST_ASSERT( conn.execute( pointer ).as< int >() == 43 );
       TEST_ASSERT( conn.execute( std::string( "SELECT 44" ) ).as< int >() == 44 );
@@ -121,7 +114,11 @@ namespace
       check_invalid( [ & ] { std::ignore = row.at( "answer\0ignored" ); } );
       check_invalid( [ & ] { std::ignore = row[ name ]; } );
       char buffer[ 16 ] = "answer";
+      TEST_ASSERT( result.index( buffer ) == 0 );
+      TEST_ASSERT( row.index( std::string( "answer" ) ) == 0 );
+      TEST_ASSERT( row.at( buffer ).as< int >() == 42 );
       TEST_ASSERT( row[ buffer ].as< int >() == 42 );
+      TEST_ASSERT( row.at( 0 ).as< int >() == 42 );
       TEST_ASSERT( row[ 0 ].as< int >() == 42 );
    }
 
@@ -136,6 +133,11 @@ namespace
       check_sql( *conn );
       check_pipeline( *conn );
       check_names( *conn );
+      char user[ 16 ] = "user";
+      const char* algorithm = "scram-sha-256";
+      TEST_ASSERT( conn->password( std::string( "password" ), user ).starts_with( "SCRAM-SHA-256$" ) );
+      TEST_ASSERT( conn->password( "password", user, algorithm ).starts_with( "SCRAM-SHA-256$" ) );
+
       const auto invalid = "secret\0ignored"s;
       check_invalid( [ & ] { std::ignore = conn->password( invalid, "user" ); } );
       check_invalid( [ & ] { std::ignore = conn->password( "password", invalid ); } );

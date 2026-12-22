@@ -23,7 +23,6 @@
 #include <tao/pq/connection_status.hpp>
 #include <tao/pq/internal/poll.hpp>
 #include <tao/pq/internal/statement.hpp>
-#include <tao/pq/internal/zsv.hpp>
 #include <tao/pq/isolation_level.hpp>
 #include <tao/pq/log.hpp>
 #include <tao/pq/notification.hpp>
@@ -33,6 +32,7 @@
 #include <tao/pq/prepared.hpp>
 #include <tao/pq/result_status.hpp>
 #include <tao/pq/statement_type.hpp>
+#include <tao/pq/text_type.hpp>
 #include <tao/pq/transaction.hpp>
 #include <tao/pq/transaction_base.hpp>
 #include <tao/pq/transaction_status.hpp>
@@ -105,6 +105,8 @@ namespace tao::pq
       void dispatch_notifications( std::exception_ptr* failure );
 
       [[nodiscard]] auto get_result( const std::chrono::steady_clock::time_point end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
+      auto prepare_impl( std::string&& name, const char* statement ) -> prepared;
+      [[nodiscard]] auto password_impl( const char* passwd, const char* user, const char* algorithm ) -> std::string;
       void finish_prepared_command( int sent, std::chrono::steady_clock::time_point end );
       void consume_empty_result( const std::chrono::steady_clock::time_point end );
 
@@ -245,7 +247,12 @@ namespace tao::pq
 
       [[nodiscard]] auto pipeline() -> std::shared_ptr< pq::pipeline >;
 
-      auto prepare( std::string name, const internal::zsv statement ) -> prepared;
+      template< text_type T >
+      auto prepare( std::string name, T&& statement ) -> prepared
+      {
+         return prepare_impl( std::move( name ), internal::checked_c_str( statement ) );
+      }
+
       void deallocate( const std::string_view name );
 
       void deallocate( const prepared& id )
@@ -292,7 +299,11 @@ namespace tao::pq
          m_timeout = std::nullopt;
       }
 
-      [[nodiscard]] auto password( const internal::zsv passwd, const internal::zsv user, const internal::zsv algorithm = "scram-sha-256" ) -> std::string;
+      template< text_type P, text_type U, text_type A = const char* >
+      [[nodiscard]] auto password( P&& passwd, U&& user, A&& algorithm = "scram-sha-256" ) -> std::string
+      {
+         return password_impl( internal::checked_c_str( passwd ), internal::checked_c_str( user ), internal::checked_c_str( algorithm ) );
+      }
 
       [[nodiscard]] auto underlying_raw_ptr() noexcept -> PGconn*
       {
