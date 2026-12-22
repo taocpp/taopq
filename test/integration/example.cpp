@@ -26,16 +26,16 @@ namespace
       conn->execute( "CREATE TABLE tao_example ( name TEXT PRIMARY KEY, age INTEGER NOT NULL )" );
 
       // prepare statements
-      conn->prepare( "insert_user", "INSERT INTO tao_example ( name, age ) VALUES ( $1, $2 )" );
+      const auto insert_user = conn->prepare( "insert_user", "INSERT INTO tao_example ( name, age ) VALUES ( $1, $2 )" );
 
       {
          // begin transaction
          const auto tr = conn->transaction();
 
          // execute previously prepared statements
-         tr->execute( "insert_user", "Daniel", 42 );
-         tr->execute( "insert_user", "Tom", 41 );
-         tr->execute( "insert_user", "Jerry", 29 );
+         tr->execute( insert_user, "Daniel", 42 );
+         tr->execute( insert_user, "Tom", 41 );
+         tr->execute( insert_user, "Jerry", 29 );
 
          // commit transaction
          tr->commit();

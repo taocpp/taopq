@@ -1,0 +1,90 @@
+// Copyright (c) 2026 Daniel Frey and Dr. Colin Hirsch
+// Distributed under the Boost Software License, Version 1.0.
+// (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
+
+#include "utils/getenv.hpp"
+#include "utils/macros.hpp"
+#include "utils/run.hpp"
+
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <tao/pq.hpp>
+
+namespace
+{
+   using namespace tao::pq::literals;
+
+   void check_missing( const auto& operation )
+   {
+      try {
+         operation();
+         TEST_FAILED;
+      }
+      catch( const tao::pq::invalid_sql_statement_name& e ) {
+         TEST_ASSERT( e.sqlstate == "26000" );
+      }
+   }
+
+   void run()
+   {
+      const auto info = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+      const auto conn = tao::pq::connection::create( info );
+      const auto begin = conn->prepare( "BEGIN", "SELECT 42" );
+      TEST_ASSERT( begin.name() == "BEGIN" );
+
+      std::vector< std::string > events;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.send_query.before = [ & ]( const auto&, std::string_view sql, const auto&... ) {
+         TEST_ASSERT( sql == "BEGIN" );
+         events.emplace_back( "sql" );
+      };
+      logger->connection.send_query_prepared.before = [ & ]( const auto&, std::string_view name, const auto&... ) {
+         TEST_ASSERT( name == "BEGIN" );
+         events.emplace_back( "prepared" );
+      };
+      conn->set_log_handler( logger );
+      conn->execute( "BEGIN" );
+      TEST_ASSERT( conn->transaction_status() == tao::pq::transaction_status::in_transaction );
+      TEST_ASSERT( conn->execute( begin ).as< int >() == 42 );
+      conn->reset_log_handler();
+      TEST_ASSERT( events == std::vector< std::string >{ "sql", "prepared" } );
+      conn->execute( "ROLLBACK" );
+
+      conn->execute( "DEALLOCATE ALL" );
+      check_missing( [ & ] { conn->execute( begin ); } );
+      TEST_ASSERT( conn->is_idle() );
+      check_missing( [ & ] { conn->deallocate( begin ); } );
+
+      conn->execute( "PREPARE answer(int) AS SELECT $1 + 1" );
+      TEST_ASSERT( conn->execute( "answer"_prepared, 41 ).as< int >() == 42 );
+      conn->deallocate( "answer" );
+      check_missing( [ & ] { conn->execute( "answer"_prepared, 41 ); } );
+      conn->prepare( "answer", "SELECT 17" );
+      const auto other_name = [ & ] {
+         const auto other = tao::pq::connection::create( info );
+         const auto id = other->prepare( "answer", "SELECT 23" );
+         TEST_ASSERT( other->execute( id ).as< int >() == 23 );
+         return id;
+      }();
+      TEST_ASSERT( conn->execute( other_name ).as< int >() == 17 );
+
+      conn->execute( "CREATE TEMP TABLE prepared_copy ( n INTEGER )" );
+      const auto write = conn->prepare( "write_rows", "COPY prepared_copy FROM STDIN" );
+      const auto read = conn->prepare( "read_rows", "COPY prepared_copy TO STDOUT" );
+      tao::pq::table_writer writer( conn->direct(), write );
+      writer.insert( 42 );
+      TEST_ASSERT( writer.commit() == 1 );
+      tao::pq::table_reader reader( conn->direct(), read );
+      TEST_ASSERT( reader.get_row() );
+      TEST_ASSERT( reader.row().as< int >() == 42 );
+      TEST_ASSERT( !reader.get_row() );
+   }
+}  // namespace
+
+auto main() -> int
+{
+   return tao::pq::internal::run_test( run );
+}

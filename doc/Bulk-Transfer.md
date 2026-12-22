@@ -2,7 +2,7 @@
 
 Use `tao::pq::table_writer` to send rows with `COPY FROM STDIN` and `tao::pq::table_reader` to receive rows with `COPY TO STDOUT`. Use PostgreSQL's default text COPY format with the typed row APIs.
 
-Both constructors require the current transaction. Passing a completed transaction or a parent with an active subtransaction throws `std::logic_error` before sending the COPY statement.
+Both constructors accept SQL strings or [prepared identifiers](Statement.md#prepared-statements) and require the current transaction. Passing a completed transaction or a parent with an active subtransaction throws `std::logic_error` before sending the COPY statement.
 
 ## Writing Rows
 
@@ -104,7 +104,7 @@ namespace tao::pq
 {
    namespace internal
    {
-      class zsv;  // zero-terminated string view
+      struct statement;
    }
 
    class transaction;
@@ -113,7 +113,7 @@ namespace tao::pq
    {
    public:
       template< typename... As >
-      table_writer( const std::shared_ptr< transaction >& transaction, const internal::zsv statement, As&&... as );
+      table_writer( const std::shared_ptr< transaction >& transaction, const internal::statement statement, As&&... as );
 
       ~table_writer();
 
@@ -142,7 +142,7 @@ namespace tao::pq
       class const_iterator;
 
       template< typename... As >
-      table_reader( const std::shared_ptr< transaction >& transaction, const internal::zsv statement, As&&... as );
+      table_reader( const std::shared_ptr< transaction >& transaction, const internal::statement statement, As&&... as );
 
       ~table_reader();
 

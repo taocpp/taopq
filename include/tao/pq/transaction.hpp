@@ -11,7 +11,7 @@
 
 #include <libpq-fe.h>
 
-#include <tao/pq/internal/zsv.hpp>
+#include <tao/pq/internal/statement.hpp>
 #include <tao/pq/parameter.hpp>
 #include <tao/pq/transaction_base.hpp>
 
@@ -47,7 +47,7 @@ namespace tao::pq
       [[nodiscard]] auto pipeline() -> std::shared_ptr< pq::pipeline >;
 
       template< parameter_type... As >
-      auto execute( const internal::zsv statement, As&&... as )
+      auto execute( const internal::statement statement, As&&... as )
       {
          const auto start = std::chrono::steady_clock::now();
          transaction_base::send( statement, std::forward< As >( as )... );

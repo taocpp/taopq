@@ -1,7 +1,7 @@
 # Connection
 
 All communication with a database server is handled through a connection, represented by the `tao::pq::connection` type in taoPQ.
-A connection object manages [transactions](Transaction.md), handles [error reporting](Error-Handling.md), and maintains its own set of prepared statements.
+A connection object manages [transactions](Transaction.md), handles [error reporting](Error-Handling.md), and provides access to the PostgreSQL session’s prepared statements.
 
 ## Synopsis
 
@@ -10,8 +10,11 @@ namespace tao::pq
 {
    namespace internal
    {
-      class zsv;  // zero-terminated string view
+      struct statement;
+      struct zsv;  // zero-terminated string view
    }
+
+   class prepared;
 
    namespace poll
    {
@@ -103,12 +106,13 @@ namespace tao::pq
       void reset_timeout() noexcept;
 
       // prepared statements
-      void prepare( std::string name, const internal::zsv statement );
+      auto prepare( std::string name, const internal::zsv statement ) -> prepared;
       void deallocate( const std::string_view name );
+      void deallocate( const prepared& id );
 
       // direct statement execution
       template< typename... As >
-      auto execute( const internal::zsv statement, As&&... as )
+      auto execute( const internal::statement statement, As&&... as )
       {
          return direct()->execute( statement, std::forward< As >( as )... );
       }
@@ -235,10 +239,11 @@ Prepared statements only last for the duration of a connection, and are bound to
 You can [prepare➚](https://www.postgresql.org/docs/current/sql-prepare.html) a statement by calling the `prepare()`-method.
 
 ```c++
-void tao::pq::connection::prepare( std::string name, tao::pq::internal::zsv statement );
+auto tao::pq::connection::prepare( std::string name, tao::pq::internal::zsv statement ) -> tao::pq::prepared;
 ```
 
-It takes two parameters, the name of the prepared statement and the SQL statement itself.
+Pass the name and SQL text. On success, `prepare()` returns an owning [prepared statement identifier](Statement.md#prepared-statements).
+You may ignore the return value and later use `tao::pq::prepared( "name" )` or `"name"_prepared` with `using namespace tao::pq::literals;`.
 Prepare statements before entering pipeline mode or after leaving it.
 In pipeline mode, `prepare()` throws `std::logic_error` without sending a command or reading queued results.
 taoPQ limits the name to classic C-style identifiers, i.e. a non-empty sequence of digits, underscores, and lowercase and uppercase Latin letters.
@@ -250,18 +255,23 @@ To deallocate a prepared statement, call the `deallocate()`-method.
 
 ```c++
 void tao::pq::connection::deallocate( std::string_view name );
+void tao::pq::connection::deallocate( const tao::pq::prepared& id );
 ```
 
-Using the `prepare()`- and `deallocate()`-methods makes taoPQ's connection object aware of the names of the prepared statements.
-This allows the [execution](Statement.md) of those prepared statements transparently via an `execute()`-method.
+Both overloads execute SQL `DEALLOCATE`. If the name does not exist, PostgreSQL reports SQLSTATE `26000` and taoPQ throws `tao::pq::invalid_sql_statement_name`.
 
 ### Manually Prepared Statements
 
-You can prepare statements manually by executing [`PREPARE`➚](https://www.postgresql.org/docs/current/sql-prepare.html) statements directly via the `execute()`-method.
-Those prepared statements live on the same connection, but they behave differently from statements registered via `prepare()`.
-You can only execute them by issuing [`EXECUTE`➚](https://www.postgresql.org/docs/current/sql-execute.html) statements directly via the `execute()`-method, and you can only deallocate them by issuing [`DEALLOCATE`➚](https://www.postgresql.org/docs/current/sql-deallocate.html) statements directly via the `execute()`-method.
+PostgreSQL tracks prepared statements for the session. taoPQ keeps no registry.
+Names created with SQL [`PREPARE`➚](https://www.postgresql.org/docs/current/sql-prepare.html) can be used with the same execution and deallocation APIs, subject to the identifier rules above.
+Use the exact server-side spelling. PostgreSQL folds unquoted SQL names to lower case.
 
-:point_up: We recommend using the methods offered by taoPQ's `connection` type.
+```c++
+connection->execute( "PREPARE answer(int) AS SELECT $1 + 1" );
+const tao::pq::prepared answer( "answer" );
+const int value = connection->execute( answer, 41 ).as< int >();
+connection->deallocate( answer );
+```
 
 ## Checking Status
 

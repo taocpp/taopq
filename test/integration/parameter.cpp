@@ -86,16 +86,18 @@ namespace
 
       {
          const auto sql = "SELECT $1::int, $2::text";
-         conn->prepare( "check_lengths", sql );
+         const auto check_lengths = conn->prepare( "check_lengths", sql );
          const auto tr = conn->transaction();
-         for( const auto* statement : { sql, "check_lengths" } ) {
+         const auto check = [ & ]( const auto& statement ) {
             try {
                tr->execute( statement, 1, invalid_binary_length{} );
                TEST_FAILED;
             }
             catch( const std::length_error& ) {
             }
-         }
+         };
+         check( sql );
+         check( check_lengths );
 
          tao::pq::parameter< 3 > params( 42 );
          TEST_THROWS( params.bind( 1, invalid_binary_length{} ) );
@@ -163,18 +165,18 @@ namespace
          using bytes = std::optional< tao::pq::binary_view >;
          const auto sql = "SELECT $1::text = '' AND octet_length($2::bytea) = 0 AND $3::text IS NULL AND $4::bytea IS NULL";
          TEST_ASSERT( conn->execute( sql, std::string_view{}, tao::pq::binary{}, tao::pq::null, bytes{} ).as< bool >() );
-         conn->prepare( "empty_values", sql );
-         TEST_ASSERT( conn->execute( "empty_values", text( std::in_place ), bytes( std::in_place ), text{}, bytes{} ).as< bool >() );
+         const auto empty_values = conn->prepare( "empty_values", sql );
+         TEST_ASSERT( conn->execute( empty_values, text( std::in_place ), bytes( std::in_place ), text{}, bytes{} ).as< bool >() );
       }
 
       {
          const std::string input( "a\0b", 3 );
          const std::string_view view( input );
          const auto sql = "SELECT $1::text";
-         conn->prepare( "checked_text", sql );
+         const auto checked_text = conn->prepare( "checked_text", sql );
          const auto tr = conn->transaction();
          TEST_THROWS( tr->execute( sql, '\0' ) );
-         TEST_THROWS( tr->execute( "checked_text", view ) );
+         TEST_THROWS( tr->execute( checked_text, view ) );
          TEST_THROWS( tr->execute( "SELECT $1::text[]", std::vector< std::string >{ input } ) );
 
          tao::pq::parameter< 2 > params( "original" );
@@ -182,7 +184,7 @@ namespace
          TEST_THROWS( params.reset( "replacement", view ) );
          TEST_ASSERT( tr->execute( sql, params ).as< std::string >() == "original" );
          TEST_ASSERT( tr->execute( sql, input.c_str() ).as< std::string >() == "a" );
-         TEST_ASSERT( tr->execute( "checked_text", view.substr( 0, 1 ) ).as< std::string >() == "a" );
+         TEST_ASSERT( tr->execute( checked_text, view.substr( 0, 1 ) ).as< std::string >() == "a" );
          TEST_ASSERT( tr->execute( "SELECT $1::bytea", tao::pq::to_binary_view( view ) ).as< tao::pq::binary >() == tao::pq::to_binary( input ) );
          tr->commit();
       }
@@ -264,7 +266,7 @@ namespace
       conn->execute( "CREATE TABLE tao_parameter_test ( name TEXT PRIMARY KEY, age INTEGER NOT NULL )" );
 
       // prepare statements
-      conn->prepare( "insert_user", "INSERT INTO tao_parameter_test ( name, age ) VALUES ( $1, $2 )" );
+      const auto insert_user = conn->prepare( "insert_user", "INSERT INTO tao_parameter_test ( name, age ) VALUES ( $1, $2 )" );
 
       {
          // begin transaction
@@ -273,11 +275,11 @@ namespace
          // execute previously prepared statements
          {
             tao::pq::parameter p( "Daniel", 42 );
-            tr->execute( "insert_user", p );
+            tr->execute( insert_user, p );
             p.reset();
             p.bind( "Tom" );
             tao::pq::parameter p2( 41 );
-            tr->execute( "insert_user", tao::pq::parameter( p, p2 ) );
+            tr->execute( insert_user, tao::pq::parameter( p, p2 ) );
          }
 
          {
@@ -288,14 +290,14 @@ namespace
             p.reset( std::string( "Jerry" ), 42 + 7 );
             p.bind();
             tao::pq::parameter<> p2( p );
-            tr->execute( "insert_user", p2 );
+            tr->execute( insert_user, p2 );
          }
 
          {
             tao::pq::parameter< 1 > p;
             std::string s = "Alice";
             p.bind( std::move( s ) );
-            tr->execute( "insert_user", p, 44 );
+            tr->execute( insert_user, p, 44 );
          }
 
          // commit transaction

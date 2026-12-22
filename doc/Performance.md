@@ -20,10 +20,10 @@ When a statement is executed repeatedly with different parameters, [prepared sta
 * The statement text lives in a single place, which also makes it easier to fix performance regressions without touching the call sites.
 
 ```c++
-conn->prepare( "insert_user", "INSERT INTO users ( name, age ) VALUES ( $1, $2 )" );
+const auto insert_user = conn->prepare( "insert_user", "INSERT INTO users ( name, age ) VALUES ( $1, $2 )" );
 
-conn->execute( "insert_user", "Daniel", 42 );
-conn->execute( "insert_user", "Tom", 41 );
+conn->execute( insert_user, "Daniel", 42 );
+conn->execute( insert_user, "Tom", 41 );
 ```
 
 See also the [Statement](Statement.md) chapter for details on positional parameters.

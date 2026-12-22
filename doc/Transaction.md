@@ -10,7 +10,7 @@ namespace tao::pq
 {
    namespace internal
    {
-      class zsv;  // zero-terminated string view
+      struct statement;
    }
 
    class connection;
@@ -37,7 +37,7 @@ namespace tao::pq
 
       // asynchronous statement execution
       template< typename... As >
-      void send( const internal::zsv statement, As&&... as );
+      void send( const internal::statement statement, As&&... as );
 
       // asynchronous result retrieval
       auto get_result( std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now() ) -> result;
@@ -47,7 +47,7 @@ namespace tao::pq
 
       // synchronous statement execution
       template< typename... As >
-      auto execute( const internal::zsv statement, As&&... as )
+      auto execute( const internal::statement statement, As&&... as )
       {
          send( statement, std::forward< As >( as )... );
          return get_result();
@@ -64,7 +64,7 @@ namespace tao::pq
 }
 ```
 
-:point_up: Note that `tao::pq::internal::zsv` is explained in the [Statement](Statement.md) chapter.
+:point_up: Note that `tao::pq::internal::statement` is explained in the [Statement](Statement.md) chapter.
 
 ## Creating Transactions
 
@@ -90,7 +90,7 @@ All transactions then offer the above, unified interface.
 
 ## Statement Execution
 
-On all transactions you can execute SQL statements.
+Both `execute()` and `send()` accept SQL strings or [prepared identifiers](Statement.md#prepared-statements). This also applies to `send()` on a pipeline.
 Executing a statement on a connection object directly creates an implicit direct transaction and forwards the execution to that temporary transaction.
 The `execute()`-method itself is documented in the [Statement](Statement.md) chapter.
 

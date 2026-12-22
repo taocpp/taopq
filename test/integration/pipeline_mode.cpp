@@ -60,9 +60,9 @@ namespace
          pl->consume_sync();
          pl->finish();
 
-         connection->prepare( "pipeline_prepare", "SELECT 42" );
-         TEST_ASSERT( connection->execute( "pipeline_prepare" ).as< int >() == 42 );
-         connection->deallocate( "pipeline_prepare" );
+         const auto pipeline_prepare = connection->prepare( "pipeline_prepare", "SELECT 42" );
+         TEST_ASSERT( connection->execute( pipeline_prepare ).as< int >() == 42 );
+         connection->deallocate( pipeline_prepare );
       }
       {
          const auto pl = connection->pipeline();
@@ -225,13 +225,13 @@ namespace
          connection->execute( "DROP TABLE IF EXISTS tao_pipeline_mode" );
          connection->execute( "CREATE TABLE tao_pipeline_mode ( name TEXT PRIMARY KEY, age INTEGER NOT NULL )" );
 
-         connection->prepare( "insert_user", "INSERT INTO tao_pipeline_mode ( name, age ) VALUES ( $1, $2 )" );
+         const auto insert_user = connection->prepare( "insert_user", "INSERT INTO tao_pipeline_mode ( name, age ) VALUES ( $1, $2 )" );
 
          auto pl = connection->pipeline();
 
-         pl->send( "insert_user", "Daniel", 42 );
-         pl->send( "insert_user", "Tom", 41 );
-         pl->send( "insert_user", "Jerry", 29 );
+         pl->send( insert_user, "Daniel", 42 );
+         pl->send( insert_user, "Tom", 41 );
+         pl->send( insert_user, "Jerry", 29 );
          pl->sync();
 
          TEST_ASSERT( pl->get_result().rows_affected() == 1 );  // daniel

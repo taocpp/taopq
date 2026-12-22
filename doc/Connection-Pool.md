@@ -192,6 +192,9 @@ PostgreSQL `LISTEN` subscriptions also persist. Clearing a C++ handler leaves th
 You can [execute statements](Statement.md) on a connection pool directly, which is equivalent to borrowing a temporary connection (as if calling the `connection()`-method) and executing the statement on that [connection](Connection.md).
 After the statement was executed, the temporary connection is returned to the pool.
 
+`connection_pool::execute()` accepts SQL strings only. To use a [prepared statement](Statement.md#prepared-statements), borrow one connection for both preparation and execution.
+A statement prepared in one session can be missing or have a different definition in another.
+
 ## Cleanup
 
 The connection pool accepts only connections with an `idle` PostgreSQL transaction status and pipeline mode switched off. It checks both conditions when a connection is returned and when it is borrowed again.

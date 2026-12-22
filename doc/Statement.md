@@ -5,21 +5,30 @@ Use [positional parameters](#positional-parameters) to pass values separately fr
 ## `execute()`
 
 Use `execute()` on a transaction, connection, or connection pool to send a statement and wait for its result. For separate send and receive operations, see [Statement Execution](Transaction.md#statement-execution).
-The synopsis of the execute methods of those types (`Type` being `tao::pq::transaction`, `tao::pq::connection`, or `tao::pq::connection_pool`) is:
+Connections and transactions accept ordinary SQL or a [prepared statement identifier](#prepared-statements).
+A pool accepts only SQL because each call can borrow a different connection.
 
 ```c++
 template< typename... As >
-auto Type::execute( const tao::pq::internal::zsv statement, As&&... as ) -> tao::pq::result;
+auto connection::execute( internal::statement statement, As&&... as ) -> result;
+
+template< typename... As >
+auto transaction::execute( internal::statement statement, As&&... as ) -> result;
+
+template< typename... As >
+auto connection_pool::execute( internal::zsv statement, As&&... as ) -> result;
 ```
 
-For the purposes of this chapter, it makes no difference which `Type` is used.
 The method takes the statement itself as its first parameter, followed by additional parameters that will be passed to the SQL statement.
 It returns a `tao::pq::result`, documented in the [Result](Result.md) chapter.
 If statement execution fails, an exception is thrown as documented in the [Error Handling](Error-Handling.md) chapter.
 
 ### `tao::pq::internal::zsv`
 
-The `tao::pq::internal::zsv` type (zero-terminated string view) that is used for the `statement` parameter ensures that you pass a zero-terminated string.
+Use a string literal, `const char*` or `std::string` for SQL. The internal `statement` type also accepts a `tao::pq::prepared` identifier and keeps the execution mode explicit.
+Both `statement` and `zsv` borrow their input for the duration of the call. Store the original string or identifier if you need to reuse it.
+
+The `tao::pq::internal::zsv` type represents a zero-terminated string view.
 It is a non-owning type which has non-explicit constructor overloads for `const char*` and `const std::string&`.
 For safety reasons, there is another overload for `std::nullptr_t` that is deleted.
 Note that we do not accept `std::string_view`, as the underlying C-API of `libpq` requires a zero-terminated string.
@@ -116,19 +125,37 @@ Each call to `execute()` accepts a single SQL command, including when you pass z
 
 ## Prepared Statements
 
-In the [Connection](Connection.md) chapter we have shown how you can prepare (and deallocate) prepared statements.
-To execute prepared statements, you simply pass the name of the prepared statement to the `execute()`-method instead of the SQL statement.
-This might look like this:
+**Migration** — Plain strings passed to `execute()`, `send()` and the COPY constructors always mean SQL.
+Existing calls such as `connection->execute( "insert_user", name, age )` still compile and will send `insert_user` as SQL.
+Replace the string with the value returned by [`prepare()`](Connection.md#prepared-statements).
 
 ```c++
-connection->prepare( "insert_user", "INSERT INTO users ( name, age ) VALUES ( $1, $2 )" );
+const auto insert_user = connection->prepare( "insert_user", "INSERT INTO users ( name, age ) VALUES ( $1, $2 )" );
 
-connection->execute( "insert_user", "Daniel", 42 );
-connection->execute( "insert_user", "Tom", 41 );
-connection->execute( "insert_user", "Jerry", 29 );
+connection->execute( insert_user, "Daniel", 42 );
+connection->execute( insert_user, "Tom", 41 );
+connection->execute( insert_user, "Jerry", 29 );
 ```
 
-The prepared name is registered on the connection that called `prepare()`. When using a pool, keep the same borrowed connection for preparation and execution.
+A `tao::pq::prepared` owns its case-sensitive name. It is copyable and movable. Its `name()` accessor returns a reference to the stored string.
+It holds no connection or SQL text. Destroying the identifier leaves the server-side statement intact.
+Execution resolves the name on the current connection, so the same identifier can refer to different statements in different sessions.
+After deallocation and preparation under the same name, an existing identifier refers to the new statement.
+
+If the statement already exists, construct an identifier explicitly or use the opt-in `_prepared` literal.
+Both forms validate the name at runtime and throw `std::invalid_argument` for invalid names.
+Neither form sends a database request until you use the identifier.
+
+```c++
+using namespace tao::pq::literals;
+
+connection->execute( tao::pq::prepared( "insert_user" ), "Alice", 32 );
+connection->execute( "insert_user"_prepared, "Bob", 19 );
+```
+
+PostgreSQL reports a missing statement as `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`).
+This server error can abort an active database transaction. There is no fallback to SQL.
+When using a pool, keep the same [borrowed connection](Connection-Pool.md#executing-statements) for preparation and execution.
 
 You might also consider wrapping calls to a (prepared) statement in an application-specific wrapper, adding C++'s type safety for the rest of the application that calls that wrapper (and receives the result).
 

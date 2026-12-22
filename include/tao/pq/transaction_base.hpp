@@ -19,7 +19,7 @@
 
 #include <tao/pq/internal/gen.hpp>
 #include <tao/pq/internal/parameter_traits_helper.hpp>
-#include <tao/pq/internal/zsv.hpp>
+#include <tao/pq/internal/statement.hpp>
 #include <tao/pq/parameter.hpp>
 #include <tao/pq/parameter_traits.hpp>
 #include <tao/pq/result.hpp>
@@ -53,7 +53,7 @@ namespace tao::pq
       [[nodiscard]] auto current_transaction() const noexcept -> transaction_base*&;
       void check_current_transaction() const;
 
-      void send_params( const char* statement,
+      void send_params( const internal::statement statement,
                         const int n_params,
                         const Oid types[],
                         const char* const values[],
@@ -63,7 +63,7 @@ namespace tao::pq
 #if defined( __cpp_pack_indexing ) && ( __cplusplus >= 202603L )
 
       template< std::size_t... Os, std::size_t... Is >
-      void send_indexed( const char* statement,
+      void send_indexed( const internal::statement statement,
                          std::index_sequence< Os... > /*unused*/,
                          std::index_sequence< Is... > /*unused*/,
                          const auto&... ts )
@@ -77,7 +77,7 @@ namespace tao::pq
       }
 
       template< typename... Ts >
-      void send_traits( const char* statement, const Ts&... ts )
+      void send_traits( const internal::statement statement, const Ts&... ts )
       {
          using gen = internal::gen< Ts::columns... >;
          transaction_base::send_indexed( statement, typename gen::outer_sequence(), typename gen::inner_sequence(), ts... );
@@ -86,7 +86,7 @@ namespace tao::pq
 #else
 
       template< std::size_t... Os, std::size_t... Is, typename... Ts >
-      void send_indexed( const char* statement,
+      void send_indexed( const internal::statement statement,
                          std::index_sequence< Os... > /*unused*/,
                          std::index_sequence< Is... > /*unused*/,
                          const std::tuple< Ts... >& tuple )
@@ -100,7 +100,7 @@ namespace tao::pq
       }
 
       template< typename... Ts >
-      void send_traits( const char* statement, const Ts&... ts )
+      void send_traits( const internal::statement statement, const Ts&... ts )
       {
          using gen = internal::gen< Ts::columns... >;
          transaction_base::send_indexed( statement, typename gen::outer_sequence(), typename gen::inner_sequence(), std::tie( ts... ) );
@@ -114,21 +114,21 @@ namespace tao::pq
          return m_connection;
       }
 
-      void send( const internal::zsv statement )
+      void send( const internal::statement statement )
       {
          send_params( statement, 0, nullptr, nullptr, nullptr, nullptr );
       }
 
       template< parameter_type_direct... As >
          requires( ( 0 + ... + parameter_traits< std::decay_t< As > >::columns ) <= PQ_QUERY_PARAM_MAX_LIMIT )
-      void send( const internal::zsv statement, As&&... as )
+      void send( const internal::statement statement, As&&... as )
       {
          send_traits( statement, parameter_traits< std::decay_t< As > >( std::forward< As >( as ) )... );
       }
 
       template< parameter_type... As >
          requires( parameter_type_dynamic< As > || ... )
-      void send( const internal::zsv statement, As&&... as )
+      void send( const internal::statement statement, As&&... as )
       {
          // Dynamic lists may have unused capacity. Binding checks the actual column count.
          constexpr auto capacity = std::min< std::size_t >( internal::parameter_size< As... >, PQ_QUERY_PARAM_MAX_LIMIT );
@@ -144,7 +144,7 @@ namespace tao::pq
       }
 
       template< parameter_type_dynamic A >
-      void send( const internal::zsv statement, A&& p )
+      void send( const internal::statement statement, A&& p )
       {
          send_params( statement, p.m_size, p.m_types, p.m_values, p.m_lengths, p.m_formats );
       }

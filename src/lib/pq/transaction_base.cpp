@@ -35,7 +35,7 @@ namespace tao::pq
       }
    }
 
-   void transaction_base::send_params( const char* statement,
+   void transaction_base::send_params( const internal::statement statement,
                                        const int n_params,
                                        const Oid types[],
                                        const char* const values[],

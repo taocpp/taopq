@@ -322,8 +322,8 @@ namespace
 
       TEST_THROWS( conn->prepare( "invalid name", "SELECT 42" ) );
       TEST_ASSERT( events.empty() );
-      conn->prepare( "log_prepare", "SELECT 42" );
-      TEST_ASSERT( conn->execute( "log_prepare" ).as< int >() == 42 );
+      const auto log_prepare = conn->prepare( "log_prepare", "SELECT 42" );
+      TEST_ASSERT( conn->execute( log_prepare ).as< int >() == 42 );
       TEST_ASSERT( events == std::vector< std::string >{ "prepare", "prepared 1" } );
       events.clear();
       {
@@ -660,9 +660,9 @@ namespace
 
       TEST_ASSERT( conn->execute( "SELECT 42" ).as< int >() == 42 );
       TEST_ASSERT( events == std::vector< std::string >{ "send", "sent", "get", "got", "get", "got" } );
-      conn->prepare( "log_test", "SELECT 43" );
+      const auto log_test = conn->prepare( "log_test", "SELECT 43" );
       events.clear();
-      TEST_ASSERT( conn->execute( "log_test" ).as< int >() == 43 );
+      TEST_ASSERT( conn->execute( log_test ).as< int >() == 43 );
       TEST_ASSERT( events == std::vector< std::string >{ "prepared", "prepared.result", "get", "got", "get", "got" } );
       try {
          conn->execute( "SELECT 1 / 0" );
@@ -764,10 +764,10 @@ namespace
       conn->set_log_handler( log );
 
       const char* sql = "SELECT $1::text, $2::text, $3::bytea, $4::text, $5::bytea, $6::text";
-      conn->prepare( "log_parameters", sql );
+      const auto parameter_query = conn->prepare( "log_parameters", sql );
       const char bytes[] = { 'a', '\0', 'b' };
       const char text[] = { 'x', 'y' };
-      const auto check = [ & ]( const char* statement, std::string_view prefix ) {
+      const auto check = [ & ]( const auto& statement, std::string_view prefix ) {
          out.str( "" );
          // clang-format off
          conn->execute( statement,
@@ -788,7 +788,7 @@ namespace
                                         "  parameter[5]=NULL\n" ) );
       };
       check( sql, "send_query(" );
-      check( "log_parameters", "send_query_prepared(" );
+      check( parameter_query, "send_query_prepared(" );
       conn->reset_log_handler();
    }
 
@@ -868,15 +868,15 @@ namespace
       conn->execute( "CREATE TABLE tao_log_example ( name TEXT PRIMARY KEY, age INTEGER NOT NULL )" );
 
       // prepare statements
-      conn->prepare( "insert_user", "INSERT INTO tao_log_example ( name, age ) VALUES ( $1, $2 )" );
+      const auto insert_user = conn->prepare( "insert_user", "INSERT INTO tao_log_example ( name, age ) VALUES ( $1, $2 )" );
 
       {
          // begin transaction
          const auto tr = conn->transaction();
 
          // execute previously prepared statements
-         const auto insert = [ &tr ]( const char* name, int age ) {
-            const auto result = tr->execute( "insert_user", name, age );
+         const auto insert = [ &tr, &insert_user ]( const char* name, int age ) {
+            const auto result = tr->execute( insert_user, name, age );
             std::cout << std::format( "  rows_affected={}", result.rows_affected() ) << '\n';
          };
          insert( "Daniel", 42 );

@@ -22,8 +22,8 @@
 
 #include <libpq-fe.h>
 
+#include <tao/pq/internal/statement.hpp>
 #include <tao/pq/internal/view_iterator.hpp>
-#include <tao/pq/internal/zsv.hpp>
 #include <tao/pq/table_row.hpp>
 #include <tao/pq/transaction.hpp>
 
@@ -42,7 +42,7 @@ namespace tao::pq
 
    public:
       template< parameter_type... As >
-      table_reader( const std::shared_ptr< transaction >& transaction, const internal::zsv statement, As&&... as )
+      table_reader( const std::shared_ptr< transaction >& transaction, const internal::statement statement, As&&... as )
          : m_transaction( pq::transaction::acquire_guard( transaction ) ),
            m_buffer( nullptr, &PQfreemem )
       {

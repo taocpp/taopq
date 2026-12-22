@@ -32,16 +32,16 @@ int main()
    conn->execute( "CREATE TABLE users ( name TEXT PRIMARY KEY, age INTEGER NOT NULL )" );
 
    // prepare statements
-   conn->prepare( "insert_user", "INSERT INTO users ( name, age ) VALUES ( $1, $2 )" );
+   const auto insert_user = conn->prepare( "insert_user", "INSERT INTO users ( name, age ) VALUES ( $1, $2 )" );
 
    {
       // begin transaction
       const auto tr = conn->transaction();
 
       // execute previously prepared statements
-      tr->execute( "insert_user", "Daniel", 42 );
-      tr->execute( "insert_user", "Tom", 41 );
-      tr->execute( "insert_user", "Jerry", 29 );
+      tr->execute( insert_user, "Daniel", 42 );
+      tr->execute( insert_user, "Tom", 41 );
+      tr->execute( insert_user, "Jerry", 29 );
 
       // commit transaction
       tr->commit();
@@ -57,6 +57,8 @@ int main()
    }
 }
 ```
+
+**Migrating prepared statements** — Strings passed to `execute()` and `send()` always mean SQL. Use the identifier returned by `prepare()` or the [`_prepared` literal](doc/Statement.md#prepared-statements) for prepared execution.
 
 ## Documentation
 

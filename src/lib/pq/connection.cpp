@@ -207,14 +207,14 @@ namespace tao::pq
       std::unreachable();  // LCOV_EXCL_LINE
    }
 
-   void connection::check_prepared_name( const std::string_view name )
+   void prepared::check_name( const std::string_view name )
    {
       if( !internal::is_identifier( name ) ) {
          throw std::invalid_argument( std::format( "invalid prepared statement name: {}", name ) );
       }
    }
 
-   void connection::send_params( const char* statement,
+   void connection::send_params( const internal::statement statement,
                                  const int n_params,
                                  const Oid types[],
                                  const char* const values[],
@@ -223,13 +223,13 @@ namespace tao::pq
    {
       const auto logger = internal::connection_log( m_log );
       int result;
-      if( m_prepared_statements.contains( statement ) ) {
-         const auto send = [ & ] { return PQsendQueryPrepared( m_pgconn.get(), statement, n_params, values, lengths, formats, 0 ); };
-         result = logger.call( &events::send_query_prepared, *this, send, statement, n_params, values, lengths, formats );
+      if( statement.is_prepared ) {
+         const auto send = [ & ] { return PQsendQueryPrepared( m_pgconn.get(), statement.value, n_params, values, lengths, formats, 0 ); };
+         result = logger.call( &events::send_query_prepared, *this, send, statement.value, n_params, values, lengths, formats );
       }
       else {
-         const auto send = [ & ] { return PQsendQueryParams( m_pgconn.get(), statement, n_params, types, values, lengths, formats, 0 ); };
-         result = logger.call( &events::send_query, *this, send, statement, n_params, types, values, lengths, formats );
+         const auto send = [ & ] { return PQsendQueryParams( m_pgconn.get(), statement.value, n_params, types, values, lengths, formats, 0 ); };
+         result = logger.call( &events::send_query, *this, send, statement.value, n_params, types, values, lengths, formats );
       }
       if( result == 0 ) {
          throw pq::connection_error( error_message() );  // LCOV_EXCL_LINE
@@ -662,16 +662,16 @@ namespace tao::pq
       return direct()->pipeline();
    }
 
-   void connection::prepare( std::string name, const internal::zsv statement )
+   auto connection::prepare( std::string name, const internal::zsv statement ) -> prepared
    {
-      connection::check_prepared_name( name );
+      prepared id( std::move( name ) );
       if( pipeline_status() != pq::pipeline_status::off ) {
          throw std::logic_error( "cannot prepare a statement in pipeline mode" );
       }
       const auto end = timeout_end();
 
-      const auto send = [ & ] { return PQsendPrepare( m_pgconn.get(), name.c_str(), statement, 0, nullptr ); };
-      const auto sent = internal::connection_log( m_log ).call( &events::send_prepare, *this, send, name.c_str(), statement );
+      const auto send = [ & ] { return PQsendPrepare( m_pgconn.get(), id.name().c_str(), statement, 0, nullptr ); };
+      const auto sent = internal::connection_log( m_log ).call( &events::send_prepare, *this, send, id.name().c_str(), statement );
       if( sent == 0 ) {
          throw pq::connection_error( error_message() );  // LCOV_EXCL_LINE
       }
@@ -694,18 +694,13 @@ namespace tao::pq
             internal::throw_sqlstate( result.get() );
       }
 
-      m_prepared_statements.insert( std::move( name ) );
+      return id;
    }
 
    void connection::deallocate( const std::string_view name )
    {
-      connection::check_prepared_name( name );
-      const auto it = m_prepared_statements.find( name );
-      if( it == m_prepared_statements.end() ) {
-         throw std::runtime_error( std::format( "prepared statement not found: {}", name ) );
-      }
+      prepared::check_name( name );
       connection::execute( std::format( "DEALLOCATE {}", connection::escape_identifier( name ).get() ) );
-      m_prepared_statements.erase( it );
    }
 
    void connection::listen( const std::string_view channel )

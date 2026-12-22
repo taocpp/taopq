@@ -16,7 +16,7 @@
 #include <utility>
 
 #include <tao/pq/internal/gen.hpp>
-#include <tao/pq/internal/zsv.hpp>
+#include <tao/pq/internal/statement.hpp>
 #include <tao/pq/parameter_traits.hpp>
 #include <tao/pq/transaction.hpp>
 
@@ -56,7 +56,7 @@ namespace tao::pq
 
    public:
       template< typename... As >
-      table_writer( const std::shared_ptr< transaction >& transaction, const internal::zsv statement, As&&... as )
+      table_writer( const std::shared_ptr< transaction >& transaction, const internal::statement statement, As&&... as )
          : m_transaction( pq::transaction::acquire_guard( transaction ) )
       {
          m_transaction->send( statement, std::forward< As >( as )... );

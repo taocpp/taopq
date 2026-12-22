@@ -77,11 +77,11 @@ int main()
    conn->execute( "CREATE TABLE users ( name TEXT PRIMARY KEY, age INTEGER NOT NULL, planet TEXT NOT NULL )" );
 
    // prepare statements
-   conn->prepare( "insert_user", "INSERT INTO users ( name, age, planet ) VALUES ( $1, $2, $3 )" );
+   const auto insert_user = conn->prepare( "insert_user", "INSERT INTO users ( name, age, planet ) VALUES ( $1, $2, $3 )" );
 
    // execute previously prepared statements
-   conn->execute( "insert_user", user{ "R. Daneel Olivaw", 19230, "Earth" } );
-   conn->execute( "insert_user", user{ "R. Giskard Reventlov", 42, "Aurora" } );
+   conn->execute( insert_user, user{ "R. Daneel Olivaw", 19230, "Earth" } );
+   conn->execute( insert_user, user{ "R. Giskard Reventlov", 42, "Aurora" } );
 
    // query and convert data
    for( const user u : conn->execute( "SELECT name, age, planet FROM users" ) ) {

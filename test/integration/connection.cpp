@@ -62,58 +62,54 @@ namespace
       TEST_THROWS( connection->prepare( "drop table", "DROP TABLE IF EXISTS tao_connection_test" ) );
 
       // prepare a statement
-      connection->prepare( "drop_table", "DROP TABLE IF EXISTS tao_connection_test" );
+      const auto drop_table = connection->prepare( "drop_table", "DROP TABLE IF EXISTS tao_connection_test" );
 
       // execute a prepared statement
-      //
-      // note: the name of a prepared statement must be a valid identifier, all
-      // actual SQL statements can be writen in a form which does not match a valid
-      // identifier, so you can always make sure that they can not be confused.
-      connection->execute( "drop_table" );
+      connection->execute( drop_table );
 
       // statements must consume all parameters
-      TEST_THROWS( connection->execute( "drop_table", 42 ) );
+      TEST_THROWS( connection->execute( drop_table, 42 ) );
 
       // a statement which is not a query does not return "affected rows"
-      TEST_ASSERT( connection->execute( "drop_table" ).columns() == 0 );
+      TEST_ASSERT( connection->execute( drop_table ).columns() == 0 );
 
       // deallocate a prepared statement
-      connection->deallocate( "drop_table" );
+      connection->deallocate( drop_table );
 
       // no longer possible
-      TEST_THROWS( connection->execute( "drop_table" ) );
+      TEST_THROWS( connection->execute( drop_table ) );
 
       // deallocate must refer to a prepared statement
-      TEST_THROWS( connection->deallocate( "drop_table" ) );
+      TEST_THROWS( connection->deallocate( drop_table ) );
 
       // deallocate must get a valid name
       TEST_THROWS( connection->deallocate( "FOO BAR" ) );
 
       // test that prepared statement names are case sensitive
-      connection->prepare( "a", "SELECT 1" );
-      connection->prepare( "A", "SELECT 2" );
+      const auto lower = connection->prepare( "a", "SELECT 1" );
+      const auto upper = connection->prepare( "A", "SELECT 2" );
 
       TEST_THROWS( connection->prepare( "a", "SELECT 2" ) );
 
-      TEST_ASSERT_MESSAGE( "checking prepared statement 'a'", connection->execute( "a" ).as< int >() == 1 );
+      TEST_ASSERT_MESSAGE( "checking prepared statement 'a'", connection->execute( lower ).as< int >() == 1 );
 
       connection->deallocate( "a" );
 
-      TEST_ASSERT_MESSAGE( "checking prepared statement 'A'", connection->execute( "A" ).as< int >() == 2 );
+      TEST_ASSERT_MESSAGE( "checking prepared statement 'A'", connection->execute( upper ).as< int >() == 2 );
 
       connection->prepare( "a", "SELECT 3" );
 
-      TEST_ASSERT_MESSAGE( "checking prepared statement 'a'", connection->execute( "a" ).as< int >() == 3 );
-      TEST_ASSERT_MESSAGE( "checking prepared statement 'A'", connection->execute( "A" ).as< int >() == 2 );
+      TEST_ASSERT_MESSAGE( "checking prepared statement 'a'", connection->execute( lower ).as< int >() == 3 );
+      TEST_ASSERT_MESSAGE( "checking prepared statement 'A'", connection->execute( upper ).as< int >() == 2 );
 
       connection->deallocate( "A" );
 
-      TEST_ASSERT_MESSAGE( "checking prepared statement 'a'", connection->execute( "a" ).as< int >() == 3 );
+      TEST_ASSERT_MESSAGE( "checking prepared statement 'a'", connection->execute( lower ).as< int >() == 3 );
 
       connection->prepare( "A", "SELECT 4" );
 
-      TEST_ASSERT_MESSAGE( "checking prepared statement 'a'", connection->execute( "a" ).as< int >() == 3 );
-      TEST_ASSERT_MESSAGE( "checking prepared statement 'A'", connection->execute( "A" ).as< int >() == 4 );
+      TEST_ASSERT_MESSAGE( "checking prepared statement 'a'", connection->execute( lower ).as< int >() == 3 );
+      TEST_ASSERT_MESSAGE( "checking prepared statement 'A'", connection->execute( upper ).as< int >() == 4 );
 
       // create a test table
       connection->execute( "CREATE TABLE tao_connection_test ( a INTEGER PRIMARY KEY, b INTEGER )" );

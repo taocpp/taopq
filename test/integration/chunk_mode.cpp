@@ -25,17 +25,18 @@ namespace
       conn->execute( "DROP TABLE IF EXISTS tao_chunk_mode" );
       conn->execute( "CREATE TABLE tao_chunk_mode ( name TEXT PRIMARY KEY, age INTEGER NOT NULL )" );
 
-      conn->prepare( "insert_user", "INSERT INTO tao_chunk_mode ( name, age ) VALUES ( $1, $2 )" );
-      conn->execute( "insert_user", "Daniel", 42 );
-      conn->execute( "insert_user", "Tom", 41 );
-      conn->execute( "insert_user", "Jerry", 29 );
-      conn->execute( "insert_user", "Alice", 32 );
-      conn->execute( "insert_user", "Bob", 19 );
-      conn->execute( "insert_user", "Charlie", 45 );
+      const auto insert_user = conn->prepare( "insert_user", "INSERT INTO tao_chunk_mode ( name, age ) VALUES ( $1, $2 )" );
+      const auto select_users = conn->prepare( "select_users", "SELECT name, age FROM tao_chunk_mode ORDER BY age" );
+      conn->execute( insert_user, "Daniel", 42 );
+      conn->execute( insert_user, "Tom", 41 );
+      conn->execute( insert_user, "Jerry", 29 );
+      conn->execute( insert_user, "Alice", 32 );
+      conn->execute( insert_user, "Bob", 19 );
+      conn->execute( insert_user, "Charlie", 45 );
 
       const auto tr = conn->transaction();
       const auto check_chunks = [ & ]( const int rows, const std::initializer_list< std::size_t > sizes ) {
-         tr->send( "SELECT name, age FROM tao_chunk_mode ORDER BY age" );
+         tr->send( select_users );
          int previous_age = 0;
          tr->set_chunk_mode( rows );
          for( const auto size : sizes ) {
@@ -59,7 +60,7 @@ namespace
       TEST_THROWS( tr->set_single_row_mode() );
       TEST_THROWS( tr->set_chunk_mode( 2 ) );
 
-      tr->send( "SELECT name, age FROM tao_chunk_mode" );
+      tr->send( select_users );
       TEST_THROWS( tr->set_chunk_mode( 0 ) );
       TEST_THROWS( tr->set_chunk_mode( -1 ) );
       tr->set_chunk_mode( 2 );

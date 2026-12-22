@@ -24,13 +24,14 @@ namespace
       conn->execute( "DROP TABLE IF EXISTS tao_single_row_mode" );
       conn->execute( "CREATE TABLE tao_single_row_mode ( name TEXT PRIMARY KEY, age INTEGER NOT NULL )" );
 
-      conn->prepare( "insert_user", "INSERT INTO tao_single_row_mode ( name, age ) VALUES ( $1, $2 )" );
-      conn->execute( "insert_user", "Daniel", 42 );
-      conn->execute( "insert_user", "Tom", 41 );
-      conn->execute( "insert_user", "Jerry", 29 );
+      const auto insert_user = conn->prepare( "insert_user", "INSERT INTO tao_single_row_mode ( name, age ) VALUES ( $1, $2 )" );
+      const auto select_users = conn->prepare( "select_users", "SELECT name, age FROM tao_single_row_mode" );
+      conn->execute( insert_user, "Daniel", 42 );
+      conn->execute( insert_user, "Tom", 41 );
+      conn->execute( insert_user, "Jerry", 29 );
 
       const auto tr = conn->transaction();
-      tr->send( "SELECT name, age FROM tao_single_row_mode" );
+      tr->send( select_users );
       tr->set_single_row_mode();
 
       while( true ) {

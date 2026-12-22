@@ -26,6 +26,7 @@ taopq_add_tests(unit
   parameter_type
   poll
   pool_allocation
+  prepared_name
   result_type
   strtox
 )
@@ -61,6 +62,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     parameter
     password
     pipeline_mode
+    prepared
     result
     row
     single_row_mode

@@ -13,7 +13,6 @@
 #include <map>
 #include <memory>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -23,6 +22,7 @@
 #include <tao/pq/access_mode.hpp>
 #include <tao/pq/connection_status.hpp>
 #include <tao/pq/internal/poll.hpp>
+#include <tao/pq/internal/statement.hpp>
 #include <tao/pq/internal/zsv.hpp>
 #include <tao/pq/isolation_level.hpp>
 #include <tao/pq/log.hpp>
@@ -30,6 +30,7 @@
 #include <tao/pq/parameter.hpp>
 #include <tao/pq/pipeline_status.hpp>
 #include <tao/pq/poll.hpp>
+#include <tao/pq/prepared.hpp>
 #include <tao/pq/result_status.hpp>
 #include <tao/pq/transaction.hpp>
 #include <tao/pq/transaction_base.hpp>
@@ -71,7 +72,6 @@ namespace tao::pq
       // libpq can retain a non-pipelined query's result mode until the next regular send.
       bool m_streaming_mode = false;
       std::optional< std::chrono::milliseconds > m_timeout;
-      std::set< std::string, std::less<> > m_prepared_statements;
       std::function< poll::callback > m_poll;
       std::function< void( const notification& ) > m_notification_handler;
       std::exception_ptr m_notification_exception;
@@ -82,9 +82,7 @@ namespace tao::pq
 
       [[nodiscard]] auto attempt_rollback() const noexcept -> bool;
 
-      static void check_prepared_name( const std::string_view name );
-
-      void send_params( const char* statement,
+      void send_params( const internal::statement statement,
                         const int n_params,
                         const Oid types[],
                         const char* const values[],
@@ -231,11 +229,16 @@ namespace tao::pq
 
       [[nodiscard]] auto pipeline() -> std::shared_ptr< pq::pipeline >;
 
-      void prepare( std::string name, const internal::zsv statement );
+      auto prepare( std::string name, const internal::zsv statement ) -> prepared;
       void deallocate( const std::string_view name );
 
+      void deallocate( const prepared& id )
+      {
+         deallocate( id.name() );
+      }
+
       template< parameter_type... As >
-      auto execute( const internal::zsv statement, As&&... as )
+      auto execute( const internal::statement statement, As&&... as )
       {
          return direct()->execute( statement, std::forward< As >( as )... );
       }
