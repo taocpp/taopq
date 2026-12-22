@@ -24,6 +24,8 @@ If the tool is missing or cannot report both directories, CMake uses its normal 
 In all cases, CMake checks for libpq 17 or newer.
 
 To select a specific installation, pass `-DTAOPQ_PG_CONFIG=/path/to/pg_config` when configuring taoPQ or an application that uses the installed package.
+This restricts the search to the reported directories even when `CMAKE_PREFIX_PATH` contains another installation.
+Configuration fails if the selected tool cannot report valid directories or the required headers or library are missing.
 For example, to use Homebrew's standalone libpq, run
 
 ```sh
