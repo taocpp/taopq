@@ -9,6 +9,7 @@
 
 #include <concepts>
 #include <cstddef>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -16,16 +17,69 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <typeinfo>
 
 #include <tao/pq.hpp>
 
 namespace
 {
+   template< typename Exception >
+   void expect_exception( const auto& operation )
+   {
+      try {
+         operation();
+         TEST_FAILED;
+      }
+      catch( const Exception& e ) {
+         TEST_ASSERT( typeid( e ) == typeid( Exception ) );
+      }
+   }
+
+   void check_row_access( tao::pq::connection& connection )
+   {
+      tao::pq::table_reader reader( connection.direct(), "COPY (VALUES (1, 2, 3), (4, 5, 6)) TO STDOUT" );
+      static_assert( !noexcept( reader.row() ) );
+      expect_exception< std::logic_error >( [ & ] { std::ignore = reader.row(); } );
+
+      const auto it = reader.begin();
+      static_assert( !noexcept( *it ) );
+      static_assert( !noexcept( it.operator->() ) );
+      const auto row = *it;
+      const auto slice = row.slice( 1, 2 );
+      const auto field = slice.at( 1 );
+      TEST_ASSERT( field.as< int >() == 3 );
+      TEST_ASSERT( slice.slice( 1, 1 ).as< int >() == 3 );
+      constexpr auto max = std::numeric_limits< std::size_t >::max();
+      expect_exception< std::invalid_argument >( [ & ] { std::ignore = row.slice( 0, 0 ); } );
+      expect_exception< std::out_of_range >( [ & ] { std::ignore = row.slice( max, 2 ); } );
+      expect_exception< std::out_of_range >( [ & ] { std::ignore = row.slice( 1, max ); } );
+      expect_exception< std::out_of_range >( [ & ] { std::ignore = slice.slice( 2, 1 ); } );
+      expect_exception< std::out_of_range >( [ & ] { std::ignore = slice.at( max ); } );
+      expect_exception< std::out_of_range >( [ & ] { std::ignore = slice.get< std::tuple< int, int > >( max ); } );
+      TEST_ASSERT( field.as< int >() == 3 );
+
+      TEST_ASSERT( reader.get_raw_data() == "4\t5\t6\n" );
+      expect_exception< std::logic_error >( [ & ] { std::ignore = reader.row(); } );
+      expect_exception< std::logic_error >( [ & ] { std::ignore = *it; } );
+      expect_exception< std::logic_error >( [ & ] { std::ignore = it->columns(); } );
+      expect_exception< std::logic_error >( [ & ] { std::ignore = row.at( 0 ); } );
+      expect_exception< std::logic_error >( [ & ] { std::ignore = slice.slice( 0, 1 ); } );
+      expect_exception< std::logic_error >( [ & ] { std::ignore = field.get(); } );
+      expect_exception< std::logic_error >( [ & ] { std::ignore = field.is_null(); } );
+      expect_exception< std::logic_error >( [ & ] { std::ignore = field.as< int >(); } );
+      TEST_ASSERT( reader.parse_data() );
+      TEST_ASSERT( reader.row().get< int >( 2 ) == 6 );
+      TEST_ASSERT( !reader.get_row() );
+      expect_exception< std::logic_error >( [ & ] { std::ignore = reader.row(); } );
+      expect_exception< std::logic_error >( [ & ] { std::ignore = *reader.end(); } );
+   }
+
    void check_binary_copy( tao::pq::connection& connection )
    {
       const auto tr = connection.transaction();
       tao::pq::table_reader reader( tr, "COPY (VALUES (42), (73)) TO STDOUT WITH (FORMAT binary)" );
       TEST_ASSERT( reader.columns() == 1 );
+      expect_exception< std::logic_error >( [ & ] { std::ignore = reader.row(); } );
       TEST_ASSERT( !reader.parse_data() );
       const auto reject = [ & ]( const auto& operation ) {
          try {
@@ -68,6 +122,7 @@ namespace
    void run()
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+      check_row_access( *connection );
       check_binary_copy( *connection );
       connection->execute( "DROP TABLE IF EXISTS tao_table_reader_test" );
       connection->execute( "CREATE TABLE tao_table_reader_test ( a INTEGER NOT NULL, b DOUBLE PRECISION, c TEXT )" );
@@ -175,6 +230,8 @@ namespace
          TEST_ASSERT( reader.has_data() );
          TEST_ASSERT( reader.raw_data().empty() );
          TEST_ASSERT( reader.row().columns() == 0 );
+         expect_exception< std::out_of_range >( [ & ] { std::ignore = reader.row().at( 0 ); } );
+         expect_exception< std::out_of_range >( [ & ] { std::ignore = reader.row().slice( 0, 1 ); } );
          TEST_ASSERT( reader.parse_data() );
          TEST_ASSERT( reader.get_row() );
          TEST_ASSERT( !reader.get_row() );
@@ -194,6 +251,7 @@ namespace
          catch( const tao::pq::result_error& e ) {
             TEST_ASSERT( std::string_view( e.what() ).contains( "invalid COPY escape" ) );
          }
+         expect_exception< std::logic_error >( [ & ] { std::ignore = reader.row(); } );
          TEST_ASSERT( !reader.has_data() );
          TEST_ASSERT( reader.raw_data().empty() );
          TEST_ASSERT( !reader.parse_data() );
@@ -262,6 +320,7 @@ namespace
          tao::pq::table_reader reader( connection->direct(), "COPY tao_table_reader_test TO STDOUT" );
          TEST_ASSERT( reader.get_row() );
          reader.cancel();
+         expect_exception< std::logic_error >( [ & ] { std::ignore = reader.row(); } );
          TEST_ASSERT( reader.raw_data().empty() );
          reader.cancel();
          TEST_ASSERT( !reader.parse_data() );

@@ -29,7 +29,7 @@ taoPQ uses standard exceptions for errors it detects in arguments and API usage.
 | `std::invalid_argument` | Invalid [text argument](Statement.md#text-arguments) or prepared statement name, embedded NUL in a text parameter or connection string, invalid pool limits, zero-width slice |
 | `std::length_error` | Excessive parameter count, oversized parameter or negative binary parameter length |
 | `std::out_of_range` | Invalid index passed to `at()`, unknown column name or slice outside the row |
-| `std::logic_error` | Incorrect transaction order, committing with pending results or inserting into a finished COPY writer |
+| `std::logic_error` | Incorrect transaction order, committing with pending results, accessing a [COPY row](Bulk-Transfer.md#row-access-and-bounds) when none is available or inserting into a finished COPY writer |
 
 Allocation failures such as `std::bad_alloc` normally propagate unchanged. Cleanup paths that cannot throw handle failures locally. For example, a pool discards a returned connection if it cannot allocate storage for it.
 

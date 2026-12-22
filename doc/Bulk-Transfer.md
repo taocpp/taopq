@@ -80,6 +80,21 @@ Advancing a field iterator leaves previously obtained field views unchanged.
 
 Like `row`, `table_row` models `std::ranges::view` and `std::ranges::borrowed_range`. Fields and field iterators survive a temporary row or slice. All row and field views and field iterators expire when the reader reads again, cancels the transfer or is destroyed.
 
+### Row access and bounds
+
+`reader.row()` requires a successfully parsed row. It throws `std::logic_error` before the first row, between a raw read and parsing, after a parsing failure, during binary COPY and after cancellation or completion.
+Dereferencing a reader iterator without a current row, including the end iterator, also throws `std::logic_error`. These operations are no longer `noexcept`.
+
+While the reader is alive and has no parsed row, reading a value through a previously obtained row or field also throws `std::logic_error`.
+Once another row has been parsed, the reader cannot distinguish old views from current ones. Always obtain fresh views after advancing.
+
+Column indices start at zero and are relative to the current row or slice. Use `at()` for checked field access. `operator[]` constructs a field view without checking the index.
+`at()`, `get()` and `is_null()` throw `std::out_of_range` for invalid columns. A parsed zero-column row is valid and has no accessible fields.
+`slice(offset, count)` throws `std::invalid_argument` for a zero count and `std::out_of_range` if the requested columns exceed the current view.
+Failed access does not advance the reader or change the buffered data.
+
+### Finishing a transfer
+
 The reader or writer uses the connection for the duration of the COPY operation. Finish the transfer before issuing other statements on that connection.
 
 If you stop reading early, the reader's destructor drains the remaining rows. This can block until the transfer completes. Read through the end yourself to receive any errors from PostgreSQL.
@@ -193,7 +208,7 @@ namespace tao::pq
       auto raw_data() const noexcept
          -> std::span< const char* const >;
 
-      auto row() noexcept -> table_row;
+      auto row() -> table_row;
 
       auto begin() -> const_iterator;
       auto end() noexcept -> const_iterator;

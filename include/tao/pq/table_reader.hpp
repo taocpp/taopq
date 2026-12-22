@@ -5,7 +5,6 @@
 #ifndef TAO_PQ_TABLE_READER_HPP
 #define TAO_PQ_TABLE_READER_HPP
 
-#include <cassert>
 #include <cstddef>
 #include <iterator>
 #include <list>
@@ -13,6 +12,7 @@
 #include <memory>
 #include <set>
 #include <span>
+#include <stdexcept>
 #include <string_view>
 #include <tuple>
 #include <unordered_map>
@@ -46,6 +46,15 @@ namespace tao::pq
       void check_text_format() const;
 
    private:
+      friend class table_row;
+
+      void ensure_row() const
+      {
+         if( !has_data() ) {
+            throw std::logic_error( "COPY reader has no current row" );
+         }
+      }
+
       template< statement_type S, parameter_type... As >
       table_reader( const std::shared_ptr< transaction >& transaction, const internal::checked_statement< S >& checked, As&&... as )
          : m_transaction( pq::transaction::acquire_guard( transaction ) ),
@@ -98,9 +107,9 @@ namespace tao::pq
          return { m_data.get(), m_has_data ? m_columns : 0 };
       }
 
-      [[nodiscard]] auto row() noexcept -> table_row
+      [[nodiscard]] auto row() -> table_row
       {
-         assert( has_data() );
+         ensure_row();
          return { *this, 0, columns() };
       }
 
@@ -123,12 +132,15 @@ namespace tao::pq
 
          const_iterator() = default;
 
-         [[nodiscard]] auto operator*() const noexcept -> reference
+         [[nodiscard]] auto operator*() const -> reference
          {
+            if( !m_reader ) {
+               throw std::logic_error( "cannot dereference the COPY end iterator" );
+            }
             return m_reader->row();
          }
 
-         [[nodiscard]] auto operator->() const noexcept -> pointer
+         [[nodiscard]] auto operator->() const -> pointer
          {
             return { **this };
          }
