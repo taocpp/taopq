@@ -49,22 +49,24 @@ namespace tao::pq
       void close();
 
       auto read( char* data, const std::size_t size ) -> std::size_t;
+      auto read( std::nullptr_t, const std::size_t size ) -> std::size_t;
       auto read( std::byte* data, const std::size_t size ) -> std::size_t;
       auto read( const std::span< std::byte > data ) -> std::size_t;
 
       void write( const char* data, const std::size_t size );
       void write( const std::byte* data, const std::size_t size );
 
-      void write( const char* data );
+      void write( std::nullptr_t, const std::size_t size );
+      void write( std::nullptr_t );
 
       template< typename T = binary >
       auto read( const std::size_t size ) -> T;
 
       template< typename T >
-         requires( sizeof( T ) == 1 )
+         requires( sizeof( T ) == 1 && !std::is_volatile_v< T > )
       void write( const T* data, const std::size_t size );
 
-      template< typename T >
+      template< typename T >  // C strings and sized buffers of one-byte elements
       void write( T&& data );
 
       void resize( const std::int64_t size );
@@ -147,7 +149,7 @@ static auto tao::pq::large_object::import_file( const std::shared_ptr<tao::pq::t
 If no desired oid is given, the server will return the oid that was assigned to the new large object.
 If you specify a desired oid and that oid is already used, or if any other error occurs, an exception will be thrown.
 
-`import_file()` reads a file on the client machine.
+`import_file()` reads a file on the client machine. Pass a NUL-terminated filename. A null filename throws `std::invalid_argument`.
 
 ## Exporting a Large Object
 
@@ -159,7 +161,7 @@ static void tao::pq::large_object::export_file( const std::shared_ptr<tao::pq::t
                                                 const char* filename );
 ```
 
-`export_file()` writes a file on the client machine. If an error occurs an exception will be thrown.
+`export_file()` writes a file on the client machine. Pass a NUL-terminated filename. A null filename throws `std::invalid_argument`. If an error occurs an exception will be thrown.
 
 ## Opening an Existing Large Object
 
@@ -193,6 +195,16 @@ The destructor attempts the same cleanup and suppresses exceptions. Closing a de
 Releasing the last owner of a transaction still triggers its usual transaction cleanup.
 If cleanup must be skipped or a savepoint has already been released, PostgreSQL can retain the descriptor until the enclosing database transaction ends.
 
+## Buffer Lifetimes and Empty Transfers
+
+`read()` and `write()` borrow buffers only for the duration of the call.
+For a pointer and a byte count, provide at least that many writable or readable bytes, respectively.
+A null pointer is valid with a count of zero. For a nonzero count within the transfer limit, a null pointer throws `std::invalid_argument`.
+
+Zero-length transfers still check the descriptor and transaction state.
+They leave the position unchanged and skip the libpq transfer and its logging callbacks.
+A zero-length read returns zero or an empty result. A zero-length write does nothing.
+
 ## Writing Data to a Large Object
 
 To [write➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-WRITE) data to a large object, several methods are available.
@@ -201,22 +213,34 @@ To [write➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-WRIT
 void tao::pq::large_object::write( const char* data, const std::size_t size );
 void tao::pq::large_object::write( const std::byte* data, const std::size_t size );
 
-void tao::pq::large_object::write( const char* data );
+void tao::pq::large_object::write( std::nullptr_t, const std::size_t size );
+void tao::pq::large_object::write( std::nullptr_t );
 
 template< typename T >
-   requires( sizeof( T ) == 1 )
+   requires( sizeof( T ) == 1 && !std::is_volatile_v< T > )
 void tao::pq::large_object::write( const T* data, const std::size_t size );
 
-template< typename T >
+template< typename T >  // C strings and sized buffers of one-byte elements
 void tao::pq::large_object::write( T&& data );
 ```
 
-The first two methods write `size` bytes starting at `data` to the large object.
-
-The third method writes a zero-terminated string up to its terminator.
-
+With a pointer and a size, `write()` writes exactly `size` bytes, including any NULs.
 The pointer template accepts other one-byte element types, such as `unsigned char`.
-The single-argument template converts its input with [`tao::pq::to_binary_view()`](Binary-Data.md).
+
+With one argument, the type determines the length.
+
+* A `char*` or `const char*` must point to a NUL-terminated string. Writing stops before the first NUL. A null C string throws `std::invalid_argument`.
+* A built-in `char` array must contain a terminator within its bounds. A mutable array may have unused capacity after the first NUL. A const array, including a string literal, must have its only NUL at the end. Violations throw `std::invalid_argument`.
+* Other buffers with `std::data()`, `std::size()` and one-byte elements write their full contents. This includes `std::string`, `std::string_view`, `std::array<char, N>` and byte spans.
+
+If you previously passed a mutable `char` array as a binary buffer, pass its size explicitly to preserve all bytes.
+
+```c++
+char buffer[ 8 ] = "abc";
+lo.write( buffer );                         // 3 bytes
+lo.write( buffer, sizeof( buffer ) );       // 8 bytes
+lo.write( std::string_view( "a\0b", 3 ) );  // 3 bytes
+```
 
 Each write accepts up to `INT_MAX` bytes. Larger requests throw `tao::pq::error` before calling libpq.
 If libpq reports a short write, taoPQ throws `tao::pq::error` with the actual and requested byte counts.
@@ -228,6 +252,7 @@ To [read➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-READ)
 
 ```c++
 auto tao::pq::large_object::read( char* data, const std::size_t size ) -> std::size_t;
+auto tao::pq::large_object::read( std::nullptr_t, const std::size_t size ) -> std::size_t;
 auto tao::pq::large_object::read( std::byte* data, const std::size_t size ) -> std::size_t;
 auto tao::pq::large_object::read( const std::span< std::byte > data ) -> std::size_t;
 
@@ -236,7 +261,7 @@ auto tao::pq::large_object::read( const std::size_t size ) -> T;
 ```
 
 The pointer overloads read up to `size` bytes. The span overload uses `data.size()` and accepts a writable byte array, a `tao::pq::binary` or a subspan.
-All three return the number of bytes read, which can be smaller than the buffer size. An empty buffer or a read at the end of the object returns zero.
+These overloads return the number of bytes read, which can be smaller than the buffer size. An empty buffer or a read at the end of the object returns zero.
 The buffer keeps its size and any bytes beyond the returned count remain unchanged.
 
 ```c++

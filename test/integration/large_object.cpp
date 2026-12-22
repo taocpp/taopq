@@ -33,6 +33,22 @@ namespace
    static_assert( !std::is_copy_constructible_v< tao::pq::large_object > );
    static_assert( std::is_nothrow_destructible_v< tao::pq::large_object > );
 
+   template< typename T >
+   concept writable = requires( tao::pq::large_object& object, T&& data ) {
+      object.write( std::forward< T >( data ) );
+   };
+
+   static_assert( writable< char* > );
+   static_assert( writable< const char* > );
+   static_assert( writable< char ( & )[ 4 ] > );
+   static_assert( writable< decltype( "abc" ) > );
+   static_assert( writable< std::array< unsigned char, 4 > > );
+   static_assert( writable< tao::pq::binary_view > );
+   static_assert( !writable< int > );
+   static_assert( !writable< std::byte* > );
+   static_assert( !writable< volatile char* > );
+   static_assert( !writable< std::vector< int > > );
+
    template< typename R, typename T >
    void test( const std::shared_ptr< tao::pq::connection >& connection, const T& data )
    {
@@ -71,6 +87,10 @@ namespace
       expect_exception< Exception >( [ & ] { object.resize( 0 ); } );
       expect_exception< Exception >( [ & ] { std::ignore = object.seek( 0, std::ios::beg ); } );
       expect_exception< Exception >( [ & ] { std::ignore = object.tell(); } );
+      expect_exception< Exception >( [ & ] { std::ignore = object.read( nullptr, 0 ); } );
+      expect_exception< Exception >( [ & ] { std::ignore = object.read< std::string >( 0 ); } );
+      expect_exception< Exception >( [ & ] { std::ignore = object.read< tao::pq::binary >( 0 ); } );
+      expect_exception< Exception >( [ & ] { object.write( nullptr, 0 ); } );
    }
 
    template< typename Exception >
@@ -327,6 +347,61 @@ namespace
       expect_exception< error >( [ & ] { std::ignore = reader.read< std::string >( 1 ); } );
    }
 
+   void check_buffers( tao::pq::connection& conn )
+   {
+      using namespace tao::pq;
+      const auto tr = conn.transaction();
+      const auto id = large_object::create( tr );
+      large_object object( tr, id, std::ios::in | std::ios::out );
+      object.write( "abc" );
+
+      const auto unexpected = []( const auto&... ) { TEST_FAILED; };
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->large_object.read.before = unexpected;
+      logger->large_object.write.before = unexpected;
+      logger->large_object.import_file.before = unexpected;
+      logger->large_object.export_file.before = unexpected;
+      conn.set_log_handler( logger );
+      char* missing = nullptr;
+      std::byte* bytes = nullptr;
+      TEST_ASSERT( object.read( nullptr, 0 ) == 0 );
+      TEST_ASSERT( object.read( bytes, 0 ) == 0 );
+      TEST_ASSERT( object.read( std::span< std::byte >{} ) == 0 );
+      TEST_ASSERT( object.read< std::string >( 0 ).empty() );
+      TEST_ASSERT( object.read< binary >( 0 ).empty() );
+      object.write( nullptr, 0 );
+      object.write( missing, 0 );
+      object.write( binary_view{} );
+      object.write( std::string_view{} );
+      object.write( "" );
+
+      expect_exception< std::invalid_argument >( [ & ] { std::ignore = object.read( nullptr, 1 ); } );
+      expect_exception< std::invalid_argument >( [ & ] { std::ignore = object.read( bytes, 1 ); } );
+      expect_exception< std::invalid_argument >( [ & ] { object.write( nullptr, 1 ); } );
+      expect_exception< std::invalid_argument >( [ & ] { object.write( bytes, 1 ); } );
+      expect_exception< std::invalid_argument >( [ & ] { object.write( nullptr ); } );
+      expect_exception< std::invalid_argument >( [ & ] { object.write( missing ); } );
+      expect_exception< std::invalid_argument >( [ & ] { std::ignore = large_object::import_file( tr, nullptr ); } );
+      expect_exception< std::invalid_argument >( [ & ] { large_object::export_file( tr, id, nullptr ); } );
+      char raw[] = { 'd', 'e' };
+      expect_exception< std::invalid_argument >( [ & ] { object.write( raw ); } );
+      expect_exception< std::invalid_argument >( [ & ] { object.write( "x\0y" ); } );
+      conn.reset_log_handler();
+      TEST_ASSERT( object.tell() == 3 );
+
+      object.write( raw, sizeof( raw ) );
+      char padded[ 8 ] = "f";
+      padded[ 3 ] = 'x';
+      object.write( padded );
+      char* pointer = padded;
+      object.write( pointer );
+      object.write( std::string_view( "g\0h", 3 ) );
+      object.write( std::array< char, 2 >{ 'i', '\0' } );
+      object.write( "j\0k", 3 );
+      TEST_ASSERT( object.seek( 0, std::ios::beg ) == 0 );
+      TEST_ASSERT( object.read< std::string >( 32 ) == std::string( "abcdeffg\0hi\0j\0k", 15 ) );
+   }
+
    void check_logging( const std::shared_ptr< tao::pq::connection >& connection )
    {
       using tao::pq::large_object;
@@ -456,6 +531,7 @@ namespace
       check_busy_close( *connection );
       check_moves( *connection );
       check_failed_read( *connection );
+      check_buffers( *connection );
       check_logging( connection );
 
       {

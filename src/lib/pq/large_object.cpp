@@ -121,6 +121,9 @@ namespace tao::pq
    auto large_object::import_file( const std::shared_ptr< transaction >& transaction, const char* filename, const oid desired_id ) -> oid
    {
       auto& conn = checked_connection( transaction );
+      if( !filename ) {
+         throw std::invalid_argument( "null large object filename" );
+      }
       const oid id = logged_call< &events::import_file >( conn, [ filename ]( PGconn* c, oid requested ) { return static_cast< oid >( lo_import_with_oid( c, filename, std::to_underlying( requested ) ) ); }, desired_id );
       if( id == oid::invalid ) {
          throw pq::error( std::format( "tao::pq::large_object::import_file() failed: {}", conn.error_message() ) );
@@ -131,6 +134,9 @@ namespace tao::pq
    void large_object::export_file( const std::shared_ptr< transaction >& transaction, const oid id, const char* filename )
    {
       auto& conn = checked_connection( transaction );
+      if( !filename ) {
+         throw std::invalid_argument( "null large object filename" );
+      }
       const auto result = logged_call< &events::export_file >( conn, [ filename ]( PGconn* c, oid target ) { return lo_export( c, std::to_underlying( target ), filename ); }, id );
       if( result == -1 ) {
          throw pq::error( std::format( "tao::pq::large_object::export_file() failed: {}", conn.error_message() ) );
@@ -190,6 +196,12 @@ namespace tao::pq
    {
       auto& conn = checked_connection();
       check_transfer_size( size );
+      if( size == 0 ) {
+         return 0;
+      }
+      if( !data ) {
+         throw std::invalid_argument( "null large object buffer" );
+      }
       const auto result = read_noexcept( conn, m_fd, data, size );
       check_read_result( conn, result );
       return result;
@@ -199,6 +211,12 @@ namespace tao::pq
    {
       auto& conn = checked_connection();
       check_transfer_size( size );
+      if( size == 0 ) {
+         return;
+      }
+      if( !data ) {
+         throw std::invalid_argument( "null large object buffer" );
+      }
       const auto result = logged_call< &events::write >( conn, [ data ]( PGconn* c, int fd, std::size_t bytes ) { return lo_write( c, fd, data, bytes ); }, m_fd, size );
       if( result == -1 ) {
          throw pq::error( std::format( "tao::pq::large_object::write() failed: {}", conn.error_message() ) );
@@ -246,6 +264,9 @@ namespace tao::pq
    {
       auto& conn = checked_connection();
       check_transfer_size( size );
+      if( size == 0 ) {
+         return {};
+      }
       std::string nrv;
       int result = 0;
       nrv.resize_and_overwrite( size, [ & ]( char* buf, std::size_t buf_size ) noexcept {
@@ -261,6 +282,9 @@ namespace tao::pq
    {
       auto& conn = checked_connection();
       check_transfer_size( size );
+      if( size == 0 ) {
+         return {};
+      }
       binary nrv( size );
       const auto result = read_noexcept( conn, m_fd, reinterpret_cast< char* >( nrv.data() ), size );
       check_read_result( conn, result );

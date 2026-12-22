@@ -5,16 +5,21 @@
 #ifndef TAO_PQ_LARGE_OBJECT_HPP
 #define TAO_PQ_LARGE_OBJECT_HPP
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <ios>
+#include <iterator>
 #include <memory>
 #include <span>
+#include <stdexcept>
 #include <string>
+#include <type_traits>
 
 #include <tao/pq/binary.hpp>
 #include <tao/pq/oid.hpp>
+#include <tao/pq/text_type.hpp>
 
 namespace tao::pq
 {
@@ -53,6 +58,16 @@ namespace tao::pq
       [[nodiscard]] auto read( char* data, const std::size_t size ) -> std::size_t;
       void write( const char* data, const std::size_t size );
 
+      [[nodiscard]] auto read( std::nullptr_t, const std::size_t size ) -> std::size_t
+      {
+         return read( static_cast< char* >( nullptr ), size );
+      }
+
+      void write( std::nullptr_t, const std::size_t size )
+      {
+         write( static_cast< const char* >( nullptr ), size );
+      }
+
       [[nodiscard]] auto read( std::byte* data, const std::size_t size ) -> std::size_t
       {
          return read( reinterpret_cast< char* >( data ), size );
@@ -71,13 +86,13 @@ namespace tao::pq
       template< typename T = binary >
       [[nodiscard]] auto read( const std::size_t size ) -> T = delete;
 
-      void write( const char* data )
+      void write( std::nullptr_t )
       {
-         write( data, std::strlen( data ) );
+         throw std::invalid_argument( "null text pointer" );
       }
 
       template< typename T >
-         requires( sizeof( T ) == 1 )
+         requires( sizeof( T ) == 1 && !std::is_volatile_v< T > )
       void write( const T* data, const std::size_t size )
       {
          // Validate the byte count before forming a view over the caller's buffer.
@@ -85,10 +100,19 @@ namespace tao::pq
       }
 
       template< typename T >
+         requires( text_type< T > || requires( T& buffer ) {
+            { std::data( buffer ) } -> std::convertible_to< const void* >;
+            pq::to_binary_view( std::data( buffer ), std::size( buffer ) );
+         } )
       void write( T&& data )
       {
-         const auto bv = pq::to_binary_view( data );
-         write( bv.data(), bv.size() );
+         if constexpr( text_type< T > && std::is_pointer_v< std::decay_t< T > > ) {
+            const auto* text = internal::checked_c_str( data );
+            write( text, std::strlen( text ) );
+         }
+         else {
+            write( std::data( data ), std::size( data ) );
+         }
       }
 
       void resize( const std::int64_t size );
