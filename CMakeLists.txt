@@ -47,68 +47,11 @@ target_sources(taopq
   src/lib/pq/table_writer.cpp
   src/lib/pq/transaction.cpp
   src/lib/pq/transaction_base.cpp
-  PUBLIC FILE_SET HEADERS
-  BASE_DIRS include "${CMAKE_CURRENT_BINARY_DIR}/include"
-  FILES
-  include/tao/pq.hpp
-  include/tao/pq/access_mode.hpp
-  include/tao/pq/binary.hpp
-  include/tao/pq/bind.hpp
-  include/tao/pq/connection.hpp
-  include/tao/pq/connection_pool.hpp
-  include/tao/pq/connection_status.hpp
-  include/tao/pq/exception.hpp
-  include/tao/pq/field.hpp
-  include/tao/pq/internal/aggregate.hpp
-  include/tao/pq/internal/demangle.hpp
-  include/tao/pq/internal/exclusive_scan.hpp
-  include/tao/pq/internal/format_as.hpp
-  include/tao/pq/internal/from_chars.hpp
-  include/tao/pq/internal/gen.hpp
-  include/tao/pq/internal/integer_type.hpp
-  include/tao/pq/internal/log.hpp
-  include/tao/pq/internal/parameter_traits_helper.hpp
-  include/tao/pq/internal/poll.hpp
-  include/tao/pq/internal/pool.hpp
-  include/tao/pq/internal/strtox.hpp
-  include/tao/pq/internal/view_iterator.hpp
-  include/tao/pq/internal/zsv.hpp
-  include/tao/pq/is_aggregate.hpp
-  include/tao/pq/is_array.hpp
-  include/tao/pq/isolation_level.hpp
-  include/tao/pq/large_object.hpp
-  include/tao/pq/log.hpp
-  include/tao/pq/notification.hpp
-  include/tao/pq/null.hpp
-  include/tao/pq/oid.hpp
-  include/tao/pq/parameter.hpp
-  include/tao/pq/parameter_traits.hpp
-  include/tao/pq/parameter_traits_aggregate.hpp
-  include/tao/pq/parameter_traits_array.hpp
-  include/tao/pq/parameter_traits_optional.hpp
-  include/tao/pq/parameter_traits_pair.hpp
-  include/tao/pq/parameter_traits_tuple.hpp
-  include/tao/pq/pipeline.hpp
-  include/tao/pq/pipeline_status.hpp
-  include/tao/pq/poll.hpp
-  include/tao/pq/result.hpp
-  include/tao/pq/result_status.hpp
-  include/tao/pq/result_traits.hpp
-  include/tao/pq/result_traits_aggregate.hpp
-  include/tao/pq/result_traits_array.hpp
-  include/tao/pq/result_traits_optional.hpp
-  include/tao/pq/result_traits_pair.hpp
-  include/tao/pq/result_traits_tuple.hpp
-  include/tao/pq/row.hpp
-  include/tao/pq/table_field.hpp
-  include/tao/pq/table_reader.hpp
-  include/tao/pq/table_row.hpp
-  include/tao/pq/table_writer.hpp
-  include/tao/pq/transaction.hpp
-  include/tao/pq/transaction_base.hpp
-  include/tao/pq/transaction_status.hpp
-  include/tao/pq/version.hpp
-  "${CMAKE_CURRENT_BINARY_DIR}/include/tao/pq/internal/version.hpp"
+)
+
+target_include_directories(taopq PUBLIC
+  "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+  "$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/include>"
 )
 
 target_compile_features(taopq PUBLIC cxx_std_23)

@@ -14,6 +14,15 @@ if(NOT library_type STREQUAL "STATIC_LIBRARY")
   message(FATAL_ERROR "Expected a static taoPQ library, got ${library_type}")
 endif()
 
+# Check headers even when the umbrella header does not include them.
+get_target_property(include_dirs taocpp::taopq INTERFACE_INCLUDE_DIRECTORIES)
+set(source_include "${CMAKE_CURRENT_SOURCE_DIR}/../../include")
+file(GLOB_RECURSE headers RELATIVE "${source_include}" "${source_include}/*.hpp")
+foreach(header IN ITEMS ${headers} tao/pq/internal/version.hpp)
+  unset(header_path)
+  find_file(header_path NAMES "${header}" PATHS ${include_dirs} NO_DEFAULT_PATH NO_CACHE REQUIRED)
+endforeach()
+
 add_compile_definitions(
   EXPECTED_VERSION="${taopq_VERSION}"
   EXPECTED_MAJOR=${taopq_VERSION_MAJOR}
