@@ -71,4 +71,6 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     traits
     transaction
   )
+  find_package(Threads REQUIRED)
+  target_link_libraries(taopq_test_connection_pool PRIVATE Threads::Threads)
 endif()

@@ -58,7 +58,7 @@ namespace tao::pq
    auto connection_pool::connection() -> std::shared_ptr< pq::connection >
    {
       auto poll = m_poll;
-      auto result = try_get();
+      std::shared_ptr< pq::connection > result;
       const auto snapshot = log_handler();
       const internal::log_dispatch logger( snapshot, &log::connection_pool );
       const auto configure = [ & ]( pq::connection& c ) {
@@ -71,27 +71,32 @@ namespace tao::pq
          c.set_poll_callback( std::move( poll ) );
          c.set_log_handler( snapshot );
       };
-      if( result ) {
-         configure( *result );
+      bool creating = false;
+      const auto before = [ & ] {
+         creating = true;
+         logger.before( &log::connection_pool_t::create, *this );
+      };
+      const auto initialize = [ & ]( pq::connection& c ) {
+         configure( c );
+         if( m_options.initialize ) {
+            m_options.initialize( c );
+         }
+      };
+      try {
+         result = acquire( before, initialize );
+         if( !result ) {
+            throw pq::error( "new connection failed pool validation" );
+         }
+      }
+      catch( ... ) {
+         logger.invoke( &log::connection_pool_t::create_failed, *this );
+         throw;
+      }
+      if( creating ) {
+         logger.result( &log::connection_pool_t::create, *this, *result );
       }
       else {
-         logger.before( &log::connection_pool_t::create, *this );
-         try {
-            result = internal::pool< pq::connection >::create( [ & ]( pq::connection& c ) {
-               configure( c );
-               if( m_options.initialize ) {
-                  m_options.initialize( c );
-               }
-            } );
-            if( !result ) {
-               throw pq::error( "new connection failed pool validation" );
-            }
-         }
-         catch( ... ) {
-            logger.invoke( &log::connection_pool_t::create_failed, *this );
-            throw;
-         }
-         logger.result( &log::connection_pool_t::create, *this, *result );
+         configure( *result );
       }
       logger.invoke( &log::connection_pool_t::borrow, *this, *result );
       return result;

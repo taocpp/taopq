@@ -5,7 +5,6 @@
 #ifndef TAO_PQ_INTERNAL_POOL_HPP
 #define TAO_PQ_INTERNAL_POOL_HPP
 
-#include <atomic>
 #include <cstddef>
 #include <exception>
 #include <list>
@@ -15,6 +14,19 @@
 
 namespace tao::pq::internal
 {
+   struct pool_statistics
+   {
+      std::size_t idle = 0;
+      std::size_t borrowed = 0;
+      std::size_t creating = 0;
+      std::size_t processing = 0;
+
+      [[nodiscard]] auto total() const noexcept -> std::size_t
+      {
+         return idle + borrowed + creating + processing;
+      }
+   };
+
    template< typename T >
    class pool
       : public std::enable_shared_from_this< pool< T > >
@@ -22,7 +34,9 @@ namespace tao::pq::internal
    private:
       std::list< std::shared_ptr< T > > m_items;
       mutable std::mutex m_mutex;
-      std::atomic< std::size_t > m_attached = 0;
+      std::size_t m_borrowed = 0;
+      std::size_t m_creating = 0;
+      std::size_t m_processing = 0;
 
       struct deleter final
       {
@@ -32,8 +46,7 @@ namespace tao::pq::internal
          {
             std::unique_ptr< T > up( item );
             if( const auto p = m_pool.lock() ) {
-               --( p->m_attached );
-               p->push( up );
+               p->push( std::move( up ) );
             }
          }
       };
@@ -48,34 +61,87 @@ namespace tao::pq::internal
       virtual void v_on_return( T& ) const noexcept {}
       virtual void v_on_discard( T& ) const noexcept {}
 
-      void push( std::unique_ptr< T >& up ) noexcept
+   private:
+      // A reservation counts an entry while it is outside the idle list and
+      // not yet borrowed. Reserve and commit under the pool lock. Failure
+      // releases the slot automatically after the candidate has been destroyed.
+      class reservation
       {
-         this->v_on_return( *up );
-         if( !this->v_is_valid( *up ) ) {
-            this->v_on_discard( *up );
-            return;
+         pool& m_owner;
+         std::size_t* m_count = nullptr;
+
+      public:
+         explicit reservation( pool& owner ) noexcept
+            : m_owner( owner )
+         {}
+
+         reservation( const reservation& ) = delete;
+         void operator=( const reservation& ) = delete;
+
+         ~reservation()
+         {
+            if( m_count ) {
+               const std::lock_guard lock( m_owner.m_mutex );
+               release();
+            }
          }
 
-         // Keep ownership if allocating the list node or shared control block fails.
-         std::unique_ptr< T, deleter > item( up.release() );
-         try {
+         void reserve( std::size_t& count ) noexcept
+         {
+            m_count = &count;
+            ++count;
+         }
+
+         void release() noexcept
+         {
+            --*m_count;
+            m_count = nullptr;
+         }
+      };
+
+      void push( std::unique_ptr< T > up ) noexcept
+      {
+         reservation slot( *this );
+         {
             const std::lock_guard lock( m_mutex );
-            m_items.emplace_back( std::move( item ) );
+            --m_borrowed;
+            slot.reserve( m_processing );
+         }
+         this->v_on_return( *up );
+         if( this->v_is_valid( *up ) ) {
+            // Keep ownership if allocating the list node or control block fails.
+            std::unique_ptr< T, deleter > item( up.release() );
+            try {
+               const std::lock_guard lock( m_mutex );
+               m_items.emplace_back( std::move( item ) );
+               slot.release();
+               return;
+            }
+            catch( ... ) {
+               up.reset( item.release() );
+            }
+         }
+         this->v_on_discard( *up );
+         up.reset();
+      }
+
+      template< typename Initialize >
+      [[nodiscard]] auto create_candidate( Initialize& initialize ) -> std::shared_ptr< T >
+      {
+         // The candidate stays detached until initialization and validation succeed.
+         const std::shared_ptr< T > item{ v_create().release(), deleter() };
+         try {
+            initialize( *item );
          }
          catch( ... ) {
             this->v_on_discard( *item );
+            throw;
          }
-      }
-
-      [[nodiscard]] auto pull() noexcept
-      {
-         std::shared_ptr< T > nrv;
-         const std::lock_guard lock( m_mutex );
-         if( !m_items.empty() ) {
-            nrv = std::move( m_items.back() );
-            m_items.pop_back();
+         if( item.use_count() != 1 || !this->v_is_valid( *item ) ) {
+            this->v_on_discard( *item );
+            return {};
          }
-         return nrv;
+         return item;
       }
 
    public:
@@ -90,13 +156,25 @@ namespace tao::pq::internal
          if( !d ) {
             std::terminate();
          }
-         if( const auto o = d->m_pool.lock() ) {
-            --( o->m_attached );
+         const auto old_pool = d->m_pool.lock();
+         const auto new_pool = p.lock();
+         if( old_pool == new_pool ) {
+            return;
+         }
+         if( old_pool && new_pool ) {
+            const std::scoped_lock lock( old_pool->m_mutex, new_pool->m_mutex );
+            --old_pool->m_borrowed;
+            ++new_pool->m_borrowed;
+         }
+         else if( old_pool ) {
+            const std::lock_guard lock( old_pool->m_mutex );
+            --old_pool->m_borrowed;
+         }
+         else if( new_pool ) {
+            const std::lock_guard lock( new_pool->m_mutex );
+            ++new_pool->m_borrowed;
          }
          d->m_pool = std::move( p );
-         if( const auto n = d->m_pool.lock() ) {
-            ++( n->m_attached );
-         }
       }
 
       static void detach( const std::shared_ptr< T >& sp ) noexcept
@@ -104,54 +182,55 @@ namespace tao::pq::internal
          attach( sp, {} );
       }
 
-      // create a new T which is put into the pool when no longer used
-      [[nodiscard]] auto create() -> std::shared_ptr< T >
-      {
-         return create( []( T& ) {} );
-      }
-
    protected:
-      template< typename F >
-      [[nodiscard]] auto create( F&& initialize ) -> std::shared_ptr< T >
+      template< typename Before, typename Initialize >
+      [[nodiscard]] auto acquire( Before before, Initialize initialize ) -> std::shared_ptr< T >
       {
-         // Provide shared ownership for initialization, but never return a failed
-         // candidate to the idle list through the last owner's deleter.
-         const std::shared_ptr< T > c{ v_create().release(), deleter() };
-         try {
-            initialize( *c );
-         }
-         catch( ... ) {
-            this->v_on_discard( *c );
-            throw;
-         }
-         if( c.use_count() != 1 || !this->v_is_valid( *c ) ) {
-            this->v_on_discard( *c );
-            return {};
-         }
-         attach( c, this->weak_from_this() );
-         return c;
-      }
-
-      [[nodiscard]] auto try_get() -> std::shared_ptr< T >
-      {
-         while( const auto sp = pull() ) {
-            if( this->v_is_valid( *sp ) ) {
-               attach( sp, this->weak_from_this() );
-               return sp;
+         for( ;; ) {
+            reservation slot( *this );
+            std::shared_ptr< T > item;
+            {
+               const std::lock_guard lock( m_mutex );
+               if( m_items.empty() ) {
+                  slot.reserve( m_creating );
+               }
+               else {
+                  item = std::move( m_items.back() );
+                  m_items.pop_back();
+                  slot.reserve( m_processing );
+               }
             }
-            this->v_on_discard( *sp );
+
+            if( !item ) {
+               before();
+               item = create_candidate( initialize );
+               if( !item ) {
+                  return {};
+               }
+            }
+            else if( !this->v_is_valid( *item ) ) {
+               this->v_on_discard( *item );
+               continue;
+            }
+
+            const std::lock_guard lock( m_mutex );
+            std::get_deleter< deleter >( item )->m_pool = this->weak_from_this();
+            slot.release();
+            ++m_borrowed;
+            return item;
          }
-         return {};
       }
 
    public:
-      // get an instance from the pool or create a new one if necessary
       [[nodiscard]] auto get() -> std::shared_ptr< T >
       {
-         if( auto sp = try_get() ) {
-            return sp;
-         }
-         return create();
+         return acquire( [] {}, []( T& ) {} );
+      }
+
+      [[nodiscard]] auto statistics() const noexcept -> pool_statistics
+      {
+         const std::lock_guard lock( m_mutex );
+         return { m_items.size(), m_borrowed, m_creating, m_processing };
       }
 
       [[nodiscard]] auto empty() const noexcept -> bool
@@ -168,7 +247,8 @@ namespace tao::pq::internal
 
       [[nodiscard]] auto attached() const noexcept -> std::size_t
       {
-         return m_attached;
+         const std::lock_guard lock( m_mutex );
+         return m_borrowed;
       }
 
       void erase_invalid()
@@ -177,16 +257,19 @@ namespace tao::pq::internal
          // Bound the pass even when more connections are returned concurrently.
          std::list< std::shared_ptr< T > > item;
          for( auto remaining = size(); remaining != 0; --remaining ) {
+            reservation slot( *this );
             {
                const std::lock_guard lock( m_mutex );
                if( m_items.empty() ) {
                   break;
                }
                item.splice( item.end(), m_items, m_items.begin() );
+               slot.reserve( m_processing );
             }
             if( this->v_is_valid( *item.front() ) ) {
                const std::lock_guard lock( m_mutex );
                m_items.splice( m_items.end(), item );
+               slot.release();
             }
             else {
                this->v_on_discard( *item.front() );

@@ -25,6 +25,8 @@
 
 namespace tao::pq
 {
+   using connection_pool_statistics = internal::pool_statistics;
+
    struct connection_pool_options
    {
       std::function< bool( const pq::connection& ) > validate = {};

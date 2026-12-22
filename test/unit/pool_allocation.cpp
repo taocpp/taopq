@@ -56,6 +56,7 @@ namespace
       {
          // The discard callback must run outside the pool lock.
          TEST_ASSERT( empty() );
+         TEST_ASSERT( statistics().processing == 1 );
          ++discarded;
       }
    };
@@ -101,6 +102,21 @@ void operator delete( void* p, std::size_t ) noexcept
 auto main() -> int
 {
    auto pool = std::make_shared< test_pool >();
+   // Failure to allocate the object or its shared control block frees the reservation.
+   for( int i = 0; i < 2; ++i ) {
+      allocations_before_failure = i;
+      try {
+         static_cast< void >( pool->get() );
+         TEST_FAILED;
+      }
+      catch( const std::bad_alloc& ) {
+      }
+      TEST_ASSERT( pool->statistics().total() == 0 );
+      TEST_ASSERT( pool->discarded == 0 );
+      TEST_ASSERT( destroyed == i );
+   }
+   destroyed = 0;
+
    // Returning an item allocates a list node and a new shared ownership control block.
    for( int i = 0; i < 2; ++i ) {
       auto borrowed = pool->get();
@@ -110,6 +126,7 @@ auto main() -> int
       TEST_ASSERT( remaining == -1 );
       TEST_ASSERT( pool->attached() == 0 );
       TEST_ASSERT( pool->empty() );
+      TEST_ASSERT( pool->statistics().total() == 0 );
       TEST_ASSERT( pool->discarded == i + 1 );
       TEST_ASSERT( destroyed == i + 1 );
    }

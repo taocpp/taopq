@@ -43,6 +43,16 @@ namespace tao::pq
       std::function< void( connection& ) > initialize = {};
    };
 
+   struct connection_pool_statistics
+   {
+      std::size_t idle = 0;
+      std::size_t borrowed = 0;
+      std::size_t creating = 0;
+      std::size_t processing = 0;
+
+      auto total() const noexcept -> std::size_t;
+   };
+
    class connection_pool
    {
    public:
@@ -105,6 +115,9 @@ namespace tao::pq
       // number of borrowed connections
       auto attached() const noexcept
         -> std::size_t;
+
+      // snapshot of all pool counts
+      auto statistics() const noexcept -> connection_pool_statistics;
 
       // cleanup
       void erase_invalid();
@@ -228,6 +241,36 @@ Destroying the pool closes its idle connections. Borrowed connections remain usa
 `attached()` counts borrowed connections once each, regardless of the number of shared owners.
 These observations can change between calls in a multithreaded application.
 
+### Pool statistics
+
+Use `statistics()` to read all counts together. The returned `tao::pq::connection_pool_statistics` is an independent snapshot taken under the pool mutex.
+You can also call it from an initialization, validation or logging callback.
+
+```c++
+const auto stats = pool->statistics();
+std::clog << stats.idle << " idle, " << stats.borrowed << " borrowed, "
+          << stats.creating << " opening, " << stats.processing << " being checked or returned, "
+          << stats.total() << " total\n";
+```
+
+Each connection or pending creation occupies exactly one slot in the snapshot.
+
+| Field | What it counts |
+| --- | --- |
+| `idle` | Connections available for checkout, equivalent to `size()` at that instant. |
+| `borrowed` | Connections on loan, equivalent to `attached()` at that instant. |
+| `creating` | Reservations for new connections, including establishment, initialization and initial validation. |
+| `processing` | Existing connections removed from the idle list for checkout or cleanup, or being returned by their last owner. This includes discarding these connections. |
+
+`total()` adds the four counts. It measures the pool's current commitments. A pending creation counts even before PostgreSQL has accepted a connection.
+A checkout reserves a slot in the same critical section in which it finds the idle list empty.
+The pool releases that slot on failure or transfers it to `borrowed` on success.
+Returning a connection moves its slot from `borrowed` to `processing` until the pool stores or discards it.
+A detached connection no longer counts toward the pool's total.
+
+The snapshot does not reserve anything for the caller. Counts may change as soon as the call returns.
+The default pool continues to open connections on demand without imposing a maximum.
+
 ### Reuse checks
 
 The pool checks new connections before lending them. It checks existing connections on return, before reuse and during [cleanup](#cleanup).
@@ -277,15 +320,15 @@ Install callbacks on `log->connection_pool` to trace the pool itself. A connecti
 
 | Callback | When it runs |
 | --- | --- |
-| `create.before` | Before the pool attempts to open a connection. |
-| `create.result` | After a new connection has received its defaults and passed initialization and validation. |
-| `create_failed` | When creation or initialization throws after `create.before`, taoPQ calls `create_failed` instead of `create.result`. Use `std::current_exception()` to inspect the exception before taoPQ rethrows it. |
+| `create.before` | After reserving a slot in `creating`, before attempting to open a connection. |
+| `create.result` | After initialization and validation succeed and the slot moves to `borrowed`. |
+| `create_failed` | After releasing the failed creation reservation. Use `std::current_exception()` to inspect the exception before taoPQ rethrows it. |
 | `borrow` | After applying defaults to a new or reused connection. |
-| `release` | When the last borrower releases the connection, before clearing callbacks and checking whether it can be reused. |
+| `release` | After the last borrower releases the connection and the slot moves to `processing`, before clearing callbacks and checking whether it can be reused. |
 | `validation_failed` | When the validation callback throws. Inspect the exception using `std::current_exception()`. Returning `false` skips this event. |
 | `discard` | When initialization fails or a connection fails validation during creation, on return, on checkout, or during `erase_invalid()`, or when the pool cannot store a returned connection. |
 
-Every callback receives a `const tao::pq::connection_pool&`. All except `create.before` and `create_failed` also receive a `const tao::pq::connection&`. Use these references only during the callback. Callbacks run outside the pool's locks, so they can inspect `size()` and `attached()`.
+Every callback receives a `const tao::pq::connection_pool&`. All except `create.before` and `create_failed` also receive a `const tao::pq::connection&`. Use these references only during the callback. Callbacks run outside the pool's locks, so they can inspect [pool statistics](#pool-statistics).
 
 A checkout uses one logger for creation and borrowing. Release and discard each use the pool's current logger. A failed initialization or rejected new connection emits `discard` followed by `create_failed`, without `borrow` or `release`. An invalid return emits both `release` and `discard`. Destroying the pool does not emit discard events for idle connections. Connections that outlive the pool no longer report lifecycle events.
 
