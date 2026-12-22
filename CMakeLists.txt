@@ -27,6 +27,7 @@ add_library(taopq STATIC
   src/lib/pq/connection_pool.cpp
   src/lib/pq/exception.cpp
   src/lib/pq/field.cpp
+  src/lib/pq/internal/copy_parser.cpp
   src/lib/pq/internal/demangle.cpp
   src/lib/pq/internal/poll.cpp
   src/lib/pq/internal/strtox.cpp

@@ -52,6 +52,27 @@ The `pool_allocation` integration test injects allocation failures while opening
 
 The `ubsan` preset enables `TAOPQ_TEST_UBSAN` to verify that sanitizer errors terminate the test process.
 
+## Testing the text COPY parser
+
+The [copy_parser unit test](../test/unit/copy_parser.cpp) exercises `tao::pq::internal::parse_copy_row()` independently of libpq and the reader.
+Run it without a database after configuring the development build.
+
+```sh
+cmake --build --preset dev --target taopq_test_copy_parser
+ctest --preset dev -R '^copy_parser$'
+```
+
+The parser borrows two non-overlapping writable spans. The first contains exactly one default text COPY row,
+including the final newline. No trailing NUL is required. The second has one pointer slot per expected column.
+The parser splits fields at tabs and decodes escapes in place without allocating on success.
+Only a complete `\N` field yields a null pointer. Other pointers refer to NUL-terminated strings in the supplied buffer,
+including empty strings. Keep the buffer alive and unchanged while using those pointers.
+A bare newline represents an empty field for one column or an empty row for zero columns.
+
+Malformed input or a column count mismatch throws `tao::pq::result_error`. Byte offsets in diagnostics start at zero.
+Both spans may already have been modified when parsing fails. Discard their contents before reuse.
+The tests cover truncated rows, buffers without a trailing NUL and writes at the boundaries of both spans.
+
 ## Formatting
 
 Use clang-format 22.x or 23.x locally with the repository's [`.clang-format`](../.clang-format).
