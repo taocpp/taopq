@@ -12,7 +12,7 @@
 
 namespace tao::pq::internal
 {
-   // Borrows the SQL or prepared name only until the send call returns.
+   // The caller must keep the SQL or prepared name stable through conversion and callbacks.
    struct statement
    {
       const char* value;

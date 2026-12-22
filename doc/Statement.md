@@ -38,7 +38,14 @@ conn->prepare( "lookup", "SELECT $1::integer" );
 conn->execute( "lookup"_prepared, 42 );
 ```
 
-The statement is borrowed only for the call. Temporaries are safe, including when results are retrieved later.
+taoPQ borrows the SQL text or prepared name for the duration of the call.
+Keep its storage alive and its contents unchanged until the call returns.
+This also applies to code that runs during the call, including pool checkout callbacks, parameter conversions and logging callbacks.
+For example, a callback that captures the SQL string by reference must leave it untouched.
+
+Temporary statements are safe. You can reuse a buffer as soon as `send()` returns, even before pipeline synchronization or result retrieval.
+For COPY, the statement is needed only until the reader or writer constructor returns.
+
 For reuse, keep the SQL string or prepared identifier. Code using the old internal wrappers or a type with an implicit string conversion
 should pass a supported type directly. Let the compiler deduce the statement type and parameter types.
 
@@ -63,6 +70,25 @@ A literal `nullptr` is rejected at compile time. A null value in a pointer varia
 An array passed through a pointer loses its bound. For example, `conn->execute( "SELECT 1\0ignored" )` throws,
 while passing a pointer to the same literal sends only `SELECT 1`.
 For a padded constant buffer, pass a `std::string` constructed with the actual text length.
+
+In a generic wrapper, use a forwarding reference to preserve both the array bound and the element type.
+Taking the argument by value converts arrays to pointers. Taking it by `const T&` makes a mutable buffer appear constant,
+so any unused space after the terminator causes validation to fail.
+
+```c++
+template< tao::pq::statement_type S >
+auto query( tao::pq::connection& conn, S&& sql )
+{
+   return conn.execute( std::forward< S >( sql ) );
+}
+```
+
+```c++
+char buffer[ 32 ] = "SELECT 42";
+query( *conn, buffer );  // Uses the first NUL.
+query( *conn, std::string( buffer, sizeof( "SELECT 42" ) - 1 ) );
+query( *conn, std::as_const( buffer ) );  // Throws std::invalid_argument.
+```
 
 `text_type` excludes `std::string_view` because the supplied range might lack a terminator.
 [`deallocate()`](Connection.md#prepared-statements) has a separate overload for explicit views.
@@ -179,6 +205,7 @@ connection->execute( insert_user, "Jerry", 29 );
 ```
 
 A `tao::pq::prepared` owns its case-sensitive name. It is copyable and movable. Its `name()` accessor returns a reference to the stored string.
+Use `auto name = insert_user.name();` to keep a copy independent of the identifier.
 It holds no connection or SQL text. Destroying the identifier leaves the server-side statement intact.
 Execution resolves the name on the current connection, so the same identifier can refer to different statements in different sessions.
 After deallocation and preparation under the same name, an existing identifier refers to the new statement.

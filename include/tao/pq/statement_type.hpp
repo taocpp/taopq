@@ -13,8 +13,12 @@
 
 namespace tao::pq
 {
+   // clang-format off
    template< typename T >
-   concept statement_type = text_type< T > || std::same_as< std::remove_reference_t< T >, prepared > || std::same_as< std::remove_reference_t< T >, const prepared >;
+   concept statement_type = text_type< T > ||
+                            std::same_as< std::remove_reference_t< T >, prepared > ||
+                            std::same_as< std::remove_reference_t< T >, const prepared >;
+   // clang-format on
 
 }  // namespace tao::pq
 

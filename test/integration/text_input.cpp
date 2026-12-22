@@ -11,6 +11,8 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
+#include <vector>
 
 #include <tao/pq.hpp>
 
@@ -86,6 +88,25 @@ namespace
       TEST_ASSERT( conn.execute( std::string( "SELECT 44" ) ).as< int >() == 44 );
    }
 
+   void check_forwarding( connection& conn )
+   {
+      const auto forward_query = [ & ]< statement_type S >( S&& sql ) {
+         return conn.execute( std::forward< S >( sql ) );
+      };
+      const auto const_query = [ & ]( const auto& sql ) {
+         return conn.execute( sql );
+      };
+
+      char buffer[ 32 ] = "SELECT 42";
+      TEST_ASSERT( forward_query( buffer ).as< int >() == 42 );
+      check_invalid( [ & ] { const_query( buffer ); } );
+      check_invalid( [ & ] { forward_query( std::as_const( buffer ) ); } );
+      check_invalid( [ & ] { forward_query( "SELECT 42\0ignored" ); } );
+      TEST_ASSERT( const_query( "SELECT 42" ).as< int >() == 42 );
+      TEST_ASSERT( forward_query( std::string( buffer, sizeof( "SELECT 42" ) - 1 ) ).as< int >() == 42 );
+      TEST_ASSERT( forward_query( conn.prepare( "forwarded", "SELECT 42" ) ).as< int >() == 42 );
+   }
+
    void check_prepared_names( connection& conn )
    {
       char buffer[ 16 ] = "prefix";
@@ -120,11 +141,23 @@ namespace
    {
       conn.prepare( "add_one", "SELECT $1::integer + 1" );
       const auto pl = conn.pipeline();
+      std::vector< std::string > logged;
+      const auto logger = std::make_shared< tao::pq::log >();
+      const auto capture = [ & ]( const auto&, const char* text, const auto&... ) {
+         logged.emplace_back( text );
+      };
+      logger->connection.send_query.before = capture;
+      logger->connection.send_query_prepared.before = capture;
+      conn.set_log_handler( logger );
+
       char sql[ 64 ] = "SELECT $1::integer + $2::integer";
       const parameter< 1 > params( 40 );
       pl->send( sql, params, 1 );
+      sql[ 0 ] = '\0';  // The buffer can be reused before sync or result retrieval.
       pl->send( prepared( "add_one" ), 41 );
       pl->send( std::string( "SELECT 43" ) );
+      conn.reset_log_handler();
+      TEST_ASSERT( logged == std::vector< std::string >{ "SELECT $1::integer + $2::integer", "add_one", "SELECT 43" } );
       pl->sync();
       TEST_ASSERT( pl->get_result().as< int >() == 41 );
       TEST_ASSERT( pl->get_result().as< int >() == 42 );
@@ -161,6 +194,7 @@ namespace
 
       const auto conn = connection::create( info );
       check_sql( *conn );
+      check_forwarding( *conn );
       check_prepared_names( *conn );
       check_pipeline( *conn );
       check_names( *conn );

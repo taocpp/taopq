@@ -51,6 +51,8 @@ namespace
    static_assert( !std::convertible_to< prepared, const char* > );
    static_assert( check_statement_type< prepared, true >() );
    static_assert( check_statement_type< const prepared&, true >() );
+   static_assert( check_statement_type< volatile prepared&, false >() );
+   static_assert( check_statement_type< const volatile prepared&, false >() );
    static_assert( check_statement_type< std::string, true >() );
    static_assert( check_statement_type< const std::string&, true >() );
    static_assert( check_statement_type< char*, true >() );

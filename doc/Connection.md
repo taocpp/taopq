@@ -529,6 +529,9 @@ The following `.before` callbacks on `log->connection` run just before the corre
 
 A successful `send_prepare.result`, `send_close_prepared.result` or `cancel.result` means libpq sent the request. The server's response arrives separately through `get_result.result`. Executing a prepared statement triggers `send_query_prepared`.
 
+The SQL text and prepared names passed to `.before` callbacks are borrowed. Copy them into a `std::string` to retain them.
+Leave the [caller's statement](Statement.md#statement-types) unchanged, even if the callback has a mutable reference to it.
+
 ### Logging Query Parameters
 
 The `send_query.before` and `send_query_prepared.before` callbacks receive parameter buffers that are valid only during the callback. Check `values[i]` first. A null pointer represents SQL `NULL` in either format.
