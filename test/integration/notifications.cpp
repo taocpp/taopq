@@ -84,10 +84,6 @@ namespace
 
    void check_channel_delivery( tao::pq::connection& listener, tao::pq::connection& sender )
    {
-      // The 63-byte channel below assumes UTF-8 on both connections.
-      listener.execute( "SET client_encoding TO 'UTF8'" );
-      sender.execute( "SET client_encoding TO 'UTF8'" );
-
       using message = std::pair< std::string, std::string >;
       const std::vector< message > messages = {
          { "select", "lower" },

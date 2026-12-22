@@ -11,8 +11,8 @@ The [statement parameter limit](Statement.md#positional-parameters) applies to a
 ## COPY format and encoding
 
 Use PostgreSQL's default text format and UTF-8 for typed reads and writes. Keep the tab delimiter and the `\N` NULL marker and omit headers.
-PostgreSQL uses the client encoding for COPY unless the [COPY command](https://www.postgresql.org/docs/17/sql-copy.html) specifies an encoding.
-Use a UTF-8 client connection or specify `WITH (ENCODING 'UTF8')` on the COPY statement. A UTF-8 database alone does not determine the transfer encoding.
+The [COPY command](https://www.postgresql.org/docs/17/sql-copy.html) defaults to the [connection's UTF-8 encoding](Requirements.md#text-encoding).
+Omit the `ENCODING` option for typed transfers.
 
 taoPQ processes COPY escapes byte by byte. It does not validate UTF-8 or transcode field values.
 For other encodings or formats, use `get_raw_data()` or `insert_raw()` and handle the bytes in your application.

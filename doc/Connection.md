@@ -376,7 +376,7 @@ sender->notify( channel, "ready" );
 The global handler sees `Order "Updates"` in `notification::channel()`. The matching channel handler receives `ready` when the listener processes the notification.
 Similarly, `unlisten( "*" )` unsubscribes only from the channel named `*`. Use `execute( "UNLISTEN *" )` to unsubscribe from every channel.
 
-taoPQ accepts **1 to 63 bytes** before SQL quoting, with no embedded NUL. The limit counts bytes in the supplied name, so a UTF-8 character can occupy several bytes.
+taoPQ accepts **1 to 63 UTF-8 bytes** before SQL quoting, with no embedded NUL. A single character can occupy several bytes.
 `listen()`, `unlisten()`, `notify()` and `set_notification_handler(channel, handler)` throw `std::invalid_argument` for invalid names before sending SQL or changing a registration.
 This also applies when the setter receives an empty handler. For an invalid name, `notification_handler(channel)` returns an empty snapshot and `reset_notification_handler(channel)` does nothing.
 
@@ -390,8 +390,7 @@ A literal `nullptr` fails at compile time. A null pointer variable is invalid te
 These methods are now constrained templates. For a type with a user-defined string conversion, pass an explicit `std::string` or `std::string_view`.
 
 The fixed limit matches PostgreSQL's [default identifier limit➚](https://www.postgresql.org/docs/current/sql-syntax-lexical.html#SQL-SYNTAX-IDENTIFIERS). PostgreSQL can truncate longer identifiers, causing a subscription to differ from its local handler name.
-taoPQ does not query the server limit or convert encodings during validation. Use matching client and server encodings, such as UTF-8, or ensure the name fits after conversion to the server encoding.
-On custom PostgreSQL builds, keep names within both the server's `max_identifier_length` and taoPQ's 63-byte limit.
+taoPQ does not query the server limit. On custom PostgreSQL builds, keep names within both the server's `max_identifier_length` and taoPQ's 63-byte limit.
 
 ### Sending Messages
 
@@ -400,10 +399,10 @@ Both overloads call `pg_catalog.pg_notify` with the channel and payload as separ
 Omitting the payload sends an empty string, so `notify( channel )` and `notify( channel, "" )` are equivalent.
 Use `""` or `std::string_view{}` for an explicit empty payload. A bare `{}` cannot deduce a text type.
 Invalid text inputs such as payloads with embedded NUL throw `std::invalid_argument` before sending SQL.
-PostgreSQL checks the encoding of both parameters. For example, with UTF-8 client and server encodings, an incomplete UTF-8 channel raises `tao::pq::character_not_in_repertoire` with either overload.
+PostgreSQL checks both parameters for valid UTF-8. An incomplete UTF-8 sequence in the channel or payload raises `tao::pq::character_not_in_repertoire`.
 
 The 63-byte channel limit does not apply to payloads. PostgreSQL enforces its own [payload size limit➚](https://www.postgresql.org/docs/current/sql-notify.html).
-With the default server configuration, a payload must be **shorter than 8,000 bytes** in the server encoding.
+With the default server configuration, a UTF-8 payload must be **shorter than 8,000 bytes**.
 If the server rejects an oversized payload, `notify()` throws `tao::pq::invalid_parameter_value` (SQLSTATE `22023`).
 
 ```c++

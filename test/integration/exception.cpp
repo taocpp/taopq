@@ -92,7 +92,6 @@ namespace
 
       // libpq supplies localized messages for these failures.
       check_error( {}, [ & ] { std::ignore = connection->password( "test", "user", "unsupported" ); } );
-      connection->execute( "SET client_encoding TO 'UTF8'" );
       check_error( {}, [ & ] { connection->listen( "\xc3" ); } );  // Incomplete UTF-8 identifier.
 
       // Both notify overloads send the channel as a text parameter.
@@ -107,6 +106,7 @@ namespace
       };
       check_encoding_error( [ & ] { connection->notify( "\xc3" ); } );
       check_encoding_error( [ & ] { connection->notify( "\xc3", "payload" ); } );
+      check_encoding_error( [ & ] { connection->notify( "events", "\xc3" ); } );
 
       check_diagnostics( *connection );
 

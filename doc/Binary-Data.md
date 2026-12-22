@@ -6,13 +6,8 @@ Large Objects in taoPQ have their own representation discussed in the [Large Obj
 
 ## The [`BYTEA`➚](https://www.postgresql.org/docs/current/datatype-binary.html) Data Type
 
-In PostgreSQL strings are a sequence of bytes that is valid in a given encoding.
-One or more bytes can represent individual characters or code points.
-Not all sequences of bytes form a valid string, which means that binary data in general cannot be represented as a string.
-
-Binary data is distinct from strings, as binary data is a collection of an arbitrary sequence of bytes.
-Any byte is treated independently of its surrounding bytes and can have any value, including '\0'.
-It is therefore crucial to represent binary data with the dedicated [`BYTEA`➚](https://www.postgresql.org/docs/current/datatype-binary.html) data type.
+taoPQ requires [UTF-8](Requirements.md#text-encoding) for text. PostgreSQL text values cannot contain NUL.
+Use `BYTEA` for arbitrary byte sequences, including embedded NULs and invalid UTF-8.
 
 ## C++ Binary Data
 

@@ -173,11 +173,11 @@ namespace
       const auto tr = connection.transaction();
       tr->execute( "CREATE TEMP TABLE utf8_copy_test ( a TEXT, b TEXT, c TEXT )" );
       constexpr std::string_view text = "caf\xc3\xa9\t\xe2\x82\xac\\\n";
-      table_writer writer( tr, "COPY utf8_copy_test FROM STDIN WITH (ENCODING 'UTF8')" );
+      table_writer writer( tr, "COPY utf8_copy_test FROM STDIN" );
       writer.insert( text, "", null );
       TEST_ASSERT( writer.commit() == 1 );
 
-      table_reader reader( tr, "COPY utf8_copy_test TO STDOUT WITH (ENCODING 'UTF8')" );
+      table_reader reader( tr, "COPY utf8_copy_test TO STDOUT" );
       TEST_ASSERT( reader.get_raw_data() == "caf\xc3\xa9\\t\xe2\x82\xac\\\\\\n\t\t\\N\n" );
       TEST_ASSERT( !reader.has_row() );
       TEST_ASSERT( reader.parse_row() );
