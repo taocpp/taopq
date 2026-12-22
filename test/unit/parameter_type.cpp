@@ -220,7 +220,8 @@ auto main() -> int
 
       std::string data;
       parameter_traits< char >( '"' ).element< 0 >( data );
-      TEST_ASSERT( data == R"("\"")" );
+      constexpr std::string_view escaped_quote = R"("\"")";
+      TEST_ASSERT( data == escaped_quote );
       data.clear();
       parameter_traits< char >( '\t' ).copy_to< 0 >( data );
       TEST_ASSERT( data == "\\\t" );
