@@ -292,6 +292,40 @@ namespace
       TEST_ASSERT( pool->size() == 1 );
    }
 
+   void check_client_encoding( const std::string& info )
+   {
+      int validations = 0;
+      bool change_encoding = true;
+      tao::pq::connection_pool_options options;
+      options.max_connections = 1;
+      options.initialize = [ & ]( tao::pq::connection& c ) {
+         if( change_encoding ) {
+            c.execute( "SET client_encoding TO 'LATIN1'" );
+         }
+      };
+      options.validate = [ & ]( const auto& ) {
+         ++validations;
+         return true;
+      };
+      const auto pool = tao::pq::connection_pool::create( info, options );
+      try {
+         std::ignore = pool->add_connection();
+         TEST_FAILED;
+      }
+      catch( const tao::pq::error& ) {
+         TEST_ASSERT( validations == 0 );
+         TEST_ASSERT( pool->statistics().total() == 0 );
+      }
+
+      change_encoding = false;
+      pool->execute( "SET client_encoding TO 'LATIN1'" );
+      TEST_ASSERT( validations == 1 );  // Only the initial checkout reached the callback.
+      TEST_ASSERT( pool->statistics().total() == 0 );
+      TEST_ASSERT( !pool->try_borrow() );
+      TEST_ASSERT( pool->execute( "SHOW client_encoding" ).as< std::string >() == "UTF8" );
+      TEST_ASSERT( pool->size() == 1 );
+   }
+
    void check_validation( const std::string& info )
    {
       using clock = std::chrono::steady_clock;
@@ -1121,6 +1155,7 @@ namespace
       check_lifecycle( connection_string );
       check_initialization( connection_string );
       check_initialization_failures( connection_string );
+      check_client_encoding( connection_string );
       check_validation( connection_string );
       check_validation_failures( connection_string );
       check_callback_getters( tao::pq::connection_pool::create( connection_string ) );

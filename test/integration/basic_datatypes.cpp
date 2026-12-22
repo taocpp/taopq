@@ -166,6 +166,16 @@ namespace
       check< char >( "\"char\"", '\\' );
       check< char >( "\"char\"", '\n' );
       check< char >( "\"char\"", '\t' );
+      check< char >( "\"char\"", '\x7f' );
+
+      const auto utf8 = my_connection->execute( "SELECT '\xc3\xa9'::text" );
+      try {
+         (void)utf8.as< char >();
+         TEST_FAILED;
+      }
+      catch( const tao::pq::conversion_error& ) {
+         TEST_ASSERT( utf8.as< std::string >() == "\xc3\xa9" );
+      }
 
       check< signed char >( "NUMERIC" );
       check< unsigned char >( "NUMERIC" );

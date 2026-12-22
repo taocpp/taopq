@@ -87,10 +87,16 @@ namespace tao::pq
 
    namespace internal
    {
+      [[nodiscard]] constexpr auto is_valid_array_delimiter( const char d ) noexcept -> bool
+      {
+         // A non-ASCII byte could split a multibyte UTF-8 character.
+         return static_cast< unsigned char >( d ) < 0x80 && d != '\0' && d != '{' && d != '}' && d != '"' && d != '\\';
+      }
+
       template< typename T >
       inline constexpr char checked_array_delimiter = [] {
          constexpr char d = pq::array_delimiter< T >;
-         static_assert( d != '\0' && d != '{' && d != '}' && d != '"' && d != '\\', "invalid array delimiter" );
+         static_assert( is_valid_array_delimiter( d ), "expected a non-reserved ASCII array delimiter" );
          return d;
       }();
 

@@ -217,7 +217,7 @@ The callback can execute SQL, use transactions and prepare statements. It runs s
 Capture configuration by value or ensure it remains valid and safe to read throughout the pool's lifetime.
 
 Finish all operations and release transactions and other owners before returning. Follow the [callback ownership rules](#callback-ownership) and do not borrow recursively from the same pool.
-The pool checks [validity](#custom-validation) after initialization. An open transaction, an active pipeline, a retained shared owner or a call to `discard_on_return()` during initialization causes the new connection to be rejected with `tao::pq::error`.
+The pool checks [validity](#reuse-checks) after initialization. An unsupported client encoding, an open transaction, an active pipeline, a retained shared owner or a call to `discard_on_return()` during initialization causes the new connection to be rejected with `tao::pq::error`.
 
 If initialization throws, the pool discards the connection and propagates the original exception without retrying.
 A failed candidate never enters the idle pool. Discarding a connection cannot undo changes already committed to the database.
@@ -469,12 +469,15 @@ It discards a connection if any of the following conditions hold.
 - The connection was marked with [`discard_on_return()`](#discard-on-return).
 - libpq reports a transaction status other than idle. This includes an active command, an open or failed transaction, and an unknown status.
 - Pipeline mode is still enabled.
+- libpq reports a `client_encoding` other than `UTF8` or cannot report it. The pool discards the connection without attempting to restore the encoding.
 - The last query outside a pipeline left single-row or chunked mode set. Even after all results have been read, libpq can carry that mode into the next borrower's first pipelined query. Running a regular query on the same connection before returning it clears the setting.
 
 For example, `pool->execute( "BEGIN" )` leaves a transaction open when the temporary connection is released, so the pool discards it.
 Use a [transaction](Transaction.md) to keep related statements on one connection.
 
-The checks inspect local state without querying the server. An idle connection can still fail on its next operation.
+The built-in checks inspect local state without querying the server. Only connections that pass them reach the [validation callback](#custom-validation).
+Keep `client_encoding` set to `UTF8` throughout a checkout. The pool cannot detect a change while the connection is borrowed.
+An idle connection can still fail on its next operation.
 If the pool cannot allocate storage for a returned connection, it discards it.
 
 ### Callback Ownership

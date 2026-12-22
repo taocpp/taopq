@@ -69,7 +69,7 @@ namespace tao::pq
 
    auto result_traits< char >::from( const char* value ) -> char
    {
-      if( ( value[ 0 ] == '\0' ) || ( value[ 1 ] != '\0' ) ) {
+      if( value[ 0 ] == '\0' || static_cast< unsigned char >( value[ 0 ] ) >= 0x80 || value[ 1 ] != '\0' ) {
          throw conversion_error( std::format( "invalid value in tao::pq::result_traits<char> for input: {}", value ) );
       }
       return value[ 0 ];

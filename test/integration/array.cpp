@@ -47,6 +47,14 @@ namespace
       const auto connection = tao::pq::connection::create( connection_string );
 
       {
+         // Pass the array literal through text so PostgreSQL does not parse the elements as boxes.
+         const std::vector< box_text > values{ { "caf\xc3\xa9;\"" }, { "\xe2\x82\xac\\," } };
+         const auto result = connection->execute( "SELECT $1::text", values );
+         TEST_ASSERT( result.as< std::string >().contains( R"(";")" ) );
+         TEST_ASSERT( result.as< std::vector< box_text > >() == values );
+      }
+
+      {
          using matrix = std::vector< std::vector< std::optional< int > > >;
          const matrix expected{ { 10, std::nullopt }, { 30, 40 } };
          const auto result = connection->execute( "SELECT '[-2:-1][0:1]={{10,NULL},{30,40}}'::int[]" );
@@ -112,7 +120,7 @@ namespace
          connection->execute( "CREATE TABLE tao_array_test ( a TEXT[] )" );
 
          using type = std::vector< std::optional< std::string > >;
-         const type v = { "a;b", ";", "a;b;c", "FOO", "", "{BAR\\BAZ\"B,L;A}", "NULL", "null", "NuLl", std::nullopt, " leading", "trailing ", "\t", "\ntext\r", "\ftext\v", "\"", "\\" };
+         const type v = { "a;b", ";", "a;b;c", "FOO", "", "{BAR\\BAZ\"B,L;A}", "NULL", "null", "NuLl", std::nullopt, " leading", "trailing ", "\t", "\ntext\r", "\ftext\v", "\"", "\\", "caf\xc3\xa9,\"\\\xe2\x82\xac" };
          connection->execute( "INSERT INTO tao_array_test VALUES ( $1 )", v );
          TEST_ASSERT( connection->execute( "SELECT * FROM tao_array_test" ).as< type >() == v );
 
@@ -121,6 +129,10 @@ namespace
          writer.insert( v );
          TEST_ASSERT( writer.commit() == 1 );
          TEST_ASSERT( connection->execute( "SELECT * FROM tao_array_test" ).as< type >() == v );
+         tao::pq::table_reader reader( connection->direct(), "COPY tao_array_test TO STDOUT" );
+         TEST_ASSERT( reader.get_row() );
+         TEST_ASSERT( reader.row().as< type >() == v );
+         TEST_ASSERT( !reader.get_row() );
       }
 
       {

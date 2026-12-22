@@ -51,7 +51,8 @@ Binary data such as `bytea` values can contain arbitrary bytes.
 
 taoPQ [checks both encodings when opening a connection](Connection.md#creating-a-connection).
 Keep `client_encoding` set to `UTF8` throughout the session, including in pool initializers.
-taoPQ does not monitor later changes, transcode text or validate every byte sequence for UTF-8.
+The [connection pool](Connection-Pool.md#reuse-checks) rechecks the client encoding when validating connections.
+taoPQ does not monitor individual statements, transcode text or validate every byte sequence for UTF-8.
 Convert text from other encodings before passing it to taoPQ.
 
 ---

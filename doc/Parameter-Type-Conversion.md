@@ -24,7 +24,7 @@ If you used `std::string_view{}` or `tao::pq::binary_view{}` to indicate a missi
 * Booleans
   * `bool`
 * Character
-  * `char`
+  * `char` (one non-NUL ASCII character)
 * Integral Types
   * `signed char` (8-bit signed integer)
   * `unsigned char` (8-bit unsigned integer)
@@ -54,6 +54,9 @@ If you used `std::string_view{}` or `tao::pq::binary_view{}` to indicate a missi
   * `std::set< T >`
   * `std::unordered_set< T >`
   * `std::vector< T >`
+
+A plain `char` represents one character in a single UTF-8 byte. Values outside `0x01` through `0x7f` throw `std::invalid_argument` before sending data.
+For a multibyte character, pass its complete UTF-8 representation as a string or string view. Use `signed char` or `unsigned char` for integers.
 
 ## Parameter lengths
 
@@ -116,7 +119,8 @@ inline constexpr char tao::pq::array_delimiter< box_text > = ';';
 
 Declare the specialization alongside the type, before its first array conversion.
 The same delimiter applies at every dimension and passes through `std::optional<T>` and `std::tuple<T>`.
-The zero byte, braces, double quote and backslash are reserved and rejected at compile time.
+The delimiter must be ASCII so it cannot split a multibyte UTF-8 character.
+Non-ASCII bytes, the zero byte, braces, double quote and backslash are rejected at compile time.
 
 ```c++
 const std::vector< box_text > boxes{ { "(1,1),(0,0)" }, { "(3,3),(2,2)" } };

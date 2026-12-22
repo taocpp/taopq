@@ -347,6 +347,8 @@ auto main() -> int
    check_invalid_conversion< unsigned long long >( "18446744073709551616" );
    check_invalid_conversion< bool >( "yes" );
    check_invalid_conversion< char >( "ab" );
+   check_invalid_conversion< char >( "\x80" );
+   check_invalid_conversion< char >( "\xff" );
    check_invalid_conversion< double >( "1.5x" );
    check_invalid_conversion< tao::pq::binary >( "abc" );
    check_invalid_conversion< tao::pq::binary >( "\\xa" );

@@ -27,6 +27,15 @@
 #include <tao/pq/internal/parameter_traits_helper.hpp>
 
 using tao::pq::internal::checked_parameter_length;
+using tao::pq::internal::is_valid_array_delimiter;
+
+static_assert( is_valid_array_delimiter( ';' ) );
+static_assert( is_valid_array_delimiter( '\x7f' ) );
+static_assert( !is_valid_array_delimiter( '\0' ) );
+static_assert( !is_valid_array_delimiter( '\\' ) );
+static_assert( !is_valid_array_delimiter( '\x80' ) );
+static_assert( !is_valid_array_delimiter( '\xff' ) );
+
 static_assert( checked_parameter_length( 0 ) == 0 );
 static_assert( checked_parameter_length( 1 ) == 1 );
 static_assert( checked_parameter_length( std::numeric_limits< int >::max() ) == std::numeric_limits< int >::max() );
@@ -487,6 +496,9 @@ auto main() -> int
          }
       };
       check_invalid_text( '\0' );
+      check_invalid_text( '\x80' );
+      check_invalid_text( '\xff' );
+      check_invalid_text( std::vector< char >{ '\xc3', '\xa9' } );
       check_invalid_text( std::string_view( "\0a", 2 ) );
       check_invalid_text( std::string( "a\0b", 3 ) );
       check_invalid_text( std::string_view( "a\0", 2 ) );

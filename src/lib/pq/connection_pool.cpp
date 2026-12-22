@@ -12,6 +12,8 @@
 #include <string_view>
 #include <utility>
 
+#include <libpq-fe.h>
+
 #include <tao/pq/connection.hpp>
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/log.hpp>
@@ -122,6 +124,10 @@ namespace tao::pq
    auto connection_pool::is_valid( const pq::connection& c ) const noexcept -> bool
    {
       if( c.m_discard_on_return || c.m_streaming_mode || !c.is_idle() || c.pipeline_status() != pipeline_status::off ) {
+         return false;
+      }
+      const auto* encoding = PQparameterStatus( c.underlying_raw_ptr(), "client_encoding" );
+      if( !encoding || std::string_view( encoding ) != "UTF8" ) {
          return false;
       }
       try {

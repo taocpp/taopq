@@ -26,7 +26,7 @@ taoPQ uses standard exceptions for errors it detects in arguments and API usage.
 
 | Exception | Examples |
 |---|---|
-| `std::invalid_argument` | Invalid [text argument](Statement.md#text-arguments), [notification channel name](Connection.md#channel-names) or prepared statement name, embedded NUL in a text parameter or connection string, invalid pool limits, zero-width slice |
+| `std::invalid_argument` | Invalid [text argument](Statement.md#text-arguments), [notification channel name](Connection.md#channel-names) or prepared statement name, non-ASCII `char` parameter, embedded NUL in a text parameter or connection string, invalid pool limits, zero-width slice |
 | `std::length_error` | Excessive parameter count, oversized parameter or negative binary parameter length |
 | `std::out_of_range` | Invalid index passed to `at()`, unknown column name or slice outside the row |
 | `std::logic_error` | Incorrect transaction order, committing with pending results, accessing a [COPY row](Bulk-Transfer.md#row-access-and-bounds) when none is available or inserting into a finished COPY writer |

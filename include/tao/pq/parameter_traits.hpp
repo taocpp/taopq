@@ -155,6 +155,9 @@ namespace tao::pq
          if( v == '\0' ) {
             throw std::invalid_argument( "zero byte in text parameter" );
          }
+         if( static_cast< unsigned char >( v ) >= 0x80 ) {
+            throw std::invalid_argument( "non-ASCII char parameter" );
+         }
          m_buffer[ 0 ] = v;
          m_buffer[ 1 ] = '\0';
       }

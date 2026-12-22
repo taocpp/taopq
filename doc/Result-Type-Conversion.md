@@ -23,7 +23,7 @@ By default, the following C++ types are available for use as result types.
 * Booleans
   * `bool`
 * Character
-  * `char`
+  * `char` (one non-NUL ASCII character)
 * Integral Types
   * `signed char` (8-bit signed integer)
   * `unsigned char` (8-bit unsigned integer)
@@ -50,6 +50,9 @@ By default, the following C++ types are available for use as result types.
   * `std::set< T >`
   * `std::unordered_set< T >`
   * `std::vector< T >`
+
+Conversion to `char` requires exactly one byte in the range `0x01` through `0x7f`.
+For example, converting `é` to `char` throws `tao::pq::conversion_error`. Use `std::string` to retain the complete UTF-8 character.
 
 ## Array delimiters
 
