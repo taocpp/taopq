@@ -32,70 +32,62 @@ namespace tao::pq
         diagnostics( in_diagnostics )
    {}
 
-   namespace internal
+}  // namespace tao::pq
+
+namespace tao::pq::internal
+{
+   auto is_valid_sqlstate( const std::string_view state ) noexcept -> bool
    {
-      auto diagnostic_number( const char* value ) noexcept -> std::optional< std::size_t >
+      return state.size() == 5 && state.find_first_not_of( "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ" ) == std::string_view::npos;
+   }
+
+   auto diagnostic_number( const char* value ) noexcept -> std::optional< std::size_t >
+   {
+      // A malformed diagnostic must not obscure the original SQL error.
+      if( value ) {
+         const auto* end = value + std::strlen( value );
+         std::size_t number;
+         const auto [ ptr, ec ] = std::from_chars( value, end, number );
+         if( ec == std::errc() && ptr == end && number != 0 ) {
+            return number;
+         }
+      }
+      return std::nullopt;
+   }
+
+   namespace
+   {
+      [[nodiscard]] auto extract_diagnostics( const PGresult* result ) -> sql_diagnostics
       {
-         // A malformed diagnostic must not obscure the original SQL error.
-         if( value ) {
-            const auto* end = value + std::strlen( value );
-            std::size_t number;
-            const auto [ ptr, ec ] = std::from_chars( value, end, number );
-            if( ec == std::errc() && ptr == end && number != 0 ) {
-               return number;
+         const auto text = [ result ]( const int field ) -> std::optional< std::string > {
+            if( const auto* value = PQresultErrorField( result, field ) ) {
+               return value;
             }
-         }
-         return std::nullopt;
+            return std::nullopt;
+         };
+         return {
+            .severity = text( PG_DIAG_SEVERITY_NONLOCALIZED ),
+            .severity_localized = text( PG_DIAG_SEVERITY ),
+            .message_primary = text( PG_DIAG_MESSAGE_PRIMARY ),
+            .detail = text( PG_DIAG_MESSAGE_DETAIL ),
+            .hint = text( PG_DIAG_MESSAGE_HINT ),
+            .statement_position = diagnostic_number( PQresultErrorField( result, PG_DIAG_STATEMENT_POSITION ) ),
+            .internal_position = diagnostic_number( PQresultErrorField( result, PG_DIAG_INTERNAL_POSITION ) ),
+            .internal_query = text( PG_DIAG_INTERNAL_QUERY ),
+            .context = text( PG_DIAG_CONTEXT ),
+            .schema_name = text( PG_DIAG_SCHEMA_NAME ),
+            .table_name = text( PG_DIAG_TABLE_NAME ),
+            .column_name = text( PG_DIAG_COLUMN_NAME ),
+            .datatype_name = text( PG_DIAG_DATATYPE_NAME ),
+            .constraint_name = text( PG_DIAG_CONSTRAINT_NAME ),
+            .source_file = text( PG_DIAG_SOURCE_FILE ),
+            .source_line = diagnostic_number( PQresultErrorField( result, PG_DIAG_SOURCE_LINE ) ),
+            .source_function = text( PG_DIAG_SOURCE_FUNCTION )
+         };
       }
 
-      namespace
+      [[noreturn]] void dispatch_sqlstate( const char* error_message, const std::string_view sql_state, sql_diagnostics&& diagnostics )
       {
-         [[nodiscard]] auto extract_diagnostics( const PGresult* result ) -> sql_diagnostics
-         {
-            const auto text = [ result ]( const int field ) -> std::optional< std::string > {
-               if( const auto* value = PQresultErrorField( result, field ) ) {
-                  return value;
-               }
-               return std::nullopt;
-            };
-            return {
-               .severity = text( PG_DIAG_SEVERITY_NONLOCALIZED ),
-               .severity_localized = text( PG_DIAG_SEVERITY ),
-               .message_primary = text( PG_DIAG_MESSAGE_PRIMARY ),
-               .detail = text( PG_DIAG_MESSAGE_DETAIL ),
-               .hint = text( PG_DIAG_MESSAGE_HINT ),
-               .statement_position = diagnostic_number( PQresultErrorField( result, PG_DIAG_STATEMENT_POSITION ) ),
-               .internal_position = diagnostic_number( PQresultErrorField( result, PG_DIAG_INTERNAL_POSITION ) ),
-               .internal_query = text( PG_DIAG_INTERNAL_QUERY ),
-               .context = text( PG_DIAG_CONTEXT ),
-               .schema_name = text( PG_DIAG_SCHEMA_NAME ),
-               .table_name = text( PG_DIAG_TABLE_NAME ),
-               .column_name = text( PG_DIAG_COLUMN_NAME ),
-               .datatype_name = text( PG_DIAG_DATATYPE_NAME ),
-               .constraint_name = text( PG_DIAG_CONSTRAINT_NAME ),
-               .source_file = text( PG_DIAG_SOURCE_FILE ),
-               .source_line = diagnostic_number( PQresultErrorField( result, PG_DIAG_SOURCE_LINE ) ),
-               .source_function = text( PG_DIAG_SOURCE_FUNCTION )
-            };
-         }
-
-      }  // namespace
-
-      void throw_sqlstate( const PGresult* pgresult )
-      {
-         const char* error_message = PQresultErrorMessage( pgresult );
-         const char* sql_state = PQresultErrorField( pgresult, PG_DIAG_SQLSTATE );
-         if( sql_state == nullptr ) {
-            throw pq::error( error_message );
-         }
-         internal::throw_sqlstate( error_message, sql_state, extract_diagnostics( pgresult ) );
-      }
-
-      void throw_sqlstate( const char* error_message, const std::string_view sql_state, sql_diagnostics diagnostics )
-      {
-         if( sql_state.size() != 5 || sql_state.find_first_not_of( "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ" ) != std::string_view::npos ) {
-            throw pq::error( error_message );
-         }
          // LCOV_EXCL_START
          switch( sql_state[ 0 ] ) {
             case '0':
@@ -965,6 +957,24 @@ namespace tao::pq
          // LCOV_EXCL_STOP
       }
 
-   }  // namespace internal
+   }  // namespace
 
-}  // namespace tao::pq
+   void throw_sqlstate( const PGresult* pgresult )
+   {
+      const char* error_message = PQresultErrorMessage( pgresult );
+      const char* sql_state = PQresultErrorField( pgresult, PG_DIAG_SQLSTATE );
+      if( !sql_state || !is_valid_sqlstate( sql_state ) ) {
+         throw pq::error( error_message );
+      }
+      dispatch_sqlstate( error_message, sql_state, extract_diagnostics( pgresult ) );
+   }
+
+   void throw_sqlstate( const char* error_message, const std::string_view sql_state, sql_diagnostics diagnostics )
+   {
+      if( !is_valid_sqlstate( sql_state ) ) {
+         throw pq::error( error_message );
+      }
+      dispatch_sqlstate( error_message, sql_state, std::move( diagnostics ) );
+   }
+
+}  // namespace tao::pq::internal

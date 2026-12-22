@@ -13,6 +13,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <typeinfo>
 #include <vector>
 
 #include <tao/pq.hpp>
@@ -171,7 +172,8 @@ namespace
             tr->commit();
             TEST_FAILED;
          }
-         catch( const serialization_failure& e ) {
+         catch( const sql_error& e ) {
+            TEST_ASSERT( typeid( e ) == ( state == "40001" ? typeid( serialization_failure ) : typeid( sql_error ) ) );
             TEST_ASSERT( e.sqlstate == state );
             TEST_ASSERT( e.diagnostics.detail == state );
          }
@@ -258,6 +260,7 @@ namespace
       check_server_error( info, "08007" );
       check_server_error( info, "40003" );
       check_server_error( info, "40001" );
+      check_server_error( info, "ZZ999" );
       check_cleanup_failure( info, false, cleanup_fault::extra_result );
       check_cleanup_failure( info, true, cleanup_fault::extra_result );
       check_cleanup_failure( info, false, cleanup_fault::not_idle );

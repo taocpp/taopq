@@ -167,6 +167,10 @@ This also applies to a transaction started by calling `subtransaction()` on a di
 
 If taoPQ attempts to send `COMMIT` and cannot determine the outcome, it throws [`tao::pq::transaction_outcome_unknown`](Error-Handling.md#taopqtransaction_outcome_unknown).
 For example, PostgreSQL may have committed the changes before the connection failed.
+An error response confirms rejection only if its non-localized severity is `ERROR` and it carries a
+[well-formed SQLSTATE](Error-Handling.md#sql-errors) outside class `08` and code `40003`.
+A valid code can confirm rejection even if taoPQ has no specific exception type for it.
+A missing or malformed code leaves the outcome uncertain and the nested `tao::pq::error` preserves the libpq message.
 If the [nested cause](Error-Handling.md#taopqtransaction_outcome_unknown) is a `tao::pq::sql_error`, its diagnostics remain available through `std::rethrow_if_nested()`. They do not establish whether the transaction committed.
 The transaction object is finished and the connection is closed. A connection pool discards that connection.
 

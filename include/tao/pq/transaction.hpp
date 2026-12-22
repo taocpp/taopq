@@ -60,6 +60,8 @@ namespace tao::pq
 
    namespace internal
    {
+      [[nodiscard]] auto is_commit_rejection( const char* severity, const char* state ) noexcept -> bool;
+
       class subtransaction_base
          : public transaction
       {

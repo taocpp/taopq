@@ -22,6 +22,7 @@
 #include <libpq-fe.h>
 
 #include <tao/pq/connection.hpp>
+#include <tao/pq/transaction.hpp>
 
 namespace
 {
@@ -489,8 +490,19 @@ auto main() -> int
    const std::unique_ptr< PGresult, decltype( &PQclear ) > result( PQmakeEmptyPGresult( nullptr, PGRES_FATAL_ERROR ), &PQclear );
    TEST_ASSERT( result );
    check_no_state( [ & ] { internal::throw_sqlstate( result.get() ); }, PQresultErrorMessage( result.get() ) );
-   for( const auto* state : { "", "0", "080000", "08!00" } ) {
+   // Exercise malformed inputs directly. PostgreSQL only emits well-formed codes.
+   for( const auto* state : { "", "0", "4000", "400010", "08!00", "23a05", "4000 ", "ZZ_ZZ", "ZZZ\xc3\xa9" } ) {
+      TEST_ASSERT( !internal::is_commit_rejection( "ERROR", state ) );
       check_no_state( [ state ] { internal::throw_sqlstate( "test message", state ); }, "test message" );
    }
+   check_no_state( [] { internal::throw_sqlstate( "test message", std::string_view( "23\0AB", 5 ) ); }, "test message" );
+
+   TEST_ASSERT( !internal::is_commit_rejection( "ERROR", nullptr ) );
+   TEST_ASSERT( !internal::is_commit_rejection( nullptr, "40001" ) );
+   TEST_ASSERT( !internal::is_commit_rejection( "FATAL", "40001" ) );
+   TEST_ASSERT( !internal::is_commit_rejection( "ERROR", "08ZZZ" ) );
+   TEST_ASSERT( !internal::is_commit_rejection( "ERROR", "40003" ) );
+   TEST_ASSERT( internal::is_commit_rejection( "ERROR", "40001" ) );
+   TEST_ASSERT( internal::is_commit_rejection( "ERROR", "ZZ999" ) );
    return 0;
 }

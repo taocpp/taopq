@@ -155,6 +155,16 @@ namespace tao::pq
       return std::make_shared< pq::pipeline >( pq::pipeline::private_key(), m_connection );
    }
 
+   auto internal::is_commit_rejection( const char* severity, const char* state ) noexcept -> bool
+   {
+      // Only a server ERROR with a usable SQLSTATE can establish rejection.
+      if( !severity || std::string_view( severity ) != "ERROR" || !state ) {
+         return false;
+      }
+      const std::string_view code = state;
+      return is_valid_sqlstate( code ) && !code.starts_with( "08" ) && code != "40003";
+   }
+
    namespace
    {
       enum class commit_outcome
@@ -179,15 +189,10 @@ namespace tao::pq
             }
          }
          if( PQresultStatus( result ) == PGRES_FATAL_ERROR ) {
-            // Only a server ERROR can establish rejection. Transport failures and
-            // session termination can also produce a fatal libpq result.
             const auto* severity = PQresultErrorField( result, PG_DIAG_SEVERITY_NONLOCALIZED );
             const auto* state = PQresultErrorField( result, PG_DIAG_SQLSTATE );
-            if( severity && std::string_view( severity ) == "ERROR" && state ) {
-               const std::string_view code = state;
-               if( !code.starts_with( "08" ) && code != "40003" ) {
-                  return commit_outcome::rejected;
-               }
+            if( internal::is_commit_rejection( severity, state ) ) {
+               return commit_outcome::rejected;
             }
             internal::throw_sqlstate( result );
          }

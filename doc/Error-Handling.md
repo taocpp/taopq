@@ -99,7 +99,9 @@ Exceptions from [user-defined conversions](Result-Type-Conversion.md#conversion-
 
 When taoPQ reports a PostgreSQL error with a SQLSTATE, it throws `tao::pq::sql_error` or a subclass.
 The `sqlstate` member preserves the code supplied by PostgreSQL, including codes unknown to taoPQ.
-If an error result has a missing or malformed SQLSTATE, taoPQ throws `tao::pq::error` with the original error message.
+A well-formed SQLSTATE consists of exactly five ASCII characters, each an uppercase letter or a digit.
+taoPQ checks the code before extracting structured diagnostics. A missing or malformed code produces
+`tao::pq::error` with the original libpq message. During [commit](#taopqtransaction_outcome_unknown), this error is nested.
 
 ```c++
 namespace tao::pq
@@ -296,7 +298,8 @@ For example, a deferred unique constraint violation throws `tao::pq::unique_viol
 
 [`transaction::commit()`](Transaction.md#committing-a-transaction) throws this exception when the server may have committed the transaction but taoPQ cannot establish the outcome.
 It derives directly from `tao::pq::error`. A timeout, connection failure, missing or unexpected response, or exception from a polling callback can cause it.
-During commit, taoPQ also treats SQLSTATE class `08` (connection exceptions) and `40003` (statement completion unknown) as uncertain.
+A COMMIT error with a missing or malformed SQLSTATE leaves the outcome uncertain.
+The same applies to SQLSTATE class `08` (connection exceptions) and `40003` (statement completion unknown).
 
 The original exception is nested. For example, code that previously caught `tao::pq::timeout_reached` directly during commit must now handle the uncertain outcome first.
 
