@@ -79,8 +79,8 @@ namespace
       // no longer possible
       TEST_THROWS( connection->execute( drop_table ) );
 
-      // deallocate must refer to a prepared statement
-      TEST_THROWS( connection->deallocate( drop_table ) );
+      // Closing an already closed statement succeeds.
+      connection->deallocate( drop_table );
 
       // deallocate must get a valid name
       TEST_THROWS( connection->deallocate( "FOO BAR" ) );

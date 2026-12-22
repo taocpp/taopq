@@ -672,35 +672,38 @@ namespace tao::pq
 
       const auto send = [ & ] { return PQsendPrepare( m_pgconn.get(), id.name().c_str(), statement, 0, nullptr ); };
       const auto sent = internal::connection_log( m_log ).call( &events::send_prepare, *this, send, id.name().c_str(), statement );
-      if( sent == 0 ) {
-         throw pq::connection_error( error_message() );  // LCOV_EXCL_LINE
-      }
-      m_streaming_mode = false;
-
-      const auto result = connection::get_result( end );
-      switch( PQresultStatus( result.get() ) ) {
-         case PGRES_COMMAND_OK:
-            connection::consume_empty_result( end );
-            break;
-
-         case PGRES_TUPLES_OK:
-         case PGRES_EMPTY_QUERY:
-         case PGRES_COPY_IN:
-         case PGRES_COPY_OUT:
-            std::unreachable();  // LCOV_EXCL_LINE
-
-         default:
-            connection::consume_empty_result( end );
-            internal::throw_sqlstate( result.get() );
-      }
-
+      finish_prepared_command( sent, end );
       return id;
    }
 
    void connection::deallocate( const std::string_view name )
    {
       prepared::check_name( name );
-      connection::execute( std::format( "DEALLOCATE {}", connection::escape_identifier( name ).get() ) );
+      if( pipeline_status() != pq::pipeline_status::off ) {
+         throw std::logic_error( "cannot deallocate a statement in pipeline mode" );
+      }
+      const std::string id( name );
+      const auto end = timeout_end();
+      const auto send = [ & ] { return PQsendClosePrepared( m_pgconn.get(), id.c_str() ); };
+      const auto sent = internal::connection_log( m_log ).call( &events::send_close_prepared, *this, send, id.c_str() );
+      finish_prepared_command( sent, end );
+   }
+
+   void connection::finish_prepared_command( const int sent, const std::chrono::steady_clock::time_point end )
+   {
+      if( sent == 0 ) {
+         throw pq::connection_error( error_message() );
+      }
+      m_streaming_mode = false;
+
+      const auto result = connection::get_result( end );
+      if( !result ) {
+         throw pq::error( "missing prepared statement response" );
+      }
+      connection::consume_empty_result( end );
+      if( PQresultStatus( result.get() ) != PGRES_COMMAND_OK ) {
+         internal::throw_sqlstate( result.get() );
+      }
    }
 
    void connection::listen( const std::string_view channel )

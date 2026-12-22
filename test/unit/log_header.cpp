@@ -41,6 +41,8 @@ namespace
    static_assert( std::is_same_v< decltype( connection_events::poll.result ), std::function< void( connection_ref, int, tao::pq::poll::status ) > > );
 
    using prepare_callback = std::function< void( const tao::pq::connection&, const char*, const char* ) >;
+   using close_callback = std::function< void( const tao::pq::connection&, const char* ) >;
+   static_assert( std::is_same_v< decltype( connection_events::send_close_prepared ), tao::pq::log::operation< close_callback, int_result > > );
    using query_callback = std::function< void( const tao::pq::connection&, const char*, int, const Oid*, const char* const*, const int*, const int* ) >;
    using prepared_callback = std::function< void( const tao::pq::connection&, const char*, int, const char* const*, const int*, const int* ) >;
    static_assert( std::is_same_v< decltype( connection_events::send_prepare ), tao::pq::log::operation< prepare_callback, int_result > > );

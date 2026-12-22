@@ -305,6 +305,12 @@ namespace
          events.emplace_back( "prepare" );
       };
       hooks.send_prepare.result = record_result( "prepared" );
+      hooks.send_close_prepared.before = [ & ]( auto& c, const char* name ) {
+         TEST_ASSERT( &c == conn.get() );
+         TEST_ASSERT( std::string_view( name ) == "log_prepare" );
+         events.emplace_back( "close" );
+      };
+      hooks.send_close_prepared.result = record_result( "closed" );
       hooks.set_single_row_mode.before = [ & ]( auto& ) { events.emplace_back( "single" ); };
       hooks.set_single_row_mode.result = record_result( "single" );
       TEST_ASSERT( !hooks.set_chunk_mode.before );
@@ -321,6 +327,7 @@ namespace
       conn->set_log_handler( log );
 
       TEST_THROWS( conn->prepare( "invalid name", "SELECT 42" ) );
+      TEST_THROWS( conn->deallocate( "invalid name" ) );
       TEST_ASSERT( events.empty() );
       const auto log_prepare = conn->prepare( "log_prepare", "SELECT 42" );
       TEST_ASSERT( conn->execute( log_prepare ).as< int >() == 42 );
@@ -331,10 +338,11 @@ namespace
          TEST_THROWS( tr->set_single_row_mode() );
          tr->send( "SELECT 42" );
          TEST_THROWS( conn->prepare( "log_prepare", "SELECT 42" ) );
+         TEST_THROWS( conn->deallocate( log_prepare ) );
          tr->set_single_row_mode();
          TEST_ASSERT( tr->get_result().as< int >() == 42 );
          TEST_ASSERT( tr->get_result().empty() );
-         TEST_ASSERT( events == std::vector< std::string >{ "single", "single 0", "prepare", "prepared 0", "single", "single 1" } );
+         TEST_ASSERT( events == std::vector< std::string >{ "single", "single 0", "prepare", "prepared 0", "close", "closed 0", "single", "single 1" } );
          events.clear();
          TEST_THROWS( tr->set_chunk_mode( 2 ) );
          tr->send( "SELECT generate_series(1,2)" );
@@ -343,6 +351,9 @@ namespace
          TEST_ASSERT( tr->get_result().empty() );
          TEST_ASSERT( events == std::vector< std::string >{ "chunk", "chunk 0", "chunk", "chunk 1" } );
       }
+      events.clear();
+      conn->deallocate( log_prepare );
+      TEST_ASSERT( events == std::vector< std::string >{ "close", "closed 1" } );
       events.clear();
       tao::pq::table_reader reader( conn->direct(), "COPY (SELECT 1) TO STDOUT" );
       reader.cancel();

@@ -244,21 +244,26 @@ auto tao::pq::connection::prepare( std::string name, tao::pq::internal::zsv stat
 
 Pass the name and SQL text. On success, `prepare()` returns an owning [prepared statement identifier](Statement.md#prepared-statements).
 You may ignore the return value and later use `tao::pq::prepared( "name" )` or `"name"_prepared` with `using namespace tao::pq::literals;`.
-Prepare statements before entering pipeline mode or after leaving it.
-In pipeline mode, `prepare()` throws `std::logic_error` without sending a command or reading queued results.
+Prepare and deallocate statements before entering pipeline mode or after leaving it.
+In pipeline mode, calling either method throws `std::logic_error` without sending a command or reading queued results.
 taoPQ limits the name to classic C-style identifiers, i.e. a non-empty sequence of digits, underscores, and lowercase and uppercase Latin letters.
 A valid identifier must begin with a non-digit character.
 Identifiers are case-sensitive (lowercase and uppercase letters are distinct).
 
-A previously prepared statement can be [deallocated➚](https://www.postgresql.org/docs/current/sql-deallocate.html), although this is rare in practice.
-To deallocate a prepared statement, call the `deallocate()`-method.
+Use `deallocate()` to release a prepared statement before the session ends.
 
 ```c++
 void tao::pq::connection::deallocate( std::string_view name );
 void tao::pq::connection::deallocate( const tao::pq::prepared& id );
 ```
 
-Both overloads execute SQL `DEALLOCATE`. If the name does not exist, PostgreSQL reports SQLSTATE `26000` and taoPQ throws `tao::pq::invalid_sql_statement_name`.
+Both overloads validate the name, send a PostgreSQL [Close message➚](https://www.postgresql.org/docs/current/protocol-flow.html#PROTOCOL-FLOW-EXT-QUERY) using `PQsendClosePrepared`, and wait for completion.
+Closing a valid name that is already absent succeeds, even inside a transaction.
+You can safely repeat the call as long as the name has not been reused. If it has, the same identifier closes the newly prepared statement.
+Executing a missing statement still throws `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`).
+
+**Migration** — Code that relies on an error for a missing name can explicitly execute SQL [`DEALLOCATE`➚](https://www.postgresql.org/docs/current/sql-deallocate.html).
+Logging handlers now receive `send_close_prepared` instead of `send_query` for `deallocate()`.
 
 ### Manually Prepared Statements
 
@@ -474,12 +479,13 @@ The following `.before` callbacks on `log->connection` run just before the corre
 | Operation | libpq call | Additional arguments |
 | --- | --- | --- |
 | `send_prepare` | `PQsendPrepare` | Statement name and SQL text as `const char*` |
+| `send_close_prepared` | `PQsendClosePrepared` | Statement name as `const char*` |
 | `cancel` | `PQcancel` | None |
 | `enter_pipeline_mode` | `PQenterPipelineMode` | None |
 | `set_single_row_mode` | `PQsetSingleRowMode` | None |
 | `set_chunk_mode` | `PQsetChunkedRowsMode` | Requested row count as `int` |
 
-A successful `send_prepare.result` or `cancel.result` means libpq sent the request. The server's response arrives separately through `get_result.result`. Executing a prepared statement triggers `send_query_prepared`.
+A successful `send_prepare.result`, `send_close_prepared.result` or `cancel.result` means libpq sent the request. The server's response arrives separately through `get_result.result`. Executing a prepared statement triggers `send_query_prepared`.
 
 ### Logging Query Parameters
 

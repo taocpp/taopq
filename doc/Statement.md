@@ -153,8 +153,8 @@ connection->execute( tao::pq::prepared( "insert_user" ), "Alice", 32 );
 connection->execute( "insert_user"_prepared, "Bob", 19 );
 ```
 
-PostgreSQL reports a missing statement as `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`).
-This server error can abort an active database transaction. There is no fallback to SQL.
+When executing a missing statement, PostgreSQL reports the error as `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`).
+This server error can abort an active database transaction. There is no fallback to SQL. [Deallocating a missing statement](Connection.md#prepared-statements) succeeds.
 When using a pool, keep the same [borrowed connection](Connection-Pool.md#executing-statements) for preparation and execution.
 
 You might also consider wrapping calls to a (prepared) statement in an application-specific wrapper, adding C++'s type safety for the rest of the application that calls that wrapper (and receives the result).

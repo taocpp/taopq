@@ -6,6 +6,8 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <stdexcept>
+
 #include <tao/pq.hpp>
 
 namespace
@@ -56,6 +58,12 @@ namespace
          pl->send( "SET application_name TO DEFAULT" );
          pl->sync();
          TEST_THROWS( connection->prepare( "pipeline_prepare", "SELECT 42" ) );
+         try {
+            connection->deallocate( "pipeline_prepare" );
+            TEST_FAILED;
+         }
+         catch( const std::logic_error& ) {
+         }
          TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::command_ok );
          pl->consume_sync();
          pl->finish();

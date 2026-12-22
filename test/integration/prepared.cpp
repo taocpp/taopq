@@ -56,7 +56,20 @@ namespace
       conn->execute( "DEALLOCATE ALL" );
       check_missing( [ & ] { conn->execute( begin ); } );
       TEST_ASSERT( conn->is_idle() );
-      check_missing( [ & ] { conn->deallocate( begin ); } );
+      conn->deallocate( begin );
+
+      {
+         const auto tr = conn->transaction();
+         const auto id = conn->prepare( "lookup", "SELECT 42" );
+         conn->deallocate( std::string_view( "lookup_suffix", 6 ) );
+         conn->prepare( "lookup", "SELECT 17" );
+         TEST_ASSERT( tr->execute( id ).as< int >() == 17 );
+         conn->deallocate( id );
+         conn->deallocate( "lookup"_prepared );
+         TEST_ASSERT( tr->execute( "SELECT 1" ).as< int >() == 1 );
+         tr->commit();
+      }
+      check_missing( [ & ] { conn->execute( "lookup"_prepared ); } );
 
       conn->execute( "PREPARE answer(int) AS SELECT $1 + 1" );
       TEST_ASSERT( conn->execute( "answer"_prepared, 41 ).as< int >() == 42 );

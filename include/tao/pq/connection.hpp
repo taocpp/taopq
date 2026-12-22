@@ -100,6 +100,7 @@ namespace tao::pq
       void dispatch_notifications( std::exception_ptr* failure );
 
       [[nodiscard]] auto get_result( const std::chrono::steady_clock::time_point end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
+      void finish_prepared_command( int sent, std::chrono::steady_clock::time_point end );
       void consume_empty_result( const std::chrono::steady_clock::time_point end );
 
       auto start_copy( result_status expected ) -> int;
