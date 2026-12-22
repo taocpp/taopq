@@ -42,6 +42,8 @@ taoPQ copies SQL supplied as a [string view](#string-views). It borrows other SQ
 Keep borrowed storage alive and its contents unchanged until the call returns.
 This also applies to code that runs during the call, including pool checkout callbacks, parameter conversions and logging callbacks.
 For example, a callback that captures a borrowed SQL string by reference must leave it untouched.
+When binding parameters, avoid moving from a string that also supplies borrowed SQL or another borrowed argument.
+Parameter binding may consume the string before taoPQ has finished reading the other argument.
 
 Temporary statements are safe. You can reuse a buffer as soon as `send()` returns, even before pipeline synchronization or result retrieval.
 For COPY, the statement is needed only until the reader or writer constructor returns.

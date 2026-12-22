@@ -270,6 +270,8 @@ auto tao::pq::connection::prepare( N&& name, T&& statement ) -> tao::pq::prepare
 ```
 
 Pass the name and SQL text. On success, `prepare()` returns an owning [prepared statement identifier](Statement.md#prepared-statements).
+`prepare()` copies the name even when passed an rvalue `std::string`. This keeps the SQL valid if it uses the same string or a pointer into it.
+The [standalone identifier constructor](Statement.md#prepared-statements) can still move from an rvalue string.
 You may ignore the return value and later use `tao::pq::prepared( "name" )` or `"name"_prepared` with `using namespace tao::pq::literals;`.
 Prepare and deallocate statements before entering pipeline mode or after leaving it.
 In pipeline mode, calling either method throws `std::logic_error` without sending a command or reading queued results.

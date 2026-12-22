@@ -197,6 +197,23 @@ namespace
       conn.deallocate( std::string_view( "prefix_suffix", 6 ) );
    }
 
+   void check_aliased_prepare( connection& conn )
+   {
+      const auto check = [ & ]( const prepared& id, const std::string_view expected_name ) {
+         TEST_ASSERT( id.name() == expected_name );
+         const auto result = conn.execute( "SELECT statement FROM pg_prepared_statements WHERE name = $1", id.name() );
+         TEST_ASSERT( result.as< std::string >() == "SELECT" );
+         conn.deallocate( id );
+      };
+
+      std::string text = "SELECT";
+      check( conn.prepare( std::move( text ), text ), "SELECT" );
+
+      text = "prefix_SELECT";
+      const char* sql = text.c_str() + "prefix_"sv.size();
+      check( conn.prepare( std::move( text ), sql ), "prefix_SELECT" );
+   }
+
    void check_pipeline( connection& conn )
    {
       conn.prepare( "add_one", "SELECT $1::integer + 1" );
@@ -266,6 +283,7 @@ namespace
       check_copy_views( *conn );
       check_forwarding( *conn );
       check_prepared_names( *conn );
+      check_aliased_prepare( *conn );
       check_pipeline( *conn );
       check_names( *conn );
       char user[ 16 ] = "user";
