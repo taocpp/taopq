@@ -120,9 +120,6 @@ namespace tao::pq
       void listen( C&& channel );
 
       template< text_type C >
-      void listen( C&& channel, std::function< void( const char* ) > handler );
-
-      template< text_type C >
       void unlisten( C&& channel );
 
       template< text_type C >
@@ -402,12 +399,14 @@ template< tao::pq::text_type C >
 void tao::pq::connection::unlisten( C&& channel );
 ```
 
-Note that subscriptions are per connection.
+PostgreSQL subscriptions belong to a single connection.
+Calling `listen(channel)` or `unlisten(channel)` leaves the local handler registration unchanged, even if the command fails.
+Use `reset_notification_handler(channel)` to release the registration when you no longer need it.
 
 ### Handling Messages
 
 A connection owns one optional global handler and one optional handler per channel.
-Both setters and the two-argument `listen()` take the handler by value. Passing an lvalue `std::function` copies it. Pass an rvalue to move it into registration.
+Both setters take the handler by value. Passing an lvalue `std::function` copies it. Pass an rvalue to move it into registration.
 Passing an empty function removes the registration, just like calling the corresponding reset method.
 Registration can allocate. If allocation or copying a handler fails, the previous registration remains unchanged.
 
@@ -453,15 +452,24 @@ template< tao::pq::text_type C >
 void tao::pq::connection::reset_notification_handler( C&& channel ) noexcept;
 ```
 
-When you subscribe to a channel with the `listen()`-method, you can optionally register a channel handler.
+Replace calls to the former `listen(channel, handler)` overload with two explicit calls.
+Register the handler first so it is available if the connection delivers notifications during `listen()`.
 
 ```c++
-template< tao::pq::text_type C >
-void tao::pq::connection::listen( C&& channel,
-                                  std::function< void( const char* ) > handler );
+connection->set_notification_handler( "events", handler );
+connection->listen( "events" );
 ```
 
-This moves the handler into `set_notification_handler()` before calling `listen( channel )`.
+If registration throws, the subscription command never runs.
+If `listen()` throws, the handler stays registered. You can retry the subscription or reset the handler.
+Keep the channel name alive across both calls, especially if replacing a handler releases its storage.
+
+To stop listening and release the local handler, use
+
+```c++
+connection->unlisten( "events" );
+connection->reset_notification_handler( "events" );
+```
 
 ### Notification delivery order
 
@@ -504,7 +512,7 @@ This restriction also covers the input step of `get_notifications()` and applies
 
 * You cannot execute, prepare or deallocate statements, start or finish transactions, send commands or retrieve results.
 * You cannot change result or pipeline modes, synchronize a pipeline, perform COPY transfers or operate on large objects.
-* `listen()`, `unlisten()` and `notify()` are commands. A rejected `listen(channel, handler)` leaves the installed handler unchanged.
+* `listen()`, `unlisten()` and `notify()` are commands.
 * `consume_input()`, `flush()` and `is_busy()` are also restricted. Because libpq can process buffered input when checking readiness, `is_busy()` is no longer `noexcept`.
 
 You can inspect connection status, change notification handlers and retrieve a saved handler exception.

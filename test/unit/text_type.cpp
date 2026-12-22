@@ -31,7 +31,7 @@ namespace
       static_assert( requires( connection& c, T&& t ) { c.password( "password", std::forward< T >( t ) ); } == Expected );
       static_assert( requires( connection& c, T&& t ) { c.password( "password", "user", std::forward< T >( t ) ); } == Expected );
       static_assert( requires( connection& c, T&& t ) { c.listen( std::forward< T >( t ) ); } == Expected );
-      static_assert( requires( connection& c, T&& t ) { c.listen( std::forward< T >( t ), {} ); } == Expected );
+      static_assert( !requires( connection& c, T&& t ) { c.listen( std::forward< T >( t ), {} ); } );
       static_assert( requires( connection& c, T&& t ) { c.unlisten( std::forward< T >( t ) ); } == Expected );
       static_assert( requires( connection& c, T&& t ) { c.notify( std::forward< T >( t ) ); } == Expected );
       static_assert( requires( connection& c, T&& t ) { c.notify( std::forward< T >( t ), "payload" ); } == Expected );

@@ -458,7 +458,8 @@ namespace
             const auto count = std::make_shared< int >( 0 );
             captures = count;
             conn->set_notification_handler( [ count ]( const auto& ) { ++*count; } );
-            conn->listen( "taopq_pool", [ count ]( const char* ) { ++*count; } );
+            conn->set_notification_handler( "taopq_pool", [ count ]( const char* ) { ++*count; } );
+            conn->listen( "taopq_pool" );
             conn->set_notification_handler( "another_channel", [ count ]( const char* ) { ++*count; } );
             conn->notify( "taopq_pool" );
             TEST_ASSERT( *count == 2 );

@@ -319,15 +319,6 @@ namespace tao::pq
       }
 
       template< text_type C >
-      void listen( C&& channel, std::function< void( const char* payload ) > handler )
-      {
-         check_not_dispatching();
-         const auto name = internal::checked_channel_name( channel );
-         set_notification_handler_impl( name, std::move( handler ) );
-         listen_impl( name );
-      }
-
-      template< text_type C >
       void unlisten( C&& channel )
       {
          unlisten_impl( internal::checked_channel_name( channel ) );

@@ -288,7 +288,8 @@ namespace
 
       {
          int notifications = 0;
-         connection->listen( "taopq_pipeline", [ & ]( const char* ) { ++notifications; } );
+         connection->set_notification_handler( "taopq_pipeline", [ & ]( const char* ) { ++notifications; } );
+         connection->listen( "taopq_pipeline" );
          auto pl = connection->pipeline();
          pl->send( "NOTIFY taopq_pipeline" );
          pl->sync();

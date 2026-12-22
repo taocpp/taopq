@@ -264,7 +264,8 @@ namespace
       const auto channel = "Mixed \"case\" "s + std::string( 50, 'x' );
       TEST_ASSERT( channel.size() == 63 );
       int calls = 0;
-      conn.listen( channel, [ & ]( const char* ) { ++calls; } );
+      conn.set_notification_handler( channel, [ & ]( const char* ) { ++calls; } );
+      conn.listen( channel );
       const auto original = conn.notification_handler( channel );
       TEST_ASSERT( original );
 
@@ -277,7 +278,6 @@ namespace
       const auto reject = [ & ]( auto&& name ) {
          const auto handler = []( const char* ) { TEST_FAILED; };
          check_invalid( [ & ] { conn.listen( name ); } );
-         check_invalid( [ & ] { conn.listen( name, handler ); } );
          check_invalid( [ & ] { conn.unlisten( name ); } );
          check_invalid( [ & ] { conn.notify( name ); } );
          check_invalid( [ & ] { conn.notify( name, "payload" ); } );
@@ -315,7 +315,8 @@ namespace
       char buffer[ 32 ] = "taopq_buffer";
       char payload[ 16 ] = "data";
       std::vector< std::string > received;
-      conn.listen( buffer, [ & ]( const char* value ) { received.emplace_back( value ); } );
+      conn.set_notification_handler( buffer, [ & ]( const char* value ) { received.emplace_back( value ); } );
+      conn.listen( buffer );
       TEST_ASSERT( conn.notification_handler( buffer ) );
       const auto view = "taopq_buffer!"sv.substr( 0, 12 );
       conn.notify( view, payload );

@@ -86,7 +86,8 @@ namespace
    {
       constexpr std::string_view channel = "taopq \"Mixed\" 'channel'";
       std::vector< std::string > received;
-      c.listen( channel, [ & ]( const char* payload ) { received.emplace_back( payload ); } );
+      c.set_notification_handler( channel, [ & ]( const char* payload ) { received.emplace_back( payload ); } );
+      c.listen( channel );
 
       int queries = 0;
       const auto log = std::make_shared< tao::pq::log >();
@@ -288,7 +289,8 @@ namespace
       global_handler first = counting_handler( reject_copy, calls );
       channel_handler second = counting_handler( reject_copy, calls );
       connection->set_notification_handler( std::move( first ) );
-      connection->listen( name, std::move( second ) );
+      connection->set_notification_handler( name, std::move( second ) );
+      connection->listen( name );
       const auto global = c.notification_handler();
       const auto channel = c.notification_handler( name );
       TEST_ASSERT( global && channel );
@@ -470,12 +472,38 @@ namespace
       }
    }
 
+   void check_subscription( tao::pq::connection& c )
+   {
+      constexpr std::string_view channel = "taopq_subscription";
+      int calls = 0;
+      c.set_notification_handler( channel, [ & ]( const char* ) { ++calls; } );
+      const auto handler = c.notification_handler( channel );
+      TEST_ASSERT( handler );
+
+      const auto tr = c.transaction();
+      expect_logic_error( [ & ] { c.listen( channel ); } );
+      tr->rollback();
+      TEST_ASSERT( c.notification_handler( channel ) == handler );
+      c.notify( channel );
+      TEST_ASSERT( calls == 0 );
+
+      c.listen( channel );
+      c.notify( channel );
+      TEST_ASSERT( calls == 1 );
+      c.unlisten( channel );
+      TEST_ASSERT( c.notification_handler( channel ) == handler );
+      c.notify( channel );
+      TEST_ASSERT( calls == 1 );
+      c.reset_notification_handler( channel );
+   }
+
    void check_connection_operations( tao::pq::connection& c, tao::pq::connection& other )
    {
       static_assert( !noexcept( c.is_busy() ) );
       const auto prepared = c.prepare( "notification_query", "SELECT 42" );
       bool delivered = false;
-      c.listen( "taopq_operations", [ & ]( const char* ) { delivered = true; } );
+      c.set_notification_handler( "taopq_operations", [ & ]( const char* ) { delivered = true; } );
+      c.listen( "taopq_operations" );
       const auto original = c.notification_handler( "taopq_operations" );
       bool logged = false;
       const auto log = std::make_shared< tao::pq::log >();
@@ -497,7 +525,7 @@ namespace
          expect_logic_error( [ & ] { c.pipeline_sync(); } );
          expect_logic_error( [ & ] { c.consume_input(); } );
          expect_logic_error( [ & ] { (void)c.flush(); } );
-         expect_logic_error( [ & ] { c.listen( "taopq_operations", {} ); } );
+         expect_logic_error( [ & ] { c.listen( "taopq_operations" ); } );
          TEST_ASSERT( original == c.notification_handler( "taopq_operations" ) );
          expect_logic_error( [ & ] { c.unlisten( "taopq_operations" ); } );
          expect_logic_error( [ & ] { c.notify( "taopq_operations", "nested" ); } );
@@ -665,7 +693,8 @@ namespace
    {
       for( const bool handler_throws : { false, true } ) {
          const auto c = tao::pq::connection::create( info );
-         c->listen( "taopq_destroy", []( const char* ) { TEST_FAILED; } );
+         c->set_notification_handler( "taopq_destroy", []( const char* ) { TEST_FAILED; } );
+         c->listen( "taopq_destroy" );
          auto pipeline = c->pipeline();
          c->set_notification_handler( [ & ]( const auto& ) {
             const auto owner = std::move( pipeline );
@@ -698,10 +727,11 @@ namespace
             c.reset();
             TEST_ASSERT( !lifetime.expired() );
          } );
-         c->listen( "taopq_lifetime", [ & ]( const char* ) {
+         c->set_notification_handler( "taopq_lifetime", [ & ]( const char* ) {
             TEST_ASSERT( !c && !lifetime.expired() );
             delivered = true;
          } );
+         c->listen( "taopq_lifetime" );
          sender.notify( "taopq_lifetime" );
          deliver( c );
          TEST_ASSERT( delivered && lifetime.expired() );
@@ -757,7 +787,8 @@ namespace
    {
       static_assert( noexcept( c.take_notification_exception() ) );
       constexpr std::string_view channel = "taopq_recovery";
-      c.listen( channel, []( const char* payload ) { throw std::runtime_error( payload ); } );
+      c.set_notification_handler( channel, []( const char* payload ) { throw std::runtime_error( payload ); } );
+      c.listen( channel );
 
       // A handler failure must neither consume a pipeline result nor mask a SQL error.
       const auto pl = c.pipeline();
@@ -846,7 +877,8 @@ namespace
       auto c = pool.connection();
       const std::weak_ptr< tao::pq::connection > checkout = c;
       // Only the saved exception owns the checkout after the caller releases it.
-      c->listen( channel, [ checkout ]( const char* ) { throw owning_failure{ checkout.lock() }; } );
+      c->set_notification_handler( channel, [ checkout ]( const char* ) { throw owning_failure{ checkout.lock() }; } );
+      c->listen( channel );
       c->notify( channel );
       c->reset_notification_handler( channel );
       c.reset();
@@ -896,11 +928,12 @@ namespace
       const auto backend = c->execute( "SELECT pg_backend_pid()" ).as< int >();
       const std::weak_ptr< tao::pq::connection > checkout = c;
       std::weak_ptr< int > saved;
-      c->listen( channel, [ & ]( const char* ) {
+      c->set_notification_handler( channel, [ & ]( const char* ) {
          const auto state = std::make_shared< int >( 42 );
          saved = state;
          throw std::shared_ptr( state );
       } );
+      c->listen( channel );
       c->notify( channel );
       TEST_ASSERT( !saved.expired() );
 
@@ -956,6 +989,7 @@ namespace
       check_pipeline_destruction( connection_string, *connection );
       check_delivery_lifetime( connection_string, *connection );
       check_recursive_delivery( *tao::pq::connection::create( connection_string ), *connection );
+      check_subscription( *connection );
       check_connection_operations( *connection, *tao::pq::connection::create( connection_string ) );
       check_transaction_operations( *connection );
       check_copy_operations( *connection );
@@ -972,7 +1006,8 @@ namespace
       check_pooled_delivery( *tao::pq::connection_pool::create( connection_string ), *connection );
 
       TEST_EXECUTE( connection->set_notification_handler( handle_notification ) );
-      TEST_EXECUTE( connection->listen( "FOO", handle_foo_notification ) );
+      TEST_EXECUTE( connection->set_notification_handler( "FOO", handle_foo_notification ) );
+      TEST_EXECUTE( connection->listen( "FOO" ) );
       TEST_ASSERT( counter == 0 );
       TEST_ASSERT( foo_counter == 0 );
 
