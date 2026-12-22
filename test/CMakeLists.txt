@@ -24,6 +24,7 @@ taopq_add_tests(unit
   channel_name
   connection_info
   copy_parser
+  floating_point
   getenv
   log_header
   parameter_type

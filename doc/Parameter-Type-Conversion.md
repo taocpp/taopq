@@ -58,6 +58,16 @@ If you used `std::string_view{}` or `tao::pq::binary_view{}` to indicate a missi
 A plain `char` represents one character in a single UTF-8 byte. Values outside `0x01` through `0x7f` throw `std::invalid_argument` before sending data.
 For a multibyte character, pass its complete UTF-8 representation as a string or string view. Use `signed char` or `unsigned char` for integers.
 
+## Floating-point parameters
+
+taoPQ formats finite `float`, `double` and `long double` values as text using the type's `max_digits10` precision.
+It preserves the sign of zero and writes infinities and NaNs as `INF`, `-INF` and `NAN`.
+The PostgreSQL destination type can impose its own precision and range limits.
+
+**Current limitation:** Use the C numeric locale for floating-point conversions.
+In a decimal-comma locale, the current formatter can turn a single array element such as `1.5` into two elements, `1` and `5`.
+This also affects dynamic parameters and typed COPY.
+
 ## Parameter lengths
 
 libpq takes an `int` byte count for each binary-format statement parameter.

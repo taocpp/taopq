@@ -52,6 +52,42 @@ The `pool_allocation` integration test injects allocation failures while opening
 
 The `ubsan` preset enables `TAOPQ_TEST_UBSAN` to verify that sanitizer errors terminate the test process.
 
+## Floating-point conversion contract
+
+The target for `float`, `double` and `long double` is the same decimal representation in every locale.
+This applies to scalar and dynamic parameters, result conversions, array elements and typed COPY.
+The [current formatter](Parameter-Type-Conversion.md#floating-point-parameters) and [parser](Result-Type-Conversion.md#floating-point-results) still depend on the C numeric locale.
+
+* Format finite values with general format and `std::numeric_limits<T>::max_digits10` significant digits of precision.
+  Use a decimal point, omit grouping and preserve negative zero. Emit `INF`, `-INF` and `NAN` for non-finite values.
+* Parse decimal numbers with an optional leading sign and optional signed decimal exponent.
+  Allow `.5`, `1.`, `+1.25` and `1e+2`. Accept `inf`, `infinity` and `nan` case-insensitively.
+  Require complete input. Reject whitespace, decimal commas, hexadecimal input and malformed signs.
+* Preserve the target type's precision and range. Accept nonzero subnormals and reject overflow or underflow to zero.
+  Report invalid results with `tao::pq::conversion_error`. Never truncate formatted text.
+
+### Checking standard library support
+
+Run the [floating-point unit test](../test/unit/floating_point.cpp) under each toolchain with verbose output.
+
+```sh
+ctest --preset dev -R '^floating_point$' -V
+```
+
+The test checks taoPQ's conversions in the initial C locale. It also reports native `std::to_chars` and `std::from_chars` support separately for each type.
+It reads standard-library output with taoPQ and parses taoPQ output with the standard library.
+Missing or inaccurate standard-library operations indicate a need for a fallback. Only failures of taoPQ's contract fail the test.
+The report does not configure the library or require running target binaries during a cross-build.
+
+Check the reported significand width and exponent range. The value immediately above one detects loss of precision on platforms with a wider `long double`.
+The smallest subnormal and largest finite values also test the exponent range.
+Results on platforms where `long double` matches `double` cannot establish extended-precision support.
+
+For example, on arm64 macOS with 53-bit `long double`, Apple Clang 21 and LLVM 23 with libc++ passed the formatting checks for all three types.
+Parsing passed for `float` and `double`, but neither provided `std::from_chars` for `long double`.
+GCC 16 with libstdc++ passed both checks for all three types on the same architecture.
+Treat these as observations for the tested configurations. Select formatting and parsing independently and only reuse `double` conversions when precision and range match.
+
 ## Testing connection encodings
 
 Use a UTF-8 test database and a UTF-8 client connection. The `connection` test also requests a LATIN1 client to check that direct and pooled connections reject it.

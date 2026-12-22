@@ -54,6 +54,15 @@ By default, the following C++ types are available for use as result types.
 Conversion to `char` requires exactly one byte in the range `0x01` through `0x7f`.
 For example, converting `é` to `char` throws `tao::pq::conversion_error`. Use `std::string` to retain the complete UTF-8 character.
 
+## Floating-point results
+
+Use decimal text with a period as the decimal separator. A leading sign and a signed exponent are allowed, for example `+1.25` and `1e-2`.
+The conversion consumes the entire value. Leading or trailing whitespace causes a `tao::pq::conversion_error`.
+PostgreSQL's `Infinity`, `-Infinity` and `NaN` are supported.
+
+**Current limitation:** Parsing depends on the C numeric locale, just like [parameter formatting](Parameter-Type-Conversion.md#floating-point-parameters).
+Use the C numeric locale. The current C parser can also accept hexadecimal floating-point input. Avoid relying on that extension.
+
 ## Array delimiters
 
 taoPQ selects the delimiter from the C++ element type. It defaults to a comma, so a PostgreSQL `text[]` value of `{a;b,c}` decodes to two strings, `"a;b"` and `"c"`.
