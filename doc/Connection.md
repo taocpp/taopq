@@ -475,10 +475,16 @@ if( auto failure = connection->take_notification_exception() ) {
 }
 ```
 
-For pooled connections, retrieve the exception before returning the connection to the pool. Returning it clears any pending failure.
+The saved exception belongs to the connection. It survives later commands, SQL errors and handler replacement until you take it.
+For example, if a handler throws while you read pipeline results, continue processing results and sync markers as usual. A later SQL error still reaches the caller separately.
+After you take the saved exception, the next automatic handler failure can be saved again.
+
+For pooled connections, retrieve the exception before returning the connection to the pool. [Returning it](Connection-Pool.md#callback-ownership) clears any pending failure.
 
 Explicit calls to `handle_notifications()` and `get_notifications()` propagate handler exceptions immediately and leave any previously saved exception untouched. If the global handler throws during explicit delivery, the channel handler is skipped for that notification.
-Later notifications remain available for the next call. These exception rules also apply when a handler lets a `std::logic_error` from a prohibited operation escape.
+The failed notification has already been removed from the queue. Calling either method again resumes with the next available notification using the current handlers.
+For example, if a handler replaces itself and then throws, the replacement receives the next matching notification. It never receives a replay of the failed one.
+These exception rules also apply when a handler lets a `std::logic_error` from a prohibited operation escape.
 
 ```c++
 void tao::pq::connection::handle_notifications();

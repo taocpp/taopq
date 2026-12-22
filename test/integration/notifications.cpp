@@ -567,29 +567,142 @@ namespace
       check( [ id = 0 ]( auto& c ) mutable { c.prepare( "lookup" + std::to_string( ++id ), "SELECT 1" ); } );
    }
 
-   void check_notification_delivery( const std::shared_ptr< tao::pq::connection_pool >& pool, const std::shared_ptr< tao::pq::connection >& sender )
+   void check_delivery_recovery( tao::pq::connection& c, tao::pq::connection& sender )
    {
-      {
-         const auto c = pool->connection();
-         c->listen( "taopq_delivery", []( const char* ) { throw 42; } );
-         sender->notify( "taopq_delivery" );
-         const auto end = std::chrono::steady_clock::now() + std::chrono::seconds( 2 );
+      static_assert( noexcept( c.take_notification_exception() ) );
+      constexpr std::string_view channel = "taopq_recovery";
+      c.listen( channel, []( const char* payload ) { throw std::runtime_error( payload ); } );
+
+      // A handler failure must neither consume a pipeline result nor mask a SQL error.
+      const auto pl = c.pipeline();
+      pl->send( "NOTIFY taopq_recovery, 'original'" );
+      pl->sync();
+      pl->send( "SELECT 1 / 0" );
+      pl->sync();
+      TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::command_ok );
+      pl->consume_sync();
+      try {
+         (void)pl->get_result();
+         TEST_FAILED;
+      }
+      catch( const tao::pq::division_by_zero& e ) {
+         TEST_ASSERT( e.sqlstate == "22012" );
+      }
+      pl->consume_sync();
+      pl->finish();
+      c.notify( channel, "ignored" );
+
+      // Resume after each explicit failure without replaying the failed notification.
+      std::vector< std::string > events;
+      c.set_notification_handler( [ & ]( const auto& n ) {
+         events.emplace_back( n.payload() );
+         c.reset_notification_handler();
+         throw 1;
+      } );
+      c.set_notification_handler( channel, [ & ]( const char* payload ) {
+         events.emplace_back( payload );
+         c.set_notification_handler( channel, [ & ]( const char* next ) { events.emplace_back( next ); } );
+         throw 2;
+      } );
+      const auto tr = sender.transaction();
+      tr->execute( "NOTIFY taopq_recovery, 'global'" );
+      tr->execute( "NOTIFY taopq_recovery, 'channel'" );
+      tr->execute( "NOTIFY taopq_recovery, 'resumed'" );
+      tr->commit();
+
+      const auto end = std::chrono::steady_clock::now() + std::chrono::seconds( 2 );
+      int failures = 0;
+      do {
          try {
-            do {
-               c->get_notifications();
-            } while( std::chrono::steady_clock::now() < end );
-            TEST_FAILED;
+            if( failures == 0 ) {
+               c.consume_input();
+               c.handle_notifications();
+            }
+            else {
+               c.get_notifications();
+            }
          }
          catch( int error ) {
-            TEST_ASSERT( error == 42 );
+            ++failures;
+            TEST_ASSERT( error == failures );
          }
-         TEST_ASSERT( !c->take_notification_exception() );
-         c->notify( "taopq_delivery" );
-         TEST_ASSERT( c->is_idle() );
-         c->unlisten( "taopq_delivery" );
+      } while( events.size() < 3 && std::chrono::steady_clock::now() < end );
+      TEST_ASSERT( failures == 2 );
+      TEST_ASSERT( events == std::vector< std::string >{ "global", "channel", "resumed" } );
+
+      const auto failure = c.take_notification_exception();
+      TEST_ASSERT( failure );
+      try {
+         std::rethrow_exception( failure );
       }
-      TEST_ASSERT( pool->size() == 1 );
-      TEST_ASSERT( !pool->connection()->take_notification_exception() );
+      catch( const std::runtime_error& e ) {
+         TEST_ASSERT( std::string_view( e.what() ) == "original" );
+      }
+      TEST_ASSERT( !c.take_notification_exception() );
+      c.notify( channel, "automatic" );
+      TEST_ASSERT( events.size() == 4 && events.back() == "automatic" );
+      c.reset_notification_handler( channel );
+      c.unlisten( channel );
+   }
+
+   void check_pooled_delivery( tao::pq::connection_pool& pool, tao::pq::connection& sender )
+   {
+      constexpr std::string_view channel = "taopq_delivery";
+      auto c = pool.connection();
+      const auto backend = c->execute( "SELECT pg_backend_pid()" ).as< int >();
+      const std::weak_ptr< tao::pq::connection > checkout = c;
+      std::weak_ptr< int > saved;
+      c->listen( channel, [ & ]( const char* ) {
+         const auto state = std::make_shared< int >( 42 );
+         saved = state;
+         throw std::shared_ptr( state );
+      } );
+      c->notify( channel );
+      TEST_ASSERT( !saved.expired() );
+
+      int calls = 0;
+      c->set_notification_handler( [ & ]( const auto& ) { c.reset(); } );
+      c->set_notification_handler( channel, [ & ]( const char* ) {
+         ++calls;
+         if( calls == 1 ) {
+            TEST_ASSERT( !c && !checkout.expired() );
+            TEST_ASSERT( pool.statistics().borrowed == 1 && !pool.try_borrow() );
+            throw 42;
+         }
+      } );
+      const auto snapshot = c->notification_handler( channel );
+      TEST_ASSERT( snapshot && !saved.expired() );
+      sender.notify( channel );
+      const auto end = std::chrono::steady_clock::now() + std::chrono::seconds( 2 );
+      try {
+         do {
+            c->get_notifications();
+         } while( c && std::chrono::steady_clock::now() < end );
+         TEST_FAILED;
+      }
+      catch( int error ) {
+         TEST_ASSERT( error == 42 );
+      }
+      TEST_ASSERT( checkout.expired() && saved.expired() );
+      const auto next = pool.try_borrow();
+      TEST_ASSERT( next && next->execute( "SELECT pg_backend_pid()" ).as< int >() == backend );
+      TEST_ASSERT( !next->notification_handler() && !next->notification_handler( channel ) );
+      TEST_ASSERT( !next->take_notification_exception() );
+      ( *snapshot )( "manual" );
+      TEST_ASSERT( calls == 2 );
+
+      // The subscription belongs to the backend, but callbacks belong to the checkout.
+      next->set_notification_handler( channel, []( const char* ) { throw 7; } );
+      next->notify( channel );
+      const auto failure = next->take_notification_exception();
+      TEST_ASSERT( failure && calls == 2 );
+      try {
+         std::rethrow_exception( failure );
+      }
+      catch( int error ) {
+         TEST_ASSERT( error == 7 );
+      }
+      next->unlisten( channel );
    }
 
    void run()
@@ -609,7 +722,8 @@ namespace
       check_self_replacement( *connection );
       check_registration( *connection );
       check_commit_notifications( connection );
-      check_notification_delivery( tao::pq::connection_pool::create( connection_string ), connection );
+      check_delivery_recovery( *connection, *tao::pq::connection::create( connection_string ) );
+      check_pooled_delivery( *tao::pq::connection_pool::create( connection_string ), *connection );
 
       TEST_EXECUTE( connection->set_notification_handler( handle_notification ) );
       TEST_EXECUTE( connection->listen( "FOO", handle_foo_notification ) );
