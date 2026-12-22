@@ -8,7 +8,7 @@ function(taopq_set_warnings target)
   elseif(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
     target_compile_options(${target} PRIVATE
       -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Wnon-virtual-dtor
-      -Wold-style-cast -Wcast-align -Wunused -Woverloaded-virtual
+      -Wold-style-cast -Wcast-align -Woverloaded-virtual
       -Wnull-dereference -Wno-sign-conversion
     )
   endif()
