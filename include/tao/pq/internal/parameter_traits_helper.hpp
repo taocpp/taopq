@@ -10,14 +10,33 @@
 #include <charconv>
 #include <cstddef>
 #include <iterator>
+#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <type_traits>
+#include <utility>
 
 #include <tao/pq/oid.hpp>
 
 namespace tao::pq::internal
 {
+   [[nodiscard]] constexpr auto checked_parameter_length( const std::size_t size ) -> int
+   {
+      if( !std::in_range< int >( size ) ) {
+         throw std::length_error( "parameter length exceeds integer range" );
+      }
+      return static_cast< int >( size );
+   }
+
+   inline void validate_parameter_lengths( const std::size_t count, const char* const values[], const int lengths[], const int formats[] )
+   {
+      for( std::size_t i = 0; i < count; ++i ) {
+         if( lengths[ i ] < 0 && formats[ i ] != 0 && values[ i ] != nullptr ) {
+            throw std::length_error( "negative binary parameter length" );
+         }
+      }
+   }
+
    struct char_pointer_helper
    {
    protected:

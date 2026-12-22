@@ -251,9 +251,9 @@ namespace tao::pq
       }
 
       template< std::size_t I >
-      [[nodiscard]] auto length() const noexcept -> int
+      [[nodiscard]] constexpr auto length() const -> int
       {
-         return static_cast< int >( m_v.size() );
+         return internal::checked_parameter_length( m_v.size() );
       }
 
       template< std::size_t I >
@@ -309,9 +309,9 @@ namespace tao::pq
       }
 
       template< std::size_t I >
-      [[nodiscard]] constexpr auto length() const noexcept -> int
+      [[nodiscard]] constexpr auto length() const -> int
       {
-         return static_cast< int >( m_v.size() );
+         return internal::checked_parameter_length( m_v.size() );
       }
 
       template< std::size_t I >

@@ -17,6 +17,7 @@
 #include <libpq-fe.h>
 
 #include <tao/pq/binary.hpp>
+#include <tao/pq/internal/parameter_traits_helper.hpp>
 #include <tao/pq/parameter_traits.hpp>
 
 namespace tao::pq
@@ -77,6 +78,7 @@ namespace tao::pq
          ( ( m_values[ m_size + Is ] = t.template value< Is >() ), ... );
          ( ( m_lengths[ m_size + Is ] = t.template length< Is >() ), ... );
          ( ( m_formats[ m_size + Is ] = t.template format< Is >() ), ... );
+         internal::validate_parameter_lengths( sizeof...( Is ), m_values + m_size, m_lengths + m_size, m_formats + m_size );
       }
 
       template< std::size_t Columns >
@@ -96,11 +98,7 @@ namespace tao::pq
                bytes.assign( value );
             }
             else {
-               const auto length = m_lengths[ column ];
-               if( length < 0 ) {
-                  throw std::length_error( "negative binary parameter length" );
-               }
-               bytes.assign( value, static_cast< std::size_t >( length ) );
+               bytes.assign( value, static_cast< std::size_t >( m_lengths[ column ] ) );
             }
             value = bytes.c_str();
          }

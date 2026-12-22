@@ -23,6 +23,12 @@
 
 #include <tao/pq.hpp>
 #include <tao/pq/internal/gen.hpp>
+#include <tao/pq/internal/parameter_traits_helper.hpp>
+
+using tao::pq::internal::checked_parameter_length;
+static_assert( checked_parameter_length( 0 ) == 0 );
+static_assert( checked_parameter_length( 1 ) == 1 );
+static_assert( checked_parameter_length( std::numeric_limits< int >::max() ) == std::numeric_limits< int >::max() );
 
 using empty_indices = tao::pq::internal::gen<>;
 static_assert( std::same_as< empty_indices::outer_sequence, std::index_sequence<> > );
@@ -254,6 +260,26 @@ static_assert( !tao::pq::parameter_traits< std::optional< view_parameter > >::se
 auto main() -> int
 {
    using tao::pq::parameter_traits;
+   {
+      // libpq ignores lengths for SQL NULL and zero-terminated text.
+      const char* const values[] = { nullptr, "text" };
+      const int lengths[] = { -1, -1 };
+      const int formats[] = { 1, 0 };
+      tao::pq::internal::validate_parameter_lengths( 2, values, lengths, formats );
+   }
+
+   {
+      constexpr auto max_length = static_cast< std::size_t >( std::numeric_limits< int >::max() );
+      for( const auto size : { max_length + 1, std::numeric_limits< std::size_t >::max() } ) {
+         try {
+            std::ignore = checked_parameter_length( size );
+            TEST_FAILED;
+         }
+         catch( const std::length_error& ) {
+         }
+      }
+   }
+
    {
       const auto check_empty = []< typename T >( const T& value, const tao::pq::oid type ) {
          const parameter_traits< T > traits( value );

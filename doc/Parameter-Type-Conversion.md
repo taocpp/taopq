@@ -55,6 +55,16 @@ If you used `std::string_view{}` or `tao::pq::binary_view{}` to indicate a missi
   * `std::unordered_set< T >`
   * `std::vector< T >`
 
+## Parameter lengths
+
+libpq takes an `int` byte count for each binary-format statement parameter.
+taoPQ uses this format for `std::string`, `std::string_view`, byte vectors and byte spans.
+If the byte count exceeds `INT_MAX`, taoPQ throws `std::length_error` before sending the statement.
+PostgreSQL may impose smaller limits on individual values or the complete message.
+
+Dynamic parameters perform this check when binding the value.
+If the check fails, `parameter::bind()` and `parameter::reset()` leave the existing bindings unchanged.
+
 ## Zero bytes in text
 
 taoPQ throws `std::invalid_argument` for a `char` equal to `'\0'` or a `std::string` or `std::string_view` containing a zero byte anywhere within its size.
@@ -265,6 +275,9 @@ A null pointer from `value<I>()` represents SQL NULL regardless of length.
 For an empty value, return a non-null pointer such as `""` and a length of zero.
 Text format requires a zero-terminated string.
 Binary format requires a nonnegative byte count and copies exactly that many bytes, including embedded zeros.
+Check that the byte count fits in an `int` before converting it in custom traits.
+For a non-null binary-format parameter, taoPQ rejects a negative `length<I>()` with `std::length_error`.
+The length is ignored for SQL NULL and zero-terminated text format.
 
 ---
 

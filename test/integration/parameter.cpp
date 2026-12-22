@@ -18,6 +18,26 @@
 
 #include <tao/pq.hpp>
 
+struct invalid_binary_length
+{};
+
+template<>
+struct tao::pq::parameter_traits< invalid_binary_length >
+   : tao::pq::parameter_traits< std::string_view >
+{
+   static constexpr bool self_contained = true;
+
+   explicit parameter_traits( invalid_binary_length /*unused*/ )
+      : tao::pq::parameter_traits< std::string_view >( "abc" )
+   {}
+
+   template< std::size_t I >
+   [[nodiscard]] static constexpr auto length() noexcept -> int
+   {
+      return -1;
+   }
+};
+
 namespace
 {
    struct record
@@ -48,6 +68,27 @@ namespace
 
       // open a connection to the database
       const auto conn = tao::pq::connection::create( connection_string );
+
+      {
+         const auto sql = "SELECT $1::int, $2::text";
+         conn->prepare( "check_lengths", sql );
+         const auto tr = conn->transaction();
+         for( const auto* statement : { sql, "check_lengths" } ) {
+            try {
+               tr->execute( statement, 1, invalid_binary_length{} );
+               TEST_FAILED;
+            }
+            catch( const std::length_error& ) {
+            }
+         }
+
+         tao::pq::parameter< 3 > params( 42 );
+         TEST_THROWS( params.bind( 1, invalid_binary_length{} ) );
+         TEST_THROWS( params.reset( 2, invalid_binary_length{} ) );
+         TEST_ASSERT( params.size() == 1 );
+         TEST_ASSERT( tr->execute( "SELECT $1::int", params ).as< int >() == 42 );
+         tr->commit();
+      }
 
       {
          tao::pq::parameter< 5 > params( std::string( "a" ) );

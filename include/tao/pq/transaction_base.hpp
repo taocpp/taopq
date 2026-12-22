@@ -17,6 +17,7 @@
 #include <libpq-fe.h>
 
 #include <tao/pq/internal/gen.hpp>
+#include <tao/pq/internal/parameter_traits_helper.hpp>
 #include <tao/pq/internal/zsv.hpp>
 #include <tao/pq/parameter.hpp>
 #include <tao/pq/parameter_traits.hpp>
@@ -70,6 +71,7 @@ namespace tao::pq
          const char* const values[] = { ts...[ Os ].template value< Is >()... };
          const int lengths[] = { ts...[ Os ].template length< Is >()... };
          const int formats[] = { ts...[ Os ].template format< Is >()... };
+         internal::validate_parameter_lengths( sizeof...( Os ), values, lengths, formats );
          send_params( statement, sizeof...( Os ), types, values, lengths, formats );
       }
 
@@ -92,6 +94,7 @@ namespace tao::pq
          const char* const values[] = { std::get< Os >( tuple ).template value< Is >()... };
          const int lengths[] = { std::get< Os >( tuple ).template length< Is >()... };
          const int formats[] = { std::get< Os >( tuple ).template format< Is >()... };
+         internal::validate_parameter_lengths( sizeof...( Os ), values, lengths, formats );
          send_params( statement, sizeof...( Os ), types, values, lengths, formats );
       }
 
