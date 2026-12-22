@@ -61,6 +61,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     result
     row
     single_row_mode
+    sql_diagnostics
     table_reader
     table_writer
     traits

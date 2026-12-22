@@ -30,6 +30,7 @@ If sending data throws, the writer attempts to abort COPY, releases its transact
 Further writes and `commit()` on that writer fail with `std::logic_error`. This prevents committing a partially sent buffer.
 
 Destroying a writer without calling `commit()` aborts the COPY operation. If PostgreSQL rejects the data, `commit()` throws and releases the writer's transaction guard. Roll back the enclosing transaction after a failed or aborted COPY before continuing.
+A [SQLSTATE exception](Error-Handling.md#structured-diagnostics) from `commit()` can identify the violated constraint in `e.diagnostics.constraint_name` and provide COPY-specific information in `e.diagnostics.context`. Both fields are optional.
 
 ## Reading Rows
 
@@ -74,6 +75,7 @@ Like `row`, `table_row` models `std::ranges::view` and `std::ranges::borrowed_ra
 The reader or writer uses the connection for the duration of the COPY operation. Finish the transfer before issuing other statements on that connection.
 
 If you stop reading early, the reader's destructor drains the remaining rows. This can block until the transfer completes. Read through the end yourself to receive any errors from PostgreSQL.
+If the destructor encounters a server error while draining the stream, it suppresses the exception. A [`table_reader.destructor_cleanup_failed` logging callback](Connection.md#failure-and-cleanup-events) can capture it with `std::current_exception()` for later inspection.
 
 To ask PostgreSQL to stop producing rows, call `reader.cancel()`. The reader discards buffered rows and releases the transaction guard. If cancellation reaches the server before COPY finishes, an explicit transaction will need a rollback. Calling `cancel()` again has no effect.
 

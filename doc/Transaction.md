@@ -157,6 +157,9 @@ void tao::pq::transaction::commit();
 
 Committing a top-level database transaction makes its changes available to other transactions under PostgreSQL's visibility rules. Committing a nested subtransaction releases its savepoint. Its changes become permanent when the top-level transaction commits, subject to the server's durability settings.
 
+PostgreSQL can check deferred constraints during `commit()`. If the server rejects the commit, the SQLSTATE exception retains its [structured diagnostics](Error-Handling.md#structured-diagnostics).
+For example, a deferred unique constraint violation throws `tao::pq::unique_violation`. Inspect `e.diagnostics.constraint_name` in the commit handler even if the insert itself succeeded.
+
 If an earlier SQL error left the transaction aborted, PostgreSQL can respond to `COMMIT` with the command tag `ROLLBACK`.
 In this case, `commit()` throws [`tao::pq::commit_rolled_back`](Error-Handling.md#other-exceptions).
 The rollback is confirmed, the transaction has ended and the connection can be reused. No separate `rollback()` call is needed.
@@ -164,6 +167,7 @@ This also applies to a transaction started by calling `subtransaction()` on a di
 
 If taoPQ attempts to send `COMMIT` and cannot determine the outcome, it throws [`tao::pq::transaction_outcome_unknown`](Error-Handling.md#taopqtransaction_outcome_unknown).
 For example, PostgreSQL may have committed the changes before the connection failed.
+If the [nested cause](Error-Handling.md#taopqtransaction_outcome_unknown) is a `tao::pq::sql_error`, its diagnostics remain available through `std::rethrow_if_nested()`. They do not establish whether the transaction committed.
 The transaction object is finished and the connection is closed. A connection pool discards that connection.
 
 **Do not retry an uncertain transaction blindly.** Check the operation's outcome on a new connection using an application-specific identifier, or use an idempotent operation that can safely be repeated.

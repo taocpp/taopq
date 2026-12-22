@@ -162,6 +162,22 @@ Missing, malformed, zero or out-of-range numbers leave the corresponding field e
 `e.what()` still returns the formatted libpq error message. Use `e.diagnostics.message_primary` for the primary message alone.
 Both the formatted message and individual fields can contain sensitive values or SQL fragments. Select and redact fields before logging them.
 
+### When diagnostics are available
+
+PostgreSQL can report a failure after an operation has started or after some rows have arrived. Inspect the `sql_error` at the point where taoPQ receives the error result.
+
+| Operation | Where to catch the exception |
+|---|---|
+| Ordinary or prepared statements | `prepare()` for preparation errors, `execute()` for synchronous execution errors |
+| [Separate sends, streaming and pipelines](Transaction.md#statement-execution) | `get_result()` for the failing statement, even after earlier rows or chunks succeeded |
+| [COPY](Bulk-Transfer.md) | The reader or writer constructor, a read through the end of the stream, or `table_writer::commit()` |
+| [Deferred constraints](Transaction.md#committing-a-transaction) | `transaction::commit()` if the server rejects the commit |
+
+A pipeline's skipped commands have status `pipeline_aborted`. Inspect the exception for the original failing command and continue consuming results through the synchronization point.
+
+A pool can return the connection to another borrower before your handler runs. The exception still describes the original failure.
+To keep selected diagnostics beyond the handler, copy them instead of storing a reference. To preserve the exception's dynamic type and all its diagnostics for later rethrow, capture `std::current_exception()` in the handler and use `std::rethrow_exception()`.
+
 ## SQLSTATE
 
 taoPQ maps all SQLSTATEs listed in Appendix A of [PostgreSQL 17](https://www.postgresql.org/docs/17/errcodes-appendix.html), [18](https://www.postgresql.org/docs/18/errcodes-appendix.html) and [19](https://www.postgresql.org/docs/19/errcodes-appendix.html).

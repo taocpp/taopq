@@ -405,7 +405,7 @@ namespace
 
       // An SQL error raised by COMMIT retains its SQLSTATE-specific exception.
       {
-         connection->execute( "CREATE TEMP TABLE deferred_test ( a INTEGER UNIQUE DEFERRABLE INITIALLY DEFERRED )" );
+         connection->execute( "CREATE TEMP TABLE deferred_test ( a INTEGER CONSTRAINT deferred_key UNIQUE DEFERRABLE INITIALLY DEFERRED )" );
          const auto tr = connection->transaction();
          tr->execute( "INSERT INTO deferred_test VALUES ( 1 ), ( 1 )" );
          try {
@@ -414,6 +414,9 @@ namespace
          }
          catch( const tao::pq::unique_violation& e ) {
             TEST_ASSERT( e.sqlstate == "23505" );
+            TEST_ASSERT( e.diagnostics.table_name == "deferred_test" );
+            TEST_ASSERT( e.diagnostics.constraint_name == "deferred_key" );
+            TEST_ASSERT( e.diagnostics.detail );
          }
          TEST_ASSERT( connection->is_idle() );
          TEST_ASSERT( connection->execute( "SELECT * FROM deferred_test" ).empty() );

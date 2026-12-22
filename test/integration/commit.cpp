@@ -49,7 +49,11 @@ namespace
             std::rethrow_if_nested( e );
             TEST_FAILED;
          }
-         catch( const Cause& ) {
+         catch( const Cause& nested ) {
+            if constexpr( std::derived_from< Cause, sql_error > ) {
+               TEST_ASSERT( nested.diagnostics.message_primary == "commit failed" );
+               TEST_ASSERT( nested.diagnostics.detail == nested.sqlstate );
+            }
          }
       }
       TEST_ASSERT( !tr->connection() );
@@ -61,7 +65,10 @@ namespace
       try {
          std::rethrow_exception( cause );
       }
-      catch( const Cause& ) {
+      catch( const Cause& logged ) {
+         if constexpr( std::derived_from< Cause, sql_error > ) {
+            TEST_ASSERT( logged.diagnostics.detail == logged.sqlstate );
+         }
       }
    }
 
@@ -148,7 +155,7 @@ namespace
       const auto conn = connection::create( info );
       conn->execute( "CREATE TEMP TABLE deferred_test ( code TEXT )" );
       conn->execute( "CREATE FUNCTION pg_temp.fail_commit() RETURNS trigger LANGUAGE plpgsql AS $$ "
-                     "BEGIN RAISE EXCEPTION 'commit failed' USING ERRCODE = NEW.code; END $$" );
+                     "BEGIN RAISE EXCEPTION 'commit failed' USING ERRCODE = NEW.code, DETAIL = NEW.code; END $$" );
       conn->execute( "CREATE CONSTRAINT TRIGGER fail_commit AFTER INSERT ON deferred_test "
                      "DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION pg_temp.fail_commit()" );
       const auto tr = conn->transaction();
@@ -166,6 +173,7 @@ namespace
          }
          catch( const serialization_failure& e ) {
             TEST_ASSERT( e.sqlstate == state );
+            TEST_ASSERT( e.diagnostics.detail == state );
          }
          TEST_ASSERT( conn->is_idle() );
       }

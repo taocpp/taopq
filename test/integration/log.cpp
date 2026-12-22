@@ -487,7 +487,9 @@ namespace
          try {
             std::rethrow_exception( cleanup_error );
          }
-         catch( const tao::pq::division_by_zero& ) {
+         catch( const tao::pq::division_by_zero& e ) {
+            TEST_ASSERT( e.sqlstate == "22012" );
+            TEST_ASSERT( e.diagnostics.message_primary );
          }
          TEST_ASSERT( c->execute( "SELECT 42" ).as< int >() == 42 );
          events.clear();
