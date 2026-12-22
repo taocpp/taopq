@@ -27,13 +27,10 @@ namespace tao::pq
       template< text_type T >
       [[nodiscard]] static auto validated_name( T&& name ) -> std::string
       {
-         if constexpr( std::same_as< std::remove_cvref_t< T >, std::string > ) {
+         using type = std::remove_cvref_t< T >;
+         if constexpr( std::same_as< type, std::string > || std::same_as< type, std::string_view > ) {
             check_name( name );
-            return std::forward< T >( name );
-         }
-         else if constexpr( std::same_as< std::remove_cvref_t< T >, std::string_view > ) {
-            check_name( name );
-            return std::string( name );
+            return std::string( std::forward< T >( name ) );
          }
          else {
             const auto* text = internal::checked_c_str( name );
@@ -58,7 +55,7 @@ namespace tao::pq
    {
       [[nodiscard]] inline auto operator""_prepared( const char* name, const std::size_t size ) -> prepared
       {
-         return prepared( std::string( name, size ) );
+         return prepared( std::string_view( name, size ) );
       }
    }  // namespace literals
 

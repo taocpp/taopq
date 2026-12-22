@@ -235,9 +235,10 @@ Execution resolves the name on the current connection, so the same identifier ca
 After deallocation and preparation under the same name, an existing identifier refers to the new statement.
 
 If the statement already exists, construct an identifier explicitly or use the opt-in `_prepared` literal.
-Both forms validate the name at runtime and throw `std::invalid_argument` for invalid names.
-For example, `prepared( "bad\0name" )` and `"bad\0name"_prepared` both reject the embedded NUL.
-The constructor accepts [text arguments](#text-arguments) and copies the name or moves it from an rvalue `std::string`.
+Both forms validate the name at runtime and throw `std::invalid_argument` without including the supplied text in the diagnostic.
+The literal checks its entire range, including any embedded NUL. For example, `prepared( "bad\0name" )` and `"bad\0name"_prepared` both reject the embedded NUL.
+The constructor accepts [text arguments](#text-arguments) and validates the name before copying it or moving it from an rvalue `std::string`.
+If validation fails, the original string remains unchanged.
 Neither form sends a database request until you use the identifier.
 
 ```c++

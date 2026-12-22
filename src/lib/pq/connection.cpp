@@ -210,7 +210,7 @@ namespace tao::pq
    void prepared::check_name( const std::string_view name )
    {
       if( !internal::is_identifier( name ) ) {
-         throw std::invalid_argument( std::format( "invalid prepared statement name: {}", name ) );
+         throw std::invalid_argument( "invalid prepared statement name" );
       }
    }
 

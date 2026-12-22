@@ -74,13 +74,14 @@ namespace
    static_assert( check_statement_type< const char ( & )[], false >() );
    static_assert( check_statement_type< tao::pq::internal::statement, false >() );
 
-   void check_invalid( const auto& make_name )
+   void check_invalid( const auto& make_name, const std::string_view expected = "invalid prepared statement name" )
    {
       try {
          std::ignore = make_name();
          TEST_FAILED;
       }
-      catch( const std::invalid_argument& ) {
+      catch( const std::invalid_argument& e ) {
+         TEST_ASSERT( e.what() == expected );
       }
    }
 }  // namespace
@@ -106,14 +107,17 @@ auto main() -> int
    check_invalid( [] { return "2bad"_prepared; } );
    check_invalid( [] { return "has space"_prepared; } );
    check_invalid( [] { return "bad\0name"_prepared; } );
-   check_invalid( [] { return prepared( "bad\0name" ); } );
+   check_invalid( [] { return prepared( "bad\0name" ); }, "embedded NUL in text" );
    check_invalid( [] { return prepared( std::string( "bad\0name", 8 ) ); } );
+   name = "invalid\nname";
+   check_invalid( [ & ] { return prepared( std::move( name ) ); } );
+   TEST_ASSERT( name == "invalid\nname" );
    const char* missing = nullptr;
-   check_invalid( [ & ] { return prepared( missing ); } );
+   check_invalid( [ & ] { return prepared( missing ); }, "null text pointer" );
    const char padded[ 16 ] = "lookup";
-   check_invalid( [ & ] { return prepared( padded ); } );
+   check_invalid( [ & ] { return prepared( padded ); }, "embedded NUL in text" );
    char unterminated[] = { 'a', 'b' };
-   check_invalid( [ & ] { return prepared( unterminated ); } );
+   check_invalid( [ & ] { return prepared( unterminated ); }, "unterminated text buffer" );
    char buffer[ 16 ] = "lookup";
    const prepared id( buffer );
    buffer[ 0 ] = 'x';
