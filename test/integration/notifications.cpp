@@ -84,10 +84,14 @@ namespace
 
    void check_channel_delivery( tao::pq::connection& listener, tao::pq::connection& sender )
    {
+      // The 63-byte channel below assumes UTF-8 on both connections.
+      listener.execute( "SET client_encoding TO 'UTF8'" );
+      sender.execute( "SET client_encoding TO 'UTF8'" );
+
       using message = std::pair< std::string, std::string >;
       const std::vector< message > messages = {
          { "select", "lower" },
-         { "SELECT", "upper" },
+         { "SELECT", std::string( 64, 'x' ) },
          { "Mixed \"case\"; --", "it's $1 \\ \"quoted\"" },
          { std::string( 61, 'x' ) + "\xc3\xa9", "caf\xc3\xa9" },
          { "*", "" }
@@ -154,6 +158,15 @@ namespace
       c.reset_log_handler();
       TEST_ASSERT( queries == 3 );
       TEST_ASSERT( received == std::vector< std::string >{ "", "", "it's $1" } );
+
+      // Exercise server-side rejection without assuming the default payload limit.
+      try {
+         c.notify( channel, std::string( 65536, 'x' ) );
+         TEST_FAILED;
+      }
+      catch( const tao::pq::invalid_parameter_value& e ) {
+         TEST_ASSERT( e.sqlstate == "22023" );
+      }
 
       c.unlisten( channel );
       c.reset_notification_handler( channel );

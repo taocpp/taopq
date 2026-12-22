@@ -387,8 +387,12 @@ You can send events with `notify()`, providing a channel name and optionally a p
 Both overloads call `pg_catalog.pg_notify` with the channel and payload as separate query parameters.
 Omitting the payload sends an empty string, so `notify( channel )` and `notify( channel, "" )` are equivalent.
 Use `""` or `std::string_view{}` for an explicit empty payload. A bare `{}` cannot deduce a text type.
-Invalid text inputs such as payloads with embedded NUL throw `std::invalid_argument` before sending SQL. The 63-byte channel limit does not apply to payloads.
+Invalid text inputs such as payloads with embedded NUL throw `std::invalid_argument` before sending SQL.
 PostgreSQL checks the encoding of both parameters. For example, with UTF-8 client and server encodings, an incomplete UTF-8 channel raises `tao::pq::character_not_in_repertoire` with either overload.
+
+The 63-byte channel limit does not apply to payloads. PostgreSQL enforces its own [payload size limit➚](https://www.postgresql.org/docs/current/sql-notify.html).
+With the default server configuration, a payload must be **shorter than 8,000 bytes** in the server encoding.
+If the server rejects an oversized payload, `notify()` throws `tao::pq::invalid_parameter_value` (SQLSTATE `22023`).
 
 ```c++
 template< tao::pq::text_type C >
