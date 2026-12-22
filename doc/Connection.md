@@ -351,7 +351,18 @@ PostgreSQL provides a simple [interprocess communication mechanism➚](https://w
 ### Channel names
 
 Pass the channel name as text without SQL quoting. Names are case sensitive and may include spaces, punctuation, double quotes and non-ASCII characters.
-For example, `unlisten( "*" )` refers to the channel named `*`. Use `execute( "UNLISTEN *" )` to unsubscribe from every channel.
+Use the same spelling for registration, subscription and sending. For example, `"select"` and `"SELECT"` are distinct channels, even though both spell a SQL keyword.
+taoPQ quotes the identifier for `listen()` and `unlisten()`. Pass embedded double quotes as part of the name without doubling them for SQL.
+
+```c++
+constexpr std::string_view channel = R"(Order "Updates")";
+listener->set_notification_handler( channel, handler );
+listener->listen( channel );
+sender->notify( channel, "ready" );
+```
+
+The global handler sees `Order "Updates"` in `notification::channel()`. The matching channel handler receives `ready` when the listener processes the notification.
+Similarly, `unlisten( "*" )` unsubscribes only from the channel named `*`. Use `execute( "UNLISTEN *" )` to unsubscribe from every channel.
 
 taoPQ accepts **1 to 63 bytes** before SQL quoting, with no embedded NUL. The limit counts bytes in the supplied name, so a UTF-8 character can occupy several bytes.
 `listen()`, `unlisten()`, `notify()` and `set_notification_handler(channel, handler)` throw `std::invalid_argument` for invalid names before sending SQL or changing a registration.

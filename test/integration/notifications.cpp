@@ -82,6 +82,56 @@ namespace
       ++foo_counter;
    }
 
+   void check_channel_delivery( tao::pq::connection& listener, tao::pq::connection& sender )
+   {
+      using message = std::pair< std::string, std::string >;
+      const std::vector< message > messages = {
+         { "select", "lower" },
+         { "SELECT", "upper" },
+         { "Mixed \"case\"; --", "it's $1 \\ \"quoted\"" },
+         { std::string( 61, 'x' ) + "\xc3\xa9", "caf\xc3\xa9" },
+         { "*", "" }
+      };
+      std::vector< message > global;
+      std::vector< message > routed;
+      listener.set_notification_handler( [ & ]( const tao::pq::notification& n ) {
+         global.emplace_back( n.channel(), n.payload() );
+      } );
+      for( const auto& [ channel, payload ] : messages ) {
+         listener.set_notification_handler( channel, [ &routed, name = channel ]( const char* value ) {
+            routed.emplace_back( name, value );
+         } );
+         listener.listen( channel );
+      }
+
+      for( const auto& [ channel, payload ] : messages ) {
+         sender.notify( channel, payload );
+      }
+      receive_until( listener, [ & ] { return global.size() >= messages.size(); } );
+      TEST_ASSERT( global == messages );
+      TEST_ASSERT( routed == messages );
+
+      // A later message on a different channel confirms delivery has caught up.
+      global.clear();
+      routed.clear();
+      for( const auto& [ channel, payload ] : messages ) {
+         if( channel != "select" ) {
+            listener.unlisten( channel );
+            sender.notify( channel );
+         }
+      }
+      sender.notify( "select", "still listening" );
+      receive_until( listener, [ & ] { return !global.empty(); } );
+      TEST_ASSERT( global == std::vector< message >{ { "select", "still listening" } } );
+      TEST_ASSERT( routed == global );
+
+      listener.unlisten( "select" );
+      listener.reset_notification_handler();
+      for( const auto& [ channel, payload ] : messages ) {
+         listener.reset_notification_handler( channel );
+      }
+   }
+
    void check_notify_parameters( tao::pq::connection& c )
    {
       constexpr std::string_view channel = "taopq \"Mixed\" 'channel'";
@@ -993,6 +1043,7 @@ namespace
       check_connection_operations( *connection, *tao::pq::connection::create( connection_string ) );
       check_transaction_operations( *connection );
       check_copy_operations( *connection );
+      check_channel_delivery( *connection, *tao::pq::connection::create( connection_string ) );
       check_notify_parameters( *connection );
       check_notification_logging( connection );
       check_self_removal( *connection );

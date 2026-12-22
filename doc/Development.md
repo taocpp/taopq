@@ -65,6 +65,8 @@ ctest --preset dev -R '^(recursion_guard|notifications|table_reader)$'
 
 In the [notification tests](../test/integration/notifications.cpp), use `receive_until()` to process buffered notifications before waiting for socket input.
 The completion check runs each time `get_notifications()` returns normally. If a handler can release the last owner of the connection, check the owning pointer and signal completion before the helper accesses the connection again.
+To check that a listener has stopped receiving messages, send a final message from the same sender on a channel that remains subscribed.
+As in `check_channel_delivery()`, wait for delivery and check the entire sequence. This avoids relying on a delay to infer that a notification was absent.
 For tests that need a specific delivery path, use `wait_for_input()` with the same five-second deadline across retries. Readability alone does not guarantee a complete notification.
 
 ## Testing the text COPY parser
