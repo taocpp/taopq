@@ -191,10 +191,6 @@ The pool checks the idle limit when storing a returned connection and when resto
 If another return has filled the last idle slot, the pool discards the connection it just checked.
 A borrowed connection remains usable even when the idle pool is full.
 
-**Compatibility** — Transferring a borrowed connection or reattaching a detached connection with `attach()` also requires room in the destination pool.
-The method is no longer `noexcept`. If it throws `tao::pq::pool_exhausted`, the connection keeps its previous attachment and neither pool's counts change.
-Attaching a connection to its current pool is a no-op.
-
 ### Initializing new connections
 
 Use `initialize` to configure each new PostgreSQL session before its first checkout.
@@ -217,7 +213,7 @@ The callback can execute SQL, use transactions and prepare statements. It runs s
 Capture configuration by value or ensure it remains valid and safe to read throughout the pool's lifetime.
 
 Finish all operations and release transactions and other owners before returning. Do not retain the connection or borrow recursively from the same pool.
-The pool checks [validity](#custom-validation) after initialization. An open transaction, an active pipeline or a retained shared owner causes checkout to fail with `tao::pq::error`.
+The pool checks [validity](#custom-validation) after initialization. An open transaction, an active pipeline, a retained shared owner or a call to `discard_on_return()` during initialization causes the new connection to be rejected with `tao::pq::error`.
 
 If initialization throws, the pool discards the connection and propagates the original exception without retrying.
 A failed candidate never enters the idle pool. Discarding a connection cannot undo changes already committed to the database.
@@ -350,7 +346,7 @@ Calls can overlap. Keep the callback thread-safe, short and nonblocking.
 It may inspect `statistics()` or `snapshot()`. Do not modify the same pool recursively from the callback.
 Avoid capturing a shared pointer to the pool in its own callback.
 
-- Checkout, return, discard and successful addition trigger a notification. A transfer between pools notifies both pools.
+- Checkout, return, discard and successful addition trigger a notification.
 - Failed creation also triggers a notification after releasing the reservations. Apply your retry deadline even when this wakes the worker.
 - An empty checkout attempt, a capacity refusal or a cleanup pass that retains every connection produces no notification by itself.
 - Changes within one operation can be combined. Other threads may already have changed the pool again when the callback runs.
@@ -381,6 +377,31 @@ Destroying the pool closes its idle connections. Borrowed connections remain usa
 `attached()` counts borrowed connections once each, regardless of the number of shared owners.
 These observations can change between calls in a multithreaded application.
 
+### Discard on return
+
+Call [`discard_on_return()`](Connection.md#discard-on-return) before making session changes that should never reach another borrower.
+Marking the connection first also covers exceptions during subsequent operations.
+
+```c++
+{
+   const auto conn = pool->connection();
+   conn->discard_on_return();
+   conn->execute( "SET search_path TO tenant_a" );
+   // Use this session for tenant-specific work.
+}
+```
+
+Marking a connection performs no database operation and leaves current transactions and other shared owners free to continue using it.
+The mark is permanent for that connection. Repeated calls have the same effect as one call.
+The connection still occupies a borrowed slot until its last owner releases it, including any transaction holding the connection.
+The pool then closes the connection through its normal discard path, skipping the custom validation callback.
+The `release` and `discard` logging events run during return. The maintenance notification follows once the slot is free.
+Marking alone triggers no notification.
+
+**Migration** — `connection_pool::attach()` and `connection_pool::detach()` have been removed.
+Replace `connection_pool::detach( conn )` with `conn->discard_on_return()` when the goal is to prevent reuse.
+If you previously transferred connections between pools, borrow from the destination pool so its connection settings, initialization and limits apply.
+
 ### Pool statistics
 
 Use `statistics()` to read all counts together. The returned `tao::pq::connection_pool_statistics` is an independent snapshot taken under the pool mutex.
@@ -406,7 +427,7 @@ Each connection or pending creation occupies exactly one slot in the snapshot.
 A checkout reserves a slot in the same critical section in which it finds the idle list empty.
 The pool releases that slot on failure or transfers it to `borrowed` on success.
 Returning a connection moves its slot from `borrowed` to `processing` until the pool stores or discards it.
-A detached connection no longer counts toward the pool's total.
+A connection marked for discard still counts toward the total until disposal finishes.
 
 The snapshot does not reserve anything for the caller. Counts may change as soon as the call returns.
 The pool checks the total limit and reserves a new slot together under the same mutex.
@@ -443,6 +464,7 @@ Allow room under both limits for old and replacement connections to coexist.
 The pool checks new connections before lending them. It checks existing connections on return, before reuse and during [cleanup](#cleanup).
 It discards a connection if any of the following conditions hold.
 
+- The connection was marked with [`discard_on_return()`](#discard-on-return).
 - libpq reports a transaction status other than idle. This includes an active command, an open or failed transaction, and an unknown status.
 - Pipeline mode is still enabled.
 - The last query outside a pipeline left single-row or chunked mode set. Even after all results have been read, libpq can carry that mode into the next borrower's first pipelined query. Running a regular query on the same connection before returning it clears the setting.
@@ -494,7 +516,7 @@ Install callbacks on `log->connection_pool` to trace the pool itself. A connecti
 | `release` | After the last borrower releases the connection and the slot moves to `processing`, before clearing callbacks and checking whether it can be reused. |
 | `on_change_failed` | When the maintenance callback throws. Inspect the exception using `std::current_exception()`. |
 | `validation_failed` | When the validation callback throws. Inspect the exception using `std::current_exception()`. Returning `false` skips this event. |
-| `discard` | When initialization fails or a connection fails validation during creation, on return, on checkout, or during `erase_invalid()`, or when the pool cannot store a connection because of the idle limit or an allocation failure. |
+| `discard` | When a marked connection is returned, when initialization fails or a connection fails validation during creation, on return, on checkout, or during `erase_invalid()`, or when the pool cannot store a connection because of the idle limit or an allocation failure. |
 
 Every callback receives a `const tao::pq::connection_pool&`. All except `create.before`, `create_failed` and `on_change_failed` also receive a `const tao::pq::connection&`. Use these references only during the callback. Callbacks run outside the pool's locks, so they can inspect [pool statistics](#pool-statistics).
 

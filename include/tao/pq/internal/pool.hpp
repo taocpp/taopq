@@ -7,7 +7,6 @@
 
 #include <chrono>
 #include <cstddef>
-#include <exception>
 #include <limits>
 #include <list>
 #include <memory>
@@ -213,46 +212,6 @@ namespace tao::pq::internal
       pool( pool&& ) = delete;
       void operator=( const pool& ) = delete;
       void operator=( pool&& ) = delete;
-
-      static void attach( const std::shared_ptr< T >& sp, std::weak_ptr< pool >&& p )
-      {
-         const auto d = std::get_deleter< deleter >( sp );
-         if( !d ) {
-            std::terminate();
-         }
-         const auto old_pool = d->m_pool.lock();
-         const auto new_pool = p.lock();
-         if( old_pool == new_pool ) {
-            return;
-         }
-         if( old_pool && new_pool ) {
-            const std::scoped_lock lock( old_pool->m_mutex, new_pool->m_mutex );
-            new_pool->check_capacity_unlocked();
-            --old_pool->m_borrowed;
-            ++new_pool->m_borrowed;
-         }
-         else if( old_pool ) {
-            const std::lock_guard lock( old_pool->m_mutex );
-            --old_pool->m_borrowed;
-         }
-         else if( new_pool ) {
-            const std::lock_guard lock( new_pool->m_mutex );
-            new_pool->check_capacity_unlocked();
-            ++new_pool->m_borrowed;
-         }
-         d->m_pool = std::move( p );
-         if( old_pool ) {
-            old_pool->v_on_change();
-         }
-         if( new_pool ) {
-            new_pool->v_on_change();
-         }
-      }
-
-      static void detach( const std::shared_ptr< T >& sp ) noexcept
-      {
-         attach( sp, {} );
-      }
 
    protected:
       enum class checkout

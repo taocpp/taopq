@@ -22,7 +22,7 @@ namespace tao::pq
 
    auto connection_pool::v_is_valid( pq::connection& c ) const noexcept -> bool
    {
-      if( c.m_streaming_mode || !c.is_idle() || c.pipeline_status() != pipeline_status::off ) {
+      if( c.m_discard_on_return || c.m_streaming_mode || !c.is_idle() || c.pipeline_status() != pipeline_status::off ) {
          return false;
       }
       try {

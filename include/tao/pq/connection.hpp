@@ -72,6 +72,7 @@ namespace tao::pq
       std::uint64_t m_savepoint_id = 0;
       // libpq can retain a non-pipelined query's result mode until the next regular send.
       bool m_streaming_mode = false;
+      bool m_discard_on_return = false;
       std::optional< std::chrono::milliseconds > m_timeout;
       std::function< poll::callback > m_poll;
       std::function< void( const notification& ) > m_notification_handler;
@@ -148,6 +149,11 @@ namespace tao::pq
       [[nodiscard]] auto created_at() const noexcept -> std::chrono::steady_clock::time_point
       {
          return m_created_at;
+      }
+
+      void discard_on_return() noexcept
+      {
+         m_discard_on_return = true;
       }
 
       [[nodiscard]] auto error_message() const -> const char*;

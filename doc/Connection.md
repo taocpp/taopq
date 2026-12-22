@@ -70,6 +70,7 @@ namespace tao::pq
          -> std::shared_ptr< connection >;
 
       auto created_at() const noexcept -> std::chrono::steady_clock::time_point;
+      void discard_on_return() noexcept;
 
       // non-copyable, non-movable
       connection( const connection& ) = delete;
@@ -200,6 +201,17 @@ The connection records this timestamp immediately before calling `PQconnectdb()`
 Its age includes connection establishment and all time spent idle or borrowed. Returning it to a pool leaves the timestamp unchanged.
 Use `std::chrono::steady_clock::now() - conn->created_at()` to measure elapsed time.
 See [custom pool validation](Connection-Pool.md#custom-validation) for a connection lifetime example.
+
+### Discard on return
+
+```c++
+void tao::pq::connection::discard_on_return() noexcept;
+```
+
+Call this method on a borrowed connection to [prevent its reuse](Connection-Pool.md#discard-on-return).
+The connection stays usable until its last shared owner releases it.
+The mark applies to all shared owners, cannot be undone and is safe to set repeatedly.
+For a connection opened directly with `connection::create()`, the call has no effect on its lifetime.
 
 ## Creating Transactions
 
