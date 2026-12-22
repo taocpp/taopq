@@ -6,6 +6,7 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <exception>
@@ -828,6 +829,121 @@ namespace
       TEST_ASSERT( pool->size() == 1 );
    }
 
+   void check_maintenance( const std::string& info )
+   {
+      using snapshot_type = tao::pq::connection_pool_snapshot;
+      static_assert( std::is_same_v< decltype( std::declval< const tao::pq::connection_pool& >().snapshot() ), snapshot_type > );
+      std::weak_ptr< tao::pq::connection_pool > owner;
+      std::vector< snapshot_type > changes;
+      bool valid = true;
+      int checks = 0;
+      tao::pq::connection_pool_options options;
+      options.max_connections = 2;
+      options.validate = [ & ]( const auto& ) {
+         ++checks;
+         return valid;
+      };
+      options.on_change = [ & ] {
+         const auto pool = owner.lock();
+         TEST_ASSERT( pool );
+         const auto& state = changes.emplace_back( pool->snapshot() );
+         TEST_ASSERT( state.statistics.total() == pool->statistics().total() );
+         TEST_ASSERT( state.statistics.creating == 0 && state.statistics.processing == 0 );
+         TEST_ASSERT( state.statistics.idle == state.idle_created_at.size() );
+      };
+      const auto pool = tao::pq::connection_pool::create( info, options );
+      owner = pool;
+      TEST_ASSERT( !pool->try_borrow() );
+      pool->erase_invalid();
+      TEST_ASSERT( changes.empty() );
+
+      auto first = pool->connection();
+      const auto t1 = first->created_at();
+      TEST_ASSERT( changes.size() == 1 && changes.back().statistics.borrowed == 1 );
+      TEST_ASSERT( pool->add_connection() );
+      TEST_ASSERT( changes.size() == 2 && changes.back().statistics.idle == 1 );
+      auto second = pool->try_borrow();
+      TEST_ASSERT( second );
+      const auto t2 = second->created_at();
+      TEST_ASSERT( changes.size() == 3 && changes.back().statistics.borrowed == 2 );
+      TEST_ASSERT( changes.back().idle_created_at.empty() );
+      TEST_ASSERT( !pool->add_connection() );
+      check_exhausted( [ & ] { std::ignore = pool->connection(); } );
+      TEST_ASSERT( changes.size() == 3 );
+
+      first.reset();
+      TEST_ASSERT( changes.size() == 4 && changes.back().idle_created_at == std::vector{ t1 } );
+      second.reset();
+      TEST_ASSERT( changes.size() == 5 && changes.back().statistics.idle == 2 );
+      pool->erase_invalid();
+      TEST_ASSERT( changes.size() == 5 );
+      const auto before = checks;
+      const auto saved = pool->snapshot();
+      TEST_ASSERT( std::ranges::is_permutation( saved.idle_created_at, std::vector{ t1, t2 } ) );
+      TEST_ASSERT( checks == before && changes.size() == 5 );
+
+      valid = false;
+      pool->erase_invalid();
+      TEST_ASSERT( changes.size() > 5 && changes.back().statistics.total() == 0 );
+      TEST_ASSERT( pool->snapshot().idle_created_at.empty() );
+      TEST_ASSERT( saved.statistics.idle == 2 && saved.idle_created_at.size() == 2 );
+      valid = true;
+      TEST_ASSERT( pool->add_connection() );
+      changes.clear();
+      valid = false;
+      TEST_ASSERT( !pool->try_borrow() );
+      TEST_ASSERT( changes.size() == 1 && changes.back().statistics.total() == 0 );
+   }
+
+   void check_change_failures( const std::string& info )
+   {
+      int calls = 0;
+      int logged = 0;
+      tao::pq::connection_pool_options options;
+      options.max_connections = 1;
+      options.on_change = [ & ] {
+         ++calls;
+         throw std::logic_error( "maintenance failed" );
+      };
+      const auto pool = tao::pq::connection_pool::create< test_connection_pool >( info, options );
+      const auto log = std::make_shared< tao::pq::log >();
+      log->connection_pool.on_change_failed = [ & ]( const auto& source ) {
+         TEST_ASSERT( source.statistics().creating == 0 );
+         TEST_ASSERT( source.statistics().processing == 0 );
+         try {
+            std::rethrow_exception( std::current_exception() );
+         }
+         catch( const std::logic_error& e ) {
+            TEST_ASSERT( std::string( e.what() ) == "maintenance failed" );
+            ++logged;
+         }
+         throw std::runtime_error( "logging failed" );
+      };
+      pool->set_log_handler( log );
+      pool->fail_creation = true;
+      try {
+         std::ignore = pool->add_connection();
+         TEST_FAILED;
+      }
+      catch( const std::runtime_error& e ) {
+         TEST_ASSERT( std::string( e.what() ) == "creation failed" );
+      }
+      TEST_ASSERT( calls == 1 && logged == 1 );
+      TEST_THROWS( pool->connection() );
+      TEST_ASSERT( calls == 2 && logged == 2 );
+      pool->fail_creation = false;
+      TEST_ASSERT( pool->add_connection() );
+      TEST_ASSERT( calls == 3 && logged == 3 );
+      auto conn = pool->try_borrow();
+      TEST_ASSERT( conn && calls == 4 && logged == 4 );
+      conn->execute( "BEGIN" );
+      conn.reset();
+      TEST_ASSERT( pool->empty() && calls == 5 && logged == 5 );
+      pool->reset_log_handler();
+      TEST_ASSERT( pool->add_connection() );
+      TEST_ASSERT( calls == 6 && logged == 5 );
+   }
+
    void check_statistics( const std::string& info )
    {
       using pool_type = tao::pq::connection_pool;
@@ -845,7 +961,9 @@ namespace
       };
       const auto pool = pool_type::create( info, options );
       const auto check = [ & ]( std::size_t idle, std::size_t borrowed, std::size_t creating, std::size_t processing ) {
-         const auto stats = pool->statistics();
+         const auto state = pool->snapshot();
+         TEST_ASSERT( state.idle_created_at.size() == idle );
+         const auto stats = state.statistics;
          TEST_ASSERT( stats.idle == idle );
          TEST_ASSERT( stats.borrowed == borrowed );
          TEST_ASSERT( stats.creating == creating );
@@ -887,8 +1005,10 @@ namespace
 
    void check_attachment( const std::string& info )
    {
-      const auto pool = tao::pq::connection_pool::create( info );
-      const auto other = tao::pq::connection_pool::create( info, { .max_connections = 1 } );
+      int changes = 0;
+      int other_changes = 0;
+      const auto pool = tao::pq::connection_pool::create( info, { .on_change = [ & ] { ++changes; } } );
+      const auto other = tao::pq::connection_pool::create( info, { .max_connections = 1, .on_change = [ & ] { ++other_changes; } } );
       {
          const auto c = pool->connection();
          tao::pq::connection_pool::detach( c );
@@ -898,7 +1018,9 @@ namespace
          tao::pq::connection_pool::attach( c, pool );
          TEST_ASSERT( pool->statistics().total() == 1 );
          TEST_ASSERT( pool->attached() == 1 );
+         changes = 0;
          tao::pq::connection_pool::attach( c, other );
+         TEST_ASSERT( changes == 1 && other_changes == 1 );
          TEST_ASSERT( pool->statistics().total() == 0 );
          TEST_ASSERT( other->statistics().borrowed == 1 );
          tao::pq::connection_pool::attach( c, pool );
@@ -911,11 +1033,15 @@ namespace
          const auto c = pool->connection();
          TEST_ASSERT( pool->attached() == 1 );
          const auto full = other->connection();
+         changes = 0;
+         other_changes = 0;
          tao::pq::connection_pool::attach( full, other );  // Already attached, even at capacity.
          check_exhausted( [ & ] { tao::pq::connection_pool::attach( c, other ); } );
+         TEST_ASSERT( changes == 0 && other_changes == 0 );
          TEST_ASSERT( pool->attached() == 1 && other->attached() == 1 );
          tao::pq::connection_pool::detach( c );
          check_exhausted( [ & ] { tao::pq::connection_pool::attach( c, other ); } );
+         TEST_ASSERT( changes == 1 && other_changes == 0 );
          TEST_ASSERT( pool->attached() == 0 && other->attached() == 1 );
       }
       TEST_ASSERT( pool->attached() == 0 );
@@ -942,6 +1068,8 @@ namespace
       check_add_reservation( connection_string );
       check_limits( connection_string );
       check_cleanup_limit( connection_string );
+      check_maintenance( connection_string );
+      check_change_failures( connection_string );
       check_statistics( connection_string );
       check_attachment( connection_string );
 

@@ -27,6 +27,7 @@
 namespace tao::pq
 {
    using connection_pool_statistics = internal::pool_statistics;
+   using connection_pool_snapshot = internal::pool_snapshot;
 
    struct connection_pool_options
    {
@@ -34,6 +35,7 @@ namespace tao::pq
       std::function< void( pq::connection& ) > initialize = {};
       std::optional< std::size_t > max_connections = std::nullopt;
       std::optional< std::size_t > max_idle_connections = std::nullopt;
+      std::function< void() > on_change = {};
    };
 
    class connection_pool
@@ -54,6 +56,7 @@ namespace tao::pq
       [[nodiscard]] auto v_is_valid( pq::connection& c ) const noexcept -> bool final;
       void v_on_return( pq::connection& c ) const noexcept final;
       void v_on_discard( pq::connection& c ) const noexcept final;
+      void v_on_change() const noexcept final;
 
       static void clear_callbacks( pq::connection& c ) noexcept;
       void configure( pq::connection& c, std::function< poll::callback > poll, const std::shared_ptr< const pq::log >& snapshot ) const;

@@ -4,6 +4,7 @@
 
 #include "utils/macros.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdlib>
 #include <memory>
@@ -31,6 +32,11 @@ namespace
 
    struct item
    {
+      [[nodiscard]] auto created_at() const noexcept -> std::chrono::steady_clock::time_point
+      {
+         return {};
+      }
+
       ~item()
       {
          ++destroyed;
@@ -164,6 +170,14 @@ auto main() -> int
       TEST_ASSERT( pool->statistics().total() == 0 );
    }
    TEST_ASSERT( pool->add() );
+   allocations_before_failure = 0;
+   try {
+      static_cast< void >( pool->snapshot() );
+      TEST_FAILED;
+   }
+   catch( const std::bad_alloc& ) {
+   }
    TEST_ASSERT( pool->size() == 1 );
+   TEST_ASSERT( pool->snapshot().idle_created_at.size() == 1 );
    return 0;
 }

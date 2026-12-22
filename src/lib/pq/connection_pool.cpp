@@ -54,6 +54,18 @@ namespace tao::pq
       internal::log_dispatch( log_handler(), &log::connection_pool ).invoke( &log::connection_pool_t::discard, *this, c );
    }
 
+   void connection_pool::v_on_change() const noexcept
+   {
+      if( m_options.on_change ) {
+         try {
+            m_options.on_change();
+         }
+         catch( ... ) {
+            internal::log_dispatch( log_handler(), &log::connection_pool ).invoke( &log::connection_pool_t::on_change_failed, *this );
+         }
+      }
+   }
+
    connection_pool::connection_pool( const private_key /*unused*/, const std::string_view connection_info, connection_pool_options options )
       : internal::pool< pq::connection >( options.max_connections, options.max_idle_connections ),
         m_connection_info( connection_info ),

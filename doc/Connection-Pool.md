@@ -43,6 +43,7 @@ namespace tao::pq
       std::function< void( connection& ) > initialize = {};
       std::optional< std::size_t > max_connections = std::nullopt;
       std::optional< std::size_t > max_idle_connections = std::nullopt;
+      std::function< void() > on_change = {};
    };
 
    struct connection_pool_statistics
@@ -53,6 +54,12 @@ namespace tao::pq
       std::size_t processing = 0;
 
       auto total() const noexcept -> std::size_t;
+   };
+
+   struct connection_pool_snapshot
+   {
+      connection_pool_statistics statistics;
+      std::vector< std::chrono::steady_clock::time_point > idle_created_at;
    };
 
    class connection_pool
@@ -126,6 +133,7 @@ namespace tao::pq
 
       // snapshot of all pool counts
       auto statistics() const noexcept -> connection_pool_statistics;
+      auto snapshot() const -> connection_pool_snapshot;
 
       // cleanup
       void erase_invalid();
@@ -149,7 +157,7 @@ It takes a mandatory parameter, the [connection string➚](https://www.postgresq
 
 To configure the default polling function, call [`set_poll_callback()`](#customizable-poll-callback) on the pool.
 
-Pass a `connection_pool_options` object as the second argument to `create()` to configure limits, initialization and validation. The pool stores the options for its lifetime.
+Pass a `connection_pool_options` object as the second argument to `create()` to configure limits, initialization, validation and [maintenance notifications](#maintenance-notifications). The pool stores the options for its lifetime.
 
 ### Connection limits
 
@@ -316,6 +324,43 @@ Failure releases both reservations. The pool clears client callbacks before stor
 Keep ordinary requests on `try_borrow()` if the application must control all connection creation.
 Calling `connection()` or `pool->execute()` can still open a connection independently of the maintenance thread.
 
+### Maintenance notifications
+
+Set `connection_pool_options::on_change` to wake an application-owned maintenance thread when the pool changes.
+For example, a single worker can use a shared flag to remember a wakeup that arrives before it starts waiting.
+
+```c++
+const auto pending = std::make_shared< std::atomic< bool > >( false );
+tao::pq::connection_pool_options options;
+options.on_change = [ pending ] {
+   pending->store( true );
+   pending->notify_one();
+};
+const auto pool = tao::pq::connection_pool::create( connection_info, options );
+
+// In the worker, wait for a change and take a fresh snapshot.
+pending->wait( false );
+pending->store( false );
+const auto state = pool->snapshot();
+```
+
+The callback runs after the pool updates its counts and releases its locks.
+It runs synchronously on the thread performing the operation, which can be the thread releasing the last shared pointer to a connection.
+Calls can overlap. Keep the callback thread-safe, short and nonblocking.
+It may inspect `statistics()` or `snapshot()`. Do not modify the same pool recursively from the callback.
+Avoid capturing a shared pointer to the pool in its own callback.
+
+- Checkout, return, discard and successful addition trigger a notification. A transfer between pools notifies both pools.
+- Failed creation also triggers a notification after releasing the reservations. Apply your retry deadline even when this wakes the worker.
+- An empty checkout attempt, a capacity refusal or a cleanup pass that retains every connection produces no notification by itself.
+- Changes within one operation can be combined. Other threads may already have changed the pool again when the callback runs.
+
+Treat each wakeup as a reason to check current state. Do not rely on notification counts or ordering.
+Time passing alone does not trigger a callback. For age-based replacement, arrange a timed wakeup as well, for example with a condition variable and a predicate protected by its mutex.
+The application controls startup, shutdown and retry scheduling.
+
+Maintenance notifications operate independently of logging. If the callback throws, the pool reports the exception through [`on_change_failed`](#pool-lifecycle-events) and preserves the original operation's result or exception.
+
 ### Ownership and return
 
 The returned `std::shared_ptr` represents one checkout. Copies share that checkout.
@@ -365,6 +410,33 @@ A detached connection no longer counts toward the pool's total.
 
 The snapshot does not reserve anything for the caller. Counts may change as soon as the call returns.
 The pool checks the total limit and reserves a new slot together under the same mutex.
+
+### Idle connection ages
+
+Use `snapshot()` when a maintenance decision depends on both pool counts and the ages of idle connections.
+It copies the statistics and the [creation timestamp](Connection.md#connection-age) of each idle connection under the same lock.
+The resulting `tao::pq::connection_pool_snapshot` owns its data and remains valid after the pool changes or is destroyed.
+
+For example, with a lifetime of 60 minutes and a replacement lead time of five minutes, count connections that will reach the limit within five minutes or have already reached it.
+
+```c++
+using namespace std::chrono_literals;
+
+const auto state = pool->snapshot();
+const auto cutoff = std::chrono::steady_clock::now() - 55min;
+const auto expiring = std::ranges::count_if(
+   state.idle_created_at,
+   [ cutoff ]( const auto t ) { return t <= cutoff; } );
+```
+
+`state.statistics.idle == state.idle_created_at.size()` always holds.
+Timestamps have no guaranteed order. They measure age since connection establishment began, regardless of how long a session has been idle.
+Borrowed connections and those undergoing creation or processing contribute to the counts only.
+Taking a snapshot performs no validation, checkout or database operation and triggers no notification.
+
+`statistics()` takes constant time and does not allocate. `snapshot()` takes time and storage proportional to the number of idle connections.
+An allocation failure propagates to the caller and leaves the pool unchanged.
+Allow room under both limits for old and replacement connections to coexist.
 
 ### Reuse checks
 
@@ -420,10 +492,11 @@ Install callbacks on `log->connection_pool` to trace the pool itself. A connecti
 | `create_failed` | After releasing the failed creation reservation. Use `std::current_exception()` to inspect the exception before taoPQ rethrows it. |
 | `borrow` | After applying defaults to a new or reused connection. |
 | `release` | After the last borrower releases the connection and the slot moves to `processing`, before clearing callbacks and checking whether it can be reused. |
+| `on_change_failed` | When the maintenance callback throws. Inspect the exception using `std::current_exception()`. |
 | `validation_failed` | When the validation callback throws. Inspect the exception using `std::current_exception()`. Returning `false` skips this event. |
 | `discard` | When initialization fails or a connection fails validation during creation, on return, on checkout, or during `erase_invalid()`, or when the pool cannot store a connection because of the idle limit or an allocation failure. |
 
-Every callback receives a `const tao::pq::connection_pool&`. All except `create.before` and `create_failed` also receive a `const tao::pq::connection&`. Use these references only during the callback. Callbacks run outside the pool's locks, so they can inspect [pool statistics](#pool-statistics).
+Every callback receives a `const tao::pq::connection_pool&`. All except `create.before`, `create_failed` and `on_change_failed` also receive a `const tao::pq::connection&`. Use these references only during the callback. Callbacks run outside the pool's locks, so they can inspect [pool statistics](#pool-statistics).
 
 An exhausted checkout or an addition refused for lack of capacity emits no `create` or `create_failed` events.
 A successful `add_connection()` emits `create.before` and `create.result` without `borrow` or `release`.

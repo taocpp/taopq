@@ -5,6 +5,7 @@
 #ifndef TAO_PQ_INTERNAL_POOL_HPP
 #define TAO_PQ_INTERNAL_POOL_HPP
 
+#include <chrono>
 #include <cstddef>
 #include <exception>
 #include <limits>
@@ -14,6 +15,7 @@
 #include <optional>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 #include <tao/pq/exception.hpp>
 
@@ -30,6 +32,12 @@ namespace tao::pq::internal
       {
          return idle + borrowed + creating + processing;
       }
+   };
+
+   struct pool_snapshot
+   {
+      pool_statistics statistics;
+      std::vector< std::chrono::steady_clock::time_point > idle_created_at;
    };
 
    template< typename T >
@@ -55,6 +63,7 @@ namespace tao::pq::internal
             std::unique_ptr< T > up( item );
             if( const auto p = m_pool.lock() ) {
                p->push( std::move( up ) );
+               p->v_on_change();
             }
          }
       };
@@ -79,6 +88,7 @@ namespace tao::pq::internal
       [[nodiscard]] virtual auto v_is_valid( T& ) const noexcept -> bool = 0;
       virtual void v_on_return( T& ) const noexcept {}
       virtual void v_on_discard( T& ) const noexcept {}
+      virtual void v_on_change() const noexcept {}
 
    private:
       [[nodiscard]] auto statistics_unlocked() const noexcept -> pool_statistics
@@ -97,6 +107,21 @@ namespace tao::pq::internal
             throw pq::pool_exhausted( "connection pool exhausted" );
          }
       }
+
+      // Declare before reservations so callbacks see the completed operation,
+      // including released capacity when creation throws.
+      struct change_notification
+      {
+         const pool& owner;
+         bool changed = false;
+
+         ~change_notification()
+         {
+            if( changed ) {
+               owner.v_on_change();
+            }
+         }
+      };
 
       // A reservation counts an entry while it is outside the idle list and
       // not yet borrowed. Reserve and commit under the pool lock. Failure
@@ -216,6 +241,12 @@ namespace tao::pq::internal
             ++new_pool->m_borrowed;
          }
          d->m_pool = std::move( p );
+         if( old_pool ) {
+            old_pool->v_on_change();
+         }
+         if( new_pool ) {
+            new_pool->v_on_change();
+         }
       }
 
       static void detach( const std::shared_ptr< T >& sp ) noexcept
@@ -233,6 +264,7 @@ namespace tao::pq::internal
       template< typename Before, typename Initialize >
       [[nodiscard]] auto acquire( const checkout mode, Before before, Initialize initialize ) -> std::shared_ptr< T >
       {
+         change_notification notification{ *this };
          for( ;; ) {
             reservation slot( *this );
             std::shared_ptr< T > item;
@@ -252,6 +284,7 @@ namespace tao::pq::internal
                }
             }
 
+            notification.changed = true;
             if( !item ) {
                before();
                item = create_candidate( initialize );
@@ -272,6 +305,7 @@ namespace tao::pq::internal
       template< typename Before, typename Initialize, typename Ready >
       [[nodiscard]] auto add_idle( Before before, Initialize initialize, Ready ready ) -> bool
       {
+         change_notification notification{ *this };
          reservation creation( *this );
          reservation idle( *this );
          {
@@ -283,6 +317,7 @@ namespace tao::pq::internal
             idle.reserve( m_adding );
          }
 
+         notification.changed = true;
          before();
          // Allocate the node before reporting success. Publish only after all
          // callbacks finish, so a borrower cannot race with the creation logger.
@@ -308,6 +343,18 @@ namespace tao::pq::internal
          return statistics_unlocked();
       }
 
+      [[nodiscard]] auto snapshot() const -> pool_snapshot
+      {
+         pool_snapshot result;
+         const std::lock_guard lock( m_mutex );
+         result.statistics = statistics_unlocked();
+         result.idle_created_at.reserve( result.statistics.idle );
+         for( const auto& item : m_items ) {
+            result.idle_created_at.push_back( item->created_at() );
+         }
+         return result;
+      }
+
       [[nodiscard]] auto empty() const noexcept -> bool
       {
          const std::lock_guard lock( m_mutex );
@@ -328,6 +375,7 @@ namespace tao::pq::internal
 
       void erase_invalid()
       {
+         change_notification notification{ *this };
          // Rotate one entry at a time so other idle connections remain available.
          // Bound the pass even when more connections are returned concurrently.
          std::list< std::shared_ptr< T > > item;
@@ -352,6 +400,7 @@ namespace tao::pq::internal
             }
             this->v_on_discard( *item.front() );
             item.clear();
+            notification.changed = true;
          }
       }
    };
