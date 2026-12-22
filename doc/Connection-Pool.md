@@ -6,13 +6,8 @@ In practice, most applications use only one or a few different configurations fo
 This means that during application execution, many identical connections will be repeatedly opened and closed.
 To minimize the cost of opening connections, taoPQ provides connection pools.
 
-Connection pools reduce the number of times new connections must be opened.
-They keep a set of active connections alive and borrow them to the application on demand.
-When a connection is not in use, the pool retains ownership of it.
-
-If the last query outside a pipeline used single-row or chunked mode, the pool discards the connection on return.
-Even after all results have been read, libpq can carry that mode into the next borrower's first pipelined query.
-Running a regular query on the same connection before returning it clears the setting and allows reuse.
+A pool keeps idle connections open for reuse. Each checkout gives the borrower exclusive use of one connection.
+A reused connection retains its [PostgreSQL session state](#session-state), so separate borrowers can affect each other.
 
 ## Synopsis
 
@@ -132,15 +127,49 @@ auto tao::pq::connection_pool::connection()
     -> std::shared_ptr< tao::pq::connection >;
 ```
 
-This will either open a new connection when the pool is empty, or return a reused connection from the pool.
-As long as you retain the returned shared pointer, the connection is yours to use.
-When the last shared pointer is destroyed or assigned another value, the connection is returned to the pool.
+The pool checks idle connections for reuse and opens a new connection if none is suitable.
+The default pool has no connection limit. Borrowing a second connection while holding the first can open another session.
+
+### Ownership and return
+
+The returned `std::shared_ptr` represents one checkout. Copies share that checkout.
+Transactions also hold a shared pointer to their connection, so you can safely write the following.
+
+```c++
+const auto tr = pool->connection()->transaction();
+tr->execute( "SET LOCAL search_path TO pg_catalog" );
+// Further operations on tr use the same session.
+tr->commit();
+```
+
+The connection returns to the pool when the last shared owner releases it.
+A `std::weak_ptr` from that checkout expires at this point, even if a later borrower reuses the same connection.
+Destroying the pool closes its idle connections. Borrowed connections remain usable and close when their last owner releases them.
+
+`size()` counts idle connections and `empty()` tests whether that count is zero.
+`attached()` counts borrowed connections once each, regardless of the number of shared owners.
+These observations can change between calls in a multithreaded application.
+
+### Reuse checks
+
+The default pool checks the connection on return, before reuse and during [cleanup](#cleanup).
+It discards a connection if any of the following conditions hold.
+
+- libpq reports a transaction status other than idle. This includes an active command, an open or failed transaction, and an unknown status.
+- Pipeline mode is still enabled.
+- The last query outside a pipeline left single-row or chunked mode set. Even after all results have been read, libpq can carry that mode into the next borrower's first pipelined query. Running a regular query on the same connection before returning it clears the setting.
+
+For example, `pool->execute( "BEGIN" )` leaves a transaction open when the temporary connection is released, so the pool discards it.
+Use a [transaction](Transaction.md) to keep related statements on one connection.
+
+The checks inspect local state without querying the server. An idle connection can still fail on its next operation.
+If the pool cannot allocate storage for a returned connection, it discards it.
 
 ### Callback Ownership
 
-Each borrowed connection receives a copy of the pool's current polling callback and shares the pool's current log handler. Both defaults also apply to statements executed through `pool->execute()`.
+Each checkout applies the pool's current operation timeout, copies its polling callback and shares its log handler. These defaults also apply to statements executed through `pool->execute()`.
 
-You can override either default on a borrowed connection. A transaction that holds the connection keeps its callbacks active. On return, the connection releases its log handler, polling callback and all notification handlers. Install notification handlers each time you borrow a connection.
+You can override these defaults on a borrowed connection. A transaction that holds the connection keeps its callbacks active. On return, the connection releases its log handler, polling callback and all notification handlers. It also clears any stored notification exception. Install notification handlers each time you borrow a connection.
 
 Use a `std::weak_ptr` if a callback needs to refer back to its connection. Capturing a shared pointer to the connection creates an ownership cycle that prevents its return to the pool.
 
@@ -183,9 +212,23 @@ A checkout uses one logger for creation and borrowing. Release and discard each 
 
 ### Session State
 
-A reused connection retains its PostgreSQL session, including prepared statements, temporary tables, and session settings. Use `SET LOCAL` for settings that apply only to the current transaction.
+The pool does not reset the PostgreSQL session between borrowers. A connection can be idle and still carry changes from its previous user.
+There is no guarantee that consecutive calls to `connection()` or `execute()` use the same session.
 
-PostgreSQL `LISTEN` subscriptions also persist. Clearing a C++ handler leaves the subscription active, so a later borrower can receive notifications for that channel. Call `unlisten()` before returning the connection if the subscription should end with the borrow.
+| Session state | Effect on later borrowers |
+| --- | --- |
+| Prepared statements | Names remain available and can conflict with new definitions. |
+| Temporary tables | Tables and rows can remain visible, subject to their `ON COMMIT` rules. |
+| Session settings | Changes such as `SET search_path` affect how later statements resolve names. |
+| Role changes | A session-level `SET ROLE` can change the privileges used by later statements. |
+| Session-level advisory locks | Locks remain held until explicitly released or the session ends. |
+| `LISTEN` subscriptions | A new handler can receive notifications for a channel a previous borrower subscribed to. |
+
+Prefer [`SET LOCAL`➚](https://www.postgresql.org/docs/current/sql-set.html) inside a transaction for temporary settings and [transaction-level advisory locks➚](https://www.postgresql.org/docs/current/explicit-locking.html#ADVISORY-LOCKS) for work scoped to a transaction.
+Call `unlisten()` on the same connection before releasing it if a subscription should end with the checkout.
+
+**Sharing a pool across identities** can expose one user's data or privileges to another.
+Use separate pools for different security contexts unless your application reliably isolates session state, including on error paths.
 
 ## Executing Statements
 
@@ -197,10 +240,7 @@ A statement prepared in one session can be missing or have a different definitio
 
 ## Cleanup
 
-The connection pool accepts only connections with an `idle` PostgreSQL transaction status and pipeline mode switched off. It checks both conditions when a connection is returned and when it is borrowed again.
-
-In some environments you may need to periodically clean up the connection pool to discard connections that are no longer valid.
-To do so, call the `erase_invalid()`-method, which checks the status of each pooled connection and discards the invalid ones.
+Call `erase_invalid()` to apply the [reuse checks](#reuse-checks) to idle connections. Borrowed connections are unaffected. The pool runs no background cleanup thread.
 
 ```c++
 void tao::pq::connection_pool::erase_invalid();

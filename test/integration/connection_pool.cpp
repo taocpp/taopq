@@ -336,6 +336,82 @@ namespace
       TEST_ASSERT( queries == 3 );
    }
 
+   void check_ownership( const std::string& info )
+   {
+      auto pool = tao::pq::connection_pool::create( info );
+      auto conn = pool->connection();
+      const std::weak_ptr borrowing = conn;
+      {
+         const auto copy = conn;
+         conn.reset();
+         TEST_ASSERT( pool->attached() == 1 );
+         TEST_ASSERT( pool->empty() );
+         TEST_ASSERT( copy->execute( "SELECT 42" ).as< int >() == 42 );
+      }
+      TEST_ASSERT( borrowing.expired() );
+      TEST_ASSERT( pool->attached() == 0 );
+      TEST_ASSERT( pool->size() == 1 );
+
+      const auto tr = pool->connection()->transaction();
+      TEST_ASSERT( borrowing.expired() );
+      TEST_ASSERT( pool->attached() == 1 );
+      TEST_ASSERT( pool->empty() );
+      const std::weak_ptr owner = pool;
+      pool.reset();
+      TEST_ASSERT( owner.expired() );
+      TEST_ASSERT( tr->execute( "SELECT 42" ).as< int >() == 42 );
+      tr->commit();
+   }
+
+   void check_session_reuse( const std::shared_ptr< tao::pq::connection_pool >& pool )
+   {
+      using namespace std::chrono_literals;
+      pool->set_timeout( 30s );
+      const auto statement = [ & ] {
+         const auto conn = pool->connection();
+         TEST_ASSERT( conn->timeout() == 30s );
+         conn->reset_timeout();
+         conn->execute( "CREATE TEMP TABLE pool_data AS SELECT 42 AS value" );
+         // Set the current role explicitly without requiring a second database role.
+         conn->execute( "SELECT set_config('role', current_user, false)" );
+         conn->execute( "SET search_path TO pg_temp" );
+         TEST_ASSERT( conn->execute( "SELECT pg_try_advisory_lock(pg_backend_pid(), 42)" ).as< bool >() );
+         return conn->prepare( "pool_query", "SELECT value FROM pool_data" );
+      }();
+      TEST_ASSERT( pool->size() == 1 );
+
+      {
+         const auto conn = pool->connection();
+         TEST_ASSERT( conn->timeout() == 30s );
+         TEST_ASSERT( conn->execute( statement ).as< int >() == 42 );
+         TEST_ASSERT( conn->execute( "SELECT current_setting('role') = current_user" ).as< bool >() );
+         TEST_ASSERT( conn->execute( "SELECT pg_advisory_unlock(pg_backend_pid(), 42)" ).as< bool >() );
+         const auto tr = conn->transaction();
+         tr->execute( "SET LOCAL search_path TO pg_catalog" );
+         TEST_ASSERT( tr->execute( "SHOW search_path" ).as< std::string >() == "pg_catalog" );
+         tr->commit();
+      }
+      TEST_ASSERT( pool->execute( "SHOW search_path" ).as< std::string >() == "pg_temp" );
+   }
+
+   void check_transaction_discard( const std::shared_ptr< tao::pq::connection_pool >& pool )
+   {
+      // Raw SQL leaves the server transaction open after the direct object goes away.
+      pool->execute( "BEGIN" );
+      TEST_ASSERT( pool->empty() );
+      TEST_ASSERT( pool->attached() == 0 );
+      {
+         const auto conn = pool->connection();
+         conn->execute( "BEGIN" );
+         TEST_THROWS( conn->execute( "SELECT 1 / 0" ) );
+         TEST_ASSERT( conn->transaction_status() == tao::pq::transaction_status::error );
+      }
+      TEST_ASSERT( pool->empty() );
+      TEST_ASSERT( pool->attached() == 0 );
+      TEST_ASSERT( pool->execute( "SELECT 42" ).as< int >() == 42 );
+      TEST_ASSERT( pool->size() == 1 );
+   }
+
    void check_attachment( const std::shared_ptr< tao::pq::connection_pool >& pool )
    {
       {
@@ -364,6 +440,9 @@ namespace
       check_lifecycle( tao::pq::connection_pool::create< test_connection_pool >( connection_string ) );
       check_callback_getters( tao::pq::connection_pool::create( connection_string ) );
       check_pool_logger( tao::pq::connection_pool::create( connection_string ) );
+      check_ownership( connection_string );
+      check_session_reuse( tao::pq::connection_pool::create( connection_string ) );
+      check_transaction_discard( tao::pq::connection_pool::create( connection_string ) );
       check_attachment( tao::pq::connection_pool::create( connection_string ) );
 
       const auto pool = tao::pq::connection_pool::create< limited_connection_pool >( connection_string );
