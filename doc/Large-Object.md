@@ -76,7 +76,22 @@ namespace tao::pq
 }
 ```
 
-Use a database transaction created with `connection->transaction()` for large object operations. A large object descriptor is valid only within that transaction. Close each `large_object` or let it go out of scope before committing or rolling back its transaction.
+Use the current database transaction for large object operations. This can be a transaction from `connection->transaction()` or a current subtransaction, including one started with `direct->subtransaction()`.
+A direct transaction itself is rejected even if you issued `BEGIN` manually.
+
+The constructor and the static functions `create()`, `remove()`, `import_file()` and `export_file()` check the transaction before invoking large object logging callbacks or calling the corresponding libpq function.
+They leave pending results and active transfers untouched when validation fails.
+
+| Condition | Exception |
+|---|---|
+| Null transaction pointer | `std::invalid_argument` |
+| Direct, completed or non-current transaction | `std::logic_error` |
+| Pending results, active COPY, pipeline mode or no database transaction | `std::logic_error` |
+| Aborted database transaction | `tao::pq::error` |
+| Lost connection | `tao::pq::connection_error` |
+
+The static functions borrow the transaction for the call. An open `large_object` shares ownership of the transaction object.
+Its descriptor is valid only within that transaction. Close each `large_object` or let it go out of scope before committing or rolling back its transaction.
 
 If a libpq large object operation fails, taoPQ throws [`tao::pq::error`](Error-Handling.md#operational-failures) with the operation name and libpq error message.
 Call `close()` explicitly to handle a close failure. The destructor reports failures through the logger and suppresses the exception.

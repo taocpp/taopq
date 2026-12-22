@@ -47,6 +47,110 @@ namespace
       TEST_ASSERT( tao::pq::internal::compare( result, data ) );
    }
 
+   template< typename Exception >
+   void check_rejected( const std::shared_ptr< tao::pq::transaction >& tr )
+   {
+      using namespace tao::pq;
+      const auto reject = []( const auto& operation ) {
+         try {
+            operation();
+            TEST_FAILED;
+         }
+         catch( const Exception& e ) {
+            TEST_ASSERT( typeid( e ) == typeid( Exception ) );
+         }
+      };
+
+      const auto conn = tr ? tr->connection() : nullptr;
+      if( conn ) {
+         const auto unexpected = []( const auto&... ) { TEST_FAILED; };
+         const auto logger = std::make_shared< tao::pq::log >();
+         logger->large_object.create.before = unexpected;
+         logger->large_object.remove.before = unexpected;
+         logger->large_object.import_file.before = unexpected;
+         logger->large_object.export_file.before = unexpected;
+         logger->large_object.open.before = unexpected;
+         conn->set_log_handler( logger );
+      }
+      reject( [ & ] { std::ignore = large_object::create( tr ); } );
+      reject( [ & ] { large_object::remove( tr, oid::invalid ); } );
+      reject( [ & ] { std::ignore = large_object::import_file( tr, "" ); } );
+      reject( [ & ] { large_object::export_file( tr, oid::invalid, "" ); } );
+      reject( [ & ] { const large_object object( tr, oid::invalid, std::ios::in ); } );
+      if( conn ) {
+         conn->reset_log_handler();
+      }
+   }
+
+   void check_transactions( tao::pq::connection& conn )
+   {
+      using namespace tao::pq;
+      check_rejected< std::invalid_argument >( nullptr );
+      {
+         const auto direct = conn.direct();
+         check_rejected< std::logic_error >( direct );
+         direct->execute( "BEGIN" );
+         check_rejected< std::logic_error >( direct );
+         direct->execute( "ROLLBACK" );
+         const auto tr = direct->subtransaction();
+         const auto id = large_object::create( tr );
+         const auto child = tr->subtransaction();
+         check_rejected< std::logic_error >( tr );
+         {
+            const large_object object( child, id, std::ios::in );
+            TEST_ASSERT( object.tell() == 0 );
+         }
+         child->commit();
+         check_rejected< std::logic_error >( child );
+         large_object::remove( tr, id );
+         tr->rollback();
+         check_rejected< std::logic_error >( tr );
+      }
+      {
+         const auto tr = conn.transaction();
+         tr->send( "SELECT 42" );
+         check_rejected< std::logic_error >( tr );
+         TEST_ASSERT( tr->get_result().as< int >() == 42 );
+
+         conn.enter_pipeline_mode();
+         check_rejected< std::logic_error >( tr );
+         conn.exit_pipeline_mode();
+         const auto pl = tr->pipeline();
+         check_rejected< std::logic_error >( tr );
+         pl->finish();
+
+         table_reader reader( tr, "COPY (SELECT 42) TO STDOUT" );
+         check_rejected< std::logic_error >( tr );
+         TEST_ASSERT( reader.vector< int >() == std::vector< int >{ 42 } );
+         tr->commit();
+         check_rejected< std::logic_error >( tr );
+      }
+      {
+         const auto tr = conn.transaction();
+         tr->execute( "ROLLBACK" );
+         check_rejected< std::logic_error >( tr );
+         TEST_ASSERT( conn.is_idle() );
+      }
+      {
+         const auto tr = conn.transaction();
+         TEST_THROWS( tr->execute( "SELECT 1 / 0" ) );
+         check_rejected< error >( tr );
+         tr->rollback();
+         TEST_ASSERT( conn.is_idle() );
+      }
+   }
+
+   void check_connection_loss( const std::string& info )
+   {
+      using namespace tao::pq;
+      const auto conn = connection::create( info );
+      const auto tr = conn->transaction();
+      conn->set_poll_callback( []( int, bool, int ) { return poll::status::timeout; } );
+      TEST_THROWS( tr->execute( "SELECT 1" ) );
+      TEST_ASSERT( !conn->is_open() );
+      check_rejected< connection_error >( tr );
+   }
+
    void check_logging( const std::shared_ptr< tao::pq::connection >& connection )
    {
       using tao::pq::large_object;
@@ -159,7 +263,10 @@ namespace
 
    void run()
    {
-      const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+      const auto info = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+      const auto connection = tao::pq::connection::create( info );
+      check_transactions( *connection );
+      check_connection_loss( info );
       check_logging( connection );
 
       {

@@ -27,6 +27,7 @@ namespace tao::pq
    private:
       friend class connection;
       friend class connection_pool;
+      friend class large_object;
       friend class table_reader;
       friend class table_writer;
 

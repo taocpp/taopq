@@ -18,6 +18,7 @@
 
 namespace tao::pq
 {
+   class connection;
    class transaction;
 
    class large_object final
@@ -26,6 +27,7 @@ namespace tao::pq
       std::shared_ptr< transaction > m_transaction;
       int m_fd;
 
+      [[nodiscard]] static auto checked_connection( const std::shared_ptr< transaction >& tr ) -> connection&;
       [[nodiscard]] auto read_noexcept( char* data, const std::size_t size ) noexcept -> int;
 
    public:
