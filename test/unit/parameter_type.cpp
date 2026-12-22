@@ -166,6 +166,19 @@ namespace
       int number;
    };
 
+   struct view_parameter
+   {
+      std::string text;
+
+      [[nodiscard]] auto to_taopq() const noexcept -> std::string_view
+      {
+         return text;
+      }
+   };
+
+   struct invalid_length
+   {};
+
    struct tracked_parameter
    {
       std::shared_ptr< int > value;
@@ -205,6 +218,24 @@ struct tao::pq::parameter_traits< tracked_parameter >
         value_owner( p.value )
    {}
 };
+
+template<>
+struct tao::pq::parameter_traits< invalid_length >
+   : tao::pq::parameter_traits< std::string_view >
+{
+   explicit parameter_traits( const invalid_length& /*unused*/ )
+      : tao::pq::parameter_traits< std::string_view >( "abc" )
+   {}
+
+   template< std::size_t I >
+   [[nodiscard]] static constexpr auto length() noexcept -> int
+   {
+      return -1;
+   }
+};
+
+static_assert( !tao::pq::parameter_traits< view_parameter >::self_contained );
+static_assert( !tao::pq::parameter_traits< std::optional< view_parameter > >::self_contained );
 
 auto main() -> int
 {
@@ -267,6 +298,13 @@ auto main() -> int
       constexpr parameter_traits< std::optional< int > > absent( std::nullopt );
       static_assert( std::string_view( present.value< 0 >() ) == "42" );
       static_assert( absent.value< 0 >() == nullptr );
+   }
+
+   try {
+      std::ignore = tao::pq::parameter( invalid_length{} );
+      TEST_FAILED;
+   }
+   catch( const std::length_error& ) {
    }
 
    const tracked_parameter p{ std::make_shared< int >( 42 ) };

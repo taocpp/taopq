@@ -5,14 +5,18 @@
 #ifndef TAO_PQ_PARAMETER_HPP
 #define TAO_PQ_PARAMETER_HPP
 
+#include <array>
+#include <concepts>
 #include <cstddef>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <type_traits>
 #include <utility>
 
 #include <libpq-fe.h>
 
+#include <tao/pq/binary.hpp>
 #include <tao/pq/parameter_traits.hpp>
 
 namespace tao::pq
@@ -51,28 +55,6 @@ namespace tao::pq
    class parameter
    {
    private:
-      template< typename T >
-      struct binder
-      {
-         const parameter_traits< T > m_traits;
-
-         explicit binder( const T& t ) noexcept( noexcept( parameter_traits< T >( t ) ) )
-            : m_traits( t )
-         {}
-      };
-
-      template< typename T >
-      struct holder
-      {
-         const T m_value;
-         const parameter_traits< T > m_traits;
-
-         explicit holder( T&& t ) noexcept( noexcept( parameter_traits< T >( t ) ) && std::is_nothrow_move_constructible_v< T > )
-            : m_value( std::move( t ) ),
-              m_traits( m_value )
-         {}
-      };
-
       std::size_t m_pos = 0;
       // One owner per binding, which may supply several libpq columns.
       std::shared_ptr< const void > m_params[ Max ];
@@ -97,6 +79,34 @@ namespace tao::pq
          ( ( m_formats[ m_size + Is ] = t.template format< Is >() ), ... );
       }
 
+      template< std::size_t Columns >
+      void capture_values()
+      {
+         auto storage = std::make_shared< std::array< std::string, Columns > >();
+         for( std::size_t i = 0; i < Columns; ++i ) {
+            const auto column = static_cast< std::size_t >( m_size ) + i;
+            auto& value = m_values[ column ];
+            if( value == nullptr ) {
+               continue;
+            }
+
+            // Text is zero-terminated. Binary values may contain zeros or lack a terminator.
+            auto& bytes = ( *storage )[ i ];
+            if( m_formats[ column ] == 0 ) {
+               bytes.assign( value );
+            }
+            else {
+               const auto length = m_lengths[ column ];
+               if( length < 0 ) {
+                  throw std::length_error( "negative binary parameter length" );
+               }
+               bytes.assign( value, static_cast< std::size_t >( length ) );
+            }
+            value = bytes.c_str();
+         }
+         m_params[ m_pos++ ] = std::move( storage );
+      }
+
       template< parameter_type_direct A >
       void bind_impl( A&& a )
       {
@@ -108,21 +118,31 @@ namespace tao::pq
             throw std::length_error( "too many parameters!" );
          }
 
-         constexpr auto hold = std::is_rvalue_reference_v< A&& > && !parameter_traits< D >::self_contained;
-         using container_t = std::conditional_t< hold, holder< D >, binder< D > >;
-
-         auto bptr = std::make_shared< container_t >( std::forward< A >( a ) );
-         parameter::fill( bptr->m_traits, std::make_index_sequence< columns >() );
-
-         m_params[ m_pos++ ] = std::move( bptr );
+         using traits_t = parameter_traits< D >;
+         constexpr auto indices = std::make_index_sequence< columns >();
+         if constexpr( traits_t::self_contained ) {
+            auto traits = std::make_shared< traits_t >( std::as_const( a ) );
+            fill( *traits, indices );
+            m_params[ m_pos++ ] = std::move( traits );
+         }
+         else if constexpr( std::same_as< A, std::string > || std::same_as< A, binary > ) {
+            auto storage = std::make_shared< D >( std::forward< A >( a ) );
+            fill( traits_t( *storage ), indices );
+            m_params[ m_pos++ ] = std::move( storage );
+         }
+         else {
+            // A view, or even a user-defined object, can borrow its backing data.
+            const traits_t traits( std::as_const( a ) );
+            fill( traits, indices );
+            capture_values< columns >();
+         }
          m_size += columns;
       }
 
       template< parameter_type_dynamic P >
       void append_unchecked( P&& p ) noexcept
       {
-         // Copy only initialized metadata. The pointers refer into stable binding storage
-         // or to external data borrowed by the original traits.
+         // Copy only initialized metadata. The owners keep the bound values alive.
          for( int n = 0; n < p.m_size; ++n ) {
             m_types[ m_size + n ] = p.m_types[ n ];
             m_values[ m_size + n ] = p.m_values[ n ];

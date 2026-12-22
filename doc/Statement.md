@@ -69,10 +69,21 @@ You can also construct or assign a list from one with a different capacity.
 Construction across capacities requires explicit initialization, for example `tao::pq::parameter< 2 > smaller( user );`.
 Only the number of bound positions needs to fit. Exceeding the destination capacity throws `std::length_error`.
 
-**Borrowed data.** Copying a list preserves any references to caller-owned storage.
-For example, binding a `std::string` lvalue, a `std::string_view` or a `tao::pq::binary_view` can leave the binding pointing into an external buffer.
-Keep that buffer alive and unchanged while any list uses it.
-To give the list its own string, pass an owning temporary such as `params.bind( std::string( name ) )`.
+**Binding lifetime.** Construction, `bind()` and `reset()` capture each value at binding time.
+You can change or destroy the original data after binding, even when you pass a string view, a C string or a binary view.
+To send updated values, bind them again.
+
+```c++
+std::string name = "Daniel";
+tao::pq::parameter params( std::string_view{ name } );
+name = "Tom";
+connection->execute( "SELECT $1", params );  // Sends Daniel.
+params.reset( name );
+connection->execute( "SELECT $1", params );  // Sends Tom.
+```
+
+Capturing a view copies its data. For large buffers, you can transfer ownership by moving a `std::string` or `tao::pq::binary` into the list.
+Dynamic parameters preserve the [SQL type and NULL behavior](Parameter-Type-Conversion.md#null) of the original conversion.
 
 ## Multi-Query Commands
 

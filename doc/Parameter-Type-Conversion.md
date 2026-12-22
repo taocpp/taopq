@@ -215,15 +215,24 @@ auto to_taopq( const some_coordinates& v ) noexcept
 
 The free function is found either by [ADL➚](https://en.cppreference.com/w/cpp/language/adl) or in namespace `tao::pq`.
 
+When you bind a custom value to a [dynamic parameter list](Statement.md#dynamic-parameters), taoPQ captures the converted values during binding.
+You can return a view into the input object or a tuple of references to its members.
+The referenced data must remain valid until binding finishes. Never return a view into a local variable destroyed when `to_taopq()` returns.
+
 :point_up: Note that any returned value in the above examples can itself be a registered custom type;
 taoPQ recursively expands the result into parameters.
 
 ### `tao::pq::parameter_traits< T >`
 
 If the above custom data type registration via `to_taopq()` is somehow not sufficient, you can specialize the `tao::pq::parameter_traits` class template.
-For now please consult the source code or ask the developers.
+For dynamic parameters, set `static constexpr bool self_contained` according to the lifetime of the encoded columns.
 
-TODO: Write proper documentation.
+* Set it to `true` if retaining the traits object alone keeps all values valid and unchanged, for example when it contains its own formatting buffer.
+* Set it to `false` if any column borrows input storage. taoPQ copies the encoded values of all columns in the binding before releasing the traits object.
+
+For each column `I`, taoPQ preserves `type<I>()`, `format<I>()` and `length<I>()`.
+A null pointer from `value<I>()` represents SQL NULL. Text format requires a zero-terminated string.
+Binary format requires a nonnegative byte count and copies exactly that many bytes, including embedded zeros.
 
 ---
 

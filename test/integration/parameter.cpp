@@ -6,14 +6,31 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <cstddef>
 #include <iostream>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <tuple>
 #include <utility>
 
 #include <tao/pq.hpp>
 
 namespace
 {
+   struct record
+   {
+      std::string name;
+      int age;
+
+      [[nodiscard]] auto to_taopq() const noexcept
+      {
+         return std::tie( name, age );
+      }
+   };
+
+   static_assert( !tao::pq::parameter_traits< record >::self_contained );
+
    void run()
    {
       // overwrite the default with an environment variable if needed
@@ -21,6 +38,51 @@ namespace
 
       // open a connection to the database
       const auto conn = tao::pq::connection::create( connection_string );
+
+      {
+         std::string text = "Daniel";
+         const char* c_string = text.c_str();
+         tao::pq::parameter params( text, c_string, std::string_view( text ).substr( 1, 3 ) );
+         text[ 0 ] = 'X';
+         text[ 1 ] = 'Y';
+         const auto sql = "SELECT $1 = 'Daniel' AND $2::text = 'Daniel' AND $3 = 'ani'";
+         TEST_ASSERT( conn->execute( sql, params ).as< bool >() );
+         text.assign( 4096, 'z' );
+         TEST_ASSERT( conn->execute( sql, params ).as< bool >() );
+      }
+
+      {
+         tao::pq::parameter< 6 > copy;
+         {
+            record user{ std::string( 4096, 'a' ), 42 };
+            auto bytes = tao::pq::to_binary( std::string( "a\0b", 3 ) );
+            tao::pq::parameter< 6 > source;
+            source.bind( user, bytes, tao::pq::to_binary_view( bytes ) );
+            source.bind( std::pair( std::optional< std::string_view >( user.name ), std::optional< std::string >() ) );
+            user.name.assign( 4096, 'b' );
+            bytes.front() = std::byte{ 0 };
+            copy = source;
+         }
+         const auto sql = "SELECT $1 = repeat('a', 4096) AND $2::int = 42 AND encode($3, 'hex') = '610062' "
+                          "AND $4 = $3 AND $5 = $1 AND $6::text IS NULL";
+         TEST_ASSERT( conn->execute( sql, copy ).as< bool >() );
+      }
+
+      {
+         const std::string empty;
+         const char* missing = nullptr;
+         tao::pq::parameter params( std::string_view{}, std::string_view( empty ), tao::pq::binary_view{}, tao::pq::to_binary_view( empty ), missing, "" );
+         const auto sql = "SELECT $1 IS NULL AND $2 = '' AND $3 IS NULL AND octet_length($4) = 0 AND $5::text IS NULL AND $6::text = ''";
+         TEST_ASSERT( conn->execute( sql, params ).as< bool >() );
+      }
+
+      {
+         std::string name = "Alice";
+         tao::pq::parameter params( 0 );
+         params.reset( record{ name, 41 }, std::string_view( name ) );
+         name[ 0 ] = 'X';
+         TEST_ASSERT( conn->execute( "SELECT $1 = 'Alice' AND $2::int = 41 AND $3 = $1", params ).as< bool >() );
+      }
 
       {
          const auto sql = "SELECT pg_typeof($1) = 'text'::regtype AND pg_typeof($2) = 'bytea'::regtype";

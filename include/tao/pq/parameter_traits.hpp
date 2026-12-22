@@ -382,9 +382,10 @@ namespace tao::pq
       : private internal::parameter_holder< T >,
         public parameter_traits< typename internal::parameter_holder< T >::result_t >
    {
-      static constexpr bool self_contained = true;
-
       using typename internal::parameter_holder< T >::result_t;
+
+      // Storing a conversion result by value does not extend the lifetime of a view.
+      static constexpr bool self_contained = parameter_traits< result_t >::self_contained || std::same_as< result_t, std::string > || std::same_as< result_t, binary >;
 
       explicit parameter_traits( const T& t ) noexcept( noexcept( internal::parameter_holder< T >( t ),
                                                                   parameter_traits< result_t >( this->result ) ) )
