@@ -40,6 +40,10 @@ A [SQLSTATE exception](Error-Handling.md#structured-diagnostics) from `commit()`
 
 Call `get_row()` until it returns `false` to complete the transfer. Convert or copy each row's data before fetching the next row because the reader reuses its row storage.
 
+Use the default text COPY format. If the reader detects a malformed row, such as an invalid escape or an unexpected column count, `get_row()` throws [`tao::pq::result_error`](Error-Handling.md#result-errors).
+Iteration and container conversion propagate the exception. A container conversion cannot silently return just the rows preceding the malformed row.
+Some non-default formats can produce data indistinguishable from default text rows, so successful parsing alone cannot verify the COPY options.
+
 ```c++
 tao::pq::table_reader reader( connection->direct(), "COPY users ( name, age ) TO STDOUT" );
 while( reader.get_row() ) {
@@ -99,7 +103,14 @@ while( reader.get_row() ) {
 }
 ```
 
-For separate reading and parsing, `get_raw_data()` returns the unparsed COPY line. Calling `parse_data()` decodes that line in place without allocating. Repeated calls on the same row leave the decoded fields unchanged.
+For separate reading and parsing, `get_raw_data()` returns a borrowed view of the unparsed COPY line. Copy the original bytes before calling `parse_data()`, which decodes the line in place without allocating on success.
+The view expires on the next read, cancellation, destruction of the reader or a parsing failure.
+
+`parse_data()` returns `true` for a successfully decoded row, including on repeated calls. It returns `false` when there is no buffered row.
+It is no longer `noexcept`. On malformed input it throws `tao::pq::result_error` and discards the failed row. Then `has_data()` is false, `raw_data()` is empty and another `parse_data()` returns `false`.
+Only call `row()` when `has_data()` is true.
+
+A local parse failure leaves COPY active. You can read the next row, call `cancel()` or let the destructor drain the transfer. The failed row cannot be retried.
 
 The span is empty before parsing, after cancellation and at the end of the transfer. Use `has_data()` to distinguish a parsed zero-column row from an unavailable row. Obtain a fresh span for each row. Copy any field values you need before the next read, cancellation or destruction of the reader.
 
@@ -157,7 +168,7 @@ namespace tao::pq
       auto columns() const noexcept -> std::size_t;
 
       auto get_raw_data() -> std::string_view;
-      bool parse_data() noexcept;
+      bool parse_data();
 
       bool get_row();
       bool has_data() const noexcept;

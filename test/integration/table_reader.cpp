@@ -80,7 +80,7 @@ namespace
          TEST_ASSERT( reader.columns() == 4 );
          static_assert( std::same_as< decltype( reader.raw_data() ), std::span< const char* const > > );
          static_assert( noexcept( reader.raw_data() ) );
-         static_assert( noexcept( reader.parse_data() ) );
+         static_assert( !noexcept( reader.parse_data() ) );
          TEST_ASSERT( reader.raw_data().empty() );
          TEST_ASSERT( !reader.parse_data() );
          TEST_ASSERT( reader.get_row() );
@@ -134,6 +134,43 @@ namespace
          TEST_ASSERT( reader.get_row() );
          TEST_ASSERT( !reader.get_row() );
          TEST_ASSERT( !reader.has_data() );
+      }
+
+      {
+         // A non-default NULL marker produces an invalid escape after a valid first field.
+         tao::pq::table_reader reader( connection->direct(), "COPY (VALUES (1, 'ok'), (2, NULL), (3, 'next')) TO STDOUT WITH (NULL E'\\\\q')" );
+         TEST_ASSERT( reader.get_row() );
+         TEST_ASSERT( reader.row().get< int >( 0 ) == 1 );
+         TEST_ASSERT( reader.get_raw_data() == "2\t\\q\n" );
+         try {
+            std::ignore = reader.parse_data();
+            TEST_FAILED;
+         }
+         catch( const tao::pq::result_error& e ) {
+            TEST_ASSERT( std::string_view( e.what() ).contains( "invalid COPY escape" ) );
+         }
+         TEST_ASSERT( !reader.has_data() );
+         TEST_ASSERT( reader.raw_data().empty() );
+         TEST_ASSERT( !reader.parse_data() );
+         TEST_ASSERT( reader.get_row() );
+         TEST_ASSERT( reader.row().get< int >( 0 ) == 3 );
+         TEST_ASSERT( reader.row().get< std::string_view >( 1 ) == "next" );
+         TEST_ASSERT( !reader.get_row() );
+      }
+
+      {
+         // A column count mismatch must never look like the end of COPY.
+         tao::pq::table_reader reader( connection->direct(), "COPY (SELECT 1, 2) TO STDOUT WITH (DELIMITER '|')" );
+         try {
+            std::ignore = reader.get_row();
+            TEST_FAILED;
+         }
+         catch( const tao::pq::result_error& ) {
+            TEST_ASSERT( !reader.has_data() );
+            TEST_ASSERT( reader.raw_data().empty() );
+            TEST_ASSERT( !reader.parse_data() );
+         }
+         TEST_ASSERT( !reader.get_row() );
       }
 
       // we use a table_writer to fill the table with 100.000 rows.

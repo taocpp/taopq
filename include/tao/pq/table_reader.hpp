@@ -37,6 +37,7 @@ namespace tao::pq
       std::shared_ptr< transaction > m_transaction;
       std::size_t m_columns = 0;
       std::unique_ptr< char, decltype( &PQfreemem ) > m_buffer;
+      std::size_t m_buffer_size = 0;
       std::unique_ptr< const char*[] > m_data;
       bool m_has_data = false;
 
@@ -76,7 +77,7 @@ namespace tao::pq
       // note: the following API is experimental and subject to change
 
       [[nodiscard]] auto get_raw_data() -> std::string_view;
-      [[nodiscard]] auto parse_data() noexcept -> bool;
+      [[nodiscard]] auto parse_data() -> bool;
 
       [[nodiscard]] auto get_row() -> bool
       {
