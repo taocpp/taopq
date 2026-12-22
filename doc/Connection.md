@@ -385,6 +385,20 @@ void tao::pq::connection::get_notifications();
 
 **TODO** Support event loops? How?
 
+## Timeouts
+
+By default, taoPQ waits indefinitely for socket readiness. Use `set_timeout()` to limit the wait and `reset_timeout()` to restore unlimited waiting.
+
+```c++
+connection->set_timeout( std::chrono::seconds( 5 ) );
+connection->execute( "SELECT 42" );
+connection->reset_timeout();
+```
+
+Zero and negative durations request a nonblocking check. An operation can still succeed if the socket is ready.
+Finite waits use a fixed `std::chrono::steady_clock` deadline. Deadlines beyond the clock's range saturate at `time_point::max()`.
+If polling times out on the final interval, taoPQ closes the connection and throws `tao::pq::timeout_reached`.
+
 ## Logging
 
 Install a shared `tao::pq::log` with `set_log_handler()` or use the [pool-wide logger](Connection-Pool.md#pool-wide-logging). The connection calls each configured callback synchronously. Call `reset_log_handler()` to disable logging on that connection.
@@ -435,13 +449,13 @@ Keep the reference local to the callback. If you need another object that owns t
 
 Even when both callbacks are installed, `.before` does not guarantee a matching `.result`. The result callback reports a returned value, including an error code or a null result. If the operation throws before returning a value, taoPQ skips that result callback.
 
-For example, `get_result.before` runs before taoPQ waits for input. If the polling function returns `poll::status::timeout`, `poll.result` receives that status, then `connection.timeout` and `connection.invalidated` run. The wait throws `timeout_reached` without calling `get_result.result`. If the polling function itself throws, neither `poll.result` nor `get_result.result` runs.
+For example, `get_result.before` runs before taoPQ waits for input. If the final polling interval times out, `poll.result` receives that status, then `connection.timeout` and `connection.invalidated` run. The wait throws `timeout_reached` without calling `get_result.result`. If the polling function itself throws, neither `poll.result` nor `get_result.result` runs.
 
 If you use these callbacks for tracing or counting outstanding operations, handle unfinished work when the enclosing call throws. A logging callback that throws does not interrupt the operation.
 
 ### Connection Events
 
-`poll.before` receives the remaining timeout in milliseconds at callback entry. After the callback returns, taoPQ recalculates the budget from the original deadline before polling. Each retry uses that same deadline. An expired deadline passes `0` for a nonblocking check, and an unlimited wait passes `-1`.
+`poll.before` receives the next polling interval in milliseconds at callback entry. After the callback returns, taoPQ recalculates the interval from the original deadline before polling. Each retry uses that same deadline.
 
 `log->connection.is_busy.before` receives the connection just before each `PQisBusy` call, including checks while waiting for a query result. `is_busy.result` receives the connection and the raw integer returned by libpq. Zero means the connection is ready to return a result without blocking.
 
@@ -493,7 +507,7 @@ Each callback receives a const reference to the object named by its group. For e
 
 | Callback | When it runs |
 | --- | --- |
-| `connection.timeout` | Polling reports a timeout, just before taoPQ closes the connection. |
+| `connection.timeout` | The wait times out, just before taoPQ closes the connection. |
 | `connection.invalidated` | taoPQ has closed the connection after a timeout or failed COPY or pipeline cleanup. |
 | `transaction.commit_rolled_back` | PostgreSQL returns a `ROLLBACK` command tag for `COMMIT`, before `commit()` throws. |
 | `transaction.destructor_rollback_failed` | An automatic rollback fails. |
@@ -510,6 +524,12 @@ Invalidation is reported once per connection. For example, a timeout while abort
 
 The default implementation for polling uses `poll()` or `WSAPoll()`, depending on your system.
 This callback can be customized to support other I/O frameworks, e.g. Boost.Asio.
+
+The callback receives `-1` for unlimited waiting and `0` for a nonblocking check.
+taoPQ rounds positive remaining durations up to whole milliseconds and caps each polling interval at `INT_MAX` milliseconds.
+If a capped interval returns `poll::status::timeout` while time remains, taoPQ polls again. Each attempt produces its own `poll.before` and `poll.result` events.
+Otherwise, returning `poll::status::timeout` ends the wait, including when a custom callback reports a timeout during an unlimited wait.
+Return `poll::status::again` to retry an interrupted poll.
 
 `poll_callback()` returns a const reference to the polling callback. Copy it if you need to keep the current callback after replacement, reset, or destruction of the connection.
 

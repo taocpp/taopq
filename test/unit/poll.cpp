@@ -1,0 +1,48 @@
+// Copyright (c) 2026 Daniel Frey and Dr. Colin Hirsch
+// Distributed under the Boost Software License, Version 1.0.
+// (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
+
+#include <tao/pq/internal/poll.hpp>
+
+#include <chrono>
+#include <limits>
+
+namespace
+{
+   using namespace std::chrono_literals;
+   using std::chrono::milliseconds;
+   using std::chrono::steady_clock;
+   using tao::pq::internal::remaining_poll_interval;
+   using tao::pq::internal::timeout_deadline;
+
+   constexpr steady_clock::time_point epoch{};
+   constexpr auto first = steady_clock::time_point::min();
+   constexpr auto last = steady_clock::time_point::max();
+   constexpr auto tick = steady_clock::duration( 1 );
+   constexpr int limit = std::numeric_limits< int >::max();
+
+   static_assert( timeout_deadline( epoch, milliseconds::min() ) == epoch );
+   static_assert( timeout_deadline( epoch, 0ms ) == epoch );
+   static_assert( timeout_deadline( epoch, 1ms ) == epoch + 1ms );
+   static_assert( timeout_deadline( last - 2ms, 1ms ) == last - 1ms );
+   static_assert( timeout_deadline( last - 1ms, 2ms ) == last );
+   static_assert( timeout_deadline( first, milliseconds::max() ) == last );
+
+   static_assert( remaining_poll_interval( last, first ).milliseconds == 0 );
+   static_assert( remaining_poll_interval( epoch, epoch ).milliseconds == 0 );
+   static_assert( remaining_poll_interval( epoch, epoch + tick ).milliseconds == 1 );
+   static_assert( remaining_poll_interval( epoch, epoch + 1ms + tick ).milliseconds == 2 );
+   static_assert( remaining_poll_interval( last - 1ms, last ).milliseconds == 1 );
+   static_assert( remaining_poll_interval( first, last ).capped );
+
+   constexpr auto boundary = epoch + milliseconds( limit );
+   static_assert( remaining_poll_interval( epoch, boundary ).milliseconds == limit );
+   static_assert( !remaining_poll_interval( epoch, boundary ).capped );
+   static_assert( remaining_poll_interval( epoch, boundary + tick ).milliseconds == limit );
+   static_assert( remaining_poll_interval( epoch, boundary + tick ).capped );
+}  // namespace
+
+auto main() -> int
+{
+   return 0;
+}

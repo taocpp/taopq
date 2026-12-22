@@ -24,6 +24,7 @@ taopq_add_tests(unit
   getenv
   log_header
   parameter_type
+  poll
   pool_allocation
   result_type
   strtox

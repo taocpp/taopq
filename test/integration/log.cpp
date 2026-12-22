@@ -14,6 +14,7 @@
 #include <format>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -604,7 +605,36 @@ namespace
       };
       check( 5s );
       check( 5ms );
+      check( 0ms );
+      check( std::chrono::milliseconds::min() );
       check( std::nullopt );
+
+      // Simulate two expired polling intervals without waiting for the full deadline.
+      const auto conn = pool->connection();
+      conn->set_timeout( std::chrono::milliseconds::max() );
+      constexpr int limit = std::numeric_limits< int >::max();
+      int attempts = 0;
+      int expired = 0;
+      auto log = std::make_shared< tao::pq::log >();
+      log->connection.poll.before = []( const auto&, int, bool, int ms ) { TEST_ASSERT( ms == limit ); };
+      log->connection.poll.result = [ & ]( const auto&, int, auto status ) {
+         if( status == tao::pq::poll::status::timeout ) {
+            ++expired;
+         }
+      };
+      log->connection.timeout = []( const auto& ) { TEST_FAILED; };
+      conn->set_log_handler( log );
+      conn->set_poll_callback( [ &, poll = conn->poll_callback() ]( int socket, bool write, int ms ) {
+         TEST_ASSERT( ms == limit );
+         if( ++attempts <= 2 ) {
+            return tao::pq::poll::status::timeout;
+         }
+         return poll( socket, write, 5000 );
+      } );
+      TEST_ASSERT( conn->execute( "SELECT 42" ).as< int >() == 42 );
+      TEST_ASSERT( expired == 2 );
+      conn->reset_poll_callback();
+      conn->reset_log_handler();
    }
 
    void check_throwing_logger( const std::shared_ptr< tao::pq::connection >& conn )

@@ -239,24 +239,27 @@ namespace tao::pq
 
    void connection::wait( const bool wait_for_write, const std::chrono::steady_clock::time_point end )
    {
-      const auto remaining_ms = [ end, timed = m_timeout.has_value() ] {
+      const auto remaining = [ end, timed = m_timeout.has_value() ] {
          if( !timed ) {
-            return -1;
+            return internal::poll_interval{ -1, false };
          }
-         const auto remaining = std::chrono::duration_cast< std::chrono::milliseconds >( end - std::chrono::steady_clock::now() );
-         return std::max( static_cast< int >( remaining.count() ), 0 );
+         return internal::remaining_poll_interval( std::chrono::steady_clock::now(), end );
       };
       internal::connection_log( m_log ).invoke( &events::wait, *this, wait_for_write, end );
       while( true ) {
          const auto so = socket();
          const auto logger = internal::connection_log( m_log );
          if( m_log ) {
-            logger.before( &events::poll, *this, so, wait_for_write, remaining_ms() );
+            logger.before( &events::poll, *this, so, wait_for_write, remaining().milliseconds );
          }
-         const auto status = m_poll( so, wait_for_write, remaining_ms() );
+         const auto interval = remaining();
+         const auto status = m_poll( so, wait_for_write, interval.milliseconds );
          logger.result( &events::poll, *this, so, status );
          switch( status ) {
             case poll::status::timeout:
+               if( interval.capped && std::chrono::steady_clock::now() < end ) {
+                  continue;
+               }
                internal::connection_log( m_log ).invoke( &events::timeout, *this );
                invalidate();
                throw timeout_reached( "timeout reached" );

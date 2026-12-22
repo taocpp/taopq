@@ -91,7 +91,7 @@ namespace tao::pq
 
       [[nodiscard]] auto timeout_end( const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now() ) const noexcept -> std::chrono::steady_clock::time_point
       {
-         return m_timeout ? ( start + *m_timeout ) : start;
+         return m_timeout ? internal::timeout_deadline( start, *m_timeout ) : start;
       }
 
       void wait( const bool wait_for_write, const std::chrono::steady_clock::time_point end );
