@@ -140,6 +140,12 @@ jobs:
         ctest --test-dir build/dev -N | grep -Fx 'Total Tests: 0'
         cmake --preset dev
         ctest --preset dev
+    - name: Test the build-tree CMake package
+      run: |
+        test -f build/dev/taopqConfig.cmake
+        cmake -S test/installation -B build/build-tree-consumer -DCMAKE_BUILD_TYPE=Debug -Dtaopq_DIR="$PWD/build/dev"
+        cmake --build build/build-tree-consumer
+        ctest --test-dir build/build-tree-consumer --output-on-failure --no-tests=error
     - name: Build and install the release preset
       run: |
         cmake --preset release -DBUILD_SHARED_LIBS=ON -DCMAKE_INSTALL_LIBDIR=lib -DTAOPQ_REPORT_VERSIONS=ON
