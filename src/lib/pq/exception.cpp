@@ -127,6 +127,18 @@ namespace tao::pq
                      throw sql_error( error_message, sql_state );
                }
 
+            case '1':
+               switch( sql_state[ 1 ] ) {
+                  case '0':
+                     if( sql_state == "10608" ) {
+                        throw invalid_argument_for_xquery( error_message, sql_state );
+                     }
+                     throw xquery_error( error_message, sql_state );
+
+                  default:
+                     throw sql_error( error_message, sql_state );
+               }
+
             case '2':
                switch( sql_state[ 1 ] ) {
                   case '0':
@@ -192,6 +204,9 @@ namespace tao::pq
                      }
                      if( sql_state == "22P06" ) {
                         throw nonstandard_use_of_escape_character( error_message, sql_state );
+                     }
+                     if( sql_state == "22P07" ) {
+                        throw datum_version_mismatch( error_message, sql_state );
                      }
                      if( sql_state == "22010" ) {
                         throw invalid_indicator_parameter_value( error_message, sql_state );
@@ -334,6 +349,9 @@ namespace tao::pq
                      if( sql_state == "2203F" ) {
                         throw sql_json_scalar_required( error_message, sql_state );
                      }
+                     if( sql_state == "2203G" ) {
+                        throw sql_json_item_cannot_be_cast_to_target_type( error_message, sql_state );
+                     }
                      throw data_exception( error_message, sql_state );
 
                   case '3':
@@ -393,6 +411,9 @@ namespace tao::pq
                      }
                      if( sql_state == "25P03" ) {
                         throw idle_in_transaction_session_timeout( error_message, sql_state );
+                     }
+                     if( sql_state == "25P04" ) {
+                        throw transaction_timeout( error_message, sql_state );
                      }
                      throw invalid_transaction_state( error_message, sql_state );
 
@@ -706,6 +727,9 @@ namespace tao::pq
                      if( sql_state == "57P04" ) {
                         throw database_dropped( error_message, sql_state );
                      }
+                     if( sql_state == "57P05" ) {
+                        throw idle_session_timeout( error_message, sql_state );
+                     }
                      throw operator_intervention( error_message, sql_state );
 
                   case '8':
@@ -717,6 +741,9 @@ namespace tao::pq
                      }
                      if( sql_state == "58P02" ) {
                         throw duplicate_file( error_message, sql_state );
+                     }
+                     if( sql_state == "58P03" ) {
+                        throw file_name_too_long( error_message, sql_state );
                      }
                      throw system_error( error_message, sql_state );
 

@@ -46,19 +46,40 @@ The exception's `what()`-method will return the error message returned from the 
 
 ## SQLSTATE
 
-Depending on the [SQLSTATE➚](https://en.wikipedia.org/wiki/SQLSTATE) returned from the server as documented in [Appendix A➚](https://www.postgresql.org/docs/current/errcodes-appendix.html) of the PostgreSQL documentation, we throw an accordingly named exception class.
+taoPQ maps all SQLSTATEs listed in Appendix A of [PostgreSQL 17](https://www.postgresql.org/docs/17/errcodes-appendix.html), [18](https://www.postgresql.org/docs/18/errcodes-appendix.html) and [19](https://www.postgresql.org/docs/19/errcodes-appendix.html).
+The exception types are available regardless of the libpq version used to build taoPQ or the server version used at runtime.
+The mapping for `72000` (`snapshot_too_old`) remains available for older servers.
+
+The following conditions now have specific exception types. All names in the table are in `tao::pq`.
+
+| SQLSTATE | Exception | Base class |
+|---|---|---|
+| `10608` | `invalid_argument_for_xquery` | `xquery_error` |
+| `22P07` | `datum_version_mismatch` | `data_exception` |
+| `2203G` | `sql_json_item_cannot_be_cast_to_target_type` | `data_exception` |
+| `25P04` | `transaction_timeout` | `invalid_transaction_state` |
+| `57P05` | `idle_session_timeout` | `operator_intervention` |
+| `58P03` | `file_name_too_long` | `system_error` |
+
+`transaction_timeout` and `idle_session_timeout` represent SQLSTATEs reported by PostgreSQL.
+A timeout detected by taoPQ's own polling deadline still throws `timeout_reached`.
 
 ### Class of Error
 
 The first two characters of the error code denote the class of errors, while the last three characters indicate a specific condition within that class.
 Thus, an application that does not recognize the specific error code might still be able to infer what to do from the error class.
 
-For each class of errors, there is an exception class derived from `tao::pq::sql_error`.
-As an example, if the class is "02" ("no data"), the exception class that is thrown is either derived from `tao::pq::no_data` if a more specific error condition is recognized, or `tao::pq::no_data` itself will be the exception class that is thrown if only the class itself is recognized by taoPQ.
+Each recognized class derives from `tao::pq::sql_error`.
+For example, a handler for `tao::pq::xquery_error` catches both `invalid_argument_for_xquery` and unknown conditions in class `10`.
+An unknown condition in a recognized class throws the class exception itself. An unknown class throws `tao::pq::sql_error`.
+In both cases, `sqlstate` preserves the full five-character code.
 
 ### Specific Error Conditions
 
-If a specific error condition is recognized, an exception named after [Appendix A➚](https://www.postgresql.org/docs/current/errcodes-appendix.html) will be thrown, derived from the exception class of the class of error.
+Exception names generally follow PostgreSQL's condition names. Two mappings use distinct names:
+
+* `00000` (`successful_completion`) maps to `tao::pq::success`. Successful statements do not throw.
+* `39004` maps to `tao::pq::external_null_value_not_allowed` to distinguish it from `22004` (`tao::pq::null_value_not_allowed`).
 
 There are some cases in which the name can not be simply taken from that table, as they are used multiple times in different classes of errors.
 In those cases the exception class is a class template and you need to add the class of error as a template parameter.

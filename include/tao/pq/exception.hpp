@@ -253,6 +253,18 @@ namespace tao::pq
       using diagnostics_exception::diagnostics_exception;
    };
 
+   struct xquery_error  // 10xxx
+      : sql_error
+   {
+      using sql_error::sql_error;
+   };
+
+   struct invalid_argument_for_xquery  // 10608
+      : xquery_error
+   {
+      using xquery_error::xquery_error;
+   };
+
    struct case_not_found  // 20xxx
       : sql_error
    {
@@ -380,6 +392,12 @@ namespace tao::pq
    };
 
    struct nonstandard_use_of_escape_character  // 22P06
+      : data_exception
+   {
+      using data_exception::data_exception;
+   };
+
+   struct datum_version_mismatch  // 22P07
       : data_exception
    {
       using data_exception::data_exception;
@@ -668,6 +686,12 @@ namespace tao::pq
       using data_exception::data_exception;
    };
 
+   struct sql_json_item_cannot_be_cast_to_target_type  // 2203G
+      : data_exception
+   {
+      using data_exception::data_exception;
+   };
+
    struct integrity_constraint_violation  // 23xxx
       : sql_error
    {
@@ -783,6 +807,12 @@ namespace tao::pq
    };
 
    struct idle_in_transaction_session_timeout  // 25P03
+      : invalid_transaction_state
+   {
+      using invalid_transaction_state::invalid_transaction_state;
+   };
+
+   struct transaction_timeout  // 25P04
       : invalid_transaction_state
    {
       using invalid_transaction_state::invalid_transaction_state;
@@ -1382,6 +1412,12 @@ namespace tao::pq
       using operator_intervention::operator_intervention;
    };
 
+   struct idle_session_timeout  // 57P05
+      : operator_intervention
+   {
+      using operator_intervention::operator_intervention;
+   };
+
    struct system_error  // 58xxx
       : sql_error
    {
@@ -1401,6 +1437,12 @@ namespace tao::pq
    };
 
    struct duplicate_file  // 58P02
+      : system_error
+   {
+      using system_error::system_error;
+   };
+
+   struct file_name_too_long  // 58P03
       : system_error
    {
       using system_error::system_error;

@@ -25,6 +25,15 @@ namespace
          TEST_ASSERT( e.sqlstate == "08000" );
       }
 
+      // RAISE lets older servers exercise newer SQLSTATE mappings too.
+      try {
+         connection->execute( "DO $$ BEGIN RAISE EXCEPTION 'test' USING ERRCODE = '10608'; END $$" );
+         TEST_FAILED;
+      }
+      catch( const tao::pq::invalid_argument_for_xquery& e ) {
+         TEST_ASSERT( e.sqlstate == "10608" );
+      }
+
       connection->execute( "DROP TABLE IF EXISTS tao_exception_test" );
 
       TEST_THROWS( connection->execute( "SELECT a FROM tao_exception_test" ) );
