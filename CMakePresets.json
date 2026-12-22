@@ -33,7 +33,10 @@
     {
       "name": "ci",
       "inherits": "dev",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "TAOPQ_REPORT_VERSIONS": "ON"
+      }
     },
     {
       "name": "asan",

@@ -44,7 +44,7 @@ jobs:
         printf "ignore:\n  - example/**\n" >> .codecov.yml
 
     - name: Configure CMake Project
-      run: cmake --preset ci -DCMAKE_CXX_FLAGS="-coverage" -DTAOPQ_BUILD_EXAMPLES=OFF -DTAOPQ_REPORT_VERSIONS=ON
+      run: cmake --preset ci -DCMAKE_CXX_FLAGS="-coverage" -DTAOPQ_BUILD_EXAMPLES=OFF
 
     - name: Build project files
       run: cmake --build --preset ci

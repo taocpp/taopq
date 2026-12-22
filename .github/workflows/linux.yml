@@ -102,7 +102,7 @@ jobs:
         packages: ${{ matrix.packages }}
 
     - name: Configure CMake project
-      run: cmake --preset ci -DTAOPQ_REPORT_VERSIONS=ON
+      run: cmake --preset ci
       env:
         CXXFLAGS: ${{ matrix.flags }}
 

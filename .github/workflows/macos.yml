@@ -49,7 +49,7 @@ jobs:
 
     - name: Configure CMake project
       run: |
-        cmake --preset ci -DTAOPQ_REPORT_VERSIONS=ON \
+        cmake --preset ci \
           -DTAOPQ_PG_CONFIG="$(brew --prefix "postgresql@$TAOPQ_TEST_LIBPQ_MAJOR")/bin/pg_config"
 
     - name: Build project files

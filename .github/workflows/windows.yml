@@ -72,7 +72,7 @@ jobs:
         } else {
           (Get-Command -Name $env:CXX -CommandType Application | Select-Object -First 1).Path
         }
-        cmake --preset ci -DTAOPQ_REPORT_VERSIONS=ON `
+        cmake --preset ci `
           "-DCMAKE_CXX_COMPILER=$compiler" `
           "-DTAOPQ_PG_CONFIG=$env:ProgramFiles/PostgreSQL/$env:TAOPQ_TEST_LIBPQ_MAJOR/bin/pg_config.exe"
 
