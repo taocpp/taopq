@@ -69,6 +69,8 @@ namespace tao::pq
       static auto create( const std::string& connection_info )
          -> std::shared_ptr< connection >;
 
+      auto created_at() const noexcept -> std::chrono::steady_clock::time_point;
+
       // non-copyable, non-movable
       connection( const connection& ) = delete;
       connection( connection&& ) = delete;
@@ -187,6 +189,17 @@ The method returns a `std::shared_ptr<tao::pq::connection>` or, in case of an er
 When the last reference to a connection is deleted, i.e. the last shared pointer referencing it is deleted or reset, the connection is closed via its destructor which takes care of freeing underlying resources.
 The shared pointer may also be stored internally by other taoPQ objects, e.g. a transaction.
 This ensures that the connection is kept alive as long as dependent objects exist, as described below.
+
+### Connection age
+
+```c++
+auto tao::pq::connection::created_at() const noexcept -> std::chrono::steady_clock::time_point;
+```
+
+The connection records this timestamp immediately before calling `PQconnectdb()`.
+Its age includes connection establishment and all time spent idle or borrowed. Returning it to a pool leaves the timestamp unchanged.
+Use `std::chrono::steady_clock::now() - conn->created_at()` to measure elapsed time.
+See [custom pool validation](Connection-Pool.md#custom-validation) for a connection lifetime example.
 
 ## Creating Transactions
 

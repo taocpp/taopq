@@ -37,12 +37,21 @@ namespace tao::pq
    class connection;
    struct log;
 
+   struct connection_pool_options
+   {
+      std::function< bool( const connection& ) > validate;
+   };
+
    class connection_pool
    {
    public:
       // create a new connection pool
       template< typename T = connection_pool >
       static auto create( const std::string_view connection_info )
+         -> std::shared_ptr< T >;
+
+      template< typename T = connection_pool >
+      static auto create( std::string_view connection_info, connection_pool_options options )
          -> std::shared_ptr< T >;
 
       // non-copyable, non-movable
@@ -118,6 +127,42 @@ It takes a mandatory parameter, the [connection string➚](https://www.postgresq
 
 To configure the default polling function, call [`set_poll_callback()`](#customizable-poll-callback) on the pool.
 
+### Custom validation
+
+Pass a `connection_pool_options` object to `create()` to apply additional checks. The pool stores the options for its lifetime.
+With no callback, only the [built-in checks](#reuse-checks) apply.
+
+For example, to retire connections after 55 minutes, compare the current time with [`created_at()`](Connection.md#connection-age).
+
+```c++
+using namespace std::chrono_literals;
+
+tao::pq::connection_pool_options options;
+options.validate = []( const tao::pq::connection& c ) {
+   return std::chrono::steady_clock::now() - c.created_at() < 55min;
+};
+
+const auto pool = tao::pq::connection_pool::create( connection_info, options );
+```
+
+The pool checks the connection when it opens, before lending an idle connection, on return and during `erase_invalid()`.
+Built-in checks always run first. The callback runs only if they pass. Return `true` to accept the connection or `false` to discard it.
+
+- On checkout, the pool skips rejected idle connections. If none qualify, it tries to open one new connection.
+- If the new connection fails validation, checkout throws `tao::pq::error` without retrying. The connection never reaches a borrower.
+- On return or cleanup, a rejected connection is simply closed.
+- If the callback throws, the pool reports the exception through [`validation_failed`](#pool-lifecycle-events) and treats the connection as rejected. The callback exception never escapes, including during destruction.
+
+The example limits reuse. A borrower can hold a connection past the cutoff. Idle connections can remain open until the next checkout or cleanup.
+Call `erase_invalid()` periodically if idle connections should close sooner. Allow enough time for outstanding operations when choosing a cutoff for a firewall deadline.
+
+Keep the callback fast, nonblocking and thread-safe. It can run concurrently on different connections and always runs outside the pool mutex.
+Inspect only local state. Do not execute SQL, retain the connection or recursively borrow from or clean up the same pool.
+Make sure any captured references remain valid for the lifetime of the pool.
+For new and reused connections, validation runs before applying checkout defaults. On return it runs after clearing the borrower's callbacks.
+
+**Migration for derived pools** — The built-in validation method `v_is_valid()` is now final. Move additional checks into `connection_pool_options::validate` and pass the options to `create()`.
+
 ## Borrowing Connections
 
 When you need a connection, you simply call the `connection()`-method.
@@ -152,7 +197,7 @@ These observations can change between calls in a multithreaded application.
 
 ### Reuse checks
 
-The default pool checks the connection on return, before reuse and during [cleanup](#cleanup).
+The pool checks new connections before lending them. It checks existing connections on return, before reuse and during [cleanup](#cleanup).
 It discards a connection if any of the following conditions hold.
 
 - libpq reports a transaction status other than idle. This includes an active command, an open or failed transaction, and an unknown status.
@@ -204,11 +249,12 @@ Install callbacks on `log->connection_pool` to trace the pool itself. A connecti
 | `create_failed` | When creation throws after `create.before`, taoPQ calls `create_failed` instead of `create.result`. Use `std::current_exception()` to inspect the exception before taoPQ rethrows it. |
 | `borrow` | After applying defaults to a new or reused connection. |
 | `release` | When the last borrower releases the connection, before clearing callbacks and checking whether it can be reused. |
-| `discard` | When a connection fails validation on return, on checkout, or during `erase_invalid()`, or when the pool cannot store a returned connection. |
+| `validation_failed` | When the validation callback throws. Inspect the exception using `std::current_exception()`. Returning `false` skips this event. |
+| `discard` | When a connection fails validation during creation, on return, on checkout, or during `erase_invalid()`, or when the pool cannot store a returned connection. |
 
 Every callback receives a `const tao::pq::connection_pool&`. All except `create.before` and `create_failed` also receive a `const tao::pq::connection&`. Use these references only during the callback. Callbacks run outside the pool's locks, so they can inspect `size()` and `attached()`.
 
-A checkout uses one logger for creation and borrowing. Release and discard each use the pool's current logger. An invalid return emits both `release` and `discard`. Destroying the pool does not emit discard events for idle connections. Connections that outlive the pool no longer report lifecycle events.
+A checkout uses one logger for creation and borrowing. Release and discard each use the pool's current logger. A rejected new connection emits `discard` followed by `create_failed`, without `borrow` or `release`. An invalid return emits both `release` and `discard`. Destroying the pool does not emit discard events for idle connections. Connections that outlive the pool no longer report lifecycle events.
 
 ### Session State
 
@@ -240,7 +286,7 @@ A statement prepared in one session can be missing or have a different definitio
 
 ## Cleanup
 
-Call `erase_invalid()` to apply the [reuse checks](#reuse-checks) to idle connections. Borrowed connections are unaffected. The pool runs no background cleanup thread.
+Call `erase_invalid()` to apply the [reuse checks](#reuse-checks) to idle connections. Borrowed connections are unaffected. The pool runs no background cleanup thread. Cleanup checks one idle connection at a time. While it is being checked, that connection is temporarily unavailable and excluded from `size()`. Concurrent checkouts and returns can change which connections a cleanup pass examines.
 
 ```c++
 void tao::pq::connection_pool::erase_invalid();

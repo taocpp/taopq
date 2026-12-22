@@ -74,18 +74,15 @@ namespace
          return connection_pool::v_create();
       }
 
-      [[nodiscard]] auto v_is_valid( tao::pq::connection& c ) const noexcept -> bool override
-      {
-         return valid && connection_pool::v_is_valid( c );
-      }
-
    public:
-      bool valid = true;
       bool fail_creation = false;
    };
 
-   void check_lifecycle( const std::shared_ptr< test_connection_pool >& pool )
+   void check_lifecycle( const std::string& info )
    {
+      bool reject_next = false;
+      const auto validate = [ & ]( const auto& ) { return !std::exchange( reject_next, false ); };
+      const auto pool = tao::pq::connection_pool::create< test_connection_pool >( info, { .validate = validate } );
       std::vector< std::string > events;
       const auto log = std::make_shared< tao::pq::log >();
       auto& hooks = log->connection_pool;
@@ -139,22 +136,21 @@ namespace
       TEST_ASSERT( events == std::vector< std::string >{ "borrow", "release" } );
 
       events.clear();
-      pool->valid = false;
+      reject_next = true;
       pool->erase_invalid();
       TEST_ASSERT( events == std::vector< std::string >{ "discard" } );
-      pool->valid = true;
       TEST_ASSERT( pool->connection() );
       events.clear();
-      pool->valid = false;
+      reject_next = true;
       {
          const auto conn = pool->connection();
          TEST_ASSERT( events == std::vector< std::string >{ "discard", "create", "created", "borrow" } );
          events.clear();
          conn->reset_log_handler();
+         reject_next = true;
       }
       TEST_ASSERT( events == std::vector< std::string >{ "release", "discard" } );
       TEST_ASSERT( pool->empty() );
-      pool->valid = true;
       events.clear();
       {
          const auto conn = pool->connection();
@@ -164,6 +160,117 @@ namespace
          TEST_ASSERT( conn->log_handler() == log );
       }
       TEST_ASSERT( events == std::vector< std::string >{ "create", "created", "borrow", "new release" } );
+      pool->reset_log_handler();
+   }
+
+   void check_validation( const std::string& info )
+   {
+      using clock = std::chrono::steady_clock;
+      static_assert( std::is_same_v< decltype( &tao::pq::connection::created_at ), clock::time_point ( tao::pq::connection::* )() const noexcept > );
+      auto cutoff = clock::now();
+      int checks = 0;
+      bool cleaning = false;
+      std::weak_ptr< tao::pq::connection_pool > owner;
+      const auto validate = [ & ]( const tao::pq::connection& c ) {
+         ++checks;
+         // Taking the pool lock here must also work during erase_invalid().
+         if( cleaning ) {
+            TEST_ASSERT( owner.lock()->size() == 1 );
+         }
+         TEST_ASSERT( c.is_idle() );
+         TEST_ASSERT( c.pipeline_status() == tao::pq::pipeline_status::off );
+         return c.created_at() >= cutoff;
+      };
+      const auto pool = tao::pq::connection_pool::create( info, { .validate = validate } );
+      owner = pool;
+      auto conn = pool->connection();
+      const auto created = conn->created_at();
+      TEST_ASSERT( cutoff <= created && created <= clock::now() );
+      TEST_ASSERT( checks == 1 );
+      conn.reset();
+      TEST_ASSERT( checks == 2 );
+      pool->erase_invalid();
+      TEST_ASSERT( checks == 3 );
+      TEST_ASSERT( pool->size() == 1 );
+      conn = pool->connection();
+      TEST_ASSERT( checks == 4 );
+      TEST_ASSERT( conn->created_at() == created );
+
+      // Move the cutoff instead of waiting for a real connection to age.
+      cutoff = clock::time_point::max();
+      conn.reset();
+      TEST_ASSERT( checks == 5 );
+      TEST_ASSERT( pool->empty() );
+      cutoff = clock::time_point::min();
+      pool->execute( "BEGIN" );
+      TEST_ASSERT( checks == 6 );
+      TEST_ASSERT( pool->empty() );
+      pool->connection()->enter_pipeline_mode();
+      TEST_ASSERT( checks == 7 );
+      TEST_ASSERT( pool->empty() );
+
+      conn = pool->connection();
+      TEST_ASSERT( pool->connection() );
+      conn.reset();
+      TEST_ASSERT( pool->size() == 2 );
+      cleaning = true;
+      const auto before = checks;
+      pool->erase_invalid();
+      TEST_ASSERT( checks == before + 2 );
+      TEST_ASSERT( pool->size() == 2 );
+   }
+
+   void check_validation_failures( const std::string& info )
+   {
+      bool reject = true;
+      bool fail = false;
+      const auto validate = [ & ]( const auto& ) {
+         if( fail ) {
+            throw std::runtime_error( "validation failed" );
+         }
+         return !reject;
+      };
+      const auto pool = tao::pq::connection_pool::create( info, { .validate = validate } );
+      std::vector< std::string > events;
+      const auto log = std::make_shared< tao::pq::log >();
+      log->connection_pool.validation_failed = [ & ]( const auto&, const auto& ) {
+         TEST_ASSERT( std::current_exception() );
+         events.emplace_back( "exception" );
+         throw std::logic_error( "logging failed" );
+      };
+      log->connection_pool.discard = [ & ]( const auto&, const auto& ) { events.emplace_back( "discard" ); };
+      log->connection_pool.create_failed = [ & ]( const auto& ) { events.emplace_back( "failed" ); };
+      log->connection_pool.release = [ & ]( const auto&, const auto& ) { events.emplace_back( "release" ); };
+      log->connection_pool.borrow = [ & ]( const auto&, const auto& ) { events.emplace_back( "borrow" ); };
+      pool->set_log_handler( log );
+      try {
+         std::ignore = pool->connection();
+         TEST_FAILED;
+      }
+      catch( const tao::pq::error& ) {
+      }
+      TEST_ASSERT( events == std::vector< std::string >{ "discard", "failed" } );
+      TEST_ASSERT( pool->attached() == 0 );
+      TEST_ASSERT( pool->empty() );
+      events.clear();
+      reject = false;
+      {
+         const auto conn = pool->connection();
+         fail = true;
+      }
+      TEST_ASSERT( events == std::vector< std::string >{ "borrow", "release", "exception", "discard" } );
+      TEST_ASSERT( pool->empty() );
+      events.clear();
+      fail = false;
+      TEST_ASSERT( pool->connection() );
+      fail = true;
+      pool->erase_invalid();
+      TEST_ASSERT( events == std::vector< std::string >{ "borrow", "release", "exception", "discard" } );
+      TEST_ASSERT( pool->empty() );
+      events.clear();
+      TEST_THROWS( pool->connection() );
+      TEST_ASSERT( events == std::vector< std::string >{ "exception", "discard", "failed" } );
+      TEST_ASSERT( pool->attached() == 0 );
       pool->reset_log_handler();
    }
 
@@ -437,7 +544,9 @@ namespace
       // overwrite the default with an environment variable if needed
       const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
 
-      check_lifecycle( tao::pq::connection_pool::create< test_connection_pool >( connection_string ) );
+      check_lifecycle( connection_string );
+      check_validation( connection_string );
+      check_validation_failures( connection_string );
       check_callback_getters( tao::pq::connection_pool::create( connection_string ) );
       check_pool_logger( tao::pq::connection_pool::create( connection_string ) );
       check_ownership( connection_string );

@@ -109,6 +109,10 @@ namespace tao::pq::internal
       {
          // Attach only after the control block exists. Failed allocations are not returns.
          const std::shared_ptr< T > c{ v_create().release(), deleter() };
+         if( !this->v_is_valid( *c ) ) {
+            this->v_on_discard( *c );
+            return {};
+         }
          attach( c, this->weak_from_this() );
          return c;
       }
@@ -155,21 +159,25 @@ namespace tao::pq::internal
 
       void erase_invalid()
       {
-         std::list< std::shared_ptr< T > > deferred_delete;
-         {
-            const std::lock_guard lock( m_mutex );
-            auto it = m_items.begin();
-            while( it != m_items.end() ) {
-               if( !this->v_is_valid( **it ) ) {
-                  deferred_delete.splice( deferred_delete.end(), m_items, it++ );
+         // Rotate one entry at a time so other idle connections remain available.
+         // Bound the pass even when more connections are returned concurrently.
+         std::list< std::shared_ptr< T > > item;
+         for( auto remaining = size(); remaining != 0; --remaining ) {
+            {
+               const std::lock_guard lock( m_mutex );
+               if( m_items.empty() ) {
+                  break;
                }
-               else {
-                  ++it;
-               }
+               item.splice( item.end(), m_items, m_items.begin() );
             }
-         }
-         for( const auto& item : deferred_delete ) {
-            this->v_on_discard( *item );
+            if( this->v_is_valid( *item.front() ) ) {
+               const std::lock_guard lock( m_mutex );
+               m_items.splice( m_items.end(), item );
+            }
+            else {
+               this->v_on_discard( *item.front() );
+               item.clear();
+            }
          }
       }
    };

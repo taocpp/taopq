@@ -79,6 +79,7 @@ namespace tao::pq
          connection_event_t borrow;
          connection_event_t release;
          connection_event_t discard;
+         connection_event_t validation_failed;  // inspect std::current_exception()
 
       } connection_pool;
 

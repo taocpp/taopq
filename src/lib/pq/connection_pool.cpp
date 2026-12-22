@@ -9,6 +9,7 @@
 #include <utility>
 
 #include <tao/pq/connection.hpp>
+#include <tao/pq/exception.hpp>
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/poll.hpp>
 
@@ -17,6 +18,20 @@ namespace tao::pq
    auto connection_pool::v_create() const -> std::unique_ptr< pq::connection >
    {
       return std::make_unique< pq::connection >( pq::connection::private_key(), m_connection_info );
+   }
+
+   auto connection_pool::v_is_valid( pq::connection& c ) const noexcept -> bool
+   {
+      if( c.m_streaming_mode || !c.is_idle() || c.pipeline_status() != pipeline_status::off ) {
+         return false;
+      }
+      try {
+         return !m_options.validate || m_options.validate( c );
+      }
+      catch( ... ) {
+         internal::log_dispatch( log_handler(), &log::connection_pool ).invoke( &log::connection_pool_t::validation_failed, *this, c );
+         return false;
+      }
    }
 
    void connection_pool::v_on_return( pq::connection& c ) const noexcept
@@ -34,8 +49,9 @@ namespace tao::pq
       internal::log_dispatch( log_handler(), &log::connection_pool ).invoke( &log::connection_pool_t::discard, *this, c );
    }
 
-   connection_pool::connection_pool( const private_key /*unused*/, const std::string_view connection_info )
+   connection_pool::connection_pool( const private_key /*unused*/, const std::string_view connection_info, connection_pool_options options )
       : m_connection_info( connection_info ),
+        m_options( std::move( options ) ),
         m_poll( internal::poll )
    {}
 
@@ -49,6 +65,9 @@ namespace tao::pq
          logger.before( &log::connection_pool_t::create, *this );
          try {
             result = internal::pool< pq::connection >::create();
+            if( !result ) {
+               throw pq::error( "new connection failed pool validation" );
+            }
          }
          catch( ... ) {
             logger.invoke( &log::connection_pool_t::create_failed, *this );

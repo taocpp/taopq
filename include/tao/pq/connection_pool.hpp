@@ -25,11 +25,17 @@
 
 namespace tao::pq
 {
+   struct connection_pool_options
+   {
+      std::function< bool( const pq::connection& ) > validate;
+   };
+
    class connection_pool
       : public internal::pool< pq::connection >
    {
    private:
       const std::string m_connection_info;
+      const connection_pool_options m_options;
       std::optional< std::chrono::milliseconds > m_timeout;
       std::function< poll::callback > m_poll;
       mutable std::mutex m_log_mutex;
@@ -38,12 +44,8 @@ namespace tao::pq
    protected:
       [[nodiscard]] auto v_create() const -> std::unique_ptr< pq::connection > override;
 
-      [[nodiscard]] auto v_is_valid( pq::connection& c ) const noexcept -> bool override
-      {
-         return !c.m_streaming_mode && c.is_idle() && c.pipeline_status() == pipeline_status::off;
-      }
-
    private:
+      [[nodiscard]] auto v_is_valid( pq::connection& c ) const noexcept -> bool final;
       void v_on_return( pq::connection& c ) const noexcept final;
       void v_on_discard( pq::connection& c ) const noexcept final;
 
@@ -55,7 +57,7 @@ namespace tao::pq
       };
 
    public:
-      connection_pool( const private_key /*unused*/, const std::string_view connection_info );
+      connection_pool( const private_key /*unused*/, std::string_view connection_info, connection_pool_options options = {} );
 
       void get() const = delete;
 
@@ -63,6 +65,12 @@ namespace tao::pq
       [[nodiscard]] static auto create( const std::string_view connection_info ) -> std::shared_ptr< T >
       {
          return std::make_shared< T >( private_key(), connection_info );
+      }
+
+      template< typename T = connection_pool >
+      [[nodiscard]] static auto create( const std::string_view connection_info, connection_pool_options options ) -> std::shared_ptr< T >
+      {
+         return std::make_shared< T >( private_key(), connection_info, std::move( options ) );
       }
 
       [[nodiscard]] auto timeout() const noexcept -> decltype( auto )

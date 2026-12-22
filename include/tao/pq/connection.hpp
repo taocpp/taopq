@@ -66,6 +66,7 @@ namespace tao::pq
       friend class internal::top_level_subtransaction;
       friend class internal::nested_subtransaction;
 
+      const std::chrono::steady_clock::time_point m_created_at = std::chrono::steady_clock::now();
       std::unique_ptr< PGconn, decltype( &PQfinish ) > m_pgconn;
       transaction_base* m_current_transaction = nullptr;
       std::uint64_t m_savepoint_id = 0;
@@ -143,6 +144,11 @@ namespace tao::pq
       void operator=( connection&& ) = delete;
 
       [[nodiscard]] static auto create( const std::string& connection_info ) -> std::shared_ptr< connection >;
+
+      [[nodiscard]] auto created_at() const noexcept -> std::chrono::steady_clock::time_point
+      {
+         return m_created_at;
+      }
 
       [[nodiscard]] auto error_message() const -> const char*;
 
