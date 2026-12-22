@@ -21,6 +21,7 @@ endif()
 
 taopq_add_tests(unit
   binary
+  channel_name
   connection_info
   copy_parser
   getenv

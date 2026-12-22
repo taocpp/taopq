@@ -259,6 +259,43 @@ namespace
       pl->finish();
    }
 
+   void check_channels( connection& conn )
+   {
+      const auto channel = "Mixed \"case\" "s + std::string( 50, 'x' );
+      TEST_ASSERT( channel.size() == 63 );
+      int calls = 0;
+      conn.listen( channel, [ & ]( const char* ) { ++calls; } );
+      const auto original = conn.notification_handler( channel );
+      TEST_ASSERT( original );
+
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.send_query.before = []( const auto&... ) { TEST_FAILED; };
+      conn.set_log_handler( logger );
+      const auto reject = [ & ]( const std::string_view name ) {
+         const auto handler = []( const char* ) { TEST_FAILED; };
+         check_invalid( [ & ] { conn.listen( name ); } );
+         check_invalid( [ & ] { conn.listen( name, handler ); } );
+         check_invalid( [ & ] { conn.unlisten( name ); } );
+         check_invalid( [ & ] { conn.notify( name ); } );
+         check_invalid( [ & ] { conn.notify( name, "payload" ); } );
+         check_invalid( [ & ] { conn.set_notification_handler( name, handler ); } );
+         check_invalid( [ & ] { conn.set_notification_handler( name, {} ); } );
+         TEST_ASSERT( !conn.notification_handler( name ) );
+         conn.reset_notification_handler( name );
+         TEST_ASSERT( conn.notification_handler( channel ) == original );
+      };
+      reject( {} );
+      reject( "secret\0ignored"sv );
+      reject( channel + "x" );
+      conn.reset_log_handler();
+
+      conn.notify( channel );
+      conn.notify( channel, "payload" );
+      TEST_ASSERT( calls == 2 );
+      conn.unlisten( channel );
+      conn.reset_notification_handler( channel );
+   }
+
    void check_names( connection& conn )
    {
       const auto result = conn.execute( "SELECT 42 AS answer" );
@@ -296,6 +333,7 @@ namespace
       check_aliased_prepare( *conn );
       check_pipeline( *conn );
       check_names( *conn );
+      check_channels( *conn );
       char user[ 16 ] = "user";
       const char* algorithm = "scram-sha-256";
       TEST_ASSERT( conn->password( std::string( "password" ), user ).starts_with( "SCRAM-SHA-256$" ) );

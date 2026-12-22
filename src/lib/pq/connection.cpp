@@ -23,6 +23,7 @@
 #include <tao/pq/access_mode.hpp>
 #include <tao/pq/connection_status.hpp>
 #include <tao/pq/exception.hpp>
+#include <tao/pq/internal/channel_name.hpp>
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/poll.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
@@ -572,6 +573,7 @@ namespace tao::pq
 
    void connection::set_notification_handler( const std::string_view channel, std::function< void( const char* payload ) > handler )
    {
+      internal::check_channel_name( channel );
       if( !handler ) {
          reset_notification_handler( channel );
          return;
@@ -751,6 +753,7 @@ namespace tao::pq
 
    void connection::listen( const std::string_view channel )
    {
+      internal::check_channel_name( channel );
       connection::execute( std::format( "LISTEN {}", connection::escape_identifier( channel ).get() ) );
    }
 
@@ -763,16 +766,19 @@ namespace tao::pq
 
    void connection::unlisten( const std::string_view channel )
    {
+      internal::check_channel_name( channel );
       connection::execute( std::format( "UNLISTEN {}", connection::escape_identifier( channel ).get() ) );
    }
 
    void connection::notify( const std::string_view channel )
    {
+      internal::check_channel_name( channel );
       connection::execute( std::format( "NOTIFY {}", connection::escape_identifier( channel ).get() ) );
    }
 
    void connection::notify( const std::string_view channel, const std::string_view payload )
    {
+      internal::check_channel_name( channel );
       connection::execute( "SELECT pg_notify( $1, $2 )", channel, payload );
    }
 

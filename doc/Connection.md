@@ -340,6 +340,22 @@ For further details, check the documentation for the underlying [`PQtransactionS
 
 PostgreSQL provides a simple [interprocess communication mechanism➚](https://www.postgresql.org/docs/current/sql-notify.html) for a collection of applications accessing the same database.
 
+### Channel names
+
+Pass the channel name as text without SQL quoting. Names are case sensitive and may include spaces, punctuation, double quotes and non-ASCII characters.
+For example, `unlisten( "*" )` refers to the channel named `*`. Use `execute( "UNLISTEN *" )` to unsubscribe from every channel.
+
+taoPQ accepts **1 to 63 bytes** before SQL quoting, with no embedded NUL. The limit counts bytes in the supplied view, so a UTF-8 character can occupy several bytes.
+`listen()`, `unlisten()`, `notify()` and `set_notification_handler(channel, handler)` throw `std::invalid_argument` for invalid names before sending SQL or changing a registration.
+This also applies when the setter receives an empty handler. For an invalid name, `notification_handler(channel)` returns an empty snapshot and `reset_notification_handler(channel)` does nothing.
+
+These methods borrow the channel name for the call. Keep its storage alive and unchanged until the call returns. Registration stores a copy of the name.
+Validation covers the bytes visible in the `std::string_view`. A C string must be non-null and terminated, and conversion to a view stops at the first NUL. Pass an explicit length to check the entire buffer.
+
+The fixed limit matches PostgreSQL's [default identifier limit➚](https://www.postgresql.org/docs/current/sql-syntax-lexical.html#SQL-SYNTAX-IDENTIFIERS). PostgreSQL can truncate longer identifiers, causing a subscription to differ from its local handler name.
+taoPQ does not query the server limit or convert encodings during validation. Use matching client and server encodings, such as UTF-8, or ensure the name fits after conversion to the server encoding.
+On custom PostgreSQL builds, keep names within both the server's `max_identifier_length` and taoPQ's 63-byte limit.
+
 ### Sending Messages
 
 You can send events with the `notify()`-method, providing a channel name and optionally a payload as the second parameter.
@@ -348,8 +364,6 @@ You can send events with the `notify()`-method, providing a channel name and opt
 void tao::pq::connection::notify( const std::string_view channel );
 void tao::pq::connection::notify( const std::string_view channel, const std::string_view payload );
 ```
-
-:point_up: The channel name is case sensitive when using taoPQ's methods.
 
 ### Receiving Messages
 
