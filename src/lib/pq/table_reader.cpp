@@ -57,7 +57,12 @@ namespace tao::pq
    void table_reader::check_result()
    {
       const auto& c = m_transaction->connection();
-      m_columns = c->start_copy( result_status::copy_out );
+      const auto result = c->start_copy( result_status::copy_out );
+      m_columns = PQnfields( result.get() );
+      m_binary = PQbinaryTuples( result.get() ) != 0;
+      if( m_binary ) {
+         return;
+      }
       try {
          m_data = std::make_unique_for_overwrite< const char*[] >( m_columns );
       }
@@ -65,6 +70,13 @@ namespace tao::pq
          // COPY has started, but the reader destructor cannot run yet.
          c->invalidate();
          throw;
+      }
+   }
+
+   void table_reader::check_text_format() const
+   {
+      if( m_binary && m_transaction ) {
+         throw result_error( "typed COPY reading requires text format" );
       }
    }
 
@@ -95,6 +107,7 @@ namespace tao::pq
       if( m_buffer_size == 0 ) {
          return false;
       }
+      check_text_format();
       try {
          internal::parse_copy_row( { m_buffer.get(), m_buffer_size }, { m_data.get(), m_columns } );
       }

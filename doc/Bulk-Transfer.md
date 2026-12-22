@@ -103,7 +103,7 @@ while( reader.get_row() ) {
 }
 ```
 
-For separate reading and parsing, `get_raw_data()` returns a borrowed view of the unparsed COPY line. Copy the original bytes before calling `parse_data()`, which decodes the line in place without allocating on success.
+For separate reading and parsing of text rows, `get_raw_data()` returns a borrowed view of the unparsed COPY line. Copy the original bytes before calling `parse_data()`, which decodes the line in place without allocating on success.
 The view expires on the next read, cancellation, destruction of the reader or a parsing failure.
 
 `parse_data()` returns `true` for a successfully decoded row, including on repeated calls. It returns `false` when there is no buffered row.
@@ -113,6 +113,23 @@ Only call `row()` when `has_data()` is true.
 A local parse failure leaves COPY active. You can read the next row, call `cancel()` or let the destructor drain the transfer. The failed row cannot be retried.
 
 The span is empty before parsing, after cancellation and at the end of the transfer. Use `has_data()` to distinguish a parsed zero-column row from an unavailable row. Obtain a fresh span for each row. Copy any field values you need before the next read, cancellation or destruction of the reader.
+
+### Reading binary COPY data
+
+The reader detects `FORMAT binary` from PostgreSQL's initial COPY response. Use `get_raw_data()` to read the complete stream, including its binary header and trailer.
+Each nonempty view borrows a chunk of bytes that can contain embedded NULs. Use its size and consume or copy the bytes before the next read, cancellation or destruction of the reader.
+
+```c++
+tao::pq::table_reader reader( tr, "COPY users TO STDOUT WITH (FORMAT binary)" );
+for( auto chunk = reader.get_raw_data(); !chunk.empty(); chunk = reader.get_raw_data() ) {
+   process_bytes( chunk );
+}
+```
+
+During binary COPY, `get_row()`, iteration and container conversion throw `tao::pq::result_error` before fetching data.
+Calling `parse_data()` on a buffered binary chunk throws the same exception and leaves the view and its bytes intact.
+With no buffered data, `parse_data()` still returns `false`. You can continue reading raw bytes after a rejected typed operation.
+`has_data()` remains false and `raw_data()` stays empty because both describe decoded fields.
 
 ## Synopsis
 

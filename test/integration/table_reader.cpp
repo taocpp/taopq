@@ -21,9 +21,54 @@
 
 namespace
 {
+   void check_binary_copy( tao::pq::connection& connection )
+   {
+      const auto tr = connection.transaction();
+      tao::pq::table_reader reader( tr, "COPY (VALUES (42), (73)) TO STDOUT WITH (FORMAT binary)" );
+      TEST_ASSERT( reader.columns() == 1 );
+      TEST_ASSERT( !reader.parse_data() );
+      const auto reject = [ & ]( const auto& operation ) {
+         try {
+            operation();
+            TEST_FAILED;
+         }
+         catch( const tao::pq::result_error& e ) {
+            TEST_ASSERT( std::string_view( e.what() ) == "typed COPY reading requires text format" );
+            TEST_ASSERT( !reader.has_data() );
+            TEST_ASSERT( reader.raw_data().empty() );
+         }
+      };
+      reject( [ & ] { std::ignore = reader.get_row(); } );
+      reject( [ & ] { std::ignore = reader.begin(); } );
+      reject( [ & ] { std::ignore = reader.vector< int >(); } );
+
+      // Rejected typed reads must leave the entire binary stream available.
+      std::string data;
+      while( true ) {
+         const auto chunk = reader.get_raw_data();
+         if( chunk.empty() ) {
+            break;
+         }
+         const std::string original( chunk );
+         reject( [ & ] { std::ignore = reader.parse_data(); } );
+         TEST_ASSERT( chunk == original );
+         data.append( chunk );
+      }
+      TEST_ASSERT( !reader.parse_data() );
+      TEST_ASSERT( !reader.get_row() );
+
+      tr->execute( "CREATE TEMP TABLE binary_copy_test ( value INTEGER )" );
+      tao::pq::table_writer writer( tr, "COPY binary_copy_test FROM STDIN WITH (FORMAT binary)" );
+      writer.insert_raw( data );
+      TEST_ASSERT( writer.commit() == 2 );
+      TEST_ASSERT( tr->execute( "SELECT sum(value) FROM binary_copy_test" ).as< int >() == 115 );
+      tr->rollback();
+   }
+
    void run()
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+      check_binary_copy( *connection );
       connection->execute( "DROP TABLE IF EXISTS tao_table_reader_test" );
       connection->execute( "CREATE TABLE tao_table_reader_test ( a INTEGER NOT NULL, b DOUBLE PRECISION, c TEXT )" );
 

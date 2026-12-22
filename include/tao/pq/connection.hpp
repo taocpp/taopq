@@ -112,7 +112,7 @@ namespace tao::pq
       void finish_prepared_command( int sent, std::chrono::steady_clock::time_point end );
       void consume_empty_result( const std::chrono::steady_clock::time_point end );
 
-      auto start_copy( result_status expected ) -> int;
+      [[nodiscard]] auto start_copy( result_status expected ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
 
       enum class copy_end
       {

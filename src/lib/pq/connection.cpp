@@ -329,7 +329,7 @@ namespace tao::pq
       return result;
    }
 
-   auto connection::start_copy( const result_status expected ) -> int
+   auto connection::start_copy( const result_status expected ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >
    {
       const auto end = timeout_end();
       std::unique_ptr< PGresult, decltype( &PQclear ) > result( nullptr, &PQclear );
@@ -340,7 +340,7 @@ namespace tao::pq
          }
          const auto status = static_cast< result_status >( PQresultStatus( result.get() ) );
          if( status == expected ) {
-            return PQnfields( result.get() );
+            return result;
          }
          if( status == result_status::copy_in ) {
             result = finish_copy( copy_end::abort, end );

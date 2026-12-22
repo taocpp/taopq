@@ -40,8 +40,10 @@ namespace tao::pq
       std::size_t m_buffer_size = 0;
       std::unique_ptr< const char*[] > m_data;
       bool m_has_data = false;
+      bool m_binary = false;
 
       void check_result();
+      void check_text_format() const;
 
    private:
       template< statement_type S, parameter_type... As >
@@ -81,6 +83,7 @@ namespace tao::pq
 
       [[nodiscard]] auto get_row() -> bool
       {
+         check_text_format();
          std::ignore = get_raw_data();
          return parse_data();
       }
