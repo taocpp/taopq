@@ -683,16 +683,17 @@ namespace tao::pq
       return id;
    }
 
-   void connection::deallocate_impl( const std::string_view name )
+   void connection::deallocate_impl( const prepared id )
    {
-      prepared::check_name( name );
+      if( id.name().empty() ) {
+         throw std::invalid_argument( "empty prepared statement name" );
+      }
       if( pipeline_status() != pq::pipeline_status::off ) {
          throw std::logic_error( "cannot deallocate a statement in pipeline mode" );
       }
-      const std::string id( name );
       const auto end = timeout_end();
-      const auto send = [ & ] { return PQsendClosePrepared( m_pgconn.get(), id.c_str() ); };
-      const auto sent = internal::connection_log( m_log ).call( &events::send_close_prepared, *this, send, id.c_str() );
+      const auto send = [ & ] { return PQsendClosePrepared( m_pgconn.get(), id.name().c_str() ); };
+      const auto sent = internal::connection_log( m_log ).call( &events::send_close_prepared, *this, send, id.name().c_str() );
       finish_prepared_command( sent, end );
    }
 

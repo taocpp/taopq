@@ -28,10 +28,47 @@ namespace
       }
    }
 
+   void check_deallocate( tao::pq::connection& conn )
+   {
+      const auto target = conn.prepare( "close_a", "SELECT 1" );
+      const auto other = conn.prepare( "close_b", "SELECT 2" );
+      auto name = target.name();
+      auto id = target;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.send_close_prepared.before = [ & ]( const auto&, const char* sent ) {
+         TEST_ASSERT( sent == target.name() );
+         name.back() = 'b';
+         id = other;
+      };
+
+      conn.set_log_handler( logger );
+      conn.deallocate( name );
+      conn.reset_log_handler();
+      TEST_ASSERT( name == other.name() );
+      check_missing( [ & ] { conn.execute( target ); } );
+
+      conn.prepare( target.name(), "SELECT 1" );
+      id = target;
+      conn.set_log_handler( logger );
+      conn.deallocate( id );
+      conn.reset_log_handler();
+      TEST_ASSERT( id.name() == other.name() );
+      check_missing( [ & ] { conn.execute( target ); } );
+      TEST_ASSERT( conn.execute( other ).as< int >() == 2 );
+
+      // Exercise both overloads with rvalues. Neither may consume its argument.
+      conn.deallocate( static_cast< std::string&& >( name ) );
+      TEST_ASSERT( name == other.name() );
+      check_missing( [ & ] { conn.execute( other ); } );
+      conn.deallocate( static_cast< tao::pq::prepared&& >( id ) );
+      TEST_ASSERT( id.name() == other.name() );
+   }
+
    void run()
    {
       const auto info = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       const auto conn = tao::pq::connection::create( info );
+      check_deallocate( *conn );
       const auto begin = conn->prepare( "BEGIN", "SELECT 42" );
       TEST_ASSERT( begin.name() == "BEGIN" );
 

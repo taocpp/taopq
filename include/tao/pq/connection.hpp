@@ -6,7 +6,6 @@
 #define TAO_PQ_CONNECTION_HPP
 
 #include <chrono>
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -16,7 +15,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <utility>
 
 #include <libpq-fe.h>
@@ -109,7 +107,7 @@ namespace tao::pq
 
       [[nodiscard]] auto get_result( const std::chrono::steady_clock::time_point end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
       auto prepare_impl( prepared id, const char* statement ) -> prepared;
-      void deallocate_impl( std::string_view name );
+      void deallocate_impl( prepared id );
       [[nodiscard]] auto password_impl( const char* passwd, const char* user, const char* algorithm ) -> std::string;
       void finish_prepared_command( int sent, std::chrono::steady_clock::time_point end );
       void consume_empty_result( const std::chrono::steady_clock::time_point end );
@@ -262,17 +260,12 @@ namespace tao::pq
       template< text_type T >
       void deallocate( T&& name )
       {
-         if constexpr( std::same_as< std::remove_cvref_t< T >, std::string_view > ) {
-            deallocate_impl( name );
-         }
-         else {
-            deallocate_impl( internal::checked_c_str( name ) );
-         }
+         deallocate_impl( prepared( name ) );
       }
 
       void deallocate( const prepared& id )
       {
-         deallocate_impl( id.name() );
+         deallocate_impl( id );
       }
 
       template< statement_type S, parameter_type... As >

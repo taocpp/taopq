@@ -295,7 +295,12 @@ For a `std::string_view`, `prepare()` and `deallocate()` use exactly the supplie
 For example, `deallocate( std::string_view( "lookup_suffix", 6 ) )` closes `lookup`.
 An embedded NUL within the range is invalid. Types that only convert implicitly to a view must supply the view explicitly.
 
-All overloads validate the name, send a PostgreSQL [Close message➚](https://www.postgresql.org/docs/current/protocol-flow.html#PROTOCOL-FLOW-EXT-QUERY) using `PQsendClosePrepared`, and wait for completion.
+`deallocate()` takes its own copy of the validated name, even when passed an rvalue string or prepared identifier.
+Changing the original argument in a logging callback cannot change which statement is closed.
+Passing a moved-from identifier with an empty name throws `std::invalid_argument`.
+As with `prepare()`, copying the name can throw an allocation exception before the pipeline mode check.
+
+Both overloads send a PostgreSQL [Close message➚](https://www.postgresql.org/docs/current/protocol-flow.html#PROTOCOL-FLOW-EXT-QUERY) using `PQsendClosePrepared` and wait for completion.
 Closing a valid name that is already absent succeeds, even inside a transaction.
 You can safely repeat the call as long as the name has not been reused. If it has, the same identifier closes the newly prepared statement.
 Executing a missing statement still throws `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`).
@@ -526,7 +531,7 @@ The following `.before` callbacks on `log->connection` run just before the corre
 A successful `send_prepare.result`, `send_close_prepared.result` or `cancel.result` means libpq sent the request. The server's response arrives separately through `get_result.result`. Executing a prepared statement triggers `send_query_prepared`.
 
 The SQL text and prepared names passed to `.before` callbacks are borrowed. Copy them into a `std::string` to retain them.
-Leave the [caller's statement](Statement.md#statement-types) unchanged, even if the callback has a mutable reference to it.
+Leave [borrowed statement storage](Statement.md#statement-types) unchanged, even if the callback has a mutable reference to it.
 
 ### Logging Query Parameters
 

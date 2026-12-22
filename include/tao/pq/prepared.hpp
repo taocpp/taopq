@@ -20,8 +20,6 @@ namespace tao::pq
    class prepared final
    {
    private:
-      friend class connection;
-
       std::string m_name;
 
       static void check_name( std::string_view name );

@@ -181,6 +181,8 @@ namespace
          check_invalid( [ & ] { conn.deallocate( name ); } );
       };
       reject( "prefix\0suffix" );
+      reject( "" );
+      reject( "invalid name" );
       const auto embedded = "prefix\0suffix"s;
       reject( embedded );
       const char* missing = nullptr;
@@ -188,9 +190,17 @@ namespace
       char unterminated[] = { 'a', 'b' };
       reject( unterminated );
       check_invalid( [ & ] { conn.deallocate( std::string_view( embedded ) ); } );
+      check_invalid( [ & ] { conn.deallocate( std::string_view{} ); } );
+
+      auto source = id;
+      const auto moved = static_cast< prepared&& >( source );
+      // A moved-from string is valid but need not be empty.
+      if( source.name().empty() ) {
+         check_invalid( [ & ] { conn.deallocate( source ); } );
+      }
 
       conn.reset_log_handler();
-      TEST_ASSERT( conn.execute( id ).as< int >() == 42 );
+      TEST_ASSERT( conn.execute( moved ).as< int >() == 42 );
       conn.deallocate( buffer );
       const auto replacement = conn.prepare( std::string( "prefix" ), "SELECT 17" );
       TEST_ASSERT( conn.execute( replacement ).as< int >() == 17 );
