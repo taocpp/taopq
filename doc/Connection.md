@@ -439,11 +439,13 @@ connection->set_notification_handler(
    } );
 ```
 
-The notification, channel name and payload are borrowed for the callback. Copy any bytes you need to retain.
-Capturing the connection by shared ownership can create a cycle and prevent its return to a pool.
+The notification, channel name and payload are borrowed for the callback. Copy any bytes you need to retain, including data stored in an exception.
+Keep objects captured by reference alive for every invocation. Resetting a handler does not cancel an invocation already selected for delivery.
+An application that retains a handler snapshot can still invoke it later.
+
+Capturing the connection by shared ownership can create a cycle and prevent its return to a pool. Use a weak pointer as in the example above.
 taoPQ keeps the connection alive during delivery, even if a callback releases the last external owner.
 For a pooled connection this also delays its return until delivery has finished.
-Keep any other objects used by the callbacks alive independently.
 
 ### Using a connection during notification delivery
 
@@ -502,6 +504,19 @@ void tao::pq::connection::handle_notifications();
 ```c++
 void tao::pq::connection::get_notifications();
 ```
+
+### Ownership of saved notification exceptions
+
+During automatic delivery the connection owns the saved exception through a `std::exception_ptr`.
+If that exception owns a `std::shared_ptr` to the connection, the two keep each other alive.
+The same cycle can arise indirectly through a transaction that still owns the connection, even if the handler captured only a weak pointer.
+Removing the handler leaves the saved exception in place.
+
+Prefer exceptions that own just the diagnostic data they need. For example, copy the payload into a `std::string` instead of storing a pointer or view into the notification.
+If the exception needs to refer back to the connection, store a `std::weak_ptr` and check the result of `lock()` before use.
+
+`take_notification_exception()` breaks the cycle by clearing the connection's copy.
+If the exception owns the connection, the pool must still wait until all copies of the exception pointer are released and any active exception handling has finished.
 
 ### Event Loop
 

@@ -489,6 +489,9 @@ In `initialize`, `validate` and pool lifecycle logging callbacks, use the suppli
 
 For a callback installed by a borrower, use a `std::weak_ptr` obtained from that checkout if the callback needs to refer back to the connection. It expires when the last owner releases the checkout. Capturing a shared pointer to the connection creates an ownership cycle that prevents its return to the pool.
 
+A [saved notification exception](Connection.md#ownership-of-saved-notification-exceptions) that owns the connection can also keep it checked out indefinitely.
+The pool can clear pending exceptions only once the connection is returned. Take the exception before releasing the checkout and avoid retaining the connection in the exception itself.
+
 ### Pool-Wide Logging
 
 The same [logging exception policy](Connection.md#logging) applies to pool-wide and connection-specific handlers.

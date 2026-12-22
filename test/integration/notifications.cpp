@@ -773,6 +773,60 @@ namespace
       c.unlisten( channel );
    }
 
+   void check_exception_ownership( tao::pq::connection_pool& pool )
+   {
+      struct owning_failure
+      {
+         std::shared_ptr< tao::pq::connection > connection;
+      };
+
+      constexpr std::string_view channel = "taopq_ownership";
+      auto c = pool.connection();
+      const std::weak_ptr< tao::pq::connection > checkout = c;
+      // Only the saved exception owns the checkout after the caller releases it.
+      c->listen( channel, [ checkout ]( const char* ) { throw owning_failure{ checkout.lock() }; } );
+      c->notify( channel );
+      c->reset_notification_handler( channel );
+      c.reset();
+      TEST_ASSERT( !checkout.expired() && pool.statistics().borrowed == 1 );
+      {
+         const auto failure = checkout.lock()->take_notification_exception();
+         TEST_ASSERT( failure && !checkout.expired() );
+         try {
+            std::rethrow_exception( failure );
+         }
+         catch( const owning_failure& e ) {
+            TEST_ASSERT( e.connection == checkout.lock() );
+            TEST_ASSERT( !e.connection->take_notification_exception() );
+         }
+      }
+      TEST_ASSERT( checkout.expired() && pool.size() == 1 );
+
+      // An exception with an owned payload and a weak reference can outlive the checkout.
+      struct payload_failure
+      {
+         std::string payload;
+         std::weak_ptr< tao::pq::connection > connection;
+      };
+      c = pool.try_borrow();
+      TEST_ASSERT( c );
+      c->set_notification_handler( channel, [ weak = std::weak_ptr( c ) ]( const char* payload ) {
+         throw payload_failure{ payload, weak };
+      } );
+      c->notify( channel, "copied" );
+      const auto failure = c->take_notification_exception();
+      TEST_ASSERT( failure );
+      c->unlisten( channel );
+      c.reset();
+      TEST_ASSERT( pool.size() == 1 );
+      try {
+         std::rethrow_exception( failure );
+      }
+      catch( const payload_failure& e ) {
+         TEST_ASSERT( e.payload == "copied" && e.connection.expired() );
+      }
+   }
+
    void check_pooled_delivery( tao::pq::connection_pool& pool, tao::pq::connection& sender )
    {
       constexpr std::string_view channel = "taopq_delivery";
@@ -854,6 +908,7 @@ namespace
       check_commit_notifications( connection );
       check_notification_timeout( *connection, *tao::pq::connection::create( connection_string ) );
       check_delivery_recovery( *connection, *tao::pq::connection::create( connection_string ) );
+      check_exception_ownership( *tao::pq::connection_pool::create( connection_string ) );
       check_pooled_delivery( *tao::pq::connection_pool::create( connection_string ), *connection );
 
       TEST_EXECUTE( connection->set_notification_handler( handle_notification ) );
