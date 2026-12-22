@@ -508,8 +508,10 @@ Each callback receives a const reference to the object named by its group. For e
 | Callback | When it runs |
 | --- | --- |
 | `connection.timeout` | The wait times out, just before taoPQ closes the connection. |
-| `connection.invalidated` | taoPQ has closed the connection after a timeout or failed COPY or pipeline cleanup. |
+| `connection.invalidated` | taoPQ has closed the connection after a timeout, uncertain commit or failed cleanup. |
 | `transaction.commit_rolled_back` | PostgreSQL returns a `ROLLBACK` command tag for `COMMIT`, before `commit()` throws `tao::pq::commit_rolled_back`. |
+| `transaction.commit_outcome_unknown` | taoPQ cannot determine the outcome of `COMMIT`, before `commit()` throws `tao::pq::transaction_outcome_unknown`. |
+| `transaction.commit_cleanup_failed` | The outcome is known, but draining the response failed or the connection did not return to idle. |
 | `transaction.destructor_rollback_failed` | An automatic rollback fails. |
 | `pipeline.destructor_finish_failed` | The destructor cannot exit pipeline mode. |
 | `table_reader.destructor_cleanup_failed` | Draining unread rows fails or the final COPY response reports a server error. |
@@ -517,6 +519,12 @@ Each callback receives a const reference to the object named by its group. For e
 | `large_object.destructor_close_failed` | The destructor cannot close a [large object descriptor](Large-Object.md#logging). |
 
 Use `std::current_exception()` inside a destructor failure callback to inspect the cleanup exception. If the destructor runs during stack unwinding, the original application exception continues to propagate.
+
+For a [top-level commit](Transaction.md#committing-a-transaction), `transaction.commit_outcome_unknown` and `transaction.commit_cleanup_failed` are mutually exclusive.
+Both receive a `const tao::pq::transaction&` after `connection.invalidated` and before the transaction releases its connection.
+Inside `commit_outcome_unknown`, `std::current_exception()` gives you the original cause that taoPQ will nest in `transaction_outcome_unknown`.
+Inside `commit_cleanup_failed`, it gives you the cleanup exception. The confirmed outcome still determines what the caller sees.
+For example, a confirmed commit returns normally. A confirmed rollback triggers `transaction.commit_rolled_back` after `transaction.commit_cleanup_failed`, then throws `tao::pq::commit_rolled_back`.
 
 Invalidation is reported once per connection. For example, a timeout while aborting a writer emits `connection.timeout`, `connection.invalidated`, then `table_writer.destructor_cleanup_failed`. A reader that consumes a complete error response can report a cleanup failure while leaving the connection open. Normal connection destruction and pool eviction do not emit `connection.invalidated`.
 

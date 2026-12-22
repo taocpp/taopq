@@ -170,6 +170,7 @@ taoPQ does not retry the transaction or send a subsequent rollback.
 
 Once PostgreSQL has confirmed the outcome, a failure while consuming the rest of the response closes the connection and preserves the outcome.
 For example, `commit()` returns normally after a confirmed commit even if the connection must be discarded.
+Use the [transaction logging callbacks](Connection.md#failure-and-cleanup-events) to distinguish an uncertain outcome (`commit_outcome_unknown`) from a cleanup failure after confirmation (`commit_cleanup_failed`).
 
 These rules apply to `commit()` on a top-level database transaction, including one created by `direct()->subtransaction()`.
 Releasing a nested savepoint, executing manual `COMMIT` SQL and executing statements in autocommit mode do not use this exception classification.

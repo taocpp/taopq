@@ -56,6 +56,8 @@ namespace
    static_assert( std::is_invocable_v< decltype( log_types::connection.get_result.result ), const tao::pq::connection&, const PGresult* > );
    static_assert( std::is_invocable_v< decltype( log_types::connection.notification ), const tao::pq::connection&, const tao::pq::notification& > );
    static_assert( std::is_invocable_v< decltype( log_types::transaction.commit_rolled_back ), const tao::pq::transaction& > );
+   static_assert( std::is_invocable_v< decltype( log_types::transaction.commit_outcome_unknown ), const tao::pq::transaction& > );
+   static_assert( std::is_invocable_v< decltype( log_types::transaction.commit_cleanup_failed ), const tao::pq::transaction& > );
    static_assert( std::is_invocable_v< decltype( log_types::transaction.destructor_rollback_failed ), const tao::pq::transaction& > );
    static_assert( std::is_invocable_v< decltype( log_types::pipeline.destructor_finish_failed ), const tao::pq::pipeline& > );
    static_assert( std::is_invocable_v< decltype( log_types::table_reader.destructor_cleanup_failed ), const tao::pq::table_reader& > );

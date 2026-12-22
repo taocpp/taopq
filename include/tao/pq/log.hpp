@@ -120,6 +120,8 @@ namespace tao::pq
 
          callback_t destructor_rollback_failed;  // inspect std::current_exception()
          callback_t commit_rolled_back;
+         callback_t commit_outcome_unknown;  // inspect std::current_exception()
+         callback_t commit_cleanup_failed;   // inspect std::current_exception()
 
       } transaction;
 

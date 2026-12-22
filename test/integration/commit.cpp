@@ -13,6 +13,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <tao/pq.hpp>
 
@@ -24,9 +25,21 @@ namespace
    static_assert( !std::derived_from< transaction_outcome_unknown, sql_error > );
 
    template< typename Cause >
-   void check_unknown( const std::shared_ptr< transaction >& tr )
+   void check_unknown( const std::shared_ptr< transaction >& tr, const std::shared_ptr< tao::pq::log >& logger = std::make_shared< tao::pq::log >() )
    {
       const auto conn = tr->connection();
+      std::vector< std::string > events;
+      std::exception_ptr cause;
+      logger->connection.invalidated = [ & ]( const auto& ) { events.emplace_back( "invalidated" ); };
+      logger->transaction.commit_cleanup_failed = []( const auto& ) { TEST_FAILED; };
+      logger->transaction.commit_outcome_unknown = [ & ]( const transaction& current ) {
+         TEST_ASSERT( &current == tr.get() );
+         TEST_ASSERT( !current.connection()->is_open() );
+         cause = std::current_exception();
+         events.emplace_back( "unknown" );
+         throw std::runtime_error( "logging failed" );
+      };
+      conn->set_log_handler( logger );
       try {
          tr->commit();
          TEST_FAILED;
@@ -42,6 +55,14 @@ namespace
       TEST_ASSERT( !tr->connection() );
       TEST_ASSERT( !conn->is_open() );
       TEST_THROWS( tr->commit() );
+      conn->reset_log_handler();
+      TEST_ASSERT( events == std::vector< std::string >{ "invalidated", "unknown" } );
+      TEST_ASSERT( cause );
+      try {
+         std::rethrow_exception( cause );
+      }
+      catch( const Cause& ) {
+      }
    }
 
    void check_lost_confirmation( const std::string& info )
@@ -119,8 +140,7 @@ namespace
             TEST_ASSERT( PQsendQuery( raw, "RESET statement_timeout" ) == 1 );
          }
       };
-      conn->set_log_handler( logger );
-      check_unknown< error >( tr );
+      check_unknown< error >( tr, logger );
    }
 
    void check_server_error( const std::string& info, const std::string& state )
@@ -151,21 +171,45 @@ namespace
       }
    }
 
-   void check_cleanup_failure( const std::string& info, const bool aborted )
+   enum class cleanup_fault
+   {
+      extra_result,
+      not_idle
+   };
+
+   void check_cleanup_failure( const std::string& info, const bool aborted, const cleanup_fault fault )
    {
       const auto conn = connection::create( info );
       const auto tr = conn->transaction();
       if( aborted ) {
          TEST_THROWS( tr->execute( "SELECT 1 / 0" ) );
       }
-      // Replace the final null separator with an extra result after the command tag.
       const auto logger = std::make_shared< tao::pq::log >();
+      std::vector< std::string > events;
+      std::exception_ptr failure;
+      logger->connection.invalidated = [ & ]( const auto& ) { events.emplace_back( "invalidated" ); };
+      logger->transaction.commit_outcome_unknown = []( const auto& ) { TEST_FAILED; };
+      logger->transaction.commit_cleanup_failed = [ & ]( const transaction& current ) {
+         TEST_ASSERT( &current == tr.get() );
+         TEST_ASSERT( !current.connection()->is_open() );
+         failure = std::current_exception();
+         events.emplace_back( "cleanup failed" );
+         throw std::runtime_error( "logging failed" );
+      };
+      logger->transaction.commit_rolled_back = [ & ]( const auto& ) { events.emplace_back( "rolled back" ); };
       bool injected = false;
       logger->connection.get_result.result = [ & ]( const auto&, const PGresult* result ) {
          if( !injected && result && PQresultStatus( result ) == PGRES_COMMAND_OK ) {
+            // After confirmation, leave either an unread result or an open transaction.
             auto* raw = conn->underlying_raw_ptr();
             TEST_ASSERT( PQgetResult( raw ) == nullptr );
-            TEST_ASSERT( PQsendQuery( raw, "SELECT 1" ) == 1 );
+            if( fault == cleanup_fault::extra_result ) {
+               TEST_ASSERT( PQsendQuery( raw, "SELECT 1" ) == 1 );
+            }
+            else {
+               PQclear( PQexec( raw, "BEGIN" ) );
+               TEST_ASSERT( PQtransactionStatus( raw ) == PQTRANS_INTRANS );
+            }
             injected = true;
          }
       };
@@ -178,6 +222,19 @@ namespace
          TEST_ASSERT( aborted );
       }
       TEST_ASSERT( injected );
+      if( aborted ) {
+         TEST_ASSERT( events == std::vector< std::string >{ "invalidated", "cleanup failed", "rolled back" } );
+      }
+      else {
+         TEST_ASSERT( events == std::vector< std::string >{ "invalidated", "cleanup failed" } );
+      }
+      TEST_ASSERT( failure );
+      try {
+         std::rethrow_exception( failure );
+      }
+      catch( const std::runtime_error& e ) {
+         TEST_ASSERT( std::string( e.what() ).contains( fault == cleanup_fault::extra_result ? "unexpected result status" : "connection not idle" ) );
+      }
       TEST_ASSERT( !conn->is_open() );
       TEST_ASSERT( !tr->connection() );
    }
@@ -193,8 +250,9 @@ namespace
       check_server_error( info, "08007" );
       check_server_error( info, "40003" );
       check_server_error( info, "40001" );
-      check_cleanup_failure( info, false );
-      check_cleanup_failure( info, true );
+      check_cleanup_failure( info, false, cleanup_fault::extra_result );
+      check_cleanup_failure( info, true, cleanup_fault::extra_result );
+      check_cleanup_failure( info, false, cleanup_fault::not_idle );
    }
 }  // namespace
 

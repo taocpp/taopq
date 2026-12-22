@@ -437,6 +437,8 @@ namespace
          events.emplace_back( "rolled back" );
          throw std::runtime_error( "logging failed" );
       };
+      log->transaction.commit_outcome_unknown = []( const auto& ) { TEST_FAILED; };
+      log->transaction.commit_cleanup_failed = []( const auto& ) { TEST_FAILED; };
       log->pipeline.destructor_finish_failed = cleanup( "pipeline" );
       log->table_reader.destructor_cleanup_failed = cleanup( "reader" );
       log->table_writer.destructor_cleanup_failed = cleanup( "writer" );

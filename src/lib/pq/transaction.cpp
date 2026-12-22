@@ -210,6 +210,7 @@ namespace tao::pq
       }
       catch( ... ) {
          m_connection->invalidate();
+         internal::log_dispatch( m_connection->log_handler(), &log::transaction ).invoke( &log::transaction_t::commit_outcome_unknown, *this );
          std::throw_with_nested( pq::transaction_outcome_unknown( "transaction outcome unknown after COMMIT" ) );
       }
 
@@ -217,11 +218,12 @@ namespace tao::pq
       try {
          m_connection->consume_empty_result( end );
          if( !m_connection->is_idle() ) {
-            m_connection->invalidate();
+            throw pq::error( "connection not idle after COMMIT" );
          }
       }
       catch( ... ) {
          m_connection->invalidate();
+         internal::log_dispatch( m_connection->log_handler(), &log::transaction ).invoke( &log::transaction_t::commit_cleanup_failed, *this );
       }
       if( outcome == commit_outcome::rejected ) {
          internal::throw_sqlstate( result.get() );
