@@ -8,11 +8,6 @@ We assume that you are familiar with how transactions work on PostgreSQL and in 
 ```c++
 namespace tao::pq
 {
-   namespace internal
-   {
-      struct statement;
-   }
-
    class connection;
    class pipeline;
    class result;
@@ -36,8 +31,8 @@ namespace tao::pq
       auto pipeline() -> std::shared_ptr< pq::pipeline >;
 
       // asynchronous statement execution
-      template< typename... As >
-      void send( const internal::statement statement, As&&... as );
+      template< statement_type S, parameter_type... As >
+      void send( S&& statement, As&&... as );
 
       // asynchronous result retrieval
       auto get_result( std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now() ) -> result;
@@ -46,12 +41,8 @@ namespace tao::pq
       void set_chunk_mode( int rows );
 
       // synchronous statement execution
-      template< typename... As >
-      auto execute( const internal::statement statement, As&&... as )
-      {
-         send( statement, std::forward< As >( as )... );
-         return get_result();
-      }
+      template< statement_type S, parameter_type... As >
+      auto execute( S&& statement, As&&... as ) -> result;
 
       // finalize
       void commit();
@@ -64,7 +55,7 @@ namespace tao::pq
 }
 ```
 
-:point_up: Note that `tao::pq::internal::statement` is explained in the [Statement](Statement.md) chapter.
+See [statement types](Statement.md#statement-types) for the accepted SQL and prepared statement arguments.
 
 ## Creating Transactions
 

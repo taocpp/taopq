@@ -41,6 +41,14 @@ namespace
       }
    }
 
+   struct unexpected_parameter
+   {
+      [[nodiscard]] auto to_taopq() const -> int
+      {
+         TEST_FAILED;
+      }
+   };
+
    void check_sql( connection& conn )
    {
       const auto logger = std::make_shared< tao::pq::log >();
@@ -65,6 +73,7 @@ namespace
          const auto tr = conn.direct();
          check_invalid( [ & ] { tr->execute( sql ); } );
          check_invalid( [ & ] { tr->send( sql ); } );
+         check_invalid( [ & ] { tr->send( sql, unexpected_parameter{} ); } );
          check_invalid( [ & ] { const table_reader reader( tr, sql ); } );
          check_invalid( [ & ] { const table_writer writer( tr, sql ); } );
       }
@@ -82,6 +91,23 @@ namespace
       const char* pointer = "SELECT 43\0ignored";
       TEST_ASSERT( conn.execute( pointer ).as< int >() == 43 );
       TEST_ASSERT( conn.execute( std::string( "SELECT 44" ) ).as< int >() == 44 );
+   }
+
+   void check_pipeline( connection& conn )
+   {
+      conn.prepare( "add_one", "SELECT $1::integer + 1" );
+      const auto pl = conn.pipeline();
+      char sql[ 64 ] = "SELECT $1::integer + $2::integer";
+      const parameter< 1 > params( 40 );
+      pl->send( sql, params, 1 );
+      pl->send( prepared( "add_one" ), 41 );
+      pl->send( std::string( "SELECT 43" ) );
+      pl->sync();
+      TEST_ASSERT( pl->get_result().as< int >() == 41 );
+      TEST_ASSERT( pl->get_result().as< int >() == 42 );
+      TEST_ASSERT( pl->get_result().as< int >() == 43 );
+      pl->consume_sync();
+      pl->finish();
    }
 
    void check_names( connection& conn )
@@ -108,6 +134,7 @@ namespace
 
       const auto conn = connection::create( info );
       check_sql( *conn );
+      check_pipeline( *conn );
       check_names( *conn );
       const auto invalid = "secret\0ignored"s;
       check_invalid( [ & ] { std::ignore = conn->password( invalid, "user" ); } );

@@ -32,6 +32,7 @@
 #include <tao/pq/poll.hpp>
 #include <tao/pq/prepared.hpp>
 #include <tao/pq/result_status.hpp>
+#include <tao/pq/statement_type.hpp>
 #include <tao/pq/transaction.hpp>
 #include <tao/pq/transaction_base.hpp>
 #include <tao/pq/transaction_status.hpp>
@@ -252,10 +253,11 @@ namespace tao::pq
          deallocate( id.name() );
       }
 
-      template< parameter_type... As >
-      auto execute( const internal::statement statement, As&&... as )
+      template< statement_type S, parameter_type... As >
+      auto execute( S&& statement, As&&... as )
       {
-         return direct()->execute( statement, std::forward< As >( as )... );
+         const internal::statement checked( statement );
+         return direct()->execute_impl( checked, std::forward< As >( as )... );
       }
 
       void listen( const std::string_view channel );

@@ -23,6 +23,7 @@
 #include <tao/pq/parameter.hpp>
 #include <tao/pq/parameter_traits.hpp>
 #include <tao/pq/result.hpp>
+#include <tao/pq/statement_type.hpp>
 
 namespace tao::pq
 {
@@ -108,45 +109,55 @@ namespace tao::pq
 
 #endif
 
-   public:
-      [[nodiscard]] auto connection() const noexcept -> const std::shared_ptr< pq::connection >&
-      {
-         return m_connection;
-      }
+      template< typename... As >
+      static constexpr bool valid_parameter_count = ( parameter_type_dynamic< As > || ... ) || internal::parameter_size< std::decay_t< As >... > <= PQ_QUERY_PARAM_MAX_LIMIT;
 
-      void send( const internal::statement statement )
+      void send_impl( const internal::statement statement )
       {
          send_params( statement, 0, nullptr, nullptr, nullptr, nullptr );
       }
 
       template< parameter_type_direct... As >
-         requires( ( 0 + ... + parameter_traits< std::decay_t< As > >::columns ) <= PQ_QUERY_PARAM_MAX_LIMIT )
-      void send( const internal::statement statement, As&&... as )
+         requires valid_parameter_count< As... >
+      void send_impl( const internal::statement statement, As&&... as )
       {
          send_traits( statement, parameter_traits< std::decay_t< As > >( std::forward< As >( as ) )... );
       }
 
       template< parameter_type... As >
          requires( parameter_type_dynamic< As > || ... )
-      void send( const internal::statement statement, As&&... as )
+      void send_impl( const internal::statement statement, As&&... as )
       {
          // Dynamic lists may have unused capacity. Binding checks the actual column count.
          constexpr auto capacity = std::min< std::size_t >( internal::parameter_size< As... >, PQ_QUERY_PARAM_MAX_LIMIT );
          if constexpr( capacity == PQ_QUERY_PARAM_MAX_LIMIT ) {
             // A full-size parameter list takes several megabytes.
             const auto p = std::make_unique< parameter< capacity > >( std::forward< As >( as )... );
-            send( statement, *p );
+            send_impl( statement, *p );
          }
          else {
             const parameter< capacity > p( std::forward< As >( as )... );
-            send( statement, p );
+            send_impl( statement, p );
          }
       }
 
       template< parameter_type_dynamic A >
-      void send( const internal::statement statement, A&& p )
+      void send_impl( const internal::statement statement, A&& p )
       {
          send_params( statement, p.m_size, p.m_types, p.m_values, p.m_lengths, p.m_formats );
+      }
+
+   public:
+      [[nodiscard]] auto connection() const noexcept -> const std::shared_ptr< pq::connection >&
+      {
+         return m_connection;
+      }
+
+      template< statement_type S, parameter_type... As >
+         requires valid_parameter_count< As... >
+      void send( S&& statement, As&&... as )
+      {
+         send_impl( internal::statement( statement ), std::forward< As >( as )... );
       }
 
       void set_single_row_mode();

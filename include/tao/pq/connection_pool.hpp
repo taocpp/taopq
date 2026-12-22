@@ -24,6 +24,7 @@
 #include <tao/pq/parameter.hpp>
 #include <tao/pq/poll.hpp>
 #include <tao/pq/result.hpp>
+#include <tao/pq/statement_type.hpp>
 
 namespace tao::pq
 {
@@ -172,10 +173,11 @@ namespace tao::pq
       [[nodiscard]] auto snapshot() const -> connection_pool_snapshot;
       void erase_invalid();
 
-      template< parameter_type... As >
-      auto execute( const internal::statement statement, As&&... as )
+      template< statement_type S, parameter_type... As >
+      auto execute( S&& statement, As&&... as )
       {
-         return connection()->direct()->execute( statement, std::forward< As >( as )... );
+         const internal::statement checked( statement );
+         return connection()->direct()->execute_impl( checked, std::forward< As >( as )... );
       }
    };
 

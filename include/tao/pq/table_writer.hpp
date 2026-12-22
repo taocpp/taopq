@@ -18,6 +18,7 @@
 #include <tao/pq/internal/gen.hpp>
 #include <tao/pq/internal/statement.hpp>
 #include <tao/pq/parameter_traits.hpp>
+#include <tao/pq/statement_type.hpp>
 #include <tao/pq/transaction.hpp>
 
 namespace tao::pq
@@ -54,14 +55,20 @@ namespace tao::pq
       void check_result();
       void abort_copy() noexcept;
 
-   public:
-      template< typename... As >
+   private:
+      template< parameter_type... As >
       table_writer( const std::shared_ptr< transaction >& transaction, const internal::statement statement, As&&... as )
          : m_transaction( pq::transaction::acquire_guard( transaction ) )
       {
-         m_transaction->send( statement, std::forward< As >( as )... );
+         m_transaction->send_impl( statement, std::forward< As >( as )... );
          check_result();
       }
+
+   public:
+      template< statement_type S, parameter_type... As >
+      table_writer( const std::shared_ptr< transaction >& transaction, S&& statement, As&&... as )
+         : table_writer( transaction, internal::statement( statement ), std::forward< As >( as )... )
+      {}
 
       ~table_writer();
 

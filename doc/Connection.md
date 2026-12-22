@@ -10,7 +10,6 @@ namespace tao::pq
 {
    namespace internal
    {
-      struct statement;
       struct zsv;  // zero-terminated string view
    }
 
@@ -114,11 +113,8 @@ namespace tao::pq
       void deallocate( const prepared& id );
 
       // direct statement execution
-      template< typename... As >
-      auto execute( const internal::statement statement, As&&... as )
-      {
-         return direct()->execute( statement, std::forward< As >( as )... );
-      }
+      template< statement_type S, parameter_type... As >
+      auto execute( S&& statement, As&&... as ) -> result;
 
       // listen/notify support
       void listen( const std::string_view channel );

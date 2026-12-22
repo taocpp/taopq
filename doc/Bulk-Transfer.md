@@ -104,18 +104,13 @@ The span is empty before parsing, after cancellation and at the end of the trans
 ```c++
 namespace tao::pq
 {
-   namespace internal
-   {
-      struct statement;
-   }
-
    class transaction;
 
    class table_writer final
    {
    public:
-      template< typename... As >
-      table_writer( const std::shared_ptr< transaction >& transaction, const internal::statement statement, As&&... as );
+      template< statement_type S, parameter_type... As >
+      table_writer( const std::shared_ptr< transaction >& transaction, S&& statement, As&&... as );
 
       ~table_writer();
 
@@ -143,8 +138,8 @@ namespace tao::pq
    public:
       class const_iterator;
 
-      template< typename... As >
-      table_reader( const std::shared_ptr< transaction >& transaction, const internal::statement statement, As&&... as );
+      template< statement_type S, parameter_type... As >
+      table_reader( const std::shared_ptr< transaction >& transaction, S&& statement, As&&... as );
 
       ~table_reader();
 

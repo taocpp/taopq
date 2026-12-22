@@ -2,12 +2,15 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include <tao/pq/statement_type.hpp>
+
 #include <tao/pq/prepared.hpp>
 
 #include "utils/macros.hpp"
 
 #include <concepts>
 #include <cstddef>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -20,9 +23,24 @@ namespace
    using tao::pq::prepared;
    using namespace tao::pq::literals;
 
-   template< typename Target, typename Statement >
-   concept can_execute = requires( Target& target, const Statement& statement ) {
-      target.execute( statement );
+   template< typename S, bool Expected >
+   consteval auto check_statement_type() -> bool
+   {
+      using namespace tao::pq;
+      static_assert( statement_type< S > == Expected );
+      static_assert( requires( connection& c, S&& s ) { c.execute( std::forward< S >( s ) ); } == Expected );
+      static_assert( requires( connection_pool& pool, S&& s ) { pool.execute( std::forward< S >( s ) ); } == Expected );
+      static_assert( requires( transaction& tr, S&& s ) { tr.execute( std::forward< S >( s ) ); } == Expected );
+      static_assert( requires( transaction& tr, S&& s ) { tr.send( std::forward< S >( s ) ); } == Expected );
+      static_assert( requires( pipeline& pl, S&& s ) { pl.send( std::forward< S >( s ) ); } == Expected );
+      static_assert( std::constructible_from< table_reader, const std::shared_ptr< transaction >&, S > == Expected );
+      static_assert( std::constructible_from< table_writer, const std::shared_ptr< transaction >&, S > == Expected );
+      return true;
+   }
+
+   struct implicit_sql
+   {
+      operator const char*() const;
    };
 
    static_assert( std::copyable< prepared > );
@@ -31,12 +49,21 @@ namespace
    static_assert( !std::convertible_to< const char*, prepared > );
    static_assert( !std::convertible_to< prepared, std::string > );
    static_assert( !std::convertible_to< prepared, const char* > );
-   static_assert( can_execute< tao::pq::connection, prepared > );
-   static_assert( can_execute< tao::pq::transaction, prepared > );
-   static_assert( can_execute< tao::pq::connection_pool, prepared > );
-   static_assert( can_execute< tao::pq::connection_pool, std::string > );
-   static_assert( !can_execute< tao::pq::connection, std::nullptr_t > );
-   static_assert( !can_execute< tao::pq::connection, std::string_view > );
+   static_assert( check_statement_type< prepared, true >() );
+   static_assert( check_statement_type< const prepared&, true >() );
+   static_assert( check_statement_type< std::string, true >() );
+   static_assert( check_statement_type< const std::string&, true >() );
+   static_assert( check_statement_type< char*, true >() );
+   static_assert( check_statement_type< const char*, true >() );
+   static_assert( check_statement_type< char ( & )[ 32 ], true >() );
+   static_assert( check_statement_type< decltype( "SELECT 1" ), true >() );
+   static_assert( check_statement_type< std::nullptr_t, false >() );
+   static_assert( check_statement_type< std::string_view, false >() );
+   static_assert( check_statement_type< implicit_sql, false >() );
+   static_assert( check_statement_type< volatile char*, false >() );
+   static_assert( check_statement_type< const char ( & )[], false >() );
+   static_assert( check_statement_type< tao::pq::internal::statement, false >() );
+   static_assert( check_statement_type< tao::pq::internal::zsv, false >() );
 
    void check_invalid( const auto& make_name )
    {

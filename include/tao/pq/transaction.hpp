@@ -13,6 +13,7 @@
 
 #include <tao/pq/internal/statement.hpp>
 #include <tao/pq/parameter.hpp>
+#include <tao/pq/statement_type.hpp>
 #include <tao/pq/transaction_base.hpp>
 
 namespace tao::pq
@@ -23,11 +24,21 @@ namespace tao::pq
       : public transaction_base
    {
    private:
+      friend class connection;
+      friend class connection_pool;
       friend class table_reader;
       friend class table_writer;
 
       [[nodiscard]] static auto acquire_guard( const std::shared_ptr< transaction >& parent ) -> std::shared_ptr< transaction >;
       void rollback_impl();
+
+      template< parameter_type... As >
+      auto execute_impl( const internal::statement statement, As&&... as )
+      {
+         const auto start = std::chrono::steady_clock::now();
+         transaction_base::send_impl( statement, std::forward< As >( as )... );
+         return transaction_base::get_result( start );
+      }
 
    protected:
       using transaction_base::transaction_base;
@@ -46,12 +57,10 @@ namespace tao::pq
       [[nodiscard]] auto subtransaction() -> std::shared_ptr< transaction >;
       [[nodiscard]] auto pipeline() -> std::shared_ptr< pq::pipeline >;
 
-      template< parameter_type... As >
-      auto execute( const internal::statement statement, As&&... as )
+      template< statement_type S, parameter_type... As >
+      auto execute( S&& statement, As&&... as )
       {
-         const auto start = std::chrono::steady_clock::now();
-         transaction_base::send( statement, std::forward< As >( as )... );
-         return transaction_base::get_result( start );
+         return execute_impl( internal::statement( statement ), std::forward< As >( as )... );
       }
 
       void commit();

@@ -14,11 +14,6 @@ A reused connection retains its [PostgreSQL session state](#session-state), so s
 ```c++
 namespace tao::pq
 {
-   namespace internal
-   {
-      struct statement;
-   }
-
    namespace poll
    {
       enum class status
@@ -106,11 +101,8 @@ namespace tao::pq
       auto add_connection() -> bool;
 
       // direct statement execution
-      template< typename... As >
-      auto execute( const internal::statement statement, As&&... as )
-      {
-         return connection()->execute( statement, std::forward< As >( as )... );
-      }
+      template< statement_type S, parameter_type... As >
+      auto execute( S&& statement, As&&... as ) -> result;
 
       // checks whether the pool contains idle connections
       auto empty() const noexcept
@@ -134,7 +126,7 @@ namespace tao::pq
 }
 ```
 
-:point_up: Note that `tao::pq::internal::statement` is explained in the [Statement](Statement.md) chapter.
+See [statement types](Statement.md#statement-types) for the accepted SQL and prepared statement arguments.
 
 ## Creating Connection Pools
 

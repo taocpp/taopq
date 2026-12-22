@@ -8,24 +8,39 @@ Use `execute()` on a transaction, connection, or connection pool to send a state
 All three accept ordinary SQL or a [prepared statement identifier](#prepared-statements).
 
 ```c++
-template< typename... As >
-auto connection::execute( internal::statement statement, As&&... as ) -> result;
+template< statement_type S, parameter_type... As >
+auto connection::execute( S&& statement, As&&... as ) -> result;
 
-template< typename... As >
-auto transaction::execute( internal::statement statement, As&&... as ) -> result;
+template< statement_type S, parameter_type... As >
+auto transaction::execute( S&& statement, As&&... as ) -> result;
 
-template< typename... As >
-auto connection_pool::execute( internal::statement statement, As&&... as ) -> result;
+template< statement_type S, parameter_type... As >
+auto connection_pool::execute( S&& statement, As&&... as ) -> result;
 ```
 
 The method takes the statement itself as its first parameter, followed by additional parameters that will be passed to the SQL statement.
 It returns a `tao::pq::result`, documented in the [Result](Result.md) chapter.
 If statement execution fails, an exception is thrown as documented in the [Error Handling](Error-Handling.md) chapter.
 
-### `tao::pq::internal::zsv`
+### Statement types
 
-Use a string literal, `const char*` or `std::string` for SQL. The internal `statement` type also accepts a `tao::pq::prepared` identifier and keeps the execution mode explicit.
-Both `statement` and `zsv` borrow their input for the duration of the call. Store the original string or identifier if you need to reuse it.
+The `tao::pq::statement_type` concept is available from `<tao/pq/statement_type.hpp>` and `<tao/pq.hpp>`.
+It constrains the statement argument of `execute()`, transaction and pipeline `send()`, and the `table_reader` and `table_writer` constructors.
+
+* Ordinary SQL accepts `std::string`, `char*`, `const char*` and fixed-size character arrays, including string literals.
+* Only a [`tao::pq::prepared` identifier](#prepared-statements) selects prepared execution.
+
+```c++
+using namespace tao::pq::literals;
+
+conn->execute( "SELECT 42" );
+conn->prepare( "lookup", "SELECT $1::integer" );
+conn->execute( "lookup"_prepared, 42 );
+```
+
+The statement is borrowed only for the call. Temporaries are safe, including when results are retrieved later.
+For reuse, keep the SQL string or prepared identifier. Code using the old internal wrappers or a type with an implicit string conversion
+should pass a supported type directly. Let the compiler deduce the statement type and parameter types.
 
 ### Text arguments
 
