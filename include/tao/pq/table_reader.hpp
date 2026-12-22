@@ -32,7 +32,9 @@ namespace tao::pq
 {
    class table_reader final
    {
-   protected:
+   private:
+      friend class table_row;
+
       std::shared_ptr< transaction > m_transaction;
       std::size_t m_columns = 0;
       std::unique_ptr< char, decltype( &PQfreemem ) > m_buffer;
@@ -40,15 +42,10 @@ namespace tao::pq
       std::unique_ptr< const char*[] > m_data;
       bool m_has_data = false;
       bool m_binary = false;
+      bool m_busy = true;
 
       void check_result();
       void check_text_format() const;
-
-   private:
-      friend class table_row;
-
-      bool m_busy = true;
-
       [[nodiscard]] auto read_data() -> std::string_view;
       void parse_buffer();
 

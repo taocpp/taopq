@@ -22,9 +22,9 @@ namespace tao::pq
 {
    class table_reader;
 
-   class table_row
+   class table_row final
    {
-   protected:
+   private:
       friend class table_field;
       friend class table_reader;
 

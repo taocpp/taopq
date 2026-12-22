@@ -61,6 +61,11 @@ namespace
                            !std::ranges::output_range< Range, Value >;
    // clang-format on
 
+   static_assert( std::is_final_v< pq::table_row > );
+   static_assert( !std::default_initializable< pq::table_row > );
+   static_assert( !std::constructible_from< pq::table_row, pq::table_reader&, std::size_t, std::size_t > );
+   static_assert( std::copyable< pq::table_row > );
+
    static_assert( indexed_range< pq::result, pq::row > );
    static_assert( indexed_range< pq::row, pq::field > );
    static_assert( indexed_range< pq::table_row, pq::table_field > );
@@ -224,6 +229,10 @@ namespace
       TEST_ASSERT( copy == reader.end() );
       TEST_ASSERT( current != reader.cend() );
       check_fields( *current );
+      pq::table_row::const_iterator field;
+      field = current->slice( 1, 3 ).slice( 1, 2 ).begin();
+      TEST_ASSERT( field->as< int >() == 3 );
+      TEST_ASSERT( field[ 1 ].as< int >() == 4 );
       current++;
       TEST_ASSERT( current->get< int >( 0 ) == 5 );
       TEST_ASSERT( ++current == reader.end() );

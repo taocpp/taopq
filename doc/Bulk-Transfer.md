@@ -82,6 +82,9 @@ Like `row`, `table_row` models `std::ranges::view` and `std::ranges::borrowed_ra
 
 ### Row access and bounds
 
+`table_row` is now `final`. Obtain a row from `reader.row()` or a reader iterator and use `slice()` to select columns.
+If you previously derived from `table_row`, store a copy of the view as a member instead. Copying the view borrows the same fields and does not extend their lifetime.
+
 `reader.row()` requires a successfully parsed row. It throws `std::logic_error` before the first row, between a raw read and parsing, after a parsing failure, during binary COPY and after cancellation or completion.
 Dereferencing a reader iterator without a current row, including the end iterator, also throws `std::logic_error`. These operations are no longer `noexcept`.
 
@@ -308,7 +311,7 @@ namespace tao::pq
       }
    };
 
-   class table_row
+   class table_row final
    {
    public:
       using value_type = table_field;
