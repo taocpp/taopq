@@ -40,7 +40,7 @@ namespace tao::pq
    auto table_row::get( const std::size_t column ) const -> const char*
    {
       ensure_column( column );
-      return m_reader->raw_data()[ m_offset + column ];
+      return m_reader->fields()[ m_offset + column ];
    }
 
    auto table_row::at( const std::size_t column ) const -> table_field

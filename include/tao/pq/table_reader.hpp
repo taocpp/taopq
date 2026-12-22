@@ -39,8 +39,8 @@ namespace tao::pq
       std::size_t m_columns = 0;
       std::unique_ptr< char, decltype( &PQfreemem ) > m_buffer;
       std::size_t m_buffer_size = 0;
-      std::unique_ptr< const char*[] > m_data;
-      bool m_has_data = false;
+      std::unique_ptr< const char*[] > m_fields;
+      bool m_has_row = false;
       bool m_binary = false;
       bool m_busy = true;
 
@@ -51,7 +51,7 @@ namespace tao::pq
 
       void ensure_row() const
       {
-         if( !has_data() ) {
+         if( !has_row() ) {
             throw std::logic_error( "COPY reader has no current row" );
          }
       }
@@ -90,18 +90,18 @@ namespace tao::pq
       // note: the following API is experimental and subject to change
 
       [[nodiscard]] auto get_raw_data() -> std::string_view;
-      [[nodiscard]] auto parse_data() -> bool;
+      [[nodiscard]] auto parse_row() -> bool;
 
       [[nodiscard]] auto get_row() -> bool;
 
-      [[nodiscard]] auto has_data() const noexcept -> bool
+      [[nodiscard]] auto has_row() const noexcept -> bool
       {
-         return m_has_data;
+         return m_has_row;
       }
 
-      [[nodiscard]] auto raw_data() const noexcept -> std::span< const char* const >
+      [[nodiscard]] auto fields() const noexcept -> std::span< const char* const >
       {
-         return { m_data.get(), m_has_data ? m_columns : 0 };
+         return { m_fields.get(), m_has_row ? m_columns : 0 };
       }
 
       [[nodiscard]] auto row() -> table_row

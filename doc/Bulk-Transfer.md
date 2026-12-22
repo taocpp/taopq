@@ -116,9 +116,9 @@ After a successful drain you can continue using the same transaction. A later se
 ### Reader callbacks
 
 While a reader is reading, parsing, cancelling or draining COPY, callbacks must leave that reader alive and let the operation finish.
-Recursive calls to `get_raw_data()`, `parse_data()`, `get_row()` or `cancel()` on the same reader throw `std::logic_error` before changing its state.
+Recursive calls to `get_raw_data()`, `parse_row()`, `get_row()` or `cancel()` on the same reader throw `std::logic_error` before changing its state.
 This includes reads triggered by `begin()`, iterator advancement and container conversion.
-You can still inspect `columns()`, `has_data()` and `raw_data()`. A row being read becomes available only after parsing succeeds.
+You can still inspect `columns()`, `has_row()` and `fields()`. A row being read becomes available only after parsing succeeds.
 
 The [logging mechanism](Connection.md#logging) suppresses uncaught exceptions from logging callbacks, so the outer operation continues.
 An exception escaping a custom polling callback propagates to the caller during a read. The reader releases its reentrancy guard even when an exception escapes.
@@ -138,26 +138,49 @@ If taoPQ cannot consume the final COPY response, it closes the connection.
 
 ### Accessing COPY fields directly
 
-The experimental `table_reader::raw_data()` API returns a read-only `std::span< const char* const >` by value. It previously returned a reference to a vector. Code that used `capacity()` should use `reader.columns()` for the expected field count.
+The experimental COPY reader interface distinguishes encoded bytes from decoded fields. Update existing calls using the following names. The old names have no compatibility aliases.
+
+| Previous name | Current name | Purpose |
+|---|---|---|
+| `parse_data()` | `parse_row()` | Decode the buffered text row without advancing |
+| `has_data()` | `has_row()` | Check whether a parsed row is available |
+| `raw_data()` | `fields()` | Borrow the current row's decoded field pointers |
+
+`fields()` returns a read-only `std::span< const char* const >` by value. Code that used `capacity()` on the former vector should use `reader.columns()` for the expected field count.
 
 For text COPY the reader owns one pointer slot per column and reuses those slots for every row. After a successful `get_row()`, the span borrows those slots and each non-null pointer borrows bytes from the reader's buffer. SQL `NULL` is represented by `nullptr`. An empty string has a non-null pointer to a terminating zero.
 
 ```c++
 while( reader.get_row() ) {
-   for( const char* field : reader.raw_data() ) {
+   for( const char* field : reader.fields() ) {
       std::cout << ( field ? field : "NULL" ) << '\n';
    }
 }
 ```
 
-For separate reading and parsing of text rows, `get_raw_data()` returns a borrowed view of the unparsed COPY line. Copy the original bytes before calling `parse_data()`, which decodes the line in place without allocating on success.
+For separate reading and parsing, `get_raw_data()` advances the stream and returns a borrowed view of the encoded COPY line, including its final newline. An empty view indicates the end of the stream.
+Calling `get_raw_data()` or `get_row()` again advances past that line even if you have yet to parse it.
+To decode the buffered line, call `parse_row()`. It modifies the buffer in place without allocating on success. Copy the original bytes first if you need to keep them.
 The view expires on the next read, cancellation, destruction of the reader or a parsing failure.
 
-`parse_data()` returns `true` for a successfully decoded row, including on repeated calls. It returns `false` when there is no buffered row.
-It is no longer `noexcept`. On malformed input it throws `tao::pq::result_error` and discards the failed row. Then `has_data()` is false, `raw_data()` is empty and another `parse_data()` returns `false`.
-Only call `row()` when `has_data()` is true.
+```c++
+while( true ) {
+   const auto line = reader.get_raw_data();
+   if( line.empty() ) {
+      break;
+   }
+   const std::string original( line );
+   if( reader.parse_row() ) {
+      process( original, reader.fields() );
+   }
+}
+```
 
-The span is empty before parsing, after cancellation and at the end of the transfer. Use `has_data()` to distinguish a parsed zero-column row from an unavailable row. Obtain a fresh span for each row. Copy any field values you need before the next read, cancellation or destruction of the reader.
+`parse_row()` returns `true` for a successfully decoded row, including on repeated calls. It returns `false` when there is no buffered row.
+On malformed input it throws `tao::pq::result_error` and discards the failed row. Then `has_row()` is false, `fields()` is empty and another `parse_row()` returns `false`.
+Only call `row()` when `has_row()` is true.
+
+The span is empty before parsing, after cancellation and at the end of the transfer. Use `has_row()` to distinguish a parsed zero-column row from an unavailable row. Obtain a fresh span for each row. Copy any field values you need before the next read, cancellation or destruction of the reader.
 
 ### Reading binary COPY data
 
@@ -172,9 +195,9 @@ for( auto chunk = reader.get_raw_data(); !chunk.empty(); chunk = reader.get_raw_
 ```
 
 During binary COPY, `get_row()`, iteration and container conversion throw `tao::pq::result_error` before fetching data.
-Calling `parse_data()` on a buffered binary chunk throws the same exception and leaves the view and its bytes intact.
-With no buffered data, `parse_data()` still returns `false`. You can continue reading raw bytes after a rejected typed operation.
-`has_data()` remains false and `raw_data()` stays empty because both describe decoded fields.
+Calling `parse_row()` on a buffered binary chunk throws the same exception and leaves the view and its bytes intact.
+With no buffered data, `parse_row()` still returns `false`. You can continue reading raw bytes after a rejected typed operation.
+`has_row()` remains false and `fields()` stays empty because both describe decoded fields.
 
 ## Synopsis
 
@@ -230,12 +253,12 @@ namespace tao::pq
       auto columns() const noexcept -> std::size_t;
 
       auto get_raw_data() -> std::string_view;
-      bool parse_data();
+      bool parse_row();
 
       bool get_row();
-      bool has_data() const noexcept;
+      bool has_row() const noexcept;
 
-      auto raw_data() const noexcept
+      auto fields() const noexcept
          -> std::span< const char* const >;
 
       auto row() -> table_row;

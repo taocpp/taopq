@@ -42,7 +42,7 @@ namespace
       TEST_ASSERT( reader.columns() == 1 );
       expect_exception< std::logic_error >( [ & ] { reader.cancel(); } );
       expect_exception< std::logic_error >( [ & ] { std::ignore = reader.get_raw_data(); } );
-      expect_exception< std::logic_error >( [ & ] { std::ignore = reader.parse_data(); } );
+      expect_exception< std::logic_error >( [ & ] { std::ignore = reader.parse_row(); } );
       expect_exception< std::logic_error >( [ & ] { std::ignore = reader.get_row(); } );
       expect_exception< std::logic_error >( [ & ] { std::ignore = reader.begin(); } );
    }
@@ -56,8 +56,8 @@ namespace
       const auto logger = std::make_shared< tao::pq::log >();
       logger->connection.get_copy_data.result = [ & ]( const auto&, int bytes ) {
          if( bytes > 0 ) {
-            TEST_ASSERT( !reader.has_data() );
-            TEST_ASSERT( reader.raw_data().empty() );
+            TEST_ASSERT( !reader.has_row() );
+            TEST_ASSERT( reader.fields().empty() );
             check_nested_operations( reader );
             ++reads;
          }
@@ -68,7 +68,7 @@ namespace
       };
       connection.set_log_handler( logger );
       TEST_ASSERT( reader.get_raw_data() == "first\n" );
-      TEST_ASSERT( reader.parse_data() );
+      TEST_ASSERT( reader.parse_row() );
       TEST_ASSERT( reader.row().as< std::string_view >() == "first" );
       TEST_ASSERT( reader.get_row() );
       TEST_ASSERT( reader.row().as< std::string_view >() == "second row" );
@@ -160,7 +160,7 @@ namespace
       expect_exception< std::logic_error >( [ & ] { std::ignore = field.get(); } );
       expect_exception< std::logic_error >( [ & ] { std::ignore = field.is_null(); } );
       expect_exception< std::logic_error >( [ & ] { std::ignore = field.as< int >(); } );
-      TEST_ASSERT( reader.parse_data() );
+      TEST_ASSERT( reader.parse_row() );
       TEST_ASSERT( reader.row().get< int >( 2 ) == 6 );
       TEST_ASSERT( !reader.get_row() );
       expect_exception< std::logic_error >( [ & ] { std::ignore = reader.row(); } );
@@ -173,7 +173,7 @@ namespace
       tao::pq::table_reader reader( tr, "COPY (VALUES (42), (73)) TO STDOUT WITH (FORMAT binary)" );
       TEST_ASSERT( reader.columns() == 1 );
       expect_exception< std::logic_error >( [ & ] { std::ignore = reader.row(); } );
-      TEST_ASSERT( !reader.parse_data() );
+      TEST_ASSERT( !reader.parse_row() );
       const auto reject = [ & ]( const auto& operation ) {
          try {
             operation();
@@ -181,8 +181,8 @@ namespace
          }
          catch( const tao::pq::result_error& e ) {
             TEST_ASSERT( std::string_view( e.what() ) == "typed COPY reading requires text format" );
-            TEST_ASSERT( !reader.has_data() );
-            TEST_ASSERT( reader.raw_data().empty() );
+            TEST_ASSERT( !reader.has_row() );
+            TEST_ASSERT( reader.fields().empty() );
          }
       };
       reject( [ & ] { std::ignore = reader.get_row(); } );
@@ -197,11 +197,11 @@ namespace
             break;
          }
          const std::string original( chunk );
-         reject( [ & ] { std::ignore = reader.parse_data(); } );
+         reject( [ & ] { std::ignore = reader.parse_row(); } );
          TEST_ASSERT( chunk == original );
          data.append( chunk );
       }
-      TEST_ASSERT( !reader.parse_data() );
+      TEST_ASSERT( !reader.parse_row() );
       TEST_ASSERT( !reader.get_row() );
 
       tr->execute( "CREATE TEMP TABLE binary_copy_test ( value INTEGER )" );
@@ -230,9 +230,9 @@ namespace
 
       tao::pq::table_reader reader( tr, statement );
       expect_exception< tao::pq::result_error >( [ & ] { std::ignore = reader.vector< std::string >(); } );
-      TEST_ASSERT( !reader.has_data() );
-      TEST_ASSERT( reader.raw_data().empty() );
-      TEST_ASSERT( !reader.parse_data() );
+      TEST_ASSERT( !reader.has_row() );
+      TEST_ASSERT( reader.fields().empty() );
+      TEST_ASSERT( !reader.parse_row() );
       expect_exception< std::logic_error >( [ & ] { tr->execute( "SELECT 1" ); } );
       TEST_ASSERT( reader.vector< std::string >() == std::vector< std::string >{ "after" } );
       TEST_ASSERT( tr->execute( "SELECT 42" ).as< int >() == 42 );
@@ -240,7 +240,7 @@ namespace
       // Conversion fails after parsing, so the caller can still inspect the current row.
       tao::pq::table_reader numbers( tr, "COPY (VALUES ('1'), ('bad'), ('3')) TO STDOUT" );
       expect_exception< tao::pq::conversion_error >( [ & ] { std::ignore = numbers.vector< int >(); } );
-      TEST_ASSERT( numbers.has_data() );
+      TEST_ASSERT( numbers.has_row() );
       TEST_ASSERT( numbers.row().as< std::string_view >() == "bad" );
       TEST_ASSERT( numbers.vector< int >() == std::vector< int >{ 3 } );
       tr->commit();
@@ -323,16 +323,37 @@ namespace
       }
 
       {
-         tao::pq::table_reader reader( connection->direct(), "COPY (VALUES ('first'), ('second')) TO STDOUT" );
-         TEST_ASSERT( reader.get_raw_data() == "first\n" );
-         TEST_ASSERT( reader.parse_data() );
-         TEST_ASSERT( reader.row().as< std::string_view >() == "first" );
+         tao::pq::table_reader reader( connection->direct(), "COPY (VALUES ('first'), ('second'), ('skip'), ('last')) TO STDOUT" );
+         const auto& view = reader;
+         static_assert( std::same_as< decltype( reader.get_raw_data() ), std::string_view > );
+         static_assert( std::same_as< decltype( reader.parse_row() ), bool > );
+         static_assert( std::same_as< decltype( view.has_row() ), bool > );
+         static_assert( std::same_as< decltype( view.fields() ), std::span< const char* const > > );
+         static_assert( noexcept( view.has_row() ) );
+         static_assert( noexcept( view.fields() ) );
+         static_assert( !noexcept( reader.parse_row() ) );
+         const std::string encoded( reader.get_raw_data() );
+         TEST_ASSERT( !view.has_row() );
+         TEST_ASSERT( view.fields().empty() );
+         TEST_ASSERT( reader.parse_row() );
+         TEST_ASSERT( view.has_row() );
+         TEST_ASSERT( view.fields().size() == 1 );
+         TEST_ASSERT( view.fields().front() == reader.row().get( 0 ) );
+         const std::string decoded( view.fields().front() );
          TEST_ASSERT( reader.get_raw_data() == "second\n" );
-         TEST_ASSERT( !reader.has_data() );
-         TEST_ASSERT( reader.parse_data() );
+         TEST_ASSERT( !reader.has_row() );
+         TEST_ASSERT( reader.parse_row() );
          TEST_ASSERT( reader.row().as< std::string_view >() == "second" );
+         // get_row() advances even when the previous raw line was never parsed.
+         TEST_ASSERT( reader.get_raw_data() == "skip\n" );
+         TEST_ASSERT( reader.get_row() );
+         TEST_ASSERT( reader.row().as< std::string_view >() == "last" );
          TEST_ASSERT( reader.get_raw_data().empty() );
-         TEST_ASSERT( !reader.parse_data() );
+         TEST_ASSERT( !view.has_row() );
+         TEST_ASSERT( view.fields().empty() );
+         TEST_ASSERT( encoded == "first\n" );
+         TEST_ASSERT( decoded == "first" );
+         TEST_ASSERT( !reader.parse_row() );
          TEST_ASSERT( !reader.get_row() );
          TEST_ASSERT( connection->execute( "SELECT 42" ).as< int >() == 42 );
       }
@@ -340,18 +361,15 @@ namespace
       {
          tao::pq::table_reader reader( connection->direct(), "COPY (VALUES ('plain', E'a\\nb\\tc\\\\d', '', NULL), (NULL, 'next', 'row', 'last')) TO STDOUT" );
          TEST_ASSERT( reader.columns() == 4 );
-         static_assert( std::same_as< decltype( reader.raw_data() ), std::span< const char* const > > );
-         static_assert( noexcept( reader.raw_data() ) );
-         static_assert( !noexcept( reader.parse_data() ) );
-         TEST_ASSERT( reader.raw_data().empty() );
-         TEST_ASSERT( !reader.parse_data() );
+         TEST_ASSERT( reader.fields().empty() );
+         TEST_ASSERT( !reader.parse_row() );
          TEST_ASSERT( reader.get_row() );
          TEST_ASSERT( reader.row().get< std::string_view >( 0 ) == "plain" );
          TEST_ASSERT( reader.row().get< std::string_view >( 1 ) == "a\nb\tc\\d" );
          TEST_ASSERT( reader.row().get< std::string_view >( 2 ).empty() );
          TEST_ASSERT( reader.row().is_null( 3 ) );
-         TEST_ASSERT( reader.parse_data() );
-         const auto fields = reader.raw_data();
+         TEST_ASSERT( reader.parse_row() );
+         const auto fields = reader.fields();
          TEST_ASSERT( fields.size() == reader.columns() );
          TEST_ASSERT( std::string_view( fields[ 0 ] ) == "plain" );
          TEST_ASSERT( std::string_view( fields[ 1 ] ) == "a\nb\tc\\d" );
@@ -359,23 +377,23 @@ namespace
          TEST_ASSERT( fields[ 3 ] == nullptr );
          TEST_ASSERT( reader.row().get< std::string_view >( 1 ) == "a\nb\tc\\d" );
          TEST_ASSERT( reader.get_raw_data() == "\\N\tnext\trow\tlast\n" );
-         TEST_ASSERT( !reader.has_data() );
-         TEST_ASSERT( reader.raw_data().empty() );
-         TEST_ASSERT( reader.parse_data() );
-         TEST_ASSERT( reader.raw_data().data() == fields.data() );
-         TEST_ASSERT( reader.raw_data().front() == nullptr );
-         TEST_ASSERT( std::string_view( reader.raw_data().back() ) == "last" );
+         TEST_ASSERT( !reader.has_row() );
+         TEST_ASSERT( reader.fields().empty() );
+         TEST_ASSERT( reader.parse_row() );
+         TEST_ASSERT( reader.fields().data() == fields.data() );
+         TEST_ASSERT( reader.fields().front() == nullptr );
+         TEST_ASSERT( std::string_view( reader.fields().back() ) == "last" );
          TEST_ASSERT( reader.row().is_null( 0 ) );
          TEST_ASSERT( reader.row().get< std::string_view >( 3 ) == "last" );
          TEST_ASSERT( !reader.get_row() );
-         TEST_ASSERT( !reader.has_data() );
-         TEST_ASSERT( reader.raw_data().empty() );
+         TEST_ASSERT( !reader.has_row() );
+         TEST_ASSERT( reader.fields().empty() );
       }
 
       {
          tao::pq::table_reader reader( connection->direct(), "COPY (SELECT NULL, NULL, E'\\\\N', NULL) TO STDOUT" );
          TEST_ASSERT( reader.get_row() );
-         const auto fields = reader.raw_data();
+         const auto fields = reader.fields();
          TEST_ASSERT( fields.size() == 4 );
          TEST_ASSERT( fields[ 0 ] == nullptr );
          TEST_ASSERT( fields[ 1 ] == nullptr );
@@ -387,17 +405,17 @@ namespace
       {
          tao::pq::table_reader reader( connection->direct(), "COPY (SELECT FROM generate_series(1, 2)) TO STDOUT" );
          TEST_ASSERT( reader.columns() == 0 );
-         TEST_ASSERT( !reader.has_data() );
+         TEST_ASSERT( !reader.has_row() );
          TEST_ASSERT( reader.get_row() );
-         TEST_ASSERT( reader.has_data() );
-         TEST_ASSERT( reader.raw_data().empty() );
+         TEST_ASSERT( reader.has_row() );
+         TEST_ASSERT( reader.fields().empty() );
          TEST_ASSERT( reader.row().columns() == 0 );
          expect_exception< std::out_of_range >( [ & ] { std::ignore = reader.row().at( 0 ); } );
          expect_exception< std::out_of_range >( [ & ] { std::ignore = reader.row().slice( 0, 1 ); } );
-         TEST_ASSERT( reader.parse_data() );
+         TEST_ASSERT( reader.parse_row() );
          TEST_ASSERT( reader.get_row() );
          TEST_ASSERT( !reader.get_row() );
-         TEST_ASSERT( !reader.has_data() );
+         TEST_ASSERT( !reader.has_row() );
       }
 
       {
@@ -407,16 +425,16 @@ namespace
          TEST_ASSERT( reader.row().get< int >( 0 ) == 1 );
          TEST_ASSERT( reader.get_raw_data() == "2\t\\q\n" );
          try {
-            std::ignore = reader.parse_data();
+            std::ignore = reader.parse_row();
             TEST_FAILED;
          }
          catch( const tao::pq::result_error& e ) {
             TEST_ASSERT( std::string_view( e.what() ).contains( "invalid COPY escape" ) );
          }
          expect_exception< std::logic_error >( [ & ] { std::ignore = reader.row(); } );
-         TEST_ASSERT( !reader.has_data() );
-         TEST_ASSERT( reader.raw_data().empty() );
-         TEST_ASSERT( !reader.parse_data() );
+         TEST_ASSERT( !reader.has_row() );
+         TEST_ASSERT( reader.fields().empty() );
+         TEST_ASSERT( !reader.parse_row() );
          TEST_ASSERT( reader.get_row() );
          TEST_ASSERT( reader.row().get< int >( 0 ) == 3 );
          TEST_ASSERT( reader.row().get< std::string_view >( 1 ) == "next" );
@@ -431,9 +449,9 @@ namespace
             TEST_FAILED;
          }
          catch( const tao::pq::result_error& ) {
-            TEST_ASSERT( !reader.has_data() );
-            TEST_ASSERT( reader.raw_data().empty() );
-            TEST_ASSERT( !reader.parse_data() );
+            TEST_ASSERT( !reader.has_row() );
+            TEST_ASSERT( reader.fields().empty() );
+            TEST_ASSERT( !reader.parse_row() );
          }
          TEST_ASSERT( !reader.get_row() );
       }
@@ -483,10 +501,10 @@ namespace
          TEST_ASSERT( reader.get_row() );
          reader.cancel();
          expect_exception< std::logic_error >( [ & ] { std::ignore = reader.row(); } );
-         TEST_ASSERT( reader.raw_data().empty() );
+         TEST_ASSERT( reader.fields().empty() );
          reader.cancel();
-         TEST_ASSERT( !reader.parse_data() );
-         TEST_ASSERT( !reader.has_data() );
+         TEST_ASSERT( !reader.parse_row() );
+         TEST_ASSERT( !reader.has_row() );
          TEST_ASSERT( reader.begin() == reader.end() );
          TEST_ASSERT( !reader.get_row() );
          TEST_ASSERT( connection->execute( "SELECT 42" ).as< int >() == 42 );

@@ -70,7 +70,7 @@ namespace tao::pq
    {
       const reader_operation operation( m_busy );
       if( const auto guard = std::move( m_transaction ) ) {
-         m_has_data = false;
+         m_has_row = false;
          m_buffer_size = 0;
          m_buffer.reset();
          const auto& c = guard->connection();
@@ -95,7 +95,7 @@ namespace tao::pq
          return;
       }
       try {
-         m_data = std::make_unique_for_overwrite< const char*[] >( m_columns );
+         m_fields = std::make_unique_for_overwrite< const char*[] >( m_columns );
       }
       catch( ... ) {
          // COPY has started, but the reader destructor cannot run yet.
@@ -130,7 +130,7 @@ namespace tao::pq
 
    auto table_reader::read_data() -> std::string_view
    {
-      m_has_data = false;
+      m_has_row = false;
       m_buffer_size = 0;
       if( !m_transaction ) {
          m_buffer.reset();
@@ -147,10 +147,10 @@ namespace tao::pq
       return {};
    }
 
-   auto table_reader::parse_data() -> bool
+   auto table_reader::parse_row() -> bool
    {
       const reader_operation operation( m_busy );
-      if( m_has_data ) {
+      if( m_has_row ) {
          return true;
       }
       if( m_buffer_size == 0 ) {
@@ -164,7 +164,7 @@ namespace tao::pq
    void table_reader::parse_buffer()
    {
       try {
-         internal::parse_copy_row( { m_buffer.get(), m_buffer_size }, { m_data.get(), m_columns } );
+         internal::parse_copy_row( { m_buffer.get(), m_buffer_size }, { m_fields.get(), m_columns } );
       }
       catch( ... ) {
          // Decoding may already have modified the row. Never parse it a second time.
@@ -172,7 +172,7 @@ namespace tao::pq
          m_buffer.reset();
          throw;
       }
-      m_has_data = true;
+      m_has_row = true;
    }
 
 }  // namespace tao::pq
