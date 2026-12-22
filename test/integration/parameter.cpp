@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <iostream>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -31,6 +32,14 @@ namespace
 
    static_assert( !tao::pq::parameter_traits< record >::self_contained );
 
+   struct throwing_parameter
+   {
+      [[nodiscard]] auto to_taopq() const -> int
+      {
+         throw std::invalid_argument( "conversion failed" );
+      }
+   };
+
    void run()
    {
       // overwrite the default with an environment variable if needed
@@ -38,6 +47,22 @@ namespace
 
       // open a connection to the database
       const auto conn = tao::pq::connection::create( connection_string );
+
+      {
+         tao::pq::parameter< 5 > params( std::string( "a" ) );
+         params.bind( params );
+         params.reset( params );
+         auto& alias = params;
+         params = alias;
+         params = std::move( alias );
+         TEST_ASSERT( conn->execute( "SELECT $1 || $2", params ).as< std::string >() == "aa" );
+
+         TEST_THROWS( params.bind( 3, throwing_parameter{} ) );
+         TEST_THROWS( params.reset( std::string( "b" ), throwing_parameter{} ) );
+         TEST_ASSERT( conn->execute( "SELECT $1 || $2", params ).as< std::string >() == "aa" );
+         params.reset( 1, params, params );
+         TEST_ASSERT( conn->execute( "SELECT $1::int = 1 AND $2 || $3 || $4 || $5 = 'aaaa'", params ).as< bool >() );
+      }
 
       {
          std::string text = "Daniel";

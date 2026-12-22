@@ -31,6 +31,11 @@ using mixed_indices = tao::pq::internal::gen< 0, 2, 0, 1, 3, 0 >;
 static_assert( std::same_as< mixed_indices::outer_sequence, std::index_sequence< 1, 1, 3, 4, 4, 4 > > );
 static_assert( std::same_as< mixed_indices::inner_sequence, std::index_sequence< 0, 1, 0, 0, 1, 2 > > );
 
+static_assert( tao::pq::parameter<>::capacity() == 16 );
+static_assert( tao::pq::parameter< 3 >::capacity() == 3 );
+static_assert( noexcept( std::declval< const tao::pq::parameter<>& >().size() ) );
+static_assert( noexcept( std::declval< const tao::pq::parameter<>& >().empty() ) );
+static_assert( noexcept( std::declval< tao::pq::parameter<>& >().bind() ) );
 static_assert( std::is_nothrow_default_constructible_v< tao::pq::parameter<> > );
 static_assert( std::is_nothrow_destructible_v< tao::pq::parameter<> > );
 static_assert( std::copyable< tao::pq::parameter<> > );
@@ -176,6 +181,14 @@ namespace
       }
    };
 
+   struct throwing_parameter
+   {
+      [[nodiscard]] auto to_taopq() const -> int
+      {
+         throw std::invalid_argument( "conversion failed" );
+      }
+   };
+
    struct invalid_length
    {};
 
@@ -308,6 +321,41 @@ auto main() -> int
    }
 
    const tracked_parameter p{ std::make_shared< int >( 42 ) };
+   {
+      tao::pq::parameter< 4 > params;
+      TEST_ASSERT( params.empty() );
+      TEST_ASSERT( params.size() == 0 );
+      params.bind( p, std::pair( 1, 2 ) );
+      TEST_ASSERT( !params.empty() );
+      TEST_ASSERT( params.size() == 3 );
+      params.bind();
+      try {
+         params.bind( throwing_parameter{}, 4 );
+         TEST_FAILED;
+      }
+      catch( const std::length_error& ) {
+         // Capacity is checked before any conversion.
+      }
+      TEST_ASSERT( params.size() == 3 );
+      TEST_THROWS( params.bind( invalid_length{} ) );
+      TEST_ASSERT( params.size() == 3 );
+      TEST_THROWS( params.reset( p, throwing_parameter{} ) );
+      TEST_ASSERT( params.size() == 3 );
+      TEST_ASSERT( p.value.use_count() == 2 );
+      params.reset( p );
+      TEST_THROWS( params.bind( p, invalid_length{} ) );
+      TEST_ASSERT( params.size() == 1 );
+      TEST_ASSERT( p.value.use_count() == 2 );
+      params.bind( params, params, 3 );
+      TEST_ASSERT( params.size() == params.capacity() );
+      TEST_THROWS( params.bind( params ) );
+      TEST_THROWS( params.reset( params, 0 ) );
+      TEST_ASSERT( params.size() == 4 );
+      params.reset();
+      TEST_ASSERT( params.empty() );
+   }
+   TEST_ASSERT( p.value.use_count() == 1 );
+
    TEST_THROWS( tao::pq::parameter< 1 >( p, 2 ) );
    TEST_ASSERT( p.value.use_count() == 1 );
 
@@ -337,9 +385,13 @@ auto main() -> int
       TEST_ASSERT( p.value.use_count() == 2 );
       combined.reset();
       auto moved = std::move( assigned );
+      TEST_ASSERT( assigned.empty() );
+      TEST_ASSERT( moved.size() == 2 );
       assigned.reset( p, p );
       TEST_ASSERT( p.value.use_count() == 4 );
       assigned = std::move( moved );
+      TEST_ASSERT( moved.empty() );
+      TEST_ASSERT( assigned.size() == 2 );
       TEST_ASSERT( p.value.use_count() == 2 );
       assigned.reset();
       TEST_ASSERT( p.value.use_count() == 1 );

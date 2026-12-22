@@ -48,15 +48,35 @@ Placeholders work where SQL expects a value. To vary a table name, column name, 
 ## Dynamic parameters
 
 Use `tao::pq::parameter< Max >` to build a parameter list before calling `execute()` or `send()`.
-`Max` defaults to 16 and counts SQL parameter positions. A pair of scalar values takes two positions.
-`bind()` appends values in order. `reset()` clears the list and optionally binds new values.
+`Max` defaults to 16. The static `capacity()` method returns this limit at compile time.
+`size()` counts the SQL parameter positions currently bound, including NULLs. A pair of scalar values takes two positions.
+`empty()` returns `true` when no positions are bound. All three methods are `noexcept`.
+
+`bind()` appends values in order. `reset()` replaces the current bindings, or clears the list when called without arguments.
+
+```c++
+tao::pq::parameter< 4 > params;
+params.bind( std::pair( 1, 2 ) );  // size() == 2
+params.bind( params );            // 1, 2, 1, 2
+params.reset( 42 );               // size() == 1
+params.reset();                   // empty() == true
+```
+
+Each occurrence of the destination list in the arguments refers to its contents at the start of the call.
+For example, `params.reset( params )` preserves the bindings. Copy and move assignment to the same object also leave it unchanged.
+
+**Exception safety.** taoPQ checks capacity before converting arguments and throws `std::length_error` if the complete list would exceed `Max`.
+If `bind()` or `reset()` throws, the destination retains its original size and values. You can reuse it immediately.
+This guarantee applies to the list itself. An argument passed with `std::move` may already have been moved from when a later conversion fails.
+
+### Copying and combining lists
 
 ```c++
 tao::pq::parameter< 4 > user( std::string( "Daniel" ), 42 );
 auto copy = user;
 user.reset();
 
-tao::pq::parameter< 3 > combined( copy, true );
+tao::pq::parameter< 4 > combined( copy, true );
 copy.reset();
 connection->execute( "INSERT INTO users ( name, age, active ) VALUES ( $1, $2, $3 )", combined );
 ```
@@ -66,8 +86,7 @@ You can append to, reset or destroy the original list without invalidating the o
 Move construction and move assignment transfer the list and leave the source empty and reusable.
 
 You can also construct or assign a list from one with a different capacity.
-Construction across capacities requires explicit initialization, for example `tao::pq::parameter< 2 > smaller( user );`.
-Only the number of bound positions needs to fit. Exceeding the destination capacity throws `std::length_error`.
+Construction across capacities requires explicit initialization. In the example above, `tao::pq::parameter< 3 > smaller( combined );` works because only the three bound positions need to fit.
 
 **Binding lifetime.** Construction, `bind()` and `reset()` capture each value at binding time.
 You can change or destroy the original data after binding, even when you pass a string view, a C string or a binary view.

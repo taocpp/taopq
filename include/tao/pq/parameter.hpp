@@ -114,9 +114,6 @@ namespace tao::pq
 
          constexpr auto columns = parameter_traits< D >::columns;
          static_assert( columns > 0 );
-         if( ( static_cast< std::size_t >( m_size ) + columns ) > Max ) {
-            throw std::length_error( "too many parameters!" );
-         }
 
          using traits_t = parameter_traits< D >;
          constexpr auto indices = std::make_index_sequence< columns >();
@@ -161,12 +158,29 @@ namespace tao::pq
       }
 
       template< std::size_t N >
-      void bind_impl( const parameter< N >& p )
+      void bind_impl( const parameter< N >& p ) noexcept
       {
-         if( static_cast< std::size_t >( m_size ) + static_cast< std::size_t >( p.m_size ) > Max ) {
+         append_unchecked( p );
+      }
+
+      template< parameter_type A >
+      [[nodiscard]] static auto bound_size( A& a ) noexcept -> std::size_t
+      {
+         if constexpr( parameter_type_dynamic< A > ) {
+            return a.size();
+         }
+         else {
+            return parameter_traits< std::decay_t< A > >::columns;
+         }
+      }
+
+      template< parameter_type... As >
+      void bind_all( const std::size_t remaining, As&&... as )
+      {
+         if( ( bound_size( as ) + ... + std::size_t( 0 ) ) > remaining ) {
             throw std::length_error( "too many parameters!" );
          }
-         append_unchecked( p );
+         ( bind_impl( std::forward< As >( as ) ), ... );
       }
 
    public:
@@ -174,7 +188,7 @@ namespace tao::pq
          requires( sizeof...( As ) != 1 || !( parameter_type_dynamic< As > && ... ) )
       explicit parameter( As&&... as ) noexcept( sizeof...( As ) == 0 )
       {
-         parameter::bind( std::forward< As >( as )... );
+         bind_all( Max, std::forward< As >( as )... );
       }
 
       parameter( const parameter& p ) noexcept
@@ -190,7 +204,7 @@ namespace tao::pq
       template< std::size_t N >
       explicit parameter( const parameter< N >& p )
       {
-         bind_impl( p );
+         bind_all( Max, p );
       }
 
       template< std::size_t N >
@@ -232,21 +246,51 @@ namespace tao::pq
          return *this = parameter( std::move( p ) );
       }
 
+      [[nodiscard]] auto size() const noexcept -> std::size_t
+      {
+         return static_cast< std::size_t >( m_size );
+      }
+
+      [[nodiscard]] static constexpr auto capacity() noexcept -> std::size_t
+      {
+         return Max;
+      }
+
+      [[nodiscard]] auto empty() const noexcept -> bool
+      {
+         return m_size == 0;
+      }
+
       template< parameter_type... As >
       void bind( As&&... as ) noexcept( sizeof...( As ) == 0 )
       {
-         ( parameter::bind_impl( std::forward< As >( as ) ), ... );
+         if constexpr( sizeof...( As ) <= 1 ) {
+            bind_all( Max - size(), std::forward< As >( as )... );
+         }
+         else {
+            // Keep the original list intact until all conversions succeed, even
+            // when it appears more than once among the arguments.
+            parameter pending;
+            pending.bind_all( Max - size(), std::forward< As >( as )... );
+            append_unchecked( std::move( pending ) );
+         }
       }
 
       template< parameter_type... As >
       void reset( As&&... as ) noexcept( sizeof...( As ) == 0 )
       {
-         for( std::size_t i = 0; i != m_pos; ++i ) {
-            m_params[ i ].reset();
+         if constexpr( sizeof...( As ) == 0 ) {
+            for( std::size_t i = 0; i != m_pos; ++i ) {
+               m_params[ i ].reset();
+            }
+            m_pos = 0;
+            m_size = 0;
          }
-         m_pos = 0;
-         m_size = 0;
-         parameter::bind( std::forward< As >( as )... );
+         else {
+            parameter replacement;
+            replacement.bind_all( Max, std::forward< As >( as )... );
+            *this = std::move( replacement );
+         }
       }
    };
 
