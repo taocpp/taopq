@@ -257,6 +257,21 @@ namespace
       object.close();
    }
 
+   void check_remove_after_close( tao::pq::connection& conn )
+   {
+      using namespace tao::pq;
+      const auto tr = conn.transaction();
+      const auto id = large_object::create( tr );
+      std::optional< large_object > previous( std::in_place, tr, id, std::ios::in );
+      previous->close();
+      large_object::remove( tr, id );
+
+      // PostgreSQL may reuse the descriptor immediately, even for a different object.
+      const large_object replacement( tr, large_object::create( tr ), std::ios::in );
+      previous.reset();
+      TEST_ASSERT( replacement.tell() == 0 );
+   }
+
    void check_busy_close( tao::pq::connection& conn )
    {
       using namespace tao::pq;
@@ -345,6 +360,50 @@ namespace
       large_object reader( tr, id, std::ios::in );
       large_object::remove( tr, id );
       expect_exception< error >( [ & ] { std::ignore = reader.read< std::string >( 1 ); } );
+   }
+
+   void check_failed_move_assignment( tao::pq::connection& conn )
+   {
+      using namespace tao::pq;
+      const auto tr = conn.transaction();
+      large_object source( tr, large_object::create( tr ), std::ios::in );
+      TEST_ASSERT( source.seek( 7, std::ios::beg ) == 7 );
+
+      const auto child = tr->subtransaction();
+      const auto id = large_object::create( child );
+      large_object target( child, id, std::ios::in );
+      // Invalidate the destination to force lo_close() itself to fail.
+      large_object::remove( child, id );
+      expect_exception< error >( [ & ] { target = std::move( source ); } );
+      check_rejected_io< error >( target );
+      child->rollback();
+
+      TEST_ASSERT( source.tell() == 7 );
+      target = std::move( source );
+      TEST_ASSERT( target.tell() == 7 );
+      check_rejected_io( source );
+   }
+
+   void check_throwing_read_logger( tao::pq::connection& conn )
+   {
+      using namespace tao::pq;
+      const auto tr = conn.transaction();
+      large_object object( tr, large_object::create( tr ), std::ios::in | std::ios::out );
+      object.write( "abc" );
+      TEST_ASSERT( object.seek( 0, std::ios::beg ) == 0 );
+      unsigned calls = 0;
+      const auto fail = [ & ]( const auto&... ) {
+         ++calls;
+         throw std::runtime_error( "logging failed" );
+      };
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->large_object.read.before = fail;
+      logger->large_object.read.result = fail;
+      conn.set_log_handler( logger );
+      TEST_ASSERT( object.read< std::string >( 8 ) == "abc" );
+      conn.reset_log_handler();
+      TEST_ASSERT( calls == 2 );
+      TEST_ASSERT( object.tell() == 3 );
    }
 
    void check_buffers( tao::pq::connection& conn )
@@ -528,9 +587,12 @@ namespace
       check_connection_loss( info );
       check_expired_close( *connection );
       check_failed_close( *connection );
+      check_remove_after_close( *connection );
       check_busy_close( *connection );
       check_moves( *connection );
+      check_failed_move_assignment( *connection );
       check_failed_read( *connection );
+      check_throwing_read_logger( *connection );
       check_buffers( *connection );
       check_logging( connection );
 

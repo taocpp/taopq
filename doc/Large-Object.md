@@ -96,7 +96,15 @@ They leave pending results and active transfers untouched when validation fails.
 The static functions borrow the transaction for the call. An open `large_object` shares ownership of the transaction object.
 Its descriptor is valid only within that transaction. Prefer [closing it](#closing-a-large-object) before committing or rolling back, especially when using savepoints.
 
+## Exception Guarantees
+
+When taoPQ rejects an argument or descriptor state locally, it leaves the descriptor, position, caller's buffer and database transaction unchanged.
+Allocating reads validate the request and allocate the destination before starting the transfer.
+
 If a libpq large object operation fails, taoPQ throws [`tao::pq::error`](Error-Handling.md#operational-failures) with the operation name and libpq error message.
+The descriptor stays owned by the same C++ object, but the operation may have changed the position, buffer contents or stored data.
+A server error can abort the transaction. Roll back the affected transaction or savepoint before continuing.
+Rolling back database changes cannot undo writes to a local file by `export_file()`.
 
 ## Logging
 
@@ -114,6 +122,7 @@ Configure `log->large_object` on the [connection's logger](Connection.md#logging
 | `tell` | Descriptor | Current position as `std::int64_t` |
 
 Integer results use `-1` for failure. A read at end of file returns zero. The `close` callbacks run only when taoPQ calls `lo_close()`.
+Exceptions from logging callbacks are suppressed, including during allocating reads and destructor cleanup.
 If automatic close fails, including when another operation prevents it, `log->large_object.destructor_close_failed` receives a `const tao::pq::large_object&` and can inspect the exception with `std::current_exception()`.
 
 ## Creating a Large Object
@@ -134,6 +143,16 @@ To [remove➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-UNL
 
 ```c++
 static void tao::pq::large_object::remove( const std::shared_ptr<tao::pq::transaction>& transaction, const tao::pq::oid id );
+```
+
+**Close every descriptor for this object on the connection before removing it.**
+PostgreSQL invalidates those descriptors on removal and can reuse their numbers within the same transaction.
+taoPQ cannot detect this reuse. Even the destructor of an old wrapper could close a newly opened descriptor.
+The same precaution applies when calling `lo_unlink` through SQL.
+
+```c++
+lo.close();
+tao::pq::large_object::remove( tr, id );
 ```
 
 ## Importing a Large Object
@@ -177,7 +196,8 @@ The mode `m` bits control whether the object is opened for reading (`std::ios_ba
 If an error occurs an exception will be thrown.
 
 Moving a large object transfers its descriptor and current file position. The source behaves like a closed object.
-Move assignment first closes the destination. If closing throws, the source retains its descriptor. Self-move assignment has no effect.
+Move assignment first closes the destination. If closing throws, both objects retain their original ownership.
+After a server error, the transaction may need a rollback before you can retry. Self-move assignment has no effect.
 You can assign another large object to a closed or moved-from object.
 
 ## Closing a Large Object
