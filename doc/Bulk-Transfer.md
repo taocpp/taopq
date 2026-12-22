@@ -1,12 +1,22 @@
 # Bulk Transfer
 
-Use `tao::pq::table_writer` to send rows with `COPY FROM STDIN` and `tao::pq::table_reader` to receive rows with `COPY TO STDOUT`. Use PostgreSQL's default text COPY format with the typed row APIs.
+Use `tao::pq::table_writer` to send rows with `COPY FROM STDIN` and `tao::pq::table_reader` to receive rows with `COPY TO STDOUT`.
 
 Both constructors accept [SQL text](Statement.md#statement-types) or [prepared identifiers](Statement.md#prepared-statements) and require the current transaction.
 You can release the statement buffer as soon as the constructor returns, even if the transfer is still in progress.
 Passing a completed transaction or a parent with an active subtransaction throws `std::logic_error` before sending the COPY statement.
 
 The [statement parameter limit](Statement.md#positional-parameters) applies to arguments bound to the COPY command. Rows transferred by COPY do not count toward this limit.
+
+## COPY format and encoding
+
+Use PostgreSQL's default text format and UTF-8 for typed reads and writes. Keep the tab delimiter and the `\N` NULL marker and omit headers.
+PostgreSQL uses the client encoding for COPY unless the [COPY command](https://www.postgresql.org/docs/17/sql-copy.html) specifies an encoding.
+Use a UTF-8 client connection or specify `WITH (ENCODING 'UTF8')` on the COPY statement. A UTF-8 database alone does not determine the transfer encoding.
+
+taoPQ processes COPY escapes byte by byte. It does not validate UTF-8 or transcode field values.
+For other encodings or formats, use `get_raw_data()` or `insert_raw()` and handle the bytes in your application.
+The reader detects binary COPY, but CSV and custom text formats can produce bytes indistinguishable from default text rows.
 
 ## Writing Rows
 
@@ -40,9 +50,8 @@ A [SQLSTATE exception](Error-Handling.md#structured-diagnostics) from `commit()`
 
 Call `get_row()` until it returns `false` to complete the transfer. Convert or copy each row's data before fetching the next row because the reader reuses its row storage.
 
-Use the default text COPY format. If the reader detects a malformed row, such as an invalid escape or an unexpected column count, `get_row()` throws [`tao::pq::result_error`](Error-Handling.md#result-errors).
+If the reader detects a malformed row, such as an invalid escape or an unexpected column count, `get_row()` throws [`tao::pq::result_error`](Error-Handling.md#result-errors).
 Iteration and container conversion propagate the exception. See [recovering from read errors](#recovering-from-read-errors) for the reader state after a failure.
-Some non-default formats can produce data indistinguishable from default text rows, so successful parsing alone cannot verify the COPY options.
 
 ```c++
 tao::pq::table_reader reader( connection->direct(), "COPY users ( name, age ) TO STDOUT" );
@@ -82,11 +91,11 @@ Like `row`, `table_row` models `std::ranges::view` and `std::ranges::borrowed_ra
 
 ### Row access and bounds
 
-`table_row` is now `final`. Obtain a row from `reader.row()` or a reader iterator and use `slice()` to select columns.
+`table_row` is `final`. Obtain a row from `reader.row()` or a reader iterator and use `slice()` to select columns.
 If you previously derived from `table_row`, store a copy of the view as a member instead. Copying the view borrows the same fields and does not extend their lifetime.
 
 `reader.row()` requires a successfully parsed row. It throws `std::logic_error` before the first row, between a raw read and parsing, after a parsing failure, during binary COPY and after cancellation or completion.
-Dereferencing a reader iterator without a current row, including the end iterator, also throws `std::logic_error`. These operations are no longer `noexcept`.
+Dereferencing a reader iterator without a current row, including the end iterator, also throws `std::logic_error`.
 
 While the reader is alive and has no parsed row, reading a value through a previously obtained row or field also throws `std::logic_error`.
 Once another row has been parsed, the reader cannot distinguish old views from current ones. Always obtain fresh views after advancing.
@@ -138,15 +147,15 @@ If taoPQ cannot consume the final COPY response, it closes the connection.
 
 ### Accessing COPY fields directly
 
-The experimental COPY reader interface distinguishes encoded bytes from decoded fields. Update existing calls using the following names. The old names have no compatibility aliases.
+The public `table_reader` interface provides three ways to read COPY data.
 
-| Previous name | Current name | Purpose |
+| Access | Operation | Result |
 |---|---|---|
-| `parse_data()` | `parse_row()` | Decode the buffered text row without advancing |
-| `has_data()` | `has_row()` | Check whether a parsed row is available |
-| `raw_data()` | `fields()` | Borrow the current row's decoded field pointers |
+| Encoded bytes | `get_raw_data()` | Advances and borrows the next chunk as a `std::string_view` |
+| Decoded fields | `fields()` | Borrows the current row's field pointers as a `std::span< const char* const >` |
+| Typed values | `row()` | Returns a borrowed `table_row` for conversion with `get<T>()` or `as<T>()` |
 
-`fields()` returns a read-only `std::span< const char* const >` by value. Code that used `capacity()` on the former vector should use `reader.columns()` for the expected field count.
+Use `get_row()` to advance and decode in one call, or `parse_row()` to decode a text line already read with `get_raw_data()`.
 
 For text COPY the reader owns one pointer slot per column and reuses those slots for every row. After a successful `get_row()`, the span borrows those slots and each non-null pointer borrows bytes from the reader's buffer. SQL `NULL` is represented by `nullptr`. An empty string has a non-null pointer to a terminating zero.
 
@@ -199,7 +208,21 @@ Calling `parse_row()` on a buffered binary chunk throws the same exception and l
 With no buffered data, `parse_row()` still returns `false`. You can continue reading raw bytes after a rejected typed operation.
 `has_row()` remains false and `fields()` stays empty because both describe decoded fields.
 
+## Migrating earlier COPY reader code
+
+The low-level reader methods are part of the supported public API. The following renames have no compatibility aliases.
+
+| Previous name | Current name | Purpose |
+|---|---|---|
+| `parse_data()` | `parse_row()` | Decode the buffered text row without advancing |
+| `has_data()` | `has_row()` | Check whether a parsed row is available |
+| `raw_data()` | `fields()` | Borrow the current row's decoded field pointers |
+
+Code that used `capacity()` on the former vector should use `reader.columns()` for the expected field count.
+
 ## Synopsis
+
+The synopsis omits `[[nodiscard]]` attributes and shows deduced return types explicitly. The [statement parameter limit](Statement.md#positional-parameters) applies to both constructors.
 
 ```c++
 namespace tao::pq
@@ -210,6 +233,7 @@ namespace tao::pq
    {
    public:
       template< statement_type S, parameter_type... As >
+         requires internal::valid_parameter_count< As... >
       table_writer( const std::shared_ptr< transaction >& transaction, S&& statement, As&&... as );
 
       ~table_writer();
@@ -228,7 +252,7 @@ namespace tao::pq
       auto commit() -> std::size_t;
    };
 
-   using null_t = decltype( null );
+   struct null_t;
 
    class table_row;
    class table_field;
@@ -236,9 +260,25 @@ namespace tao::pq
    class table_reader final
    {
    public:
-      class const_iterator;
+      class const_iterator
+      {
+      public:
+         using value_type = table_row;
+         using difference_type = std::ptrdiff_t;
+         using reference = table_row;
+         using pointer = internal::arrow_proxy< table_row >;
+         using iterator_concept = std::input_iterator_tag;
+
+         const_iterator() = default;
+         auto operator*() const -> reference;
+         auto operator->() const -> pointer;
+         auto operator++() -> const_iterator&;
+         void operator++( int );
+         bool operator==( const const_iterator& ) const noexcept;
+      };
 
       template< statement_type S, parameter_type... As >
+         requires internal::valid_parameter_count< As... >
       table_reader( const std::shared_ptr< transaction >& transaction, S&& statement, As&&... as );
 
       ~table_reader();
@@ -270,68 +310,48 @@ namespace tao::pq
       auto cend() noexcept -> const_iterator;
 
       template< typename T >
+         requires self_contained_result_type< typename T::value_type >
       auto as_container() -> T;
 
-      // convenience conversions to standard containers
       template< typename... Ts >
-      auto vector()
-      {
-         return as_container< std::vector< Ts... > >();
-      }
+         requires self_contained_result_type< typename std::vector< Ts... >::value_type >
+      auto vector() -> std::vector< Ts... >;
 
       template< typename... Ts >
-      auto list()
-      {
-         return as_container< std::list< Ts... > >();
-      }
+         requires self_contained_result_type< typename std::list< Ts... >::value_type >
+      auto list() -> std::list< Ts... >;
 
       template< typename... Ts >
-      auto set()
-      {
-         return as_container< std::set< Ts... > >();
-      }
+         requires self_contained_result_type< typename std::set< Ts... >::value_type >
+      auto set() -> std::set< Ts... >;
 
       template< typename... Ts >
-      auto multiset()
-      {
-         return as_container< std::multiset< Ts... > >();
-      }
+         requires self_contained_result_type< typename std::multiset< Ts... >::value_type >
+      auto multiset() -> std::multiset< Ts... >;
 
       template< typename... Ts >
-      auto unordered_set()
-      {
-         return as_container< std::unordered_set< Ts... > >();
-      }
+         requires self_contained_result_type< typename std::unordered_set< Ts... >::value_type >
+      auto unordered_set() -> std::unordered_set< Ts... >;
 
       template< typename... Ts >
-      auto unordered_multiset()
-      {
-         return as_container< std::unordered_multiset< Ts... > >();
-      }
+         requires self_contained_result_type< typename std::unordered_multiset< Ts... >::value_type >
+      auto unordered_multiset() -> std::unordered_multiset< Ts... >;
 
       template< typename... Ts >
-      auto map()
-      {
-         return as_container< std::map< Ts... > >();
-      }
+         requires self_contained_result_type< typename std::map< Ts... >::value_type >
+      auto map() -> std::map< Ts... >;
 
       template< typename... Ts >
-      auto multimap()
-      {
-         return as_container< std::multimap< Ts... > >();
-      }
+         requires self_contained_result_type< typename std::multimap< Ts... >::value_type >
+      auto multimap() -> std::multimap< Ts... >;
 
       template< typename... Ts >
-      auto unordered_map()
-      {
-         return as_container< std::unordered_map< Ts... > >();
-      }
+         requires self_contained_result_type< typename std::unordered_map< Ts... >::value_type >
+      auto unordered_map() -> std::unordered_map< Ts... >;
 
       template< typename... Ts >
-      auto unordered_multimap()
-      {
-         return as_container< std::unordered_multimap< Ts... > >();
-      }
+         requires self_contained_result_type< typename std::unordered_multimap< Ts... >::value_type >
+      auto unordered_multimap() -> std::unordered_multimap< Ts... >;
    };
 
    class table_row final
@@ -354,11 +374,11 @@ namespace tao::pq
       auto columns() const noexcept -> std::size_t;
 
       // iteration
-      auto begin() const -> const_iterator;
-      auto end() const -> const_iterator;
+      auto begin() const noexcept -> const_iterator;
+      auto end() const noexcept -> const_iterator;
 
-      auto cbegin() const -> const_iterator;
-      auto cend() const -> const_iterator;
+      auto cbegin() const noexcept -> const_iterator;
+      auto cend() const noexcept -> const_iterator;
 
       auto rbegin() const noexcept -> const_reverse_iterator;
       auto rend() const noexcept -> const_reverse_iterator;
@@ -369,79 +389,49 @@ namespace tao::pq
       bool is_null( const std::size_t column ) const;
       auto get( const std::size_t column ) const -> const char*;
 
-      template< typename T >
+      template< result_type_direct T >
       auto get( const std::size_t column ) const -> T;
 
-      template< typename T >
-      auto optional( const std::size_t column ) const
-      {
-         return get< std::optional< T > >( column );
-      }
+      template< result_type_composite T >
+      auto get( const std::size_t column ) const -> T;
 
-      template< typename T >
+      template< result_type T >
+      auto optional( const std::size_t column ) const -> std::optional< T >;
+
+      template< result_type T >
       auto as() const -> T;
 
-      template< typename T >
-      auto optional() const
-      {
-         return as< std::optional< T > >();
-      }
+      template< result_type T >
+      auto optional() const -> std::optional< T >;
 
-      template< typename T, typename U >
-      auto pair() const
-      {
-         return as< std::pair< T, U > >();
-      }
+      template< result_type T, result_type U >
+      auto pair() const -> std::pair< T, U >;
 
-      template< typename... Ts >
-      auto tuple() const
-      {
-         return as< std::tuple< Ts... > >();
-      }
+      template< result_type... Ts >
+      auto tuple() const -> std::tuple< Ts... >;
 
       auto at( const std::size_t column ) const -> table_field;
       auto operator[]( const std::size_t column ) const noexcept -> table_field;
-
-      friend void swap( table_row& lhs, table_row& rhs ) noexcept;
    };
 
    class table_field
    {
    public:
-      auto index() const -> std::size_t;
+      auto index() const noexcept -> std::size_t;
 
       bool is_null() const;
       auto get() const -> const char*;
 
-      template< typename T >
+      template< result_type T >
+         requires( result_traits_size< T > == 1 )
       auto as() const -> T;
 
-      template< typename T >
-      auto optional() const
-      {
-         return as< std::optional< T > >();
-      }
+      template< result_type T >
+         requires( result_traits_size< T > == 1 )
+      auto optional() const -> std::optional< T >;
+
+      bool operator==( null_t ) const;
    };
-
-   bool operator==( const table_field& f, null_t )
-   {
-      return f.is_null();
-   }
-
-   bool operator==( null_t, const table_field& f )
-   {
-      return f.is_null();
-   }
-
-   bool operator!=( const table_field& f, null_t )
-   {
-      return !f.is_null();
-   }
-
-   bool operator!=( null_t, const table_field& f )
-   {
-      return !f.is_null();
-   }
 }
 ```
 

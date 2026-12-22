@@ -87,8 +87,6 @@ namespace tao::pq
          return m_columns;
       }
 
-      // note: the following API is experimental and subject to change
-
       [[nodiscard]] auto get_raw_data() -> std::string_view;
       [[nodiscard]] auto parse_row() -> bool;
 

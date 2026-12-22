@@ -167,6 +167,39 @@ namespace
       expect_exception< std::logic_error >( [ & ] { std::ignore = *reader.end(); } );
    }
 
+   void check_utf8_copy( tao::pq::connection& connection )
+   {
+      using namespace tao::pq;
+      const auto tr = connection.transaction();
+      tr->execute( "CREATE TEMP TABLE utf8_copy_test ( a TEXT, b TEXT, c TEXT )" );
+      constexpr std::string_view text = "caf\xc3\xa9\t\xe2\x82\xac\\\n";
+      table_writer writer( tr, "COPY utf8_copy_test FROM STDIN WITH (ENCODING 'UTF8')" );
+      writer.insert( text, "", null );
+      TEST_ASSERT( writer.commit() == 1 );
+
+      table_reader reader( tr, "COPY utf8_copy_test TO STDOUT WITH (ENCODING 'UTF8')" );
+      TEST_ASSERT( reader.get_raw_data() == "caf\xc3\xa9\\t\xe2\x82\xac\\\\\\n\t\t\\N\n" );
+      TEST_ASSERT( !reader.has_row() );
+      TEST_ASSERT( reader.parse_row() );
+      TEST_ASSERT( reader.has_row() );
+      TEST_ASSERT( reader.fields().size() == 3 );
+      TEST_ASSERT( reader.fields().front() == text );
+      const auto row = reader.row();
+      static_assert( noexcept( row.begin() ) && noexcept( row.end() ) );
+      static_assert( noexcept( row.cbegin() ) && noexcept( row.cend() ) );
+      static_assert( noexcept( row[ 0 ].index() ) );
+      TEST_ASSERT( row[ 1 ] != null );
+      TEST_ASSERT( null != row[ 1 ] );
+      TEST_ASSERT( row[ 2 ] == null );
+      TEST_ASSERT( null == row[ 2 ] );
+      const auto values = row.tuple< std::string, std::string, std::optional< std::string > >();
+      TEST_ASSERT( !reader.get_row() );
+      tr->rollback();
+      TEST_ASSERT( std::get< 0 >( values ) == text );
+      TEST_ASSERT( std::get< 1 >( values ).empty() );
+      TEST_ASSERT( !std::get< 2 >( values ) );
+   }
+
    void check_binary_copy( tao::pq::connection& connection )
    {
       const auto tr = connection.transaction();
@@ -283,6 +316,7 @@ namespace
       check_cleanup_callbacks( *connection );
       check_poll_reentry( *connection );
       check_row_access( *connection );
+      check_utf8_copy( *connection );
       check_binary_copy( *connection );
       check_parse_recovery( *connection );
       check_parse_and_cleanup_failure( *connection );
