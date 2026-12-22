@@ -117,7 +117,7 @@ namespace tao::pq
 
       // listen/notify support
       void listen( const std::string_view channel );
-      void listen( const std::string_view channel, const std::function< void( const char* ) >& handler );
+      void listen( const std::string_view channel, std::function< void( const char* ) > handler );
 
       void unlisten( const std::string_view channel );
 
@@ -125,15 +125,15 @@ namespace tao::pq
       void notify( const std::string_view channel, const std::string_view payload );
 
       auto notification_handler() const noexcept
-         -> const std::function< void( const notification& ) >&;
+         -> std::shared_ptr< const std::function< void( const notification& ) > >;
 
       void set_notification_handler( std::function< void( const notification& ) > handler );
       void reset_notification_handler() noexcept;
 
-      auto notification_handler( const std::string_view channel ) const
-         -> std::function< void( const char* ) >;
+      auto notification_handler( const std::string_view channel ) const noexcept
+         -> std::shared_ptr< const std::function< void( const char* ) > >;
 
-      void set_notification_handler( const std::string_view channel, const std::function< void( const char* ) >& handler );
+      void set_notification_handler( const std::string_view channel, std::function< void( const char* ) > handler );
       void reset_notification_handler( const std::string_view channel ) noexcept;
 
       auto take_notification_exception() noexcept -> std::exception_ptr;
@@ -365,43 +365,45 @@ Note that subscriptions are per connection.
 ### Handling Messages
 
 A connection owns one optional global handler and one optional handler per channel.
-Passing an empty `std::function` to either setter removes that registration, just like calling the corresponding reset method.
-Registering or replacing a handler can allocate. The global setter is no longer `noexcept`.
-If allocation or copying a handler fails, the previous registration remains unchanged. Both reset methods are `noexcept`.
+Both setters and the two-argument `listen()` take the handler by value. Passing an lvalue `std::function` copies it. Pass an rvalue to move it into registration.
+Passing an empty function removes the registration, just like calling the corresponding reset method.
+Registration can allocate. If allocation or copying a handler fails, the previous registration remains unchanged.
 
-The global setter takes its handler by value. The no-argument `notification_handler()` borrows the installed function.
-Treat the reference as invalid after replacement, reset, return to a pool or connection destruction. Copy the function first if you need to keep it.
+Both getters return an owning snapshot of the current registration, or an empty `std::shared_ptr` if no handler is registered.
+They are `noexcept` and share the callable without copying it. Calling a snapshot and receiving a notification therefore update the same mutable state.
+A snapshot keeps the callable alive after replacement, reset, return to a pool or connection destruction.
+It does not itself keep the connection alive or extend the lifetime of objects captured by reference.
+
+Previously the global getter returned a borrowed reference and the channel getter returned a function copy.
+Check the pointer before dereferencing it. For example, to invoke a channel handler directly, use
+
+```c++
+if( const auto handler = connection->notification_handler( "events" ) ) {
+   ( *handler )( "payload" );
+}
+```
+
+Direct invocation propagates exceptions to the caller. Use `handler->target<T>()` to inspect the target or copy `*handler` if you need a separate function object. Copying can throw.
 
 ```c++
 auto tao::pq::connection::notification_handler() const noexcept
-   -> const std::function< void( const tao::pq::notification& ) >&;
-```
+   -> std::shared_ptr< const std::function< void( const tao::pq::notification& ) > >;
 
-If no notification handler is set, the [`std::function`➚](https://en.cppreference.com/w/cpp/utility/functional/function) will be empty.
-
-Setting a notification handler is done by calling the `set_notification_handler()`-method.
-
-```c++
 void tao::pq::connection::set_notification_handler( std::function< void( const tao::pq::notification& ) > handler );
-```
-
-If you want to deregister the current notification handler, you can call the `reset_notification_handler()`-method.
-
-```c++
 void tao::pq::connection::reset_notification_handler() noexcept;
 ```
 
 ### Per Channel Handlers
 
-Channel handlers receive only the payload. The channel setter copies the supplied function, and `notification_handler(channel)` returns a copy or an empty function if none is registered.
+Channel handlers receive only the payload.
 Registering or resetting a handler alone leaves the PostgreSQL subscription unchanged.
 
 ```c++
-auto tao::pq::connection::notification_handler( const std::string_view channel ) const
-   -> std::function< void( const char* ) >;
+auto tao::pq::connection::notification_handler( const std::string_view channel ) const noexcept
+   -> std::shared_ptr< const std::function< void( const char* ) > >;
 
 void tao::pq::connection::set_notification_handler( const std::string_view channel,
-                                                    const std::function< void( const char* ) >& handler );
+                                                    std::function< void( const char* ) > handler );
 void tao::pq::connection::reset_notification_handler( const std::string_view channel ) noexcept;
 ```
 
@@ -409,10 +411,10 @@ When you subscribe to a channel with the `listen()`-method, you can optionally r
 
 ```c++
 void tao::pq::connection::listen( const std::string_view channel,
-                                  const std::function< void( const char* ) >& handler );
+                                  std::function< void( const char* ) > handler );
 ```
 
-This registers the handler first by calling `set_notification_handler( channel, handler )`, then calls `listen( channel )`.
+This moves the handler into `set_notification_handler()` before calling `listen( channel )`.
 
 ### Notification delivery order
 

@@ -13,6 +13,7 @@
 #include "utils/run.hpp"
 
 #include <chrono>
+#include <concepts>
 #include <cstddef>
 #include <exception>
 #include <functional>
@@ -21,6 +22,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <tao/pq.hpp>
@@ -204,6 +206,50 @@ namespace
       }
    };
 
+   void check_handler_getters( const std::string& info )
+   {
+      using global_handler = std::function< void( const tao::pq::notification& ) >;
+      using channel_handler = std::function< void( const char* ) >;
+      constexpr std::string_view name = "taopq_getters";
+      bool reject_copy = true;
+      std::vector< int > calls;
+      auto connection = tao::pq::connection::create( info );
+      const auto& c = *connection;
+      static_assert( std::same_as< decltype( c.notification_handler() ), std::shared_ptr< const global_handler > > );
+      static_assert( std::same_as< decltype( c.notification_handler( name ) ), std::shared_ptr< const channel_handler > > );
+      static_assert( noexcept( c.notification_handler() ) );
+      static_assert( noexcept( c.notification_handler( name ) ) );
+      TEST_ASSERT( !c.notification_handler() );
+      TEST_ASSERT( !c.notification_handler( name ) );
+
+      global_handler first = counting_handler( reject_copy, calls );
+      channel_handler second = counting_handler( reject_copy, calls );
+      connection->set_notification_handler( std::move( first ) );
+      connection->listen( name, std::move( second ) );
+      const auto global = c.notification_handler();
+      const auto channel = c.notification_handler( name );
+      TEST_ASSERT( global && channel );
+      TEST_ASSERT( global == c.notification_handler() );
+      TEST_ASSERT( channel == c.notification_handler( name ) );
+      ( *channel )( "manual" );
+      connection->notify( name, "automatic" );
+      TEST_ASSERT( calls == std::vector< int >{ 1, 1, 2 } );
+
+      connection->reset_notification_handler();
+      connection->set_notification_handler( name, counting_handler( reject_copy, calls ) );
+      TEST_ASSERT( !c.notification_handler() );
+      const auto replacement = c.notification_handler( name );
+      TEST_ASSERT( replacement && replacement != channel );
+      const std::weak_ptr< tao::pq::connection > lifetime = connection;
+      connection.reset();
+      TEST_ASSERT( lifetime.expired() );
+      const auto* target = global->target< counting_handler >();
+      TEST_ASSERT( target && target->count == 1 );
+      ( *channel )( "after destruction" );
+      ( *replacement )( "after destruction" );
+      TEST_ASSERT( calls == std::vector< int >{ 1, 1, 2, 3, 1 } );
+   }
+
    void check_registration( tao::pq::connection& c )
    {
       static_assert( noexcept( c.reset_notification_handler() ) );
@@ -324,6 +370,7 @@ namespace
    {
       // overwrite the default with an environment variable if needed
       const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+      check_handler_getters( connection_string );
       const auto connection = tao::pq::connection::create( connection_string );
       check_notification_logging( connection );
       check_self_removal( *connection );

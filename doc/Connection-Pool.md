@@ -479,6 +479,7 @@ If the pool cannot allocate storage for a returned connection, it discards it.
 Each checkout applies the pool's current operation timeout, copies its polling callback and shares its log handler. These defaults also apply to statements executed through `pool->execute()`.
 
 You can override these defaults on a borrowed connection. A transaction that holds the connection keeps its callbacks active. On return, the connection releases its log handler, polling callback and all notification handlers. It also clears any stored notification exception. Install notification handlers each time you borrow a connection.
+A [notification handler snapshot](Connection.md#handling-messages) retained by the borrower keeps the callable and its captures alive without registering it on the next checkout.
 
 In `initialize`, `validate` and pool lifecycle logging callbacks, use the supplied connection only during the callback. Do not retain a reference, raw pointer, shared pointer or weak pointer to it. A weak pointer obtained during initialization or validation can still refer to the connection during another user's checkout.
 

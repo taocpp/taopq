@@ -106,7 +106,6 @@ namespace tao::pq
       void wait( const bool wait_for_write, const std::chrono::steady_clock::time_point end );
       void invalidate() noexcept;
       void cancel();
-      [[nodiscard]] auto find_notification_handler( std::string_view channel ) const -> std::shared_ptr< const channel_handler >;
       void dispatch_notifications( std::exception_ptr* failure );
 
       [[nodiscard]] auto get_result( const std::chrono::steady_clock::time_point end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
@@ -184,10 +183,9 @@ namespace tao::pq
          m_poll = internal::poll;
       }
 
-      [[nodiscard]] auto notification_handler() const noexcept -> const std::function< void( const notification& ) >&
+      [[nodiscard]] auto notification_handler() const noexcept -> std::shared_ptr< const std::function< void( const notification& ) > >
       {
-         static const global_handler empty;
-         return m_notification_handler ? *m_notification_handler : empty;
+         return m_notification_handler;
       }
 
       void set_notification_handler( std::function< void( const notification& ) > handler );
@@ -197,9 +195,9 @@ namespace tao::pq
          m_notification_handler.reset();
       }
 
-      [[nodiscard]] auto notification_handler( const std::string_view channel ) const -> std::function< void( const char* payload ) >;
+      [[nodiscard]] auto notification_handler( const std::string_view channel ) const noexcept -> std::shared_ptr< const std::function< void( const char* payload ) > >;
 
-      void set_notification_handler( const std::string_view channel, const std::function< void( const char* payload ) >& handler );
+      void set_notification_handler( const std::string_view channel, std::function< void( const char* payload ) > handler );
 
       void reset_notification_handler( const std::string_view channel ) noexcept;
 
@@ -279,7 +277,7 @@ namespace tao::pq
       }
 
       void listen( const std::string_view channel );
-      void listen( const std::string_view channel, const std::function< void( const char* payload ) >& handler );
+      void listen( const std::string_view channel, std::function< void( const char* payload ) > handler );
       void unlisten( const std::string_view channel );
 
       void notify( const std::string_view channel );

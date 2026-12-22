@@ -433,10 +433,8 @@ namespace
       // Checkout intentionally copies the pool default, so borrow before installing it.
       const auto conn = pool->connection();
       using poll_ref = const std::function< tao::pq::poll::callback >&;
-      using notification_ref = const std::function< void( const tao::pq::notification& ) >&;
       static_assert( std::is_same_v< decltype( pool->poll_callback() ), poll_ref > );
       static_assert( std::is_same_v< decltype( conn->poll_callback() ), poll_ref > );
-      static_assert( std::is_same_v< decltype( conn->notification_handler() ), notification_ref > );
 
       pool->set_poll_callback( throwing_copy{} );
       TEST_ASSERT( !pool->try_borrow() );
@@ -444,7 +442,8 @@ namespace
       conn->set_notification_handler( throwing_copy{} );
       TEST_ASSERT( pool->poll_callback().target< throwing_copy >() );
       TEST_ASSERT( conn->poll_callback().target< throwing_copy >() );
-      TEST_ASSERT( conn->notification_handler().target< throwing_copy >() );
+      const auto handler = conn->notification_handler();
+      TEST_ASSERT( handler && handler->target< throwing_copy >() );
    }
 
    void check_callback_ownership( const std::shared_ptr< tao::pq::connection_pool >& pool )
