@@ -6,6 +6,7 @@
 
 #include <array>
 #include <concepts>
+#include <cstddef>
 #include <limits>
 #include <list>
 #include <memory>
@@ -253,6 +254,36 @@ static_assert( !tao::pq::parameter_traits< std::optional< view_parameter > >::se
 auto main() -> int
 {
    using tao::pq::parameter_traits;
+   {
+      const auto check_empty = []< typename T >( const T& value, const tao::pq::oid type ) {
+         const parameter_traits< T > traits( value );
+         TEST_ASSERT( traits.template type< 0 >() == type );
+         TEST_ASSERT( traits.template value< 0 >() != nullptr );
+         TEST_ASSERT( traits.template length< 0 >() == 0 );
+         TEST_ASSERT( traits.template format< 0 >() == 1 );
+      };
+      check_empty( std::string{}, tao::pq::oid::text );
+      check_empty( std::string_view{}, tao::pq::oid::text );
+      check_empty( std::string_view( "" ), tao::pq::oid::text );
+      check_empty( tao::pq::binary_view{}, tao::pq::oid::bytea );
+      check_empty( std::span< std::byte, 0 >{}, tao::pq::oid::bytea );
+      tao::pq::binary bytes;
+      check_empty( bytes, tao::pq::oid::bytea );
+      bytes.reserve( 1 );
+      check_empty( bytes, tao::pq::oid::bytea );
+   }
+
+   {
+      const parameter_traits< const char* > missing( nullptr );
+      TEST_ASSERT( missing.value< 0 >() == nullptr );
+      std::string data;
+      missing.element< 0 >( data );
+      TEST_ASSERT( data == "NULL" );
+      data.clear();
+      missing.copy_to< 0 >( data );
+      TEST_ASSERT( data == "\\N" );
+   }
+
    TEST_ASSERT( parameter_traits< bool >( true ).value< 0 >() == std::string_view( "TRUE" ) );
    TEST_ASSERT( parameter_traits< signed char >( -42 ).value< 0 >() == std::string_view( "-42" ) );
    TEST_ASSERT( parameter_traits< unsigned char >( 255 ).value< 0 >() == std::string_view( "255" ) );

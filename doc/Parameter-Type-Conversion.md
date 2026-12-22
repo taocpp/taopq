@@ -6,8 +6,18 @@ By default, the following C++ types are available for use as parameters.
 
 ## NULL
 
-If you want to pass NULL to the database, you pass `tao::pq::null`.
-An empty `std::string_view` or `tao::pq::binary_view` whose `data()` is null also binds as SQL `NULL`. To pass a zero-length value, use a view backed by a non-null pointer, such as `std::string_view( "" )` for text.
+Use `tao::pq::null` or a disengaged `std::optional< T >` to pass SQL `NULL`.
+An engaged optional passes its contained value, even when that value is empty.
+
+* Empty strings and string views bind as empty text.
+* Empty byte vectors and byte spans bind as zero-length `BYTEA` values.
+* A null `const char*` binds as SQL `NULL`, `""` as empty text and `"NULL"` as the four characters `NULL`.
+* An empty array binds as an array with no elements. An array containing a single SQL `NULL` has one element.
+
+These distinctions also apply to prepared statements, dynamic parameters, array elements and `COPY` via `table_writer::insert()`.
+
+**Migration** — Earlier versions treated empty views with a null `data()` pointer as SQL `NULL` in statement parameters.
+If you used `std::string_view{}` or `tao::pq::binary_view{}` to indicate a missing value, pass `tao::pq::null` or a disengaged optional instead.
 
 ## Fundamental Types
 
@@ -231,7 +241,9 @@ For dynamic parameters, set `static constexpr bool self_contained` according to 
 * Set it to `false` if any column borrows input storage. taoPQ copies the encoded values of all columns in the binding before releasing the traits object.
 
 For each column `I`, taoPQ preserves `type<I>()`, `format<I>()` and `length<I>()`.
-A null pointer from `value<I>()` represents SQL NULL. Text format requires a zero-terminated string.
+A null pointer from `value<I>()` represents SQL NULL regardless of length.
+For an empty value, return a non-null pointer such as `""` and a length of zero.
+Text format requires a zero-terminated string.
 Binary format requires a nonnegative byte count and copies exactly that many bytes, including embedded zeros.
 
 ---

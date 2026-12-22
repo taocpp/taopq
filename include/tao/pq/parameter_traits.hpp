@@ -195,13 +195,23 @@ namespace tao::pq
       template< std::size_t I >
       void element( std::string& data ) const
       {
-         internal::array_append( data, m_p );
+         if( m_p ) {
+            internal::array_append( data, m_p );
+         }
+         else {
+            parameter_traits< null_t >::element< I >( data );
+         }
       }
 
       template< std::size_t I >
       void copy_to( std::string& data ) const
       {
-         internal::table_writer_append( data, m_p );
+         if( m_p ) {
+            internal::table_writer_append( data, m_p );
+         }
+         else {
+            parameter_traits< null_t >::copy_to< I >( data );
+         }
       }
    };
 
@@ -231,7 +241,8 @@ namespace tao::pq
       template< std::size_t I >
       [[nodiscard]] auto value() const noexcept -> const char*
       {
-         return m_v.data();
+         // libpq interprets a null pointer as SQL NULL even when the length is zero.
+         return m_v.empty() ? "" : m_v.data();
       }
 
       template< std::size_t I >
@@ -289,7 +300,7 @@ namespace tao::pq
       template< std::size_t I >
       [[nodiscard]] constexpr auto value() const noexcept -> const char*
       {
-         return reinterpret_cast< const char* >( m_v.data() );
+         return m_v.empty() ? "" : reinterpret_cast< const char* >( m_v.data() );
       }
 
       template< std::size_t I >

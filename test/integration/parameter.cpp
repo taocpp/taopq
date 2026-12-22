@@ -14,6 +14,7 @@
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include <tao/pq.hpp>
 
@@ -97,8 +98,31 @@ namespace
          const std::string empty;
          const char* missing = nullptr;
          tao::pq::parameter params( std::string_view{}, std::string_view( empty ), tao::pq::binary_view{}, tao::pq::to_binary_view( empty ), missing, "" );
-         const auto sql = "SELECT $1 IS NULL AND $2 = '' AND $3 IS NULL AND octet_length($4) = 0 AND $5::text IS NULL AND $6::text = ''";
+         const auto sql = "SELECT $1 = '' AND $2 = '' AND octet_length($3) = 0 AND octet_length($4) = 0 AND $5::text IS NULL AND $6::text = ''";
          TEST_ASSERT( conn->execute( sql, params ).as< bool >() );
+      }
+
+      {
+         using text = std::optional< std::string_view >;
+         using bytes = std::optional< tao::pq::binary_view >;
+         const auto sql = "SELECT $1::text = '' AND octet_length($2::bytea) = 0 AND $3::text IS NULL AND $4::bytea IS NULL";
+         TEST_ASSERT( conn->execute( sql, std::string_view{}, tao::pq::binary{}, tao::pq::null, bytes{} ).as< bool >() );
+         conn->prepare( "empty_values", sql );
+         TEST_ASSERT( conn->execute( "empty_values", text( std::in_place ), bytes( std::in_place ), text{}, bytes{} ).as< bool >() );
+      }
+
+      {
+         const char* missing = nullptr;
+         const std::vector< const char* > values{ missing, "", "NULL" };
+         TEST_ASSERT( conn->execute( "SELECT $1::text[] = ARRAY[NULL, '', 'NULL']", values ).as< bool >() );
+
+         conn->execute( "CREATE TEMP TABLE empty_values_test ( a text, b text, c text, d bytea, e text[] )" );
+         {
+            tao::pq::table_writer writer( conn->direct(), "COPY empty_values_test FROM STDIN" );
+            writer.insert( missing, "", std::string_view{}, tao::pq::binary_view{}, values );
+            TEST_ASSERT( writer.commit() == 1 );
+         }
+         TEST_ASSERT( conn->execute( "SELECT a IS NULL AND b = '' AND c = '' AND octet_length(d) = 0 AND e = ARRAY[NULL, '', 'NULL'] FROM empty_values_test" ).as< bool >() );
       }
 
       {
