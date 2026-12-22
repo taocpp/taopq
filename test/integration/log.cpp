@@ -462,7 +462,7 @@ namespace
             tr->commit();
             TEST_FAILED;
          }
-         catch( const tao::pq::error& ) {
+         catch( const tao::pq::commit_rolled_back& ) {
          }
          TEST_ASSERT( events == std::vector< std::string >{ "rolled back" } );
          events.clear();

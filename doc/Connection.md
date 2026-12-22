@@ -509,7 +509,7 @@ Each callback receives a const reference to the object named by its group. For e
 | --- | --- |
 | `connection.timeout` | The wait times out, just before taoPQ closes the connection. |
 | `connection.invalidated` | taoPQ has closed the connection after a timeout or failed COPY or pipeline cleanup. |
-| `transaction.commit_rolled_back` | PostgreSQL returns a `ROLLBACK` command tag for `COMMIT`, before `commit()` throws. |
+| `transaction.commit_rolled_back` | PostgreSQL returns a `ROLLBACK` command tag for `COMMIT`, before `commit()` throws `tao::pq::commit_rolled_back`. |
 | `transaction.destructor_rollback_failed` | An automatic rollback fails. |
 | `pipeline.destructor_finish_failed` | The destructor cannot exit pipeline mode. |
 | `table_reader.destructor_cleanup_failed` | Draining unread rows fails or the final COPY response reports a server error. |

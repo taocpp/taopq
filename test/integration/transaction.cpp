@@ -6,6 +6,7 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <concepts>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -17,6 +18,9 @@
 
 namespace
 {
+   static_assert( std::derived_from< tao::pq::commit_rolled_back, tao::pq::error > );
+   static_assert( !std::derived_from< tao::pq::commit_rolled_back, tao::pq::sql_error > );
+
    template< typename Connection, typename Transaction >
    void check_nested( const std::shared_ptr< Connection >& connection, const std::shared_ptr< Transaction >& tr )
    {
@@ -202,8 +206,9 @@ namespace
          tr->commit();
          TEST_FAILED;
       }
-      catch( const tao::pq::error& ) {
+      catch( const tao::pq::commit_rolled_back& ) {
       }
+      TEST_ASSERT( !tr->connection() );
       TEST_THROWS( tr->execute( "SELECT 42" ) );
    }
 
@@ -397,6 +402,22 @@ namespace
       TEST_EXECUTE( check_aborted_commit( connection->direct()->subtransaction() ) );
       TEST_ASSERT( connection->is_idle() );
       TEST_ASSERT( connection->execute( "SELECT * FROM tao_transaction_test WHERE a = 3" ).empty() );
+
+      // An SQL error raised by COMMIT retains its SQLSTATE-specific exception.
+      {
+         connection->execute( "CREATE TEMP TABLE deferred_test ( a INTEGER UNIQUE DEFERRABLE INITIALLY DEFERRED )" );
+         const auto tr = connection->transaction();
+         tr->execute( "INSERT INTO deferred_test VALUES ( 1 ), ( 1 )" );
+         try {
+            tr->commit();
+            TEST_FAILED;
+         }
+         catch( const tao::pq::unique_violation& e ) {
+            TEST_ASSERT( e.sqlstate == "23505" );
+         }
+         TEST_ASSERT( connection->is_idle() );
+         TEST_ASSERT( connection->execute( "SELECT * FROM deferred_test" ).empty() );
+      }
    }
 
 }  // namespace

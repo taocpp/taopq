@@ -19,6 +19,12 @@ namespace tao::pq
       using std::runtime_error::runtime_error;
    };
 
+   struct commit_rolled_back
+      : error
+   {
+      using error::error;
+   };
+
    struct timeout_reached
       : error
    {

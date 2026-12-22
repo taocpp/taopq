@@ -72,7 +72,14 @@ The same exception can also be thrown when calling the connection's `get_notific
 
 ## Other Exceptions
 
-**TODO**
+### `tao::pq::commit_rolled_back`
+
+[`transaction::commit()`](Transaction.md#committing-a-transaction) throws `tao::pq::commit_rolled_back` when PostgreSQL confirms a rollback with the `ROLLBACK` command tag.
+The exception derives directly from `tao::pq::error`, so existing handlers for that base class still catch it.
+The command tag carries no SQLSTATE.
+
+If PostgreSQL reports an SQL error during `COMMIT`, taoPQ preserves the corresponding SQLSTATE exception.
+For example, a deferred unique constraint violation throws `tao::pq::unique_violation` (SQLSTATE `23505`).
 
 ---
 

@@ -156,7 +156,12 @@ void tao::pq::transaction::commit();
 
 Committing a top-level database transaction makes its changes available to other transactions under PostgreSQL's visibility rules. Committing a nested subtransaction releases its savepoint. Its changes become permanent when the top-level transaction commits, subject to the server's durability settings.
 
-If PostgreSQL rolls back an aborted transaction in response to `COMMIT`, `commit()` throws `tao::pq::error`. The transaction has ended and does not require a separate `rollback()` call.
+If an earlier SQL error left the transaction aborted, PostgreSQL can respond to `COMMIT` with the command tag `ROLLBACK`.
+In this case, `commit()` throws [`tao::pq::commit_rolled_back`](Error-Handling.md#other-exceptions).
+The rollback is confirmed, the transaction has ended and the connection can be reused. No separate `rollback()` call is needed.
+This also applies to a transaction started by calling `subtransaction()` on a direct transaction.
+
+An exception during `commit()` alone does not establish that the transaction rolled back. For example, a connection failure can prevent the client from receiving the server's confirmation.
 
 Exceptions from notification handlers during commit are reported separately through [`connection->take_notification_exception()`](Connection.md#asynchronous-notifications). They do not change the outcome of `commit()`.
 
