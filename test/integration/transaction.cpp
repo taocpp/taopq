@@ -414,9 +414,9 @@ namespace
          }
          catch( const tao::pq::unique_violation& e ) {
             TEST_ASSERT( e.sqlstate == "23505" );
-            TEST_ASSERT( e.diagnostics.table_name == "deferred_test" );
-            TEST_ASSERT( e.diagnostics.constraint_name == "deferred_key" );
-            TEST_ASSERT( e.diagnostics.detail );
+            TEST_ASSERT( e.diagnostics.table_name() == "deferred_test" );
+            TEST_ASSERT( e.diagnostics.constraint_name() == "deferred_key" );
+            TEST_ASSERT( e.diagnostics.detail() );
          }
          TEST_ASSERT( connection->is_idle() );
          TEST_ASSERT( connection->execute( "SELECT * FROM deferred_test" ).empty() );

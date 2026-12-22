@@ -132,20 +132,25 @@ try {
    conn->execute( "INSERT INTO users (email) VALUES ($1)", email );
 }
 catch( const tao::pq::unique_violation& e ) {
-   if( e.diagnostics.table_name == "users" &&
-       e.diagnostics.constraint_name == "users_email_key" ) {
+   if( e.diagnostics.table_name() == "users" &&
+       e.diagnostics.constraint_name() == "users_email_key" ) {
       throw duplicate_email();
    }
    throw;
 }
 ```
 
-`tao::pq::sql_diagnostics` is an owning value type available from `<tao/pq/sql_diagnostics.hpp>` and `<tao/pq.hpp>`.
-The exception keeps its own data after libpq releases the result or the connection closes.
-Copy `e.diagnostics` to retain the fields beyond the exception's lifetime. Copying strings can allocate.
-Constructing an exception with only a message and a SQLSTATE leaves all diagnostic fields absent.
+The [lazy diagnostics prototype](Diagnostics-Experiment.md) uses an owning handle available from `<tao/pq/sql_diagnostics.hpp>` and `<tao/pq.hpp>`.
+The accessor syntax is experimental. Each call looks up one field and returns an independent value.
+Text access can allocate and throw `std::bad_alloc`. Numeric access is non-throwing. There is no cache.
 
-| Members | Meaning |
+Copying `e.diagnostics` shares the underlying result and keeps it alive even after the exception and connection are gone.
+If only one field is needed later, save its value instead. The last owner releases the entire result with `PQclear`.
+Constructing an exception with only a message and a SQLSTATE leaves all diagnostic fields absent.
+For manually supplied values, construct a `sql_diagnostics` from a `sql_diagnostics::fields` aggregate.
+The handle stores an immutable snapshot of those values.
+
+| Accessors | Meaning |
 |---|---|
 | `severity`, `severity_localized` | Non-localized severity such as `ERROR`, and the server's localized severity |
 | `message_primary`, `detail`, `hint` | Primary message, additional explanation and suggested action |
@@ -159,7 +164,7 @@ Each field is independently optional. Text fields use `std::optional<std::string
 The two positions and `source_line` use `std::optional<std::size_t>`. Positions count characters starting at one, even for multibyte text.
 Missing, malformed, zero or out-of-range numbers leave the corresponding field empty and preserve the original exception type.
 
-`e.what()` still returns the formatted libpq error message. Use `e.diagnostics.message_primary` for the primary message alone.
+`e.what()` still returns the formatted libpq error message. Use `e.diagnostics.message_primary()` for the primary message alone.
 Both the formatted message and individual fields can contain sensitive values or SQL fragments. Select and redact fields before logging them.
 
 ### When diagnostics are available

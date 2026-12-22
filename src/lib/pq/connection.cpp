@@ -367,7 +367,7 @@ namespace tao::pq
          case PGRES_EMPTY_QUERY:
             throw pq::error( "unexpected empty query" );
          default:
-            internal::throw_sqlstate( result.get() );
+            internal::throw_sqlstate( std::move( result ) );
       }
    }
 
@@ -704,13 +704,13 @@ namespace tao::pq
       }
       m_streaming_mode = false;
 
-      const auto result = connection::get_result( end );
+      auto result = connection::get_result( end );
       if( !result ) {
          throw pq::error( "missing prepared statement response" );
       }
       connection::consume_empty_result( end );
       if( PQresultStatus( result.get() ) != PGRES_COMMAND_OK ) {
-         internal::throw_sqlstate( result.get() );
+         internal::throw_sqlstate( std::move( result ) );
       }
    }
 

@@ -7,6 +7,7 @@
 #include <charconv>
 #include <cstddef>
 #include <cstring>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -19,6 +20,120 @@
 
 namespace tao::pq
 {
+   sql_diagnostics::sql_diagnostics( fields values )
+      : m_fields( std::make_shared< const fields >( std::move( values ) ) )
+   {}
+
+   sql_diagnostics::sql_diagnostics( std::shared_ptr< const PGresult > result ) noexcept
+      : m_result( std::move( result ) )
+   {}
+
+   auto sql_diagnostics::text( const int code, std::optional< std::string > fields::* member ) const -> std::optional< std::string >
+   {
+      if( m_fields ) {
+         return ( *m_fields ).*member;
+      }
+      if( m_result ) {
+         if( const auto* value = PQresultErrorField( m_result.get(), code ) ) {
+            return value;
+         }
+      }
+      return std::nullopt;
+   }
+
+   auto sql_diagnostics::number( const int code, std::optional< std::size_t > fields::* member ) const noexcept -> std::optional< std::size_t >
+   {
+      if( m_fields ) {
+         return ( *m_fields ).*member;
+      }
+      return m_result ? internal::diagnostic_number( PQresultErrorField( m_result.get(), code ) ) : std::nullopt;
+   }
+
+   auto sql_diagnostics::severity() const -> std::optional< std::string >
+   {
+      return text( PG_DIAG_SEVERITY_NONLOCALIZED, &fields::severity );
+   }
+
+   auto sql_diagnostics::severity_localized() const -> std::optional< std::string >
+   {
+      return text( PG_DIAG_SEVERITY, &fields::severity_localized );
+   }
+
+   auto sql_diagnostics::message_primary() const -> std::optional< std::string >
+   {
+      return text( PG_DIAG_MESSAGE_PRIMARY, &fields::message_primary );
+   }
+
+   auto sql_diagnostics::detail() const -> std::optional< std::string >
+   {
+      return text( PG_DIAG_MESSAGE_DETAIL, &fields::detail );
+   }
+
+   auto sql_diagnostics::hint() const -> std::optional< std::string >
+   {
+      return text( PG_DIAG_MESSAGE_HINT, &fields::hint );
+   }
+
+   auto sql_diagnostics::statement_position() const noexcept -> std::optional< std::size_t >
+   {
+      return number( PG_DIAG_STATEMENT_POSITION, &fields::statement_position );
+   }
+
+   auto sql_diagnostics::internal_position() const noexcept -> std::optional< std::size_t >
+   {
+      return number( PG_DIAG_INTERNAL_POSITION, &fields::internal_position );
+   }
+
+   auto sql_diagnostics::internal_query() const -> std::optional< std::string >
+   {
+      return text( PG_DIAG_INTERNAL_QUERY, &fields::internal_query );
+   }
+
+   auto sql_diagnostics::context() const -> std::optional< std::string >
+   {
+      return text( PG_DIAG_CONTEXT, &fields::context );
+   }
+
+   auto sql_diagnostics::schema_name() const -> std::optional< std::string >
+   {
+      return text( PG_DIAG_SCHEMA_NAME, &fields::schema_name );
+   }
+
+   auto sql_diagnostics::table_name() const -> std::optional< std::string >
+   {
+      return text( PG_DIAG_TABLE_NAME, &fields::table_name );
+   }
+
+   auto sql_diagnostics::column_name() const -> std::optional< std::string >
+   {
+      return text( PG_DIAG_COLUMN_NAME, &fields::column_name );
+   }
+
+   auto sql_diagnostics::datatype_name() const -> std::optional< std::string >
+   {
+      return text( PG_DIAG_DATATYPE_NAME, &fields::datatype_name );
+   }
+
+   auto sql_diagnostics::constraint_name() const -> std::optional< std::string >
+   {
+      return text( PG_DIAG_CONSTRAINT_NAME, &fields::constraint_name );
+   }
+
+   auto sql_diagnostics::source_file() const -> std::optional< std::string >
+   {
+      return text( PG_DIAG_SOURCE_FILE, &fields::source_file );
+   }
+
+   auto sql_diagnostics::source_line() const noexcept -> std::optional< std::size_t >
+   {
+      return number( PG_DIAG_SOURCE_LINE, &fields::source_line );
+   }
+
+   auto sql_diagnostics::source_function() const -> std::optional< std::string >
+   {
+      return text( PG_DIAG_SOURCE_FUNCTION, &fields::source_function );
+   }
+
    sql_error::sql_error( const char* what, const std::string_view in_sqlstate, sql_diagnostics in_diagnostics )
       : error( what ),
         sqlstate( in_sqlstate ),
@@ -41,47 +156,14 @@ namespace tao::pq
          return std::nullopt;
       }
 
-      namespace
+      void throw_sqlstate( std::shared_ptr< const PGresult > result )
       {
-         [[nodiscard]] auto extract_diagnostics( const PGresult* result ) -> sql_diagnostics
-         {
-            const auto text = [ result ]( const int field ) -> std::optional< std::string > {
-               if( const auto* value = PQresultErrorField( result, field ) ) {
-                  return value;
-               }
-               return std::nullopt;
-            };
-            return {
-               .severity = text( PG_DIAG_SEVERITY_NONLOCALIZED ),
-               .severity_localized = text( PG_DIAG_SEVERITY ),
-               .message_primary = text( PG_DIAG_MESSAGE_PRIMARY ),
-               .detail = text( PG_DIAG_MESSAGE_DETAIL ),
-               .hint = text( PG_DIAG_MESSAGE_HINT ),
-               .statement_position = diagnostic_number( PQresultErrorField( result, PG_DIAG_STATEMENT_POSITION ) ),
-               .internal_position = diagnostic_number( PQresultErrorField( result, PG_DIAG_INTERNAL_POSITION ) ),
-               .internal_query = text( PG_DIAG_INTERNAL_QUERY ),
-               .context = text( PG_DIAG_CONTEXT ),
-               .schema_name = text( PG_DIAG_SCHEMA_NAME ),
-               .table_name = text( PG_DIAG_TABLE_NAME ),
-               .column_name = text( PG_DIAG_COLUMN_NAME ),
-               .datatype_name = text( PG_DIAG_DATATYPE_NAME ),
-               .constraint_name = text( PG_DIAG_CONSTRAINT_NAME ),
-               .source_file = text( PG_DIAG_SOURCE_FILE ),
-               .source_line = diagnostic_number( PQresultErrorField( result, PG_DIAG_SOURCE_LINE ) ),
-               .source_function = text( PG_DIAG_SOURCE_FUNCTION )
-            };
-         }
-
-      }  // namespace
-
-      void throw_sqlstate( const PGresult* pgresult )
-      {
-         const char* error_message = PQresultErrorMessage( pgresult );
-         const char* sql_state = PQresultErrorField( pgresult, PG_DIAG_SQLSTATE );
+         const char* error_message = PQresultErrorMessage( result.get() );
+         const char* sql_state = PQresultErrorField( result.get(), PG_DIAG_SQLSTATE );
          if( sql_state == nullptr ) {
             throw pq::error( error_message );
          }
-         internal::throw_sqlstate( error_message, sql_state, extract_diagnostics( pgresult ) );
+         internal::throw_sqlstate( error_message, sql_state, sql_diagnostics( std::move( result ) ) );
       }
 
       void throw_sqlstate( const char* error_message, const std::string_view sql_state, sql_diagnostics diagnostics )

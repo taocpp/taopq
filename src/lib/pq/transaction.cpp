@@ -164,8 +164,9 @@ namespace tao::pq
          rejected
       };
 
-      [[nodiscard]] auto classify_commit( PGresult* result ) -> commit_outcome
+      [[nodiscard]] auto classify_commit( std::unique_ptr< PGresult, decltype( &PQclear ) >& owner ) -> commit_outcome
       {
+         auto* result = owner.get();
          if( !result ) {
             throw pq::error( "missing COMMIT response" );
          }
@@ -189,7 +190,7 @@ namespace tao::pq
                   return commit_outcome::rejected;
                }
             }
-            internal::throw_sqlstate( result );
+            internal::throw_sqlstate( std::move( owner ) );
          }
          throw pq::error( "unexpected COMMIT response" );
       }
@@ -206,7 +207,7 @@ namespace tao::pq
       try {
          send( "COMMIT TRANSACTION" );
          result = m_connection->get_result( end );
-         outcome = classify_commit( result.get() );
+         outcome = classify_commit( result );
       }
       catch( ... ) {
          m_connection->invalidate();
@@ -226,7 +227,7 @@ namespace tao::pq
          internal::log_dispatch( m_connection->log_handler(), &log::transaction ).invoke( &log::transaction_t::commit_cleanup_failed, *this );
       }
       if( outcome == commit_outcome::rejected ) {
-         internal::throw_sqlstate( result.get() );
+         internal::throw_sqlstate( std::move( result ) );
       }
       if( outcome == commit_outcome::rolled_back ) {
          internal::log_dispatch( m_connection->log_handler(), &log::transaction ).invoke( &log::transaction_t::commit_rolled_back, *this );

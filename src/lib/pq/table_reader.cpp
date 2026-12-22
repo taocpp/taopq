@@ -27,9 +27,9 @@ namespace tao::pq
       if( m_transaction ) {
          const auto& c = m_transaction->connection();
          try {
-            const auto result = c->finish_copy( connection::copy_end::drain, c->timeout_end() );
+            auto result = c->finish_copy( connection::copy_end::drain, c->timeout_end() );
             if( PQresultStatus( result.get() ) == PGRES_FATAL_ERROR ) {
-               internal::throw_sqlstate( result.get() );
+               internal::throw_sqlstate( std::move( result ) );
             }
          }
          catch( ... ) {

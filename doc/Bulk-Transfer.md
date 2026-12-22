@@ -30,7 +30,7 @@ If sending data throws, the writer attempts to abort COPY, releases its transact
 Further writes and `commit()` on that writer fail with `std::logic_error`. This prevents committing a partially sent buffer.
 
 Destroying a writer without calling `commit()` aborts the COPY operation. If PostgreSQL rejects the data, `commit()` throws and releases the writer's transaction guard. Roll back the enclosing transaction after a failed or aborted COPY before continuing.
-A [SQLSTATE exception](Error-Handling.md#structured-diagnostics) from `commit()` can identify the violated constraint in `e.diagnostics.constraint_name` and provide COPY-specific information in `e.diagnostics.context`. Both fields are optional.
+A [SQLSTATE exception](Error-Handling.md#structured-diagnostics) from `commit()` can identify the violated constraint in `e.diagnostics.constraint_name()` and provide COPY-specific information in `e.diagnostics.context()`. Both fields are optional.
 
 ## Reading Rows
 

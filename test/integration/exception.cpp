@@ -44,23 +44,23 @@ namespace
          TEST_ASSERT( e.sqlstate == "ZZ999" );
          TEST_ASSERT( std::string_view( e.what() ).contains( "test message" ) );
          const auto& d = e.diagnostics;
-         TEST_ASSERT( d.severity == "ERROR" );
-         TEST_ASSERT( d.severity_localized );
-         TEST_ASSERT( d.message_primary == "test message" );
-         TEST_ASSERT( d.detail == "test detail" );
-         TEST_ASSERT( d.hint == "test hint" );
-         TEST_ASSERT( d.schema_name == "test_schema" );
-         TEST_ASSERT( d.table_name == "test_table" );
-         TEST_ASSERT( d.column_name == "test_column" );
-         TEST_ASSERT( d.datatype_name == "test_type" );
-         TEST_ASSERT( d.constraint_name == "test_constraint" );
-         TEST_ASSERT( d.context );
-         TEST_ASSERT( !d.statement_position );
-         TEST_ASSERT( !d.internal_position );
-         TEST_ASSERT( !d.internal_query );
-         TEST_ASSERT( d.source_file );
-         TEST_ASSERT( d.source_line );
-         TEST_ASSERT( d.source_function );
+         TEST_ASSERT( d.severity() == "ERROR" );
+         TEST_ASSERT( d.severity_localized() );
+         TEST_ASSERT( d.message_primary() == "test message" );
+         TEST_ASSERT( d.detail() == "test detail" );
+         TEST_ASSERT( d.hint() == "test hint" );
+         TEST_ASSERT( d.schema_name() == "test_schema" );
+         TEST_ASSERT( d.table_name() == "test_table" );
+         TEST_ASSERT( d.column_name() == "test_column" );
+         TEST_ASSERT( d.datatype_name() == "test_type" );
+         TEST_ASSERT( d.constraint_name() == "test_constraint" );
+         TEST_ASSERT( d.context() );
+         TEST_ASSERT( !d.statement_position() );
+         TEST_ASSERT( !d.internal_position() );
+         TEST_ASSERT( !d.internal_query() );
+         TEST_ASSERT( d.source_file() );
+         TEST_ASSERT( d.source_line() );
+         TEST_ASSERT( d.source_function() );
       }
 
       // The two-byte UTF-8 character counts as one character.
@@ -69,8 +69,8 @@ namespace
          TEST_FAILED;
       }
       catch( const tao::pq::syntax_error& e ) {
-         TEST_ASSERT( e.diagnostics.statement_position == 13 );
-         TEST_ASSERT( !e.diagnostics.constraint_name );
+         TEST_ASSERT( e.diagnostics.statement_position() == 13 );
+         TEST_ASSERT( !e.diagnostics.constraint_name() );
       }
 
       try {
@@ -78,9 +78,9 @@ namespace
          TEST_FAILED;
       }
       catch( const tao::pq::syntax_error& e ) {
-         TEST_ASSERT( e.diagnostics.internal_query == "SELECT )" );
-         TEST_ASSERT( e.diagnostics.internal_position == 8 );
-         TEST_ASSERT( !e.diagnostics.statement_position );
+         TEST_ASSERT( e.diagnostics.internal_query() == "SELECT )" );
+         TEST_ASSERT( e.diagnostics.internal_position() == 8 );
+         TEST_ASSERT( !e.diagnostics.statement_position() );
       }
    }
 
