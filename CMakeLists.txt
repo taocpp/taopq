@@ -133,8 +133,9 @@ if(TAOPQ_REPORT_VERSIONS)
   add_custom_target(report_versions ALL COMMAND taopq_versions VERBATIM)
 endif()
 
-include(CTest)
+option(BUILD_TESTING "Build the tests" ON)
 if(BUILD_TESTING)
+  enable_testing()
   add_subdirectory(test)
 endif()
 
