@@ -139,7 +139,9 @@ namespace tao::pq
          close();
       }
       catch( ... ) {
-         internal::log_dispatch( m_transaction->connection()->log_handler(), &log::large_object ).invoke( &log::large_object_t::destructor_close_failed, *this );
+         if( m_transaction && m_transaction->connection() ) {
+            internal::log_dispatch( m_transaction->connection()->log_handler(), &log::large_object ).invoke( &log::large_object_t::destructor_close_failed, *this );
+         }
       }
    }
 
@@ -153,13 +155,19 @@ namespace tao::pq
 
    void large_object::close()
    {
-      if( m_transaction ) {
-         const auto result = logged_call< &events::close >( *m_transaction->connection(), lo_close, m_fd );
-         if( result == -1 ) {
-            throw pq::error( std::format( "tao::pq::large_object::close() failed: {}", m_transaction->connection()->error_message() ) );
-         }
-         m_transaction.reset();
+      if( !m_transaction ) {
+         return;
       }
+
+      // A descriptor must never be closed in a later transaction on the same connection.
+      if( const auto& c = m_transaction->connection(); c && c->is_open() && !c->is_idle() ) {
+         auto& conn = checked_connection( m_transaction );
+         const auto result = logged_call< &events::close >( conn, lo_close, m_fd );
+         if( result == -1 ) {
+            throw pq::error( std::format( "tao::pq::large_object::close() failed: {}", conn.error_message() ) );
+         }
+      }
+      m_transaction.reset();
    }
 
    auto large_object::read( char* data, const std::size_t size ) -> std::size_t

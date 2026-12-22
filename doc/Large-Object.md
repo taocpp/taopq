@@ -91,10 +91,9 @@ They leave pending results and active transfers untouched when validation fails.
 | Lost connection | `tao::pq::connection_error` |
 
 The static functions borrow the transaction for the call. An open `large_object` shares ownership of the transaction object.
-Its descriptor is valid only within that transaction. Close each `large_object` or let it go out of scope before committing or rolling back its transaction.
+Its descriptor is valid only within that transaction. Prefer [closing it](#closing-a-large-object) before committing or rolling back, especially when using savepoints.
 
 If a libpq large object operation fails, taoPQ throws [`tao::pq::error`](Error-Handling.md#operational-failures) with the operation name and libpq error message.
-Call `close()` explicitly to handle a close failure. The destructor reports failures through the logger and suppresses the exception.
 
 ## Logging
 
@@ -111,7 +110,8 @@ Configure `log->large_object` on the [connection's logger](Connection.md#logging
 | `seek` | Descriptor, `std::int64_t` offset, `std::ios_base::seekdir` | New position as `std::int64_t` |
 | `tell` | Descriptor | Current position as `std::int64_t` |
 
-Integer results use `-1` for failure. A read at end of file returns zero. An automatic close emits the same callbacks as an explicit close. If automatic close fails, `log->large_object.destructor_close_failed` receives a `const tao::pq::large_object&` and can inspect the exception with `std::current_exception()`.
+Integer results use `-1` for failure. A read at end of file returns zero. The `close` callbacks run only when taoPQ calls `lo_close()`.
+If automatic close fails, including when another operation prevents it, `log->large_object.destructor_close_failed` receives a `const tao::pq::large_object&` and can inspect the exception with `std::current_exception()`.
 
 ## Creating a Large Object
 
@@ -173,7 +173,19 @@ tao::pq::large_object::large_object( const std::shared_ptr<tao::pq::transaction>
 The mode `m` bits control whether the object is opened for reading (`std::ios_base::in`), writing (`std::ios_base::out`), or both.
 If an error occurs an exception will be thrown.
 
-The destructor will take care of [closing➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-CLOSE) the large object descriptor.
+## Closing a Large Object
+
+Call `close()` explicitly to handle errors from [closing the descriptor➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-CLOSE).
+Repeated calls after a successful close have no effect. Closing a moved-from object is also safe.
+
+* After the owning transaction or subtransaction finishes, or the connection is lost, `close()` releases local ownership without sending a command.
+  Never use the descriptor for I/O after that point. Use taoPQ's transaction methods to end transactions. Manually ending and restarting a transaction through SQL can make a stale descriptor indistinguishable from a new one.
+* While a child transaction, pipeline, COPY operation or pending result prevents closing, `close()` throws `std::logic_error`. Finish that work and retry the close.
+* An aborted transaction or a failed `lo_close()` raises `tao::pq::error`. If the transaction is aborted, roll it back before retrying.
+
+The destructor attempts the same cleanup and suppresses exceptions. Closing a descriptor does not consume pending results.
+Releasing the last owner of a transaction still triggers its usual transaction cleanup.
+If cleanup must be skipped or a savepoint has already been released, PostgreSQL can retain the descriptor until the enclosing database transaction ends.
 
 ## Writing Data to a Large Object
 

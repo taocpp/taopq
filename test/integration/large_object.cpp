@@ -14,6 +14,7 @@
 #include <ios>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -145,10 +146,124 @@ namespace
       using namespace tao::pq;
       const auto conn = connection::create( info );
       const auto tr = conn->transaction();
+      const auto id = large_object::create( tr );
+      large_object object( tr, id, std::ios::in );
+      const large_object automatic( tr, id, std::ios::in );
       conn->set_poll_callback( []( int, bool, int ) { return poll::status::timeout; } );
       TEST_THROWS( tr->execute( "SELECT 1" ) );
       TEST_ASSERT( !conn->is_open() );
       check_rejected< connection_error >( tr );
+      object.close();
+      object.close();
+   }
+
+   void check_expired_close( tao::pq::connection& conn )
+   {
+      using namespace tao::pq;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->large_object.close.before = []( const auto&, int ) { TEST_FAILED; };
+      logger->large_object.destructor_close_failed = []( const auto& ) { TEST_FAILED; };
+      conn.set_log_handler( logger );
+      const auto tr = conn.transaction();
+      const auto id = large_object::create( tr );
+      const auto child = tr->subtransaction();
+      {
+         const large_object object( child, id, std::ios::in );
+         child->commit();
+      }
+      large_object previous( tr, id, std::ios::in );
+      {
+         const large_object automatic( tr, id, std::ios::in );
+         tr->commit();
+      }
+      {
+         const auto next = conn.transaction();
+         large_object object( next, id, std::ios::in );
+         const large_object automatic( next, id, std::ios::in );
+         previous.close();
+         previous.close();
+         TEST_ASSERT( object.tell() == 0 );
+         next->rollback();
+         object.close();
+      }
+      {
+         const auto manual = conn.transaction();
+         large_object object( manual, id, std::ios::in );
+         manual->execute( "ROLLBACK" );
+         object.close();
+      }
+      conn.reset_log_handler();
+      const auto cleanup = conn.transaction();
+      large_object::remove( cleanup, id );
+      cleanup->commit();
+   }
+
+   void check_failed_close( tao::pq::connection& conn )
+   {
+      using namespace tao::pq;
+      const auto tr = conn.transaction();
+      const auto id = large_object::create( tr );
+      large_object object( tr, id, std::ios::in );
+      large_object::remove( tr, id );
+      try {
+         object.close();
+         TEST_FAILED;
+      }
+      catch( const error& e ) {
+         TEST_ASSERT( std::string_view( e.what() ).starts_with( "tao::pq::large_object::close() failed:" ) );
+      }
+      tr->rollback();
+      object.close();
+   }
+
+   void check_busy_close( tao::pq::connection& conn )
+   {
+      using namespace tao::pq;
+      const auto tr = conn.transaction();
+      const auto id = large_object::create( tr );
+      large_object object( tr, id, std::ios::in );
+      const auto reject = [ & ] {
+         try {
+            object.close();
+            TEST_FAILED;
+         }
+         catch( const std::logic_error& e ) {
+            TEST_ASSERT( typeid( e ) == typeid( std::logic_error ) );
+         }
+      };
+      unsigned failures = 0;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->large_object.close.before = []( const auto&, int ) { TEST_FAILED; };
+      logger->large_object.destructor_close_failed = [ & ]( const auto& ) { ++failures; };
+      conn.set_log_handler( logger );
+      std::optional< large_object > automatic( std::in_place, tr, id, std::ios::in );
+      const auto child = tr->subtransaction();
+      reject();
+      automatic.reset();
+      TEST_ASSERT( child->execute( "SELECT 42" ).as< int >() == 42 );
+      child->rollback();
+
+      try {
+         const large_object pending( tr, id, std::ios::in );
+         tr->send( "SELECT 17" );
+         reject();
+         throw std::runtime_error( "unwind" );
+      }
+      catch( const std::runtime_error& e ) {
+         TEST_ASSERT( std::string_view( e.what() ) == "unwind" );
+      }
+      TEST_ASSERT( tr->get_result().as< int >() == 17 );
+      TEST_ASSERT( failures == 2 );
+      const auto pl = tr->pipeline();
+      reject();
+      pl->finish();
+      table_reader reader( tr, "COPY (SELECT 42) TO STDOUT" );
+      reject();
+      TEST_ASSERT( reader.vector< int >() == std::vector< int >{ 42 } );
+      conn.reset_log_handler();
+      TEST_ASSERT( object.tell() == 0 );
+      object.close();
+      tr->rollback();
    }
 
    void check_logging( const std::shared_ptr< tao::pq::connection >& connection )
@@ -251,13 +366,21 @@ namespace
          throw std::runtime_error( "logging failed" );
       };
       connection->set_log_handler( std::make_shared< const tao::pq::log >( config ) );
+      const auto child = tr->subtransaction();
       {
-         large_object lo( tr, id, mode );
+         large_object lo( child, id, mode );
          large_object moved( std::move( lo ) );
-         large_object::remove( tr, id );
+         large_object::remove( child, id );
          TEST_THROWS( moved.tell() );
       }
-      TEST_ASSERT( events == std::vector< std::string >{ "open", "opened", "remove", "removed", "tell", "tell failed", "close", "close failed", "cleanup failed" } );
+      TEST_ASSERT( events == std::vector< std::string >{ "open", "opened", "remove", "removed", "tell", "tell failed", "cleanup failed" } );
+      child->rollback();
+      events.clear();
+      {
+         const large_object lo( tr, id, mode );
+         large_object::remove( tr, id );
+      }
+      TEST_ASSERT( events == std::vector< std::string >{ "open", "opened", "remove", "removed", "close", "close failed", "cleanup failed" } );
       connection->reset_log_handler();
    }
 
@@ -267,6 +390,9 @@ namespace
       const auto connection = tao::pq::connection::create( info );
       check_transactions( *connection );
       check_connection_loss( info );
+      check_expired_close( *connection );
+      check_failed_close( *connection );
+      check_busy_close( *connection );
       check_logging( connection );
 
       {

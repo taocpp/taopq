@@ -125,6 +125,7 @@
   * [Importing a Large Object](Large-Object.md#importing-a-large-object)
   * [Exporting a Large Object](Large-Object.md#exporting-a-large-object)
   * [Opening an Existing Large Object](Large-Object.md#opening-an-existing-large-object)
+  * [Closing a Large Object](Large-Object.md#closing-a-large-object)
   * [Writing Data to a Large Object](Large-Object.md#writing-data-to-a-large-object)
   * [Reading Data from a Large Object](Large-Object.md#reading-data-from-a-large-object)
   * [Seeking in a Large Object](Large-Object.md#seeking-in-a-large-object)
