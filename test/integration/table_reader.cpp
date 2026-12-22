@@ -9,6 +9,7 @@
 
 #include <concepts>
 #include <cstddef>
+#include <exception>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -18,6 +19,7 @@
 #include <string_view>
 #include <tuple>
 #include <typeinfo>
+#include <vector>
 
 #include <tao/pq.hpp>
 
@@ -119,11 +121,77 @@ namespace
       tr->rollback();
    }
 
+   void check_parse_recovery( tao::pq::connection& connection )
+   {
+      // CSV leaves the tab in the second value unescaped. The text parser sees an extra column.
+      constexpr auto statement = "COPY (VALUES ('before'), (E'bad\\trow'), ('after')) TO STDOUT WITH (FORMAT csv)";
+      const auto tr = connection.transaction();
+      std::vector< std::string > visited;
+      expect_exception< tao::pq::result_error >( [ & ] {
+         tao::pq::table_reader reader( tr, statement );
+         for( const auto row : reader ) {
+            visited.push_back( row.as< std::string >() );
+         }
+      } );
+      TEST_ASSERT( visited == std::vector< std::string >{ "before" } );
+      // Unwinding drains the remaining data and releases the transaction guard.
+      TEST_ASSERT( tr->execute( "SELECT 42" ).as< int >() == 42 );
+
+      tao::pq::table_reader reader( tr, statement );
+      expect_exception< tao::pq::result_error >( [ & ] { std::ignore = reader.vector< std::string >(); } );
+      TEST_ASSERT( !reader.has_data() );
+      TEST_ASSERT( reader.raw_data().empty() );
+      TEST_ASSERT( !reader.parse_data() );
+      expect_exception< std::logic_error >( [ & ] { tr->execute( "SELECT 1" ); } );
+      TEST_ASSERT( reader.vector< std::string >() == std::vector< std::string >{ "after" } );
+      TEST_ASSERT( tr->execute( "SELECT 42" ).as< int >() == 42 );
+
+      // Conversion fails after parsing, so the caller can still inspect the current row.
+      tao::pq::table_reader numbers( tr, "COPY (VALUES ('1'), ('bad'), ('3')) TO STDOUT" );
+      expect_exception< tao::pq::conversion_error >( [ & ] { std::ignore = numbers.vector< int >(); } );
+      TEST_ASSERT( numbers.has_data() );
+      TEST_ASSERT( numbers.row().as< std::string_view >() == "bad" );
+      TEST_ASSERT( numbers.vector< int >() == std::vector< int >{ 3 } );
+      tr->commit();
+
+      const auto cancel_tr = connection.transaction();
+      tao::pq::table_reader cancelled( cancel_tr, statement );
+      TEST_ASSERT( cancelled.get_row() );
+      expect_exception< tao::pq::result_error >( [ & ] { std::ignore = cancelled.get_row(); } );
+      cancelled.cancel();
+      TEST_ASSERT( !cancelled.get_row() );
+      // The server may already have completed COPY when cancellation arrives.
+      cancel_tr->rollback();
+      TEST_ASSERT( connection.execute( "SELECT 42" ).as< int >() == 42 );
+   }
+
+   void check_parse_and_cleanup_failure( tao::pq::connection& connection )
+   {
+      const auto tr = connection.transaction();
+      std::exception_ptr cleanup_error;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->table_reader.destructor_cleanup_failed = [ & ]( const auto& ) { cleanup_error = std::current_exception(); };
+      connection.set_log_handler( logger );
+      // Decoding the first row fails locally. Draining COPY encounters a separate server error.
+      expect_exception< tao::pq::result_error >( [ & ] {
+         tao::pq::table_reader reader( tr, "COPY (SELECT CASE WHEN i = 1 THEN NULL ELSE 10 / i END FROM generate_series(1,0,-1) i) TO STDOUT WITH (NULL E'\\\\q')" );
+         std::ignore = reader.get_row();
+      } );
+      connection.reset_log_handler();
+      TEST_ASSERT( cleanup_error );
+      expect_exception< tao::pq::division_by_zero >( [ & ] { std::rethrow_exception( cleanup_error ); } );
+      TEST_ASSERT( connection.transaction_status() == tao::pq::transaction_status::error );
+      tr->rollback();
+      TEST_ASSERT( connection.execute( "SELECT 42" ).as< int >() == 42 );
+   }
+
    void run()
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
       check_row_access( *connection );
       check_binary_copy( *connection );
+      check_parse_recovery( *connection );
+      check_parse_and_cleanup_failure( *connection );
       connection->execute( "DROP TABLE IF EXISTS tao_table_reader_test" );
       connection->execute( "CREATE TABLE tao_table_reader_test ( a INTEGER NOT NULL, b DOUBLE PRECISION, c TEXT )" );
 

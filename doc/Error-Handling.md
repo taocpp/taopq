@@ -71,6 +71,7 @@ Exhausting the connection's internal savepoint identifiers also throws `tao::pq:
 It also reports malformed [text COPY rows](Bulk-Transfer.md#reading-rows), including invalid escape sequences and unexpected field counts.
 Attempting to decode [binary COPY data](Bulk-Transfer.md#reading-binary-copy-data) as typed rows throws the same exception without consuming the bytes.
 Its subclass `tao::pq::conversion_error` covers failures to convert individual values, including array elements and COPY fields.
+For [COPY recovery](Bulk-Transfer.md#recovering-from-read-errors), a failed field conversion leaves the parsed row available for inspection. A malformed text row is discarded.
 Catch the subclass first if you handle these failures differently.
 
 ```c++

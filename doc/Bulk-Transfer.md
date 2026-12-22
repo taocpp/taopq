@@ -41,7 +41,7 @@ A [SQLSTATE exception](Error-Handling.md#structured-diagnostics) from `commit()`
 Call `get_row()` until it returns `false` to complete the transfer. Convert or copy each row's data before fetching the next row because the reader reuses its row storage.
 
 Use the default text COPY format. If the reader detects a malformed row, such as an invalid escape or an unexpected column count, `get_row()` throws [`tao::pq::result_error`](Error-Handling.md#result-errors).
-Iteration and container conversion propagate the exception. A container conversion cannot silently return just the rows preceding the malformed row.
+Iteration and container conversion propagate the exception. See [recovering from read errors](#recovering-from-read-errors) for the reader state after a failure.
 Some non-default formats can produce data indistinguishable from default text rows, so successful parsing alone cannot verify the COPY options.
 
 ```c++
@@ -93,9 +93,27 @@ Column indices start at zero and are relative to the current row or slice. Use `
 `slice(offset, count)` throws `std::invalid_argument` for a zero count and `std::out_of_range` if the requested columns exceed the current view.
 Failed access does not advance the reader or change the buffered data.
 
+### Recovering from read errors
+
+COPY is forward-only. If `vector()` or another container conversion throws, it destroys the container it was building. Rows already consumed cannot be replayed. A subsequent container conversion starts at the next unread row.
+If you process rows in a loop, any work you completed before the exception remains your responsibility.
+
+When you catch an exception while the reader is still alive, the next step depends on where the error occurred.
+
+| Failure | Reader state and recovery |
+|---|---|
+| Malformed text row (`tao::pq::result_error`) | The reader discards the failed row. You can read the next row or cancel the transfer. |
+| Field conversion (`tao::pq::conversion_error`) | The parsed row remains available. Inspect it with `row()` or try another conversion before advancing. |
+| Typed access to binary COPY (`tao::pq::result_error`) | The binary stream is unchanged. Continue with [raw reads](#reading-binary-copy-data). |
+| PostgreSQL reports an error at the end of COPY | The reader releases its transaction guard. Roll back an aborted transaction or savepoint before continuing. |
+
+Local parsing and conversion failures leave COPY active. If the reader goes out of scope during exception handling, its destructor attempts to drain the stream.
+After a successful drain you can continue using the same transaction. A later server error during cleanup can still abort the transaction. The original exception continues to propagate.
+
 ### Finishing a transfer
 
-The reader or writer uses the connection for the duration of the COPY operation. Finish the transfer before issuing other statements on that connection.
+The reader or writer holds a guard that keeps the supplied transaction and its connection alive for the duration of COPY.
+Finish the transfer before issuing other statements on that connection. Reading through the end releases the guard even if the reader remains in scope.
 
 If you stop reading early, the reader's destructor drains the remaining rows. This can block until the transfer completes. Read through the end yourself to receive any errors from PostgreSQL.
 If the destructor encounters a server error while draining the stream, it suppresses the exception. A [`table_reader.destructor_cleanup_failed` logging callback](Connection.md#failure-and-cleanup-events) can capture it with `std::current_exception()` for later inspection.
@@ -108,7 +126,7 @@ If taoPQ cannot consume the final COPY response, it closes the connection.
 
 The experimental `table_reader::raw_data()` API returns a read-only `std::span< const char* const >` by value. It previously returned a reference to a vector. Code that used `capacity()` should use `reader.columns()` for the expected field count.
 
-The reader allocates one pointer slot per column when COPY starts and reuses those slots for every row. After a successful `get_row()`, the span contains one pointer per field. SQL `NULL` is represented by `nullptr`. An empty string has a non-null pointer to a terminating zero.
+For text COPY the reader owns one pointer slot per column and reuses those slots for every row. After a successful `get_row()`, the span borrows those slots and each non-null pointer borrows bytes from the reader's buffer. SQL `NULL` is represented by `nullptr`. An empty string has a non-null pointer to a terminating zero.
 
 ```c++
 while( reader.get_row() ) {
@@ -124,8 +142,6 @@ The view expires on the next read, cancellation, destruction of the reader or a 
 `parse_data()` returns `true` for a successfully decoded row, including on repeated calls. It returns `false` when there is no buffered row.
 It is no longer `noexcept`. On malformed input it throws `tao::pq::result_error` and discards the failed row. Then `has_data()` is false, `raw_data()` is empty and another `parse_data()` returns `false`.
 Only call `row()` when `has_data()` is true.
-
-A local parse failure leaves COPY active. You can read the next row, call `cancel()` or let the destructor drain the transfer. The failed row cannot be retried.
 
 The span is empty before parsing, after cancellation and at the end of the transfer. Use `has_data()` to distinguish a parsed zero-column row from an unavailable row. Obtain a fresh span for each row. Copy any field values you need before the next read, cancellation or destruction of the reader.
 
