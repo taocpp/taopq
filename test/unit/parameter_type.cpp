@@ -33,8 +33,12 @@ static_assert( std::same_as< mixed_indices::inner_sequence, std::index_sequence<
 
 static_assert( std::is_nothrow_default_constructible_v< tao::pq::parameter<> > );
 static_assert( std::is_nothrow_destructible_v< tao::pq::parameter<> > );
-static_assert( std::is_copy_constructible_v< tao::pq::parameter<> > );
-static_assert( !std::is_move_constructible_v< tao::pq::parameter<> > );
+static_assert( std::copyable< tao::pq::parameter<> > );
+static_assert( std::is_nothrow_copy_constructible_v< tao::pq::parameter<> > );
+static_assert( std::is_nothrow_copy_assignable_v< tao::pq::parameter<> > );
+static_assert( std::is_nothrow_move_constructible_v< tao::pq::parameter<> > );
+static_assert( std::is_nothrow_move_assignable_v< tao::pq::parameter<> > );
+static_assert( !std::convertible_to< tao::pq::parameter< 2 >, tao::pq::parameter< 1 > > );
 static_assert( !std::is_nothrow_constructible_v< tao::pq::parameter<>, int > );
 static_assert( noexcept( std::declval< tao::pq::parameter<>& >().reset() ) );
 static_assert( !noexcept( std::declval< tao::pq::parameter<>& >().reset( 42 ) ) );
@@ -278,6 +282,36 @@ auto main() -> int
       TEST_ASSERT( p.value.use_count() == 1 );
       params.bind( p );
       TEST_ASSERT( p.value.use_count() == 2 );
+   }
+   TEST_ASSERT( p.value.use_count() == 1 );
+   {
+      tao::pq::parameter< 2 > combined;
+      {
+         tao::pq::parameter< 4 > source( p );
+         auto copy = source;
+         source.reset();
+         TEST_ASSERT( p.value.use_count() == 2 );
+         combined.bind( copy, std::as_const( copy ) );
+      }
+      TEST_ASSERT( p.value.use_count() == 2 );
+      tao::pq::parameter< 2 > assigned( p );
+      assigned = combined;
+      TEST_ASSERT( p.value.use_count() == 2 );
+      combined.reset();
+      auto moved = std::move( assigned );
+      assigned.reset( p, p );
+      TEST_ASSERT( p.value.use_count() == 4 );
+      assigned = std::move( moved );
+      TEST_ASSERT( p.value.use_count() == 2 );
+      assigned.reset();
+      TEST_ASSERT( p.value.use_count() == 1 );
+   }
+   {
+      const tao::pq::parameter< 4 > source( p, 2 );
+      tao::pq::parameter< 1 > small;
+      TEST_THROWS( tao::pq::parameter< 1 >( source ) );
+      TEST_THROWS( ( small = source ) );
+      TEST_THROWS( small.bind( source ) );
    }
    TEST_ASSERT( p.value.use_count() == 1 );
    return 0;

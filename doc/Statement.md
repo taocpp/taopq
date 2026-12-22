@@ -45,6 +45,35 @@ auto find_user( tao::pq::connection& connection, const std::string& name )
 
 Placeholders work where SQL expects a value. To vary a table name, column name, or sort direction, select a statement with the desired SQL syntax.
 
+## Dynamic parameters
+
+Use `tao::pq::parameter< Max >` to build a parameter list before calling `execute()` or `send()`.
+`Max` defaults to 16 and counts SQL parameter positions. A pair of scalar values takes two positions.
+`bind()` appends values in order. `reset()` clears the list and optionally binds new values.
+
+```c++
+tao::pq::parameter< 4 > user( std::string( "Daniel" ), 42 );
+auto copy = user;
+user.reset();
+
+tao::pq::parameter< 3 > combined( copy, true );
+copy.reset();
+connection->execute( "INSERT INTO users ( name, age, active ) VALUES ( $1, $2, $3 )", combined );
+```
+
+Copies and combined lists share the storage that taoPQ allocated for each binding.
+You can append to, reset or destroy the original list without invalidating the other lists.
+Move construction and move assignment transfer the list and leave the source empty and reusable.
+
+You can also construct or assign a list from one with a different capacity.
+Construction across capacities requires explicit initialization, for example `tao::pq::parameter< 2 > smaller( user );`.
+Only the number of bound positions needs to fit. Exceeding the destination capacity throws `std::length_error`.
+
+**Borrowed data.** Copying a list preserves any references to caller-owned storage.
+For example, binding a `std::string` lvalue, a `std::string_view` or a `tao::pq::binary_view` can leave the binding pointing into an external buffer.
+Keep that buffer alive and unchanged while any list uses it.
+To give the list its own string, pass an owning temporary such as `params.bind( std::string( name ) )`.
+
 ## Multi-Query Commands
 
 Each call to `execute()` accepts a single SQL command, including when you pass zero parameters. To run several commands atomically, call `execute()` separately for each command on the same [transaction](Transaction.md), then commit.

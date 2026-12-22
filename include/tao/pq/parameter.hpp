@@ -51,20 +51,8 @@ namespace tao::pq
    class parameter
    {
    private:
-      struct vbase
-      {
-         vbase() noexcept = default;
-         virtual ~vbase() = default;
-
-         vbase( const vbase& ) = delete;
-         vbase( vbase&& ) = delete;
-
-         void operator=( const vbase& ) = delete;
-         void operator=( vbase&& ) = delete;
-      };
-
       template< typename T >
-      struct binder : vbase
+      struct binder
       {
          const parameter_traits< T > m_traits;
 
@@ -74,7 +62,7 @@ namespace tao::pq
       };
 
       template< typename T >
-      struct holder : vbase
+      struct holder
       {
          const T m_value;
          const parameter_traits< T > m_traits;
@@ -86,7 +74,8 @@ namespace tao::pq
       };
 
       std::size_t m_pos = 0;
-      std::unique_ptr< vbase > m_params[ Max ];
+      // One owner per binding, which may supply several libpq columns.
+      std::shared_ptr< const void > m_params[ Max ];
 
       int m_size = 0;
       Oid m_types[ Max ];
@@ -114,6 +103,7 @@ namespace tao::pq
          using D = std::decay_t< A&& >;
 
          constexpr auto columns = parameter_traits< D >::columns;
+         static_assert( columns > 0 );
          if( ( static_cast< std::size_t >( m_size ) + columns ) > Max ) {
             throw std::length_error( "too many parameters!" );
          }
@@ -121,56 +111,106 @@ namespace tao::pq
          constexpr auto hold = std::is_rvalue_reference_v< A&& > && !parameter_traits< D >::self_contained;
          using container_t = std::conditional_t< hold, holder< D >, binder< D > >;
 
-         auto bptr = std::make_unique< container_t >( std::forward< A >( a ) );
+         auto bptr = std::make_shared< container_t >( std::forward< A >( a ) );
          parameter::fill( bptr->m_traits, std::make_index_sequence< columns >() );
 
          m_params[ m_pos++ ] = std::move( bptr );
          m_size += columns;
       }
 
-      template< std::size_t N >
-      void bind_impl( const parameter< N >& p )
+      template< parameter_type_dynamic P >
+      void append_unchecked( P&& p ) noexcept
       {
-         const std::size_t columns = p.m_size;
-         if( m_size + columns > Max ) {
-            throw std::length_error( "too many parameters!" );
-         }
-
-         for( std::size_t n = 0; n < columns; ++n ) {
+         // Copy only initialized metadata. The pointers refer into stable binding storage
+         // or to external data borrowed by the original traits.
+         for( int n = 0; n < p.m_size; ++n ) {
             m_types[ m_size + n ] = p.m_types[ n ];
             m_values[ m_size + n ] = p.m_values[ n ];
             m_lengths[ m_size + n ] = p.m_lengths[ n ];
             m_formats[ m_size + n ] = p.m_formats[ n ];
          }
-
+         for( std::size_t i = 0; i < p.m_pos; ++i ) {
+            m_params[ m_pos + i ] = std::forward< P >( p ).m_params[ i ];
+         }
+         m_pos += p.m_pos;
          m_size += p.m_size;
+         if constexpr( std::is_rvalue_reference_v< P&& > ) {
+            p.m_pos = 0;
+            p.m_size = 0;
+         }
       }
 
       template< std::size_t N >
-      void bind_impl( parameter< N >& p )
+      void bind_impl( const parameter< N >& p )
       {
-         bind_impl( std::as_const( p ) );
+         if( static_cast< std::size_t >( m_size ) + static_cast< std::size_t >( p.m_size ) > Max ) {
+            throw std::length_error( "too many parameters!" );
+         }
+         append_unchecked( p );
       }
-
-      template< std::size_t N >
-      void bind_impl( parameter< N >&& p ) = delete;
 
    public:
       template< parameter_type... As >
+         requires( sizeof...( As ) != 1 || !( parameter_type_dynamic< As > && ... ) )
       explicit parameter( As&&... as ) noexcept( sizeof...( As ) == 0 )
       {
          parameter::bind( std::forward< As >( as )... );
       }
 
-      explicit parameter( const parameter& p )
+      parameter( const parameter& p ) noexcept
       {
-         parameter::bind( p );
+         append_unchecked( p );
       }
 
-      explicit parameter( parameter&& p ) = delete;
+      parameter( parameter&& p ) noexcept
+      {
+         append_unchecked( std::move( p ) );
+      }
 
-      void operator=( const parameter& ) = delete;
-      void operator=( parameter&& ) = delete;
+      template< std::size_t N >
+      explicit parameter( const parameter< N >& p )
+      {
+         bind_impl( p );
+      }
+
+      template< std::size_t N >
+      explicit parameter( parameter< N >&& p )
+      {
+         if( static_cast< std::size_t >( p.m_size ) > Max ) {
+            throw std::length_error( "too many parameters!" );
+         }
+         append_unchecked( std::move( p ) );
+      }
+
+      auto operator=( const parameter& p ) noexcept -> parameter&
+      {
+         if( this != &p ) {
+            reset();
+            append_unchecked( p );
+         }
+         return *this;
+      }
+
+      auto operator=( parameter&& p ) noexcept -> parameter&
+      {
+         if( this != &p ) {
+            reset();
+            append_unchecked( std::move( p ) );
+         }
+         return *this;
+      }
+
+      template< std::size_t N >
+      auto operator=( const parameter< N >& p ) -> parameter&
+      {
+         return *this = parameter( p );
+      }
+
+      template< std::size_t N >
+      auto operator=( parameter< N >&& p ) -> parameter&
+      {
+         return *this = parameter( std::move( p ) );
+      }
 
       template< parameter_type... As >
       void bind( As&&... as ) noexcept( sizeof...( As ) == 0 )

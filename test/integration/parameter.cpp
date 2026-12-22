@@ -40,6 +40,37 @@ namespace
          TEST_ASSERT( conn->execute( "SELECT $1::text || $2", source ).as< int >() == 42 );
       }
 
+      {
+         tao::pq::parameter< 4 > combined;
+         {
+            tao::pq::parameter< 8 > source( std::pair( std::string( 4096, 'a' ), 42 ) );
+            tao::pq::parameter< 2 > copy( source );
+            source.reset( 0 );
+            combined.bind( copy, tao::pq::parameter( tao::pq::to_binary( std::string( "a\0b", 3 ) ), tao::pq::null ) );
+         }
+         const auto sql = "SELECT $1 = repeat('a', 4096) AND $2::int = 42 AND encode($3, 'hex') = '610062' AND $4::text IS NULL";
+         TEST_ASSERT( conn->execute( sql, combined ).as< bool >() );
+
+         auto copy = combined;
+         combined.reset( 0 );
+         auto moved = std::move( copy );
+         copy.bind( 1, 2, 3, 4 );
+         TEST_ASSERT( conn->execute( sql, moved ).as< bool >() );
+         combined = std::move( moved );
+         TEST_ASSERT( conn->execute( sql, combined ).as< bool >() );
+      }
+
+      {
+         tao::pq::parameter< 8 > source( 4, 2 );
+         tao::pq::parameter< 2 > copy;
+         copy = source;
+         source.reset();
+         tao::pq::parameter< 4 > larger( std::move( copy ) );
+         tao::pq::parameter< 2 > smaller;
+         smaller = std::move( larger );
+         TEST_ASSERT( conn->execute( "SELECT $1::int * 10 + $2::int", smaller ).as< int >() == 42 );
+      }
+
       // execute statements
       conn->execute( "DROP TABLE IF EXISTS tao_parameter_test" );
       conn->execute( "CREATE TABLE tao_parameter_test ( name TEXT PRIMARY KEY, age INTEGER NOT NULL )" );
