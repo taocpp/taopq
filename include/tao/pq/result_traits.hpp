@@ -45,9 +45,21 @@ namespace tao::pq
    template< typename T >
    concept result_type = result_type_direct< T > || result_type_composite< T >;
 
+   template< typename T >
+   inline constexpr bool result_traits_self_contained = false;
+
+   template< typename T >
+      requires requires { result_traits< T >::self_contained; }
+   inline constexpr bool result_traits_self_contained< T > = result_traits< T >::self_contained;
+
+   template< typename T >
+   concept self_contained_result_type = result_type< T > && result_traits_self_contained< T >;
+
    template<>
    struct result_traits< const char* >
    {
+      static constexpr bool self_contained = false;
+
       [[nodiscard]] static auto from( const char* value )
       {
          return value;
@@ -57,6 +69,8 @@ namespace tao::pq
    template<>
    struct result_traits< std::string_view >
    {
+      static constexpr bool self_contained = false;
+
       [[nodiscard]] static auto from( const char* value ) -> std::string_view
       {
          return value;
@@ -66,18 +80,24 @@ namespace tao::pq
    template<>
    struct result_traits< bool >
    {
+      static constexpr bool self_contained = true;
+
       [[nodiscard]] static auto from( const char* value ) -> bool;
    };
 
    template<>
    struct result_traits< char >
    {
+      static constexpr bool self_contained = true;
+
       [[nodiscard]] static auto from( const char* value ) -> char;
    };
 
    template< internal::integer_type T >
    struct result_traits< T >
    {
+      static constexpr bool self_contained = true;
+
       [[nodiscard]] static constexpr auto from( const char* value ) -> T
       {
          return internal::from_chars< T >( value );
@@ -87,24 +107,32 @@ namespace tao::pq
    template<>
    struct result_traits< float >
    {
+      static constexpr bool self_contained = true;
+
       [[nodiscard]] static auto from( const char* value ) -> float;
    };
 
    template<>
    struct result_traits< double >
    {
+      static constexpr bool self_contained = true;
+
       [[nodiscard]] static auto from( const char* value ) -> double;
    };
 
    template<>
    struct result_traits< long double >
    {
+      static constexpr bool self_contained = true;
+
       [[nodiscard]] static auto from( const char* value ) -> long double;
    };
 
    template<>
    struct result_traits< std::string >
    {
+      static constexpr bool self_contained = true;
+
       [[nodiscard]] static auto from( const char* value ) -> std::string
       {
          return value;
@@ -114,6 +142,8 @@ namespace tao::pq
    template<>
    struct result_traits< binary >
    {
+      static constexpr bool self_contained = true;
+
       [[nodiscard]] static auto from( const char* value ) -> binary;
    };
 
@@ -126,6 +156,13 @@ namespace tao::pq
       struct from_taopq< T, R, R( As... ) >
       {
          static constexpr std::size_t size = ( 0 + ... + result_traits_size< std::decay_t< As > > );
+         static constexpr bool self_contained = ( result_traits_self_contained< std::decay_t< As > > && ... );
+
+         [[nodiscard]] static auto from( const char* value ) -> R
+            requires( sizeof...( As ) == 1 && ( result_type_direct< std::decay_t< As > > && ... ) )
+         {
+            return T::from_taopq( result_traits< std::decay_t< As > >::from( value )... );
+         }
 
          template< typename Row, std::size_t... Ns >
          [[nodiscard]] static auto from( const Row& row, std::index_sequence< Ns... > /*unused*/ ) -> R

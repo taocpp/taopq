@@ -18,6 +18,7 @@ struct tao::pq::result_traits< std::pair< T, U > >
    using DU = std::decay_t< U >;
 
    static constexpr std::size_t size = result_traits_size< DT > + result_traits_size< DU >;
+   static constexpr bool self_contained = result_traits_self_contained< std::remove_cv_t< T > > && result_traits_self_contained< std::remove_cv_t< U > >;
 
    template< typename Row >
    [[nodiscard]] static auto from( const Row& row )

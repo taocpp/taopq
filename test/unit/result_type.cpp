@@ -6,6 +6,7 @@
 
 #include <array>
 #include <concepts>
+#include <cstddef>
 #include <list>
 #include <optional>
 #include <set>
@@ -87,7 +88,10 @@ static_assert( tao::pq::result_type< std::tuple< std::string, tao::pq::binary, u
 // array
 static_assert( !tao::pq::result_type< std::array< int, 42 > > );
 static_assert( !tao::pq::result_type< std::array< std::string, 42 > > );
-static_assert( tao::pq::result_type< std::list< std::string_view > > );
+static_assert( !tao::pq::result_type< std::list< std::string_view > > );
+static_assert( !tao::pq::result_type< std::vector< const char* > > );
+static_assert( !tao::pq::result_type< std::vector< std::optional< std::string_view > > > );
+static_assert( !tao::pq::result_type< std::vector< std::list< std::string_view > > > );
 static_assert( tao::pq::result_type< std::set< double > > );
 static_assert( tao::pq::result_type< std::unordered_set< char > > );
 static_assert( !tao::pq::result_type< std::set< std::pair< int, double > > > );
@@ -119,6 +123,32 @@ namespace example
       std::string planet;
    };
 
+   struct user_view
+   {
+      std::optional< std::string_view > name;
+      int age;
+   };
+
+   struct label
+   {
+      std::string text;
+   };
+
+   struct label_view
+   {
+      std::string_view text;
+   };
+
+   struct length
+   {
+      std::size_t value;
+
+      static auto from_taopq( const std::string_view text ) noexcept -> length
+      {
+         return { text.size() };
+      }
+   };
+
 }  // namespace example
 
 template<>
@@ -127,8 +157,81 @@ inline constexpr bool tao::pq::is_aggregate< example::user > = true;
 static_assert( tao::pq::result_type< example::user > );
 static_assert( !tao::pq::result_type< example::user2 > );  // not registered
 
+template<>
+inline constexpr bool tao::pq::is_aggregate_result< example::user_view > = true;
+
+template<>
+struct tao::pq::result_traits< example::label >
+{
+   static constexpr bool self_contained = true;
+
+   static auto from( const char* text ) -> example::label
+   {
+      return { text };
+   }
+};
+
+template<>
+struct tao::pq::result_traits< example::label_view >
+{
+   static auto from( const char* text ) -> example::label_view
+   {
+      return { text };
+   }
+};
+
+template<>
+inline constexpr bool tao::pq::result_traits_self_contained< example::length > = true;
+
+using tao::pq::self_contained_result_type;
+
+static_assert( !self_contained_result_type< void > );
+static_assert( self_contained_result_type< int > );
+static_assert( self_contained_result_type< std::string > );
+static_assert( self_contained_result_type< tao::pq::binary > );
+static_assert( !self_contained_result_type< std::string_view > );
+static_assert( !self_contained_result_type< const char* > );
+static_assert( self_contained_result_type< std::vector< std::list< std::optional< std::string > > > > );
+static_assert( self_contained_result_type< example::user > );
+static_assert( !self_contained_result_type< example::user_view > );
+static_assert( !self_contained_result_type< std::tuple< std::string_view > > );
+static_assert( !self_contained_result_type< std::tuple< int, std::optional< example::user_view > > > );
+static_assert( self_contained_result_type< std::vector< example::label > > );
+static_assert( tao::pq::result_type< example::label_view > );
+static_assert( !self_contained_result_type< example::label_view > );
+static_assert( !tao::pq::result_type< std::vector< example::label_view > > );
+static_assert( !tao::pq::result_traits< example::length >::self_contained );
+static_assert( self_contained_result_type< example::length > );
+
+template< typename Reader, typename T >
+concept can_collect = requires( Reader& reader ) { reader.template as_container< std::vector< T > >(); };
+
+template< typename Reader, typename T >
+concept can_vector = requires( Reader& reader ) { reader.template vector< T >(); };
+
+template< typename T, typename U >
+concept can_copy_map = requires( tao::pq::table_reader& reader ) { reader.map< T, U >(); };
+
+static_assert( can_collect< tao::pq::result, std::string_view > );
+static_assert( can_vector< tao::pq::result, example::user_view > );
+static_assert( can_collect< tao::pq::table_reader, example::user > );
+static_assert( !can_collect< tao::pq::table_reader, std::string_view > );
+static_assert( can_vector< tao::pq::table_reader, example::length > );
+static_assert( !can_vector< tao::pq::table_reader, example::user_view > );
+static_assert( !can_vector< tao::pq::table_reader, example::label_view > );
+static_assert( can_copy_map< int, std::string > );
+static_assert( !can_copy_map< std::string_view, int > );
+static_assert( !can_copy_map< int, std::optional< const char* > > );
+
 auto main() -> int
 {
+   {
+      const auto lengths = tao::pq::result_traits< std::vector< example::length > >::from( "{one,two,three}" );
+      TEST_ASSERT( lengths.size() == 3 );
+      TEST_ASSERT( lengths.front().value == 3 );
+      TEST_ASSERT( lengths.back().value == 5 );
+   }
+
    // Use heap-backed strings so a copy cannot reuse the original buffer.
    {
       std::string input( 4096, 'a' );

@@ -85,6 +85,9 @@ struct tao::pq::bind< example::user2 >
    }
 };
 
+static_assert( tao::pq::self_contained_result_type< example::user > );
+static_assert( tao::pq::self_contained_result_type< example::user2 > );
+
 namespace
 {
    void run()

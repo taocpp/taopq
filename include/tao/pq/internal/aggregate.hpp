@@ -35,7 +35,7 @@ namespace tao::pq::internal
    struct convert_to_any
    {
       template< typename T >
-      constexpr operator T() const noexcept;
+      operator T() const noexcept;
    };
 
    template< std::size_t >

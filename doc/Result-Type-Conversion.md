@@ -39,6 +39,35 @@ By default, the following C++ types are available for use as result types.
   * `std::unordered_set< T >`
   * `std::vector< T >`
 
+## Self-contained and borrowed results
+
+A conversion is *self-contained* if its return value remains valid after the input storage is released.
+For example, `std::string` copies the text, while `std::string_view` and `const char*` borrow it.
+Keep the query result alive for as long as you use any borrowed values, including those inside a container.
+
+```c++
+const auto rows = connection->execute( "SELECT name FROM users" );
+const auto names = rows.vector< std::string_view >();  // Each view points into rows.
+
+const auto array = connection->execute( "SELECT ARRAY['Ada', 'Grace']" );
+const auto values = array.as< std::vector< std::string > >();
+```
+
+These two conversions have different lifetime requirements.
+`rows.vector<T>()` converts each row directly from the query result.
+`array.as< std::vector< T > >()` decodes a single SQL array, using temporary storage for each element.
+For that reason, SQL array elements must be self-contained even when you keep the original result alive.
+This rule applies at every nesting level.
+[Collecting COPY rows](Bulk-Transfer.md#reading-rows) also requires self-contained values.
+
+Use the `tao::pq::self_contained_result_type<T>` concept to check that `T` is a result type whose conversion is self-contained.
+Optionals, pairs, tuples and registered aggregates inherit this property when all their components are self-contained.
+
+```c++
+static_assert( tao::pq::self_contained_result_type< std::optional< std::string > > );
+static_assert( !tao::pq::self_contained_result_type< std::pair< int, std::string_view > > );
+```
+
 ## `std::optional< T >`
 
 Represents a [nullable➚](https://en.wikipedia.org/wiki/Nullable_type) type.
@@ -135,12 +164,55 @@ This is due to the fact that the custom data type is not a parameter, but rather
 The parameter list can therefore be identical for multiple custom data types, which could lead to conflicting overloads.
 Also, [ADL➚](https://en.cppreference.com/w/cpp/language/adl) would be unavailable as only the parameters' types are considered for ADL.
 
+### Ownership of custom conversions
+
+For both forms of `from_taopq()`, taoPQ infers that the returned value is self-contained when all the converted arguments are self-contained.
+A conversion that takes a view and only uses it during parsing can override this conservative inference.
+Declare the specialization in the same header as the conversion, before its first use.
+
+```c++
+struct text_length
+{
+   std::size_t bytes;
+
+   static auto from_taopq( std::string_view text ) noexcept -> text_length
+   {
+      return { text.size() };
+   }
+};
+
+template<>
+inline constexpr bool tao::pq::result_traits_self_contained< text_length > = true;
+```
+
+The specialization takes precedence over the inferred value.
+Only declare a conversion self-contained if every returned value is independent of the input.
+Never retain references to temporary arguments created during conversion.
+
 ### `tao::pq::result_traits< T >`
 
 If the above custom data type registration via `from_taopq()` is somehow not sufficient, you can specialize the `tao::pq::result_traits` class template.
-For now please consult the source code or ask the developers.
+For a single field, implement `from( const char* )` to convert a non-null, zero-terminated value.
+A specialization without a `self_contained` member defaults to borrowed.
+If your existing specialization produces independent values, add `static constexpr bool self_contained = true;` to use it for SQL array elements or COPY collections.
 
-TODO: Write proper documentation.
+```c++
+struct label
+{
+   std::string text;
+};
+
+template<>
+struct tao::pq::result_traits< label >
+{
+   static constexpr bool self_contained = true;
+
+   static auto from( const char* text ) -> label
+   {
+      return { text };
+   }
+};
+```
 
 ---
 

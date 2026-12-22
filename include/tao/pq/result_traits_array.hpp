@@ -18,7 +18,7 @@ namespace tao::pq
    namespace internal
    {
       template< typename T >
-      concept array_result_type = pq::is_array_result< T > && ( pq::is_array_result< typename T::value_type > || ( result_traits_size< typename T::value_type > == 1 ) );
+      concept array_result_type = pq::is_array_result< T > && result_type_direct< typename T::value_type > && result_traits_self_contained< typename T::value_type >;
 
       [[nodiscard]] auto parse_quoted( const char*& value ) -> std::string;
       [[nodiscard]] auto parse_unquoted( const char*& value ) -> std::string;
@@ -90,6 +90,8 @@ namespace tao::pq
    template< internal::array_result_type T >
    struct result_traits< T >
    {
+      static constexpr bool self_contained = true;
+
       static auto from( const char* value ) -> T
       {
          auto container = internal::parse< T >( value );

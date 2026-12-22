@@ -14,6 +14,7 @@ template< typename T >
 struct tao::pq::result_traits< std::optional< T > >
 {
    static constexpr std::size_t size = result_traits_size< T >;
+   static constexpr bool self_contained = result_traits_self_contained< T >;
 
    [[nodiscard]] static auto null() noexcept -> std::optional< T >
    {

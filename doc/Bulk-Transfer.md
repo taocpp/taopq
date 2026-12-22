@@ -50,6 +50,11 @@ for( const auto row : reader ) {
 The reader is single-pass. Iterator copies share the same stream. Postfix increment returns `void` because the previous row's storage is reused.
 Read the current row with `*it` or `it->member` before advancing. To retain data across reads, convert it to owning values such as `std::string`.
 
+The reader's `as_container<T>()` and convenience methods such as `vector()` and `map()` require a [self-contained](Result-Type-Conversion.md#self-contained-and-borrowed-results) container element type.
+For example, use `reader.vector< std::string >()` to collect a single text column.
+The compiler rejects `reader.vector< std::string_view >()` because advancing the reader would invalidate the stored views.
+To avoid copies, use `row.as< std::string_view >()` inside the loop and finish using the view before the next read.
+
 Within the current row, `table_row` is a sized random-access range. Its public `const_iterator` yields `table_field` views by value, with the same indexing and [iteration semantics](Result.md#query-results) as a query row.
 Use `row.rbegin()` and `row.rend()` to visit fields from last to first within a row or slice. The reader itself remains forward-only and single-pass.
 Advancing a field iterator leaves previously obtained field views unchanged.

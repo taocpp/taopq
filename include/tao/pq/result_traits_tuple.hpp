@@ -22,6 +22,7 @@ template< typename T >
 struct tao::pq::result_traits< std::tuple< T > >
 {
    static constexpr std::size_t size = result_traits_size< T >;
+   static constexpr bool self_contained = result_traits_self_contained< T >;
 
    [[nodiscard]] static auto null() -> std::tuple< T >
       requires requires { result_traits< T >::null(); }
@@ -40,6 +41,7 @@ template< typename... Ts >
 struct tao::pq::result_traits< std::tuple< Ts... > >
 {
    static constexpr std::size_t size = ( 0 + ... + result_traits_size< Ts > );
+   static constexpr bool self_contained = ( result_traits_self_contained< Ts > && ... );
 
    template< typename Row, std::size_t... Ns >
    [[nodiscard]] static auto from( const Row& row, std::index_sequence< Ns... > /*unused*/ )

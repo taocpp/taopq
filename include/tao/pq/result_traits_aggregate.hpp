@@ -35,6 +35,7 @@ namespace tao::pq
       struct aggregate_result< T, std::tuple< Ts... > >
       {
          static constexpr std::size_t size = ( 0 + ... + result_traits_size< Ts > );
+         static constexpr bool self_contained = ( result_traits_self_contained< Ts > && ... );
 
          template< typename Row, std::size_t... Ns >
          [[nodiscard]] static auto from( const Row& row, std::index_sequence< Ns... > /*unused*/ )

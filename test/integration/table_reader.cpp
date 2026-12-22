@@ -13,6 +13,7 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <tuple>
 
@@ -47,6 +48,17 @@ namespace
       };
       check_start_failure( []( const auto& tr ) { tao::pq::table_reader reader( tr, "COPY (SELECT 1) TO STDOUT" ); } );
       check_start_failure( []( const auto& tr ) { tao::pq::table_writer writer( tr, "COPY tao_table_reader_test FROM STDIN" ); } );
+
+      {
+         const auto result = connection->execute( "VALUES ('first'), ('second')" );
+         const auto views = result.vector< std::string_view >();
+         tao::pq::table_reader reader( connection->direct(), "COPY (VALUES ('first'), ('second')) TO STDOUT" );
+         const auto names = reader.vector< std::string >();
+         TEST_ASSERT( names.size() == 2 );
+         TEST_ASSERT( views.size() == 2 );
+         TEST_ASSERT( names.front() == views.front() );
+         TEST_ASSERT( names.back() == views.back() );
+      }
 
       {
          tao::pq::table_reader reader( connection->direct(), "COPY (VALUES ('first'), ('second')) TO STDOUT" );
