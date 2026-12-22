@@ -537,8 +537,16 @@ namespace tao::pq
       }
    }
 
+   void connection::validate_connection_info( const std::string_view connection_info )
+   {
+      if( connection_info.contains( '\0' ) ) {
+         throw std::invalid_argument( "connection string contains a NUL character" );
+      }
+   }
+
    auto connection::create( const std::string& connection_info ) -> std::shared_ptr< connection >
    {
+      validate_connection_info( connection_info );
       return std::make_shared< connection >( private_key(), connection_info );
    }
 

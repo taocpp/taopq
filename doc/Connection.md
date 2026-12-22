@@ -182,6 +182,7 @@ auto tao::pq::connection::create( const std::string& connection_info )
 
 It takes a mandatory parameter, the [connection string➚](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING), that is passed to the underlying `libpq` for opening the database connection.
 The connection string contains parameters and options, such as the server address or database name.
+An empty string uses libpq defaults. If the string contains a NUL character, `create()` throws `std::invalid_argument` before attempting a connection. The exception message omits the connection string.
 Connection parameters that are not specified in the connection string can also be set via [environment variables➚](https://www.postgresql.org/docs/current/libpq-envars.html).
 
 To configure polling on an open connection, call [`set_poll_callback()`](#customizable-poll-callback).

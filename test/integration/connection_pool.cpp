@@ -149,17 +149,30 @@ namespace
       std::vector< std::string > events;
       log->connection_pool.create.before = [ & ]( const auto& ) { events.emplace_back( "create" ); };
       log->connection_pool.create.result = [ & ]( const auto&, const auto& ) { events.emplace_back( "created" ); };
-      log->connection_pool.borrow = [ & ]( const auto&, const auto& ) { events.emplace_back( "borrow" ); };
-      log->connection.send_prepare.before = [ & ]( const auto&, const char*, const char* ) { events.emplace_back( "prepare" ); };
-      tao::pq::connection_pool_options options;
-      options.initialize = [ & ]( tao::pq::connection& c ) {
+      const auto check_defaults = [ & ]( const tao::pq::connection& c ) {
          TEST_ASSERT( c.timeout() == 30s );
          TEST_ASSERT( c.log_handler() == log );
          TEST_ASSERT( c.poll_callback().target< decltype( poll ) >() );
+         TEST_ASSERT( !c.notification_handler() );
+         TEST_ASSERT( !c.notification_handler( "init" ) );
+      };
+      log->connection_pool.borrow = [ & ]( const auto&, const auto& c ) {
+         check_defaults( c );
+         events.emplace_back( "borrow" );
+      };
+      log->connection.send_prepare.before = [ & ]( const auto&, const char*, const char* ) { events.emplace_back( "prepare" ); };
+      tao::pq::connection_pool_options options;
+      options.initialize = [ & ]( tao::pq::connection& c ) {
+         check_defaults( c );
          const auto tr = c.transaction();
          tr->execute( "CREATE TEMP TABLE pool_init AS SELECT 40 AS n" );
          tr->commit();
          c.prepare( "lookup", "SELECT n + $1::int FROM pool_init" );
+         c.set_timeout( 1ms );
+         c.reset_log_handler();
+         c.reset_poll_callback();
+         c.set_notification_handler( []( const auto& ) {} );
+         c.set_notification_handler( "init", []( const char* ) {} );
       };
       options.validate = [ & ]( const auto& ) {
          events.emplace_back( "validate" );
@@ -192,6 +205,14 @@ namespace
       TEST_ASSERT( events == std::vector< std::string >{ "validate", "borrow", "validate" } );
       TEST_ASSERT( first->execute( lookup, 4 ).as< int >() == 44 );
       TEST_ASSERT( pool->size() == 1 );
+
+      const auto reused = pool->connection();
+      check_defaults( *reused );
+      TEST_ASSERT( pool->add_connection() );
+      const auto added = pool->try_borrow();
+      TEST_ASSERT( added );
+      check_defaults( *added );
+      TEST_ASSERT( added->execute( lookup, 5 ).as< int >() == 45 );
    }
 
    void check_initialization_failures( const std::string& info )

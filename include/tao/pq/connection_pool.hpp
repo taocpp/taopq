@@ -67,6 +67,7 @@ namespace tao::pq
       std::shared_ptr< const pq::log > m_log;
 
       mutable std::mutex m_mutex;
+      // Idle entries have a detached deleter. Checkout attaches it to this pool.
       std::list< std::shared_ptr< pq::connection > > m_idle;
       std::size_t m_borrowed = 0;
       std::size_t m_creating = 0;
@@ -90,7 +91,7 @@ namespace tao::pq
       void notify_change() const noexcept;
       void log_discard( const pq::connection& c ) const noexcept;
       void return_connection( std::unique_ptr< pq::connection > c ) noexcept;
-      [[nodiscard]] auto create_connection( std::function< poll::callback > poll, const std::shared_ptr< const pq::log >& snapshot ) const -> std::shared_ptr< pq::connection >;
+      [[nodiscard]] auto create_connection( const std::shared_ptr< const pq::log >& snapshot ) const -> std::shared_ptr< pq::connection >;
 
       static void clear_callbacks( pq::connection& c ) noexcept;
       void configure( pq::connection& c, std::function< poll::callback > poll, const std::shared_ptr< const pq::log >& snapshot ) const;

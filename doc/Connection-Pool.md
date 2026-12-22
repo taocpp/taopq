@@ -147,6 +147,7 @@ auto tao::pq::connection_pool::create( std::string_view connection_info,
 ```
 
 It takes a mandatory parameter, the [connection string➚](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING), that is used when new connections are opened by the pool.
+An empty string uses libpq defaults. As with [direct connections](Connection.md), a NUL character in the string causes `create()` to throw `std::invalid_argument` immediately, even though the pool opens connections lazily. The exception message omits the connection string.
 
 To configure the default polling function, call [`set_poll_callback()`](#customizable-poll-callback) on the pool.
 
@@ -214,10 +215,13 @@ const auto name = pool->execute( "find_user"_prepared, 42 ).as< std::string >();
 ```
 
 Creating the pool opens no connections. When checkout or `add_connection()` opens a new connection, the pool applies its timeout, polling callback and log handler, then calls `initialize` exactly once on that connection.
+The initializer can temporarily override these defaults. Before the first checkout, the pool clears notification handlers and any stored notification exception and applies the checkout defaults. This applies equally to on-demand creation, including `pool->execute()`, and to connections opened with `add_connection()`.
+PostgreSQL session state, including prepared statements, survives this reset.
+
 The callback can execute SQL, use transactions and prepare statements. It runs synchronously outside the pool mutex and may run concurrently for different connections.
 Capture configuration by value or ensure it remains valid and safe to read throughout the pool's lifetime.
 
-Finish all operations and release transactions and other owners before returning. Do not retain the connection or borrow recursively from the same pool.
+Finish all operations and release transactions and other owners before returning. Follow the [callback ownership rules](#callback-ownership) and do not borrow recursively from the same pool.
 The pool checks [validity](#custom-validation) after initialization. An open transaction, an active pipeline, a retained shared owner or a call to `discard_on_return()` during initialization causes the new connection to be rejected with `tao::pq::error`.
 
 If initialization throws, the pool discards the connection and propagates the original exception without retrying.
@@ -256,7 +260,7 @@ The example limits reuse. A borrower can hold a connection past the cutoff. Idle
 Call `erase_invalid()` periodically if idle connections should close sooner. Allow enough time for outstanding operations when choosing a cutoff for a firewall deadline.
 
 Keep the callback fast, nonblocking and thread-safe. It can run concurrently on different connections and always runs outside the pool mutex.
-Inspect only local state. Do not execute SQL, retain the connection or recursively borrow from or clean up the same pool.
+Inspect only local state. Follow the [callback ownership rules](#callback-ownership). Do not execute SQL or recursively borrow from or clean up the same pool.
 Make sure any captured references remain valid for the lifetime of the pool.
 For new connections, validation follows initialization. For idle connections, validation precedes application of checkout defaults. On return it runs after clearing the borrower's callbacks.
 
@@ -484,7 +488,9 @@ Each checkout applies the pool's current operation timeout, copies its polling c
 
 You can override these defaults on a borrowed connection. A transaction that holds the connection keeps its callbacks active. On return, the connection releases its log handler, polling callback and all notification handlers. It also clears any stored notification exception. Install notification handlers each time you borrow a connection.
 
-Use a `std::weak_ptr` if a callback needs to refer back to its connection. Capturing a shared pointer to the connection creates an ownership cycle that prevents its return to the pool.
+In `initialize`, `validate` and pool lifecycle logging callbacks, use the supplied connection only during the callback. Do not retain a reference, raw pointer, shared pointer or weak pointer to it. A weak pointer obtained during initialization or validation can still refer to the connection during another user's checkout.
+
+For a callback installed by a borrower, use a `std::weak_ptr` obtained from that checkout if the callback needs to refer back to the connection. It expires when the last owner releases the checkout. Capturing a shared pointer to the connection creates an ownership cycle that prevents its return to the pool.
 
 ### Pool-Wide Logging
 

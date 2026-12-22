@@ -80,6 +80,8 @@ namespace tao::pq
       std::map< std::string, std::function< void( const char* ) >, std::less<> > m_notification_handlers;
       std::shared_ptr< const log > m_log;
 
+      static void validate_connection_info( std::string_view connection_info );
+
       [[nodiscard]] auto escape_identifier( const std::string_view identifier ) const -> std::unique_ptr< char, decltype( &PQfreemem ) >;
 
       [[nodiscard]] auto attempt_rollback() const noexcept -> bool;

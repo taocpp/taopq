@@ -100,6 +100,7 @@ namespace tao::pq
 
    auto connection_pool::create( const std::string_view connection_info, connection_pool_options options ) -> std::shared_ptr< connection_pool >
    {
+      pq::connection::validate_connection_info( connection_info );
       return std::make_shared< connection_pool >( private_key(), connection_info, std::move( options ) );
    }
 
@@ -190,6 +191,7 @@ namespace tao::pq
       internal::log_dispatch( log_handler(), &log::connection_pool ).invoke( &log::connection_pool_t::release, *this, *up );
       clear_callbacks( *up );
       if( is_valid( *up ) ) {
+         // A fresh control block keeps weak pointers from a previous checkout expired.
          // Keep ownership if allocating the list node or control block fails.
          std::unique_ptr< pq::connection, deleter > item( up.release() );
          try {
@@ -209,12 +211,12 @@ namespace tao::pq
       up.reset();
    }
 
-   auto connection_pool::create_connection( std::function< poll::callback > poll, const std::shared_ptr< const pq::log >& snapshot ) const -> std::shared_ptr< pq::connection >
+   auto connection_pool::create_connection( const std::shared_ptr< const pq::log >& snapshot ) const -> std::shared_ptr< pq::connection >
    {
       // Initialization needs shared ownership. Enable return to the pool only on checkout.
       const std::shared_ptr< pq::connection > c( new pq::connection( pq::connection::private_key(), m_connection_info ), deleter{} );
       try {
-         configure( *c, std::move( poll ), snapshot );
+         configure( *c, m_poll, snapshot );
          if( m_options.initialize ) {
             m_options.initialize( *c );
          }
@@ -263,7 +265,7 @@ namespace tao::pq
             notification.changed = true;
             if( creating ) {
                logger.before( &log::connection_pool_t::create, *this );
-               result = create_connection( std::move( poll ), snapshot );
+               result = create_connection( snapshot );
             }
             else if( !is_valid( *result ) ) {
                log_discard( *result );
@@ -286,10 +288,9 @@ namespace tao::pq
       }
       if( creating ) {
          logger.result( &log::connection_pool_t::create, *this, *result );
+         clear_callbacks( *result );
       }
-      else {
-         configure( *result, std::move( poll ), snapshot );
-      }
+      configure( *result, std::move( poll ), snapshot );
       logger.invoke( &log::connection_pool_t::borrow, *this, *result );
       return result;
    }
@@ -316,7 +317,7 @@ namespace tao::pq
          // Allocate the node before reporting success. Publish only after all
          // callbacks finish, so a borrower cannot race with the creation logger.
          std::list< std::shared_ptr< pq::connection > > pending( 1 );
-         pending.front() = create_connection( m_poll, snapshot );
+         pending.front() = create_connection( snapshot );
          logger.result( &log::connection_pool_t::create, *this, *pending.front() );
          clear_callbacks( *pending.front() );
          const std::lock_guard lock( m_mutex );

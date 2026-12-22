@@ -21,6 +21,7 @@ endif()
 
 taopq_add_tests(unit
   binary
+  connection_info
   getenv
   log_header
   parameter_type
