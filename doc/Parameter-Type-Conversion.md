@@ -45,6 +45,47 @@ An empty `std::string_view` or `tao::pq::binary_view` whose `data()` is null als
   * `std::unordered_set< T >`
   * `std::vector< T >`
 
+## Array delimiters
+
+taoPQ uses `tao::pq::array_delimiter<T>` for the scalar element type `T` when writing and reading arrays, including COPY transfers.
+The default is a comma. PostgreSQL uses a semicolon for `box` because its coordinates contain commas.
+For other types, check the element type's [`pg_type.typdelim`](https://www.postgresql.org/docs/current/catalog-pg-type.html).
+
+Use a dedicated C++ type for elements that need a different delimiter.
+For example, this wrapper stores the text representation of a PostgreSQL `box` and delegates quoting to taoPQ's string conversion.
+
+```c++
+struct box_text
+{
+   std::string text;
+
+   auto to_taopq() const noexcept -> std::string_view
+   {
+      return text;
+   }
+
+   static auto from_taopq( std::string value ) -> box_text
+   {
+      return { std::move( value ) };
+   }
+};
+
+template<>
+inline constexpr char tao::pq::array_delimiter< box_text > = ';';
+```
+
+Declare the specialization alongside the type, before its first array conversion.
+The same delimiter applies at every dimension and passes through `std::optional<T>` and `std::tuple<T>`.
+The zero byte, braces, double quote and backslash are reserved and rejected at compile time.
+
+```c++
+const std::vector< box_text > boxes{ { "(1,1),(0,0)" }, { "(3,3),(2,2)" } };
+const auto result = connection->execute( "SELECT $1::box[]", boxes );
+const auto values = result.as< std::vector< box_text > >();
+```
+
+If you implement `parameter_traits<T>::element()` yourself, quote and escape element text that contains the delimiter or other array syntax.
+
 ## `std::optional< T >`
 
 Represents a [nullable➚](https://en.wikipedia.org/wiki/Nullable_type) type.

@@ -13,9 +13,30 @@
 #include <span>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include <tao/pq.hpp>
+
+struct box_text
+{
+   std::string text;
+
+   [[nodiscard]] auto to_taopq() const -> std::string
+   {
+      return text;
+   }
+
+   [[nodiscard]] static auto from_taopq( std::string value ) -> box_text
+   {
+      return { std::move( value ) };
+   }
+
+   auto operator==( const box_text& ) const -> bool = default;
+};
+
+template<>
+inline constexpr char tao::pq::array_delimiter< box_text > = ';';
 
 namespace
 {
@@ -24,6 +45,27 @@ namespace
       // overwrite the default with an environment variable if needed
       const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       const auto connection = tao::pq::connection::create( connection_string );
+
+      {
+         const box_text first{ "(1,1),(0,0)" };
+         const box_text second{ "(3,3),(2,2)" };
+         const std::vector< box_text > boxes{ first, second };
+         TEST_ASSERT( connection->execute( "SELECT ARRAY[box '(1,1),(0,0)', box '(3,3),(2,2)']" ).as< std::vector< box_text > >() == boxes );
+         TEST_ASSERT( connection->execute( "SELECT $1::box[]", std::span{ boxes } ).as< std::vector< box_text > >() == boxes );
+
+         using matrix = std::vector< std::vector< std::optional< box_text > > >;
+         const matrix values{ { first, std::nullopt }, { second, first } };
+         TEST_ASSERT( connection->execute( "SELECT $1::box[]", values ).as< matrix >() == values );
+
+         connection->execute( "CREATE TEMP TABLE tao_box_test ( boxes BOX[] )" );
+         tao::pq::table_writer writer( connection->direct(), "COPY tao_box_test FROM STDIN" );
+         writer.insert( values );
+         TEST_ASSERT( writer.commit() == 1 );
+         tao::pq::table_reader reader( connection->direct(), "COPY tao_box_test TO STDOUT" );
+         TEST_ASSERT( reader.get_row() );
+         TEST_ASSERT( reader.row().as< matrix >() == values );
+         TEST_ASSERT( !reader.get_row() );
+      }
 
       {
          connection->execute( "DROP TABLE IF EXISTS tao_array_test" );
@@ -56,7 +98,7 @@ namespace
          connection->execute( "CREATE TABLE tao_array_test ( a TEXT[] )" );
 
          using type = std::vector< std::optional< std::string > >;
-         const type v = { "FOO", "", "{BAR\\BAZ\"B,L;A}", "NULL", "null", "NuLl", std::nullopt, " leading", "trailing ", "\t", "\ntext\r", "\ftext\v", "\"", "\\" };
+         const type v = { "a;b", ";", "a;b;c", "FOO", "", "{BAR\\BAZ\"B,L;A}", "NULL", "null", "NuLl", std::nullopt, " leading", "trailing ", "\t", "\ntext\r", "\ftext\v", "\"", "\\" };
          connection->execute( "INSERT INTO tao_array_test VALUES ( $1 )", v );
          TEST_ASSERT( connection->execute( "SELECT * FROM tao_array_test" ).as< type >() == v );
 

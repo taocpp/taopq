@@ -17,6 +17,13 @@ namespace tao::pq
    namespace internal
    {
       template< typename T >
+      inline constexpr char array_parameter_delimiter = checked_array_delimiter< T >;
+
+      template< typename T >
+         requires pq::is_array_parameter< T >
+      inline constexpr char array_parameter_delimiter< T > = array_parameter_delimiter< typename T::value_type >;
+
+      template< typename T >
       concept array_parameter_type = pq::is_array_parameter< T > && ( pq::is_array_parameter< typename T::value_type > || ( parameter_traits< typename T::value_type >::columns == 1 ) );
 
       template< typename T >
@@ -36,7 +43,7 @@ namespace tao::pq
          else {
             for( const auto& e : v ) {
                internal::to_array( data, e );
-               data += ',';
+               data += array_parameter_delimiter< T >;
             }
             *data.rbegin() = '}';
          }

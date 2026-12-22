@@ -39,6 +39,13 @@ By default, the following C++ types are available for use as result types.
   * `std::unordered_set< T >`
   * `std::vector< T >`
 
+## Array delimiters
+
+taoPQ selects the delimiter from the C++ element type. It defaults to a comma, so a PostgreSQL `text[]` value of `{a;b,c}` decodes to two strings, `"a;b"` and `"c"`.
+For `box[]`, use an element type with a semicolon delimiter so that commas in coordinates stay inside each element.
+The [array delimiter example](Parameter-Type-Conversion.md#array-delimiters) shows how to configure both directions with one specialization.
+Converting to `std::vector< std::string >` always uses the delimiter configured for `std::string`, regardless of the SQL column type.
+
 ## Self-contained and borrowed results
 
 A conversion is *self-contained* if its return value remains valid after the input storage is released.

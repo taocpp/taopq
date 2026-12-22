@@ -18,10 +18,17 @@ namespace tao::pq
    namespace internal
    {
       template< typename T >
+      inline constexpr char array_result_delimiter = checked_array_delimiter< T >;
+
+      template< typename T >
+         requires pq::is_array_result< T >
+      inline constexpr char array_result_delimiter< T > = array_result_delimiter< typename T::value_type >;
+
+      template< typename T >
       concept array_result_type = pq::is_array_result< T > && result_type_direct< typename T::value_type > && result_traits_self_contained< typename T::value_type >;
 
       [[nodiscard]] auto parse_quoted( const char*& value ) -> std::string;
-      [[nodiscard]] auto parse_unquoted( const char*& value ) -> std::string;
+      [[nodiscard]] auto parse_unquoted( const char*& value, char delimiter ) -> std::string;
 
       template< typename T >
       [[nodiscard]] auto convert_array_element( std::string&& input, const bool quoted ) -> T
@@ -46,7 +53,7 @@ namespace tao::pq
       [[nodiscard]] auto parse( const char*& value ) -> T
       {
          const bool quoted = *value == '"';
-         return convert_array_element< T >( quoted ? parse_quoted( ++value ) : parse_unquoted( value ), quoted );
+         return convert_array_element< T >( quoted ? parse_quoted( ++value ) : parse_unquoted( value, array_result_delimiter< T > ), quoted );
       }
 
       template< typename T >
@@ -71,17 +78,14 @@ namespace tao::pq
             else {
                container.insert( parse< value_type >( value ) );
             }
-            switch( *value++ ) {
-               case ',':
-               case ';':
-                  break;
-
-               case '}':
-                  return container;
-
-               default:
-                  throw std::invalid_argument( "expected ',', ';', or '}'" );
+            if( *value == '}' ) {
+               ++value;
+               return container;
             }
+            if( *value != array_result_delimiter< T > ) {
+               throw std::invalid_argument( "expected array delimiter or '}'" );
+            }
+            ++value;
          }
       }
 

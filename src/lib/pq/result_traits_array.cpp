@@ -34,9 +34,10 @@ namespace tao::pq::internal
       throw std::invalid_argument( "unterminated quoted string" );
    }
 
-   auto parse_unquoted( const char*& value ) -> std::string
+   auto parse_unquoted( const char*& value, const char delimiter ) -> std::string
    {
-      if( const auto* end = std::strpbrk( value, ",;}" ) ) {
+      const char special[] = { delimiter, '}', '\0' };
+      if( const auto* end = std::strpbrk( value, special ) ) {
          std::string result( value, end );
          value = end;
          return result;

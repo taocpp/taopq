@@ -8,8 +8,11 @@
 #include <array>
 #include <cstddef>
 #include <list>
+#include <optional>
 #include <set>
 #include <span>
+#include <tuple>
+#include <type_traits>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -72,6 +75,26 @@ namespace tao::pq
 
    template< typename T >
    inline constexpr bool is_array_result = internal::is_array_result< T >;
+
+   template< typename T >
+   inline constexpr char array_delimiter = ',';
+
+   template< typename T >
+   inline constexpr char array_delimiter< std::optional< T > > = array_delimiter< std::remove_cv_t< T > >;
+
+   template< typename T >
+   inline constexpr char array_delimiter< std::tuple< T > > = array_delimiter< std::decay_t< T > >;
+
+   namespace internal
+   {
+      template< typename T >
+      inline constexpr char checked_array_delimiter = [] {
+         constexpr char d = pq::array_delimiter< T >;
+         static_assert( d != '\0' && d != '{' && d != '}' && d != '"' && d != '\\', "invalid array delimiter" );
+         return d;
+      }();
+
+   }  // namespace internal
 
 }  // namespace tao::pq
 

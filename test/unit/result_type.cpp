@@ -132,6 +132,11 @@ namespace example
    struct label
    {
       std::string text;
+
+      [[nodiscard]] auto to_taopq() const noexcept -> std::string_view
+      {
+         return text;
+      }
    };
 
    struct label_view
@@ -159,6 +164,9 @@ static_assert( !tao::pq::result_type< example::user2 > );  // not registered
 
 template<>
 inline constexpr bool tao::pq::is_aggregate_result< example::user_view > = true;
+
+template<>
+inline constexpr char tao::pq::array_delimiter< example::label > = '|';
 
 template<>
 struct tao::pq::result_traits< example::label >
@@ -225,6 +233,20 @@ static_assert( !can_copy_map< int, std::optional< const char* > > );
 
 auto main() -> int
 {
+   {
+      using strings = tao::pq::result_traits< std::vector< std::string > >;
+      TEST_ASSERT( strings::from( "{a;b,c}" ) == std::vector< std::string >{ "a;b", "c" } );
+      TEST_THROWS( strings::from( "{\"a\";\"b\"}" ) );
+
+      using labels = std::vector< std::tuple< example::label > >;
+      const auto values = tao::pq::result_traits< labels >::from( "{a;b,c|\"d|e\"}" );
+      TEST_ASSERT( values.size() == 2 );
+      TEST_ASSERT( std::get< 0 >( values.front() ).text == "a;b,c" );
+      TEST_ASSERT( std::get< 0 >( values.back() ).text == "d|e" );
+      const tao::pq::parameter_traits< labels > traits( values );
+      TEST_ASSERT( std::string_view( traits.value< 0 >() ) == "{\"a;b,c\"|\"d|e\"}" );
+   }
+
    {
       const auto lengths = tao::pq::result_traits< std::vector< example::length > >::from( "{one,two,three}" );
       TEST_ASSERT( lengths.size() == 3 );
