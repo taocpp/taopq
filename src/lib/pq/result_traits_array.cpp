@@ -7,42 +7,40 @@
 #include <cstring>
 #include <stdexcept>
 #include <string>
-#include <utility>
 
 namespace tao::pq::internal
 {
-   auto parse_quoted( const char*& value ) -> std::string
+   auto parse_array_element( const char*& value, const char delimiter ) -> array_element
    {
-      std::string result;
-      while( const auto* pos = std::strpbrk( value, "\\\"" ) ) {
-         switch( *pos ) {
-            case '\\':
-               result.append( value, pos++ );
-               result += *pos++;
-               value = pos;
-               break;
-
-            case '"':
-               result.append( value, pos++ );
-               value = pos;
-               return result;
-
-            default:
-               std::unreachable();
-         }
+      const bool quoted = *value == '"';
+      if( quoted ) {
+         ++value;
       }
-      throw std::invalid_argument( "unterminated quoted string" );
-   }
-
-   auto parse_unquoted( const char*& value, const char delimiter ) -> std::string
-   {
-      const char special[] = { delimiter, '}', '\0' };
-      if( const auto* end = std::strpbrk( value, special ) ) {
-         std::string result( value, end );
-         value = end;
+      const char unquoted_special[] = { delimiter, '{', '}', '"', '\\', '\0' };
+      array_element result{ {}, quoted };
+      while( const auto* pos = std::strpbrk( value, quoted ? "\\\"" : unquoted_special ) ) {
+         result.text.append( value, pos );
+         if( *pos == '\\' ) {
+            if( pos[ 1 ] == '\0' ) {
+               throw std::invalid_argument( "unterminated array escape sequence" );
+            }
+            result.quoted_or_escaped = true;
+            result.text += pos[ 1 ];
+            value = pos + 2;
+            continue;
+         }
+         if( quoted ) {
+            value = pos + 1;
+         }
+         else {
+            if( *pos == '{' || *pos == '"' ) {
+               throw std::invalid_argument( "unexpected brace or quote in array element" );
+            }
+            value = pos;
+         }
          return result;
       }
-      throw std::invalid_argument( "unterminated unquoted string" );
+      throw std::invalid_argument( quoted ? "unterminated quoted array element" : "unterminated array element" );
    }
 
 }  // namespace tao::pq::internal

@@ -231,8 +231,54 @@ static_assert( can_copy_map< int, std::string > );
 static_assert( !can_copy_map< std::string_view, int > );
 static_assert( !can_copy_map< int, std::optional< const char* > > );
 
+template< typename T >
+void check_invalid_array( const char* input )
+{
+   try {
+      std::ignore = tao::pq::result_traits< T >::from( input );
+      TEST_FAILED;
+   }
+   catch( const std::invalid_argument& ) {
+   }
+}
+
 auto main() -> int
 {
+   {
+      using strings = std::vector< std::string >;
+      using matrix = std::vector< strings >;
+      using cube = std::vector< matrix >;
+      using sets = std::vector< std::set< std::string > >;
+
+      for( const auto* input : { "", "{", "{a", "{,}", "{,a}", "{a,}", "{a,,b}", "{a,", "{a{b}", "{{a,b}}", "{a,\"b\"c}", "{a\"b}", "{\"a}", "{a\\", "{\"a\\", "{a\\}", "{}x", "{a}x" } ) {
+         check_invalid_array< strings >( input );
+      }
+      for( const auto* input : { "{a,b}", "{{a},b}", "{a,{b}}", "{{}}", "{{},{}}", "{{a},}", "{{a},{b,c}}", "{{a,b},{c}}" } ) {
+         check_invalid_array< matrix >( input );
+      }
+      check_invalid_array< cube >( "{{{a},{b}},{{c,d},{e,f}}}" );
+      check_invalid_array< cube >( "{{{a},{b}},{{c}}}" );
+      check_invalid_array< sets >( "{{a,a},{b}}" );
+      check_invalid_array< std::vector< example::label > >( "{a||b}" );
+
+      TEST_ASSERT( tao::pq::result_traits< matrix >::from( "{}" ).empty() );
+      const auto rows = tao::pq::result_traits< sets >::from( "{{a,a},{b,c}}" );
+      TEST_ASSERT( rows.size() == 2 );
+      TEST_ASSERT( rows.front().size() == 1 );
+      TEST_ASSERT( rows.back().size() == 2 );
+      const auto values = tao::pq::result_traits< cube >::from( "{{{a},{b}},{{c},{d}}}" );
+      TEST_ASSERT( values.at( 1 ).at( 0 ).at( 0 ) == "c" );
+
+      using nullable = std::vector< std::optional< std::string > >;
+      const auto nulls = tao::pq::result_traits< nullable >::from( R"({NULL,"NULL",N\ULL,"N\ULL",""})" );
+      TEST_ASSERT( nulls == nullable{ std::nullopt, "NULL", "NULL", "NULL", "" } );
+      const auto escaped = tao::pq::result_traits< strings >::from( R"({a\,b,\{c\},d\"e,f\\g,"{h,i}","j\"k"})" );
+      TEST_ASSERT( escaped == strings{ "a,b", "{c}", "d\"e", "f\\g", "{h,i}", "j\"k" } );
+      const auto labels = tao::pq::result_traits< std::vector< example::label > >::from( "{a\\|b|c}" );
+      TEST_ASSERT( labels.size() == 2 );
+      TEST_ASSERT( labels.front().text == "a|b" );
+   }
+
    {
       using strings = tao::pq::result_traits< std::vector< std::string > >;
       TEST_ASSERT( strings::from( "{a;b,c}" ) == std::vector< std::string >{ "a;b", "c" } );

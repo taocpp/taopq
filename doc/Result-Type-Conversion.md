@@ -46,6 +46,26 @@ For `box[]`, use an element type with a semicolon delimiter so that commas in co
 The [array delimiter example](Parameter-Type-Conversion.md#array-delimiters) shows how to configure both directions with one specialization.
 Converting to `std::vector< std::string >` always uses the delimiter configured for `std::string`, regardless of the SQL column type.
 
+## Array syntax and dimensions
+
+taoPQ reads PostgreSQL's text array output. A backslash escapes the next character in both quoted and unquoted elements.
+For example, `{a\,b,"{c,d}"}` contains the two strings `a,b` and `{c,d}`.
+Only an unquoted, unescaped `NULL` denotes SQL NULL. Use a nullable element type such as `std::optional< std::string >` to read it.
+
+| Array text | Meaning |
+|---|---|
+| `{}` | An empty array at any requested nesting depth |
+| `{""}` | One empty string |
+| `{NULL,"NULL",N\ULL}` | One SQL NULL followed by two literal strings containing `NULL` |
+| `{{a,b},{c,d}}` | Two rows of two elements each |
+
+For a nonempty array, use one level of C++ containers per dimension.
+For example, read `{{a,b},{c,d}}` as `std::vector< std::vector< std::string > >`.
+All subarrays at the same depth must have the same number of elements. Each occurrence counts, even when the destination is a set that discards duplicates.
+
+The parser throws `std::invalid_argument` for malformed array syntax, including missing elements (`{a,,b}`), incomplete escapes, unmatched quotes, unexpected nesting, empty subarrays and unequal dimensions (`{{a},{b,c}}`).
+Explicit dimension prefixes such as `[0:1]={a,b}` remain unsupported.
+
 ## Self-contained and borrowed results
 
 A conversion is *self-contained* if its return value remains valid after the input storage is released.

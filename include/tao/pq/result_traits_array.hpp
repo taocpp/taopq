@@ -6,9 +6,11 @@
 #define TAO_PQ_RESULT_TRAITS_ARRAY_HPP
 
 #include <concepts>
+#include <cstddef>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include <tao/pq/is_array.hpp>
 #include <tao/pq/result_traits.hpp>
@@ -27,13 +29,30 @@ namespace tao::pq
       template< typename T >
       concept array_result_type = pq::is_array_result< T > && result_type_direct< typename T::value_type > && result_traits_self_contained< typename T::value_type >;
 
-      [[nodiscard]] auto parse_quoted( const char*& value ) -> std::string;
-      [[nodiscard]] auto parse_unquoted( const char*& value, char delimiter ) -> std::string;
+      struct array_element
+      {
+         std::string text;
+         bool quoted_or_escaped;
+      };
+
+      [[nodiscard]] auto parse_array_element( const char*& value, char delimiter ) -> array_element;
 
       template< typename T >
-      [[nodiscard]] auto convert_array_element( std::string&& input, const bool quoted ) -> T
+      struct array_shape
+      {};
+
+      template< typename T >
+         requires pq::is_array_result< T >
+      struct array_shape< T >
       {
-         if( !quoted && input == "NULL" ) {
+         std::size_t extent = 0;
+         array_shape< typename T::value_type > child;
+      };
+
+      template< typename T >
+      [[nodiscard]] auto convert_array_element( std::string&& input, const bool quoted_or_escaped ) -> T
+      {
+         if( !quoted_or_escaped && input == "NULL" ) {
             if constexpr( requires { result_traits< T >::null(); } ) {
                return result_traits< T >::null();
             }
@@ -50,36 +69,41 @@ namespace tao::pq
       }
 
       template< typename T >
-      [[nodiscard]] auto parse( const char*& value ) -> T
+      [[nodiscard]] auto parse( const char*& value, array_shape< T >& /*unused*/ ) -> T
       {
-         const bool quoted = *value == '"';
-         return convert_array_element< T >( quoted ? parse_quoted( ++value ) : parse_unquoted( value, array_result_delimiter< T > ), quoted );
+         auto element = parse_array_element( value, array_result_delimiter< T > );
+         return convert_array_element< T >( std::move( element.text ), element.quoted_or_escaped );
       }
 
       template< typename T >
          requires pq::is_array_result< T >
-      [[nodiscard]] auto parse( const char*& value ) -> T
+      [[nodiscard]] auto parse( const char*& value, array_shape< T >& shape ) -> T
       {
-         if( *value++ != '{' ) {
-            throw std::invalid_argument( "expected '{'" );
+         if( *value != '{' ) {
+            throw std::invalid_argument( "expected '{' at start of array" );
          }
+         ++value;
 
          T container;
-         if( *value == '}' ) {
-            ++value;
-            return container;
-         }
-
+         // Count input elements before insertion can discard duplicates in a set.
+         std::size_t count = 0;
          while( true ) {
-            using value_type = typename T::value_type;
-            if constexpr( requires { container.push_back( parse< value_type >( value ) ); } ) {
-               container.push_back( parse< value_type >( value ) );
+            if( *value == '}' || *value == array_result_delimiter< T > ) {
+               throw std::invalid_argument( "missing array element" );
+            }
+            if constexpr( requires { container.push_back( parse( value, shape.child ) ); } ) {
+               container.push_back( parse( value, shape.child ) );
             }
             else {
-               container.insert( parse< value_type >( value ) );
+               container.insert( parse( value, shape.child ) );
             }
+            ++count;
             if( *value == '}' ) {
                ++value;
+               if( shape.extent != 0 && shape.extent != count ) {
+                  throw std::invalid_argument( "inconsistent array dimensions" );
+               }
+               shape.extent = count;
                return container;
             }
             if( *value != array_result_delimiter< T > ) {
@@ -98,7 +122,12 @@ namespace tao::pq
 
       static auto from( const char* value ) -> T
       {
-         auto container = internal::parse< T >( value );
+         // Only the entire array can be empty, regardless of the requested rank.
+         if( value[ 0 ] == '{' && value[ 1 ] == '}' && value[ 2 ] == '\0' ) {
+            return {};
+         }
+         internal::array_shape< T > shape;
+         auto container = internal::parse< T >( value, shape );
          if( *value != '\0' ) {
             throw std::invalid_argument( "unexpected additional data" );
          }
