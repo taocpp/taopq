@@ -183,7 +183,7 @@ namespace tao::pq
    {
       std::unique_ptr< char, decltype( &PQfreemem ) > buffer( PQescapeIdentifier( m_pgconn.get(), identifier.data(), identifier.size() ), &PQfreemem );
       if( !buffer ) {
-         throw std::invalid_argument( error_message() );  // LCOV_EXCL_LINE
+         throw pq::error( error_message() );
       }
       return buffer;
    }
@@ -793,7 +793,7 @@ namespace tao::pq
    {
       const std::unique_ptr< char, decltype( &PQfreemem ) > buffer( PQencryptPasswordConn( m_pgconn.get(), passwd, user, algorithm ), &PQfreemem );
       if( !buffer ) {
-         throw std::invalid_argument( error_message() );  // LCOV_EXCL_LINE
+         throw pq::error( error_message() );
       }
       return buffer.get();
    }

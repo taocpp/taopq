@@ -167,6 +167,11 @@ See [Aggregate Support](Aggregate-Support.md) for more information.
 
 Custom data types can be registered in two different ways, by using a `to_taopq()` function or method, or by specializing the `tao::pq::parameter_traits` class template.
 
+Exceptions from custom parameter conversion and metadata functions propagate to the caller, including through optional parameters.
+The member and `bind<T>` adapters return by value. If your `to_taopq()` returns a reference, copying the referenced value can throw even when the function itself is `noexcept`.
+A failed `parameter::bind()` or `parameter::reset()` leaves the previous bindings intact.
+See [application exceptions](Error-Handling.md#application-exceptions) for the corresponding callback rules.
+
 ### `to_taopq()`
 
 You can use a function or method called `to_taopq()`, and any value it returns is then fed into the parameters as outlined above.

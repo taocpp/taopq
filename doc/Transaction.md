@@ -84,6 +84,7 @@ It returns another `tao::pq::transaction`-derived object, from which you may cre
 Within a database transaction, taoPQ creates a savepoint for each nested subtransaction.
 In SQL logs you will see names such as `"TAOPQ_1"` and `"TAOPQ_2"`. The same name identifies the savepoint when taoPQ rolls back to it or releases it.
 Each connection has its own sequence, which continues across transactions and when the connection returns to a pool.
+If this sequence is exhausted, creating a nested subtransaction throws `tao::pq::error` before sending the savepoint command.
 Different connections can use the same name. The names are internal and applications should not rely on their exact values.
 
 All transactions then offer the above, unified interface.

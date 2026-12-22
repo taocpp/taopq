@@ -22,7 +22,10 @@ namespace
       }
       catch( const tao::pq::error& e ) {
          TEST_ASSERT( typeid( e ) == typeid( tao::pq::error ) );
-         TEST_ASSERT( e.what() == message );
+         TEST_ASSERT( !std::string_view( e.what() ).empty() );
+         if( !message.empty() ) {
+            TEST_ASSERT( e.what() == message );
+         }
       }
    }
 
@@ -31,6 +34,11 @@ namespace
       // overwrite the default with an environment variable if needed
       const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       const auto connection = tao::pq::connection::create( connection_string );
+
+      // libpq supplies localized messages for these failures.
+      check_error( {}, [ & ] { std::ignore = connection->password( "test", "user", "unsupported" ); } );
+      connection->execute( "SET client_encoding TO 'UTF8'" );
+      check_error( {}, [ & ] { connection->notify( "\xc3" ); } );  // Incomplete UTF-8 identifier.
 
       check_error( "unexpected empty query", [ & ] { connection->execute( "" ); } );
       check_error( "unable to obtain result", [ & ] { std::ignore = connection->direct()->get_result(); } );

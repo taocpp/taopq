@@ -360,8 +360,9 @@ namespace tao::pq
       using parameter_traits< binary_view >::parameter_traits;
    };
 
+   // Both adapters return by value. Include any copy from a reference in noexcept.
    // default free function to detect member function to_taopq()
-   [[nodiscard]] auto to_taopq( const auto& t ) noexcept( noexcept( t.to_taopq() ) )
+   [[nodiscard]] auto to_taopq( const auto& t ) noexcept( noexcept( auto( t.to_taopq() ) ) )
       requires requires { t.to_taopq(); }
    {
       return t.to_taopq();
@@ -369,7 +370,7 @@ namespace tao::pq
 
    // default free function to detect bind<T>::to_taopq()
    template< typename T >
-   [[nodiscard]] auto to_taopq( const T& t ) noexcept( noexcept( bind< T >::to_taopq( t ) ) )
+   [[nodiscard]] auto to_taopq( const T& t ) noexcept( noexcept( auto( bind< T >::to_taopq( t ) ) ) )
       requires requires { bind< T >::to_taopq( t ); }
    {
       return bind< T >::to_taopq( t );
@@ -404,9 +405,9 @@ namespace tao::pq
       static constexpr bool self_contained = parameter_traits< result_t >::self_contained || std::same_as< result_t, std::string > || std::same_as< result_t, binary >;
 
       explicit parameter_traits( const T& t ) noexcept( noexcept( internal::parameter_holder< T >( t ),
-                                                                  parameter_traits< result_t >( this->result ) ) )
+                                                                  parameter_traits< result_t >( internal::parameter_holder< T >::result ) ) )
          : internal::parameter_holder< T >( t ),
-           parameter_traits< result_t >( this->result )
+           parameter_traits< result_t >( internal::parameter_holder< T >::result )
       {}
    };
 

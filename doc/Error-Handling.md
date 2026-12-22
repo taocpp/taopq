@@ -18,8 +18,37 @@ Choose a more specific handler when your application can respond to that failure
 | A libpq error result has no usable SQLSTATE | `tao::pq::error` |
 | The outcome of a commit is uncertain | [`tao::pq::transaction_outcome_unknown`](#taopqtransaction_outcome_unknown) |
 
-Incorrect API usage can throw standard exceptions such as `std::invalid_argument` and `std::logic_error`.
-A handler for `tao::pq::error` does not cover those exceptions, allocation failures or arbitrary exceptions propagated from user code.
+A handler for `tao::pq::error` covers the library exceptions above. Standard exceptions and exceptions propagated from application code can also reach the caller.
+
+## Standard exceptions
+
+taoPQ uses standard exceptions for errors it detects in arguments and API usage.
+
+| Exception | Examples |
+|---|---|
+| `std::invalid_argument` | Invalid prepared statement name, embedded NUL in a text parameter or connection string, invalid pool limits, zero-width slice |
+| `std::length_error` | Excessive parameter count, oversized parameter or negative binary parameter length |
+| `std::out_of_range` | Invalid index passed to `at()`, unknown column name or slice outside the row |
+| `std::logic_error` | Incorrect transaction order, committing with pending results or inserting into a finished COPY writer |
+
+Allocation failures such as `std::bad_alloc` normally propagate unchanged. Cleanup paths that cannot throw handle failures locally. For example, a pool discards a returned connection if it cannot allocate storage for it.
+
+## Application exceptions
+
+Exceptions from parameter and result conversions propagate unchanged. This includes custom traits, `to_taopq()`, `from_taopq()` and COPY serialization.
+A failure while binding parameters occurs before the statement is sent. A result conversion can fail after the statement has taken effect.
+
+| Callback or operation | If it throws |
+|---|---|
+| [Pool initialization](Connection-Pool.md#initializing-new-connections) | The pool discards the candidate and rethrows the original exception. |
+| [Pool validation](Connection-Pool.md#custom-validation) | The pool rejects the connection. A rejected new connection causes `tao::pq::error`. |
+| [Pool maintenance notification](Connection-Pool.md#maintenance-notifications) | The pool reports the failure through logging and preserves the operation's outcome. |
+| [Logging](Connection.md#logging) | taoPQ suppresses the callback exception and continues the operation. |
+| [Notification handler](Connection.md#notification-framework) | Explicit delivery propagates immediately. Automatic delivery saves the first failure for `take_notification_exception()`. |
+| Custom polling | The exception normally propagates. During [commit](#taopqtransaction_outcome_unknown), an uncertain outcome nests the original exception. Cleanup after a confirmed outcome preserves that outcome. |
+| [Destructor cleanup](Connection.md#failure-and-cleanup-events) | Cleanup failures are suppressed and can be observed through the corresponding logging callbacks. |
+
+These rules apply to the operation in which the exception occurs. For example, a conversion failure inside pool initialization reaches the caller, while one inside a logging callback is suppressed.
 
 ## Operational failures
 
@@ -32,6 +61,9 @@ Catch `tao::pq::error` after any more specific handlers. taoPQ throws this base 
 
 These failures previously threw `std::runtime_error` directly. Existing handlers for `std::runtime_error` still catch them because `tao::pq::error` derives from it.
 The message is available through `what()`. Only `tao::pq::sql_error` and its subclasses carry a SQLSTATE.
+
+Failures reported by libpq while escaping a notification channel identifier or computing a password now throw `tao::pq::error` with libpq's message. Update handlers that previously caught `std::invalid_argument` for these operations.
+Exhausting the connection's internal savepoint identifiers also throws `tao::pq::error` (previously `std::overflow_error`).
 
 ## Result errors
 

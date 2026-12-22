@@ -116,8 +116,18 @@ namespace
          params = std::move( alias );
          TEST_ASSERT( conn->execute( "SELECT $1 || $2", params ).as< std::string >() == "aa" );
 
-         TEST_THROWS( params.bind( 3, throwing_parameter{} ) );
-         TEST_THROWS( params.reset( std::string( "b" ), throwing_parameter{} ) );
+         const auto check_conversion = []( const auto& operation ) {
+            try {
+               operation();
+               TEST_FAILED;
+            }
+            catch( const std::invalid_argument& e ) {
+               TEST_ASSERT( std::string_view( e.what() ) == "conversion failed" );
+            }
+         };
+         check_conversion( [ & ] { conn->execute( "SELECT $1::int", throwing_parameter{} ); } );
+         check_conversion( [ & ] { params.bind( 3, throwing_parameter{} ); } );
+         check_conversion( [ & ] { params.reset( std::string( "b" ), throwing_parameter{} ); } );
          TEST_ASSERT( conn->execute( "SELECT $1 || $2", params ).as< std::string >() == "aa" );
          params.reset( 1, params, params );
          TEST_ASSERT( conn->execute( "SELECT $1::int = 1 AND $2 || $3 || $4 || $5 = 'aaaa'", params ).as< bool >() );

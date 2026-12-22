@@ -34,7 +34,7 @@ public:
    static constexpr bool self_contained = U::self_contained;
 
    template< std::size_t I >
-   [[nodiscard]] static constexpr auto type() noexcept -> oid
+   [[nodiscard]] static constexpr auto type() noexcept( noexcept( U::template type< I >() ) ) -> oid
    {
       return U::template type< I >();
    }
@@ -52,7 +52,7 @@ public:
    }
 
    template< std::size_t I >
-   [[nodiscard]] static constexpr auto format() noexcept -> int
+   [[nodiscard]] static constexpr auto format() noexcept( noexcept( U::template format< I >() ) ) -> int
    {
       return U::template format< I >();
    }

@@ -33,6 +33,9 @@ namespace
    static_assert( !can_insert< tao::pq::parameter< 2 >& > );
    static_assert( !can_insert< int, const tao::pq::parameter< 2 >&, int > );
 
+   struct copy_format_failure
+   {};
+
    struct buffer_probe
    {
       std::size_t& capacity;
@@ -56,7 +59,7 @@ struct tao::pq::parameter_traits< buffer_probe >
    {
       capacity = data.capacity();
       data += "partial";
-      throw std::runtime_error( "serialization failed" );
+      throw copy_format_failure{};
    }
 };
 
@@ -114,7 +117,12 @@ namespace
          const std::string large( 4096, 'x' );
          writer.insert( 1, large );
          std::size_t capacity = 0;
-         TEST_THROWS( writer.insert( 2, buffer_probe{ capacity } ) );
+         try {
+            writer.insert( 2, buffer_probe{ capacity } );
+            TEST_FAILED;
+         }
+         catch( const copy_format_failure& ) {
+         }
          TEST_ASSERT( capacity >= large.size() );
          writer.insert( 3, "short" );
          writer.insert_raw( "4\traw\n" );

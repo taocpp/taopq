@@ -72,7 +72,7 @@ namespace tao::pq
             : subtransaction_base( connection )
          {
             if( connection->m_savepoint_id == std::numeric_limits< std::uint64_t >::max() ) {
-               throw std::overflow_error( "savepoint identifiers exhausted" );
+               throw pq::error( "savepoint identifiers exhausted" );
             }
             // Prepare both cleanup commands before creating the server-side savepoint.
             const auto savepoint = std::format( "SAVEPOINT \"TAOPQ_{}\"", ++connection->m_savepoint_id );

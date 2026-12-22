@@ -10,6 +10,7 @@
 #include <limits>
 #include <list>
 #include <memory>
+#include <new>
 #include <optional>
 #include <set>
 #include <span>
@@ -214,6 +215,39 @@ namespace
       }
    };
 
+   struct throwing_metadata
+   {};
+
+   struct throwing_copy
+   {
+      throwing_copy() = default;
+
+      throwing_copy( const throwing_copy& )
+      {
+         throw std::bad_alloc();
+      }
+
+      [[nodiscard]] auto to_taopq() const noexcept -> int
+      {
+         return 42;
+      }
+   };
+
+   struct member_reference
+   {
+      throwing_copy value;
+
+      [[nodiscard]] auto to_taopq() const noexcept -> const throwing_copy&
+      {
+         return value;
+      }
+   };
+
+   struct bound_reference
+   {
+      throwing_copy value;
+   };
+
    struct invalid_length
    {};
 
@@ -223,6 +257,36 @@ namespace
    };
 
 }  // namespace
+
+template<>
+struct tao::pq::bind< bound_reference >
+{
+   static auto to_taopq( const bound_reference& input ) noexcept -> const throwing_copy&
+   {
+      return input.value;
+   }
+};
+
+template<>
+struct tao::pq::parameter_traits< throwing_metadata >
+   : tao::pq::parameter_traits< int >
+{
+   explicit parameter_traits( throwing_metadata /*unused*/ )
+      : tao::pq::parameter_traits< int >( 42 )
+   {}
+
+   template< std::size_t I >
+   static auto type() -> tao::pq::oid
+   {
+      throw std::invalid_argument( "type" );
+   }
+
+   template< std::size_t I >
+   static auto format() -> int
+   {
+      throw std::invalid_argument( "format" );
+   }
+};
 
 template<>
 struct tao::pq::parameter_traits< optional_value >
@@ -278,6 +342,40 @@ static_assert( !tao::pq::parameter_traits< std::optional< view_parameter > >::se
 auto main() -> int
 {
    using tao::pq::parameter_traits;
+   {
+      using traits = parameter_traits< std::optional< throwing_metadata > >;
+      static_assert( !noexcept( traits::type< 0 >() ) );
+      static_assert( !noexcept( traits::format< 0 >() ) );
+      static_assert( noexcept( parameter_traits< std::optional< int > >::type< 0 >() ) );
+      static_assert( noexcept( parameter_traits< std::optional< int > >::format< 0 >() ) );
+      const auto check = []( const auto operation, const std::string_view expected ) {
+         try {
+            std::ignore = operation();
+            TEST_FAILED;
+         }
+         catch( const std::invalid_argument& e ) {
+            TEST_ASSERT( e.what() == expected );
+         }
+      };
+      check( traits::type< 0 >, "type" );
+      check( traits::format< 0 >, "format" );
+   }
+   {
+      static_assert( noexcept( tao::pq::to_taopq( throwing_copy{} ) ) );
+      const auto check = []( const auto& input ) {
+         static_assert( !noexcept( tao::pq::to_taopq( input ) ) );
+         tao::pq::parameter< 2 > params( 1 );
+         try {
+            params.bind( input );
+            TEST_FAILED;
+         }
+         catch( const std::bad_alloc& ) {
+            TEST_ASSERT( params.size() == 1 );
+         }
+      };
+      check( member_reference{} );
+      check( bound_reference{} );
+   }
    {
       // libpq ignores lengths for SQL NULL and zero-terminated text.
       const char* const values[] = { nullptr, "text" };
