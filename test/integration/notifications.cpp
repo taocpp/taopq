@@ -538,6 +538,102 @@ namespace
       TEST_ASSERT( !reader.get_row() );
    }
 
+   void check_destructor_cleanup( tao::pq::connection_pool& pool )
+   {
+      const auto check = []( tao::pq::connection& c, auto& owner, const auto& configure ) {
+         std::vector< std::string > events;
+         const auto log = std::make_shared< tao::pq::log >();
+         log->connection.invalidated = [ & ]( const auto& conn ) {
+            TEST_ASSERT( !conn.is_open() );
+            events.emplace_back( "invalidated" );
+         };
+         const auto failed = [ & ]( const auto& ) {
+            TEST_ASSERT( std::current_exception() );
+            events.emplace_back( "cleanup failed" );
+         };
+         configure( *log, failed );
+         log->connection.consume_input.before = [ & ]( const auto& ) { owner.reset(); };
+         log->connection.consume_input.result = []( const auto&, int ) { TEST_FAILED; };
+         c.set_log_handler( log );
+         try {
+            c.get_notifications();
+            TEST_FAILED;
+         }
+         catch( const tao::pq::connection_error& ) {
+            TEST_ASSERT( !owner && !c.is_open() );
+         }
+         c.reset_log_handler();
+         TEST_ASSERT( events == std::vector< std::string >{ "invalidated", "cleanup failed" } );
+         TEST_ASSERT( !c.take_notification_exception() );
+      };
+
+      const auto rollback = []( auto& log, const auto& failed ) {
+         log.transaction.destructor_rollback_failed = failed;
+         log.connection.send_query.before = []( const auto&... ) { TEST_FAILED; };
+      };
+      {
+         const auto c = pool.connection();
+         auto tr = c->transaction();
+         check( *c, tr, rollback );
+      }
+      {
+         const auto c = pool.connection();
+         const auto parent = c->transaction();
+         auto child = parent->subtransaction();
+         child->execute( "CREATE TEMP TABLE notification_child (i INTEGER)" );
+         check( *c, child, rollback );
+         TEST_THROWS( parent->commit() );
+      }
+      {
+         const auto c = pool.connection();
+         auto reader = std::make_unique< tao::pq::table_reader >( c->direct(), "COPY (SELECT 1) TO STDOUT" );
+         check( *c, reader, []( auto& log, const auto& failed ) {
+            log.table_reader.destructor_cleanup_failed = failed;
+            log.connection.get_copy_data.before = []( const auto& ) { TEST_FAILED; };
+         } );
+      }
+      {
+         const auto c = pool.connection();
+         c->execute( "CREATE TEMP TABLE notification_abort (i INTEGER)" );
+         auto writer = std::make_unique< tao::pq::table_writer >( c->direct(), "COPY notification_abort FROM STDIN" );
+         check( *c, writer, []( auto& log, const auto& failed ) {
+            log.table_writer.destructor_cleanup_failed = failed;
+            log.connection.put_copy_end.before = []( const auto&, bool ) { TEST_FAILED; };
+         } );
+      }
+      TEST_ASSERT( pool.statistics().total() == 0 );
+   }
+
+   void check_pipeline_destruction( const std::string& info, tao::pq::connection& sender )
+   {
+      for( const bool handler_throws : { false, true } ) {
+         const auto c = tao::pq::connection::create( info );
+         c->listen( "taopq_destroy", []( const char* ) { TEST_FAILED; } );
+         auto pipeline = c->pipeline();
+         c->set_notification_handler( [ & ]( const auto& ) {
+            const auto owner = std::move( pipeline );
+            if( handler_throws ) {
+               throw 42;
+            }
+         } );
+         sender.notify( "taopq_destroy" );
+         const auto end = std::chrono::steady_clock::now() + std::chrono::seconds( 2 );
+         try {
+            do {
+               c->get_notifications();
+            } while( std::chrono::steady_clock::now() < end );
+            TEST_FAILED;
+         }
+         catch( const tao::pq::connection_error& ) {
+            TEST_ASSERT( !handler_throws );
+         }
+         catch( int error ) {
+            TEST_ASSERT( handler_throws && error == 42 );
+         }
+         TEST_ASSERT( !pipeline && !c->is_open() );
+      }
+   }
+
    void check_delivery_lifetime( const std::string& info, tao::pq::connection& sender )
    {
       const auto check = [ & ]( auto deliver ) {
@@ -711,6 +807,8 @@ namespace
       const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       check_handler_getters( connection_string );
       const auto connection = tao::pq::connection::create( connection_string );
+      check_destructor_cleanup( *tao::pq::connection_pool::create( connection_string ) );
+      check_pipeline_destruction( connection_string, *connection );
       check_delivery_lifetime( connection_string, *connection );
       check_recursive_delivery( *tao::pq::connection::create( connection_string ), *connection );
       check_connection_operations( *connection, *tao::pq::connection::create( connection_string ) );

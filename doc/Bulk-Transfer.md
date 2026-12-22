@@ -144,6 +144,8 @@ If the destructor encounters a server error while draining the stream, it suppre
 To ask PostgreSQL to stop producing rows, call `reader.cancel()`. The reader discards buffered rows and releases the transaction guard. If cancellation reaches the server before COPY finishes, an explicit transaction will need a rollback. Calling `cancel()` again has no effect.
 
 If taoPQ cannot consume the final COPY response, it closes the connection.
+Destroying an active reader or writer during [notification delivery](Connection.md#using-a-connection-during-notification-delivery) on the same connection also closes it.
+The destructor skips the drain or abort and reports the failure through `table_reader.destructor_cleanup_failed` or `table_writer.destructor_cleanup_failed`.
 
 ### Accessing COPY fields directly
 

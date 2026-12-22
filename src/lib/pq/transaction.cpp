@@ -308,6 +308,8 @@ namespace tao::pq
          rollback_impl();
       }
       catch( ... ) {
+         // Never expose a transaction or savepoint whose rollback was skipped.
+         m_connection->invalidate();
          internal::log_dispatch( m_connection->log_handler(), &log::transaction ).invoke( &log::transaction_t::destructor_rollback_failed, *this );
       }
       v_reset();

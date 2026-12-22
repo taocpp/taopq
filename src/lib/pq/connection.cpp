@@ -378,6 +378,8 @@ namespace tao::pq
          throw pq::error( "COPY already ended" );
       }
       try {
+         // Destructors can reach this path without an explicit reader or writer operation.
+         check_not_dispatching();
          if( !m_pgconn ) {
             throw pq::connection_error( "connection closed during COPY" );
          }
@@ -667,7 +669,12 @@ namespace tao::pq
 
    void connection::consume_input_impl()
    {
-      const auto result = internal::connection_log( m_log ).call( &events::consume_input, *this, [ & ] { return PQconsumeInput( m_pgconn.get() ); } );
+      const auto result = internal::connection_log( m_log ).call( &events::consume_input, *this, [ this ] {
+         if( !m_pgconn ) {
+            throw pq::connection_error( "connection closed before consuming input" );
+         }
+         return PQconsumeInput( m_pgconn.get() );
+      } );
       if( result == 0 ) {
          throw pq::connection_error( error_message() );
       }
@@ -829,19 +836,25 @@ namespace tao::pq
             }
          }
       };
-      while( PGnotify* pgnotify = PQnotifies( m_pgconn.get() ) ) {
+      // Releasing an active transaction, pipeline or COPY object can close the connection.
+      while( m_pgconn ) {
+         auto* pgnotify = PQnotifies( m_pgconn.get() );
+         if( !pgnotify ) {
+            return;
+         }
          const notification notify( pgnotify );
          // Select both handlers before any callback can change the registrations.
          const auto global = notification_handler();
          const auto channel = notification_handler( notify.channel() );
          internal::connection_log( m_log ).invoke( &events::notification, *this, notify );
-         if( global ) {
+         if( m_pgconn && global ) {
             invoke( *global, notify );
          }
-         if( channel ) {
+         if( m_pgconn && channel ) {
             invoke( *channel, notify.payload() );
          }
       }
+      throw pq::connection_error( "connection closed during notification delivery" );
    }
 
    void connection::handle_notifications()

@@ -196,6 +196,10 @@ After both commands succeed, you can continue using the parent transaction, even
 If either command fails, taoPQ closes the connection. It skips the release if the rollback itself failed.
 An explicit `rollback()` propagates the original exception. Automatic rollback reports the failure through [`transaction.destructor_rollback_failed`](Connection.md#logging) and preserves any exception already being unwound.
 
+If automatic rollback fails or cannot start, taoPQ closes the connection before reporting the cleanup failure.
+For example, releasing the last owner of a subtransaction during [notification delivery](Connection.md#using-a-connection-during-notification-delivery) prevents rollback to its savepoint.
+Closing the connection prevents a later commit of the parent transaction from including the child's changes.
+
 If a database transaction or savepoint has unread query results, explicit and automatic rollback first drain the remaining results, including single rows and chunks. This can block until the query completes. If draining or the subsequent rollback fails, taoPQ closes the connection to prevent reuse of an unfinished transaction. Calling `commit()` with pending results throws `std::logic_error` and leaves the transaction available to finish reading or roll back.
 
 ## Transaction Ordering

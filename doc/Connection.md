@@ -460,7 +460,13 @@ This restriction also covers the input step of `get_notifications()` and applies
 
 You can inspect connection status, change notification handlers and retrieve a saved handler exception.
 Use another connection for database work or defer it until delivery returns.
-Keep active transactions, pipelines and COPY objects alive until their operations return. Direct libpq calls through `underlying_raw_ptr()` bypass these checks.
+Direct libpq calls through `underlying_raw_ptr()` bypass these checks.
+
+Keep transactions, pipelines and COPY objects alive until their operations return.
+During delivery, including the input step of `get_notifications()`, avoid releasing the last owner of any such active object on the same connection.
+If its destructor needs to roll back, exit pipeline mode or finish COPY, taoPQ closes the connection to avoid recursive protocol operations.
+Delivery stops immediately, skipping any remaining handlers. Explicit delivery reports `tao::pq::connection_error` unless a handler exception is already propagating.
+The pool discards a closed connection.
 
 ### Asynchronous Notifications
 
