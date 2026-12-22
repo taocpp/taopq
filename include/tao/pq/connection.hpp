@@ -21,6 +21,7 @@
 
 #include <tao/pq/access_mode.hpp>
 #include <tao/pq/connection_status.hpp>
+#include <tao/pq/internal/channel_name.hpp>
 #include <tao/pq/internal/poll.hpp>
 #include <tao/pq/internal/statement.hpp>
 #include <tao/pq/isolation_level.hpp>
@@ -115,6 +116,15 @@ namespace tao::pq
          read_input
       };
 
+      [[nodiscard]] auto notification_handler_impl( std::string_view channel ) const noexcept -> std::shared_ptr< const channel_handler >;
+      void set_notification_handler_impl( std::string_view channel, channel_handler handler );
+      void reset_notification_handler_impl( std::string_view channel ) noexcept;
+
+      void listen_impl( std::string_view channel );
+      void unlisten_impl( std::string_view channel );
+      void notify_impl( std::string_view channel );
+      void notify_impl( std::string_view channel, std::string_view payload );
+
       void check_not_dispatching() const;
       void consume_input_impl();
       void dispatch_notifications( notification_delivery mode );
@@ -205,11 +215,28 @@ namespace tao::pq
          m_notification_handler.reset();
       }
 
-      [[nodiscard]] auto notification_handler( const std::string_view channel ) const noexcept -> std::shared_ptr< const std::function< void( const char* payload ) > >;
+      template< text_type C >
+      [[nodiscard]] auto notification_handler( C&& channel ) const noexcept -> std::shared_ptr< const std::function< void( const char* payload ) > >
+      {
+         if( internal::text_error( channel ) ) {
+            return {};
+         }
+         return notification_handler_impl( channel );
+      }
 
-      void set_notification_handler( const std::string_view channel, std::function< void( const char* payload ) > handler );
+      template< text_type C >
+      void set_notification_handler( C&& channel, std::function< void( const char* payload ) > handler )
+      {
+         set_notification_handler_impl( internal::checked_channel_name( channel ), std::move( handler ) );
+      }
 
-      void reset_notification_handler( const std::string_view channel ) noexcept;
+      template< text_type C >
+      void reset_notification_handler( C&& channel ) noexcept
+      {
+         if( !internal::text_error( channel ) ) {
+            reset_notification_handler_impl( channel );
+         }
+      }
 
       [[nodiscard]] auto log_handler() const noexcept -> std::shared_ptr< const pq::log >
       {
@@ -286,12 +313,38 @@ namespace tao::pq
          return direct()->execute_impl( checked.get(), std::forward< As >( as )... );
       }
 
-      void listen( const std::string_view channel );
-      void listen( const std::string_view channel, std::function< void( const char* payload ) > handler );
-      void unlisten( const std::string_view channel );
+      template< text_type C >
+      void listen( C&& channel )
+      {
+         listen_impl( internal::checked_channel_name( channel ) );
+      }
 
-      void notify( const std::string_view channel );
-      void notify( const std::string_view channel, const std::string_view payload );
+      template< text_type C >
+      void listen( C&& channel, std::function< void( const char* payload ) > handler )
+      {
+         check_not_dispatching();
+         const auto name = internal::checked_channel_name( channel );
+         set_notification_handler_impl( name, std::move( handler ) );
+         listen_impl( name );
+      }
+
+      template< text_type C >
+      void unlisten( C&& channel )
+      {
+         unlisten_impl( internal::checked_channel_name( channel ) );
+      }
+
+      template< text_type C >
+      void notify( C&& channel )
+      {
+         notify_impl( internal::checked_channel_name( channel ) );
+      }
+
+      template< text_type C, text_type P >
+      void notify( C&& channel, P&& payload )
+      {
+         notify_impl( internal::checked_channel_name( channel ), internal::checked_text_view( payload ) );
+      }
 
       [[nodiscard]] auto take_notification_exception() noexcept -> std::exception_ptr
       {

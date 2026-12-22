@@ -16,15 +16,17 @@ namespace tao::pq::internal
    // PostgreSQL's default identifier limit, measured before SQL quoting.
    inline constexpr std::size_t max_channel_length = 63;
 
-   constexpr void check_channel_name( const std::string_view channel )
+   template< text_type T >
+   [[nodiscard]] constexpr auto checked_channel_name( T& value ) -> std::string_view
    {
+      const auto channel = checked_text_view( value );
       if( channel.empty() ) {
          throw std::invalid_argument( "empty notification channel" );
       }
       if( channel.size() > max_channel_length ) {
          throw std::invalid_argument( "notification channel exceeds 63 bytes" );
       }
-      check_no_nul( channel );
+      return channel;
    }
 
 }  // namespace tao::pq::internal

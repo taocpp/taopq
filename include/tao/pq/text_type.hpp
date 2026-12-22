@@ -26,38 +26,56 @@ namespace tao::pq
 
    namespace internal
    {
-      constexpr void check_no_nul( const std::string_view value )
+      template< text_type T >
+      [[nodiscard]] constexpr auto text_error( T& value ) noexcept -> const char*
       {
-         if( value.contains( '\0' ) ) {
-            throw std::invalid_argument( "embedded NUL in text" );
+         if constexpr( std::is_array_v< T > ) {
+            constexpr auto size = std::extent_v< T >;
+            const auto* end = std::char_traits< char >::find( value, size, '\0' );
+            if( !end ) {
+               return "unterminated text buffer";
+            }
+            // Only mutable buffers may have unused capacity after the terminator.
+            if( std::is_const_v< T > && end != value + size - 1 ) {
+               return "embedded NUL in text";
+            }
          }
+         else if constexpr( std::is_pointer_v< T > ) {
+            if( !value ) {
+               return "null text pointer";
+            }
+         }
+         else if( value.contains( '\0' ) ) {
+            return "embedded NUL in text";
+         }
+         return nullptr;
+      }
+
+      template< text_type T >
+      constexpr void check_text( T& value )
+      {
+         if( const auto* error = text_error( value ) ) {
+            throw std::invalid_argument( error );
+         }
+      }
+
+      template< text_type T >
+      [[nodiscard]] constexpr auto checked_text_view( T& value ) -> std::string_view
+      {
+         check_text( value );
+         return value;
       }
 
       template< text_type T >
          requires( !std::same_as< std::remove_cv_t< T >, std::string_view > )
       [[nodiscard]] constexpr auto checked_c_str( T& value ) -> const char*
       {
-         if constexpr( std::is_array_v< T > ) {
-            constexpr auto size = std::extent_v< T >;
-            const auto* end = std::char_traits< char >::find( value, size, '\0' );
-            if( !end ) {
-               throw std::invalid_argument( "unterminated text buffer" );
-            }
-            // Only mutable buffers may have unused capacity after the terminator.
-            if( std::is_const_v< T > && end != value + size - 1 ) {
-               throw std::invalid_argument( "embedded NUL in text" );
-            }
-            return value;
-         }
-         else if constexpr( std::is_pointer_v< T > ) {
-            if( !value ) {
-               throw std::invalid_argument( "null text pointer" );
-            }
-            return value;
+         check_text( value );
+         if constexpr( std::same_as< std::remove_cv_t< T >, std::string > ) {
+            return value.c_str();
          }
          else {
-            check_no_nul( value );
-            return value.c_str();
+            return value;
          }
       }
 
@@ -75,7 +93,7 @@ namespace tao::pq
       [[nodiscard]] constexpr auto checked_text( T& value )
       {
          if constexpr( std::same_as< std::remove_cv_t< T >, std::string_view > ) {
-            check_no_nul( value );
+            check_text( value );
             return std::string( value );
          }
          else {

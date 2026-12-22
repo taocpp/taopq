@@ -23,7 +23,6 @@
 #include <tao/pq/access_mode.hpp>
 #include <tao/pq/connection_status.hpp>
 #include <tao/pq/exception.hpp>
-#include <tao/pq/internal/channel_name.hpp>
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/poll.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
@@ -562,7 +561,7 @@ namespace tao::pq
       m_notification_handler = std::make_shared< const global_handler >( std::move( handler ) );
    }
 
-   auto connection::notification_handler( const std::string_view channel ) const noexcept -> std::shared_ptr< const channel_handler >
+   auto connection::notification_handler_impl( const std::string_view channel ) const noexcept -> std::shared_ptr< const channel_handler >
    {
       const auto it = m_notification_handlers.find( channel );
       if( it != m_notification_handlers.end() ) {
@@ -571,11 +570,10 @@ namespace tao::pq
       return {};
    }
 
-   void connection::set_notification_handler( const std::string_view channel, std::function< void( const char* payload ) > handler )
+   void connection::set_notification_handler_impl( const std::string_view channel, std::function< void( const char* payload ) > handler )
    {
-      internal::check_channel_name( channel );
       if( !handler ) {
-         reset_notification_handler( channel );
+         reset_notification_handler_impl( channel );
          return;
       }
       std::string key( channel );
@@ -584,7 +582,7 @@ namespace tao::pq
       m_notification_handlers[ std::move( key ) ].swap( replacement );
    }
 
-   void connection::reset_notification_handler( const std::string_view channel ) noexcept
+   void connection::reset_notification_handler_impl( const std::string_view channel ) noexcept
    {
       const auto it = m_notification_handlers.find( channel );
       if( it != m_notification_handlers.end() ) {
@@ -751,34 +749,23 @@ namespace tao::pq
       }
    }
 
-   void connection::listen( const std::string_view channel )
+   void connection::listen_impl( const std::string_view channel )
    {
-      internal::check_channel_name( channel );
       connection::execute( std::format( "LISTEN {}", connection::escape_identifier( channel ).get() ) );
    }
 
-   void connection::listen( const std::string_view channel, std::function< void( const char* payload ) > handler )
+   void connection::unlisten_impl( const std::string_view channel )
    {
-      check_not_dispatching();
-      connection::set_notification_handler( channel, std::move( handler ) );
-      connection::listen( channel );
-   }
-
-   void connection::unlisten( const std::string_view channel )
-   {
-      internal::check_channel_name( channel );
       connection::execute( std::format( "UNLISTEN {}", connection::escape_identifier( channel ).get() ) );
    }
 
-   void connection::notify( const std::string_view channel )
+   void connection::notify_impl( const std::string_view channel )
    {
-      internal::check_channel_name( channel );
       connection::execute( std::format( "NOTIFY {}", connection::escape_identifier( channel ).get() ) );
    }
 
-   void connection::notify( const std::string_view channel, const std::string_view payload )
+   void connection::notify_impl( const std::string_view channel, const std::string_view payload )
    {
-      internal::check_channel_name( channel );
       connection::execute( "SELECT pg_notify( $1, $2 )", channel, payload );
    }
 

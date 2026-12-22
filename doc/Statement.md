@@ -56,13 +56,13 @@ should pass a supported type directly. Let the compiler deduce the statement typ
 ### Text arguments
 
 The `tao::pq::text_type` concept is available from `<tao/pq/text_type.hpp>` and `<tao/pq.hpp>`.
-It constrains prepared statement names, the SQL argument of `prepare()`, column names and each argument of `connection::password()`.
+It constrains prepared statement names, the SQL argument of `prepare()`, column names, [notification channel names and payloads](Connection.md#channel-names) and each argument of `connection::password()`.
 Pass the original string, view, pointer or array directly. Temporary strings are valid for the duration of the call.
 A `tao::pq::prepared` identifier satisfies `statement_type` but cannot be used as text.
 Bound parameter values follow their own [conversion rules](Parameter-Type-Conversion.md).
 
 The same validation applies to ordinary SQL sent through `execute()`, `send()` and COPY.
-Invalid input throws `std::invalid_argument` before the operation starts. In particular, `connection_pool::execute()` checks SQL before borrowing a connection.
+Invalid input throws `std::invalid_argument` before the operation starts, except that notification handler lookup and reset treat invalid channel names as absent. In particular, `connection_pool::execute()` checks SQL before borrowing a connection.
 
 | Argument | Interpretation |
 |---|---|
@@ -72,7 +72,7 @@ Invalid input throws `std::invalid_argument` before the operation starts. In par
 | Mutable `char[N]` buffer | The first NUL ends the text. Unused capacity is ignored. A terminator must occur within the array. |
 | `const char*` or `char*` | The pointer must be non-null and point to a valid NUL-terminated string. Only the caller knows the buffer size. |
 
-A literal `nullptr` is rejected at compile time. A null value in a pointer variable throws `std::invalid_argument`.
+A literal `nullptr` is rejected at compile time. A null value in a pointer variable is invalid text.
 An array passed through a pointer loses its bound. For example, `conn->execute( "SELECT 1\0ignored" )` throws,
 while passing a pointer to the same literal sends only `SELECT 1`.
 For a padded constant buffer, pass a `std::string_view` with the actual text length.

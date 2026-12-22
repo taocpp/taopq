@@ -116,13 +116,20 @@ namespace tao::pq
       auto execute( S&& statement, As&&... as ) -> result;
 
       // listen/notify support
-      void listen( const std::string_view channel );
-      void listen( const std::string_view channel, std::function< void( const char* ) > handler );
+      template< text_type C >
+      void listen( C&& channel );
 
-      void unlisten( const std::string_view channel );
+      template< text_type C >
+      void listen( C&& channel, std::function< void( const char* ) > handler );
 
-      void notify( const std::string_view channel );
-      void notify( const std::string_view channel, const std::string_view payload );
+      template< text_type C >
+      void unlisten( C&& channel );
+
+      template< text_type C >
+      void notify( C&& channel );
+
+      template< text_type C, text_type P >
+      void notify( C&& channel, P&& payload );
 
       auto notification_handler() const noexcept
          -> std::shared_ptr< const std::function< void( const notification& ) > >;
@@ -130,11 +137,15 @@ namespace tao::pq
       void set_notification_handler( std::function< void( const notification& ) > handler );
       void reset_notification_handler() noexcept;
 
-      auto notification_handler( const std::string_view channel ) const noexcept
+      template< text_type C >
+      auto notification_handler( C&& channel ) const noexcept
          -> std::shared_ptr< const std::function< void( const char* ) > >;
 
-      void set_notification_handler( const std::string_view channel, std::function< void( const char* ) > handler );
-      void reset_notification_handler( const std::string_view channel ) noexcept;
+      template< text_type C >
+      void set_notification_handler( C&& channel, std::function< void( const char* ) > handler );
+
+      template< text_type C >
+      void reset_notification_handler( C&& channel ) noexcept;
 
       auto take_notification_exception() noexcept -> std::exception_ptr;
       void handle_notifications();
@@ -345,12 +356,18 @@ PostgreSQL provides a simple [interprocess communication mechanism➚](https://w
 Pass the channel name as text without SQL quoting. Names are case sensitive and may include spaces, punctuation, double quotes and non-ASCII characters.
 For example, `unlisten( "*" )` refers to the channel named `*`. Use `execute( "UNLISTEN *" )` to unsubscribe from every channel.
 
-taoPQ accepts **1 to 63 bytes** before SQL quoting, with no embedded NUL. The limit counts bytes in the supplied view, so a UTF-8 character can occupy several bytes.
+taoPQ accepts **1 to 63 bytes** before SQL quoting, with no embedded NUL. The limit counts bytes in the supplied name, so a UTF-8 character can occupy several bytes.
 `listen()`, `unlisten()`, `notify()` and `set_notification_handler(channel, handler)` throw `std::invalid_argument` for invalid names before sending SQL or changing a registration.
 This also applies when the setter receives an empty handler. For an invalid name, `notification_handler(channel)` returns an empty snapshot and `reset_notification_handler(channel)` does nothing.
 
-These methods borrow the channel name for the call. Keep its storage alive and unchanged until the call returns. Registration stores a copy of the name.
-Validation covers the bytes visible in the `std::string_view`. A C string must be non-null and terminated, and conversion to a view stops at the first NUL. Pass an explicit length to check the entire buffer.
+Channel names and payloads follow the [`text_type` input rules](Statement.md#text-arguments). Pass strings, views, character arrays or C-string pointers directly.
+The methods borrow both arguments for the call. Keep their storage alive and unchanged until the call returns, including during callbacks. Registration stores a copy of the channel name.
+
+A literal such as `"events\0ignored"` is rejected. A mutable character buffer may have unused space after its first NUL. Arrays without a terminator are rejected.
+A pointer must refer to a terminated C string. Its array bound is lost, so only the prefix before the first NUL is visible.
+A literal `nullptr` fails at compile time. A null pointer variable is invalid text, so channel lookup returns an empty snapshot, reset does nothing and the other methods throw `std::invalid_argument`.
+
+These methods are now constrained templates. For a type with a user-defined string conversion, pass an explicit `std::string` or `std::string_view`.
 
 The fixed limit matches PostgreSQL's [default identifier limit➚](https://www.postgresql.org/docs/current/sql-syntax-lexical.html#SQL-SYNTAX-IDENTIFIERS). PostgreSQL can truncate longer identifiers, causing a subscription to differ from its local handler name.
 taoPQ does not query the server limit or convert encodings during validation. Use matching client and server encodings, such as UTF-8, or ensure the name fits after conversion to the server encoding.
@@ -358,11 +375,16 @@ On custom PostgreSQL builds, keep names within both the server's `max_identifier
 
 ### Sending Messages
 
-You can send events with the `notify()`-method, providing a channel name and optionally a payload as the second parameter.
+You can send events with `notify()`, providing a channel name and optionally a payload as the second parameter.
+The payload can be empty. Use `""` or `std::string_view{}` for an explicit empty payload. A bare `{}` cannot deduce a text type.
+Malformed payloads throw `std::invalid_argument` before sending SQL. The 63-byte channel limit does not apply to payloads.
 
 ```c++
-void tao::pq::connection::notify( const std::string_view channel );
-void tao::pq::connection::notify( const std::string_view channel, const std::string_view payload );
+template< tao::pq::text_type C >
+void tao::pq::connection::notify( C&& channel );
+
+template< tao::pq::text_type C, tao::pq::text_type P >
+void tao::pq::connection::notify( C&& channel, P&& payload );
 ```
 
 ### Receiving Messages
@@ -370,8 +392,11 @@ void tao::pq::connection::notify( const std::string_view channel, const std::str
 You can subscribe to channels to receive messages using the `listen()`-method, or unsubscribe by calling the `unlisten()`-method.
 
 ```c++
-void tao::pq::connection::listen( const std::string_view channel );
-void tao::pq::connection::unlisten( const std::string_view channel );
+template< tao::pq::text_type C >
+void tao::pq::connection::listen( C&& channel );
+
+template< tao::pq::text_type C >
+void tao::pq::connection::unlisten( C&& channel );
 ```
 
 Note that subscriptions are per connection.
@@ -413,18 +438,23 @@ Channel handlers receive only the payload.
 Registering or resetting a handler alone leaves the PostgreSQL subscription unchanged.
 
 ```c++
-auto tao::pq::connection::notification_handler( const std::string_view channel ) const noexcept
+template< tao::pq::text_type C >
+auto tao::pq::connection::notification_handler( C&& channel ) const noexcept
    -> std::shared_ptr< const std::function< void( const char* ) > >;
 
-void tao::pq::connection::set_notification_handler( const std::string_view channel,
+template< tao::pq::text_type C >
+void tao::pq::connection::set_notification_handler( C&& channel,
                                                     std::function< void( const char* ) > handler );
-void tao::pq::connection::reset_notification_handler( const std::string_view channel ) noexcept;
+
+template< tao::pq::text_type C >
+void tao::pq::connection::reset_notification_handler( C&& channel ) noexcept;
 ```
 
 When you subscribe to a channel with the `listen()`-method, you can optionally register a channel handler.
 
 ```c++
-void tao::pq::connection::listen( const std::string_view channel,
+template< tao::pq::text_type C >
+void tao::pq::connection::listen( C&& channel,
                                   std::function< void( const char* ) > handler );
 ```
 

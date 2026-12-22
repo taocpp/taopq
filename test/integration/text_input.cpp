@@ -271,7 +271,10 @@ namespace
       const auto logger = std::make_shared< tao::pq::log >();
       logger->connection.send_query.before = []( const auto&... ) { TEST_FAILED; };
       conn.set_log_handler( logger );
-      const auto reject = [ & ]( const std::string_view name ) {
+      conn.set_notification_handler( "secret", []( const char* ) { TEST_FAILED; } );
+      const auto prefix = conn.notification_handler( "secret" );
+      TEST_ASSERT( prefix );
+      const auto reject = [ & ]( auto&& name ) {
          const auto handler = []( const char* ) { TEST_FAILED; };
          check_invalid( [ & ] { conn.listen( name ); } );
          check_invalid( [ & ] { conn.listen( name, handler ); } );
@@ -283,9 +286,22 @@ namespace
          TEST_ASSERT( !conn.notification_handler( name ) );
          conn.reset_notification_handler( name );
          TEST_ASSERT( conn.notification_handler( channel ) == original );
+         TEST_ASSERT( conn.notification_handler( "secret" ) == prefix );
       };
-      reject( {} );
-      reject( "secret\0ignored"sv );
+      const auto reject_text = [ & ]( auto&& text ) {
+         reject( text );
+         check_invalid( [ & ] { conn.notify( channel, text ); } );
+      };
+      const char* missing = nullptr;
+      char unterminated[] = { 'x', 'y' };
+      const char padded[ 12 ] = "secret";
+      reject_text( missing );
+      reject_text( unterminated );
+      reject_text( padded );
+      reject_text( "secret\0ignored" );
+      reject_text( "secret\0ignored"s );
+      reject_text( "secret\0ignored"sv );
+      reject( std::string_view{} );
       reject( channel + "x" );
       conn.reset_log_handler();
 
@@ -294,6 +310,23 @@ namespace
       TEST_ASSERT( calls == 2 );
       conn.unlisten( channel );
       conn.reset_notification_handler( channel );
+      conn.reset_notification_handler( "secret" );
+
+      char buffer[ 32 ] = "taopq_buffer";
+      char payload[ 16 ] = "data";
+      std::vector< std::string > received;
+      conn.listen( buffer, [ & ]( const char* value ) { received.emplace_back( value ); } );
+      TEST_ASSERT( conn.notification_handler( buffer ) );
+      const auto view = "taopq_buffer!"sv.substr( 0, 12 );
+      conn.notify( view, payload );
+      conn.notify( buffer, std::string_view( unterminated, sizeof( unterminated ) ) );
+      conn.notify( "taopq_buffer"s, std::string_view{} );
+      const char* pointer = "taopq_buffer\0ignored";
+      conn.notify( pointer, "temporary"s );
+      TEST_ASSERT( received == std::vector< std::string >{ "data", "xy", "", "temporary" } );
+      conn.unlisten( view );
+      conn.reset_notification_handler( buffer );
+      TEST_ASSERT( !conn.notification_handler( pointer ) );
    }
 
    void check_names( connection& conn )

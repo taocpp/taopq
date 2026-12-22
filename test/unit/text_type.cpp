@@ -30,6 +30,15 @@ namespace
       static_assert( requires( connection& c, T&& t ) { c.password( std::forward< T >( t ), "user" ); } == Expected );
       static_assert( requires( connection& c, T&& t ) { c.password( "password", std::forward< T >( t ) ); } == Expected );
       static_assert( requires( connection& c, T&& t ) { c.password( "password", "user", std::forward< T >( t ) ); } == Expected );
+      static_assert( requires( connection& c, T&& t ) { c.listen( std::forward< T >( t ) ); } == Expected );
+      static_assert( requires( connection& c, T&& t ) { c.listen( std::forward< T >( t ), {} ); } == Expected );
+      static_assert( requires( connection& c, T&& t ) { c.unlisten( std::forward< T >( t ) ); } == Expected );
+      static_assert( requires( connection& c, T&& t ) { c.notify( std::forward< T >( t ) ); } == Expected );
+      static_assert( requires( connection& c, T&& t ) { c.notify( std::forward< T >( t ), "payload" ); } == Expected );
+      static_assert( requires( connection& c, T&& t ) { c.notify( "events", std::forward< T >( t ) ); } == Expected );
+      static_assert( requires( connection& c, T&& t ) { c.set_notification_handler( std::forward< T >( t ), {} ); } == Expected );
+      static_assert( requires( const connection& c, T&& t ) { { c.notification_handler( std::forward< T >( t ) ) } noexcept; } == Expected );
+      static_assert( requires( connection& c, T&& t ) { { c.reset_notification_handler( std::forward< T >( t ) ) } noexcept; } == Expected );
       static_assert( requires( const result& r, T&& t ) { r.index( std::forward< T >( t ) ); } == Expected );
       static_assert( requires( const row& r, T&& t ) { r.index( std::forward< T >( t ) ); } == Expected );
       static_assert( requires( const row& r, T&& t ) { r.at( std::forward< T >( t ) ); } == Expected );
