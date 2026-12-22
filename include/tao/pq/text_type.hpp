@@ -8,6 +8,7 @@
 #include <concepts>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
 
 namespace tao::pq
@@ -18,6 +19,7 @@ namespace tao::pq
    concept text_type = !std::is_volatile_v< std::remove_reference_t< T > > &&
                        !std::is_unbounded_array_v< std::remove_reference_t< T > > &&
                        ( std::same_as< std::decay_t< T >, std::string > ||
+                         std::same_as< std::decay_t< T >, std::string_view > ||
                          std::same_as< std::decay_t< T >, const char* > ||
                          std::same_as< std::decay_t< T >, char* > );
    // clang-format on
@@ -25,6 +27,7 @@ namespace tao::pq
    namespace internal
    {
       template< text_type T >
+         requires( !std::same_as< std::remove_cv_t< T >, std::string_view > )
       [[nodiscard]] constexpr auto checked_c_str( T& value ) -> const char*
       {
          if constexpr( std::is_array_v< T > ) {
@@ -52,6 +55,45 @@ namespace tao::pq
             return value.c_str();
          }
       }
+
+      template< text_type T >
+      class checked_text
+      {
+      private:
+         const char* m_value;
+
+      public:
+         explicit constexpr checked_text( T& value )
+            : m_value( checked_c_str( value ) )
+         {}
+
+         [[nodiscard]] constexpr auto c_str() const noexcept -> const char*
+         {
+            return m_value;
+         }
+      };
+
+      template< text_type T >
+         requires std::same_as< std::remove_cv_t< T >, std::string_view >
+      class checked_text< T >
+      {
+      private:
+         std::string m_value;
+
+      public:
+         explicit checked_text( const std::string_view value )
+         {
+            if( value.contains( '\0' ) ) {
+               throw std::invalid_argument( "embedded NUL in text" );
+            }
+            m_value.assign( value );
+         }
+
+         [[nodiscard]] auto c_str() const noexcept -> const char*
+         {
+            return m_value.c_str();
+         }
+      };
 
    }  // namespace internal
 

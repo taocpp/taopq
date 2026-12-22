@@ -16,6 +16,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 #include <libpq-fe.h>
@@ -253,21 +254,19 @@ namespace tao::pq
       template< text_type N, text_type T >
       auto prepare( N&& name, T&& statement ) -> prepared
       {
-         const auto* sql = internal::checked_c_str( statement );
-         return prepare_impl( prepared( std::forward< N >( name ) ), sql );
+         const internal::checked_text sql( statement );
+         return prepare_impl( prepared( std::forward< N >( name ) ), sql.c_str() );
       }
 
       template< text_type T >
       void deallocate( T&& name )
       {
-         deallocate_impl( internal::checked_c_str( name ) );
-      }
-
-      // Only accept an actual view here. Implicit conversion would lose array bounds.
-      template< std::same_as< std::string_view > T >
-      void deallocate( T name )
-      {
-         deallocate_impl( name );
+         if constexpr( std::same_as< std::remove_cvref_t< T >, std::string_view > ) {
+            deallocate_impl( name );
+         }
+         else {
+            deallocate_impl( internal::checked_c_str( name ) );
+         }
       }
 
       void deallocate( const prepared& id )
@@ -279,8 +278,8 @@ namespace tao::pq
          requires internal::valid_parameter_count< As... >
       auto execute( S&& statement, As&&... as ) -> result
       {
-         const internal::statement checked( statement );
-         return direct()->execute_impl( checked, std::forward< As >( as )... );
+         const internal::checked_statement checked( statement );
+         return direct()->execute_impl( checked.get(), std::forward< As >( as )... );
       }
 
       void listen( const std::string_view channel );
@@ -318,7 +317,7 @@ namespace tao::pq
       template< text_type P, text_type U, text_type A = const char* >
       [[nodiscard]] auto password( P&& passwd, U&& user, A&& algorithm = "scram-sha-256" ) -> std::string
       {
-         return password_impl( internal::checked_c_str( passwd ), internal::checked_c_str( user ), internal::checked_c_str( algorithm ) );
+         return password_impl( internal::checked_text( passwd ).c_str(), internal::checked_text( user ).c_str(), internal::checked_text( algorithm ).c_str() );
       }
 
       [[nodiscard]] auto underlying_raw_ptr() noexcept -> PGconn*

@@ -43,6 +43,11 @@ namespace
       operator const char*() const;
    };
 
+   struct implicit_view
+   {
+      operator std::string_view() const;
+   };
+
    static_assert( std::copyable< prepared > );
    static_assert( std::same_as< decltype( "find_user"_prepared ), prepared > );
    static_assert( !std::convertible_to< std::string, prepared > );
@@ -60,8 +65,11 @@ namespace
    static_assert( check_statement_type< char ( & )[ 32 ], true >() );
    static_assert( check_statement_type< decltype( "SELECT 1" ), true >() );
    static_assert( check_statement_type< std::nullptr_t, false >() );
-   static_assert( check_statement_type< std::string_view, false >() );
+   static_assert( check_statement_type< std::string_view, true >() );
+   static_assert( check_statement_type< std::string_view&, true >() );
+   static_assert( check_statement_type< const std::string_view&, true >() );
    static_assert( check_statement_type< implicit_sql, false >() );
+   static_assert( check_statement_type< implicit_view, false >() );
    static_assert( check_statement_type< volatile char*, false >() );
    static_assert( check_statement_type< const char ( & )[], false >() );
    static_assert( check_statement_type< tao::pq::internal::statement, false >() );
@@ -88,6 +96,12 @@ auto main() -> int
    TEST_ASSERT( original.name() == "lookup_record_by_identifier" );
    TEST_ASSERT( prepared( std::string( "temporary" ) ).name() == "temporary" );
    TEST_ASSERT( "_Case42"_prepared.name() == "_Case42" );
+   name = "lookup_suffix";
+   const prepared from_view( std::string_view( name ).substr( 0, 6 ) );
+   name.clear();
+   TEST_ASSERT( from_view.name() == "lookup" );
+   check_invalid( [] { return prepared( std::string_view{} ); } );
+   check_invalid( [] { return prepared( std::string_view( "bad\0name", 8 ) ); } );
    check_invalid( [] { return prepared( "" ); } );
    check_invalid( [] { return "2bad"_prepared; } );
    check_invalid( [] { return "has space"_prepared; } );

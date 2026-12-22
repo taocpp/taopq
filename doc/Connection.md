@@ -109,9 +109,6 @@ namespace tao::pq
       template< text_type T >
       void deallocate( T&& name );
 
-      template< std::same_as< std::string_view > T >
-      void deallocate( T name );
-
       void deallocate( const prepared& id );
 
       // direct statement execution
@@ -289,14 +286,11 @@ Use `deallocate()` to release a prepared statement before the session ends.
 template< tao::pq::text_type T >
 void tao::pq::connection::deallocate( T&& name );
 
-template< std::same_as< std::string_view > T >
-void tao::pq::connection::deallocate( T name );
-
 void tao::pq::connection::deallocate( const tao::pq::prepared& id );
 ```
 
-In addition to text and prepared identifiers, `deallocate()` accepts an explicit `std::string_view`.
-It validates and copies exactly that range, so `deallocate( std::string_view( "lookup_suffix", 6 ) )` closes `lookup`.
+For a `std::string_view`, `prepare()` and `deallocate()` use exactly the supplied range.
+For example, `deallocate( std::string_view( "lookup_suffix", 6 ) )` closes `lookup`.
 An embedded NUL within the range is invalid. Types that only convert implicitly to a view must supply the view explicitly.
 
 All overloads validate the name, send a PostgreSQL [Close message➚](https://www.postgresql.org/docs/current/protocol-flow.html#PROTOCOL-FLOW-EXT-QUERY) using `PQsendClosePrepared`, and wait for completion.

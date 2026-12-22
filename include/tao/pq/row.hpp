@@ -64,7 +64,7 @@ namespace tao::pq
       template< text_type T >
       [[nodiscard]] auto index( T&& in_name ) const -> std::size_t
       {
-         return index_impl( internal::checked_c_str( in_name ) );
+         return index_impl( internal::checked_text( in_name ).c_str() );
       }
 
       using value_type = field;

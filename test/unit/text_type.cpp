@@ -4,6 +4,9 @@
 
 #include <tao/pq/text_type.hpp>
 
+#include "utils/macros.hpp"
+#include "utils/run.hpp"
+
 #include <concepts>
 #include <cstddef>
 #include <string>
@@ -22,7 +25,7 @@ namespace
       static_assert( text_type< T > == Expected );
       static_assert( requires( connection& c, T&& t ) { c.prepare( std::forward< T >( t ), "SELECT 1" ); } == Expected );
       static_assert( std::constructible_from< prepared, T > == (Expected || std::same_as< T, prepared >));
-      static_assert( requires( connection& c, T&& t ) { c.deallocate( std::forward< T >( t ) ); } == (Expected || std::same_as< T, prepared > || std::same_as< T, std::string_view >));
+      static_assert( requires( connection& c, T&& t ) { c.deallocate( std::forward< T >( t ) ); } == (Expected || std::same_as< T, prepared >));
       static_assert( requires( connection& c, T&& t ) { c.prepare( "lookup", std::forward< T >( t ) ); } == Expected );
       static_assert( requires( connection& c, T&& t ) { c.password( std::forward< T >( t ), "user" ); } == Expected );
       static_assert( requires( connection& c, T&& t ) { c.password( "password", std::forward< T >( t ) ); } == Expected );
@@ -38,12 +41,30 @@ namespace
       operator const char*() const;
    };
 
+   struct implicit_view
+   {
+      operator std::string_view() const;
+   };
+
    static_assert( !text_type< int > );
    static_assert( !text_type< std::size_t > );
    static_assert( requires( const row& r ) {
       { r.at( 0 ) } -> std::same_as< field >;
       { r[ 0 ] } noexcept -> std::same_as< field >;
    } );
+
+   void check_storage()
+   {
+      const std::string_view empty;
+      TEST_ASSERT( std::string_view( internal::checked_text( empty ).c_str() ).empty() );
+      char data[] = { 'a', 'b', 'c' };
+      const std::string_view view( data, sizeof( data ) );
+      const internal::checked_text text( view );
+      data[ 0 ] = 'x';
+      TEST_ASSERT( std::string_view( text.c_str() ) == "abc" );
+      const std::string sql = "SELECT 42";
+      TEST_ASSERT( internal::checked_text( sql ).c_str() == sql.c_str() );
+   }
 }  // namespace
 
 auto main() -> int
@@ -55,10 +76,13 @@ auto main() -> int
    check_text_type< char ( & )[ 32 ], true >();
    check_text_type< decltype( "text" ), true >();
    check_text_type< std::nullptr_t, false >();
-   check_text_type< std::string_view, false >();
+   check_text_type< std::string_view, true >();
+   check_text_type< std::string_view&, true >();
+   check_text_type< const std::string_view&, true >();
    check_text_type< tao::pq::prepared, false >();
    check_text_type< implicit_text, false >();
+   check_text_type< implicit_view, false >();
    check_text_type< volatile char*, false >();
    check_text_type< const char ( & )[], false >();
-   return 0;
+   return tao::pq::internal::run_test( check_storage );
 }

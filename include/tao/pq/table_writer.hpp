@@ -69,7 +69,7 @@ namespace tao::pq
       template< statement_type S, parameter_type... As >
          requires internal::valid_parameter_count< As... >
       table_writer( const std::shared_ptr< transaction >& transaction, S&& statement, As&&... as )
-         : table_writer( transaction, internal::statement( statement ), std::forward< As >( as )... )
+         : table_writer( transaction, internal::checked_statement( statement ).get(), std::forward< As >( as )... )
       {}
 
       ~table_writer();

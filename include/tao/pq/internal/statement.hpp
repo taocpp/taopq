@@ -12,27 +12,42 @@
 
 namespace tao::pq::internal
 {
-   // The caller must keep the SQL or prepared name stable through conversion and callbacks.
+   // Borrows from the checked statement or the caller through conversion and callbacks.
    struct statement
    {
       const char* value;
       bool is_prepared = false;
+   };
 
-      template< text_type T >
-      explicit statement( T& sql )
-         : value( checked_c_str( sql ) )
+   template< text_type T >
+   class checked_statement
+   {
+   private:
+      checked_text< T > m_text;
+      bool m_prepared = false;
+
+   public:
+      explicit checked_statement( T& sql )
+         : m_text( sql )
       {}
 
-      explicit statement( const prepared& id )
-         : value( id.name().c_str() ),
-           is_prepared( true )
+      explicit checked_statement( const prepared& id )
+         : m_text( id.name() ),
+           m_prepared( true )
       {
          // An empty moved-from name must never select libpq's unnamed statement.
          if( id.name().empty() ) {
             throw std::invalid_argument( "empty prepared statement name" );
          }
       }
+
+      [[nodiscard]] auto get() const noexcept -> statement
+      {
+         return { m_text.c_str(), m_prepared };
+      }
    };
+
+   checked_statement( const prepared& ) -> checked_statement< const std::string >;
 
 }  // namespace tao::pq::internal
 

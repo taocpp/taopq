@@ -154,7 +154,7 @@ namespace tao::pq
          requires internal::valid_parameter_count< As... >
       void send( S&& statement, As&&... as )
       {
-         send_impl( internal::statement( statement ), std::forward< As >( as )... );
+         send_impl( internal::checked_statement( statement ).get(), std::forward< As >( as )... );
       }
 
       void set_single_row_mode();

@@ -27,7 +27,7 @@ If statement execution fails, an exception is thrown as documented in the [Error
 The `tao::pq::statement_type` concept is available from `<tao/pq/statement_type.hpp>` and `<tao/pq.hpp>`.
 It constrains the statement argument of `execute()`, transaction and pipeline `send()`, and the `table_reader` and `table_writer` constructors.
 
-* Ordinary SQL accepts `std::string`, `char*`, `const char*` and fixed-size character arrays, including string literals.
+* Ordinary SQL accepts `std::string`, `std::string_view`, `char*`, `const char*` and fixed-size character arrays, including string literals.
 * Only a [`tao::pq::prepared` identifier](#prepared-statements) selects prepared execution.
 
 ```c++
@@ -38,8 +38,8 @@ conn->prepare( "lookup", "SELECT $1::integer" );
 conn->execute( "lookup"_prepared, 42 );
 ```
 
-taoPQ borrows the SQL text or prepared name for the duration of the call.
-Keep its storage alive and its contents unchanged until the call returns.
+taoPQ copies SQL supplied as a `std::string_view`. It borrows other SQL text and prepared names for the duration of the call.
+Keep borrowed storage alive and its contents unchanged until the call returns.
 This also applies to code that runs during the call, including pool checkout callbacks, parameter conversions and logging callbacks.
 For example, a callback that captures the SQL string by reference must leave it untouched.
 
@@ -62,6 +62,7 @@ Invalid input throws `std::invalid_argument` before the operation starts. In par
 | Argument | Interpretation |
 |---|---|
 | `std::string` | The entire string is text. Any NUL within its size is invalid. |
+| `std::string_view` | Exactly the specified range is text. It needs no terminator. Any NUL within the range is invalid. |
 | String literal or `const char[N]` | The only NUL must be the final element. This also rejects zero-padded constant arrays. |
 | Mutable `char[N]` buffer | The first NUL ends the text. Unused capacity is ignored. A terminator must occur within the array. |
 | `const char*` or `char*` | The pointer must be non-null and point to a valid NUL-terminated string. Only the caller knows the buffer size. |
@@ -69,7 +70,7 @@ Invalid input throws `std::invalid_argument` before the operation starts. In par
 A literal `nullptr` is rejected at compile time. A null value in a pointer variable throws `std::invalid_argument`.
 An array passed through a pointer loses its bound. For example, `conn->execute( "SELECT 1\0ignored" )` throws,
 while passing a pointer to the same literal sends only `SELECT 1`.
-For a padded constant buffer, pass a `std::string` constructed with the actual text length.
+For a padded constant buffer, pass a `std::string_view` with the actual text length.
 
 In a generic wrapper, use a forwarding reference to preserve both the array bound and the element type.
 Taking the argument by value converts arrays to pointers. Taking it by `const T&` makes a mutable buffer appear constant,
@@ -86,13 +87,24 @@ auto query( tao::pq::connection& conn, S&& sql )
 ```c++
 char buffer[ 32 ] = "SELECT 42";
 query( *conn, buffer );  // Uses the first NUL.
-query( *conn, std::string( buffer, sizeof( "SELECT 42" ) - 1 ) );
+query( *conn, std::string_view( buffer, sizeof( "SELECT 42" ) - 1 ) );
 query( *conn, std::as_const( buffer ) );  // Throws std::invalid_argument.
 ```
 
-`text_type` excludes `std::string_view` because the supplied range might lack a terminator.
-[`deallocate()`](Connection.md#prepared-statements) has a separate overload for explicit views.
-Use `std::string( view )` to pass exactly that range. Bound parameter values follow their own [conversion rules](Parameter-Type-Conversion.md).
+taoPQ validates a view and copies its contents into terminated storage for libpq.
+This can allocate and allocation failures propagate to the caller. For repeated execution, keep a `std::string` to avoid copying SQL on each call.
+An empty or default-constructed view supplies empty text. It never represents SQL `NULL` and is invalid as a prepared name.
+
+```c++
+using namespace std::string_view_literals;
+
+const auto sql = "SELECT 42; SELECT 0"sv;
+conn->execute( sql.substr( 0, 9 ) );  // Sends only SELECT 42.
+```
+
+Pass the view itself. Passing `view.data()` loses the length and requires a valid NUL-terminated string.
+Types that only convert implicitly to a view must supply the view explicitly.
+Bound parameter values follow their own [conversion rules](Parameter-Type-Conversion.md).
 
 ## Positional Parameters
 

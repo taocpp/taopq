@@ -177,8 +177,8 @@ namespace tao::pq
          requires internal::valid_parameter_count< As... >
       auto execute( S&& statement, As&&... as ) -> result
       {
-         const internal::statement checked( statement );
-         return connection()->direct()->execute_impl( checked, std::forward< As >( as )... );
+         const internal::checked_statement checked( statement );
+         return connection()->direct()->execute_impl( checked.get(), std::forward< As >( as )... );
       }
    };
 

@@ -33,6 +33,10 @@ namespace tao::pq
             check_name( name );
             return std::forward< T >( name );
          }
+         else if constexpr( std::same_as< std::remove_cvref_t< T >, std::string_view > ) {
+            check_name( name );
+            return std::string( name );
+         }
          else {
             const auto* text = internal::checked_c_str( name );
             check_name( text );

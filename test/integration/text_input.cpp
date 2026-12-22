@@ -20,6 +20,7 @@ namespace
 {
    using namespace tao::pq;
    using namespace std::string_literals;
+   using namespace std::string_view_literals;
 
    void check_invalid( const auto& operation )
    {
@@ -86,6 +87,33 @@ namespace
       const char* pointer = "SELECT 43\0ignored";
       TEST_ASSERT( conn.execute( pointer ).as< int >() == 43 );
       TEST_ASSERT( conn.execute( std::string( "SELECT 44" ) ).as< int >() == 44 );
+   }
+
+   void check_views( connection& conn )
+   {
+      const char sql[] = { 'S', 'E', 'L', 'E', 'C', 'T', ' ', '4', '2' };
+      TEST_ASSERT( conn.execute( std::string_view( sql, sizeof( sql ) ) ).as< int >() == 42 );
+      const auto query = "SELECT 42 AS answer; SELECT 0"sv.substr( 0, 19 );
+      const auto id = conn.prepare( "lookup_view_suffix"sv.substr( 0, 11 ), query );
+      TEST_ASSERT( id.name() == "lookup_view" );
+      const auto result = conn.execute( id );
+      const auto column = "answer_suffix"sv.substr( 0, 6 );
+      TEST_ASSERT( result.index( column ) == 0 );
+      TEST_ASSERT( result.at( 0 )[ column ].as< int >() == 42 );
+      conn.deallocate( id );
+
+      check_invalid( [ & ] { conn.execute( "\0SELECT 1"sv ); } );
+      check_invalid( [ & ] { conn.execute( "SELECT 1\0"sv ); } );
+      check_invalid( [ & ] { conn.prepare( "invalid", "SELECT 1\0ignored"sv ); } );
+      check_invalid( [ & ] { std::ignore = result.index( "answer\0ignored"sv ); } );
+      check_invalid( [ & ] { std::ignore = conn.password( "secret\0ignored"sv, "user" ); } );
+      TEST_ASSERT( conn.password( "password"sv, "user"sv, "scram-sha-256!"sv.substr( 0, 13 ) ).starts_with( "SCRAM-SHA-256$" ) );
+
+      const auto tr = conn.direct();
+      check_invalid( [ & ] { tr->send( "SELECT $1\0ignored"sv, unexpected_parameter{} ); } );
+      check_invalid( [ & ] { const table_reader reader( tr, "COPY bad\0"sv ); } );
+      check_invalid( [ & ] { const table_writer writer( tr, "COPY bad\0"sv ); } );
+      TEST_ASSERT( tr->execute( query ).at( 0 ).at( column ).as< int >() == 42 );
    }
 
    void check_forwarding( connection& conn )
@@ -190,10 +218,12 @@ namespace
       const auto info = internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       const auto pool = connection_pool::create( info, { .initialize = []( connection& ) { TEST_FAILED; } } );
       check_invalid( [ & ] { pool->execute( "SELECT 1\0ignored"s ); } );
+      check_invalid( [ & ] { pool->execute( "SELECT 1\0ignored"sv ); } );
       TEST_ASSERT( pool->statistics().total() == 0 );
 
       const auto conn = connection::create( info );
       check_sql( *conn );
+      check_views( *conn );
       check_forwarding( *conn );
       check_prepared_names( *conn );
       check_pipeline( *conn );
