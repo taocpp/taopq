@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <stdexcept>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -20,10 +21,39 @@
 
 namespace tao::pq
 {
+   namespace
+   {
+      // Callbacks can run after libpq replaces the buffer but before we know its size.
+      struct reader_operation
+      {
+         bool& busy;
+
+         explicit reader_operation( bool& active )
+            : busy( active )
+         {
+            if( busy ) {
+               throw std::logic_error( "recursive COPY reader operation" );
+            }
+            busy = true;
+         }
+
+         ~reader_operation()
+         {
+            busy = false;
+         }
+
+         reader_operation( const reader_operation& ) = delete;
+         reader_operation( reader_operation&& ) = delete;
+         void operator=( const reader_operation& ) = delete;
+         void operator=( reader_operation&& ) = delete;
+      };
+   }  // namespace
+
    table_reader::~table_reader()
    {
-      if( m_transaction ) {
-         const auto& c = m_transaction->connection();
+      m_busy = true;
+      if( const auto guard = std::move( m_transaction ) ) {
+         const auto& c = guard->connection();
          try {
             const auto result = c->finish_copy( connection::copy_end::drain, c->timeout_end() );
             if( PQresultStatus( result.get() ) == PGRES_FATAL_ERROR ) {
@@ -38,6 +68,7 @@ namespace tao::pq
 
    void table_reader::cancel()
    {
+      const reader_operation operation( m_busy );
       if( const auto guard = std::move( m_transaction ) ) {
          m_has_data = false;
          m_buffer_size = 0;
@@ -82,6 +113,23 @@ namespace tao::pq
 
    auto table_reader::get_raw_data() -> std::string_view
    {
+      const reader_operation operation( m_busy );
+      return read_data();
+   }
+
+   auto table_reader::get_row() -> bool
+   {
+      const reader_operation operation( m_busy );
+      check_text_format();
+      if( read_data().empty() ) {
+         return false;
+      }
+      parse_buffer();
+      return true;
+   }
+
+   auto table_reader::read_data() -> std::string_view
+   {
       m_has_data = false;
       m_buffer_size = 0;
       if( !m_transaction ) {
@@ -101,6 +149,7 @@ namespace tao::pq
 
    auto table_reader::parse_data() -> bool
    {
+      const reader_operation operation( m_busy );
       if( m_has_data ) {
          return true;
       }
@@ -108,6 +157,12 @@ namespace tao::pq
          return false;
       }
       check_text_format();
+      parse_buffer();
+      return true;
+   }
+
+   void table_reader::parse_buffer()
+   {
       try {
          internal::parse_copy_row( { m_buffer.get(), m_buffer_size }, { m_data.get(), m_columns } );
       }
@@ -118,7 +173,6 @@ namespace tao::pq
          throw;
       }
       m_has_data = true;
-      return true;
    }
 
 }  // namespace tao::pq

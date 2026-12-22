@@ -14,7 +14,6 @@
 #include <span>
 #include <stdexcept>
 #include <string_view>
-#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -48,6 +47,11 @@ namespace tao::pq
    private:
       friend class table_row;
 
+      bool m_busy = true;
+
+      [[nodiscard]] auto read_data() -> std::string_view;
+      void parse_buffer();
+
       void ensure_row() const
       {
          if( !has_data() ) {
@@ -62,6 +66,7 @@ namespace tao::pq
       {
          m_transaction->send_impl( checked.get(), std::forward< As >( as )... );
          check_result();
+         m_busy = false;
       }
 
    public:
@@ -90,12 +95,7 @@ namespace tao::pq
       [[nodiscard]] auto get_raw_data() -> std::string_view;
       [[nodiscard]] auto parse_data() -> bool;
 
-      [[nodiscard]] auto get_row() -> bool
-      {
-         check_text_format();
-         std::ignore = get_raw_data();
-         return parse_data();
-      }
+      [[nodiscard]] auto get_row() -> bool;
 
       [[nodiscard]] auto has_data() const noexcept -> bool
       {

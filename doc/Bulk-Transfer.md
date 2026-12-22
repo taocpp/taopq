@@ -110,6 +110,17 @@ When you catch an exception while the reader is still alive, the next step depen
 Local parsing and conversion failures leave COPY active. If the reader goes out of scope during exception handling, its destructor attempts to drain the stream.
 After a successful drain you can continue using the same transaction. A later server error during cleanup can still abort the transaction. The original exception continues to propagate.
 
+### Reader callbacks
+
+While a reader is reading, parsing, cancelling or draining COPY, callbacks must leave that reader alive and let the operation finish.
+Recursive calls to `get_raw_data()`, `parse_data()`, `get_row()` or `cancel()` on the same reader throw `std::logic_error` before changing its state.
+This includes reads triggered by `begin()`, iterator advancement and container conversion.
+You can still inspect `columns()`, `has_data()` and `raw_data()`. A row being read becomes available only after parsing succeeds.
+
+The [logging mechanism](Connection.md#logging) suppresses uncaught exceptions from logging callbacks, so the outer operation continues.
+An exception escaping a custom polling callback propagates to the caller during a read. The reader releases its reentrancy guard even when an exception escapes.
+The guard does not synchronize threads or protect against destroying the reader from a callback.
+
 ### Finishing a transfer
 
 The reader or writer holds a guard that keeps the supplied transaction and its connection alive for the duration of COPY.

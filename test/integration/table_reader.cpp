@@ -37,6 +37,97 @@ namespace
       }
    }
 
+   void check_nested_operations( tao::pq::table_reader& reader )
+   {
+      TEST_ASSERT( reader.columns() == 1 );
+      expect_exception< std::logic_error >( [ & ] { reader.cancel(); } );
+      expect_exception< std::logic_error >( [ & ] { std::ignore = reader.get_raw_data(); } );
+      expect_exception< std::logic_error >( [ & ] { std::ignore = reader.parse_data(); } );
+      expect_exception< std::logic_error >( [ & ] { std::ignore = reader.get_row(); } );
+      expect_exception< std::logic_error >( [ & ] { std::ignore = reader.begin(); } );
+   }
+
+   void check_read_callbacks( tao::pq::connection& connection )
+   {
+      const auto tr = connection.transaction();
+      tao::pq::table_reader reader( tr, "COPY (VALUES ('first'), ('second row')) TO STDOUT" );
+      unsigned reads = 0;
+      bool finished = false;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.get_copy_data.result = [ & ]( const auto&, int bytes ) {
+         if( bytes > 0 ) {
+            TEST_ASSERT( !reader.has_data() );
+            TEST_ASSERT( reader.raw_data().empty() );
+            check_nested_operations( reader );
+            ++reads;
+         }
+      };
+      logger->connection.get_result.before = [ & ]( const auto&, auto ) {
+         check_nested_operations( reader );
+         finished = true;
+      };
+      connection.set_log_handler( logger );
+      TEST_ASSERT( reader.get_raw_data() == "first\n" );
+      TEST_ASSERT( reader.parse_data() );
+      TEST_ASSERT( reader.row().as< std::string_view >() == "first" );
+      TEST_ASSERT( reader.get_row() );
+      TEST_ASSERT( reader.row().as< std::string_view >() == "second row" );
+      TEST_ASSERT( !reader.get_row() );
+      connection.reset_log_handler();
+      TEST_ASSERT( reads == 2 );
+      TEST_ASSERT( finished );
+      TEST_ASSERT( tr->execute( "SELECT 42" ).as< int >() == 42 );
+      tr->commit();
+   }
+
+   void check_cleanup_callbacks( tao::pq::connection& connection )
+   {
+      bool cancelled = false;
+      {
+         tao::pq::table_reader reader( connection.direct(), "COPY (SELECT 1) TO STDOUT" );
+         const auto logger = std::make_shared< tao::pq::log >();
+         logger->connection.cancel.before = [ & ]( const auto& ) {
+            check_nested_operations( reader );
+            cancelled = true;
+         };
+         connection.set_log_handler( logger );
+         reader.cancel();
+         connection.reset_log_handler();
+         reader.cancel();
+      }
+      TEST_ASSERT( cancelled );
+
+      bool drained = false;
+      {
+         tao::pq::table_reader reader( connection.direct(), "COPY (VALUES (1), (2)) TO STDOUT" );
+         TEST_ASSERT( reader.get_row() );
+         const auto logger = std::make_shared< tao::pq::log >();
+         logger->connection.get_copy_data.before = [ & ]( const auto& ) {
+            check_nested_operations( reader );
+            drained = true;
+         };
+         connection.set_log_handler( logger );
+      }
+      connection.reset_log_handler();
+      TEST_ASSERT( drained );
+      TEST_ASSERT( connection.execute( "SELECT 42" ).as< int >() == 42 );
+   }
+
+   void check_poll_reentry( tao::pq::connection& connection )
+   {
+      // Force a read beyond libpq's initial input buffer.
+      tao::pq::table_reader reader( connection.direct(), "COPY (SELECT repeat('x', 1048576)) TO STDOUT" );
+      connection.set_poll_callback( [ & ]( int, bool, int ) {
+         reader.cancel();
+         return tao::pq::poll::status::timeout;
+      } );
+      expect_exception< std::logic_error >( [ & ] { std::ignore = reader.get_row(); } );
+      connection.reset_poll_callback();
+      TEST_ASSERT( reader.get_row() );
+      TEST_ASSERT( reader.row().as< std::string_view >().size() == 1048576 );
+      TEST_ASSERT( !reader.get_row() );
+   }
+
    void check_row_access( tao::pq::connection& connection )
    {
       tao::pq::table_reader reader( connection.direct(), "COPY (VALUES (1, 2, 3), (4, 5, 6)) TO STDOUT" );
@@ -188,6 +279,9 @@ namespace
    void run()
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+      check_read_callbacks( *connection );
+      check_cleanup_callbacks( *connection );
+      check_poll_reentry( *connection );
       check_row_access( *connection );
       check_binary_copy( *connection );
       check_parse_recovery( *connection );
