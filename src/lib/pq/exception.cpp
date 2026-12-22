@@ -4,7 +4,6 @@
 
 #include <tao/pq/exception.hpp>
 
-#include <stdexcept>
 #include <string_view>
 
 #include <libpq-fe.h>
@@ -16,10 +15,6 @@ namespace tao::pq
         sqlstate( in_sqlstate )
    {}
 
-   connection_error::connection_error( const char* what )
-      : connection_error( what, "08000" )
-   {}
-
    namespace internal
    {
       void throw_sqlstate( const PGresult* pgresult )
@@ -27,13 +22,16 @@ namespace tao::pq
          const char* error_message = PQresultErrorMessage( pgresult );
          const char* sql_state = PQresultErrorField( pgresult, PG_DIAG_SQLSTATE );
          if( sql_state == nullptr ) {
-            throw std::runtime_error( error_message );
+            throw pq::error( error_message );
          }
          internal::throw_sqlstate( error_message, sql_state );
       }
 
       void throw_sqlstate( const char* error_message, const std::string_view sql_state )
       {
+         if( sql_state.size() != 5 || sql_state.find_first_not_of( "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ" ) != std::string_view::npos ) {
+            throw pq::error( error_message );
+         }
          // LCOV_EXCL_START
          switch( sql_state[ 0 ] ) {
             case '0':
@@ -93,7 +91,7 @@ namespace tao::pq
                      if( sql_state == "08P01" ) {
                         throw protocol_violation( error_message, sql_state );
                      }
-                     throw connection_error( error_message, sql_state );
+                     throw connection_exception( error_message, sql_state );
 
                   case '9':
                      throw triggered_action_exception( error_message, sql_state );

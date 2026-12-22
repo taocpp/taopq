@@ -1,9 +1,27 @@
 # Error Handling
 
+## Choosing an exception handler
+
+`tao::pq::error` is the common base of taoPQ's operational exception types.
+Choose a more specific handler when your application can respond to that failure differently.
+
+| Failure | Exception to catch |
+|---|---|
+| Connection establishment fails without a SQLSTATE | `tao::pq::connection_error` |
+| PostgreSQL reports SQLSTATE class `08` | `tao::pq::connection_exception` |
+| Any SQLSTATE exception, including class `08` | `tao::pq::sql_error` |
+| A libpq error result has no usable SQLSTATE | `tao::pq::error` |
+| The outcome of a commit is uncertain | [`tao::pq::transaction_outcome_unknown`](#taopqtransaction_outcome_unknown) |
+
+Incorrect API usage can throw standard exceptions such as `std::invalid_argument` and `std::logic_error`.
+Some operations and result conversions still throw standard exceptions directly.
+A handler for `tao::pq::error` does not cover those exceptions, allocation failures or arbitrary exceptions propagated from user code.
+
 ## SQL errors
 
-When an SQL statement is [executed](Statement.md) and the execution fails, an exception is thrown.
-The base class for the exceptions thrown in this case is `tao::pq::sql_error`, which is derived from `tao::pq::error`, which in turn is derived from [`std::runtime_error`➚](https://en.cppreference.com/w/cpp/error/runtime_error).
+When taoPQ reports a PostgreSQL error with a SQLSTATE, it throws `tao::pq::sql_error` or a subclass.
+The `sqlstate` member preserves the code supplied by PostgreSQL, including codes unknown to taoPQ.
+If an error result has a missing or malformed SQLSTATE, taoPQ throws `tao::pq::error` with the original error message.
 
 ```c++
 namespace tao::pq
@@ -70,11 +88,30 @@ Release an existing checkout, use a connection you already hold, or use [`try_bo
 
 ## Connection Errors
 
-PostgreSQL only delivers an SQLSTATE when a statement is executed.
-In other situations, e.g. when opening a connection fails, no SQLSTATE is available.
-We throw an exception of type `tao::pq::connection_error` in that case, with a dummy SQLSTATE of "08000".
+A failed [connection attempt](Connection.md) throws `tao::pq::connection_error` when libpq provides only an error message.
+This type derives directly from `tao::pq::error`. Use `what()` for the message.
 
-The same exception can also be thrown when calling the connection's `get_notifications()`-method when the connection is broken.
+PostgreSQL errors in SQLSTATE class `08` derive from `tao::pq::connection_exception`, which derives from `tao::pq::sql_error`.
+For example, SQLSTATE `08006` throws `tao::pq::connection_failure`. A reported `08000` throws `tao::pq::connection_exception` itself.
+
+### Migrating connection error handlers
+
+Previously, `connection_error` also represented SQLSTATE class `08` and supplied a synthetic `08000` for local failures.
+It no longer has a `sqlstate` member. Keep `connection_error` for local connection failures and use `connection_exception` for class `08`.
+If you previously caught `sql_error` to handle both, add a separate handler for `connection_error`.
+
+```c++
+try {
+   const auto conn = tao::pq::connection::create( info );
+   conn->execute( "SELECT 1" );
+}
+catch( const tao::pq::connection_error& e ) {
+   std::cerr << e.what() << '\n';
+}
+catch( const tao::pq::sql_error& e ) {
+   std::cerr << e.sqlstate << ' ' << e.what() << '\n';
+}
+```
 
 ## Other Exceptions
 

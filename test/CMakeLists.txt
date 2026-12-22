@@ -28,6 +28,7 @@ taopq_add_tests(unit
   poll
   prepared_name
   result_type
+  sqlstate
   strtox
 )
 

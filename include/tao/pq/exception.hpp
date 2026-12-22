@@ -43,6 +43,12 @@ namespace tao::pq
       using error::error;
    };
 
+   struct connection_error
+      : error
+   {
+      using error::error;
+   };
+
    struct network_error
       : error
    {
@@ -145,48 +151,46 @@ namespace tao::pq
       using sql_error::sql_error;
    };
 
-   struct connection_error  // 08xxx
+   struct connection_exception  // 08xxx
       : sql_error
    {
       using sql_error::sql_error;
-
-      explicit connection_error( const char* what );
    };
 
    struct sqlclient_unable_to_establish_sqlconnection  // 08001
-      : connection_error
+      : connection_exception
    {
-      using connection_error::connection_error;
+      using connection_exception::connection_exception;
    };
 
    struct connection_does_not_exist  // 08003
-      : connection_error
+      : connection_exception
    {
-      using connection_error::connection_error;
+      using connection_exception::connection_exception;
    };
 
    struct sqlserver_rejected_establishment_of_sqlconnection  // 08004
-      : connection_error
+      : connection_exception
    {
-      using connection_error::connection_error;
+      using connection_exception::connection_exception;
    };
 
    struct connection_failure  // 08006
-      : connection_error
+      : connection_exception
    {
-      using connection_error::connection_error;
+      using connection_exception::connection_exception;
    };
 
    struct transaction_resolution_unknown  // 08007
-      : connection_error
+      : connection_exception
    {
-      using connection_error::connection_error;
+      using connection_exception::connection_exception;
    };
 
    struct protocol_violation  // 08P01
-      : connection_error
+      : connection_exception
    {
-      using connection_error::connection_error;
+      using connection_exception::connection_exception;
    };
 
    struct triggered_action_exception  // 09xxx

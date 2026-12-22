@@ -7,6 +7,7 @@
 #include "utils/run.hpp"
 
 #include <tao/pq/connection.hpp>
+#include <tao/pq/exception.hpp>
 
 namespace
 {
@@ -15,6 +16,15 @@ namespace
       // overwrite the default with an environment variable if needed
       const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       const auto connection = tao::pq::connection::create( connection_string );
+      // A server-reported 08000 must remain distinguishable from a local connection failure.
+      try {
+         connection->execute( "DO $$ BEGIN RAISE EXCEPTION 'test' USING ERRCODE = '08000'; END $$" );
+         TEST_FAILED;
+      }
+      catch( const tao::pq::connection_exception& e ) {
+         TEST_ASSERT( e.sqlstate == "08000" );
+      }
+
       connection->execute( "DROP TABLE IF EXISTS tao_exception_test" );
 
       TEST_THROWS( connection->execute( "SELECT a FROM tao_exception_test" ) );
