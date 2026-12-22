@@ -25,6 +25,12 @@ namespace tao::pq
       using error::error;
    };
 
+   struct transaction_outcome_unknown
+      : error
+   {
+      using error::error;
+   };
+
    struct timeout_reached
       : error
    {

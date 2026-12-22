@@ -161,7 +161,18 @@ In this case, `commit()` throws [`tao::pq::commit_rolled_back`](Error-Handling.m
 The rollback is confirmed, the transaction has ended and the connection can be reused. No separate `rollback()` call is needed.
 This also applies to a transaction started by calling `subtransaction()` on a direct transaction.
 
-An exception during `commit()` alone does not establish that the transaction rolled back. For example, a connection failure can prevent the client from receiving the server's confirmation.
+If taoPQ attempts to send `COMMIT` and cannot determine the outcome, it throws [`tao::pq::transaction_outcome_unknown`](Error-Handling.md#taopqtransaction_outcome_unknown).
+For example, PostgreSQL may have committed the changes before the connection failed.
+The transaction object is finished and the connection is closed. A connection pool discards that connection.
+
+**Do not retry an uncertain transaction blindly.** Check the operation's outcome on a new connection using an application-specific identifier, or use an idempotent operation that can safely be repeated.
+taoPQ does not retry the transaction or send a subsequent rollback.
+
+Once PostgreSQL has confirmed the outcome, a failure while consuming the rest of the response closes the connection and preserves the outcome.
+For example, `commit()` returns normally after a confirmed commit even if the connection must be discarded.
+
+These rules apply to `commit()` on a top-level database transaction, including one created by `direct()->subtransaction()`.
+Releasing a nested savepoint, executing manual `COMMIT` SQL and executing statements in autocommit mode do not use this exception classification.
 
 Exceptions from notification handlers during commit are reported separately through [`connection->take_notification_exception()`](Connection.md#asynchronous-notifications). They do not change the outcome of `commit()`.
 

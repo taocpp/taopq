@@ -78,8 +78,37 @@ The same exception can also be thrown when calling the connection's `get_notific
 The exception derives directly from `tao::pq::error`, so existing handlers for that base class still catch it.
 The command tag carries no SQLSTATE.
 
-If PostgreSQL reports an SQL error during `COMMIT`, taoPQ preserves the corresponding SQLSTATE exception.
+If PostgreSQL definitively rejects `COMMIT`, taoPQ preserves the corresponding SQLSTATE exception.
 For example, a deferred unique constraint violation throws `tao::pq::unique_violation` (SQLSTATE `23505`).
+
+### `tao::pq::transaction_outcome_unknown`
+
+[`transaction::commit()`](Transaction.md#committing-a-transaction) throws this exception when the server may have committed the transaction but taoPQ cannot establish the outcome.
+It derives directly from `tao::pq::error`. A timeout, connection failure, missing or unexpected response, or exception from a polling callback can cause it.
+During commit, taoPQ also treats SQLSTATE class `08` (connection exceptions) and `40003` (statement completion unknown) as uncertain.
+
+The original exception is nested. For example, code that previously caught `tao::pq::timeout_reached` directly during commit must now handle the uncertain outcome first.
+
+```c++
+try {
+   tr->commit();
+}
+catch( const tao::pq::transaction_outcome_unknown& e ) {
+   try {
+      std::rethrow_if_nested( e );
+   }
+   catch( const std::exception& cause ) {
+      std::cerr << cause.what() << '\n';
+   }
+   catch( ... ) {
+      // A custom polling callback can throw a non-standard exception.
+   }
+   throw;  // Preserve the uncertain outcome for the caller.
+}
+```
+
+Local checks such as transaction ordering and pending results still throw `std::logic_error` before dispatch.
+If the connection is already closed before taoPQ attempts the commit, it throws `tao::pq::connection_error`.
 
 ---
 

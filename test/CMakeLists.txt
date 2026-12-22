@@ -49,6 +49,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     array
     basic_datatypes
     chunk_mode
+    commit
     connection
     connection_pool
     example

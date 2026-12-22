@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <exception>
 #include <format>
 #include <limits>
 #include <memory>
@@ -154,10 +155,78 @@ namespace tao::pq
       return std::make_shared< pq::pipeline >( pq::pipeline::private_key(), m_connection );
    }
 
+   namespace
+   {
+      enum class commit_outcome
+      {
+         committed,
+         rolled_back,
+         rejected
+      };
+
+      [[nodiscard]] auto classify_commit( PGresult* result ) -> commit_outcome
+      {
+         if( !result ) {
+            throw pq::error( "missing COMMIT response" );
+         }
+         if( PQresultStatus( result ) == PGRES_COMMAND_OK ) {
+            const std::string_view tag = PQcmdStatus( result );
+            if( tag == "COMMIT" ) {
+               return commit_outcome::committed;
+            }
+            if( tag == "ROLLBACK" ) {
+               return commit_outcome::rolled_back;
+            }
+         }
+         if( PQresultStatus( result ) == PGRES_FATAL_ERROR ) {
+            // Only a server ERROR can establish rejection. Transport failures and
+            // session termination can also produce a fatal libpq result.
+            const auto* severity = PQresultErrorField( result, PG_DIAG_SEVERITY_NONLOCALIZED );
+            const auto* state = PQresultErrorField( result, PG_DIAG_SQLSTATE );
+            if( severity && std::string_view( severity ) == "ERROR" && state ) {
+               const std::string_view code = state;
+               if( !code.starts_with( "08" ) && code != "40003" ) {
+                  return commit_outcome::rejected;
+               }
+            }
+            internal::throw_sqlstate( result );
+         }
+         throw pq::error( "unexpected COMMIT response" );
+      }
+   }  // namespace
+
    void transaction::commit_top_level()
    {
-      auto result = execute( "COMMIT TRANSACTION" );
-      if( std::string_view( PQcmdStatus( result.underlying_raw_ptr() ) ) == "ROLLBACK" ) {
+      if( !m_connection->is_open() ) {
+         throw pq::connection_error( "connection closed before COMMIT" );
+      }
+      const auto end = m_connection->timeout_end();
+      std::unique_ptr< PGresult, decltype( &PQclear ) > result( nullptr, &PQclear );
+      commit_outcome outcome;
+      try {
+         send( "COMMIT TRANSACTION" );
+         result = m_connection->get_result( end );
+         outcome = classify_commit( result.get() );
+      }
+      catch( ... ) {
+         m_connection->invalidate();
+         std::throw_with_nested( pq::transaction_outcome_unknown( "transaction outcome unknown after COMMIT" ) );
+      }
+
+      // A failure while draining the response cannot change the confirmed outcome.
+      try {
+         m_connection->consume_empty_result( end );
+         if( !m_connection->is_idle() ) {
+            m_connection->invalidate();
+         }
+      }
+      catch( ... ) {
+         m_connection->invalidate();
+      }
+      if( outcome == commit_outcome::rejected ) {
+         internal::throw_sqlstate( result.get() );
+      }
+      if( outcome == commit_outcome::rolled_back ) {
          internal::log_dispatch( m_connection->log_handler(), &log::transaction ).invoke( &log::transaction_t::commit_rolled_back, *this );
          throw pq::commit_rolled_back( "COMMIT rolled back an aborted transaction" );
       }
