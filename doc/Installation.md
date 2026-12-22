@@ -10,7 +10,7 @@ From the taoPQ checkout, build and install the static library and headers withou
 
 ```sh
 cmake --preset release
-cmake --build --preset release --parallel
+cmake --build --preset release
 cmake --install build/release --config Release --prefix "$HOME/.local"
 ```
 
@@ -72,7 +72,7 @@ Configure and build from the application directory.
 
 ```sh
 cmake -S . -B build
-cmake --build build
+cmake --build build --parallel 4
 ```
 
 `FetchContent` downloads taoPQ during configuration. Pin `GIT_TAG` to a commit for reproducible builds.

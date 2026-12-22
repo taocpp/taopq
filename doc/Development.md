@@ -44,8 +44,8 @@ To run the unit tests without a server, use a separate build directory.
 
 ```sh
 cmake -S . -B build/unit -DTAOPQ_BUILD_INTEGRATION_TESTS=OFF -DTAOPQ_BUILD_EXAMPLES=OFF
-cmake --build build/unit --config Debug --parallel
-ctest --test-dir build/unit -C Debug --output-on-failure --no-tests=error
+cmake --build build/unit --config Debug --parallel 4
+ctest --test-dir build/unit -C Debug --parallel 4 --output-on-failure --no-tests=error
 ```
 
 The `ubsan` preset enables `TAOPQ_TEST_UBSAN` to verify that sanitizer errors terminate the test process.
@@ -104,8 +104,8 @@ After building the `release` preset, run the following commands.
 ```sh
 cmake --install build/release --config Release --prefix "$PWD/build/stage"
 cmake -S test/installation -B build/consumer -DCMAKE_PREFIX_PATH="$PWD/build/stage" -DTAOPQ_TEST_PKG_CONFIG=ON
-cmake --build build/consumer --config Release
-ctest --test-dir build/consumer -C Release --output-on-failure --no-tests=error
+cmake --build build/consumer --config Release --parallel 4
+ctest --test-dir build/consumer -C Release --parallel 4 --output-on-failure --no-tests=error
 ```
 
 ## Other targets and presets
