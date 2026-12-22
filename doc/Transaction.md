@@ -165,6 +165,14 @@ void tao::pq::transaction::rollback();
 
 Rolling back the current transaction discards all updates made by it.
 
+Inside a database transaction, each nested subtransaction owns a PostgreSQL savepoint.
+Both explicit rollback and automatic rollback during destruction issue [`ROLLBACK TO SAVEPOINT`➚](https://www.postgresql.org/docs/17/sql-rollback-to.html) followed by [`RELEASE SAVEPOINT`➚](https://www.postgresql.org/docs/17/sql-release-savepoint.html).
+PostgreSQL keeps the target savepoint active after the first command. The second round trip releases it so repeated rollbacks do not accumulate savepoints.
+After both commands succeed, you can continue using the parent transaction, even if an SQL error caused the child to abort.
+
+If either command fails, taoPQ closes the connection. It skips the release if the rollback itself failed.
+An explicit `rollback()` propagates the original exception. Automatic rollback reports the failure through [`transaction.destructor_rollback_failed`](Connection.md#logging) and preserves any exception already being unwound.
+
 If a database transaction or savepoint has unread query results, explicit and automatic rollback first drain the remaining results, including single rows and chunks. This can block until the query completes. If draining or the subsequent rollback fails, taoPQ closes the connection to prevent reuse of an unfinished transaction. Calling `commit()` with pending results throws `std::logic_error` and leaves the transaction available to finish reading or roll back.
 
 ## Transaction Ordering

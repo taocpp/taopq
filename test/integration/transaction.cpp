@@ -8,7 +8,10 @@
 
 #include <memory>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <tuple>
+#include <vector>
 
 #include <tao/pq.hpp>
 
@@ -57,6 +60,97 @@ namespace
       TEST_THROWS( tr->execute( "SELECT 42" ) );
       TEST_EXECUTE( std::ignore = connection->direct() );
       TEST_EXECUTE( std::ignore = connection->transaction() );
+   }
+
+   void check_savepoint_lifetime( const std::shared_ptr< tao::pq::connection >& connection )
+   {
+      const auto parent = connection->transaction();
+      std::vector< std::string > commands;
+      const auto log = std::make_shared< tao::pq::log >();
+      log->connection.send_query.before = [ & ]( const auto&, std::string_view sql, const auto&... ) {
+         if( sql.starts_with( "SAVEPOINT " ) || sql.starts_with( "ROLLBACK TO " ) || sql.starts_with( "RELEASE " ) ) {
+            commands.emplace_back( sql );
+         }
+      };
+      connection->set_log_handler( log );
+
+      const auto outer = parent->subtransaction();
+      TEST_ASSERT( commands.size() == 1 );
+      const auto outer_savepoint = commands.front();
+      for( int i = 0; i < 4; ++i ) {
+         commands.clear();
+         {
+            const auto inner = outer->subtransaction();
+            inner->execute( "INSERT INTO tao_transaction_test VALUES ( 42 )" );
+            TEST_THROWS( inner->execute( "SELECT 1 / 0" ) );
+            if( i % 2 == 0 ) {
+               inner->rollback();
+            }
+         }
+         TEST_ASSERT( commands.size() == 3 );
+         TEST_ASSERT( commands[ 0 ] != outer_savepoint );
+         TEST_ASSERT( commands[ 1 ] == "ROLLBACK TO " + commands[ 0 ] );
+         TEST_ASSERT( commands[ 2 ] == "RELEASE " + commands[ 0 ] );
+         TEST_ASSERT( outer->execute( "SELECT * FROM tao_transaction_test" ).empty() );
+      }
+
+      commands.clear();
+      outer->rollback();
+      TEST_ASSERT( commands == std::vector< std::string >{ "ROLLBACK TO " + outer_savepoint, "RELEASE " + outer_savepoint } );
+      commands.clear();
+      parent->subtransaction()->commit();
+      TEST_ASSERT( commands.size() == 2 );
+      TEST_ASSERT( commands[ 1 ] == "RELEASE " + commands[ 0 ] );
+      connection->reset_log_handler();
+
+      // Check the server's state independently of the logged statements.
+      TEST_ASSERT( parent->execute( "SELECT 42" ).as< int >() == 42 );
+      try {
+         parent->execute( "ROLLBACK TO " + outer_savepoint );
+         TEST_FAILED;
+      }
+      catch( const tao::pq::invalid_savepoint_specification& ) {
+      }
+      parent->rollback();
+   }
+
+   void check_savepoint_failures( const std::string& connection_string )
+   {
+      for( const bool fail_release : { false, true } ) {
+         const auto connection = tao::pq::connection::create( connection_string );
+         const auto parent = connection->transaction();
+         const auto child = parent->subtransaction();
+         if( !fail_release ) {
+            // Remove the savepoint behind the child's back.
+            child->execute( "ROLLBACK" );
+            child->execute( "BEGIN" );
+         }
+         bool releasing = false;
+         const auto log = std::make_shared< tao::pq::log >();
+         log->connection.send_query.before = [ & ]( const auto&, std::string_view sql, const auto&... ) {
+            releasing = sql.starts_with( "RELEASE SAVEPOINT " );
+         };
+         connection->set_log_handler( log );
+         connection->set_poll_callback( [ &, poll = connection->poll_callback() ]( int socket, bool write, int timeout ) {
+            if( releasing ) {
+               throw std::runtime_error( "release poll failed" );
+            }
+            return poll( socket, write, timeout );
+         } );
+         try {
+            child->rollback();
+            TEST_FAILED;
+         }
+         catch( const tao::pq::invalid_savepoint_specification& ) {
+            TEST_ASSERT( !fail_release );
+         }
+         catch( const std::runtime_error& e ) {
+            TEST_ASSERT( fail_release && std::string_view( e.what() ) == "release poll failed" );
+         }
+         TEST_ASSERT( releasing == fail_release );
+         TEST_ASSERT( !connection->is_open() );
+         TEST_ASSERT( !child->connection() );
+      }
    }
 
    void check_aborted_commit( const std::shared_ptr< tao::pq::transaction >& tr )
@@ -150,6 +244,8 @@ namespace
       connection->execute( "DROP TABLE IF EXISTS tao_transaction_test" );
       connection->execute( "CREATE TABLE tao_transaction_test ( a INTEGER PRIMARY KEY )" );
 
+      check_savepoint_lifetime( connection );
+      check_savepoint_failures( connection_string );
       check_abandoned_stream( connection, []( const auto& tr ) { tr->set_single_row_mode(); } );
       check_abandoned_stream( connection, []( const auto& tr ) { tr->set_chunk_mode( 2 ); } );
       {

@@ -81,18 +81,31 @@ namespace tao::pq
          void operator=( nested_subtransaction&& ) = delete;
 
       private:
-         void v_commit() override
+         void release_savepoint()
          {
             char buffer[ 64 ];
-            std::snprintf( buffer, 64, "RELEASE SAVEPOINT \"TAOPQ_%p\"", static_cast< void* >( this ) );
+            std::snprintf( buffer, sizeof( buffer ), "RELEASE SAVEPOINT \"TAOPQ_%p\"", static_cast< void* >( this ) );
             execute( buffer );
+         }
+
+         void v_commit() override
+         {
+            release_savepoint();
          }
 
          void v_rollback() override
          {
-            char buffer[ 64 ];
-            std::snprintf( buffer, 64, "ROLLBACK TO \"TAOPQ_%p\"", static_cast< void* >( this ) );
-            execute( buffer );
+            try {
+               char buffer[ 64 ];
+               std::snprintf( buffer, sizeof( buffer ), "ROLLBACK TO SAVEPOINT \"TAOPQ_%p\"", static_cast< void* >( this ) );
+               execute( buffer );
+               // PostgreSQL keeps the target savepoint active after ROLLBACK TO.
+               release_savepoint();
+            }
+            catch( ... ) {
+               m_connection->invalidate();
+               throw;
+            }
          }
       };
 

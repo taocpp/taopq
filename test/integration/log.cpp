@@ -709,17 +709,20 @@ namespace
       conn->set_log_handler( std::make_shared< const tao::pq::log >( config ) );
       {
          const auto tr = conn->transaction();
-         {
+         try {
             // Remove the savepoint so the destructor's ROLLBACK TO fails.
             const auto child = tr->subtransaction();
             child->execute( "ROLLBACK" );
             child->execute( "BEGIN" );
+            throw std::logic_error( "application failure" );
+         }
+         catch( const std::logic_error& e ) {
+            TEST_ASSERT( std::string_view( e.what() ) == "application failure" );
          }
          TEST_ASSERT( rollback_failed );
-         tr->rollback();
+         TEST_ASSERT( !conn->is_open() );
       }
       conn->reset_log_handler();
-      TEST_ASSERT( conn->execute( "SELECT 44" ).as< int >() == 44 );
    }
 
    void log_parameters( std::ostream& out, int n, const char* const values[], const int lengths[], const int formats[] )
@@ -805,7 +808,7 @@ namespace
       check_logger_snapshots( conn );
       check_connection_events( conn );
       check_copy_events( conn );
-      check_throwing_logger( conn );
+      check_throwing_logger( tao::pq::connection::create( connection_string ) );
 
       // attach a log receiver
       const auto log = std::make_shared< tao::pq::log >();
