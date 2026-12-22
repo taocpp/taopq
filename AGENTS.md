@@ -24,6 +24,8 @@ the complexity it introduces.
 
 - Avoid undefined behavior, resource leaks and dangling references.
 - Establish clear ownership and lifetime semantics.
+- When reviewing ownership, check whether aliased arguments or
+  callbacks can invalidate borrowed storage or change its contents.
 - Prefer RAII and value semantics where appropriate.
 - Preserve invariants, including during exception handling.
 - Provide the strong exception guarantee where practical.
@@ -88,8 +90,11 @@ the complexity it introduces.
 - Cover relevant failure paths and boundary conditions.
 - Use compile-time tests for compile-time guarantees.
 - Use PostgreSQL integration tests when database behavior matters.
+- Compare static analysis findings against the existing baseline
+  and report new findings separately.
 - Update documentation alongside changes to public behavior.
 - Document ownership, lifetimes, exception guarantees and limitations.
+- State explicitly whether APIs borrow, copy or consume their arguments.
 - Follow the development and testing instructions in
   [doc/Development.md](doc/Development.md).
 
