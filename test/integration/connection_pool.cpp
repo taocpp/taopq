@@ -163,6 +163,125 @@ namespace
       pool->reset_log_handler();
    }
 
+   void check_initialization( const std::string& info )
+   {
+      using namespace std::chrono_literals;
+      using namespace tao::pq::literals;
+      const auto log = std::make_shared< tao::pq::log >();
+      auto poll = []( int fd, bool write, int timeout ) {
+         return tao::pq::internal::poll( fd, write, timeout );
+      };
+      std::vector< std::string > events;
+      log->connection_pool.create.before = [ & ]( const auto& ) { events.emplace_back( "create" ); };
+      log->connection_pool.create.result = [ & ]( const auto&, const auto& ) { events.emplace_back( "created" ); };
+      log->connection_pool.borrow = [ & ]( const auto&, const auto& ) { events.emplace_back( "borrow" ); };
+      log->connection.send_prepare.before = [ & ]( const auto&, const char*, const char* ) { events.emplace_back( "prepare" ); };
+      tao::pq::connection_pool_options options;
+      options.initialize = [ & ]( tao::pq::connection& c ) {
+         TEST_ASSERT( c.timeout() == 30s );
+         TEST_ASSERT( c.log_handler() == log );
+         TEST_ASSERT( c.poll_callback().target< decltype( poll ) >() );
+         const auto tr = c.transaction();
+         tr->execute( "CREATE TEMP TABLE pool_init AS SELECT 40 AS n" );
+         tr->commit();
+         c.prepare( "lookup", "SELECT n + $1::int FROM pool_init" );
+      };
+      options.validate = [ & ]( const auto& ) {
+         events.emplace_back( "validate" );
+         return true;
+      };
+      const auto pool = tao::pq::connection_pool::create( info, options );
+      pool->set_timeout( 30s );
+      pool->set_poll_callback( poll );
+      pool->set_log_handler( log );
+      TEST_ASSERT( events.empty() );
+      const auto first = pool->connection();
+      TEST_ASSERT( events == std::vector< std::string >{ "create", "prepare", "validate", "created", "borrow" } );
+      events.clear();
+      // Holding the first session forces a second physical connection.
+      TEST_ASSERT( pool->execute( "lookup"_prepared, 2 ).as< int >() == 42 );
+      TEST_ASSERT( events == std::vector< std::string >{ "create", "prepare", "validate", "created", "borrow", "validate" } );
+      events.clear();
+      const tao::pq::prepared lookup( "lookup" );
+      TEST_ASSERT( pool->execute( lookup, 3 ).as< int >() == 43 );
+      TEST_ASSERT( events == std::vector< std::string >{ "validate", "borrow", "validate" } );
+      pool->connection()->deallocate( lookup );
+      events.clear();
+      try {
+         pool->execute( lookup, 4 );
+         TEST_FAILED;
+      }
+      catch( const tao::pq::invalid_sql_statement_name& e ) {
+         TEST_ASSERT( e.sqlstate == "26000" );
+      }
+      TEST_ASSERT( events == std::vector< std::string >{ "validate", "borrow", "validate" } );
+      TEST_ASSERT( first->execute( lookup, 4 ).as< int >() == 44 );
+      TEST_ASSERT( pool->size() == 1 );
+   }
+
+   void check_initialization_failures( const std::string& info )
+   {
+      using namespace tao::pq::literals;
+      std::vector< std::string > events;
+      const auto log = std::make_shared< tao::pq::log >();
+      log->connection_pool.discard = [ & ]( const auto&, const auto& ) { events.emplace_back( "discard" ); };
+      log->connection_pool.create_failed = [ & ]( const auto& ) {
+         TEST_ASSERT( std::current_exception() );
+         events.emplace_back( "failed" );
+      };
+      log->connection_pool.borrow = [ & ]( const auto&, const auto& ) { events.emplace_back( "borrow" ); };
+      log->connection_pool.release = [ & ]( const auto&, const auto& ) { events.emplace_back( "release" ); };
+      std::weak_ptr< tao::pq::connection > candidate;
+      std::shared_ptr< tao::pq::connection > retained;
+      int attempt = 0;
+      tao::pq::connection_pool_options options;
+      options.initialize = [ & ]( tao::pq::connection& c ) {
+         candidate = c.weak_from_this();
+         c.prepare( "ready", "SELECT 42" );
+         switch( ++attempt ) {
+            case 1:
+               throw std::runtime_error( "configuration failed" );
+            case 2:
+               c.execute( "BEGIN" );
+               break;
+            case 3:
+               retained = c.shared_from_this();
+               break;
+         }
+      };
+      options.validate = [ & ]( const auto& ) {
+         events.emplace_back( "validate" );
+         return true;
+      };
+      const auto pool = tao::pq::connection_pool::create( info, options );
+      pool->set_log_handler( log );
+      try {
+         std::ignore = pool->connection();
+         TEST_FAILED;
+      }
+      catch( const std::runtime_error& e ) {
+         TEST_ASSERT( std::string( e.what() ) == "configuration failed" );
+      }
+      TEST_ASSERT( candidate.expired() );
+      TEST_ASSERT( events == std::vector< std::string >{ "discard", "failed" } );
+      TEST_ASSERT( pool->empty() && pool->attached() == 0 );
+      events.clear();
+      TEST_THROWS( pool->connection() );
+      TEST_ASSERT( candidate.expired() );
+      TEST_ASSERT( events == std::vector< std::string >{ "discard", "failed" } );
+      events.clear();
+      TEST_THROWS( pool->connection() );
+      TEST_ASSERT( retained );
+      retained.reset();
+      TEST_ASSERT( candidate.expired() );
+      TEST_ASSERT( events == std::vector< std::string >{ "discard", "failed" } );
+      TEST_ASSERT( pool->empty() && pool->attached() == 0 );
+      events.clear();
+      TEST_ASSERT( pool->execute( "ready"_prepared ).as< int >() == 42 );
+      TEST_ASSERT( events == std::vector< std::string >{ "validate", "borrow", "release", "validate" } );
+      TEST_ASSERT( pool->size() == 1 );
+   }
+
    void check_validation( const std::string& info )
    {
       using clock = std::chrono::steady_clock;
@@ -545,6 +664,8 @@ namespace
       const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
 
       check_lifecycle( connection_string );
+      check_initialization( connection_string );
+      check_initialization_failures( connection_string );
       check_validation( connection_string );
       check_validation_failures( connection_string );
       check_callback_getters( tao::pq::connection_pool::create( connection_string ) );

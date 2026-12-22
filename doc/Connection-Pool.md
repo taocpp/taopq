@@ -16,7 +16,7 @@ namespace tao::pq
 {
    namespace internal
    {
-      class zsv;  // zero-terminated string view
+      struct statement;
    }
 
    namespace poll
@@ -39,7 +39,8 @@ namespace tao::pq
 
    struct connection_pool_options
    {
-      std::function< bool( const connection& ) > validate;
+      std::function< bool( const connection& ) > validate = {};
+      std::function< void( connection& ) > initialize = {};
    };
 
    class connection_pool
@@ -88,7 +89,7 @@ namespace tao::pq
 
       // direct statement execution
       template< typename... As >
-      auto execute( const internal::zsv statement, As&&... as )
+      auto execute( const internal::statement statement, As&&... as )
       {
          return connection()->execute( statement, std::forward< As >( as )... );
       }
@@ -111,7 +112,7 @@ namespace tao::pq
 }
 ```
 
-:point_up: Note that `tao::pq::internal::zsv` is explained in the [Statement](Statement.md) chapter.
+:point_up: Note that `tao::pq::internal::statement` is explained in the [Statement](Statement.md) chapter.
 
 ## Creating Connection Pools
 
@@ -127,10 +128,42 @@ It takes a mandatory parameter, the [connection string➚](https://www.postgresq
 
 To configure the default polling function, call [`set_poll_callback()`](#customizable-poll-callback) on the pool.
 
+Pass a `connection_pool_options` object as the second argument to `create()` to configure initialization and validation. The pool stores the options for its lifetime.
+
+### Initializing new connections
+
+Use `initialize` to configure each new PostgreSQL session before its first checkout.
+For example, prepare the same statements on every connection so that any borrower can execute them.
+
+```c++
+using namespace tao::pq::literals;
+
+tao::pq::connection_pool_options options;
+options.initialize = []( tao::pq::connection& c ) {
+   c.prepare( "find_user", "SELECT name FROM users WHERE id = $1" );
+};
+
+const auto pool = tao::pq::connection_pool::create( connection_info, options );
+const auto name = pool->execute( "find_user"_prepared, 42 ).as< std::string >();
+```
+
+Creating the pool opens no connections. When checkout needs a new connection, the pool applies its timeout, polling callback and log handler, then calls `initialize` exactly once on that connection.
+The callback can execute SQL, use transactions and prepare statements. It runs synchronously outside the pool mutex and may run concurrently for different connections.
+Capture configuration by value or ensure it remains valid and safe to read throughout the pool's lifetime.
+
+Finish all operations and release transactions and other owners before returning. Do not retain the connection or borrow recursively from the same pool.
+The pool checks [validity](#custom-validation) after initialization. An open transaction, an active pipeline or a retained shared owner causes checkout to fail with `tao::pq::error`.
+
+If initialization throws, the pool discards the connection and propagates the original exception without retrying.
+A failed candidate never enters the idle pool. Discarding a connection cannot undo changes already committed to the database.
+A later checkout can try again with a fresh connection.
+
+Returning a connection leaves its [session state](#session-state) intact. Initialization does not run again on reuse.
+If a borrower deallocates a shared prepared statement or runs `DISCARD ALL`, subsequent borrowers of that session can encounter a missing statement.
+
 ### Custom validation
 
-Pass a `connection_pool_options` object to `create()` to apply additional checks. The pool stores the options for its lifetime.
-With no callback, only the [built-in checks](#reuse-checks) apply.
+Use `validate` to apply additional checks. With no validation callback, only the [built-in checks](#reuse-checks) apply.
 
 For example, to retire connections after 55 minutes, compare the current time with [`created_at()`](Connection.md#connection-age).
 
@@ -159,7 +192,7 @@ Call `erase_invalid()` periodically if idle connections should close sooner. All
 Keep the callback fast, nonblocking and thread-safe. It can run concurrently on different connections and always runs outside the pool mutex.
 Inspect only local state. Do not execute SQL, retain the connection or recursively borrow from or clean up the same pool.
 Make sure any captured references remain valid for the lifetime of the pool.
-For new and reused connections, validation runs before applying checkout defaults. On return it runs after clearing the borrower's callbacks.
+For new connections, validation follows initialization. For idle connections, validation precedes application of checkout defaults. On return it runs after clearing the borrower's callbacks.
 
 **Migration for derived pools** — The built-in validation method `v_is_valid()` is now final. Move additional checks into `connection_pool_options::validate` and pass the options to `create()`.
 
@@ -245,16 +278,16 @@ Install callbacks on `log->connection_pool` to trace the pool itself. A connecti
 | Callback | When it runs |
 | --- | --- |
 | `create.before` | Before the pool attempts to open a connection. |
-| `create.result` | After successful creation, before applying borrower defaults. |
-| `create_failed` | When creation throws after `create.before`, taoPQ calls `create_failed` instead of `create.result`. Use `std::current_exception()` to inspect the exception before taoPQ rethrows it. |
+| `create.result` | After a new connection has received its defaults and passed initialization and validation. |
+| `create_failed` | When creation or initialization throws after `create.before`, taoPQ calls `create_failed` instead of `create.result`. Use `std::current_exception()` to inspect the exception before taoPQ rethrows it. |
 | `borrow` | After applying defaults to a new or reused connection. |
 | `release` | When the last borrower releases the connection, before clearing callbacks and checking whether it can be reused. |
 | `validation_failed` | When the validation callback throws. Inspect the exception using `std::current_exception()`. Returning `false` skips this event. |
-| `discard` | When a connection fails validation during creation, on return, on checkout, or during `erase_invalid()`, or when the pool cannot store a returned connection. |
+| `discard` | When initialization fails or a connection fails validation during creation, on return, on checkout, or during `erase_invalid()`, or when the pool cannot store a returned connection. |
 
 Every callback receives a `const tao::pq::connection_pool&`. All except `create.before` and `create_failed` also receive a `const tao::pq::connection&`. Use these references only during the callback. Callbacks run outside the pool's locks, so they can inspect `size()` and `attached()`.
 
-A checkout uses one logger for creation and borrowing. Release and discard each use the pool's current logger. A rejected new connection emits `discard` followed by `create_failed`, without `borrow` or `release`. An invalid return emits both `release` and `discard`. Destroying the pool does not emit discard events for idle connections. Connections that outlive the pool no longer report lifecycle events.
+A checkout uses one logger for creation and borrowing. Release and discard each use the pool's current logger. A failed initialization or rejected new connection emits `discard` followed by `create_failed`, without `borrow` or `release`. An invalid return emits both `release` and `discard`. Destroying the pool does not emit discard events for idle connections. Connections that outlive the pool no longer report lifecycle events.
 
 ### Session State
 
@@ -281,8 +314,9 @@ Use separate pools for different security contexts unless your application relia
 You can [execute statements](Statement.md) on a connection pool directly, which is equivalent to borrowing a temporary connection (as if calling the `connection()`-method) and executing the statement on that [connection](Connection.md).
 After the statement was executed, the temporary connection is returned to the pool.
 
-`connection_pool::execute()` accepts SQL strings only. To use a [prepared statement](Statement.md#prepared-statements), borrow one connection for both preparation and execution.
-A statement prepared in one session can be missing or have a different definition in another.
+`connection_pool::execute()` accepts SQL strings and [prepared statement identifiers](Statement.md#prepared-statements).
+A prepared name resolves on whichever session the pool lends for that call. Use [initialization](#initializing-new-connections) to provide the same definition on every session, or borrow a single connection for both preparation and execution.
+A missing name raises `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`). The pool never retries on a different session.
 
 ## Cleanup
 

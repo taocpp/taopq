@@ -5,8 +5,7 @@ Use [positional parameters](#positional-parameters) to pass values separately fr
 ## `execute()`
 
 Use `execute()` on a transaction, connection, or connection pool to send a statement and wait for its result. For separate send and receive operations, see [Statement Execution](Transaction.md#statement-execution).
-Connections and transactions accept ordinary SQL or a [prepared statement identifier](#prepared-statements).
-A pool accepts only SQL because each call can borrow a different connection.
+All three accept ordinary SQL or a [prepared statement identifier](#prepared-statements).
 
 ```c++
 template< typename... As >
@@ -16,7 +15,7 @@ template< typename... As >
 auto transaction::execute( internal::statement statement, As&&... as ) -> result;
 
 template< typename... As >
-auto connection_pool::execute( internal::zsv statement, As&&... as ) -> result;
+auto connection_pool::execute( internal::statement statement, As&&... as ) -> result;
 ```
 
 The method takes the statement itself as its first parameter, followed by additional parameters that will be passed to the SQL statement.
@@ -155,7 +154,7 @@ connection->execute( "insert_user"_prepared, "Bob", 19 );
 
 When executing a missing statement, PostgreSQL reports the error as `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`).
 This server error can abort an active database transaction. There is no fallback to SQL. [Deallocating a missing statement](Connection.md#prepared-statements) succeeds.
-When using a pool, keep the same [borrowed connection](Connection-Pool.md#executing-statements) for preparation and execution.
+Each pool checkout may use a different session. [Prepare statements on every new connection](Connection-Pool.md#initializing-new-connections) or keep the same borrowed connection for preparation and execution.
 
 You might also consider wrapping calls to a (prepared) statement in an application-specific wrapper, adding C++'s type safety for the rest of the application that calls that wrapper (and receives the result).
 

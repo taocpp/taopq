@@ -33,7 +33,7 @@ namespace
    static_assert( !std::convertible_to< prepared, const char* > );
    static_assert( can_execute< tao::pq::connection, prepared > );
    static_assert( can_execute< tao::pq::transaction, prepared > );
-   static_assert( !can_execute< tao::pq::connection_pool, prepared > );
+   static_assert( can_execute< tao::pq::connection_pool, prepared > );
    static_assert( can_execute< tao::pq::connection_pool, std::string > );
    static_assert( !can_execute< tao::pq::connection, std::nullptr_t > );
    static_assert( !can_execute< tao::pq::connection, std::string_view > );

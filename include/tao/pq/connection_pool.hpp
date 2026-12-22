@@ -17,7 +17,7 @@
 #include <tao/pq/connection.hpp>
 #include <tao/pq/internal/poll.hpp>
 #include <tao/pq/internal/pool.hpp>
-#include <tao/pq/internal/zsv.hpp>
+#include <tao/pq/internal/statement.hpp>
 #include <tao/pq/log.hpp>
 #include <tao/pq/parameter.hpp>
 #include <tao/pq/poll.hpp>
@@ -27,7 +27,8 @@ namespace tao::pq
 {
    struct connection_pool_options
    {
-      std::function< bool( const pq::connection& ) > validate;
+      std::function< bool( const pq::connection& ) > validate = {};
+      std::function< void( pq::connection& ) > initialize = {};
    };
 
    class connection_pool
@@ -123,7 +124,7 @@ namespace tao::pq
       [[nodiscard]] auto connection() -> std::shared_ptr< pq::connection >;
 
       template< parameter_type... As >
-      auto execute( const internal::zsv statement, As&&... as )
+      auto execute( const internal::statement statement, As&&... as )
       {
          return connection()->direct()->execute( statement, std::forward< As >( as )... );
       }

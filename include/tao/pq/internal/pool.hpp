@@ -107,9 +107,24 @@ namespace tao::pq::internal
       // create a new T which is put into the pool when no longer used
       [[nodiscard]] auto create() -> std::shared_ptr< T >
       {
-         // Attach only after the control block exists. Failed allocations are not returns.
+         return create( []( T& ) {} );
+      }
+
+   protected:
+      template< typename F >
+      [[nodiscard]] auto create( F&& initialize ) -> std::shared_ptr< T >
+      {
+         // Provide shared ownership for initialization, but never return a failed
+         // candidate to the idle list through the last owner's deleter.
          const std::shared_ptr< T > c{ v_create().release(), deleter() };
-         if( !this->v_is_valid( *c ) ) {
+         try {
+            initialize( *c );
+         }
+         catch( ... ) {
+            this->v_on_discard( *c );
+            throw;
+         }
+         if( c.use_count() != 1 || !this->v_is_valid( *c ) ) {
             this->v_on_discard( *c );
             return {};
          }
@@ -117,7 +132,6 @@ namespace tao::pq::internal
          return c;
       }
 
-   protected:
       [[nodiscard]] auto try_get() -> std::shared_ptr< T >
       {
          while( const auto sp = pull() ) {

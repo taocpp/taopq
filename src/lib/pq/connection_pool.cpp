@@ -61,10 +61,28 @@ namespace tao::pq
       auto result = try_get();
       const auto snapshot = log_handler();
       const internal::log_dispatch logger( snapshot, &log::connection_pool );
-      if( !result ) {
+      const auto configure = [ & ]( pq::connection& c ) {
+         if( m_timeout ) {
+            c.set_timeout( *m_timeout );
+         }
+         else {
+            c.reset_timeout();
+         }
+         c.set_poll_callback( std::move( poll ) );
+         c.set_log_handler( snapshot );
+      };
+      if( result ) {
+         configure( *result );
+      }
+      else {
          logger.before( &log::connection_pool_t::create, *this );
          try {
-            result = internal::pool< pq::connection >::create();
+            result = internal::pool< pq::connection >::create( [ & ]( pq::connection& c ) {
+               configure( c );
+               if( m_options.initialize ) {
+                  m_options.initialize( c );
+               }
+            } );
             if( !result ) {
                throw pq::error( "new connection failed pool validation" );
             }
@@ -75,14 +93,6 @@ namespace tao::pq
          }
          logger.result( &log::connection_pool_t::create, *this, *result );
       }
-      if( m_timeout ) {
-         result->set_timeout( *m_timeout );
-      }
-      else {
-         result->reset_timeout();
-      }
-      result->set_poll_callback( std::move( poll ) );
-      result->set_log_handler( snapshot );
       logger.invoke( &log::connection_pool_t::borrow, *this, *result );
       return result;
    }
