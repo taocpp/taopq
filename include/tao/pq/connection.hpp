@@ -122,8 +122,8 @@ namespace tao::pq
       bool m_discard_on_return = false;
       std::optional< std::chrono::milliseconds > m_timeout;
       std::optional< std::chrono::steady_clock::time_point > m_deadline;
-      // A pool initializer may shorten its budget but cannot extend checkout.
-      std::optional< std::chrono::steady_clock::time_point > m_checkout_deadline;
+      // Initialization and retry callbacks may shorten the active deadline but cannot extend it.
+      std::optional< std::chrono::steady_clock::time_point > m_deadline_limit;
       std::function< poll::callback > m_poll;
       std::shared_ptr< const global_handler > m_notification_handler;
       std::exception_ptr m_notification_exception;
@@ -142,22 +142,51 @@ namespace tao::pq
 
       [[nodiscard]] auto cleanup_attempt( const std::shared_ptr< pq::transaction >& tr ) -> bool;
 
+      class retry_deadline_guard
+      {
+         connection& m_connection;
+         const std::optional< std::chrono::steady_clock::time_point > m_previous;
+         const std::optional< std::chrono::steady_clock::time_point > m_previous_limit;
+
+      public:
+         retry_deadline_guard( connection& c, std::chrono::steady_clock::time_point deadline ) noexcept;
+         ~retry_deadline_guard();
+
+         retry_deadline_guard( const retry_deadline_guard& ) = delete;
+         retry_deadline_guard( retry_deadline_guard&& ) = delete;
+         void operator=( const retry_deadline_guard& ) = delete;
+         void operator=( retry_deadline_guard&& ) = delete;
+      };
+
+      static void check_retry_deadline( const std::optional< std::chrono::steady_clock::time_point >& deadline, bool replay = false );
+
       template< typename Source, typename F >
       static auto retry_transaction_impl( const std::shared_ptr< Source >& source, F& f, transaction_retry_options&& options )
       {
-         const auto [ max_attempts, isolation, access, on_retry ] = std::move( options );
+         const auto [ max_attempts, isolation, access, on_retry, deadline ] = std::move( options );
          if( max_attempts == 0 ) {
             throw std::invalid_argument( "max_attempts must be positive" );
          }
          constexpr bool pooled = std::is_same_v< Source, connection_pool >;
+         auto limit = deadline;
+         if constexpr( !pooled ) {
+            if( limit && source->m_deadline && *source->m_deadline < *limit ) {
+               limit = source->m_deadline;
+            }
+         }
+         check_retry_deadline( limit );
          for( std::size_t attempt = 1;; ++attempt ) {
             // Acquisition and START failures are outside the replay boundary.
             std::shared_ptr< connection > c;
             if constexpr( pooled ) {
-               c = source->connection();
+               c = limit ? source->connection( *limit ) : source->connection();
             }
             else {
                c = source;
+            }
+            std::optional< retry_deadline_guard > guard;
+            if( limit ) {
+               guard.emplace( *c, *limit );
             }
             const auto tr = c->transaction( isolation, access );
             tr->m_managed = true;
@@ -165,6 +194,7 @@ namespace tao::pq
                if( tr.use_count() != 1 ) {
                   throw std::logic_error( "transaction retained beyond retry callback" );
                }
+               check_retry_deadline( limit );
                tr->m_managed = false;
                tr->commit();
             };
@@ -172,12 +202,19 @@ namespace tao::pq
                if( !c->cleanup_attempt( tr ) || attempt == max_attempts || ( !pooled && !c->is_open() ) ) {
                   throw;
                }
-               c.reset();  // Return the checkout before the application waits or logs.
+               if constexpr( pooled ) {
+                  guard.reset();
+                  c.reset();  // Return the checkout before the application waits or logs.
+               }
+               // Check inside the SQL exception handler so expiry retains its diagnostics.
+               check_retry_deadline( limit, true );
                if( on_retry ) {
                   on_retry( attempt, e );
+                  check_retry_deadline( limit, true );
                }
             };
             try {
+               check_retry_deadline( limit );
                if constexpr( std::is_void_v< internal::retry_result< F > > ) {
                   std::invoke( f, tr );
                   commit();
@@ -646,12 +683,12 @@ namespace tao::pq
 
       void set_deadline( const std::chrono::steady_clock::time_point deadline ) noexcept
       {
-         m_deadline = m_checkout_deadline && deadline > *m_checkout_deadline ? *m_checkout_deadline : deadline;
+         m_deadline = m_deadline_limit && deadline > *m_deadline_limit ? *m_deadline_limit : deadline;
       }
 
       void reset_deadline() noexcept
       {
-         m_deadline = m_checkout_deadline;
+         m_deadline = m_deadline_limit;
       }
 
       [[nodiscard]] auto timeout() const noexcept -> decltype( auto )

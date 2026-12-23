@@ -425,7 +425,12 @@ Only [`retry_transaction()`](Transaction.md#retrying-transactions) automatically
 | `transaction_outcome_unknown` | Reconcile the operation first or use an idempotent operation that safely tolerates repetition. |
 | Parameter or result conversion error | Fix the input or conversion. Repeating the SQL can duplicate an already successful write. |
 
-Bound the number of attempts and the total waiting time. Database rollback cannot undo external effects such as sending an email. Defer those effects until the commit is confirmed or make them safe to repeat.
+Use `max_attempts` and [`deadline`](Transaction.md#one-deadline-across-attempts) together to bound retries.
+If the deadline prevents an otherwise eligible retry after cleanup, catch `timeout_reached` and use `std::rethrow_if_nested()` to inspect the original `serialization_failure` or `deadlock_detected` and its diagnostics.
+An ordinary timeout can have no nested cause. A failed rollback propagates its own exception. When the last permitted attempt fails and cleanup succeeds, the original SQL error takes precedence.
+A [confirmed or uncertain commit](Transaction.md#committing-a-transaction) keeps its outcome regardless of deadline expiry.
+
+Database rollback cannot undo external effects such as sending an email. Defer those effects until the commit is confirmed or make them safe to repeat.
 
 ## Pool Exhaustion
 

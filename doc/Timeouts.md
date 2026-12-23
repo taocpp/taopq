@@ -12,6 +12,7 @@ For a limit covering several operations, use a [shared deadline](#one-deadline-f
 | `connection::create(info, deadline)` or `pool->connection(deadline)` | Establishment or checkout and subsequent synchronous work | Acquisition throws `timeout_reached` on expiry |
 | `connection::set_timeout()` | Socket waits within one synchronous operation | A final polling timeout closes the connection |
 | `connection::set_deadline()` | Synchronous operations on one connection until changed or cleared | Reject a new submission or close a connection with unfinished work |
+| [`transaction_retry_options::deadline`](Transaction.md#one-deadline-across-attempts) | All attempts, including checkout, rollback and backoff | Stop retries and preserve confirmed commit outcomes |
 | `connection_pool::set_timeout()` | Default operation timeout on borrowed connections | Same behavior as the connection setting |
 | PostgreSQL `statement_timeout` | One statement, including lock waits | PostgreSQL cancels the statement |
 | PostgreSQL `lock_timeout` | Each individual lock acquisition attempt | PostgreSQL cancels the statement |
@@ -112,6 +113,7 @@ Use [structured diagnostics](Error-Handling.md#structured-diagnostics) for loggi
 
 Losing the connection after an autocommit write also leaves open the possibility that the write took effect.
 [Transaction retries](Transaction.md#failure-and-replay-rules) do not automatically replay timeouts or cancellations.
+When an otherwise eligible retry runs out of time after recovery, `timeout_reached` retains the SQL error as a nested exception.
 For [pipelines](Transaction.md#pipeline-mode), consume skipped results and the synchronization marker. During [COPY writer abort](Bulk-Transfer.md#aborting-copy-and-handling-errors), any `57014` counts as completed cleanup.
 
 ## Connection pools

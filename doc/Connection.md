@@ -583,6 +583,7 @@ You may specify two optional parameters, the [isolation level➚](https://www.po
 When `tao::pq::isolation_level::default_isolation_level` or `tao::pq::access_mode::default_access_mode` are used the transaction inherits its isolation level or access mode from the session, as described in the [PostgreSQL documentation➚](https://www.postgresql.org/docs/current/sql-set-transaction.html).
 
 Use [`retry_transaction()`](Transaction.md#retrying-transactions) to run a callable in a new transaction and retry serialization failures or deadlocks on this same connection.
+An optional [retry deadline](Transaction.md#one-deadline-across-attempts) can temporarily shorten the connection deadline for all attempts, including rollback and backoff.
 
 ## Executing Statements
 
@@ -1497,7 +1498,7 @@ connection->reset_timeout();
 `set_deadline()` copies a `std::chrono::steady_clock::time_point`. The setting persists across statements and transaction boundaries, even after expiry.
 `deadline()` returns a copy of the configured limit or `std::nullopt` by default. It excludes the relative timeout.
 `reset_deadline()` clears only the absolute limit. `reset_timeout()` clears only the relative limit. These accessors and setters never throw.
-During [pool initialization with a deadline](Connection-Pool.md#checkout-with-a-deadline), the checkout deadline limits what the initializer can set or reset.
+During [timed pool initialization](Connection-Pool.md#checkout-with-a-deadline) and [timed retries](Transaction.md#one-deadline-across-attempts), the shared deadline limits what a callback can set or reset.
 
 Each synchronous operation snapshots both settings. All socket waits and retries for that operation use the earlier of the absolute deadline and the operation start plus the timeout.
 A change from a logger, conversion, notification handler or polling callback is immediately visible through the getters and applies to subsequent operations.

@@ -1350,6 +1350,31 @@ namespace tao::pq
       return { tr, statement.c_str() };
    }
 
+   connection::retry_deadline_guard::retry_deadline_guard( connection& c, const std::chrono::steady_clock::time_point deadline ) noexcept
+      : m_connection( c ),
+        m_previous( c.m_deadline ),
+        m_previous_limit( c.m_deadline_limit )
+   {
+      c.m_deadline_limit = deadline;
+      c.m_deadline = deadline;
+   }
+
+   connection::retry_deadline_guard::~retry_deadline_guard()
+   {
+      m_connection.m_deadline = m_previous;
+      m_connection.m_deadline_limit = m_previous_limit;
+   }
+
+   void connection::check_retry_deadline( const std::optional< std::chrono::steady_clock::time_point >& deadline, const bool replay )
+   {
+      if( deadline && std::chrono::steady_clock::now() >= *deadline ) {
+         if( replay ) {
+            std::throw_with_nested( timeout_reached( "deadline expired before transaction retry" ) );
+         }
+         throw timeout_reached( "transaction deadline expired" );
+      }
+   }
+
    auto connection::cleanup_attempt( const std::shared_ptr< pq::transaction >& tr ) -> bool
    {
       if( !tr->connection() ) {

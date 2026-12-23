@@ -760,6 +760,7 @@ A prepared name resolves on whichever session the pool lends for that call. Use 
 A missing name raises `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`). This `execute()` call never retries on a different session.
 
 For a replayable unit of work, [`pool->retry_transaction()`](Transaction.md#retrying-transactions) borrows a connection for each attempt and releases it before the retry callback.
+With a [retry deadline](Transaction.md#one-deadline-across-attempts), every attempt passes the same time point to [checkout](#checkout-with-a-deadline). Time spent in the retry callback counts even while no connection is borrowed.
 The next attempt can use a different session. Pool exhaustion, reset errors, initialization errors and validation failures propagate without retry.
 
 ## Cleanup

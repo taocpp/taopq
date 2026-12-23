@@ -6,10 +6,13 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <chrono>
 #include <cstddef>
+#include <exception>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 
 #include <libpq-fe.h>
@@ -19,6 +22,10 @@
 namespace
 {
    using namespace tao::pq;
+   using namespace std::chrono_literals;
+   using std::chrono::steady_clock;
+   using time_point = steady_clock::time_point;
+   constexpr auto expired = time_point::min();
    using handle = std::shared_ptr< transaction >;
 
    template< typename F >
@@ -357,6 +364,222 @@ namespace
       TEST_ASSERT( pool->empty() && attempts == 1 );
    }
 
+   void check_deadline_options( connection& c )
+   {
+      const auto original = steady_clock::now() + 1h;
+      c.set_deadline( original );
+      c.set_timeout( 1min );
+      const auto no_work = []( const handle& ) { TEST_FAILED; };
+      expect< timeout_reached >( [ & ] { c.retry_transaction( no_work, { .deadline = expired } ); } );
+      TEST_ASSERT( c.is_idle() && c.deadline() == original );
+
+      for( const auto requested : { original - 30min, time_point::max() } ) {
+         const auto limit = requested < original ? requested : original;
+         int calls = 0;
+         transaction_retry_options options{
+            .on_retry = [ & ]( auto, const auto& ) {
+               c.reset_deadline();
+               TEST_ASSERT( c.deadline() == limit );
+            },
+            .deadline = requested
+         };
+         const auto answer = c.retry_transaction( [ & ]( const handle& tr ) {
+            TEST_ASSERT( c.deadline() == limit && c.timeout() == 1min );
+            options.deadline = expired;
+            c.set_deadline( time_point::max() );
+            TEST_ASSERT( c.deadline() == limit );
+            c.set_deadline( expired );
+            expect< timeout_reached >( [ & ] { tr->execute( "SELECT 0" ); } );
+            c.reset_deadline();
+            TEST_ASSERT( c.deadline() == limit );
+            if( ++calls == 1 ) {
+               tr->execute( fail );
+            }
+            return tr->execute( "SELECT 42" ).as< int >();
+         },
+                                                  options );
+         TEST_ASSERT( answer == 42 && calls == 2 );
+         TEST_ASSERT( c.deadline() == original && c.timeout() == 1min );
+      }
+
+      const auto conflict = []( const handle& tr ) { tr->execute( fail ); };
+      const auto limit = original - 30min;
+      expect< serialization_failure >( [ & ] { c.retry_transaction( conflict, { .max_attempts = 1, .deadline = limit } ); } );
+      TEST_ASSERT( c.deadline() == original && c.is_idle() );
+      expect< int >( [ & ] { c.retry_transaction( conflict, { .on_retry = []( auto, const auto& ) { throw 42; }, .deadline = limit } ); } );
+      TEST_ASSERT( c.deadline() == original && c.is_idle() );
+      expect< int >( [ & ] { c.retry_transaction( []( const handle& ) { throw 42; }, { .deadline = limit } ); } );
+      TEST_ASSERT( c.deadline() == original && c.is_idle() );
+
+      // An earlier connection deadline also bounds the retry callback.
+      const auto early = steady_clock::now() + 150ms;
+      c.set_deadline( early );
+      int callbacks = 0;
+      expect< timeout_reached >( [ & ] {
+         c.retry_transaction(
+            conflict,
+            { .on_retry = [ & ]( auto, const auto& ) {
+                ++callbacks;
+                c.set_deadline( original );
+                TEST_ASSERT( c.deadline() == early );
+                std::this_thread::sleep_until( early );
+             },
+              .deadline = original } );
+      } );
+      TEST_ASSERT( callbacks == 1 && c.is_idle() && c.deadline() == early );
+      c.set_deadline( original );
+
+      // Without a retry budget, the caller retains control of the connection setting.
+      c.retry_transaction( [ & ]( const handle& ) { c.reset_deadline(); } );
+      TEST_ASSERT( !c.deadline() );
+      c.reset_timeout();
+   }
+
+   void check_pool_deadline( const std::string& info )
+   {
+      int initialized = 0;
+      const auto limit = steady_clock::now() + 1min;
+      const auto pool = connection_pool::create( info, { .initialize = [ & ]( connection& c ) {
+                                                           ++initialized;
+                                                           TEST_ASSERT( c.deadline() == limit );
+                                                           // An inner retry scope must restore the initializer's deadline limit.
+                                                           c.retry_transaction( []( const handle& ) {}, { .deadline = limit - 1s } );
+                                                           c.reset_deadline();
+                                                           TEST_ASSERT( c.deadline() == limit );
+                                                        },
+                                                         .max_connections = 1,
+                                                         .reset = session_reset::discard_all } );
+      const auto no_work = []( const handle& ) { TEST_FAILED; };
+      expect< std::invalid_argument >( [ & ] { pool->retry_transaction( no_work, { .max_attempts = 0, .deadline = expired } ); } );
+      expect< timeout_reached >( [ & ] { pool->retry_transaction( no_work, { .deadline = expired } ); } );
+      TEST_ASSERT( initialized == 0 && pool->statistics().total() == 0 );
+      int calls = 0;
+      pool->retry_transaction( [ & ]( const handle& tr ) {
+         tr->connection()->reset_deadline();
+         TEST_ASSERT( tr->connection()->deadline() == limit );
+         if( ++calls == 1 ) {
+            tr->execute( fail );
+         }
+      },
+                               { .on_retry = [ & ]( auto, const auto& ) { TEST_ASSERT( pool->statistics().idle == 1 ); }, .deadline = limit } );
+      TEST_ASSERT( calls == 2 && initialized == 2 && pool->statistics().idle == 1 );
+   }
+
+   void check_retry_expiry( const std::string& info )
+   {
+      const auto pool = connection_pool::create( info, { .max_connections = 1 } );
+      TEST_ASSERT( pool->add_connection() );
+      for( const bool during_callback : { false, true } ) {
+         const auto deadline = steady_clock::now() + 150ms;
+         int attempts = 0;
+         int callbacks = 0;
+         const auto logger = std::make_shared< tao::pq::log >();
+         if( !during_callback ) {
+            logger->connection_pool.release = [ deadline ]( const auto&, const auto& ) {
+               std::this_thread::sleep_until( deadline );
+            };
+         }
+         pool->set_log_handler( logger );
+         try {
+            pool->retry_transaction( [ & ]( const handle& tr ) {
+               ++attempts;
+               tr->execute( fail );
+            },
+                                     { .on_retry = [ & ]( auto, const auto& ) {
+                                         ++callbacks;
+                                         TEST_ASSERT( pool->statistics().idle == 1 && pool->attached() == 0 );
+                                         std::this_thread::sleep_until( deadline );
+                                      },
+                                       .deadline = deadline } );
+            TEST_FAILED;
+         }
+         catch( const timeout_reached& e ) {
+            try {
+               std::rethrow_if_nested( e );
+               TEST_FAILED;
+            }
+            catch( const serialization_failure& cause ) {
+               TEST_ASSERT( cause.sqlstate == "40001" && cause.diagnostics.detail == "retry test" );
+            }
+         }
+         pool->reset_log_handler();
+         TEST_ASSERT( attempts == 1 && callbacks == ( during_callback ? 1 : 0 ) );
+         TEST_ASSERT( pool->statistics().idle == 1 && !pool->connection()->deadline() );
+      }
+   }
+
+   void check_deadline_recovery( const std::string& info )
+   {
+      for( const bool rollback : { false, true } ) {
+         const auto c = connection::create( info );
+         int attempts = 0;
+         expect< timeout_reached >( [ & ] {
+            c->retry_transaction( [ & ]( const handle& tr ) {
+               ++attempts;
+               if( rollback ) {
+                  try {
+                     tr->execute( fail );
+                  }
+                  catch( const serialization_failure& ) {
+                     c->set_poll_callback( []( int, bool, int ) { return poll::status::timeout; } );
+                     throw;
+                  }
+               }
+               const auto logger = std::make_shared< tao::pq::log >();
+               logger->connection.send_query.before = []( const auto&... ) { TEST_FAILED; };
+               c->set_log_handler( logger );
+               std::this_thread::sleep_until( *c->deadline() );
+            },
+                                  { .on_retry = []( auto, const auto& ) { TEST_FAILED; }, .deadline = steady_clock::now() + 150ms } );
+         } );
+         TEST_ASSERT( attempts == 1 && !c->is_open() && !c->deadline() );
+      }
+
+      {
+         const auto c = connection::create( info );
+         int commits = 0;
+         expect< transaction_outcome_unknown >( [ & ] {
+            c->retry_transaction(
+               [ & ]( const handle& ) {
+                  ++commits;
+                  c->set_poll_callback( []( int, bool, int ) { return poll::status::timeout; } );
+               },
+               { .deadline = steady_clock::now() + 1min } );
+         } );
+         TEST_ASSERT( commits == 1 && !c->is_open() && !c->deadline() );
+      }
+
+      // Exhaust the budget while processing the final response separator.
+      // Successful commit and the last allowable SQL failure both take precedence.
+      for( const bool success : { true, false } ) {
+         const auto c = connection::create( info );
+         const auto deadline = steady_clock::now() + 150ms;
+         const auto logger = std::make_shared< tao::pq::log >();
+         logger->connection.get_result.result = [ deadline ]( const connection& source, const PGresult* r ) {
+            if( !r && source.is_idle() ) {
+               std::this_thread::sleep_until( deadline );
+            }
+         };
+         c->set_log_handler( logger );
+         const auto run_attempt = [ & ] {
+            return c->retry_transaction( [ & ]( const handle& tr ) {
+               if( !success ) {
+                  tr->execute( fail );
+               }
+               return 42;
+            },
+                                         { .max_attempts = 1, .deadline = deadline } );
+         };
+         if( success ) {
+            TEST_ASSERT( run_attempt() == 42 );
+         }
+         else {
+            expect< serialization_failure >( run_attempt );
+         }
+         TEST_ASSERT( steady_clock::now() >= deadline && c->is_idle() && !c->deadline() );
+      }
+   }
+
    void run()
    {
       const auto info = internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
@@ -368,6 +591,10 @@ namespace
       check_pool( info );
       check_commit( info );
       check_interruption( info );
+      check_deadline_options( *c );
+      check_pool_deadline( info );
+      check_retry_expiry( info );
+      check_deadline_recovery( info );
    }
 }  // namespace
 

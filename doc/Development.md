@@ -103,6 +103,7 @@ One case uses a second connection to terminate its own blocked test backend. The
 The `retry_transaction` test creates a serialization conflict by committing a competing update between the first read and write.
 It checks that the next attempt sees a fresh snapshot and uses a deferred constraint trigger to reject a commit.
 It also injects rollback and commit cleanup failures, verifies pool release before retry callbacks and checks callable constraints at compile time.
+The timed cases exercise a retry inside a pool initializer, deadline restoration, and expiry during pool return and backoff. They inspect nested SQL diagnostics and wait until the deadline at the final response separator to check confirmed commit and attempt exhaustion.
 
 The `prepared_attempt` test drives preparation, description and deallocation with an external socket wait. It checks SQL errors, exclusive access, callback lifetimes, pool return and abandonment.
 It substitutes a blocked query for the end of a response, then either releases an advisory lock or terminates its own blocked backend to check recovery.

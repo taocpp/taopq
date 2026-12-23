@@ -210,12 +210,14 @@ namespace tao::pq
       isolation_level isolation = isolation_level::default_isolation_level;
       access_mode access = access_mode::default_access_mode;
       std::function< void( std::size_t, const sql_error& ) > on_retry = {};
+      std::optional< std::chrono::steady_clock::time_point > deadline = std::nullopt;
    };
 }
 ```
 
 * `max_attempts` includes the first attempt. One gives automatic transaction management without replay. Zero throws `std::invalid_argument` before checkout or transaction creation.
 * Each attempt uses the specified [isolation and access modes](Connection.md#creating-a-database-transaction). The defaults inherit the session settings.
+* The optional [retry deadline](#one-deadline-across-attempts) limits all attempts together. By default the helper applies no additional time limit.
 * Options are passed by value. Passing an lvalue copies the options and its callback. Changing the original options during execution leaves the active call unchanged.
 * The helper borrows the work callable for the synchronous call and invokes the same object as an lvalue each time. Move-only callables are supported. Captured state persists across attempts.
 * The argument is a borrowed `const std::shared_ptr< tao::pq::transaction >&`. You may copy the pointer during the invocation. Release all copies before returning, including any held by child operations. Do not retain a pool checkout obtained through the transaction.
@@ -225,6 +227,33 @@ namespace tao::pq
 `connection_pool::retry_transaction()` keeps the pool alive, borrows a connection for each attempt and releases its checkout before calling `on_retry`.
 A later attempt can use another session. Avoid relying on temporary tables, session settings or prepared statements unless you arrange for them on every checkout.
 
+### One deadline across attempts
+
+Compute the deadline once before calling `retry_transaction()`. This example allows up to five attempts in two seconds, including checkout and backoff.
+The callback uses `std::min` from `<algorithm>` and `std::this_thread::sleep_until` from `<thread>`.
+
+```c++
+using namespace std::chrono_literals;
+
+const auto deadline = std::chrono::steady_clock::now() + 2s;
+const auto updated = pool->retry_transaction(
+   []( const std::shared_ptr< tao::pq::transaction >& tr ) {
+      return tr->execute( "UPDATE counters SET n = n + 1 WHERE id = 1 RETURNING n" ).as< int >();
+   },
+   { .max_attempts = 5,
+     .isolation = tao::pq::isolation_level::serializable,
+     .on_retry = [ deadline ]( std::size_t, const tao::pq::sql_error& ) {
+        std::this_thread::sleep_until( std::min( deadline, std::chrono::steady_clock::now() + 10ms ) );
+     },
+     .deadline = deadline } );
+```
+
+* On a pool, every attempt uses [`connection(deadline)`](Connection-Pool.md#checkout-with-a-deadline) with the original time point. Establishment, reset and initialization consume the same budget. The pool releases the checkout before backoff.
+* On a connection, the earlier of the supplied deadline and the existing [connection deadline](Connection.md#timeouts) applies throughout the call. The helper restores the previous deadline on success and on exceptions.
+* During an attempt, `set_deadline()` can shorten the limit. A later time point is capped at the shared limit and `reset_deadline()` restores that limit. The same protection applies to the direct connection during `on_retry`. Each new attempt starts with the shared limit.
+* The relative [operation timeout](Connection.md#timeouts) still applies independently. The helper gives no extra time to commit, roll back or retry.
+* Checks are cooperative. The helper checks before starting work, before commit and around `on_retry`. It cannot interrupt application code or blocking libpq calls. Manage waits for nonblocking operations yourself.
+
 ### Failure and replay rules
 
 Only `tao::pq::serialization_failure` (`40001`) and `tao::pq::deadlock_detected` (`40P01`) qualify for replay.
@@ -233,18 +262,24 @@ An exception from an unrelated connection while the managed transaction remains 
 
 | Failure | Behaviour |
 |---|---|
+| Zero `max_attempts` | Throw `std::invalid_argument` even if the deadline has expired. |
+| Deadline expired before the first attempt | Throw `timeout_reached` without checkout, SQL or work callback. |
 | Checkout, initialization or transaction start fails | Propagate immediately, before invoking the work. |
+| Deadline expires after start or the work returns after expiry | Skip any remaining work and commit submission. Attempt rollback under the same deadline. Expired rollback closes the connection and throws `timeout_reached`. |
 | Eligible error during work | Roll back, then retry if attempts remain. A rollback failure closes the connection and propagates the cleanup exception instead. |
 | PostgreSQL rejects the commit with an eligible error | The transaction has ended. Retry if attempts remain. If cleanup closed the connection, only the pool can retry on another checkout. |
-| Commit confirmed, subsequent cleanup fails | Return success and discard the connection. |
+| Eligible failure after successful cleanup, no attempts left | Propagate the original SQL exception even if time has also run out. |
+| Otherwise eligible retry, deadline reached before or during `on_retry` | Throw `timeout_reached` with the SQL error [nested](Error-Handling.md#retry-decisions). Skip the callback if time has already run out. Skip the next attempt in either case. |
+| `on_retry` throws | Propagate the callback exception even if the deadline has passed. |
+| Commit confirmed | Return success even after expiry. Discard the connection if subsequent cleanup fails. |
 | [Uncertain commit](Error-Handling.md#taopqtransaction_outcome_unknown) | Propagate immediately, even when the nested exception would otherwise qualify. |
 | Other exceptions, including cancellation, timeouts, constraint violations and `commit_rolled_back` | Clean up any remaining transaction and propagate without replay. |
 
-When the limit is reached, the last SQL exception propagates with its original diagnostics.
+A failed rollback takes precedence over the original failure and stops all retries.
 If a retry is scheduled, `on_retry` runs synchronously after cleanup and before the next checkout or transaction start.
 It receives the one-based number of the failed attempt and a reference to the exception valid for the callback only.
 Copy any diagnostics you need later. Throwing from `on_retry` stops the loop and propagates that exception.
-There is no built-in delay or [overall deadline](Timeouts.md#one-deadline-for-a-request). Use the callback for logging, backoff or checking a deadline between attempts. Individual [operation timeouts](Connection.md#timeouts) still apply.
+There is no built-in delay. Use the callback for logging or [backoff within the shared deadline](#one-deadline-across-attempts).
 
 The helper owns the top-level transaction. Calling its `commit()` or `rollback()` inside the work throws `std::logic_error`.
 You can use savepoints, COPY and pipelines. Finish them and read all pending results before returning.

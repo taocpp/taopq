@@ -5,10 +5,12 @@
 #ifndef TAO_PQ_TRANSACTION_RETRY_OPTIONS_HPP
 #define TAO_PQ_TRANSACTION_RETRY_OPTIONS_HPP
 
+#include <chrono>
 #include <concepts>
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <type_traits>
 
 #include <tao/pq/access_mode.hpp>
@@ -25,6 +27,7 @@ namespace tao::pq
       isolation_level isolation = isolation_level::default_isolation_level;
       access_mode access = access_mode::default_access_mode;
       std::function< void( std::size_t, const sql_error& ) > on_retry = {};
+      std::optional< std::chrono::steady_clock::time_point > deadline = std::nullopt;
    };
 
    namespace internal

@@ -295,15 +295,15 @@ namespace tao::pq
 
    void connection_pool::initialize_session( const std::shared_ptr< pq::connection >& c ) const
    {
-      check_checkout_deadline( c->m_checkout_deadline );
+      check_checkout_deadline( c->m_deadline_limit );
       if( m_options.initialize ) {
          m_options.initialize( *c );
-         check_checkout_deadline( c->m_checkout_deadline );
+         check_checkout_deadline( c->m_deadline_limit );
       }
       if( c.use_count() != 1 || !is_valid( *c ) ) {
          throw pq::error( "initialized connection failed pool validation" );
       }
-      check_checkout_deadline( c->m_checkout_deadline );
+      check_checkout_deadline( c->m_deadline_limit );
    }
 
    void connection_pool::initialize_connection( const std::shared_ptr< pq::connection >& c, const std::optional< std::chrono::milliseconds > timeout, const std::function< poll::callback >& poll, const std::shared_ptr< const pq::log >& snapshot ) const
@@ -347,7 +347,7 @@ namespace tao::pq
             logger.result( &log::connection_pool_t::reset, *m_owner, *c );
             reset_checkout_state( *c );
          }
-         c->m_checkout_deadline.reset();
+         c->m_deadline_limit.reset();
          configure( *c, m_timeout, std::move( m_poll ), m_snapshot );
          c->m_deadline = m_deadline;
          logger.invoke( &log::connection_pool_t::borrow, *m_owner, *c );
@@ -417,7 +417,7 @@ namespace tao::pq
       {
          internal::log_dispatch( m_snapshot, &log::connection_pool ).before( &log::connection_pool_t::reset, *m_owner, *c );
          check_checkout_deadline( m_deadline );
-         c->m_checkout_deadline = m_deadline;
+         c->m_deadline_limit = m_deadline;
          configure( *c, m_timeout, m_poll, m_snapshot );
       }
 
@@ -443,7 +443,7 @@ namespace tao::pq
 
       auto complete( std::shared_ptr< pq::connection > c ) -> std::shared_ptr< pq::connection >
       {
-         c->m_checkout_deadline = m_deadline;
+         c->m_deadline_limit = m_deadline;
          m_owner->initialize_connection( c, m_timeout, m_poll, m_snapshot );
          attach( c, true );
          return c;
