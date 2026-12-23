@@ -155,7 +155,8 @@ On a direct transaction with no pending results, either finish operation complet
 
 Destroying or overwriting an unfinished attempt closes its connection without waiting for a response, cancelling the query or issuing rollback.
 An abandoned top-level commit logs `commit_outcome_unknown` before confirmation or `commit_cleanup_failed` after confirmation. Destruction cannot return an outcome.
-A successfully created transaction still has the ordinary **potentially blocking automatic rollback**. Finish it explicitly or close its connection before releasing it on an event-loop thread.
+After a successful start, **abandoning the transaction closes the connection**. To keep the session, drive `commit_start()` or `rollback_start()` to completion before releasing the transaction.
+See [transaction destruction](#transaction-destruction) for the rules when mixing synchronous and nonblocking operations.
 Keep a parent alive while finishing its child. If finishing the child releases the last owner of a database transaction, taoPQ closes the connection to avoid blocking in the parent's destructor.
 
 ## Retrying Transactions
@@ -484,7 +485,21 @@ For a database transaction or savepoint, they also reject an attempt to finish a
 :point_up: Note that the correct order depends on the *logical* lifetime of transactions.
 The logical lifetime ends when the object is destroyed or an explicit commit or rollback proceeds past its precondition checks.
 Rejecting an operation at a precondition check leaves the transaction registered.
-The destructor of a database transaction or savepoint automatically attempts rollback if the logical lifetime was not ended explicitly, which is convenient when exceptions are thrown and the stack is unwound.
+### Transaction destruction
+
+When the last owner releases an unfinished database transaction or savepoint, its creation method determines the cleanup, including during exception unwinding.
+
+| Created with | Destructor behavior |
+| --- | --- |
+| `transaction()` or `subtransaction()` | Attempts [automatic rollback](#aborting-a-transaction), which can wait for pending results and server responses. |
+| `transaction_start()` or `subtransaction_start()` | Closes the connection without draining results, sending rollback SQL or waiting for socket readiness. The pool discards the connection on return. |
+
+Each child follows its own creation method. Abandoning a nonblocking savepoint closes the entire session, so even a synchronously created parent can no longer continue.
+A synchronous savepoint inside a nonblocking transaction still attempts automatic rollback.
+Keep the parent alive while finishing a child. If a nonblocking result read or completion releases the last owner of a synchronous transaction, taoPQ closes the connection to avoid waiting inside that operation.
+
+You can explicitly finish either kind with `commit()`, `rollback()`, `commit_start()` or `rollback_start()`. Using synchronous queries on a transaction created with `transaction_start()` leaves its destruction policy unchanged.
+Closing the connection reports [`transaction.abandoned`](Connection.md#failure-and-cleanup-events) when the destructor skips rollback to avoid waiting. Logging callbacks still run synchronously.
 
 ## Direct Transactions
 

@@ -81,6 +81,7 @@
     * [Committing a Transaction](Transaction.md#committing-a-transaction)
     * [Aborting a Transaction](Transaction.md#aborting-a-transaction)
   * [Transaction Ordering](Transaction.md#transaction-ordering)
+    * [Transaction destruction](Transaction.md#transaction-destruction)
   * [Direct Transactions](Transaction.md#direct-transactions)
   * [Manual Transaction Handling](Transaction.md#manual-transaction-handling)
   * [Accessing the Connection](Transaction.md#accessing-the-connection)

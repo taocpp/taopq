@@ -1267,7 +1267,8 @@ For [nonblocking transaction control](Transaction.md#nonblocking-transaction-con
 For [nonblocking prepared statement management](#nonblocking-prepared-statement-management), use `prepare_start()`, `describe_start()` and `deallocate_start()`.
 Both groups of attempts handle socket I/O internally. Call their `poll()` immediately and on each readiness event.
 For [nonblocking COPY](Bulk-Transfer.md#nonblocking-copy), use `table_reader::start()` or `table_writer::start()`. After startup, resume the pending read, write or finish step on each readiness event.
-Synchronous pool checkout, synchronous transaction and prepared statement methods, synchronous COPY and automatic database transaction rollback can still wait.
+Synchronous pool checkout, synchronous transaction and prepared statement methods, synchronous COPY and automatic rollback of synchronously created transactions can still wait.
+[Transactions and savepoints started nonblockingly](Transaction.md#transaction-destruction) close the connection if abandoned.
 For an event-driven autocommit query, use a direct transaction and keep it alive until the response is complete.
 If a callback releases the last owner of a database transaction during `try_get_result()`, taoPQ closes the connection to avoid a blocking destructor rollback.
 
@@ -1467,10 +1468,11 @@ Each callback receives a const reference to the object named by its group. For e
 | Callback | When it runs |
 | --- | --- |
 | `connection.timeout` | The wait times out, just before taoPQ closes the connection. |
-| `connection.invalidated` | taoPQ has closed the connection after an explicit `close()`, timeout, interrupted synchronous command, abandoned direct query, unfinished attempt or abandoned nonblocking COPY transfer, unexpected nonblocking COPY response, uncertain commit or failed cleanup. |
+| `connection.invalidated` | taoPQ has closed the connection after an explicit `close()`, timeout, interrupted synchronous command, abandoned direct query or database transaction, unfinished attempt or abandoned nonblocking COPY transfer, unexpected nonblocking COPY response, uncertain commit or failed cleanup. |
 | `transaction.commit_rolled_back` | PostgreSQL returns a `ROLLBACK` command tag for `COMMIT`, before `commit()` throws `tao::pq::commit_rolled_back`. |
 | `transaction.commit_outcome_unknown` | taoPQ cannot determine the outcome of `COMMIT`, including when an unfinished commit attempt is abandoned before confirmation. |
 | `transaction.commit_cleanup_failed` | The outcome is known, but draining the response failed or the connection did not return to idle. |
+| `transaction.abandoned` | A transaction or savepoint destructor closes the connection to avoid a blocking rollback. |
 | `transaction.destructor_rollback_failed` | An automatic rollback fails. |
 | `pipeline.destructor_finish_failed` | The destructor cannot exit pipeline mode. |
 | `table_reader.destructor_cleanup_failed` | Draining unread rows fails or the final COPY response reports a server error. |
@@ -1478,6 +1480,10 @@ Each callback receives a const reference to the object named by its group. For e
 | `large_object.destructor_close_failed` | The destructor cannot close a [large object descriptor](Large-Object.md#logging). |
 
 Use `std::current_exception()` inside a destructor failure callback to inspect the cleanup exception. If the destructor runs during stack unwinding, the original application exception continues to propagate.
+
+For [transaction abandonment](Transaction.md#transaction-destruction), taoPQ calls `transaction.abandoned` after `connection.invalidated` and before releasing the transaction's connection.
+It uses the logger selected before invalidation, even if the invalidation callback replaces it. There is no cleanup exception or `destructor_rollback_failed` event for a skipped rollback.
+An unfinished start or finish attempt has its own [cleanup rules](Transaction.md#ownership-and-recovery).
 
 For a [top-level commit](Transaction.md#committing-a-transaction), `transaction.commit_outcome_unknown` and `transaction.commit_cleanup_failed` are mutually exclusive.
 Both receive a `const tao::pq::transaction&` after `connection.invalidated` and before the transaction releases its connection.

@@ -336,14 +336,99 @@ namespace
       c.reset_log_handler();
    }
 
-   void check_parent_release( connection& c )
+   void check_abandonment( const std::string& info )
    {
+      const auto pool = connection_pool::create( info, { .max_connections = 1 } );
+      for( const bool pending : { false, true } ) {
+         std::string events;
+         auto c = pool->connection();
+         const std::weak_ptr weak = c;
+         auto logger = std::make_shared< tao::pq::log >();
+         logger->connection.invalidated = [ & ]( const connection& closed ) {
+            TEST_ASSERT( !closed.is_open() );
+            events += 'I';
+            c->reset_log_handler();
+            c.reset();
+         };
+         logger->transaction.abandoned = [ & ]( const transaction& tr ) {
+            TEST_ASSERT( tr.connection() == weak.lock() && !tr.connection()->is_open() );
+            TEST_ASSERT( pool->attached() == 1 );
+            expect( [ & ] { tr.connection()->close(); } );
+            events += 'A';
+            throw std::runtime_error( "ignored logging failure" );
+         };
+         logger->transaction.destructor_rollback_failed = []( const auto& ) { TEST_FAILED; };
+         logger->connection.send_query.before = []( const auto&... ) { TEST_FAILED; };
+         expect< std::domain_error >( [ & ] {
+            const auto tr = complete_transaction_attempt( c->transaction_start() );
+            if( pending ) {
+               tr->send( "SELECT 42" );
+            }
+            else {
+               expect< division_by_zero >( [ & ] { tr->execute( "SELECT 1 / 0" ); } );
+            }
+            forbid_wait( *c );
+            c->set_log_handler( std::move( logger ) );
+            throw std::domain_error( "unwind" );
+         } );
+         TEST_ASSERT( events == "IA" && weak.expired() );
+         TEST_ASSERT( pool->statistics().total() == 0 );
+      }
+      TEST_ASSERT( pool->execute( "SELECT 42" ).as< int >() == 42 );
+   }
+
+   void check_child_abandonment( connection& c, const bool direct )
+   {
+      const auto parent = direct ? c.direct() : c.transaction();
       forbid_wait( c );
-      auto parent = complete_transaction_attempt( c.transaction_start() );
+      auto child = complete_transaction_attempt( parent->subtransaction_start() );
+      const auto logger = std::make_shared< tao::pq::log >();
+      int abandoned = 0;
+      logger->transaction.abandoned = [ & ]( const auto& ) { ++abandoned; };
+      c.set_log_handler( logger );
+      child.reset();
+      TEST_ASSERT( abandoned == 1 && !c.is_open() );
+      expect< connection_error >( [ & ] { parent->execute( "SELECT 1" ); } );
+      c.reset_log_handler();
+   }
+
+   void check_explicit_finish( connection& c )
+   {
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->transaction.abandoned = []( const auto& ) { TEST_FAILED; };
+      c.set_log_handler( logger );
+      c.transaction().reset();
+      TEST_ASSERT( c.is_idle() );
+      const auto parent = complete_transaction_attempt( c.transaction_start() );
+      {
+         const auto child = parent->subtransaction();
+         expect< division_by_zero >( [ & ] { child->execute( "SELECT 1 / 0" ); } );
+      }
+      // The synchronous savepoint rolled back despite its parent's policy.
+      TEST_ASSERT( parent->execute( "SELECT 42" ).as< int >() == 42 );
+      parent->commit();
+      complete_transaction_attempt( c.transaction_start() )->rollback();
+      TEST_ASSERT( c.is_idle() );
+      forbid_wait( c );
+      const auto next = complete_transaction_attempt( c.transaction_start() );
+      TEST_ASSERT( complete_transaction_attempt( next->commit_start() ) );
+      TEST_ASSERT( c.is_idle() );
+      c.reset_log_handler();
+   }
+
+   void check_parent_release( connection& c, const bool synchronous )
+   {
+      auto parent = synchronous ? c.transaction() : complete_transaction_attempt( c.transaction_start() );
+      forbid_wait( c );
       const auto child = complete_transaction_attempt( parent->subtransaction_start() );
+      const auto logger = std::make_shared< tao::pq::log >();
+      int abandoned = 0;
+      logger->transaction.abandoned = [ & ]( const auto& ) { ++abandoned; };
+      c.set_log_handler( logger );
       parent.reset();
       TEST_ASSERT( complete_transaction_attempt( child->rollback_start() ) );
-      TEST_ASSERT( !c.is_open() );
+      TEST_ASSERT( abandoned == 1 && !c.is_open() );
+      c.reset_log_handler();
    }
 
    void run()
@@ -358,7 +443,12 @@ namespace
       }
       check_start_failure( *connection::create( info ) );
       check_failure( *connection::create( info ) );
-      check_parent_release( *connection::create( info ) );
+      check_abandonment( info );
+      check_explicit_finish( *connection::create( info ) );
+      check_child_abandonment( *connection::create( info ), false );
+      check_child_abandonment( *connection::create( info ), true );
+      check_parent_release( *connection::create( info ), false );
+      check_parent_release( *connection::create( info ), true );
       check_savepoint_failure( *connection::create( info ) );
       for( const bool abandon : { false, true } ) {
          check_confirmation( *connection::create( info ), *connection::create( info ), abandon );

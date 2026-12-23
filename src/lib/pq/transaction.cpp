@@ -406,9 +406,12 @@ namespace tao::pq
 
    void transaction::rollback_in_dtor() noexcept
    {
-      // A nonblocking read or child completion can release the last external owner.
-      if( m_connection->m_nonblocking_read ) {
+      // A nonblocking operation can also release the last owner of a
+      // synchronously created parent. Neither case may wait for rollback.
+      if( !m_rollback_on_destruction || m_connection->m_nonblocking_read ) {
+         const internal::log_dispatch logger( m_connection->log_handler(), &log::transaction );
          m_connection->invalidate();
+         logger.cleanup( *m_connection, &log::transaction_t::abandoned, *this );
          v_reset();
          return;
       }
@@ -633,6 +636,7 @@ namespace tao::pq
                invalidate();
             }
             if( m_start ) {
+               m_tr->m_rollback_on_destruction = false;
                c->m_operation_active = false;
                return std::move( m_tr );
             }

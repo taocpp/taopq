@@ -79,7 +79,7 @@ The `prepared_attempt` test drives preparation, description and deallocation wit
 It substitutes a blocked query for the end of a response, then either releases an advisory lock or terminates its own blocked backend to check recovery.
 The `pool_allocation` test fails allocations before submission of all three prepared statement operations inside a transaction.
 
-The `transaction_attempt` test drives transaction control with an external socket wait. It checks savepoint release failure, rollback with unread results, ownership, abandonment and commit outcome reporting.
+The `transaction_attempt` test drives transaction control with an external socket wait. It checks savepoint release failure, rollback with unread results, ownership, abandonment and commit outcome reporting. It also checks destruction with mixed synchronous and nonblocking parents and children, logging during unwinding and pool eviction.
 A second session holds an advisory lock to keep a substituted response pending after commit confirmation. The test then closes the connection or abandons the attempt.
 The `pool_allocation` test also checks allocation failures before nonblocking start, savepoint creation, rollback and commit.
 

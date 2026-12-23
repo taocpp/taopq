@@ -423,7 +423,7 @@ Once either finish operation begins, repeat only that operation until completion
 
 The handle retains exclusive access to the connection, including any pool checkout, until completion.
 Competing commands, manual socket I/O, pipeline operations and recursive transfer operations throw `std::logic_error`.
-Keep the transfer alive during callbacks. As with other [nonblocking operations](Transaction.md#ownership-and-recovery), keep an explicit transaction alive and finish it separately to avoid automatic rollback.
+Keep the transfer alive during callbacks. As with other [nonblocking operations](Transaction.md#ownership-and-recovery), keep an explicit transaction alive and finish it separately to avoid [destructor cleanup](Transaction.md#transaction-destruction).
 If transfer completion releases its last owner, taoPQ closes the connection to avoid a blocking rollback.
 After completion, use the transaction or connection for further work. Polling, reading, writing or finishing again throws `std::logic_error`.
 

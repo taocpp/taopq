@@ -38,6 +38,7 @@ namespace tao::pq
 
       [[nodiscard]] static auto acquire_guard( const std::shared_ptr< transaction >& parent ) -> std::shared_ptr< transaction >;
       bool m_managed = false;
+      bool m_rollback_on_destruction = true;
 
       void check_finish() const;
       void check_commit() const;

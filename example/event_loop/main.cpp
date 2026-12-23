@@ -102,7 +102,7 @@ namespace
                finish( c, tr->rollback_start(), deadline );
             }
             catch( ... ) {
-               c.close();  // Avoid destructor rollback and preserve the original error.
+               c.close();  // Discard the session and preserve the original error.
             }
          }
          throw;
