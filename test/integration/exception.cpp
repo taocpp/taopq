@@ -42,6 +42,8 @@ namespace
       catch( const tao::pq::sql_error& e ) {
          TEST_ASSERT( typeid( e ) == typeid( tao::pq::sql_error ) );
          TEST_ASSERT( e.sqlstate == "ZZ999" );
+         TEST_ASSERT( std::string_view( e.location().file_name() ).ends_with( "result.cpp" ) );
+         TEST_ASSERT( e.location().line() != 0 );
          TEST_ASSERT( std::string_view( e.what() ).contains( "test message" ) );
          const auto& d = e.diagnostics;
          TEST_ASSERT( d.severity == "ERROR" );

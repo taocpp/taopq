@@ -25,6 +25,40 @@ A handler for `tao::pq::error` covers the library exceptions above. Standard exc
 
 See [Recovery](#recovery) for what to do after catching an exception.
 
+## C++ source locations
+
+Every exception derived from `tao::pq::error` provides `location()`.
+It returns a `std::source_location` by value without allocating or changing the message returned by `what()`.
+
+```c++
+try {
+   conn->execute( "SELECT 1 / 0" );
+}
+catch( const tao::pq::error& e ) {
+   const auto where = e.location();
+   std::cerr << where.file_name() << ':' << where.line() << " in "
+             << where.function_name() << ": " << e.what() << '\n';
+   throw;
+}
+```
+
+For errors raised by taoPQ, the location normally identifies the line in taoPQ that constructs the exception.
+For SQL errors it identifies where taoPQ submitted the error for SQLSTATE dispatch, even if the code is unknown or malformed.
+The application call to `execute()` is outside this information. PostgreSQL's own source file, line and function remain
+available separately in the [structured diagnostics](#structured-diagnostics).
+
+The exception stores a copy of the location. Copying, moving or rethrowing an exception preserves its origin.
+A wrapper such as `transaction_outcome_unknown` has its own location. A nested taoPQ exception retains its original location.
+Standard exceptions and exceptions propagated from user code receive no additional information.
+
+When constructing an exception yourself, the default location records the construction site.
+To forward an earlier location, pass it as the final constructor argument, for example
+`tao::pq::error( "failed", where )` or `tao::pq::sql_error( "failed", "P0001", {}, where )`.
+The empty braces supply empty diagnostics.
+
+Treat location details as debugging information. File names can include build paths, and function names and column information
+depend on the compiler. Rebuild the library and its consumers together when upgrading because the exception layout has changed.
+
 ## Standard exceptions
 
 taoPQ uses standard exceptions for errors it detects in arguments and API usage.
@@ -123,7 +157,10 @@ namespace tao::pq
    struct error
       : std::runtime_error
    {
-      using std::runtime_error::runtime_error;
+      explicit error( const char* message, std::source_location location = std::source_location::current() );
+      explicit error( const std::string& message, std::source_location location = std::source_location::current() );
+
+      [[nodiscard]] auto location() const noexcept -> std::source_location;
    };
 
    struct sql_error
@@ -133,9 +170,11 @@ namespace tao::pq
       sql_diagnostics diagnostics;
 
       sql_error( const char* what, std::string_view in_sqlstate,
-                 sql_diagnostics&& in_diagnostics = {} );
+                 sql_diagnostics&& in_diagnostics = {},
+                 std::source_location location = std::source_location::current() );
       sql_error( const char* what, std::string_view in_sqlstate,
-                 const sql_diagnostics& in_diagnostics );
+                 const sql_diagnostics& in_diagnostics,
+                 std::source_location location = std::source_location::current() );
    };
 }
 ```

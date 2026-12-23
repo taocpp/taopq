@@ -116,6 +116,9 @@ A second session holds an advisory lock to keep a substituted response pending a
 The `pool_allocation` test also checks allocation failures before nonblocking start, savepoint creation, rollback and commit.
 
 The `transaction` test injects polling failures and alters libpq responses to check that failed transaction commands close the connection.
+The `sqlstate` test checks C++ source locations for manually constructed exceptions, SQLSTATE dispatch and fallback errors.
+The `exception`, `sql_diagnostics` and `commit` tests check the reported origins of query, COPY and nested commit failures.
+
 The `sql_diagnostics` test checks late errors from deferred constraints and triggers across autocommit statements, streaming, COPY and pipeline synchronization.
 It also substitutes an extra result for the terminating null after a late error and checks that taoPQ closes the connection.
 The `table_writer` test checks COPY startup for both directions, typed column counts, raw binary round trips and the final row count.

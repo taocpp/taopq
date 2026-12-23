@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <source_location>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -20,7 +21,24 @@ namespace tao::pq
    struct error
       : std::runtime_error
    {
-      using std::runtime_error::runtime_error;
+   private:
+      std::source_location m_location;
+
+   public:
+      explicit error( const char* message, const std::source_location location = std::source_location::current() )
+         : std::runtime_error( message ),
+           m_location( location )
+      {}
+
+      explicit error( const std::string& message, const std::source_location location = std::source_location::current() )
+         : std::runtime_error( message ),
+           m_location( location )
+      {}
+
+      [[nodiscard]] auto location() const noexcept -> std::source_location
+      {
+         return m_location;
+      }
    };
 
    struct result_error
@@ -78,8 +96,8 @@ namespace tao::pq
       std::string sqlstate;
       sql_diagnostics diagnostics;
 
-      sql_error( const char* what, const std::string_view in_sqlstate, sql_diagnostics&& in_diagnostics = {} );
-      sql_error( const char* what, const std::string_view in_sqlstate, const sql_diagnostics& in_diagnostics );
+      sql_error( const char* what, const std::string_view in_sqlstate, sql_diagnostics&& in_diagnostics = {}, const std::source_location location = std::source_location::current() );
+      sql_error( const char* what, const std::string_view in_sqlstate, const sql_diagnostics& in_diagnostics, const std::source_location location = std::source_location::current() );
    };
 
    // when a condition name from PostgreSQL is ambiguous,
@@ -1700,8 +1718,8 @@ namespace tao::pq
       [[nodiscard]] auto extract_diagnostics( const PGresult* result ) -> sql_diagnostics;
       [[nodiscard]] auto diagnostic_number( const char* value ) noexcept -> std::optional< std::size_t >;
 
-      [[noreturn]] void throw_sqlstate( const PGresult* pgresult );
-      [[noreturn]] void throw_sqlstate( const char* error_message, const std::string_view sql_state, sql_diagnostics diagnostics = {} );
+      [[noreturn]] void throw_sqlstate( const PGresult* pgresult, const std::source_location location = std::source_location::current() );
+      [[noreturn]] void throw_sqlstate( const char* error_message, const std::string_view sql_state, sql_diagnostics diagnostics = {}, const std::source_location location = std::source_location::current() );
 
    }  // namespace internal
 

@@ -12,6 +12,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <typeinfo>
 #include <vector>
@@ -46,12 +47,15 @@ namespace
          TEST_FAILED;
       }
       catch( const transaction_outcome_unknown& e ) {
+         TEST_ASSERT( std::string_view( e.location().file_name() ).ends_with( "transaction.cpp" ) );
          try {
             std::rethrow_if_nested( e );
             TEST_FAILED;
          }
          catch( const Cause& nested ) {
             if constexpr( std::derived_from< Cause, sql_error > ) {
+               TEST_ASSERT( std::string_view( nested.location().file_name() ).ends_with( "transaction.cpp" ) );
+               TEST_ASSERT( nested.location().line() != e.location().line() );
                TEST_ASSERT( nested.diagnostics.message_primary == "commit failed" );
                TEST_ASSERT( nested.diagnostics.detail == nested.sqlstate );
             }

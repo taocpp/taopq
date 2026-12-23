@@ -12,6 +12,7 @@
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <source_location>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -38,15 +39,47 @@ namespace
    static_assert( std::is_nothrow_move_constructible_v< sql_diagnostics > );
    static_assert( std::is_nothrow_move_constructible_v< unique_violation > );
 
+   static_assert( std::same_as< decltype( std::declval< const error& >().location() ), std::source_location > );
+   static_assert( noexcept( std::declval< const error& >().location() ) );
+
+   void check_location()
+   {
+      const auto here = std::source_location::current();
+      const error base( "base" );
+      TEST_ASSERT( base.location().line() == here.line() + 1 );
+      TEST_ASSERT( std::string_view( base.location().file_name() ) == here.file_name() );
+
+      const conversion_error derived( std::string( "conversion" ) );
+      TEST_ASSERT( derived.location().line() == __LINE__ - 1 );
+      TEST_ASSERT( std::string_view( derived.location().function_name() ) == here.function_name() );
+
+      const connection_error forwarded( "connection", here );
+      TEST_ASSERT( forwarded.location().line() == here.line() );
+      try {
+         try {
+            throw unique_violation( "duplicate", "23505", {}, here );
+         }
+         catch( const sql_error& ) {
+            throw;
+         }
+      }
+      catch( const error& e ) {
+         TEST_ASSERT( e.location().line() == here.line() );
+         TEST_ASSERT( std::string_view( e.what() ) == "duplicate" );
+      }
+   }
+
    void check_diagnostics()
    {
       const unique_violation original( "test", "23505" );
+      TEST_ASSERT( original.location().line() == __LINE__ - 1 );
       TEST_ASSERT( !original.diagnostics.constraint_name );
       TEST_ASSERT( !original.diagnostics.message_primary );
       TEST_ASSERT( !original.diagnostics.statement_position );
 
       sql_diagnostics fields{ .detail = "", .statement_position = 3, .constraint_name = "users_email_key" };
       const unique_violation annotated( "test", "23505", fields );
+      TEST_ASSERT( annotated.location().line() == __LINE__ - 1 );
       fields.constraint_name.reset();
       TEST_ASSERT( annotated.diagnostics.constraint_name == "users_email_key" );
       TEST_ASSERT( annotated.diagnostics.detail == "" );
@@ -55,6 +88,7 @@ namespace
       auto copy = annotated;
       copy.diagnostics.detail = std::string( 256, 'x' );
       const auto moved = std::move( copy );
+      TEST_ASSERT( moved.location().line() == annotated.location().line() );
       TEST_ASSERT( moved.sqlstate == "23505" );
       TEST_ASSERT( std::string_view( moved.what() ) == "test" );
       TEST_ASSERT( moved.diagnostics.detail == std::string( 256, 'x' ) );
@@ -82,12 +116,16 @@ namespace
 
    void check_dispatch( const std::string_view state, const std::type_info& expected )
    {
+      std::source_location site;
       try {
          sql_diagnostics fields;
          fields.hint = "test hint";
+         site = std::source_location::current();
          internal::throw_sqlstate( "test message", state, std::move( fields ) );
       }
       catch( const sql_error& e ) {
+         TEST_ASSERT( e.location().line() == site.line() + 1 );
+         TEST_ASSERT( std::string_view( e.location().file_name() ) == site.file_name() );
          if( typeid( e ) != expected || e.sqlstate != state || e.diagnostics.hint != "test hint" || std::string_view( e.what() ) != "test message" ) {
             std::cerr << "SQLSTATE " << state << " expected " << expected.name()
                       << ", got " << typeid( e ).name() << " (" << e.sqlstate << ") " << e.what() << '\n';
@@ -112,12 +150,14 @@ namespace
       catch( const error& e ) {
          TEST_ASSERT( typeid( e ) == typeid( error ) );
          TEST_ASSERT( e.what() == message );
+         TEST_ASSERT( std::string_view( e.location().file_name() ).ends_with( "sqlstate.cpp" ) );
       }
    }
 }  // namespace
 
 auto main() -> int
 {
+   check_location();
    check_diagnostics();
 
    // libpq rejects this connection string before contacting a server.

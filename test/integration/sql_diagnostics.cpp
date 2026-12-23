@@ -157,6 +157,7 @@ namespace
       }
       catch( const unique_violation& e ) {
          check_unique( e );
+         TEST_ASSERT( std::string_view( e.location().file_name() ).ends_with( "copy_parser.cpp" ) );
          TEST_ASSERT( e.diagnostics.context );
       }
       TEST_ASSERT( conn.execute( "SELECT count(*) FROM diagnostic_items" ).as< int >() == 1 );
