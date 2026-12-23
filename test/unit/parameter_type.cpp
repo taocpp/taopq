@@ -102,12 +102,12 @@ static_assert( std::is_nothrow_default_constructible_v< tao::pq::parameter<> > )
 static_assert( std::is_nothrow_destructible_v< tao::pq::parameter<> > );
 static_assert( std::copyable< tao::pq::parameter<> > );
 static_assert( std::is_nothrow_copy_constructible_v< tao::pq::parameter<> > );
-static_assert( std::is_nothrow_copy_assignable_v< tao::pq::parameter<> > );
-static_assert( std::is_nothrow_move_constructible_v< tao::pq::parameter<> > );
-static_assert( std::is_nothrow_move_assignable_v< tao::pq::parameter<> > );
+static_assert( !std::is_nothrow_copy_assignable_v< tao::pq::parameter<> > );
+static_assert( !std::is_nothrow_move_constructible_v< tao::pq::parameter<> > );
+static_assert( !std::is_nothrow_move_assignable_v< tao::pq::parameter<> > );
 static_assert( !std::convertible_to< tao::pq::parameter< 2 >, tao::pq::parameter< 1 > > );
 static_assert( !std::is_nothrow_constructible_v< tao::pq::parameter<>, int > );
-static_assert( noexcept( std::declval< tao::pq::parameter<>& >().reset() ) );
+static_assert( !noexcept( std::declval< tao::pq::parameter<>& >().reset() ) );
 static_assert( !noexcept( std::declval< tao::pq::parameter<>& >().reset( 42 ) ) );
 
 static_assert( !tao::pq::parameter_type< void > );
@@ -301,7 +301,66 @@ namespace
       std::shared_ptr< int > value;
    };
 
+   void expect_recursive_mutation( const auto& operation )
+   {
+      try {
+         operation();
+         TEST_FAILED;
+      }
+      catch( const std::logic_error& e ) {
+         TEST_ASSERT( std::string_view( e.what() ) == "recursive parameter mutation" );
+      }
+   }
+
+   struct recursive_binding
+   {
+      tao::pq::parameter< 2 >& list;
+
+      [[nodiscard]] auto to_taopq() const -> int
+      {
+         TEST_ASSERT( list.size() == 1 );
+         auto copy = list;
+         copy.bind( 3 );
+         TEST_ASSERT( copy.size() == 2 );
+         tao::pq::parameter< 3 > other( 1 );
+         expect_recursive_mutation( [ & ] { list.bind( 2 ); } );
+         expect_recursive_mutation( [ & ] { list.reset(); } );
+         expect_recursive_mutation( [ & ] { list.reset( 1, 2 ); } );
+         expect_recursive_mutation( [ & ] { list = copy; } );
+         expect_recursive_mutation( [ & ] { list = std::move( other ); } );
+         expect_recursive_mutation( [ & ] { copy = std::move( list ); } );
+         expect_recursive_mutation( [ & ] { other = std::move( list ); } );
+         expect_recursive_mutation( [ & ] { const tao::pq::parameter< 2 > moved( std::move( list ) ); } );
+         TEST_ASSERT( list.size() == 1 && copy.size() == 2 && other.size() == 1 );
+         return 2;
+      }
+   };
+
+   struct recursive_metadata
+   {
+      tao::pq::parameter< 2 >& list;
+   };
+
 }  // namespace
+
+template<>
+struct tao::pq::parameter_traits< recursive_metadata >
+   : tao::pq::parameter_traits< int >
+{
+   tao::pq::parameter< 2 >& list;
+
+   explicit parameter_traits( const recursive_metadata& input )
+      : tao::pq::parameter_traits< int >( 42 ),
+        list( input.list )
+   {}
+
+   template< std::size_t I >
+   [[nodiscard]] auto length() const -> int
+   {
+      list.reset();
+      return 0;
+   }
+};
 
 template<>
 struct tao::pq::bind< bound_reference >
@@ -394,6 +453,43 @@ auto main() -> int
 {
    check_parameter_limits< std::string >();
    check_parameter_limits< tao::pq::prepared >();
+
+   {
+      tao::pq::parameter< 2 > list( 1 );
+      expect_recursive_mutation( [ & ] { list.bind( recursive_metadata{ list } ); } );
+      TEST_ASSERT( list.size() == 1 );
+      list.bind( recursive_binding{ list } );
+      TEST_ASSERT( list.size() == 2 );
+      list.reset( 1 );
+      list.reset( recursive_binding{ list }, list );
+      TEST_ASSERT( list.size() == 2 );
+   }
+   {
+      // Releasing the last owner must expose the committed state, even in a deleter.
+      tao::pq::parameter< 2 > list;
+      bool released = false;
+      int value = 42;
+      list.bind( tracked_parameter{ std::shared_ptr< int >( &value, [ & ]( int* ) {
+         TEST_ASSERT( list.size() == 2 );
+         expect_recursive_mutation( [ & ] { list.reset(); } );
+         released = true;
+      } ) } );
+      list.reset( 1, 2 );
+      TEST_ASSERT( released );
+   }
+   {
+      tao::pq::parameter< PQ_QUERY_PARAM_MAX_LIMIT > list( 42 );
+      while( list.size() < list.capacity() ) {
+         list.bind( list, 1 );
+      }
+      TEST_ASSERT( list.size() == list.capacity() );
+      TEST_THROWS( list.bind( 1 ) );
+      tao::pq::parameter< 1 > small( 1 );
+      TEST_THROWS( ( small = std::move( list ) ) );
+      TEST_ASSERT( list.size() == list.capacity() && small.size() == 1 );
+      list.reset( small, small );
+      TEST_ASSERT( list.size() == 2 );
+   }
 
    using tao::pq::parameter_traits;
    {

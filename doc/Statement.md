@@ -170,12 +170,24 @@ params.reset( 42 );               // size() == 1
 params.reset();                   // empty() == true
 ```
 
-Each occurrence of the destination list in the arguments refers to its contents at the start of the call.
-For example, `params.reset( params )` preserves the bindings. Copy and move assignment to the same object also leave it unchanged.
+**Snapshots.** Before converting any values, taoPQ takes a snapshot of every dynamic list passed to construction, `bind()`, `reset()` or statement execution.
+Each occurrence of a list supplies the same original values, even if a conversion changes that list through another reference.
+This includes the destination itself. For example, `params.reset( params )` preserves the bindings.
+Changing a list in a logging callback affects future calls only.
+Keep ordinary arguments and their referenced data valid until conversion finishes. The snapshot rule applies only to dynamic lists.
 
 **Exception safety.** taoPQ checks capacity before converting arguments and throws `std::length_error` if the complete list would exceed `Max`.
-If `bind()` or `reset()` throws, the destination retains its original size and values. You can reuse it immediately.
-This guarantee applies to the list itself. An argument passed with `std::move` may already have been moved from when a later conversion fails.
+If allocation, conversion or validation fails, `bind()` and `reset()` leave the destination unchanged and immediately reusable.
+An argument passed with `std::move` may already have been moved from. Side effects of user code on other objects persist.
+
+During conversion you can inspect or copy the destination and see its previous bindings.
+After success, the new bindings are visible before taoPQ releases the previous ones.
+While a list is being modified, attempting to modify it recursively or move from it throws `std::logic_error`.
+Self-assignment and `bind()` without arguments do nothing. Keep the destination alive throughout the operation.
+These checks do not synchronize concurrent access.
+
+Default construction, same-capacity copy construction and `bind()` without arguments are `noexcept`.
+Move construction, copy and move assignment and even `reset()` without arguments can throw to reject recursive mutation.
 
 ### Copying and combining lists
 
@@ -189,12 +201,13 @@ copy.reset();
 connection->execute( "INSERT INTO users ( name, age, active ) VALUES ( $1, $2, $3 )", combined );
 ```
 
-Copies and combined lists share the storage that taoPQ allocated for each binding.
+Copies share an immutable snapshot. Combined lists share ownership of the captured values and build their own [parameter arrays](Performance.md#building-dynamic-parameter-lists).
 You can append to, reset or destroy the original list without invalidating the other lists.
 Move construction and move assignment transfer the list and leave the source empty and reusable.
 
 You can also construct or assign a list from one with a different capacity.
 Construction across capacities requires explicit initialization. In the example above, `tao::pq::parameter< 3 > smaller( combined );` works because only the three bound positions need to fit.
+If they do not fit, construction or assignment throws `std::length_error` and leaves both the source and any existing destination unchanged.
 
 **Binding lifetime.** Construction, `bind()` and `reset()` capture each value at binding time.
 You can change or destroy the original data after binding, even when you pass a string view, a C string or a binary view.

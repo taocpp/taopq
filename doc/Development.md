@@ -50,6 +50,8 @@ ctest --test-dir build/unit -C Debug --parallel 4 --output-on-failure --no-tests
 
 The `pool_allocation` integration test injects allocation failures while opening, returning and inspecting real pooled connections. It uses the same dedicated database as the other integration tests.
 It also fails allocations during transaction and savepoint construction up to the send callback. The connection must remain idle or the parent transaction must remain usable.
+For dynamic parameters it fails successive allocations in `bind()` and `reset()` and executes the original bindings after each failure.
+The `parameter` test changes input lists during conversion and logging and checks the values received by PostgreSQL.
 The `transaction` test injects polling failures and alters libpq responses to check that failed transaction commands close the connection.
 The `table_writer` test checks COPY startup for both directions, typed column counts, raw binary round trips and the final row count.
 Its `test_unexpected_response()` substitutes a successful `DELETE` response to check that both `commit()` and `abort()` reject an unrelated command result.

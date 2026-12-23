@@ -79,6 +79,80 @@ namespace
       }
    };
 
+   struct replace_source
+   {
+      tao::pq::parameter< 2 >& source;
+
+      [[nodiscard]] auto to_taopq() const -> int
+      {
+         source.reset( 7, 8 );
+         return 2;
+      }
+   };
+
+   void check_snapshots( tao::pq::connection& c )
+   {
+      tao::pq::parameter< 2 > source;
+      const replace_source replace{ source };
+      const tao::pq::parameter< 1 > combined( replace, source );
+      TEST_ASSERT( source.size() == 2 );
+      TEST_ASSERT( c.execute( "SELECT $1::int", combined ).as< int >() == 2 );
+
+      const auto sql = "SELECT $1::int * 100 + $2::int * 10 + $3::int";
+      source.reset( 1 );
+      tao::pq::parameter< 3 > result;
+      result.bind( source, replace, source );
+      TEST_ASSERT( c.execute( sql, result ).as< int >() == 121 );
+      source.reset( 3 );
+      result.reset( replace, source, source );
+      TEST_ASSERT( c.execute( sql, result ).as< int >() == 233 );
+      source.reset( 4 );
+      TEST_ASSERT( c.execute( sql, source, replace, source ).as< int >() == 424 );
+
+      // The outer destination is protected, including on an escaping exception.
+      source.reset( 42 );
+      try {
+         source.bind( replace );
+         TEST_FAILED;
+      }
+      catch( const std::logic_error& ) {
+         TEST_ASSERT( source.size() == 1 );
+      }
+      TEST_ASSERT( c.execute( "SELECT $1::int", source ).as< int >() == 42 );
+   }
+
+   void check_send_callbacks( tao::pq::connection& c )
+   {
+      const auto sql = "SELECT $1::text";
+      const auto id = c.prepare( "parameter_snapshot", sql );
+      const std::string original( 4096, 'a' );
+      tao::pq::parameter<> params( original );
+      const auto log = std::make_shared< tao::pq::log >();
+      log->connection.send_query.before = [ & ]( const auto&... ) { params.reset(); };
+      log->connection.send_query_prepared.before = [ & ]( const auto&... ) { params.reset( "changed", 2 ); };
+      c.set_log_handler( log );
+      TEST_ASSERT( c.execute( sql, params ).as< std::string >() == original );
+      TEST_ASSERT( params.empty() );
+      params.bind( original );
+      TEST_ASSERT( c.execute( id, params ).as< std::string >() == original );
+      TEST_ASSERT( params.size() == 2 );
+      params.reset( original );
+      const auto pipeline = c.pipeline();
+      pipeline->send( id, params );
+      pipeline->sync();
+      TEST_ASSERT( pipeline->get_result().as< std::string >() == original );
+      pipeline->consume_sync();
+      pipeline->finish();
+      TEST_ASSERT( params.size() == 2 );
+      params.reset();
+      log->connection.send_query.before = [ & ]( const auto&... ) { params.bind( 1 ); };
+      tao::pq::table_reader reader( c.direct(), "COPY (SELECT 42) TO STDOUT", params );
+      TEST_ASSERT( params.size() == 1 );
+      TEST_ASSERT( reader.get_row() && reader.row().as< int >() == 42 );
+      TEST_ASSERT( !reader.get_row() );
+      c.reset_log_handler();
+   }
+
    void run()
    {
       // overwrite the default with an environment variable if needed
@@ -86,6 +160,8 @@ namespace
 
       // open a connection to the database
       const auto conn = tao::pq::connection::create( connection_string );
+      check_snapshots( *conn );
+      check_send_callbacks( *conn );
 
       {
          const auto params = std::make_unique< tao::pq::parameter< PQ_QUERY_PARAM_MAX_LIMIT > >( 41 );
@@ -157,7 +233,7 @@ namespace
       {
          std::string text = "Daniel";
          const char* c_string = text.c_str();
-         tao::pq::parameter params( text, c_string, std::string_view( text ).substr( 1, 3 ) );
+         const tao::pq::parameter params( text, c_string, std::string_view( text ).substr( 1, 3 ) );
          text[ 0 ] = 'X';
          text[ 1 ] = 'Y';
          const auto sql = "SELECT $1 = 'Daniel' AND $2::text = 'Daniel' AND $3 = 'ani'";
@@ -186,7 +262,7 @@ namespace
       {
          const std::string empty;
          const char* missing = nullptr;
-         tao::pq::parameter params( std::string_view{}, std::string_view( empty ), tao::pq::binary_view{}, tao::pq::to_binary_view( empty ), missing, "" );
+         const tao::pq::parameter params( std::string_view{}, std::string_view( empty ), tao::pq::binary_view{}, tao::pq::to_binary_view( empty ), missing, "" );
          const auto sql = "SELECT $1 = '' AND $2 = '' AND octet_length($3) = 0 AND octet_length($4) = 0 AND $5::text IS NULL AND $6::text = ''";
          TEST_ASSERT( conn->execute( sql, params ).as< bool >() );
       }
@@ -280,7 +356,7 @@ namespace
          tao::pq::parameter< 4 > combined;
          {
             tao::pq::parameter< 8 > source( std::pair( std::string( 4096, 'a' ), 42 ) );
-            tao::pq::parameter< 2 > copy( source );
+            const tao::pq::parameter< 2 > copy( source );
             source.reset( 0 );
             combined.bind( copy, tao::pq::parameter( tao::pq::to_binary( std::string( "a\0b", 3 ) ), tao::pq::null ) );
          }
@@ -324,7 +400,7 @@ namespace
             tr->execute( insert_user, p );
             p.reset();
             p.bind( "Tom" );
-            tao::pq::parameter p2( 41 );
+            const tao::pq::parameter p2( 41 );
             tr->execute( insert_user, tao::pq::parameter( p, p2 ) );
          }
 
@@ -335,7 +411,7 @@ namespace
             p.bind( std::move( s ) );
             p.reset( std::string( "Jerry" ), 42 + 7 );
             p.bind();
-            tao::pq::parameter<> p2( p );
+            const tao::pq::parameter<> p2( p );
             tr->execute( insert_user, p2 );
          }
 

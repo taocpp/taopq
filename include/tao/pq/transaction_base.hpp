@@ -5,7 +5,6 @@
 #ifndef TAO_PQ_TRANSACTION_BASE_HPP
 #define TAO_PQ_TRANSACTION_BASE_HPP
 
-#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <memory>
@@ -128,23 +127,20 @@ namespace tao::pq
          requires( parameter_type_dynamic< As > || ... )
       void send_impl( const internal::statement statement, As&&... as )
       {
-         // Dynamic lists may have unused capacity. Binding checks the actual column count.
-         constexpr auto capacity = std::min< std::size_t >( internal::parameter_size< As... >, PQ_QUERY_PARAM_MAX_LIMIT );
-         if constexpr( capacity == PQ_QUERY_PARAM_MAX_LIMIT ) {
-            // A full-size parameter list takes several megabytes.
-            const auto p = std::make_unique< parameter< capacity > >( std::forward< As >( as )... );
-            send_impl( statement, *p );
-         }
-         else {
-            const parameter< capacity > p( std::forward< As >( as )... );
-            send_impl( statement, p );
-         }
+         const parameter< PQ_QUERY_PARAM_MAX_LIMIT > p( std::forward< As >( as )... );
+         send_impl( statement, p );
       }
 
       template< parameter_type_dynamic A >
       void send_impl( const internal::statement statement, A&& p )
       {
-         send_params( statement, p.m_size, p.m_types, p.m_values, p.m_lengths, p.m_formats );
+         // Logging callbacks may reset or replace the caller's list before libpq reads it.
+         if( const auto storage = p.m_storage ) {
+            send_params( statement, static_cast< int >( storage->size() ), storage->types.data(), storage->values.data(), storage->lengths.data(), storage->formats.data() );
+         }
+         else {
+            send_impl( statement );
+         }
       }
 
    public:

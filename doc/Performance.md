@@ -28,6 +28,17 @@ conn->execute( insert_user, "Tom", 41 );
 
 See also the [Statement](Statement.md) chapter for details on positional parameters.
 
+## Building Dynamic Parameter Lists
+
+The capacity of a [dynamic parameter list](Statement.md#dynamic-parameters) limits the number of SQL positions.
+It does not determine the size of the C++ object. An empty list needs no heap allocation.
+Copying a list takes constant time, and sending a single list reuses its arrays without copying the bindings.
+
+Each nonempty append builds fresh arrays for libpq and copies the ownership handles for the existing bindings.
+The captured values themselves stay in place. Building a list one position at a time therefore takes quadratic time.
+When the values are available together, pass them to one constructor, `bind()` or `reset()` call.
+For repeated execution with the same values, reuse the finished list.
+
 ## Bulk Transfer
 
 For loading or downloading large amounts of data row by row, use [bulk transfer](Bulk-Transfer.md) via `table_writer` and `table_reader`.

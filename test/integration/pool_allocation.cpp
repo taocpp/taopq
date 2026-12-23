@@ -9,9 +9,11 @@
 #include <cstdlib>
 #include <memory>
 #include <new>
+#include <string>
 #include <utility>
 
 #include <tao/pq/connection_pool.hpp>
+#include <tao/pq/parameter.hpp>
 #include <tao/pq/transaction.hpp>
 
 namespace
@@ -26,6 +28,34 @@ namespace
       }
       if( allocations_before_failure > 0 ) {
          --allocations_before_failure;
+      }
+   }
+
+   void check_parameter_allocation( tao::pq::connection& c )
+   {
+      const std::string text( 4096, 'x' );
+      for( const bool replace : { false, true } ) {
+         tao::pq::parameter< 3 > params( 42 );
+         for( int i = 0;; ++i ) {
+            allocations_before_failure = i;
+            try {
+               if( replace ) {
+                  params.reset( 7, text );
+               }
+               else {
+                  params.bind( 7, text );
+               }
+               allocations_before_failure = -1;
+               break;
+            }
+            catch( const std::bad_alloc& ) {
+               TEST_ASSERT( allocations_before_failure == -1 );
+               TEST_ASSERT( params.size() == 1 );
+               TEST_ASSERT( c.execute( "SELECT $1::int", params ).as< int >() == 42 );
+            }
+         }
+         TEST_ASSERT( params.size() == ( replace ? 2U : 3U ) );
+         TEST_ASSERT( c.execute( replace ? "SELECT $1::int + length($2::text)" : "SELECT $1::int + $2::int + length($3::text)", params ).as< int >() == ( replace ? 4103 : 4145 ) );
       }
    }
 
@@ -164,6 +194,7 @@ auto main() -> int
    }
    TEST_ASSERT( pool->size() == 1 );
    TEST_ASSERT( pool->snapshot().idle_created_at.size() == 1 );
+   check_parameter_allocation( *pool->connection() );
    check_transaction_allocation( *pool->connection() );
    return 0;
 }
