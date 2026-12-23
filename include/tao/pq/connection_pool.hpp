@@ -28,6 +28,7 @@
 #include <tao/pq/poll.hpp>
 #include <tao/pq/result.hpp>
 #include <tao/pq/statement_type.hpp>
+#include <tao/pq/transaction_retry_options.hpp>
 
 namespace tao::pq
 {
@@ -179,6 +180,12 @@ namespace tao::pq
       [[nodiscard]] auto statistics() const noexcept -> connection_pool_statistics;
       [[nodiscard]] auto snapshot() const -> connection_pool_snapshot;
       void erase_invalid();
+
+      template< internal::retry_callable F >
+      auto retry_transaction( F&& f, transaction_retry_options options = {} )
+      {
+         return pq::connection::retry_transaction_impl( shared_from_this(), f, std::move( options ) );
+      }
 
       template< statement_type S, parameter_type... As >
          requires internal::valid_parameter_count< As... >

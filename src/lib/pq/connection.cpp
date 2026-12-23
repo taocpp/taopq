@@ -1134,6 +1134,28 @@ namespace tao::pq
       return std::make_shared< internal::top_level_transaction >( shared_from_this(), il, am );
    }
 
+   auto connection::cleanup_attempt( const std::shared_ptr< pq::transaction >& tr ) -> bool
+   {
+      if( !tr->connection() ) {
+         // Only the helper can finish the transaction. A typed rejection from
+         // COMMIT has already ended it, even if response cleanup failed.
+         return true;
+      }
+      tr->m_managed = false;
+      if( !is_open() ) {
+         return false;
+      }
+      if( m_current_transaction != tr.get() || pipeline_status() != pq::pipeline_status::off || is_idle() ) {
+         // An escaped child or manual transaction control prevents safe rollback.
+         invalidate();
+         return false;
+      }
+      // An exception from another connection must not replay a healthy transaction.
+      const bool failed = transaction_status() == pq::transaction_status::error && tr.use_count() == 1;
+      tr->rollback();
+      return failed;
+   }
+
    auto connection::pipeline() -> std::shared_ptr< pq::pipeline >
    {
       return direct()->pipeline();

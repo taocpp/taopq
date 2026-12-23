@@ -74,6 +74,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     prepared
     recovery
     result
+    retry_transaction
     row
     single_row_mode
     sql_diagnostics

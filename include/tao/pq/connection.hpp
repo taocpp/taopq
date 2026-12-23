@@ -18,6 +18,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -49,6 +50,7 @@
 #include <tao/pq/text_type.hpp>
 #include <tao/pq/transaction.hpp>
 #include <tao/pq/transaction_base.hpp>
+#include <tao/pq/transaction_retry_options.hpp>
 #include <tao/pq/transaction_status.hpp>
 
 namespace tao::pq
@@ -121,6 +123,69 @@ namespace tao::pq
       [[nodiscard]] auto quote_identifier_impl( std::span< const std::string_view > identifiers ) const -> std::string;
 
       [[nodiscard]] auto attempt_rollback() const noexcept -> bool;
+
+      [[nodiscard]] auto cleanup_attempt( const std::shared_ptr< pq::transaction >& tr ) -> bool;
+
+      template< typename Source, typename F >
+      static auto retry_transaction_impl( const std::shared_ptr< Source >& source, F& f, transaction_retry_options&& options )
+      {
+         const auto [ max_attempts, isolation, access, on_retry ] = std::move( options );
+         if( max_attempts == 0 ) {
+            throw std::invalid_argument( "max_attempts must be positive" );
+         }
+         constexpr bool pooled = std::is_same_v< Source, connection_pool >;
+         for( std::size_t attempt = 1;; ++attempt ) {
+            // Acquisition and START failures are outside the replay boundary.
+            std::shared_ptr< connection > c;
+            if constexpr( pooled ) {
+               c = source->connection();
+            }
+            else {
+               c = source;
+            }
+            const auto tr = c->transaction( isolation, access );
+            tr->m_managed = true;
+            const auto commit = [ & ] {
+               if( tr.use_count() != 1 ) {
+                  throw std::logic_error( "transaction retained beyond retry callback" );
+               }
+               tr->m_managed = false;
+               tr->commit();
+            };
+            const auto retry = [ & ]( const sql_error& e ) {
+               if( !c->cleanup_attempt( tr ) || attempt == max_attempts || ( !pooled && !c->is_open() ) ) {
+                  throw;
+               }
+               c.reset();  // Return the checkout before the application waits or logs.
+               if( on_retry ) {
+                  on_retry( attempt, e );
+               }
+            };
+            try {
+               if constexpr( std::is_void_v< internal::retry_result< F > > ) {
+                  std::invoke( f, tr );
+                  commit();
+                  return;
+               }
+               else {
+                  using value_type = std::remove_cv_t< internal::retry_result< F > >;
+                  auto&& value = std::invoke( f, tr );
+                  commit();
+                  return value_type( std::move( value ) );
+               }
+            }
+            catch( const serialization_failure& e ) {
+               retry( e );
+            }
+            catch( const deadlock_detected& e ) {
+               retry( e );
+            }
+            catch( ... ) {
+               (void)c->cleanup_attempt( tr );
+               throw;
+            }
+         }
+      }
 
       void send_params( const internal::statement statement,
                         const int n_params,
@@ -392,6 +457,12 @@ namespace tao::pq
       [[nodiscard]] auto transaction() -> std::shared_ptr< pq::transaction >;
       [[nodiscard]] auto transaction( const access_mode am, const isolation_level il = isolation_level::default_isolation_level ) -> std::shared_ptr< pq::transaction >;
       [[nodiscard]] auto transaction( const isolation_level il, const access_mode am = access_mode::default_access_mode ) -> std::shared_ptr< pq::transaction >;
+
+      template< internal::retry_callable F >
+      auto retry_transaction( F&& f, transaction_retry_options options = {} )
+      {
+         return pq::connection::retry_transaction_impl( shared_from_this(), f, std::move( options ) );
+      }
 
       [[nodiscard]] auto pipeline() -> std::shared_ptr< pq::pipeline >;
 

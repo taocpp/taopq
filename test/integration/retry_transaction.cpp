@@ -1,0 +1,377 @@
+// Copyright (c) 2026 Daniel Frey and Dr. Colin Hirsch
+// Distributed under the Boost Software License, Version 1.0.
+// (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
+
+#include "utils/getenv.hpp"
+#include "utils/macros.hpp"
+#include "utils/run.hpp"
+
+#include <cstddef>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+#include <libpq-fe.h>
+
+#include <tao/pq.hpp>
+
+namespace
+{
+   using namespace tao::pq;
+   using handle = std::shared_ptr< transaction >;
+
+   template< typename F >
+   concept accepted = requires( connection& c, connection_pool& pool, F f ) {
+      c.retry_transaction( f );
+      pool.retry_transaction( f );
+   };
+
+   struct throwing_move
+   {
+      throwing_move( const throwing_move& ) = delete;
+      throwing_move( throwing_move&& ) noexcept( false );
+      void operator=( const throwing_move& ) = delete;
+      void operator=( throwing_move&& ) = delete;
+      ~throwing_move() = default;
+   };
+
+   static_assert( accepted< void( const handle& ) > );
+   static_assert( accepted< result( const handle& ) > );
+   static_assert( accepted< std::unique_ptr< int >( handle ) > );
+   static_assert( !accepted< void() > );
+   static_assert( !accepted< void( handle& ) > );
+   static_assert( !accepted< int&( const handle& ) > );
+   static_assert( !accepted< int&&( const handle& ) > );
+   static_assert( !accepted< throwing_move( const handle& ) > );
+
+   template< typename Exception >
+   void expect( const auto& operation )
+   {
+      try {
+         (void)operation();
+      }
+      catch( const Exception& ) {
+         return;
+      }
+      TEST_FAILED;
+   }
+
+   constexpr auto fail = "DO $$ BEGIN RAISE EXCEPTION 'conflict' USING ERRCODE = '40001', DETAIL = 'retry test'; END $$";
+
+   void check_options( connection& c )
+   {
+      const auto pid = c.backend_pid();
+      std::size_t attempts = 0;
+      std::size_t retries = 0;
+      const auto value = c.retry_transaction(
+         [ &, counter = std::make_unique< int >( 0 ) ]( const handle& tr ) mutable {
+            ++attempts;
+            ++*counter;
+            TEST_ASSERT( tr->connection()->backend_pid() == pid );
+            TEST_ASSERT( tr->execute( "SHOW transaction_isolation" ).as< std::string >() == "serializable" );
+            TEST_ASSERT( tr->execute( "SHOW transaction_read_only" ).as< std::string >() == "on" );
+            if( attempts == 1 ) {
+               tr->execute( fail );
+            }
+            if( attempts == 2 ) {
+               tr->execute( "DO $$ BEGIN RAISE EXCEPTION 'deadlock' USING ERRCODE = '40P01'; END $$" );
+            }
+            return std::move( counter );
+         },
+         { .isolation = isolation_level::serializable,
+           .access = access_mode::read_only,
+           .on_retry = [ & ]( std::size_t attempt, const sql_error& e ) {
+              TEST_ASSERT( c.is_idle() && attempt == attempts && attempt == ++retries );
+              TEST_ASSERT( e.sqlstate == ( attempt == 1 ? "40001" : "40P01" ) );
+           } } );
+      TEST_ASSERT( *value == 3 && attempts == 3 && retries == 2 );
+
+      // Changing the caller's options cannot alter an active retry loop.
+      transaction_retry_options options{ .max_attempts = 2, .on_retry = [ & ]( auto, const auto& ) { ++retries; } };
+      attempts = retries = 0;
+      c.retry_transaction(
+         [ & ]( const handle& tr ) {
+            if( ++attempts == 1 ) {
+               options = { .max_attempts = 1 };
+               tr->execute( fail );
+            }
+         },
+         options );
+      TEST_ASSERT( attempts == 2 && retries == 1 );
+
+      for( const std::size_t limit : { 1U, 3U } ) {
+         attempts = retries = 0;
+         try {
+            c.retry_transaction(
+               [ & ]( const handle& tr ) {
+                  ++attempts;
+                  tr->execute( fail );
+               },
+               { .max_attempts = limit, .on_retry = [ & ]( std::size_t, const sql_error& ) { ++retries; } } );
+            TEST_FAILED;
+         }
+         catch( const serialization_failure& e ) {
+            TEST_ASSERT( e.sqlstate == "40001" && e.diagnostics.detail == "retry test" );
+         }
+         TEST_ASSERT( attempts == limit && retries == limit - 1 && c.is_idle() );
+      }
+   }
+
+   template< typename E >
+   void check_once( connection& c, const auto& work )
+   {
+      int attempts = 0;
+      expect< E >( [ & ] {
+         c.retry_transaction(
+            [ & ]( const handle& tr ) {
+               ++attempts;
+               work( tr );
+            },
+            { .on_retry = []( auto, const auto& ) { TEST_FAILED; } } );
+      } );
+      TEST_ASSERT( attempts == 1 && c.is_idle() );
+   }
+
+   void check_failures( connection& c, connection& other )
+   {
+      check_once< statement_completion_unknown >( c, []( const handle& tr ) { tr->execute( "DO $$ BEGIN RAISE EXCEPTION 'unknown' USING ERRCODE = '40003'; END $$" ); } );
+      check_once< unique_violation >( c, []( const handle& tr ) { tr->execute( "DO $$ BEGIN RAISE EXCEPTION 'duplicate' USING ERRCODE = '23505'; END $$" ); } );
+      check_once< query_canceled >( c, []( const handle& tr ) { tr->execute( "DO $$ BEGIN RAISE EXCEPTION 'cancelled' USING ERRCODE = '57014'; END $$" ); } );
+      check_once< serialization_failure >( c, [ & ]( const handle& ) { other.execute( fail ); } );
+      check_once< int >( c, []( const handle& ) { throw 42; } );
+      check_once< commit_rolled_back >( c, []( const handle& tr ) { expect< serialization_failure >( [ & ] { tr->execute( fail ); } ); } );
+      check_once< std::logic_error >( c, []( const handle& tr ) { tr->commit(); } );
+      check_once< std::logic_error >( c, []( const handle& tr ) { tr->rollback(); } );
+      check_once< std::logic_error >( c, []( const handle& tr ) { tr->send( "SELECT 42" ); } );
+      handle retained;
+      check_once< std::logic_error >( c, [ & ]( const handle& tr ) { retained = tr; } );
+      TEST_ASSERT( !retained->connection() );
+
+      int attempts = 0;
+      expect< deadlock_detected >( [ & ] {
+         c.retry_transaction(
+            [ & ]( const handle& tr ) {
+               ++attempts;
+               tr->execute( fail );
+            },
+            { .on_retry = []( auto, const auto& ) { throw deadlock_detected( "callback failed", "40P01" ); } } );
+      } );
+      TEST_ASSERT( attempts == 1 && c.is_idle() );
+      const auto parent = c.transaction();
+      expect< std::logic_error >( [ & ] { c.retry_transaction( []( const handle& ) { TEST_FAILED; } ); } );
+      parent->rollback();
+   }
+
+   void check_conflict( connection& c, connection& other )
+   {
+      // The competitor commits between the snapshot read and the first update.
+      c.execute( "DROP TABLE IF EXISTS tao_retry_test" );
+      c.execute( "CREATE TABLE tao_retry_test (n INTEGER)" );
+      c.execute( "INSERT INTO tao_retry_test VALUES (1)" );
+      int attempts = 0;
+      const auto r = c.retry_transaction(
+         [ & ]( const handle& tr ) {
+            ++attempts;
+            const auto n = tr->execute( "SELECT n FROM tao_retry_test" ).as< int >();
+            if( attempts == 1 ) {
+               TEST_ASSERT( n == 1 );
+               other.execute( "UPDATE tao_retry_test SET n = 20" );
+            }
+            return tr->execute( "UPDATE tao_retry_test SET n = $1 RETURNING n", n + 1 );
+         },
+         { .isolation = isolation_level::serializable } );
+      TEST_ASSERT( attempts == 2 && r.as< int >() == 21 );
+      TEST_ASSERT( other.execute( "SELECT n FROM tao_retry_test" ).as< int >() == 21 );
+      c.execute( "DROP TABLE tao_retry_test" );
+   }
+
+   void check_pool( const std::string& info )
+   {
+      int initialized = 0;
+      const auto failing = connection_pool::create( info, { .initialize = [ & ]( connection& c ) {
+                                                       ++initialized;
+                                                       c.execute( fail );
+                                                    } } );
+      expect< serialization_failure >( [ & ] { failing->retry_transaction( []( const handle& ) { TEST_FAILED; } ); } );
+      TEST_ASSERT( initialized == 1 && failing->empty() );
+
+      auto pool = connection_pool::create( info, { .max_connections = 1 } );
+      expect< std::invalid_argument >( [ & ] { pool->retry_transaction( []( const handle& ) { TEST_FAILED; }, { .max_attempts = 0 } ); } );
+      TEST_ASSERT( pool->statistics().total() == 0 );
+      {
+         const auto checkout = pool->connection();
+         expect< pool_exhausted >( [ & ] { pool->retry_transaction( []( const handle& ) { TEST_FAILED; } ); } );
+      }
+      const std::weak_ptr weak = pool;
+      std::weak_ptr< connection > checkout;
+      int attempts = 0;
+      pool->retry_transaction(
+         [ & ]( const handle& tr ) {
+            TEST_ASSERT( !weak.expired() && checkout.expired() );
+            checkout = tr->connection();
+            if( ++attempts == 1 ) {
+               pool.reset();
+               tr->execute( fail );
+            }
+            const auto child = tr->subtransaction();
+            child->execute( "SELECT 42" );
+            child->commit();
+         },
+         { .on_retry = [ & ]( auto, const auto& ) {
+            TEST_ASSERT( checkout.expired() && weak.lock()->attached() == 0 );
+            TEST_ASSERT( weak.lock()->execute( "SELECT 42" ).as< int >() == 42 );
+         } } );
+      TEST_ASSERT( attempts == 2 && weak.expired() && checkout.expired() );
+   }
+
+   void reject_commit( const handle& tr )
+   {
+      tr->execute( "CREATE TEMP TABLE retry_deferred (id integer)" );
+      tr->execute( "CREATE FUNCTION pg_temp.reject_retry() RETURNS trigger LANGUAGE plpgsql AS $$ "
+                   "BEGIN RAISE EXCEPTION 'commit conflict' USING ERRCODE = '40001'; END $$" );
+      tr->execute( "CREATE CONSTRAINT TRIGGER reject_retry AFTER INSERT ON retry_deferred "
+                   "DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION pg_temp.reject_retry()" );
+      tr->execute( "INSERT INTO retry_deferred VALUES (1)" );
+   }
+
+   void break_cleanup( connection& c )
+   {
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.get_result.result = [ &, injected = false ]( const auto&, const PGresult* result ) mutable {
+         if( result && !std::exchange( injected, true ) ) {
+            // Leave an extra response after the confirmed COMMIT outcome.
+            auto* raw = c.underlying_raw_ptr();
+            TEST_ASSERT( PQgetResult( raw ) == nullptr );
+            TEST_ASSERT( PQsendQuery( raw, "SELECT 1" ) == 1 );
+         }
+      };
+      c.set_log_handler( logger );
+   }
+
+   void check_commit( const std::string& info )
+   {
+      for( const bool cleanup_failure : { false, true } ) {
+         const auto pool = connection_pool::create( info, { .max_connections = 1 } );
+         int attempts = 0;
+         int retries = 0;
+         std::weak_ptr< int > provisional;
+         const auto value = pool->retry_transaction(
+            [ & ]( const handle& tr ) {
+               if( ++attempts == 1 ) {
+                  reject_commit( tr );
+                  if( cleanup_failure ) {
+                     break_cleanup( *tr->connection() );
+                  }
+               }
+               auto v = std::make_shared< int >( attempts );
+               provisional = v;
+               return v;
+            },
+            { .on_retry = [ & ]( std::size_t n, const sql_error& e ) {
+               ++retries;
+               TEST_ASSERT( n == 1 && e.sqlstate == "40001" && e.diagnostics.message_primary == "commit conflict" );
+               TEST_ASSERT( provisional.expired() && pool->attached() == 0 && pool->empty() == cleanup_failure );
+            } } );
+         TEST_ASSERT( retries == 1 && *value == 2 && attempts == 2 );
+
+         // A confirmed success survives a subsequent cleanup failure.
+         const auto result = pool->retry_transaction( []( const handle& tr ) {
+            break_cleanup( *tr->connection() );
+            return 42;
+         } );
+         TEST_ASSERT( result == 42 && pool->empty() );
+      }
+
+      auto c = connection::create( info );
+      expect< serialization_failure >( [ & ] {
+         c->retry_transaction(
+            []( const handle& tr ) {
+               reject_commit( tr );
+               break_cleanup( *tr->connection() );
+            },
+            { .on_retry = []( auto, const auto& ) { TEST_FAILED; } } );
+      } );
+      TEST_ASSERT( !c->is_open() );
+
+      c = connection::create( info );
+      const std::weak_ptr weak = c;
+      int calls = 0;
+      c->retry_transaction( [ & ]( const handle& tr ) {
+         c.reset();
+         TEST_ASSERT( !weak.expired() );
+         if( ++calls == 1 ) {
+            reject_commit( tr );
+         }
+      } );
+      TEST_ASSERT( calls == 2 && weak.expired() );
+   }
+
+   void check_interruption( const std::string& info )
+   {
+      const auto pool = connection_pool::create( info );
+      // Even a retryable exception nested in an unknown outcome is never replayed.
+      int commits = 0;
+      expect< transaction_outcome_unknown >( [ & ] {
+         pool->retry_transaction( [ & ]( const handle& tr ) {
+            ++commits;
+            tr->connection()->set_poll_callback( []( int, bool, int ) -> poll::status {
+               throw serialization_failure( "poll failure", "40001" );
+            } );
+         } );
+      } );
+      TEST_ASSERT( commits == 1 && pool->empty() );
+
+      for( const bool commit : { false, true } ) {
+         int attempts = 0;
+         const auto operation = [ & ] {
+            pool->retry_transaction( [ & ]( const handle& tr ) {
+               ++attempts;
+               tr->connection()->set_poll_callback( []( int, bool, int ) { return poll::status::timeout; } );
+               if( !commit ) {
+                  tr->execute( "SELECT 1" );
+               }
+            } );
+         };
+         if( commit ) {
+            expect< transaction_outcome_unknown >( operation );
+         }
+         else {
+            expect< timeout_reached >( operation );
+         }
+         TEST_ASSERT( pool->empty() && attempts == 1 );
+      }
+      int attempts = 0;
+      expect< timeout_reached >( [ & ] {
+         pool->retry_transaction( [ & ]( const handle& tr ) {
+            ++attempts;
+            try {
+               tr->execute( fail );
+            }
+            catch( const serialization_failure& ) {
+               tr->connection()->set_poll_callback( []( int, bool, int ) { return poll::status::timeout; } );
+               throw;
+            }
+         } );
+      } );
+      TEST_ASSERT( pool->empty() && attempts == 1 );
+   }
+
+   void run()
+   {
+      const auto info = internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+      const auto c = connection::create( info );
+      const auto other = connection::create( info );
+      check_options( *c );
+      check_failures( *c, *other );
+      check_conflict( *c, *other );
+      check_pool( info );
+      check_commit( info );
+      check_interruption( info );
+   }
+}  // namespace
+
+auto main() -> int
+{
+   return tao::pq::internal::run_test( run );
+}

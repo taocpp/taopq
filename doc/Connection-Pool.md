@@ -104,6 +104,9 @@ namespace tao::pq
       // open one new idle connection
       auto add_connection() -> bool;
 
+      template< typename F >
+      auto retry_transaction( F&& f, transaction_retry_options options = {} );
+
       // direct statement execution
       template< statement_type S, parameter_type... As >
       auto execute( S&& statement, As&&... as ) -> result;
@@ -591,7 +594,10 @@ After the statement was executed, the temporary connection is returned to the po
 `connection_pool::execute()` validates SQL and copies [string views](Statement.md#string-views) before checkout.
 Keep [borrowed SQL text](Statement.md#statement-types) and [prepared statement identifiers](Statement.md#prepared-statements) unchanged throughout the call, including during initialization.
 A prepared name resolves on whichever session the pool lends for that call. Use [initialization](#initializing-new-connections) to provide the same definition on every session, or borrow a single connection for both preparation and execution.
-A missing name raises `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`). The pool never retries on a different session.
+A missing name raises `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`). This `execute()` call never retries on a different session.
+
+For a replayable unit of work, [`pool->retry_transaction()`](Transaction.md#retrying-transactions) borrows a connection for each attempt and releases it before the retry callback.
+The next attempt can use a different session. Pool exhaustion, initialization errors and validation failures propagate without retry.
 
 ## Cleanup
 

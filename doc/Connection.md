@@ -209,6 +209,9 @@ namespace tao::pq
                         const access_mode am = access_mode::default_access_mode )
          -> std::shared_ptr< pq::transaction >;
 
+      template< typename F >
+      auto retry_transaction( F&& f, transaction_retry_options options = {} );
+
       auto pipeline() -> std::shared_ptr< pq::pipeline >;
       void send_flush_request();
       void pipeline_sync();
@@ -502,6 +505,8 @@ auto tao::pq::connection::transaction( const tao::pq::access_mode am,
 You may specify two optional parameters, the [isolation level➚](https://www.postgresql.org/docs/current/transaction-iso.html) and the [access mode➚](https://www.postgresql.org/docs/current/sql-set-transaction.html).
 
 When `tao::pq::isolation_level::default_isolation_level` or `tao::pq::access_mode::default_access_mode` are used the transaction inherits its isolation level or access mode from the session, as described in the [PostgreSQL documentation➚](https://www.postgresql.org/docs/current/sql-set-transaction.html).
+
+Use [`retry_transaction()`](Transaction.md#retrying-transactions) to run a callable in a new transaction and retry serialization failures or deadlocks on this same connection.
 
 ## Executing Statements
 

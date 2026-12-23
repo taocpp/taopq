@@ -91,6 +91,97 @@ Once taoPQ attempts to send `START TRANSACTION` or `SAVEPOINT`, it requires a su
 If any step fails, taoPQ closes the connection and propagates the original exception. No transaction object is returned.
 An existing parent then refers to a closed connection. The pool discards the connection on return.
 
+## Retrying Transactions
+
+Use `retry_transaction()` on a connection or pool when the **entire operation is safe to repeat**.
+Each attempt starts a new top-level database transaction, calls your function and commits if the function returns normally.
+A serialization failure or deadlock can cause taoPQ to run the function again, including all reads and decisions that determine what to write.
+Ordinary `execute()`, `transaction()` and `commit()` calls never opt you into retries.
+
+For example, this function reads the latest value on each attempt. The caller receives the new value only after a confirmed commit.
+
+```c++
+namespace pq = tao::pq;
+
+const int updated = connection->retry_transaction(
+   []( const std::shared_ptr< pq::transaction >& tr ) {
+      const auto n = tr->execute( "SELECT n FROM counters WHERE id = 1" ).as< int >();
+      return tr->execute( "UPDATE counters SET n = $1 WHERE id = 1 RETURNING n", n + 1 ).as< int >();
+   },
+   { .isolation = pq::isolation_level::serializable } );
+```
+
+If you only need to increment a counter, PostgreSQL can also do it in a single statement. The pool version accepts the same options and supports a function returning `void`.
+
+```c++
+pool->retry_transaction(
+   []( const auto& tr ) {
+      tr->execute( "UPDATE counters SET n = n + 1 WHERE id = 1" );
+   },
+   { .max_attempts = 5,
+     .on_retry = []( std::size_t attempt, const tao::pq::sql_error& e ) {
+        std::cerr << "Attempt " << attempt << " failed with SQLSTATE " << e.sqlstate << '\n';
+     } } );
+```
+
+### Options and ownership
+
+Include `<tao/pq.hpp>` for the complete API. The options aggregate is also available in `<tao/pq/transaction_retry_options.hpp>`.
+
+```c++
+namespace tao::pq
+{
+   struct transaction_retry_options
+   {
+      std::size_t max_attempts = 3;
+      isolation_level isolation = isolation_level::default_isolation_level;
+      access_mode access = access_mode::default_access_mode;
+      std::function< void( std::size_t, const sql_error& ) > on_retry = {};
+   };
+}
+```
+
+* `max_attempts` includes the first attempt. One gives automatic transaction management without replay. Zero throws `std::invalid_argument` before checkout or transaction creation.
+* Each attempt uses the specified [isolation and access modes](Connection.md#creating-a-database-transaction). The defaults inherit the session settings.
+* Options are passed by value. Passing an lvalue copies the options and its callback. Changing the original options during execution leaves the active call unchanged.
+* The helper borrows the work callable for the synchronous call and invokes the same object as an lvalue each time. Move-only callables are supported. Captured state persists across attempts.
+* The argument is a borrowed `const std::shared_ptr< tao::pq::transaction >&`. You may copy the pointer during the invocation. Release all copies before returning, including any held by child operations. Do not retain a pool checkout obtained through the transaction.
+* Return `void` or a value that can be moved and destroyed without throwing. References and potentially throwing moves are rejected at compile time. Move-only values and `tao::pq::result` work. A failed commit discards the provisional value. Pointers and views must still refer to live storage after the attempt ends.
+
+`connection::retry_transaction()` keeps the same connection alive throughout the call. The [usual start conditions](#construction-and-failure-guarantees) apply. It never reconnects.
+`connection_pool::retry_transaction()` keeps the pool alive, borrows a connection for each attempt and releases its checkout before calling `on_retry`.
+A later attempt can use another session. Avoid relying on temporary tables, session settings or prepared statements unless you arrange for them on every checkout.
+
+### Failure and replay rules
+
+Only `tao::pq::serialization_failure` (`40001`) and `tao::pq::deadlock_detected` (`40P01`) qualify for replay.
+Let these exceptions escape the work function. For an error during the work, the managed transaction must be in PostgreSQL's failed state and rollback must succeed.
+An exception from an unrelated connection while the managed transaction remains healthy, or an error already recovered by rolling back a savepoint, propagates without replay.
+
+| Failure | Behaviour |
+|---|---|
+| Checkout, initialization or transaction start fails | Propagate immediately, before invoking the work. |
+| Eligible error during work | Roll back, then retry if attempts remain. A rollback failure closes the connection and propagates the cleanup exception instead. |
+| PostgreSQL rejects the commit with an eligible error | The transaction has ended. Retry if attempts remain. If cleanup closed the connection, only the pool can retry on another checkout. |
+| Commit confirmed, subsequent cleanup fails | Return success and discard the connection. |
+| [Uncertain commit](Error-Handling.md#taopqtransaction_outcome_unknown) | Propagate immediately, even when the nested exception would otherwise qualify. |
+| Other exceptions, including cancellation, timeouts, constraint violations and `commit_rolled_back` | Clean up any remaining transaction and propagate without replay. |
+
+When the limit is reached, the last SQL exception propagates with its original diagnostics.
+If a retry is scheduled, `on_retry` runs synchronously after cleanup and before the next checkout or transaction start.
+It receives the one-based number of the failed attempt and a reference to the exception valid for the callback only.
+Copy any diagnostics you need later. Throwing from `on_retry` stops the loop and propagates that exception.
+There is no built-in delay or overall deadline. Use the callback for logging, backoff or checking a deadline between attempts. Individual [operation timeouts](Connection.md#timeouts) still apply.
+
+The helper owns the top-level transaction. Calling its `commit()` or `rollback()` inside the work throws `std::logic_error`.
+You can use savepoints, COPY and pipelines. Finish them and read all pending results before returning.
+Returning with another owner of the managed transaction throws `std::logic_error`. An unfinished child or manual pipeline can prevent rollback and force the connection to close.
+Do not issue manual transaction control SQL or change the transaction through the native pointer. These operations bypass the ownership checks.
+
+**Keep external effects out of the replayable function.** Rollback cannot undo an email, a write on another connection, consumption of an input stream or a change to captured C++ state.
+PostgreSQL sequence increments also survive rollback. Defer external work until the helper returns or make it safe to repeat.
+See [Retry decisions](Error-Handling.md#retry-decisions) for application-specific conflicts and uncertain outcomes.
+
 ## Statement Execution
 
 Both `execute()` and `send()` accept SQL strings or [prepared identifiers](Statement.md#prepared-statements). This also applies to `send()` on a pipeline. All three follow the same [parameter count rules](Statement.md#positional-parameters).

@@ -267,6 +267,9 @@ namespace tao::pq
    void transaction::check_finish() const
    {
       check_current_transaction();
+      if( m_managed ) {
+         throw std::logic_error( "cannot finish a transaction managed by retry_transaction()" );
+      }
       if( m_connection->is_open() ) {
          if( in_pipeline() ) {
             throw std::logic_error( "cannot finish transaction in pipeline mode" );

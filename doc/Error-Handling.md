@@ -404,7 +404,7 @@ pl->finish();
 
 ### Retry decisions
 
-taoPQ does not automatically retry database operations. When a retry is appropriate, start a new transaction and repeat the application logic that chose the SQL and its parameters. Include the commit in the attempt. See [PostgreSQL's serialization failure guidance](https://www.postgresql.org/docs/17/mvcc-serialization-failure-handling.html).
+Only [`retry_transaction()`](Transaction.md#retrying-transactions) automatically retries a transaction. It handles serialization failures and deadlocks within a bounded number of attempts. Other operations propagate failures directly. When a retry is appropriate, start a new transaction and repeat the application logic that chose the SQL and its parameters. Include the commit in the attempt. See [PostgreSQL's serialization failure guidance](https://www.postgresql.org/docs/17/mvcc-serialization-failure-handling.html).
 
 | Failure | Retry guidance |
 |---|---|

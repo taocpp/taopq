@@ -33,6 +33,8 @@ namespace tao::pq
       friend class table_writer;
 
       [[nodiscard]] static auto acquire_guard( const std::shared_ptr< transaction >& parent ) -> std::shared_ptr< transaction >;
+      bool m_managed = false;
+
       void check_finish() const;
       [[nodiscard]] auto get_execute_result( internal::deadline end ) -> result;
       void rollback_impl();
