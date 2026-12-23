@@ -6,16 +6,14 @@
 #define TAO_PQ_ROW_HPP
 
 #include <cstddef>
-#include <format>
 #include <optional>
 #include <ranges>
 #include <string>
 #include <tuple>
 #include <utility>
 
-#include <tao/pq/exception.hpp>
 #include <tao/pq/field.hpp>
-#include <tao/pq/internal/demangle.hpp>
+#include <tao/pq/internal/check_columns.hpp>
 #include <tao/pq/internal/view_iterator.hpp>
 #include <tao/pq/is_aggregate.hpp>
 #include <tao/pq/result_traits.hpp>
@@ -154,9 +152,7 @@ namespace tao::pq
       template< result_type T >
       [[nodiscard]] auto as() const -> T
       {
-         if( result_traits_size< T > != m_columns ) {
-            throw result_error( std::format( "datatype '{}' requires {} columns, but row/slice has {} columns", internal::demangle< T >(), result_traits_size< T >, m_columns ) );
-         }
+         internal::check_columns< T >( m_columns, "row/slice" );
          return get< T >( 0 );
       }
 

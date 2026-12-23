@@ -60,9 +60,27 @@ namespace
       TEST_ASSERT( !row[ 1 ].template optional< int >() );
    }
 
+   void check_empty_results( tao::pq::connection& connection )
+   {
+      const auto one = connection.execute( "SELECT 1 WHERE FALSE" );
+      TEST_ASSERT( one.vector< std::optional< int > >().empty() );
+      check_exception< tao::pq::result_error >( [ & ] { return one.optional< std::pair< int, int > >(); } );
+      check_exception< tao::pq::result_error >( [ & ] { return one.map< int, int >(); } );
+
+      const auto two = connection.execute( "SELECT 1, 2 WHERE FALSE" );
+      TEST_ASSERT( !two.optional< std::pair< int, int > >() );
+      TEST_ASSERT( two.map< int, int >().empty() );
+      check_exception< tao::pq::result_error >( [ & ] { return two.optional< int >(); } );
+      check_exception< tao::pq::result_error >( [ & ] { return two.vector< std::optional< int > >(); } );
+
+      const auto command = connection.execute( "RESET application_name" );
+      check_exception< tao::pq::result_error >( [ & ] { return command.optional< int >(); } );
+   }
+
    void run()
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+      check_empty_results( *connection );
 
       const auto nulls = connection->execute( "SELECT NULL" );
       TEST_ASSERT( connection->execute( "SELECT NULL" ).is_null( 0, 0 ) );

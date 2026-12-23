@@ -196,7 +196,7 @@ namespace
       TEST_ASSERT( command.empty() );
       TEST_ASSERT( command.begin() == command.end() );
       TEST_ASSERT( command.rbegin() == command.rend() );
-      TEST_ASSERT( command.vector< int >().empty() );
+      TEST_THROWS( command.vector< int >() );
       TEST_THROWS( command.at( 0 ) );
 
       const auto rows = c->execute( "VALUES (1, 2, 3, 4), (5, 6, 7, 8), (9, 10, 11, 12)" );

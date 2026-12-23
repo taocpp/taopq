@@ -21,6 +21,7 @@
 
 #include <libpq-fe.h>
 
+#include <tao/pq/internal/check_columns.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/internal/statement.hpp>
 #include <tao/pq/internal/view_iterator.hpp>
@@ -187,6 +188,8 @@ namespace tao::pq
       [[nodiscard]] auto as_container() -> T
       {
          const internal::recursion_guard operation( m_busy, "recursive COPY reader operation" );
+         check_text_format();
+         internal::check_columns< typename T::value_type >( m_columns, "table_reader" );
          T nrv;
          while( get_row_impl() ) {
             nrv.insert( nrv.end(), row().as< typename T::value_type >() );

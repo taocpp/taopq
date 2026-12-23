@@ -182,6 +182,10 @@ Failed access does not advance the reader or change the buffered data.
 ### Recovering from read errors
 
 COPY is forward-only. If `vector()` or another container conversion throws, it destroys the container it was building. Rows already consumed cannot be replayed. A subsequent container conversion starts at the next unread row.
+Before constructing the container or reading any data, the reader checks that the container's `value_type` expects exactly the number of columns announced by COPY.
+This check applies even to an empty stream and after completion or cancellation.
+A mismatch throws `tao::pq::result_error` and leaves the reader unchanged. The current row and its borrowed values remain valid, and you can retry with a matching type without losing any unread rows.
+
 If constructing the container throws, collection has consumed no rows. If converting or inserting an element throws, the parsed row remains available through `row()`.
 If you process rows in a loop, any work you completed before the exception remains your responsibility.
 

@@ -20,6 +20,7 @@
 #include <string_view>
 #include <tuple>
 #include <typeinfo>
+#include <utility>
 #include <vector>
 
 #include <tao/pq.hpp>
@@ -388,6 +389,30 @@ namespace
       TEST_ASSERT( !std::get< 2 >( values ) );
    }
 
+   void check_collection_columns( tao::pq::connection& connection )
+   {
+      const auto tr = connection.direct();
+      tao::pq::table_reader empty( tr, "COPY (SELECT 1, 2 WHERE FALSE) TO STDOUT" );
+      expect_exception< tao::pq::result_error >( [ & ] { std::ignore = empty.vector< int >(); } );
+      TEST_ASSERT( empty.map< int, int >().empty() );
+      expect_exception< tao::pq::result_error >( [ & ] { std::ignore = empty.vector< int >(); } );
+
+      tao::pq::table_reader reader( tr, "COPY (VALUES (1), (2)) TO STDOUT" );
+      expect_exception< tao::pq::result_error >( [ & ] { std::ignore = reader.map< int, int >(); } );
+      TEST_ASSERT( !reader.has_row() );
+      TEST_ASSERT( reader.get_row() );
+      const auto first = reader.row().as< std::string_view >();
+      expect_exception< tao::pq::result_error >( [ & ] { std::ignore = reader.map< int, int >(); } );
+      TEST_ASSERT( reader.row().as< int >() == 1 );
+      TEST_ASSERT( first == "1" );
+      TEST_ASSERT( reader.vector< int >() == std::vector< int >{ 2 } );
+
+      tao::pq::table_reader cancelled( tr, "COPY (SELECT 1) TO STDOUT" );
+      cancelled.cancel();
+      expect_exception< tao::pq::result_error >( [ & ] { std::ignore = cancelled.map< int, int >(); } );
+      TEST_ASSERT( cancelled.vector< int >().empty() );
+   }
+
    void check_binary_copy( tao::pq::connection& connection )
    {
       const auto tr = connection.transaction();
@@ -409,6 +434,7 @@ namespace
       reject( [ & ] { std::ignore = reader.get_row(); } );
       reject( [ & ] { std::ignore = reader.begin(); } );
       reject( [ & ] { std::ignore = reader.vector< int >(); } );
+      reject( [ & ] { std::ignore = reader.map< int, int >(); } );
 
       // Rejected typed reads must leave the entire binary stream available.
       std::string data;
@@ -509,6 +535,7 @@ namespace
       check_poll_reentry( *connection );
       check_row_access( *connection );
       check_utf8_copy( *connection );
+      check_collection_columns( *connection );
       check_binary_copy( *connection );
       check_parse_recovery( *connection );
       check_parse_and_cleanup_failure( *connection );

@@ -22,6 +22,7 @@
 #include <libpq-fe.h>
 
 #include <tao/pq/exception.hpp>
+#include <tao/pq/internal/check_columns.hpp>
 #include <tao/pq/internal/view_iterator.hpp>
 #include <tao/pq/result_status.hpp>
 #include <tao/pq/row.hpp>
@@ -181,6 +182,7 @@ namespace tao::pq
       {
          switch( size() ) {
             case 0:
+               internal::check_columns< T >( m_columns, "result" );
                return std::nullopt;
 
             case 1:
@@ -219,6 +221,7 @@ namespace tao::pq
          requires result_type< typename T::value_type >
       [[nodiscard]] auto as_container() const& -> T
       {
+         internal::check_columns< typename T::value_type >( m_columns, "result" );
          T nrv;
          if constexpr( requires { nrv.reserve( size() ); } ) {
             nrv.reserve( size() );

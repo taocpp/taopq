@@ -14,8 +14,17 @@ Again custom types can be added with custom conversion functions.
 ## Expected rows and columns
 
 `result::as<T>()` requires exactly one row. `result::optional<T>()` accepts zero or one row and returns `std::nullopt` for zero rows.
-For a returned row, both require the number of columns expected by `T`. The same column check applies to `row::as<T>()` and `table_row::as<T>()`, including slices.
+Both require the number of columns expected by `T`, even when `optional<T>()` returns `std::nullopt`. The same column check applies to `row::as<T>()` and `table_row::as<T>()`, including slices.
+Container conversions such as `vector()` and `map()` check the column count against the container's `value_type` before constructing the container, even for an empty result.
 A count mismatch throws [`tao::pq::result_error`](Error-Handling.md#result-errors).
+
+```c++
+const auto rows = connection->execute( "SELECT 1, 2 WHERE FALSE" );
+const auto pairs = rows.vector< std::pair< int, int > >();  // Empty vector.
+const auto value = rows.optional< int >();                  // Throws result_error.
+```
+
+Commands without a result set have zero columns, so `optional<int>()` and `vector<int>()` both throw. Use `rows_affected()` when the command reports an affected row count.
 
 An empty result and a row containing SQL NULL are different. For example, `result::optional<int>()` throws `tao::pq::conversion_error` for one row containing NULL.
 Use `result::as<std::optional<int>>()` for exactly one row with a nullable integer.
