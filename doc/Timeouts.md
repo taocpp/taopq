@@ -42,12 +42,37 @@ connection->reset_timeout();
 ```
 
 The setting persists until changed or reset. Each synchronous operation snapshots it and uses one steady-clock deadline across its waits and retries.
-For example, `execute()` takes its timeout before submission. With separate `send()` and `get_result()` calls, each `get_result()` normally starts its own timeout.
+For example, `execute()` takes its timeout before submission. With separate `send()` and `get_result()` calls, each `get_result()` starts its own timeout, including when reading successive rows or chunks.
 See [statement execution](Transaction.md#statement-execution) and [connection timeouts](Connection.md#timeouts).
 
 **Zero means different things on the client and server.** In taoPQ, zero or a negative duration requests an immediate readiness check at each wait.
-Ready sockets can still make progress after the deadline. A final poll reporting timeout closes the connection and throws `tao::pq::timeout_reached`, subject to the [commit rules](#errors-and-recovery).
+Ready sockets can still make progress after the relative timeout elapses. A final poll reporting timeout closes the connection and throws `tao::pq::timeout_reached`, subject to the [commit rules](#errors-and-recovery).
 Use `reset_timeout()` to remove the relative limit. A socket deadline cannot interrupt conversion, callbacks or other computation.
+
+### Migrating calls that passed a start time
+
+Rebuild dependent code and remove the argument from `get_result(start)`, `pipeline::consume_sync(start)` and `consume_pipeline_sync(start)`.
+The old argument supplied the starting point for the relative timeout. It had no effect when the relative timeout was unset.
+
+For a fresh wait budget on each call, keep `set_timeout()` and call the methods without arguments.
+To count time from an earlier point across several calls, set an absolute deadline once. For example, on a fresh checkout with a five-second budget starting at `start`, use the following pattern.
+
+```c++
+using namespace std::chrono_literals;
+
+const auto start = std::chrono::steady_clock::now();
+const auto c = pool->connection( start + 5s );
+const auto pl = c->pipeline();
+pl->send( "SELECT 42" );
+pl->sync();
+const auto answer = pl->get_result().as< int >();
+pl->consume_sync();
+pl->finish();
+```
+
+For an existing connection, use `c->set_deadline( start + 5s )` if you want to set or replace its limit. The setting persists until changed, reset or returned to the pool.
+An absolute deadline also applies to buffered results. Expiry with pending work can close the connection even when a socket is ready.
+Manual `send()` and `sync()` leave timing to the caller. Check the budget before submitting work if necessary.
 
 ## Combining server and client timeouts
 

@@ -4,7 +4,6 @@
 
 #include <tao/pq/transaction_base.hpp>
 
-#include <chrono>
 #include <cstdio>
 #include <format>
 #include <memory>
@@ -106,12 +105,12 @@ namespace tao::pq
       m_connection->m_streaming_mode = m_connection->pipeline_status() == pq::pipeline_status::off;
    }
 
-   auto transaction_base::get_result( const std::chrono::steady_clock::time_point start ) -> result
+   auto transaction_base::get_result() -> result
    {
       const auto keep_alive = shared_from_this();
       check_current_transaction();
       check_pending_result( true );
-      const auto end = m_connection->operation_deadline( start );
+      const auto end = m_connection->operation_deadline();
       m_connection->check_deadline( end );
       return pq::result( read_result( std::move( m_connection->m_partial_result ), &end ).release() );
    }
@@ -208,7 +207,7 @@ namespace tao::pq
       return result;
    }
 
-   void transaction_base::consume_pipeline_sync( const std::chrono::steady_clock::time_point start )
+   void transaction_base::consume_pipeline_sync()
    {
       const auto keep_alive = shared_from_this();
       check_order();
@@ -221,7 +220,7 @@ namespace tao::pq
          throw std::logic_error( "cannot consume synchronization marker with pending command results" );
       }
 
-      const auto end = m_connection->operation_deadline( start );
+      const auto end = m_connection->operation_deadline();
       m_connection->check_deadline( end );
       const auto result = read_result( { nullptr, &PQclear }, &end );
       const auto status = PQresultStatus( result.get() );

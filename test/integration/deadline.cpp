@@ -33,6 +33,10 @@ namespace
    static_assert( noexcept( std::declval< connection& >().reset_deadline() ) );
    static_assert( noexcept( std::declval< const connection& >().deadline() ) );
 
+   static_assert( std::is_same_v< decltype( &transaction_base::get_result ), result ( transaction_base::* )() > );
+   static_assert( std::is_same_v< decltype( &transaction_base::consume_pipeline_sync ), void ( transaction_base::* )() > );
+   static_assert( std::is_same_v< decltype( &pipeline::consume_sync ), void ( pipeline::* )() > );
+
    void expect_timeout( const auto& operation )
    {
       try {
@@ -51,10 +55,9 @@ namespace
       c.set_deadline( limit );
       c.set_timeout( std::chrono::milliseconds::max() );
       const auto logger = std::make_shared< tao::pq::log >();
-      auto expected = limit;
       int results = 0;
       logger->connection.get_result.before = [ & ]( const auto&, const auto end ) {
-         TEST_ASSERT( end == expected );
+         TEST_ASSERT( end == limit );
          ++results;
       };
       logger->connection.send_query.before = [ & ]( const auto&... ) {
@@ -66,19 +69,61 @@ namespace
       TEST_ASSERT( results == 2 && c.deadline() == expired && !c.timeout() );
       expect_timeout( [ & ] { c.execute( "SELECT 1" ); } );
       c.reset_log_handler();
-      c.set_deadline( time_point::max() );
+      c.reset_deadline();
+   }
+
+   void check_retrieval( connection& c )
+   {
+      const auto limit = std::chrono::steady_clock::now() + 1h;
+      c.set_deadline( limit );
+      const auto logger = std::make_shared< tao::pq::log >();
+      const auto pl = c.pipeline();
+      pl->send( "SELECT 1" );
+      pl->send( "SELECT 2" );
+      pl->send( "SELECT 3" );
+      pl->sync();
+
+      // Changing the timeout during the first read affects only the next call.
       c.set_timeout( 1min );
-      const auto tr = c.direct();
-      tr->send( "SELECT 1" );
-      logger->connection.send_query.before = {};
+      int reads = 0;
+      std::optional< time_point > observed;
+      logger->connection.get_result.before = [ & ]( const auto&, const auto end ) {
+         if( ++reads == 1 ) {
+            c.set_timeout( 2min );
+         }
+         // The result and its trailing separator share the same deadline.
+         if( observed ) {
+            TEST_ASSERT( end == *observed );
+         }
+         observed = end;
+      };
       c.set_log_handler( logger );
-      const auto start = std::chrono::steady_clock::now();
-      expected = start + 1min;
-      TEST_ASSERT( tr->get_result( start ).as< int >() == 1 );
-      TEST_ASSERT( results == 4 && c.deadline() == time_point::max() );
+      const auto check_relative = [ & ]( const int value, const auto timeout ) {
+         observed.reset();
+         const auto before = std::chrono::steady_clock::now();
+         TEST_ASSERT( pl->get_result().as< int >() == value );
+         TEST_ASSERT( observed && *observed >= before + timeout && *observed <= std::chrono::steady_clock::now() + timeout );
+      };
+      check_relative( 1, 1min );
+      check_relative( 2, 2min );
+
+      // The earlier absolute limit now applies to the result and both markers.
+      c.set_timeout( 2h );
+      observed.reset();
+      TEST_ASSERT( pl->get_result().as< int >() == 3 );
+      pl->consume_sync();
+      TEST_ASSERT( reads == 7 && observed == limit && c.deadline() == limit );
+      pl->finish();
+
+      const auto tr = c.direct();
+      c.enter_pipeline_mode();
+      c.pipeline_sync();
+      tr->consume_pipeline_sync();
+      TEST_ASSERT( reads == 8 && observed == limit && c.deadline() == limit );
+      c.exit_pipeline_mode();
       c.reset_log_handler();
       c.reset_deadline();
-      TEST_ASSERT( !c.deadline() && c.timeout() == 1min );
+      TEST_ASSERT( !c.deadline() && c.timeout() == 2h );
       c.reset_timeout();
    }
 
@@ -243,6 +288,14 @@ namespace
       c->set_deadline( expired );
       expect_timeout( [ & ] { pl->consume_sync(); } );
       TEST_ASSERT( !c->is_open() );
+
+      const auto manual = connection::create( info );
+      const auto tr = manual->direct();
+      manual->enter_pipeline_mode();
+      manual->pipeline_sync();
+      manual->set_deadline( expired );
+      expect_timeout( [ & ] { tr->consume_pipeline_sync(); } );
+      TEST_ASSERT( !manual->is_open() );
    }
 
    void check_copy( const std::string& info )
@@ -327,6 +380,7 @@ namespace
       const auto info = internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       const auto c = connection::create( info );
       check_settings( *c );
+      check_retrieval( *c );
       check_submission( *c );
       check_transaction( *c );
       check_commit( info, false );

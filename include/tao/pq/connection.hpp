@@ -267,8 +267,9 @@ namespace tao::pq
                         const int lengths[],
                         const int formats[] );
 
-      [[nodiscard]] auto operation_deadline( const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now() ) const noexcept -> internal::deadline
+      [[nodiscard]] auto operation_deadline() const noexcept -> internal::deadline
       {
+         const auto start = std::chrono::steady_clock::now();
          const auto relative = m_timeout ? internal::timeout_deadline( start, *m_timeout ) : start;
          if( m_deadline && ( !m_timeout || *m_deadline < relative ) ) {
             return { *m_deadline, true, m_deadline };

@@ -5,7 +5,6 @@
 #ifndef TAO_PQ_TRANSACTION_BASE_HPP
 #define TAO_PQ_TRANSACTION_BASE_HPP
 
-#include <chrono>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -193,8 +192,8 @@ namespace tao::pq
       void set_chunk_mode( const int rows );
 
       [[nodiscard]] auto try_get_result() -> std::optional< result >;
-      [[nodiscard]] auto get_result( const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now() ) -> result;
-      void consume_pipeline_sync( const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now() );
+      [[nodiscard]] auto get_result() -> result;
+      void consume_pipeline_sync();
    };
 
 }  // namespace tao::pq

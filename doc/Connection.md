@@ -1516,6 +1516,7 @@ connection->reset_timeout();
 During [timed pool initialization](Connection-Pool.md#checkout-with-a-deadline) and [timed retries](Transaction.md#one-deadline-across-attempts), the shared deadline limits what a callback can set or reset.
 
 Each synchronous operation snapshots both settings. All socket waits and retries for that operation use the earlier of the absolute deadline and the operation start plus the timeout.
+Each blocking result retrieval and each pipeline synchronization marker read starts a new operation. Use [one deadline for a request](Timeouts.md#one-deadline-for-a-request) to limit the entire sequence.
 A change from a logger, conversion, notification handler or polling callback is immediately visible through the getters and applies to subsequent operations.
 An expired absolute limit prevents [synchronous submission](Timeouts.md#one-deadline-for-a-request), including after parameter conversion. Expiry with work outstanding can close the connection.
 

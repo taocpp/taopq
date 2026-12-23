@@ -37,8 +37,8 @@ namespace tao::pq
 
       // asynchronous result retrieval
       auto try_get_result() -> std::optional< result >;
-      auto get_result( std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now() ) -> result;
-      void consume_pipeline_sync( std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now() );
+      auto get_result() -> result;
+      void consume_pipeline_sync();
 
       void set_single_row_mode();
       void set_chunk_mode( int rows );
@@ -302,7 +302,8 @@ Use `send()` followed by `get_result()` or [`try_get_result()`](#nonblocking-res
 You can reuse the [SQL buffer](Statement.md#statement-types) as soon as `send()` returns, even before calling `sync()` on a pipeline.
 
 `execute()` takes its [timeout](Connection.md#timeouts) before sending the statement and keeps it through result processing.
-When using separate calls, each `get_result()` or `consume_sync()` uses the timeout configured at that call. Passing a start time supplies the reference point for the relative timeout. It never moves the absolute deadline.
+With separate calls, each `get_result()`, `consume_sync()` or `consume_pipeline_sync()` starts a fresh relative timeout. All three use the connection's absolute deadline if one is set.
+These methods take no arguments. See [migrating calls that passed a start time](Timeouts.md#migrating-calls-that-passed-a-start-time).
 `send()` and `try_get_result()` leave deadlines to the application. An expired connection deadline on a subsequent blocking retrieval closes the connection with pending work, including between single rows or chunks and before a pipeline synchronization marker.
 
 If the polling callback throws while `get_result()` is waiting for the next result, the transaction still owns the pending query.

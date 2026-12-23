@@ -4,8 +4,6 @@
 
 #include <tao/pq/pipeline.hpp>
 
-#include <chrono>
-
 #include <tao/pq/connection.hpp>
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/nonblocking_guard.hpp>
@@ -50,9 +48,9 @@ namespace tao::pq
       m_connection->pipeline_sync();
    }
 
-   void pipeline::consume_sync( const std::chrono::steady_clock::time_point start )
+   void pipeline::consume_sync()
    {
-      consume_pipeline_sync( start );
+      consume_pipeline_sync();
    }
 
    void pipeline::finish()
