@@ -24,12 +24,12 @@ struct invalid_binary_length
 
 template<>
 struct tao::pq::parameter_traits< invalid_binary_length >
-   : tao::pq::parameter_traits< std::string_view >
+   : tao::pq::parameter_traits< tao::pq::binary_view >
 {
    static constexpr bool self_contained = true;
 
    explicit parameter_traits( invalid_binary_length /*unused*/ )
-      : tao::pq::parameter_traits< std::string_view >( "abc" )
+      : tao::pq::parameter_traits< tao::pq::binary_view >( tao::pq::to_binary_view( "abc", 3 ) )
    {}
 
    template< std::size_t I >
@@ -223,7 +223,22 @@ namespace
       }
 
       {
-         const auto sql = "SELECT pg_typeof($1) = 'text'::regtype AND pg_typeof($2) = 'bytea'::regtype";
+         const auto check_inference = [ & ]( const auto& input ) {
+            TEST_ASSERT( conn->execute( "SELECT $1 + 1", input ).template as< int >() == 42 );
+            try {
+               conn->execute( "SELECT pg_typeof($1)", input );
+               TEST_FAILED;
+            }
+            catch( const tao::pq::indeterminate_datatype& e ) {
+               TEST_ASSERT( e.sqlstate == "42P18" );
+            }
+         };
+         check_inference( "41" );
+         check_inference( std::string( "41" ) );
+         check_inference( std::string_view( "41" ) );
+         check_inference( tao::pq::parameter( std::string_view( "41" ) ) );
+
+         const auto sql = "SELECT pg_typeof($1::text) = 'text'::regtype AND pg_typeof($2) = 'bytea'::regtype";
          const std::string text = "abc";
          const auto bytes = tao::pq::to_binary_view( text );
          TEST_ASSERT( conn->execute( sql, text, bytes ).as< bool >() );

@@ -72,10 +72,31 @@ Floating-point parameter traits own the formatted text. Their constructors are n
 If formatting fails or the text cannot fit in the buffer, taoPQ throws `tao::pq::error` before sending the parameter or COPY row.
 [Reading floating-point results](Result-Type-Conversion.md#floating-point-results) also uses a decimal point regardless of locale.
 
+## String parameters
+
+taoPQ sends `const char*`, `std::string` and `std::string_view` in text format with the parameter type left unspecified.
+PostgreSQL infers the type from the SQL context. For a prepared statement, PostgreSQL reads the text using the type established at preparation time.
+The same rules apply to dynamic parameters and pipelines.
+
+```cpp
+const auto id = conn->prepare( "parse_integer", "SELECT $1::integer" );
+const auto n = conn->execute( id, std::string( "1234" ) ).as< int >();  // 1234
+const auto m = conn->execute( "SELECT $1 + 1", std::string_view( "41" ) ).as< int >();  // 42
+```
+
+The parameter traits borrow C strings and `std::string` objects. Keep them alive and unchanged through the call, including during callbacks.
+The traits copy a `std::string_view` into a zero-terminated string, so a substring needs no trailing zero. This copy can allocate.
+[Dynamic parameter lists](Statement.md#dynamic-parameters) capture values at binding time and keep their own storage.
+
+**Migration** — Earlier versions sent `std::string` and `std::string_view` in binary format with an explicit `text` OID for ordinary SQL.
+Prepared execution could interpret those bytes as a binary integer or boolean and silently return the wrong value.
+For ordinary SQL, type inference can now change overload resolution or fail when the context leaves the type ambiguous.
+Use an explicit cast where needed, for example `SELECT pg_typeof($1::text)` or `SELECT $1::text IS NULL`.
+
 ## Parameter lengths
 
-libpq takes an `int` byte count for each binary-format statement parameter.
-taoPQ uses this format for `std::string`, `std::string_view`, byte vectors and byte spans.
+libpq takes an `int` byte count for binary-format parameters such as byte vectors and byte spans.
+taoPQ also checks the size of `std::string` and `std::string_view` before passing zero-terminated text to libpq.
 If the byte count exceeds `INT_MAX`, taoPQ throws `std::length_error` before sending the statement.
 PostgreSQL may impose smaller limits on individual values or the complete message.
 

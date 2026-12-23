@@ -876,7 +876,7 @@ namespace
          TEST_ASSERT( output.ends_with( "  parameter[0]=NULL\n"
                                         "  parameter[1]=\"NULL\"\n"
                                         "  parameter[2]=<binary, 3 bytes>\n"
-                                        "  parameter[3]=<binary, 2 bytes>\n"
+                                        "  parameter[3]=\"xy\"\n"
                                         "  parameter[4]=<binary, 0 bytes>\n"
                                         "  parameter[5]=NULL\n" ) );
       };

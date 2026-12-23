@@ -7,8 +7,10 @@
 #include "utils/run.hpp"
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include <tao/pq.hpp>
@@ -64,11 +66,52 @@ namespace
       TEST_ASSERT( id.name() == other.name() );
    }
 
+   void check_text_parameters( tao::pq::connection& conn )
+   {
+      const auto sql = "SELECT $1::integer";
+      const auto id = conn.prepare( "parse_integer", sql );
+      const std::string_view digits( "1234suffix", 4 );
+      const tao::pq::parameter params( digits );
+      const auto check = [ & ]( const auto& statement ) {
+         // Binary int4 would interpret the four ASCII bytes as 825373492.
+         TEST_ASSERT( conn.execute( statement, "1234" ).template as< int >() == 1234 );
+         TEST_ASSERT( conn.execute( statement, std::string( "1234" ) ).template as< int >() == 1234 );
+         TEST_ASSERT( conn.execute( statement, digits ).template as< int >() == 1234 );
+         TEST_ASSERT( conn.execute( statement, params ).template as< int >() == 1234 );
+         TEST_ASSERT( conn.execute( statement, std::string( "42" ) ).template as< int >() == 42 );
+         TEST_ASSERT( conn.execute( statement, std::string( "12345" ) ).template as< int >() == 12345 );
+         try {
+            conn.execute( statement, std::string( "abcd" ) );
+            TEST_FAILED;
+         }
+         catch( const tao::pq::invalid_text_representation& e ) {
+            TEST_ASSERT( e.sqlstate == "22P02" );
+         }
+      };
+      check( sql );
+      check( id );
+
+      const auto mixed = conn.prepare( "parse_mixed", "SELECT NOT $1::boolean AND $2::boolean AND $3::jsonb = '1234'::jsonb AND $4::text = '' AND $5::text IS NULL" );
+      const auto values = std::tuple( std::string( "0" ), std::optional< std::string_view >( "1" ), digits, std::string_view{}, std::optional< std::string >{} );
+      TEST_ASSERT( conn.execute( mixed, values ).as< bool >() );
+      TEST_ASSERT( conn.execute( mixed, tao::pq::parameter( values ) ).as< bool >() );
+
+      const auto pipeline = conn.pipeline();
+      pipeline->send( id, digits );
+      pipeline->send( id, params );
+      pipeline->sync();
+      TEST_ASSERT( pipeline->get_result().as< int >() == 1234 );
+      TEST_ASSERT( pipeline->get_result().as< int >() == 1234 );
+      pipeline->consume_sync();
+      pipeline->finish();
+   }
+
    void run()
    {
       const auto info = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       const auto conn = tao::pq::connection::create( info );
       check_deallocate( *conn );
+      check_text_parameters( *conn );
       const auto begin = conn->prepare( "BEGIN", "SELECT 42" );
       TEST_ASSERT( begin.name() == "BEGIN" );
 

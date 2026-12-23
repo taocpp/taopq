@@ -138,6 +138,9 @@ auto find_user( tao::pq::connection& connection, const std::string& name )
 
 Placeholders work where SQL expects a value. To vary a table name, column name, or sort direction, select a statement with the desired SQL syntax.
 
+PostgreSQL infers the type of [string parameters](Parameter-Type-Conversion.md#string-parameters) from the SQL, including when you use `std::string` or `std::string_view`.
+Use an explicit cast such as `$1::text` if the context does not determine the type.
+
 PostgreSQL accepts up to [65,535 parameters per statement](https://www.postgresql.org/docs/17/limits.html).
 The limit counts SQL parameter positions after expanding multi-column values such as pairs and tuples.
 It applies to ordinary SQL and prepared identifiers across all `execute()` overloads, transaction and pipeline `send()`, and both COPY constructors.

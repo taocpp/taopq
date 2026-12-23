@@ -206,47 +206,53 @@ namespace tao::pq
       }
    };
 
-   template<>
-   struct parameter_traits< std::string_view >
+   template< typename T >
+      requires( std::same_as< T, std::string > || std::same_as< T, std::string_view > )
+   struct parameter_traits< T >
    {
    private:
-      const std::string_view m_v;
+      // libpq requires a terminator for text format. Only strings already guarantee one.
+      std::conditional_t< std::same_as< T, std::string >, const std::string&, std::string > m_v;
 
-   public:
-      explicit parameter_traits( const std::string_view v )
-         : m_v( v )
+      [[nodiscard]] static auto checked( const T& v ) -> const T&
       {
          if( v.find( '\0' ) != std::string_view::npos ) {
             throw std::invalid_argument( "zero byte in text parameter" );
          }
+         static_cast< void >( internal::checked_parameter_length( v.size() ) );
+         return v;
       }
 
+   public:
+      explicit parameter_traits( const T& v )
+         : m_v( checked( v ) )
+      {}
+
       static constexpr std::size_t columns = 1;
-      static constexpr bool self_contained = false;
+      static constexpr bool self_contained = std::same_as< T, std::string_view >;
 
       template< std::size_t I >
       [[nodiscard]] static constexpr auto type() noexcept -> oid
       {
-         return oid::text;
+         return oid::invalid;
       }
 
       template< std::size_t I >
       [[nodiscard]] auto value() const noexcept -> const char*
       {
-         // libpq interprets a null pointer as SQL NULL even when the length is zero.
-         return m_v.empty() ? "" : m_v.data();
+         return m_v.c_str();
       }
 
       template< std::size_t I >
-      [[nodiscard]] constexpr auto length() const -> int
+      [[nodiscard]] static constexpr auto length() noexcept -> int
       {
-         return internal::checked_parameter_length( m_v.size() );
+         return 0;
       }
 
       template< std::size_t I >
       [[nodiscard]] static constexpr auto format() noexcept -> int
       {
-         return 1;
+         return 0;
       }
 
       template< std::size_t I >
@@ -260,13 +266,6 @@ namespace tao::pq
       {
          internal::table_writer_append( data, m_v );
       }
-   };
-
-   template<>
-   struct parameter_traits< std::string >
-      : parameter_traits< std::string_view >
-   {
-      using parameter_traits< std::string_view >::parameter_traits;
    };
 
    template< std::size_t Extent >

@@ -704,9 +704,12 @@ Leave [borrowed statement storage](Statement.md#statement-types) unchanged, even
 
 The `send_query.before` and `send_query_prepared.before` callbacks receive parameter buffers that are valid only during the callback. Check `values[i]` first. A null pointer represents SQL `NULL` in either format.
 
-For a non-null value, `formats[i] == 0` indicates a zero-terminated text string. Binary-format values use exactly `lengths[i]` bytes and may contain embedded zeros or lack a terminator. This includes `std::string` and `std::string_view` parameters sent as PostgreSQL text.
+For a non-null value, `formats[i] == 0` indicates a zero-terminated text string. Ignore `lengths[i]` in this case.
+This includes [string parameters](Parameter-Type-Conversion.md#string-parameters) supplied as `const char*`, `std::string` or `std::string_view`.
+Binary-format values use exactly `lengths[i]` bytes and may contain embedded zeros or lack a terminator.
 
-The [logging example](../test/integration/log.cpp) quotes text-format values and reports only byte counts for binary-format values. Omit or redact sensitive values before writing application logs.
+The [logging example](../test/integration/log.cpp) quotes text-format values and reports only byte counts for binary-format values.
+Loggers following this pattern now print the contents of C++ strings and views where they previously printed byte counts. Omit or redact sensitive values before writing application logs.
 
 ### Received Notifications
 

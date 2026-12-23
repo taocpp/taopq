@@ -358,10 +358,10 @@ struct tao::pq::parameter_traits< tracked_parameter >
 
 template<>
 struct tao::pq::parameter_traits< invalid_length >
-   : tao::pq::parameter_traits< std::string_view >
+   : tao::pq::parameter_traits< tao::pq::binary_view >
 {
    explicit parameter_traits( const invalid_length& /*unused*/ )
-      : tao::pq::parameter_traits< std::string_view >( "abc" )
+      : tao::pq::parameter_traits< tao::pq::binary_view >( tao::pq::to_binary_view( "abc", 3 ) )
    {}
 
    template< std::size_t I >
@@ -371,8 +371,8 @@ struct tao::pq::parameter_traits< invalid_length >
    }
 };
 
-static_assert( !tao::pq::parameter_traits< view_parameter >::self_contained );
-static_assert( !tao::pq::parameter_traits< std::optional< view_parameter > >::self_contained );
+static_assert( tao::pq::parameter_traits< view_parameter >::self_contained );
+static_assert( tao::pq::parameter_traits< std::optional< view_parameter > >::self_contained );
 
 auto main() -> int
 {
@@ -435,22 +435,44 @@ auto main() -> int
    }
 
    {
-      const auto check_empty = []< typename T >( const T& value, const tao::pq::oid type ) {
+      const auto check_text = []< typename T >( const T& value ) {
+         using traits = parameter_traits< T >;
+         static_assert( traits::template type< 0 >() == tao::pq::oid::invalid );
+         static_assert( traits::template length< 0 >() == 0 );
+         static_assert( traits::template format< 0 >() == 0 );
+         const traits t( value );
+         TEST_ASSERT( t.template value< 0 >() != nullptr );
+         TEST_ASSERT( std::string_view( t.template value< 0 >() ) == value );
+      };
+      check_text( std::string{} );
+      check_text( std::string_view{} );
+      check_text( std::string_view( "" ) );
+      check_text( std::string_view( "1234suffix", 4 ) );
+
+      static_assert( !parameter_traits< std::string >::self_contained );
+      static_assert( parameter_traits< std::string_view >::self_contained );
+      std::string source = "1234";
+      const parameter_traits< std::string > borrowed( source );
+      TEST_ASSERT( borrowed.value< 0 >() == source.c_str() );
+      const parameter_traits< std::string_view > owned( source );
+      source.front() = '9';
+      TEST_ASSERT( owned.value< 0 >() == std::string_view( "1234" ) );
+   }
+
+   {
+      const auto check_empty = []< typename T >( const T& value ) {
          const parameter_traits< T > traits( value );
-         TEST_ASSERT( traits.template type< 0 >() == type );
+         TEST_ASSERT( traits.template type< 0 >() == tao::pq::oid::bytea );
          TEST_ASSERT( traits.template value< 0 >() != nullptr );
          TEST_ASSERT( traits.template length< 0 >() == 0 );
          TEST_ASSERT( traits.template format< 0 >() == 1 );
       };
-      check_empty( std::string{}, tao::pq::oid::text );
-      check_empty( std::string_view{}, tao::pq::oid::text );
-      check_empty( std::string_view( "" ), tao::pq::oid::text );
-      check_empty( tao::pq::binary_view{}, tao::pq::oid::bytea );
-      check_empty( std::span< std::byte, 0 >{}, tao::pq::oid::bytea );
+      check_empty( tao::pq::binary_view{} );
+      check_empty( std::span< std::byte, 0 >{} );
       tao::pq::binary bytes;
-      check_empty( bytes, tao::pq::oid::bytea );
+      check_empty( bytes );
       bytes.reserve( 1 );
-      check_empty( bytes, tao::pq::oid::bytea );
+      check_empty( bytes );
    }
 
    {
