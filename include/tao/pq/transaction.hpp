@@ -44,6 +44,8 @@ namespace tao::pq
       void check_commit() const;
       [[nodiscard]] auto make_child( std::string& statement ) -> std::shared_ptr< transaction >;
       void rollback_impl();
+      [[noreturn]] void throw_commit_unknown();
+      void send_control( const char* statement, internal::deadline end, bool commit );
 
       template< parameter_type... As >
       auto execute_impl( const internal::statement statement, As&&... as ) -> result
@@ -52,7 +54,7 @@ namespace tao::pq
          if( in_pipeline() ) {
             throw std::logic_error( "cannot execute a synchronous statement in pipeline mode" );
          }
-         transaction_base::send_impl( statement, std::forward< As >( as )... );
+         transaction_base::send_impl( &end, statement, std::forward< As >( as )... );
          return get_execute_result( end );
       }
 

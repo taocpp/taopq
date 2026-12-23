@@ -102,10 +102,9 @@ namespace tao::pq
       insert_raw( data.empty() ? std::string_view{} : std::string_view( reinterpret_cast< const char* >( data.data() ), data.size() ) );
    }
 
-   void table_writer::write_data( const std::string_view data )
+   void table_writer::write_data( const std::string_view data, const internal::deadline end )
    {
       const auto& c = m_transaction->connection();
-      const auto end = c->operation_deadline();
       try {
          c->put_copy_data( data, end );
       }

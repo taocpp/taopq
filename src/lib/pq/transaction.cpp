@@ -156,7 +156,14 @@ namespace tao::pq
    {
       std::string statement;
       auto tr = make_child( statement );
-      tr->execute_control( statement.c_str(), tr->operation_deadline(), transaction_status::in_transaction );
+      try {
+         tr->execute_control( statement.c_str(), tr->operation_deadline(), transaction_status::in_transaction );
+      }
+      catch( ... ) {
+         // No confirmed savepoint exists for the child's destructor to roll back.
+         tr->v_reset();
+         throw;
+      }
       return tr;
    }
 
@@ -266,6 +273,31 @@ namespace tao::pq
       }
    }  // namespace
 
+   void transaction::throw_commit_unknown()
+   {
+      m_connection->invalidate();
+      internal::log_dispatch( m_connection->log_handler(), &log::transaction ).cleanup( *m_connection, &log::transaction_t::commit_outcome_unknown, *this );
+      std::throw_with_nested( pq::transaction_outcome_unknown( "transaction outcome unknown after COMMIT" ) );
+   }
+
+   void transaction::send_control( const char* statement, const internal::deadline end, const bool commit )
+   {
+      try {
+         send_impl( &end, { statement } );
+      }
+      catch( const timeout_reached& ) {
+         // Submission checks run before libpq can see the command.
+         throw;
+      }
+      catch( ... ) {
+         if( commit ) {
+            throw_commit_unknown();
+         }
+         m_connection->invalidate();
+         throw;
+      }
+   }
+
    void transaction::commit_top_level()
    {
       if( !m_connection->is_open() ) {
@@ -274,15 +306,13 @@ namespace tao::pq
       const auto end = m_connection->operation_deadline();
       std::unique_ptr< PGresult, decltype( &PQclear ) > result( nullptr, &PQclear );
       commit_outcome outcome;
+      send_control( "COMMIT TRANSACTION", end, true );
       try {
-         send_impl( { "COMMIT TRANSACTION" } );
          result = m_connection->get_result( end );
          outcome = classify_commit( result.get() );
       }
       catch( ... ) {
-         m_connection->invalidate();
-         internal::log_dispatch( m_connection->log_handler(), &log::transaction ).cleanup( *m_connection, &log::transaction_t::commit_outcome_unknown, *this );
-         std::throw_with_nested( pq::transaction_outcome_unknown( "transaction outcome unknown after COMMIT" ) );
+         throw_commit_unknown();
       }
 
       // A failure while draining the response cannot change the confirmed outcome.
@@ -351,6 +381,13 @@ namespace tao::pq
       try {
          v_commit();
       }
+      catch( const timeout_reached& ) {
+         // A rejected submission leaves the transaction current.
+         if( !m_connection->is_open() ) {
+            v_reset();
+         }
+         throw;
+      }
       catch( ... ) {
          v_reset();
          throw;
@@ -360,11 +397,11 @@ namespace tao::pq
 
    void transaction::execute_control( const char* statement, const internal::deadline end, const transaction_status expected )
    {
+      if( !m_connection->is_open() ) {
+         throw pq::connection_error( "connection closed before transaction command" );
+      }
+      send_control( statement, end, false );
       try {
-         if( !m_connection->is_open() ) {
-            throw pq::connection_error( "connection closed before transaction command" );
-         }
-         send_impl( { statement } );
          const auto result = m_connection->get_result( end );
          check_control_result( result.get() );
          m_connection->consume_empty_result( end );
@@ -382,11 +419,13 @@ namespace tao::pq
    {
       const auto end = m_connection->operation_deadline();
       if( !v_is_direct() && m_connection->effective_transaction_status() == transaction_status::active ) {
+         m_connection->check_deadline( end );
          m_connection->m_partial_result.reset();
          // Consume the entire response, including the final null separator.
          // A server error also needs draining before ROLLBACK can be sent.
          while( const auto result = m_connection->get_result( end ) ) {
             check_drain_result( result.get() );
+            m_connection->check_deadline( end );
          }
       }
       v_rollback( end );

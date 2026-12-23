@@ -86,11 +86,11 @@ An explicit transaction or savepoint needs a rollback after abort. In autocommit
 
 `insert()` first serializes the whole row into the writer's reusable buffer.
 If parameter conversion or serialization throws, the writer remains usable because it has sent no part of the row.
-The timeout deadline is set when transmission begins. All chunks, retries and any automatic abort after a write failure share that deadline.
+The writer snapshots the timeout and absolute deadline before row conversion. All chunks, retries and any automatic abort after a write failure share that deadline.
 If sending data throws, the writer attempts to abort COPY, releases its transaction guard and rethrows the original exception.
 Further writes and `commit()` on that writer fail with `std::logic_error`. This prevents committing a partially sent buffer.
 
-Destroying an active writer aborts COPY with a fresh deadline. If automatic abort fails, taoPQ reports it through [`table_writer.destructor_cleanup_failed`](Connection.md#failure-and-cleanup-events).
+Destroying an active writer aborts COPY using the current timeout and absolute deadline. If automatic abort fails, taoPQ reports it through [`table_writer.destructor_cleanup_failed`](Connection.md#failure-and-cleanup-events).
 Automatic abort also accepts `57014` without reporting a cleanup failure.
 Both `commit()` and `try_commit()` report it as `tao::pq::query_canceled`.
 If PostgreSQL rejects the data, `commit()` throws and releases the writer's transaction guard. Roll back the enclosing transaction after a failed or aborted COPY before continuing.
@@ -240,7 +240,10 @@ The guard does not synchronize threads or protect against destroying the reader 
 The reader or writer holds a guard that keeps the supplied transaction and its connection alive for the duration of COPY.
 Finish the transfer before issuing other statements on that connection. Reading through the end releases the guard even if the reader remains in scope.
 
-Starting COPY, reading a row, writing a buffer and finishing the transfer each use their own [timeout](Connection.md#timeouts).
+Starting COPY, reading a row, writing a buffer and finishing the transfer each use their own [relative timeout](Connection.md#timeouts).
+Set a connection deadline to limit the whole synchronous transfer. Expiry before sending the COPY statement leaves the connection usable.
+During COPY, expiry can close the connection even when rows or writes are buffered. Draining, aborting and destructor cleanup observe the same absolute limit.
+A blocking cancellation request already in progress cannot be interrupted by this deadline.
 The read that reaches the end of the stream keeps its deadline while consuming the final result.
 Likewise, `writer.commit()` uses one deadline to send the end marker and receive the response.
 

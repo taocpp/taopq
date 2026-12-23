@@ -238,6 +238,11 @@ namespace tao::pq
       void set_timeout( const std::chrono::milliseconds timeout ) noexcept;
       void reset_timeout() noexcept;
 
+      auto deadline() const noexcept
+         -> std::optional< std::chrono::steady_clock::time_point >;
+      void set_deadline( std::chrono::steady_clock::time_point deadline ) noexcept;
+      void reset_deadline() noexcept;
+
       template< text_type T, text_type... Ts >
       [[nodiscard]] auto quote_identifier( T&& first, Ts&&... rest ) const -> std::string;
 
@@ -1452,7 +1457,7 @@ If a callback releases the last owner of a database transaction during `try_get_
 
 See [Timeouts and deadlines](Timeouts.md) for how to combine client waits with PostgreSQL statement and lock timeouts.
 
-By default, taoPQ waits indefinitely for socket readiness. Use `set_timeout()` to limit the wait and `reset_timeout()` to restore unlimited waiting.
+By default, taoPQ waits indefinitely for socket readiness. Use `set_timeout()` to limit waits per operation and `set_deadline()` to share an absolute limit across synchronous operations.
 
 ```c++
 connection->set_timeout( std::chrono::seconds( 5 ) );
@@ -1460,12 +1465,17 @@ connection->execute( "SELECT 42" );
 connection->reset_timeout();
 ```
 
-Each operation takes a snapshot of the configured timeout. All socket waits and retries for that operation share it.
-Calling `set_timeout()` or `reset_timeout()` from a notification handler, logger or polling callback changes the setting returned by `timeout()` immediately.
-The new setting applies to subsequent operations. For example, resetting a timeout while `execute()` is waiting for a response leaves that call's original deadline in effect.
+`set_deadline()` copies a `std::chrono::steady_clock::time_point`. The setting persists across statements and transaction boundaries, even after expiry.
+`deadline()` returns a copy of the configured limit or `std::nullopt` by default. It excludes the relative timeout.
+`reset_deadline()` clears only the absolute limit. `reset_timeout()` clears only the relative limit. These accessors and setters never throw.
 
-For [nonblocking result retrieval](Transaction.md#nonblocking-result-retrieval), `try_get_result()` ignores the connection timeout.
-Zero and negative durations request a nonblocking check for each wait in a blocking operation. An operation can still succeed if the socket is ready.
+Each synchronous operation snapshots both settings. All socket waits and retries for that operation use the earlier of the absolute deadline and the operation start plus the timeout.
+A change from a logger, conversion, notification handler or polling callback is immediately visible through the getters and applies to subsequent operations.
+An expired absolute limit prevents [synchronous submission](Timeouts.md#one-deadline-for-a-request), including after parameter conversion. Expiry with work outstanding can close the connection.
+
+Manual `send()`, [nonblocking result retrieval](Transaction.md#nonblocking-result-retrieval) and nonblocking attempts ignore both settings.
+
+Zero and negative relative durations request a nonblocking check for each wait in a blocking operation. An operation can still succeed if the socket is ready.
 Finite waits use a fixed `std::chrono::steady_clock` deadline. Deadlines beyond the clock's range saturate at `time_point::max()`.
 If polling times out on the final interval, taoPQ closes the connection and throws `tao::pq::timeout_reached`.
 
@@ -1562,7 +1572,8 @@ If you use these callbacks for tracing or counting outstanding operations, handl
 
 ### Connection Events
 
-`get_result.before` and `wait` receive the operation's deadline for a finite timeout and its start time for an unlimited wait.
+`get_result.before` and `wait` receive the effective deadline for a finite wait and the operation start time for an unlimited wait.
+If the absolute deadline expires during a submission's `before` callback, taoPQ skips the native send and its `result` callback.
 `poll.before` reports an unlimited interval as `-1`. A finite timeout can produce a zero interval if the deadline has already passed.
 
 `poll.before` receives the next polling interval in milliseconds at callback entry. After the callback returns, taoPQ recalculates the interval from the original deadline before polling. Each retry uses that same deadline.
@@ -1649,7 +1660,7 @@ Each callback receives a const reference to the object named by its group. For e
 
 | Callback | When it runs |
 | --- | --- |
-| `connection.timeout` | The wait times out, just before taoPQ closes the connection. |
+| `connection.timeout` | A wait times out or taoPQ detects absolute expiry during pending work, just before closing the connection. Submission checks emit no timeout event. |
 | `connection.invalidated` | taoPQ has closed the connection after an explicit `close()`, transport failure, timeout, interrupted synchronous command, abandoned direct query or database transaction, unfinished attempt or abandoned nonblocking COPY transfer, unexpected nonblocking COPY response, uncertain commit or failed cleanup. |
 | `transaction.commit_rolled_back` | PostgreSQL returns a `ROLLBACK` command tag for `COMMIT`, before `commit()` throws `tao::pq::commit_rolled_back`. |
 | `transaction.commit_outcome_unknown` | taoPQ cannot determine the outcome of `COMMIT`, including when an unfinished commit attempt is abandoned before confirmation. |

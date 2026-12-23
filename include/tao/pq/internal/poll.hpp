@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <chrono>
 #include <limits>
+#include <optional>
 
 #include <tao/pq/poll.hpp>
 
@@ -34,7 +35,16 @@ namespace tao::pq::internal
    {
       std::chrono::steady_clock::time_point time;
       bool timed;
+      // Only an absolute deadline prevents submission and stops buffered work.
+      std::optional< std::chrono::steady_clock::time_point > absolute;
+
+      [[nodiscard]] auto expired() const noexcept -> bool
+      {
+         return absolute && std::chrono::steady_clock::now() >= *absolute;
+      }
    };
+
+   void check_submission( const deadline* end );
 
    struct poll_interval
    {

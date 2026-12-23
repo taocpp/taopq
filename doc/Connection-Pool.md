@@ -631,6 +631,8 @@ If the pool cannot allocate storage for a returned connection, it discards it.
 The pool restores the default [error verbosity and context visibility](Connection.md#error-verbosity-and-context) after initialization and when a borrower returns a connection.
 Native [protocol tracing](Connection.md#native-protocol-tracing) is outside this cleanup. Disable it before releasing a borrowed connection.
 
+The pool clears the [connection deadline](Connection.md#timeouts) on return and after initialization under both session reset policies.
+Set an absolute deadline on the borrowed connection for the duration of your work. This adds no database round trip.
 Each checkout applies the pool's current operation timeout, copies its polling callback and shares its log handler. These defaults also apply to statements executed through `pool->execute()`.
 To include checkout and connection establishment in [one request deadline](Timeouts.md#one-deadline-for-a-request), drive a [nonblocking checkout](#nonblocking-checkout).
 

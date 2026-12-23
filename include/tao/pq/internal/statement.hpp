@@ -16,11 +16,14 @@
 
 namespace tao::pq::internal
 {
+   struct deadline;
+
    // Borrows from the checked statement or the caller through conversion and callbacks.
    struct statement
    {
       const char* value;
       bool is_prepared = false;
+      const deadline* end = nullptr;
    };
 
    template< statement_type S >

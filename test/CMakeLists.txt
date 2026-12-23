@@ -61,6 +61,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     connection_pool
     connection_pool_attempt
     copy_stream
+    deadline
     example
     exception
     floating_point_parameters

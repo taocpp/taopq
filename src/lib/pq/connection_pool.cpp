@@ -174,6 +174,7 @@ namespace tao::pq
 
    void connection_pool::reset_checkout_state( pq::connection& c ) noexcept
    {
+      c.reset_deadline();
       c.reset_notice_handler();
       c.m_notice_exception = nullptr;
       c.reset_notification_handler();
@@ -205,6 +206,7 @@ namespace tao::pq
 
    void connection_pool::configure( pq::connection& c, const std::optional< std::chrono::milliseconds > timeout, std::function< poll::callback > poll, const std::shared_ptr< const pq::log >& snapshot )
    {
+      c.reset_deadline();
       c.m_timeout = timeout;
       c.set_poll_callback( std::move( poll ) );
       c.set_log_handler( snapshot );

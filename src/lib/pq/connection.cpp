@@ -392,6 +392,13 @@ namespace tao::pq
       }
    }
 
+   void internal::check_submission( const deadline* end )
+   {
+      if( end && end->expired() ) {
+         throw timeout_reached( "deadline expired before statement submission" );
+      }
+   }
+
    void connection::send_params( const internal::statement statement,
                                  const int n_params,
                                  const Oid types[],
@@ -403,6 +410,7 @@ namespace tao::pq
          throw pq::connection_error( "cannot send a command with pending results" );
       }
       const auto logger = internal::connection_log( m_log );
+      internal::check_submission( statement.end );
       const auto sent = [ this ]( const int status ) {
          if( status != 0 ) {
             m_streaming_mode = false;
@@ -412,15 +420,35 @@ namespace tao::pq
       };
       int result;
       if( statement.is_prepared ) {
-         const auto send = [ & ] { return sent( PQsendQueryPrepared( m_pgconn.get(), statement.value, n_params, values, lengths, formats, 0 ) ); };
+         const auto send = [ & ] {
+            internal::check_submission( statement.end );
+            return sent( PQsendQueryPrepared( m_pgconn.get(), statement.value, n_params, values, lengths, formats, 0 ) );
+         };
          result = logger.call( &events::send_query_prepared, *this, send, statement.value, n_params, values, lengths, formats );
       }
       else {
-         const auto send = [ & ] { return sent( PQsendQueryParams( m_pgconn.get(), statement.value, n_params, types, values, lengths, formats, 0 ) ); };
+         const auto send = [ & ] {
+            internal::check_submission( statement.end );
+            return sent( PQsendQueryParams( m_pgconn.get(), statement.value, n_params, types, values, lengths, formats, 0 ) );
+         };
          result = logger.call( &events::send_query, *this, send, statement.value, n_params, types, values, lengths, formats );
       }
       if( result == 0 ) {
          throw pq::connection_error( error_message() );  // LCOV_EXCL_LINE
+      }
+   }
+
+   void connection::throw_timeout( const char* message )
+   {
+      internal::connection_log( m_log ).invoke( &events::timeout, *this );
+      invalidate();
+      throw timeout_reached( message );
+   }
+
+   void connection::check_deadline( const internal::deadline end )
+   {
+      if( end.expired() ) {
+         throw_timeout( "operation deadline expired" );
       }
    }
 
@@ -434,10 +462,12 @@ namespace tao::pq
       };
       internal::connection_log( m_log ).invoke( &events::wait, *this, wait_for_write, end.time );
       while( true ) {
+         check_deadline( end );
          const auto so = socket();
          const auto logger = internal::connection_log( m_log );
          if( m_log ) {
             logger.before( &events::poll, *this, so, wait_for_write, remaining().milliseconds );
+            check_deadline( end );
          }
          const auto interval = remaining();
          const auto status = [ & ] {
@@ -451,9 +481,7 @@ namespace tao::pq
                if( interval.capped && std::chrono::steady_clock::now() < end.time ) {
                   continue;
                }
-               internal::connection_log( m_log ).invoke( &events::timeout, *this );
-               invalidate();
-               throw timeout_reached( "timeout reached" );
+               throw_timeout( "timeout reached" );
 
             case poll::status::readable:
                consume_input();
@@ -630,6 +658,7 @@ namespace tao::pq
          if( !m_pgconn ) {
             throw pq::connection_error( "connection closed during COPY" );
          }
+         check_deadline( end );
          switch( action ) {
             case copy_end::cancel:
                cancel();
@@ -710,7 +739,7 @@ namespace tao::pq
       }
    }
 
-   auto connection::try_get_copy_data( copy_buffer& buffer ) -> std::optional< std::size_t >
+   auto connection::try_get_copy_data( copy_buffer& buffer, const internal::deadline* end ) -> std::optional< std::size_t >
    {
       const auto read_data = [ & ] {
 #ifdef __cpp_lib_out_ptr
@@ -722,7 +751,12 @@ namespace tao::pq
          return size;
 #endif
       };
-      const auto result = internal::connection_log( m_log ).call( &events::get_copy_data, *this, [ & ] { return receive( read_data ); } );
+      const auto result = internal::connection_log( m_log ).call( &events::get_copy_data, *this, [ & ] {
+         if( end ) {
+            check_deadline( *end );
+         }
+         return receive( read_data );
+      } );
       if( result > 0 ) {
          return static_cast< std::size_t >( result );
       }
@@ -746,18 +780,23 @@ namespace tao::pq
    auto connection::get_copy_data( copy_buffer& buffer, const internal::deadline end ) -> std::size_t
    {
       while( true ) {
-         if( const auto size = try_get_copy_data( buffer ) ) {
+         check_deadline( end );
+         if( const auto size = try_get_copy_data( buffer, &end ) ) {
             return *size;
          }
          wait( false, end );
       }
    }
 
-   auto connection::try_put_copy_data( const std::string_view data ) -> bool
+   auto connection::try_put_copy_data( const std::string_view data, const internal::deadline* end ) -> bool
    {
       static_assert( std::in_range< int >( copy_chunk_size ) );
       const auto write_data = [ & ] { return PQputCopyData( m_pgconn.get(), data.data(), static_cast< int >( data.size() ) ); };
-      const auto result = internal::connection_log( m_log ).call( &events::put_copy_data, *this, [ & ] { return receive( write_data ); }, data.size() );
+      const auto result = internal::connection_log( m_log ).call( &events::put_copy_data, *this, [ & ] {
+         if( end ) {
+            check_deadline( *end );
+         }
+         return receive( write_data ); }, data.size() );
       if( result < 0 ) {
          throw pq::error( std::format( "PQputCopyData() failed: {}", error_message() ) );
       }
@@ -766,21 +805,27 @@ namespace tao::pq
 
    void connection::put_copy_data( std::string_view data, const internal::deadline end )
    {
+      check_deadline( end );
       while( !data.empty() ) {
          const auto chunk = data.substr( 0, copy_chunk_size );
-         if( try_put_copy_data( chunk ) ) {
+         if( try_put_copy_data( chunk, &end ) ) {
             data.remove_prefix( chunk.size() );
          }
          else {
             wait( true, end );
          }
+         check_deadline( end );
       }
    }
 
-   auto connection::try_put_copy_end( const char* error_message ) -> bool
+   auto connection::try_put_copy_end( const char* error_message, const internal::deadline* end ) -> bool
    {
       const auto end_copy = [ & ] { return PQputCopyEnd( m_pgconn.get(), error_message ); };
-      const auto result = internal::connection_log( m_log ).call( &events::put_copy_end, *this, [ & ] { return receive( end_copy ); }, error_message != nullptr );
+      const auto result = internal::connection_log( m_log ).call( &events::put_copy_end, *this, [ & ] {
+         if( end ) {
+            check_deadline( *end );
+         }
+         return receive( end_copy ); }, error_message != nullptr );
       if( result < 0 ) {
          throw pq::error( std::format( "PQputCopyEnd() failed: {}", connection::error_message() ) );
       }
@@ -789,7 +834,7 @@ namespace tao::pq
 
    void connection::put_copy_end( const internal::deadline end, const char* error_message )
    {
-      while( !try_put_copy_end( error_message ) ) {
+      while( !try_put_copy_end( error_message, &end ) ) {
          wait( true, end );
       }
    }
@@ -1323,20 +1368,27 @@ namespace tao::pq
       }
    }
 
-   void connection::send_prepared_command( const prepared_command command, const prepared& id, const char* statement )
+   void connection::send_prepared_command( const prepared_command command, const prepared& id, const char* statement, const internal::deadline* end )
    {
+      internal::check_submission( end );
       const auto logger = internal::connection_log( m_log );
       const auto* name = id.name().c_str();
       int sent = 0;
       switch( command ) {
          case prepared_command::prepare:
-            sent = logger.call( &events::send_prepare, *this, [ & ] { return PQsendPrepare( m_pgconn.get(), name, statement, 0, nullptr ); }, name, statement );
+            sent = logger.call( &events::send_prepare, *this, [ & ] {
+               internal::check_submission( end );
+               return PQsendPrepare( m_pgconn.get(), name, statement, 0, nullptr ); }, name, statement );
             break;
          case prepared_command::describe:
-            sent = logger.call( &events::send_describe_prepared, *this, [ & ] { return PQsendDescribePrepared( m_pgconn.get(), name ); }, name );
+            sent = logger.call( &events::send_describe_prepared, *this, [ & ] {
+               internal::check_submission( end );
+               return PQsendDescribePrepared( m_pgconn.get(), name ); }, name );
             break;
          case prepared_command::deallocate:
-            sent = logger.call( &events::send_close_prepared, *this, [ & ] { return PQsendClosePrepared( m_pgconn.get(), name ); }, name );
+            sent = logger.call( &events::send_close_prepared, *this, [ & ] {
+               internal::check_submission( end );
+               return PQsendClosePrepared( m_pgconn.get(), name ); }, name );
             break;
       }
       if( sent == 0 ) {
@@ -1350,7 +1402,7 @@ namespace tao::pq
       check_prepared_command( id );
       const auto keep_alive = shared_from_this();
       const auto end = operation_deadline();
-      send_prepared_command( command, id, statement );
+      send_prepared_command( command, id, statement, &end );
       auto result = get_synchronous_result( end, "missing prepared statement response" );
       finish_response( result, end );
       if( PQresultStatus( result.get() ) != PGRES_COMMAND_OK ) {

@@ -121,6 +121,7 @@ namespace tao::pq
       mutable std::exception_ptr m_notice_exception;
       bool m_discard_on_return = false;
       std::optional< std::chrono::milliseconds > m_timeout;
+      std::optional< std::chrono::steady_clock::time_point > m_deadline;
       std::function< poll::callback > m_poll;
       std::shared_ptr< const global_handler > m_notification_handler;
       std::exception_ptr m_notification_exception;
@@ -216,9 +217,15 @@ namespace tao::pq
 
       [[nodiscard]] auto operation_deadline( const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now() ) const noexcept -> internal::deadline
       {
-         return { m_timeout ? internal::timeout_deadline( start, *m_timeout ) : start, m_timeout.has_value() };
+         const auto relative = m_timeout ? internal::timeout_deadline( start, *m_timeout ) : start;
+         if( m_deadline && ( !m_timeout || *m_deadline < relative ) ) {
+            return { *m_deadline, true, m_deadline };
+         }
+         return { relative, m_timeout.has_value(), m_deadline };
       }
 
+      [[noreturn]] void throw_timeout( const char* message );
+      void check_deadline( internal::deadline end );
       void wait( const bool wait_for_write, const internal::deadline end );
       void invalidate() noexcept;
       [[noreturn]] void throw_connection_error( std::string_view operation, const PGresult* result );
@@ -262,7 +269,7 @@ namespace tao::pq
       };
 
       void check_prepared_command( const prepared& id ) const;
-      void send_prepared_command( prepared_command command, const prepared& id, const char* statement = nullptr );
+      void send_prepared_command( prepared_command command, const prepared& id, const char* statement, const internal::deadline* end = nullptr );
       [[nodiscard]] auto start_prepared_command( prepared_command command, prepared id, const char* statement = nullptr ) -> std::shared_ptr< internal::prepared_operation >;
       auto execute_prepared_command( prepared_command command, const prepared& id, const char* statement = nullptr ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
 
@@ -289,9 +296,9 @@ namespace tao::pq
 
       static constexpr std::size_t copy_chunk_size = 1024 * 1024;
 
-      [[nodiscard]] auto try_get_copy_data( copy_buffer& buffer ) -> std::optional< std::size_t >;
-      [[nodiscard]] auto try_put_copy_data( std::string_view data ) -> bool;
-      [[nodiscard]] auto try_put_copy_end( const char* error_message ) -> bool;
+      [[nodiscard]] auto try_get_copy_data( copy_buffer& buffer, const internal::deadline* end = nullptr ) -> std::optional< std::size_t >;
+      [[nodiscard]] auto try_put_copy_data( std::string_view data, const internal::deadline* end = nullptr ) -> bool;
+      [[nodiscard]] auto try_put_copy_end( const char* error_message, const internal::deadline* end = nullptr ) -> bool;
 
       [[nodiscard]] auto get_copy_data( copy_buffer& buffer, const internal::deadline end ) -> std::size_t;
 
@@ -623,6 +630,21 @@ namespace tao::pq
       void get_notifications();
 
       [[nodiscard]] auto socket() const -> int;
+
+      [[nodiscard]] auto deadline() const noexcept -> std::optional< std::chrono::steady_clock::time_point >
+      {
+         return m_deadline;
+      }
+
+      void set_deadline( const std::chrono::steady_clock::time_point deadline ) noexcept
+      {
+         m_deadline = deadline;
+      }
+
+      void reset_deadline() noexcept
+      {
+         m_deadline.reset();
+      }
 
       [[nodiscard]] auto timeout() const noexcept -> decltype( auto )
       {

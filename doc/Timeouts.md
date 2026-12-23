@@ -2,7 +2,7 @@
 
 For a query that should stop after two seconds, set PostgreSQL's `statement_timeout` to two seconds and give taoPQ a longer socket wait.
 This gives the server time to report the cancellation and the client time to read it. If the client times out first, taoPQ closes the connection.
-For a limit covering several operations, use an [application deadline](#one-deadline-for-a-request).
+For a limit covering several operations, use a [shared deadline](#one-deadline-for-a-request).
 
 ## Choosing a timeout
 
@@ -10,6 +10,7 @@ For a limit covering several operations, use an [application deadline](#one-dead
 |---|---|---|
 | libpq `connect_timeout` | Synchronous connection establishment per host or address | libpq can try the next address or host |
 | `connection::set_timeout()` | Socket waits within one synchronous operation | A final polling timeout closes the connection |
+| `connection::set_deadline()` | Synchronous operations on one connection until changed or cleared | Reject a new submission or close a connection with unfinished work |
 | `connection_pool::set_timeout()` | Default operation timeout on borrowed connections | Same behavior as the connection setting |
 | PostgreSQL `statement_timeout` | One statement, including lock waits | PostgreSQL cancels the statement |
 | PostgreSQL `lock_timeout` | Each individual lock acquisition attempt | PostgreSQL cancels the statement |
@@ -43,7 +44,7 @@ See [statement execution](Transaction.md#statement-execution) and [connection ti
 
 **Zero means different things on the client and server.** In taoPQ, zero or a negative duration requests an immediate readiness check at each wait.
 Ready sockets can still make progress after the deadline. A final poll reporting timeout closes the connection and throws `tao::pq::timeout_reached`, subject to the [commit rules](#errors-and-recovery).
-Use `reset_timeout()` for unlimited waits. A socket deadline cannot interrupt conversion, callbacks or other computation.
+Use `reset_timeout()` to remove the relative limit. A socket deadline cannot interrupt conversion, callbacks or other computation.
 
 ## Combining server and client timeouts
 
@@ -91,7 +92,7 @@ For ordinary statement execution, handle the following exceptions in `tao::pq`. 
 
 | Cause | Exception | SQLSTATE |
 |---|---|---|
-| Client polling timeout | `timeout_reached` | None |
+| Client polling timeout or absolute deadline expiry | `timeout_reached` | None |
 | Statement timeout or effective [explicit cancellation](Connection.md#query-cancellation) | `query_canceled` | `57014` |
 | Lock timeout | `lock_not_available` | `55P03` |
 | Idle in a transaction for too long | `idle_in_transaction_session_timeout` | `25P03` |
@@ -102,6 +103,8 @@ A SQLSTATE can have several causes. For example, `57014` cannot distinguish a st
 Use [structured diagnostics](Error-Handling.md#structured-diagnostics) for logging. Avoid basing recovery decisions on localized message text.
 
 * **Statement or lock timeout.** In autocommit, the connection can be reused after the complete error response is consumed. In a database transaction, call `tr->rollback()`. If the error occurred inside a savepoint, call `child->rollback()` to resume work in the parent.
+* **Expiry before synchronous submission.** No new command was sent. Clear or replace the deadline before continuing. An active transaction still needs to finish. [Rollback](Transaction.md#aborting-a-transaction) with an expired deadline closes the connection.
+* **Expiry during unfinished work.** A blocking read, COPY transfer or rollback that runs out of time closes the connection. A write may have taken effect.
 * **Client polling timeout or session termination.** Obtain a new connection. A terminated session may surface as a `connection_error` before the server diagnostic arrives.
 * **Unconfirmed commit.** If taoPQ attempted to send `COMMIT` and cannot determine the outcome, it throws [`transaction_outcome_unknown`](Error-Handling.md#taopqtransaction_outcome_unknown). A client timeout can be the nested cause. Reconcile the outcome on another connection before retrying.
 
@@ -129,7 +132,33 @@ Use [nonblocking checkout](Connection-Pool.md#nonblocking-checkout) to include c
 ## One deadline for a request
 
 A five-second limit on each statement can allow a sequence of statements to run for much longer than five seconds.
-For one budget covering checkout, transaction start, queries and commit, calculate an absolute deadline once and pass it through the whole sequence.
+For synchronous work on one checkout, set a `steady_clock` deadline once. Here each operation gets up to two seconds of socket waits, subject to the same five-second limit.
+
+```c++
+using namespace std::chrono_literals;
+
+const auto c = pool->connection();
+c->set_timeout( 2s );
+c->set_deadline( std::chrono::steady_clock::now() + 5s );
+const auto tr = c->transaction();
+tr->execute( "UPDATE accounts SET balance = balance - $1 WHERE id = $2", amount, from_id );
+tr->execute( "UPDATE accounts SET balance = balance + $1 WHERE id = $2", amount, to_id );
+tr->commit();
+c->reset_deadline();
+```
+
+The example starts the budget after checkout. The pool clears the deadline on return, including during exception unwinding.
+On a retained connection, clear or replace the deadline on every path where you want subsequent work to have a fresh budget.
+Time spent between calls counts. Expiry by itself runs no timer, sends no cancellation and leaves an idle connection open.
+
+Synchronous statements, prepared statement management, transaction control and COPY startup check for expiry before submission and again after any conversion and send logging.
+If the limit has passed, taoPQ throws `timeout_reached` before sending the command. This includes [committing a transaction](Transaction.md#committing-a-transaction).
+The checks are cooperative. They cannot interrupt a callback, conversion, blocking libpq call or computation, or guarantee a return by a precise time.
+Native libpq access, large object calls and cancellation dispatch have their own blocking behavior and ignore this setting.
+An operation can finish processing a ready response. If it needs another wait after expiry, taoPQ closes the connection.
+Blocking retrieval also checks between streamed results, and synchronous COPY checks between rows and chunks even when data is buffered.
+
+For one budget covering checkout too, calculate an absolute deadline once and pass it through the whole sequence.
 The [event-loop example](../example/event_loop/main.cpp) does this for one request. The [multiplexed example](../example/multiplexed/main.cpp) checks deadlines across several sockets.
 
 Nonblocking attempts and `try_get_result()` leave timing to the application. Check the deadline before submitting work, around each wait and between batches of buffered results.

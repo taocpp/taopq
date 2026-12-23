@@ -16,7 +16,7 @@ Choose a more specific handler when your application can respond to that failure
 | Unexpected row or column count during conversion or a count mismatch in an [explicit result assertion](Result.md#explicit-result-assertions) | [`tao::pq::result_error`](#result-errors) |
 | Invalid field value or unexpected SQL NULL | [`tao::pq::conversion_error`](#result-errors) |
 | The default polling function reports a network failure | `tao::pq::network_error` |
-| The operation reaches its polling deadline | `tao::pq::timeout_reached` |
+| The operation reaches its polling or absolute deadline | `tao::pq::timeout_reached` |
 | A bounded pool has no available capacity | [`tao::pq::pool_exhausted`](#pool-exhaustion) |
 | A libpq error result has no usable SQLSTATE | `tao::pq::error` |
 | The outcome of a commit is uncertain | [`tao::pq::transaction_outcome_unknown`](#taopqtransaction_outcome_unknown) |
@@ -285,6 +285,7 @@ The table assumes an ordinary SQL error with a complete response and successful 
 | SQL error in a database transaction | Roll back the transaction. If a savepoint contains the error, roll back that savepoint to recover the parent. |
 | Rejected top-level commit or `commit_rolled_back` | The transaction has ended without committing. Handle the rejection or earlier SQL error. No further rollback is needed. |
 | [`transaction_outcome_unknown`](#taopqtransaction_outcome_unknown) | The connection is closed. Reconcile the operation on a new connection before deciding whether to repeat it. |
+| [Absolute deadline](Timeouts.md#one-deadline-for-a-request) before submission | Clear or replace the deadline. The connection and current transaction remain usable. Rollback that cannot perform required cleanup closes the connection. |
 | [Client polling timeout](Timeouts.md#client-side-waits) | The connection is closed. During commit, use the [commit outcome rules](Transaction.md#committing-a-transaction). |
 | [Interrupted synchronous command](Connection.md#interrupted-synchronous-operations) | After submission, failure to obtain the response closes the connection. Check the outcome of an autocommit write. |
 | Poll callback interrupts an asynchronous read | If the connection remains open and the next result has yet to be retrieved, resume with `get_result()` or [`try_get_result()`](Transaction.md#nonblocking-result-retrieval) on the same owner. |

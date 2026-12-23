@@ -64,9 +64,11 @@ namespace tao::pq
       [[nodiscard]] auto get_execute_result( internal::deadline end ) -> result;
 
       template< parameter_type... As >
-      void send_impl( const internal::statement statement, As&&... as )
+      void send_impl( const internal::deadline* end, internal::statement statement, As&&... as )
       {
          check_current_transaction();
+         internal::check_submission( end );
+         statement.end = end;
          if constexpr( sizeof...( As ) == 0 ) {
             bind_and_send( statement );
          }
@@ -182,7 +184,7 @@ namespace tao::pq
          const internal::nonblocking_guard cleanup( m_connection );
          const auto keep_alive = shared_from_this();
          const internal::checked_statement checked( statement );
-         send_impl( checked.get(), std::forward< As >( as )... );
+         send_impl( nullptr, checked.get(), std::forward< As >( as )... );
          m_pending_result = !in_pipeline();
       }
 

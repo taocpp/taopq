@@ -49,7 +49,7 @@ namespace tao::pq
          : m_transaction( pq::transaction::acquire_guard( transaction ) )
       {
          const auto end = m_transaction->operation_deadline();
-         m_transaction->send_impl( checked.get(), std::forward< As >( as )... );
+         m_transaction->send_impl( &end, checked.get(), std::forward< As >( as )... );
          check_result( end );
          m_busy = false;
       }
@@ -67,7 +67,7 @@ namespace tao::pq
       {
          const internal::checked_statement checked( statement );
          nonblocking_table_reader transfer( pq::transaction::acquire_guard( parent ) );
-         transfer.guard().send_impl( checked.get(), std::forward< As >( as )... );
+         transfer.guard().send_impl( nullptr, checked.get(), std::forward< As >( as )... );
          transfer.activate();
          return transfer;
       }

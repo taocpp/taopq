@@ -40,7 +40,7 @@ namespace tao::pq
       void abort_noexcept( internal::deadline end ) noexcept;
       void check_active() const;
       void check_insert( std::size_t columns ) const;
-      void write_data( std::string_view data );
+      void write_data( std::string_view data, internal::deadline end );
 
       template< statement_type S, parameter_type... As >
       table_writer( const std::shared_ptr< transaction >& transaction, const internal::checked_statement< S >& checked, As&&... as )
@@ -48,7 +48,7 @@ namespace tao::pq
       {
          const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
          const auto end = m_transaction->operation_deadline();
-         m_transaction->send_impl( checked.get(), std::forward< As >( as )... );
+         m_transaction->send_impl( &end, checked.get(), std::forward< As >( as )... );
          check_result( end );
       }
 
@@ -65,7 +65,7 @@ namespace tao::pq
       {
          const internal::checked_statement checked( statement );
          nonblocking_table_writer transfer( pq::transaction::acquire_guard( parent ) );
-         transfer.guard().send_impl( checked.get(), std::forward< As >( as )... );
+         transfer.guard().send_impl( nullptr, checked.get(), std::forward< As >( as )... );
          transfer.activate();
          return transfer;
       }
@@ -87,11 +87,12 @@ namespace tao::pq
       {
          const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
          check_active();
+         const auto end = m_transaction->operation_deadline();
          if constexpr( std::is_pointer_v< std::decay_t< T > > ) {
-            write_data( internal::checked_text_view( data ) );
+            write_data( internal::checked_text_view( data ), end );
          }
          else {
-            write_data( data );
+            write_data( data, end );
          }
       }
 
@@ -103,11 +104,12 @@ namespace tao::pq
       {
          const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
          check_insert( ( parameter_traits< std::decay_t< As > >::columns + ... ) );
+         const auto end = m_transaction->operation_deadline();
          {
             const internal::callback_guard guard( *m_transaction->connection() );
             internal::serialize_copy_row( m_buffer, parameter_traits< std::decay_t< As > >( std::forward< As >( as ) )... );
          }
-         write_data( m_buffer );
+         write_data( m_buffer, end );
       }
 
       auto commit() -> std::size_t;

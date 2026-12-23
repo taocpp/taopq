@@ -265,7 +265,8 @@ Use `send()` followed by `get_result()` or [`try_get_result()`](#nonblocking-res
 You can reuse the [SQL buffer](Statement.md#statement-types) as soon as `send()` returns, even before calling `sync()` on a pipeline.
 
 `execute()` takes its [timeout](Connection.md#timeouts) before sending the statement and keeps it through result processing.
-When using separate calls, each `get_result()` or `consume_sync()` uses the timeout configured at that call. Passing a start time supplies the reference point for calculating its deadline.
+When using separate calls, each `get_result()` or `consume_sync()` uses the timeout configured at that call. Passing a start time supplies the reference point for the relative timeout. It never moves the absolute deadline.
+`send()` and `try_get_result()` leave deadlines to the application. An expired connection deadline on a subsequent blocking retrieval closes the connection with pending work, including between single rows or chunks and before a pipeline synchronization marker.
 
 If the polling callback throws while `get_result()` is waiting for the next result, the transaction still owns the pending query.
 When the connection remains open and no part of that result has been consumed, you can replace the callback and call `get_result()` again without resending the statement.
@@ -455,6 +456,11 @@ void tao::pq::transaction::commit();
 
 Committing a top-level database transaction makes its changes available to other transactions under PostgreSQL's visibility rules. Committing a nested subtransaction releases its savepoint. Its changes become permanent when the top-level transaction commits, subject to the server's durability settings.
 
+An [absolute deadline](Timeouts.md#one-deadline-for-a-request) that expires before submission of `COMMIT` or `RELEASE SAVEPOINT` causes `timeout_reached` and leaves the transaction current.
+Clear or extend the deadline before calling `rollback()` if you want to reuse the connection.
+Likewise, expiry before starting a transaction leaves the connection idle, and expiry before creating a savepoint leaves its parent current.
+Finishing an idle direct transaction requires no server command and can succeed after expiry.
+
 If an SQL error aborts a nested subtransaction, `child->commit()` throws `std::logic_error` without attempting `RELEASE SAVEPOINT`.
 The child remains current. Call `child->rollback()` or release its last owner to recover the parent.
 If taoPQ attempts the release and it fails, the child is finished, the connection is closed and the original exception propagates.
@@ -514,6 +520,7 @@ Closing the connection prevents a later commit of the parent transaction from in
 If a database transaction or savepoint has unread query results, explicit and automatic rollback first drain the remaining results, including single rows and chunks. This can block until the query completes. If draining or the subsequent rollback fails, taoPQ closes the connection to prevent reuse of an unfinished transaction. Calling `commit()` with pending results throws `std::logic_error` and leaves the transaction available to finish reading or roll back.
 Both `rollback()` and `rollback_start()` discard any provisional result retained by `try_get_result()`, even when libpq is already between commands.
 One [deadline](Connection.md#timeouts) for synchronous rollback covers draining pending results, rolling back and releasing the savepoint when applicable.
+If the absolute deadline has already passed, rollback requiring server work closes the connection immediately. Explicit rollback throws `timeout_reached`. Destructor rollback reports the failure through the usual cleanup callback.
 
 ## Transaction Ordering
 

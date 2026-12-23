@@ -88,6 +88,9 @@ namespace tao::pq
       const auto keep_alive = shared_from_this();
       check_current_transaction();
       const auto end = m_connection->operation_deadline( start );
+      if( m_pending_result || in_pipeline() ) {
+         m_connection->check_deadline( end );
+      }
       return pq::result( read_result( std::move( m_connection->m_partial_result ), &end ).release() );
    }
 
@@ -177,6 +180,7 @@ namespace tao::pq
          throw std::logic_error( "cannot consume synchronization marker during a partial response" );
       }
 
+      m_connection->check_deadline( end );
       auto result = m_connection->get_result( end );
       if( !result ) {
          throw pq::error( "unable to obtain result" );
