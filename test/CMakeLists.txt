@@ -48,6 +48,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     aggregate
     array
     basic_datatypes
+    cancel_handle
     chunk_mode
     commit
     connection
@@ -86,6 +87,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
   endif()
 
   find_package(Threads REQUIRED)
+  target_link_libraries(taopq_test_cancel_handle PRIVATE Threads::Threads)
   target_link_libraries(taopq_test_connection_pool PRIVATE Threads::Threads)
   target_link_libraries(taopq_test_floating_point_parameters PRIVATE Threads::Threads)
 endif()

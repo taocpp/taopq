@@ -82,6 +82,18 @@ namespace tao::pq
       auto size() const noexcept -> std::size_t;
    };
 
+   class cancel_handle final
+   {
+   public:
+      cancel_handle( const cancel_handle& ) = delete;
+      cancel_handle( cancel_handle&& ) noexcept;
+      auto operator=( const cancel_handle& ) -> cancel_handle& = delete;
+      auto operator=( cancel_handle&& ) noexcept -> cancel_handle&;
+      ~cancel_handle();
+
+      void cancel();
+   };
+
    class connection final
       : public std::enable_shared_from_this< connection >
    {
@@ -125,6 +137,8 @@ namespace tao::pq
          -> std::shared_ptr< pq::transaction >;
 
       auto pipeline() -> std::shared_ptr< pq::pipeline >;
+
+      [[nodiscard]] auto make_cancel_handle() -> cancel_handle;
 
       // timeout handling
       auto timeout() const noexcept
@@ -468,6 +482,51 @@ For further details, check the documentation for the underlying [`PQstatus()`➚
 
 The second method returns `true` when the connection is open and is in the idle state, and `false` otherwise.
 For further details, check the documentation for the underlying [`PQtransactionStatus()`➚](https://www.postgresql.org/docs/current/libpq-status.html)-function provided by `libpq`.
+
+## Query Cancellation
+
+Use a `tao::pq::cancel_handle` to request cancellation while another thread waits for a query.
+Create the handle on the connection's owning thread before starting a blocking operation, or between `send()` and `get_result()`.
+Creating a handle prepares an independent libpq cancellation object without sending a request.
+
+For example, the database thread can hand the handle to a controller through a `std::promise< tao::pq::cancel_handle >` named `ready`.
+
+```c++
+ready.set_value( connection->make_cancel_handle() );
+try {
+   connection->execute( "SELECT pg_sleep(30)" );
+}
+catch( const tao::pq::query_canceled& e ) {
+   // PostgreSQL reported SQLSTATE 57014.
+}
+```
+
+The controller obtains the handle through the corresponding future. When the user requests cancellation during the query, it calls `cancel()` once.
+
+```c++
+auto handle = future.get();
+// On a cancellation request while the query is running:
+handle.cancel();
+```
+
+**Coordinate the request with the query's lifetime.** Receiving the handle does not mean the query has started.
+PostgreSQL targets the command currently running on that backend. An early request can have no effect and a late request can interrupt a subsequent command.
+Retire the handle and wait for any cancellation attempt to finish before starting unrelated work or returning the checkout.
+The [integration test](../test/integration/cancel_handle.cpp) shows how a second connection can observe a running query.
+
+* The handle is move-only. Moving transfers ownership. Destroying an unused handle or overwriting it by move assignment releases its resources without sending a request.
+* `cancel()` consumes the handle even if dispatch fails. Calling it on a moved-from, consumed or expired handle throws `std::logic_error`.
+* The handle holds a weak reference to its original connection or [pool checkout](Connection-Pool.md#callback-ownership). Dispatch temporarily keeps that owner alive. Use only one thread at a time for each handle. The original connection still requires exclusive access by its owning thread.
+* Creating a handle on a closed connection throws `tao::pq::connection_error`. Creation during notice or notification delivery on that connection throws `std::logic_error`. Native creation or dispatch failures throw `tao::pq::error` on the calling thread.
+* `cancel()` blocks while [libpq sends the request](https://www.postgresql.org/docs/17/libpq-cancel.html). It uses the original connection's encryption requirements and runs independently of taoPQ's [operation timeout](#timeouts), polling callback and cancellation logger.
+
+A successful return means libpq dispatched the request. The database thread must still process the original result, even if dispatch threw.
+A command that already finished can succeed normally. When PostgreSQL reports cancellation, `execute()` or `get_result()` throws `tao::pq::query_canceled`.
+Other causes, such as a server-side `statement_timeout`, can produce the same SQLSTATE.
+
+In an explicit transaction, roll back the failed transaction or its current savepoint before continuing.
+In a [pipeline](Transaction.md#pipeline-mode), the request can affect whichever command is running. Consume skipped results and the synchronization marker as usual.
+For an active COPY transfer, use the reader's `cancel()` or the writer's `abort()` on the owning thread to perform protocol cleanup.
 
 ## Server Notices and Warnings
 
@@ -854,10 +913,12 @@ The following `.before` callbacks on `log->connection` run just before the corre
 | --- | --- | --- |
 | `send_prepare` | `PQsendPrepare` | Statement name and SQL text as `const char*` |
 | `send_close_prepared` | `PQsendClosePrepared` | Statement name as `const char*` |
-| `cancel` | `PQcancel` | None |
+| `cancel` | `PQcancelBlocking` during COPY cleanup | None |
 | `enter_pipeline_mode` | `PQenterPipelineMode` | None |
 | `set_single_row_mode` | `PQsetSingleRowMode` | None |
 | `set_chunk_mode` | `PQsetChunkedRowsMode` | Requested row count as `int` |
+
+Public `cancel_handle::cancel()` does not invoke the connection's cancellation callbacks from the dispatching thread.
 
 A successful `send_prepare.result`, `send_close_prepared.result` or `cancel.result` means libpq sent the request. The server's response arrives separately through `get_result.result`. Executing a prepared statement triggers `send_query_prepared`.
 

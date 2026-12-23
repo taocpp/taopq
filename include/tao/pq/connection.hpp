@@ -22,6 +22,7 @@
 #include <libpq-fe.h>
 
 #include <tao/pq/access_mode.hpp>
+#include <tao/pq/cancel_handle.hpp>
 #include <tao/pq/connection_parameters.hpp>
 #include <tao/pq/connection_status.hpp>
 #include <tao/pq/internal/channel_name.hpp>
@@ -312,6 +313,8 @@ namespace tao::pq
       [[nodiscard]] auto flush() -> bool;
 
       void consume_input();
+
+      [[nodiscard]] auto make_cancel_handle() -> cancel_handle;
 
       [[nodiscard]] auto direct() -> std::shared_ptr< pq::transaction >;
 

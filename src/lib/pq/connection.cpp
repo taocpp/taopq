@@ -437,18 +437,6 @@ namespace tao::pq
       }
    }
 
-   void connection::cancel()
-   {
-      const std::unique_ptr< PGcancel, decltype( &PQfreeCancel ) > p( PQgetCancel( m_pgconn.get() ), &PQfreeCancel );
-      if( p ) {
-         char buffer[ 256 ];
-         const auto result = internal::connection_log( m_log ).call( &events::cancel, *this, [ & ] { return PQcancel( p.get(), buffer, sizeof( buffer ) ); } );
-         if( result == 0 ) {
-            throw pq::error( buffer );  // LCOV_EXCL_LINE
-         }
-      }
-   }
-
    auto connection::get_result( const internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >
    {
       const auto logger = internal::connection_log( m_log );

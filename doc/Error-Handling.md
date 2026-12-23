@@ -9,6 +9,8 @@ Choose a more specific handler when your application can respond to that failure
 |---|---|
 | Connection establishment fails without a SQLSTATE | `tao::pq::connection_error` |
 | PostgreSQL reports SQLSTATE class `08` | `tao::pq::connection_exception` |
+| PostgreSQL reports [query cancellation](Connection.md#query-cancellation) (SQLSTATE `57014`) | `tao::pq::query_canceled` on the thread processing the result |
+| Native cancellation request fails | `tao::pq::error` on the thread sending the request |
 | Any SQLSTATE exception, including class `08` | `tao::pq::sql_error` |
 | Unexpected row count or column count during conversion | [`tao::pq::result_error`](#result-errors) |
 | Invalid field value or unexpected SQL NULL | [`tao::pq::conversion_error`](#result-errors) |
@@ -29,7 +31,7 @@ taoPQ uses standard exceptions for errors it detects in arguments and API usage.
 | `std::invalid_argument` | Invalid [text argument](Statement.md#text-arguments), [notification channel name](Connection.md#channel-names) or prepared statement name, non-ASCII `char` parameter, unterminated character array, embedded NUL in a text parameter or connection string, invalid pool limits, zero-width slice or wrong number of columns in a [typed COPY insert](Bulk-Transfer.md#writing-rows) |
 | `std::length_error` | Excessive parameter count, oversized parameter or negative binary parameter length |
 | `std::out_of_range` | Invalid index passed to `at()`, unknown column name or slice outside the row |
-| `std::logic_error` | Recursive mutation of a [dynamic parameter list](Statement.md#dynamic-parameters), incorrect transaction order, invalid [transaction start state](Transaction.md#construction-and-failure-guarantees), committing with pending results or an aborted savepoint, starting COPY in pipeline mode, recursively advancing or cancelling a [COPY reader](Bulk-Transfer.md#reader-callbacks), accessing a [COPY row](Bulk-Transfer.md#row-access-and-bounds) when none is available, inserting into a finished writer or using typed inserts during binary COPY |
+| `std::logic_error` | Using a moved-from, consumed or expired [cancellation handle](Connection.md#query-cancellation), recursive mutation of a [dynamic parameter list](Statement.md#dynamic-parameters), incorrect transaction order, invalid [transaction start state](Transaction.md#construction-and-failure-guarantees), committing with pending results or an aborted savepoint, starting COPY in pipeline mode, recursively advancing or cancelling a [COPY reader](Bulk-Transfer.md#reader-callbacks), accessing a [COPY row](Bulk-Transfer.md#row-access-and-bounds) when none is available, inserting into a finished writer or using typed inserts during binary COPY |
 
 Allocation failures such as `std::bad_alloc` normally propagate unchanged. Cleanup paths that cannot throw handle failures locally. For example, a pool discards a returned connection if it cannot allocate storage for it.
 

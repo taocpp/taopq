@@ -54,6 +54,9 @@ It also fails allocations during transaction and savepoint construction up to th
 It fails successive notice capture allocations and checks that the command succeeds and `take_notice_exception()` reports the failure.
 For dynamic parameters it fails successive allocations in `bind()` and `reset()` and executes the original bindings after each failure.
 The `parameter` test changes input lists during conversion and logging and checks the values received by PostgreSQL.
+The `cancel_handle` test uses a second connection with the same role to observe the target backend in `pg_stat_activity`.
+It waits for the `PgSleep` wait event before dispatching cancellation and requires the server's default `track_activities = on` setting.
+
 The `transaction` test injects polling failures and alters libpq responses to check that failed transaction commands close the connection.
 The `table_writer` test checks COPY startup for both directions, typed column counts, raw binary round trips and the final row count.
 The `copy_parser` unit test covers COPY command tags, including malformed and overflowing counts.

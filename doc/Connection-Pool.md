@@ -388,6 +388,8 @@ tr->commit();
 
 The connection returns to the pool when the last shared owner releases it.
 A `std::weak_ptr` from that checkout expires at this point, even if a later borrower reuses the same connection.
+A [cancellation handle](Connection.md#query-cancellation) created by a borrower also expires at this point. An unused handle does not keep the connection checked out.
+Dispatch holds the checkout alive until the request finishes. If it releases the last owner, pool return and its callbacks can run on the cancelling thread.
 Destroying the pool closes its idle connections. Borrowed connections remain usable and close when their last owner releases them.
 
 `size()` counts idle connections and `empty()` tests whether that count is zero.
@@ -507,7 +509,7 @@ The session's [`LISTEN` subscriptions](#session-state) can still be active.
 
 A [notification handler snapshot](Connection.md#handling-messages) retained by the borrower keeps the callable and its captures alive without registering it on the next checkout.
 
-In `initialize`, `validate` and pool lifecycle logging callbacks, use the supplied connection only during the callback. Do not retain a reference, raw pointer, shared pointer or weak pointer to it. A weak pointer obtained during initialization or validation can still refer to the connection during another user's checkout.
+In `initialize`, `validate` and pool lifecycle logging callbacks, use the supplied connection only during the callback. Do not retain a reference, raw pointer, shared pointer or weak pointer to it. This restriction includes cancellation handles created inside these callbacks. A weak pointer obtained during initialization or validation can still refer to the connection during another user's checkout.
 
 For a callback installed by a borrower, use a `std::weak_ptr` obtained from that checkout if the callback needs to refer back to the connection. It expires when the last owner releases the checkout. Capturing a shared pointer to the connection creates an ownership cycle that prevents its return to the pool.
 

@@ -103,6 +103,9 @@ You can reuse the [SQL buffer](Statement.md#statement-types) as soon as `send()`
 `execute()` takes its [timeout](Connection.md#timeouts) before sending the statement and keeps it through result processing.
 When using separate calls, each `get_result()` or `consume_sync()` uses the timeout configured at that call. Passing a start time supplies the reference point for calculating its deadline.
 
+A [cancellation handle](Connection.md#query-cancellation) can be created on the connection before `execute()` or after `send()`.
+If PostgreSQL cancels a statement in an explicit transaction, roll back the transaction or the current savepoint before issuing more commands.
+
 ### Streaming Query Results
 
 For a query that returns many rows, call `set_single_row_mode()` immediately after `send()` and before reading from the connection. Each call to `get_result()` returns one row until an empty result marks successful completion. To receive up to `rows` rows per result instead, call `set_chunk_mode(rows)` after `send()`. Pass a positive chunk size.

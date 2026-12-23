@@ -1,0 +1,69 @@
+// Copyright (c) 2026 Daniel Frey and Dr. Colin Hirsch
+// Distributed under the Boost Software License, Version 1.0.
+// (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
+
+#include <tao/pq/cancel_handle.hpp>
+
+#include <stdexcept>
+#include <utility>
+
+#include <libpq-fe.h>
+
+#include <tao/pq/connection.hpp>
+#include <tao/pq/exception.hpp>
+#include <tao/pq/internal/log.hpp>
+#include <tao/pq/log.hpp>
+
+namespace tao::pq
+{
+   cancel_handle::cancel_handle( connection& c )
+      : m_connection( c.weak_from_this() ),
+        m_cancel( PQcancelCreate( c.underlying_raw_ptr() ), &PQcancelFinish )
+   {
+      if( !m_cancel ) {
+         throw pq::error( "unable to allocate cancellation connection" );
+      }
+      if( PQcancelStatus( m_cancel.get() ) == CONNECTION_BAD ) {
+         throw pq::error( PQcancelErrorMessage( m_cancel.get() ) );
+      }
+   }
+
+   void cancel_handle::dispatch( const connection* log_source )
+   {
+      // Consume even on failure. Pin this checkout without accessing its PGconn.
+      const auto request = std::move( m_cancel );
+      if( !request ) {
+         throw std::logic_error( "empty cancellation handle" );
+      }
+      const auto checkout = m_connection.lock();
+      if( !checkout ) {
+         throw std::logic_error( "expired cancellation handle" );
+      }
+      const auto send = [ & ] { return PQcancelBlocking( request.get() ); };
+      // Only synchronous COPY cleanup may access the connection's logger.
+      const auto result = log_source ? internal::connection_log( log_source->log_handler() ).call( &log::connection_t::cancel, *log_source, send ) : send();
+      if( result == 0 ) {
+         throw pq::error( PQcancelErrorMessage( request.get() ) );
+      }
+   }
+
+   void cancel_handle::cancel()
+   {
+      dispatch( nullptr );
+   }
+
+   auto connection::make_cancel_handle() -> cancel_handle
+   {
+      check_not_dispatching();
+      if( !is_open() ) {
+         throw connection_error( "cannot create a cancellation handle on a closed connection" );
+      }
+      return cancel_handle( *this );
+   }
+
+   void connection::cancel()
+   {
+      make_cancel_handle().dispatch( this );
+   }
+
+}  // namespace tao::pq
