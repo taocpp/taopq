@@ -41,33 +41,56 @@ Check the [encoded size limit](Parameter-Type-Conversion.md#parameter-lengths) a
 
 ## Passing Binary Data
 
-Creating a view borrows the original storage. The view itself performs no encoding.
-
-If you need to pass other data types, you can create a binary view using
-
-```c++
-auto tao::pq::to_binary_view( const auto* data, const std::size_t size ) noexcept -> tao::pq::binary_view;
-
-auto tao::pq::to_binary_view( const auto& data ) noexcept
-{
-   return pq::to_binary_view( std::data( data ), std::size( data ) );
-}
-```
-
-The first overload requires one-byte elements. It uses `std::as_bytes()` to view the original storage without copying it.
-If you already have a span, you can use `std::as_bytes()` directly. For larger elements this exposes their native object representation, including any padding.
-
-Use `tao::pq::to_binary()` with the same arguments when you need an independent copy. For example, changing a byte in `data` affects `view` while `copy` keeps the original bytes.
+Use `tao::pq::to_binary_view()` to borrow bytes or `tao::pq::to_binary()` to make an independent copy. Both helpers preserve the raw bytes without encoding them.
 
 ```c++
 std::string data = "abc";
 const auto view = tao::pq::to_binary_view( data );
 const auto copy = tao::pq::to_binary( data );
-data[ 0 ] = 'x';
+data[ 0 ] = 'x';  // The view now starts with 'x'. The copy still starts with 'a'.
 ```
 
-The single-argument overload requires the data type `T` to be a suitable candidate for [`std::data()`➚](https://en.cppreference.com/w/cpp/iterator/data) and [`std::size()`➚](https://en.cppreference.com/w/cpp/iterator/size), which requires the data to be stored in a contiguous block of memory.
-We do not offer any convenience methods to create binary data from distributed data structures, i.e. `std::list<std::byte>` is not supported.
+### Ranges and lifetimes
+
+Both helpers accept contiguous, sized ranges of non-volatile one-byte elements. Examples include strings, byte vectors, spans and built-in arrays.
+For larger elements, use `std::as_bytes()` on a span explicitly. This exposes the native object representation, including any padding.
+
+Keep the storage alive and its address valid while using a view. Destruction or reallocation of the original buffer can invalidate the view.
+`to_binary_view()` accepts lvalues and temporary borrowed ranges such as `std::string_view` and `std::span`.
+Passing a temporary span or string view does not extend the lifetime of the storage it references.
+`to_binary()` also accepts temporary owning containers. It copies their bytes without moving from the input.
+
+```c++
+const std::string source = "abcdef";
+const auto part = tao::pq::to_binary_view( std::string_view( source ).substr( 1, 3 ) );
+const auto owned = tao::pq::to_binary( std::string( "abc" ) );
+// tao::pq::to_binary_view( std::string( "abc" ) );  // Rejected at compile time.
+```
+
+### Character arrays
+
+Both helpers use the entire array extent, including embedded zeros, a final terminator and any unused capacity.
+Initialize every byte you intend to expose. Supply a count or a shorter view to exclude trailing storage.
+
+```c++
+char buffer[ 8 ] = "abc";
+auto all = tao::pq::to_binary_view( buffer );                  // 8 bytes
+auto text = tao::pq::to_binary_view( buffer, 3 );              // 3 bytes
+auto literal = tao::pq::to_binary( "abc" );                    // 4 bytes
+auto bytes = tao::pq::to_binary( std::string_view( "abc" ) );  // 3 bytes
+```
+
+### Pointers and errors
+
+Pass a pointer with an explicit byte count. The caller must provide a valid range of at least that many bytes.
+Both helpers accept a null pointer with zero size and return an empty result. A null pointer with a positive size throws `std::invalid_argument`.
+These rules apply to both typed pointers and `nullptr`.
+
+Exceptions from range accessors propagate to the caller. Copying can also throw if the vector cannot accommodate or allocate the requested storage.
+
+**Migration** — For a temporary owning buffer, keep it in a named variable before taking a view or use `to_binary()` for an independent copy.
+For a custom buffer with only `data()` and `size()`, pass those arguments explicitly.
+The view overloads no longer promise `noexcept`.
 
 ## Receiving Binary Data
 

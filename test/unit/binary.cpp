@@ -6,12 +6,134 @@
 
 #include <array>
 #include <cstddef>
+#include <iterator>
+#include <list>
+#include <ranges>
+#include <span>
+#include <stdexcept>
 #include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 #include <tao/pq.hpp>
 
+namespace
+{
+   template< typename... Ts >
+   concept can_view = requires( Ts&&... args ) { tao::pq::to_binary_view( std::forward< Ts >( args )... ); };
+
+   template< typename... Ts >
+   concept can_copy = requires( Ts&&... args ) { tao::pq::to_binary( std::forward< Ts >( args )... ); };
+
+   template< typename... Ts >
+   concept rejected = !can_view< Ts... > && !can_copy< Ts... >;
+
+   using buffer = std::array< unsigned char, 4 >;
+
+   struct data_and_size
+   {
+      [[nodiscard]] auto data() const -> const char*;
+      [[nodiscard]] auto size() const -> std::size_t;
+   };
+
+   static_assert( can_view< buffer& > && can_view< const buffer& > );
+   static_assert( can_view< std::string& > && can_view< const std::string& > );
+   static_assert( can_view< tao::pq::binary& > && can_view< const tao::pq::binary& > );
+   static_assert( can_view< std::string_view > && can_view< tao::pq::binary_view > );
+   static_assert( can_view< std::span< char, 4 > > && can_view< const char ( & )[ 4 ] > );
+   static_assert( !can_view< buffer > && can_copy< buffer > );
+   static_assert( !can_view< std::string > && can_copy< std::string > );
+   static_assert( !can_view< const std::string > && can_copy< const std::string > );
+   static_assert( !can_view< tao::pq::binary > && can_copy< tao::pq::binary > );
+   static_assert( rejected< std::list< char >& > );
+   static_assert( rejected< data_and_size& > );
+   static_assert( rejected< std::ranges::subrange< char*, std::unreachable_sentinel_t >& > );
+   static_assert( rejected< std::vector< int >& > );
+   static_assert( rejected< std::span< volatile char > > );
+   static_assert( rejected< char* > && rejected< std::nullptr_t > );
+   static_assert( rejected< int*, std::size_t > );
+   static_assert( rejected< void*, std::size_t > );
+   static_assert( rejected< volatile char*, std::size_t > );
+
+   struct access_failure
+   {};
+
+   struct throwing_buffer
+   {
+      bool fail_data;
+
+      [[nodiscard]] auto begin() const -> const char*
+      {
+         return nullptr;
+      }
+      [[nodiscard]] auto end() const -> const char*
+      {
+         return nullptr;
+      }
+
+      [[nodiscard]] auto data() const -> const char*
+      {
+         if( fail_data ) {
+            throw access_failure{};
+         }
+         return nullptr;
+      }
+
+      [[nodiscard]] auto size() const -> std::size_t
+      {
+         if( !fail_data ) {
+            throw access_failure{};
+         }
+         return 0;
+      }
+   };
+
+   template< typename Exception >
+   void expect_exception( const auto& operation )
+   {
+      try {
+         operation();
+         TEST_FAILED;
+      }
+      catch( const Exception& ) {
+      }
+   }
+
+   void check_null( const auto pointer )
+   {
+      TEST_ASSERT( tao::pq::to_binary_view( pointer, 0 ).empty() );
+      TEST_ASSERT( tao::pq::to_binary( pointer, 0 ).empty() );
+      expect_exception< std::invalid_argument >( [ & ] { (void)tao::pq::to_binary_view( pointer, 1 ); } );
+      expect_exception< std::invalid_argument >( [ & ] { (void)tao::pq::to_binary( pointer, 1 ); } );
+   }
+
+}  // namespace
+
 int main()
 {
+   check_null( nullptr );
+   check_null( static_cast< const char* >( nullptr ) );
+   check_null( static_cast< std::byte* >( nullptr ) );
+   for( const throwing_buffer input : { throwing_buffer{ true }, throwing_buffer{ false } } ) {
+      expect_exception< access_failure >( [ & ] { (void)tao::pq::to_binary_view( input ); } );
+      expect_exception< access_failure >( [ & ] { (void)tao::pq::to_binary( input ); } );
+   }
+
+   const tao::pq::binary empty;
+   TEST_ASSERT( tao::pq::to_binary_view( empty ).empty() );
+   TEST_ASSERT( tao::pq::to_binary( empty ).empty() );
+   TEST_ASSERT( tao::pq::to_binary_view( std::span< char >{} ).empty() );
+   TEST_ASSERT( tao::pq::to_binary( std::string_view{} ).empty() );
+
+   char padded[ 5 ] = "A\0B";
+   TEST_ASSERT( tao::pq::to_binary_view( padded ).size() == sizeof( padded ) );
+   TEST_ASSERT( tao::pq::to_binary( padded ) == tao::pq::binary{ std::byte{ 'A' }, std::byte{}, std::byte{ 'B' }, std::byte{}, std::byte{} } );
+   const auto substring = tao::pq::to_binary_view( std::string_view( padded, 3 ).substr( 1 ) );
+   const auto slice = tao::pq::to_binary_view( std::span( padded ).subspan( 1, 2 ) );
+   TEST_ASSERT( substring.data() == slice.data() && substring.size() == 2 );
+   TEST_ASSERT( tao::pq::to_binary( std::string( padded, 3 ) ) == tao::pq::to_binary( padded, 3 ) );
+
    std::array< unsigned char, 3 > data{ 0x41, 0x00, 0xff };
    const auto view = tao::pq::to_binary_view( data );
    const auto copy = tao::pq::to_binary( data );
