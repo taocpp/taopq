@@ -40,6 +40,7 @@ namespace
       static_assert( quotable< std::string_view, T > == Expected );
       static_assert( requires( connection& c, T&& t ) { c.prepare( std::forward< T >( t ), "SELECT 1" ); } == Expected );
       static_assert( std::constructible_from< prepared, T > == (Expected || std::same_as< T, prepared >));
+      static_assert( requires( connection& c, T&& t ) { c.describe( std::forward< T >( t ) ); } == (Expected || std::same_as< T, prepared >));
       static_assert( requires( connection& c, T&& t ) { c.deallocate( std::forward< T >( t ) ); } == (Expected || std::same_as< T, prepared >));
       static_assert( requires( connection& c, T&& t ) { c.prepare( "lookup", std::forward< T >( t ) ); } == Expected );
       static_assert( requires( connection& c, T&& t ) { c.password( std::forward< T >( t ), "user" ); } == Expected );

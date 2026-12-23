@@ -170,6 +170,11 @@ namespace tao::pq
       auto prepare( N&& name, T&& statement ) -> prepared;
 
       template< text_type T >
+      [[nodiscard]] auto describe( T&& name ) -> result;
+
+      [[nodiscard]] auto describe( const prepared& id ) -> result;
+
+      template< text_type T >
       void deallocate( T&& name );
 
       void deallocate( const prepared& id );
@@ -435,12 +440,12 @@ Pass the name and SQL text. On success, `prepare()` returns an owning [prepared 
 `prepare()` copies the name even when passed an rvalue `std::string`. This keeps the SQL valid if it uses the same string or a pointer into it.
 The [standalone identifier constructor](Statement.md#prepared-statements) can still move from an rvalue string.
 You may ignore the return value and later use `tao::pq::prepared( "name" )` or `"name"_prepared` with `using namespace tao::pq::literals;`.
-Prepare and deallocate statements before entering pipeline mode or after leaving it.
-In pipeline mode, calling either method throws `std::logic_error` without sending a command or reading queued results.
+Prepare, describe and deallocate statements before entering pipeline mode or after leaving it.
+In pipeline mode, calling any of these methods throws `std::logic_error` without sending a command or reading queued results.
 taoPQ limits the name to classic C-style identifiers, i.e. a non-empty sequence of digits, underscores, and lowercase and uppercase Latin letters.
 A valid identifier must begin with a non-digit character.
 Identifiers are case-sensitive (lowercase and uppercase letters are distinct).
-The `prepared` constructor, `prepare()` and `deallocate()` validate names before sending any command.
+The `prepared` constructor, `prepare()`, `describe()` and `deallocate()` validate names before sending any command.
 For example, `deallocate( "lookup\0suffix" )` throws `std::invalid_argument` and leaves `lookup` available.
 As with other [text arguments](Statement.md#text-arguments), a raw pointer supplies only the text up to its first NUL.
 
@@ -453,12 +458,12 @@ void tao::pq::connection::deallocate( T&& name );
 void tao::pq::connection::deallocate( const tao::pq::prepared& id );
 ```
 
-For a `std::string_view`, `prepare()` and `deallocate()` use exactly the supplied range.
+For a `std::string_view`, `prepare()`, `describe()` and `deallocate()` use exactly the supplied range.
 For example, `deallocate( std::string_view( "lookup_suffix", 6 ) )` closes `lookup`.
 An embedded NUL within the range is invalid. Types that only convert implicitly to a view must supply the view explicitly.
 
-`deallocate()` takes its own copy of the validated name, even when passed an rvalue string or prepared identifier.
-Changing the original argument in a logging callback cannot change which statement is closed.
+Each of `describe()` and `deallocate()` takes its own copy of the validated name, even when passed an rvalue string or prepared identifier.
+Changing the original argument in a logging callback cannot change which statement is described or closed.
 Passing a moved-from identifier with an empty name throws `std::invalid_argument`.
 As with `prepare()`, copying the name can throw an allocation exception before the pipeline mode check.
 
@@ -470,10 +475,36 @@ Executing a missing statement still throws `tao::pq::invalid_sql_statement_name`
 **Migration** — Code that relies on an error for a missing name can explicitly execute SQL [`DEALLOCATE`➚](https://www.postgresql.org/docs/current/sql-deallocate.html).
 Logging handlers now receive `send_close_prepared` instead of `send_query` for `deallocate()`.
 
+### Describing Prepared Statements
+
+Call `describe()` on the connection that owns the statement to inspect its input types and output columns without executing it.
+Pass a prepared identifier or the exact statement name.
+
+```c++
+const auto id = connection->prepare( "lookup", "SELECT $1::integer AS id, $2::text AS label" );
+const auto description = connection->describe( id );
+
+assert( description.parameters() == 2 );
+assert( description.parameter_type( 0 ) == tao::pq::oid::int4 );  // $1
+assert( description.parameter_type( 1 ) == tao::pq::oid::text );  // $2
+assert( description.columns() == 2 );
+assert( description.name( 1 ) == "label" );
+assert( description.type( 1 ) == tao::pq::oid::text );
+```
+
+The returned [result](Result.md#prepared-statement-parameters) owns a snapshot of the description. It has no rows, even for a query that would return data.
+An `INSERT`, `UPDATE` or `DELETE` without `RETURNING` has zero output columns.
+After deallocation, reuse of the name, pool return or connection destruction, the snapshot remains valid.
+
+Each call sends one [Describe request](https://www.postgresql.org/docs/17/libpq-async.html) using `PQsendDescribePrepared` and waits for its response with the usual [timeout](#timeouts) and polling callback.
+taoPQ does not cache descriptions or issue implicit requests during preparation or execution.
+Finish any pending command before calling `describe()`. A missing statement raises `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`).
+As with other server errors, this can leave an explicit transaction in need of rollback.
+
 ### Manually Prepared Statements
 
 PostgreSQL tracks prepared statements for the session. taoPQ keeps no registry.
-Names created with SQL [`PREPARE`➚](https://www.postgresql.org/docs/current/sql-prepare.html) can be used with the same execution and deallocation APIs, subject to the identifier rules above.
+Names created with SQL [`PREPARE`➚](https://www.postgresql.org/docs/current/sql-prepare.html) can be used with the same execution, description and deallocation APIs, subject to the identifier rules above.
 Use the exact server-side spelling. PostgreSQL folds unquoted SQL names to lower case.
 
 ```c++
@@ -809,7 +840,7 @@ This applies during both automatic and explicit delivery, including the notifica
 While taoPQ delivers notifications, operations that could interfere with the same connection's database protocol throw `std::logic_error`.
 This restriction also covers the input step of `get_notifications()` and applies through existing transactions and pipelines.
 
-* You cannot execute, prepare or deallocate statements, start or finish transactions, send commands or retrieve results.
+* You cannot execute, prepare, describe or deallocate statements, start or finish transactions, send commands or retrieve results.
 * You cannot change result or pipeline modes, synchronize a pipeline, perform COPY transfers or operate on large objects.
 * `listen()`, `unlisten()` and `notify()` are commands.
 * `quote_identifier()` is also restricted during delivery on the same connection.
@@ -963,6 +994,7 @@ The following `.before` callbacks on `log->connection` run just before the corre
 | Operation | libpq call | Additional arguments |
 | --- | --- | --- |
 | `send_prepare` | `PQsendPrepare` | Statement name and SQL text as `const char*` |
+| `send_describe_prepared` | `PQsendDescribePrepared` | Statement name as `const char*` |
 | `send_close_prepared` | `PQsendClosePrepared` | Statement name as `const char*` |
 | `cancel` | `PQcancelBlocking` during COPY cleanup | None |
 | `enter_pipeline_mode` | `PQenterPipelineMode` | None |
@@ -971,7 +1003,7 @@ The following `.before` callbacks on `log->connection` run just before the corre
 
 Public `cancel_handle::cancel()` does not invoke the connection's cancellation callbacks from the dispatching thread.
 
-A successful `send_prepare.result`, `send_close_prepared.result` or `cancel.result` means libpq sent the request. The server's response arrives separately through `get_result.result`. Executing a prepared statement triggers `send_query_prepared`.
+A successful `send_prepare.result`, `send_describe_prepared.result`, `send_close_prepared.result` or `cancel.result` means libpq sent the request. The server's response arrives separately through `get_result.result`. Executing a prepared statement triggers `send_query_prepared`.
 
 The SQL text and prepared names passed to `.before` callbacks are borrowed. Copy them into a `std::string` to retain them.
 Leave [borrowed statement storage](Statement.md#statement-types) unchanged, even if the callback has a mutable reference to it.

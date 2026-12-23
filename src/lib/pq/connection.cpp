@@ -952,12 +952,29 @@ namespace tao::pq
       if( pipeline_status() != pq::pipeline_status::off ) {
          throw std::logic_error( "cannot prepare a statement in pipeline mode" );
       }
+      const auto keep_alive = shared_from_this();
       const auto end = operation_deadline();
 
       const auto send = [ & ] { return PQsendPrepare( m_pgconn.get(), id.name().c_str(), statement, 0, nullptr ); };
       const auto sent = internal::connection_log( m_log ).call( &events::send_prepare, *this, send, id.name().c_str(), statement );
       finish_prepared_command( sent, end );
       return id;
+   }
+
+   auto connection::describe_impl( const prepared id ) -> result
+   {
+      check_not_dispatching();
+      if( id.name().empty() ) {
+         throw std::invalid_argument( "empty prepared statement name" );
+      }
+      if( pipeline_status() != pq::pipeline_status::off ) {
+         throw std::logic_error( "cannot describe a statement in pipeline mode" );
+      }
+      const auto keep_alive = shared_from_this();
+      const auto end = operation_deadline();
+      const auto send = [ & ] { return PQsendDescribePrepared( m_pgconn.get(), id.name().c_str() ); };
+      const auto sent = internal::connection_log( m_log ).call( &events::send_describe_prepared, *this, send, id.name().c_str() );
+      return pq::result( finish_prepared_command( sent, end ).release() );
    }
 
    void connection::deallocate_impl( const prepared id )
@@ -969,22 +986,21 @@ namespace tao::pq
       if( pipeline_status() != pq::pipeline_status::off ) {
          throw std::logic_error( "cannot deallocate a statement in pipeline mode" );
       }
+      const auto keep_alive = shared_from_this();
       const auto end = operation_deadline();
       const auto send = [ & ] { return PQsendClosePrepared( m_pgconn.get(), id.name().c_str() ); };
       const auto sent = internal::connection_log( m_log ).call( &events::send_close_prepared, *this, send, id.name().c_str() );
       finish_prepared_command( sent, end );
    }
 
-   void connection::finish_prepared_command( const int sent, const internal::deadline end )
+   auto connection::finish_prepared_command( const int sent, const internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >
    {
       if( sent == 0 ) {
          throw pq::connection_error( error_message() );
       }
       m_streaming_mode = false;
 
-      // Prepared commands have no transaction to keep the connection alive during delivery.
-      const auto keep_alive = shared_from_this();
-      const auto result = connection::get_result( end );
+      auto result = connection::get_result( end );
       if( !result ) {
          throw pq::error( "missing prepared statement response" );
       }
@@ -992,6 +1008,7 @@ namespace tao::pq
       if( PQresultStatus( result.get() ) != PGRES_COMMAND_OK ) {
          internal::throw_sqlstate( result.get() );
       }
+      return result;
    }
 
    void connection::listen_impl( const std::string_view channel )

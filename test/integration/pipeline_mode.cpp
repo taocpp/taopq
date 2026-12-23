@@ -59,6 +59,12 @@ namespace
          pl->sync();
          TEST_THROWS( connection->prepare( "pipeline_prepare", "SELECT 42" ) );
          try {
+            (void)connection->describe( "pipeline_prepare" );
+            TEST_FAILED;
+         }
+         catch( const std::logic_error& ) {
+         }
+         try {
             connection->deallocate( "pipeline_prepare" );
             TEST_FAILED;
          }

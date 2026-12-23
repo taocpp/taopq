@@ -305,6 +305,12 @@ namespace
          events.emplace_back( "prepare" );
       };
       hooks.send_prepare.result = record_result( "prepared" );
+      hooks.send_describe_prepared.before = [ & ]( auto& c, const char* name ) {
+         TEST_ASSERT( &c == conn.get() );
+         TEST_ASSERT( std::string_view( name ) == "log_prepare" );
+         events.emplace_back( "describe" );
+      };
+      hooks.send_describe_prepared.result = record_result( "described" );
       hooks.send_close_prepared.before = [ & ]( auto& c, const char* name ) {
          TEST_ASSERT( &c == conn.get() );
          TEST_ASSERT( std::string_view( name ) == "log_prepare" );
@@ -327,22 +333,25 @@ namespace
       conn->set_log_handler( log );
 
       TEST_THROWS( conn->prepare( "invalid name", "SELECT 42" ) );
+      TEST_THROWS( conn->describe( "invalid name" ) );
       TEST_THROWS( conn->deallocate( "invalid name" ) );
       TEST_ASSERT( events.empty() );
       const auto log_prepare = conn->prepare( "log_prepare", "SELECT 42" );
       TEST_ASSERT( conn->execute( log_prepare ).as< int >() == 42 );
-      TEST_ASSERT( events == std::vector< std::string >{ "prepare", "prepared 1" } );
+      TEST_ASSERT( conn->describe( log_prepare ).columns() == 1 );
+      TEST_ASSERT( events == std::vector< std::string >{ "prepare", "prepared 1", "describe", "described 1" } );
       events.clear();
       {
          const auto tr = conn->direct();
          TEST_THROWS( tr->set_single_row_mode() );
          tr->send( "SELECT 42" );
          TEST_THROWS( conn->prepare( "log_prepare", "SELECT 42" ) );
+         TEST_THROWS( conn->describe( log_prepare ) );
          TEST_THROWS( conn->deallocate( log_prepare ) );
          tr->set_single_row_mode();
          TEST_ASSERT( tr->get_result().as< int >() == 42 );
          TEST_ASSERT( tr->get_result().empty() );
-         TEST_ASSERT( events == std::vector< std::string >{ "single", "single 0", "prepare", "prepared 0", "close", "closed 0", "single", "single 1" } );
+         TEST_ASSERT( events == std::vector< std::string >{ "single", "single 0", "prepare", "prepared 0", "describe", "described 0", "close", "closed 0", "single", "single 1" } );
          events.clear();
          TEST_THROWS( tr->set_chunk_mode( 2 ) );
          tr->send( "SELECT generate_series(1,2)" );

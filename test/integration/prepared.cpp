@@ -7,11 +7,14 @@
 #include "utils/run.hpp"
 
 #include <cstddef>
+#include <limits>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include <tao/pq.hpp>
@@ -28,6 +31,107 @@ namespace
       }
       catch( const tao::pq::invalid_sql_statement_name& e ) {
          TEST_ASSERT( e.sqlstate == "26000" );
+      }
+   }
+
+   void check_parameter_bounds( const tao::pq::result& result, const std::size_t index )
+   {
+      try {
+         (void)result.parameter_type( index );
+         TEST_FAILED;
+      }
+      catch( const std::out_of_range& ) {
+      }
+   }
+
+   void check_description( tao::pq::connection& conn )
+   {
+      using tao::pq::oid;
+      conn.execute( "CREATE TEMP TABLE describe_items (id integer, label varchar(12))" );
+      const auto id = conn.prepare( "inspect", "SELECT label, id + 1 AS next_id FROM describe_items WHERE id = $1 AND label = ANY($2::text[])" );
+      const auto d = conn.describe( id );
+      static_assert( noexcept( d.parameters() ) );
+      TEST_ASSERT( d.status() == tao::pq::result_status::command_ok );
+      TEST_ASSERT( d.empty() && d.size() == 0 && !d.has_rows_affected() );
+      TEST_ASSERT( d.parameters() == 2 );
+      TEST_ASSERT( d.parameter_type( 0 ) == oid::int4 );
+      TEST_ASSERT( d.parameter_type( 1 ) == oid::text_array );
+      check_parameter_bounds( d, 2 );
+      check_parameter_bounds( d, std::numeric_limits< std::size_t >::max() );
+      TEST_ASSERT( d.columns() == 2 && d.index( "next_id" ) == 1 );
+      TEST_ASSERT( d.name( 0 ) == "label" && d.type( 0 ) == oid::varchar );
+      TEST_ASSERT( d.type_modifier( 0 ) == 16 );
+      TEST_ASSERT( d.table( 0 ) == static_cast< oid >( conn.execute( "SELECT 'describe_items'::regclass::oid" ).as< unsigned >() ) );
+      TEST_ASSERT( d.table_column( 0 ) == 2 );
+      TEST_ASSERT( d.type( 1 ) == oid::int4 && d.table( 1 ) == oid::invalid && d.table_column( 1 ) == 0 );
+      const auto executed = conn.execute( id, 42, "{x}" );
+      TEST_ASSERT( executed.parameters() == 0 );
+      check_parameter_bounds( executed, 0 );
+
+      const auto tr = conn.transaction();
+      const auto child = tr->subtransaction();
+      const auto insert = conn.prepare( "inspect_insert", "INSERT INTO describe_items VALUES ($1, $2)" );
+      TEST_ASSERT( conn.describe( insert ).columns() == 0 );
+      TEST_ASSERT( conn.describe( conn.prepare( "inspect_update", "UPDATE describe_items SET id = $1" ) ).columns() == 0 );
+      TEST_ASSERT( conn.describe( conn.prepare( "inspect_delete", "DELETE FROM describe_items" ) ).columns() == 0 );
+      const auto returning = conn.prepare( "inspect_returning", "INSERT INTO describe_items VALUES (1, 'one') RETURNING id" );
+      const auto output = conn.describe( returning );
+      TEST_ASSERT( output.parameters() == 0 && output.columns() == 1 && output.name( 0 ) == "id" );
+      check_parameter_bounds( output, 0 );
+      TEST_ASSERT( child->execute( "SELECT count(*) FROM describe_items" ).as< int >() == 0 );
+      child->commit();
+      tr->execute( "PREPARE inspect_custom(describe_items) AS SELECT $1" );
+      const auto custom = conn.describe( "inspect_custom"_prepared );
+      TEST_ASSERT( custom.parameters() == 1 );
+      TEST_ASSERT( custom.parameter_type( 0 ) == static_cast< oid >( tr->execute( "SELECT 'describe_items'::regtype::oid" ).as< unsigned >() ) );
+      tr->commit();
+
+      conn.deallocate( id );
+      check_missing( [ & ] { (void)conn.describe( id ); } );
+      conn.prepare( id.name(), "SELECT $1::text AS replacement" );
+      TEST_ASSERT( conn.describe( id ).parameter_type( 0 ) == oid::text );
+      TEST_ASSERT( d.name( 0 ) == "label" && d.parameter_type( 0 ) == oid::int4 );
+   }
+
+   void check_description_lifetime( const std::string& info )
+   {
+      auto conn = tao::pq::connection::create( info );
+      const auto first = conn->prepare( "describe_a", "SELECT $1::integer AS a" );
+      const auto other = conn->prepare( "describe_b", "SELECT $1::text AS b" );
+      auto name = first.name();
+      auto id = first;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.send_describe_prepared.before = [ & ]( const auto&, const char* sent ) {
+         name.back() = 'b';
+         id = other;
+         TEST_ASSERT( sent == first.name() );
+      };
+      conn->set_log_handler( logger );
+      TEST_ASSERT( conn->describe( name ).name( 0 ) == "a" );
+      id = first;
+      TEST_ASSERT( conn->describe( id ).name( 0 ) == "a" );
+      conn->reset_log_handler();
+      TEST_ASSERT( conn->describe( std::move( name ) ).name( 0 ) == "b" );
+      TEST_ASSERT( name == other.name() );
+      logger->connection.send_describe_prepared.before = [ & ]( const auto&, const char* ) { conn.reset(); };
+      conn->set_log_handler( logger );
+      const auto snapshot = conn->describe( std::move( id ) );
+      TEST_ASSERT( id.name() == other.name() );
+      TEST_ASSERT( !conn );
+      TEST_ASSERT( snapshot.name( 0 ) == "b" && snapshot.parameter_type( 0 ) == tao::pq::oid::text );
+   }
+
+   void check_description_timeout( const std::string& info )
+   {
+      const auto conn = tao::pq::connection::create( info );
+      const auto id = conn->prepare( "timeout_test", "SELECT 1" );
+      conn->set_poll_callback( []( int, bool, int ) { return tao::pq::poll::status::timeout; } );
+      try {
+         (void)conn->describe( id );
+         TEST_FAILED;
+      }
+      catch( const tao::pq::timeout_reached& ) {
+         TEST_ASSERT( !conn->is_open() );
       }
    }
 
@@ -168,6 +272,9 @@ namespace
    {
       const auto info = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       const auto conn = tao::pq::connection::create( info );
+      check_description( *conn );
+      check_description_lifetime( info );
+      check_description_timeout( info );
       check_deallocate( *conn );
       check_text_parameters( *conn );
       check_binary_parameters( *conn );

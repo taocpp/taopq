@@ -283,11 +283,13 @@ namespace
       const auto id = conn.prepare( buffer, "SELECT 42" );
       const auto logger = std::make_shared< tao::pq::log >();
       logger->connection.send_prepare.before = []( const auto&... ) { TEST_FAILED; };
+      logger->connection.send_describe_prepared.before = []( const auto&... ) { TEST_FAILED; };
       logger->connection.send_close_prepared.before = []( const auto&... ) { TEST_FAILED; };
       conn.set_log_handler( logger );
 
       const auto reject = [ & ]( auto& name ) {
          check_invalid( [ & ] { conn.prepare( name, "SELECT 0" ); } );
+         check_invalid( [ & ] { (void)conn.describe( name ); } );
          check_invalid( [ & ] { conn.deallocate( name ); } );
       };
       reject( "prefix\0suffix" );
@@ -299,17 +301,22 @@ namespace
       reject( missing );
       char unterminated[] = { 'a', 'b' };
       reject( unterminated );
+      check_invalid( [ & ] { (void)conn.describe( std::string_view( embedded ) ); } );
       check_invalid( [ & ] { conn.deallocate( std::string_view( embedded ) ); } );
+      check_invalid( [ & ] { (void)conn.describe( std::string_view{} ); } );
       check_invalid( [ & ] { conn.deallocate( std::string_view{} ); } );
 
       auto source = id;
       const auto moved = static_cast< prepared&& >( source );
       // A moved-from string is valid but need not be empty.
       if( source.name().empty() ) {
+         check_invalid( [ & ] { (void)conn.describe( source ); } );
          check_invalid( [ & ] { conn.deallocate( source ); } );
       }
 
       conn.reset_log_handler();
+      TEST_ASSERT( conn.describe( std::string_view( "prefix_suffix", 6 ) ).columns() == 1 );
+      TEST_ASSERT( conn.describe( buffer ).columns() == 1 );
       TEST_ASSERT( conn.execute( moved ).as< int >() == 42 );
       conn.deallocate( buffer );
       const auto replacement = conn.prepare( std::string( "prefix" ), "SELECT 17" );

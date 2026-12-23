@@ -147,10 +147,11 @@ namespace tao::pq
 
       [[nodiscard]] auto get_result( const internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
       auto prepare_impl( prepared id, const char* statement ) -> prepared;
+      [[nodiscard]] auto describe_impl( prepared id ) -> result;
       void deallocate_impl( prepared id );
       [[nodiscard]] auto parameter_status_impl( const char* name ) const -> std::optional< std::string >;
       [[nodiscard]] auto password_impl( const char* passwd, const char* user, const char* algorithm ) -> std::string;
-      void finish_prepared_command( int sent, internal::deadline end );
+      auto finish_prepared_command( int sent, internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
       void consume_empty_result( const internal::deadline end );
 
       [[nodiscard]] auto start_copy( result_status expected, internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
@@ -355,6 +356,17 @@ namespace tao::pq
          const auto sql = internal::checked_text( statement );
          // Moving from the name could invalidate SQL borrowed from the same string.
          return prepare_impl( prepared( name ), sql.c_str() );
+      }
+
+      template< text_type T >
+      [[nodiscard]] auto describe( T&& name ) -> result
+      {
+         return describe_impl( prepared( name ) );
+      }
+
+      [[nodiscard]] auto describe( const prepared& id ) -> result
+      {
+         return describe_impl( id );
       }
 
       template< text_type T >

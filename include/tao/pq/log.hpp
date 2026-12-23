@@ -88,6 +88,7 @@ namespace tao::pq
       struct connection_t
       {
          connection_operation< int( const char* name, const char* statement ) > send_prepare;
+         connection_operation< int( const char* name ) > send_describe_prepared;
          connection_operation< int( const char* name ) > send_close_prepared;
          connection_operation< int( const char* statement, int n_params, const Oid types[], const char* const values[], const int lengths[], const int formats[] ) > send_query;
          connection_operation< int( const char* statement, int n_params, const char* const values[], const int lengths[], const int formats[] ) > send_query_prepared;

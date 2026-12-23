@@ -87,6 +87,20 @@ namespace tao::pq
       return internal::from_chars< std::size_t >( str );
    }
 
+   auto result::parameters() const noexcept -> std::size_t
+   {
+      return static_cast< std::size_t >( PQnparams( m_pgresult.get() ) );
+   }
+
+   auto result::parameter_type( const std::size_t parameter ) const -> oid
+   {
+      const auto count = parameters();
+      if( parameter >= count ) {
+         throw std::out_of_range( std::format( "parameter {} out of range [0, {})", parameter, count ) );
+      }
+      return static_cast< oid >( PQparamtype( m_pgresult.get(), static_cast< int >( parameter ) ) );
+   }
+
    auto result::name( const std::size_t column ) const -> std::string
    {
       check_column( column );

@@ -63,6 +63,9 @@ namespace tao::pq
       [[nodiscard]] auto has_rows_affected() const noexcept -> bool;
       [[nodiscard]] auto rows_affected() const -> std::size_t;
 
+      [[nodiscard]] auto parameters() const noexcept -> std::size_t;
+      [[nodiscard]] auto parameter_type( std::size_t parameter ) const -> oid;
+
       [[nodiscard]] auto columns() const noexcept -> std::size_t
       {
          return m_columns;

@@ -98,6 +98,10 @@ namespace tao::pq
       bool has_rows_affected() const noexcept;
       auto rows_affected() const -> std::size_t;
 
+      // prepared statement parameters
+      auto parameters() const noexcept -> std::size_t;
+      auto parameter_type( std::size_t parameter ) const -> oid;
+
       // information about the returned fields
       auto columns() const noexcept -> std::size_t;
 
@@ -445,6 +449,16 @@ The latter returns the raw string as returned by `libpq`; it is a low-level acce
 bool tao::pq::result::is_null( std::size_t row, std::size_t column ) const;
 auto tao::pq::result::get( std::size_t row, std::size_t column ) const& -> const char*;
 ```
+
+### Prepared Statement Parameters
+
+On a result from [`connection::describe()`](Connection.md#describing-prepared-statements), `parameters()` returns the number of input parameters.
+`parameter_type(i)` returns the [PostgreSQL type OID](#postgresql-type-oids) resolved by the server, including types inferred from the SQL and user-defined types.
+Indices start at zero, so `parameter_type(0)` describes `$1`. An index greater than or equal to `parameters()` throws `std::out_of_range`.
+
+A successful description has status `result_status::command_ok`, size zero and no affected row count.
+Use [column metadata](#column-metadata) to inspect the expected output independently of the input parameters.
+On ordinary execution results, `parameters()` returns zero even if the command used parameters. Only a description supplies input metadata.
 
 ### Column Metadata
 
