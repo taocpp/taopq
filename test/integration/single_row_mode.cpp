@@ -39,8 +39,10 @@ namespace
          // a single row or no row when the end is reached.
          const auto result = tr->get_result();
          if( result.empty() ) {
+            TEST_ASSERT( result.command_tag() == "SELECT 3" );
             break;
          }
+         TEST_ASSERT( result.command_tag().empty() );
 
          // the loop is unnecessary for single row mode,
          // but in chunked mode multiple rows per result are possible.

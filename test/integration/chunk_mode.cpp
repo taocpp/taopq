@@ -39,9 +39,17 @@ namespace
          tr->send( select_users );
          int previous_age = 0;
          tr->set_chunk_mode( rows );
+         bool received_tag = false;
          for( const auto size : sizes ) {
             const auto result = tr->get_result();
             TEST_ASSERT( result.status() == tao::pq::result_status::tuples_chunk );
+            // The tag can arrive on the final partial chunk or on the empty result.
+            if( const auto tag = result.command_tag(); !tag.empty() ) {
+               TEST_ASSERT( size < static_cast< std::size_t >( rows ) );
+               TEST_ASSERT( tag == "SELECT 6" );
+               received_tag = true;
+            }
+            TEST_ASSERT( result.type( 0 ) == tao::pq::oid::text );
             TEST_ASSERT( result.size() == size );
             for( const auto& row : result ) {
                TEST_ASSERT( !row[ "name" ].as< std::string_view >().empty() );
@@ -52,6 +60,7 @@ namespace
          }
          const auto end = tr->get_result();
          TEST_ASSERT( end.status() == tao::pq::result_status::tuples_ok );
+         TEST_ASSERT( end.command_tag() == ( received_tag ? "" : "SELECT 6" ) );
          TEST_ASSERT( end.empty() );
       };
       check_chunks( 2, { 2, 2, 2 } );

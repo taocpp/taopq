@@ -78,8 +78,11 @@ namespace
          pl->sync();
          pl->send( "SELECT 2" );
          pl->sync();
-         TEST_ASSERT( pl->get_result().as< int >() == 1 );
-         TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::pipeline_sync );
+         const auto first = pl->get_result();
+         TEST_ASSERT( first.as< int >() == 1 && first.command_tag() == "SELECT 1" );
+         const auto sync = pl->get_result();
+         TEST_ASSERT( sync.status() == tao::pq::result_status::pipeline_sync );
+         TEST_ASSERT( sync.command_tag().empty() );
          TEST_ASSERT( pl->get_result().as< int >() == 2 );
          pl->consume_sync();
          pl->finish();

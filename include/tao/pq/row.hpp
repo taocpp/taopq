@@ -16,6 +16,7 @@
 #include <tao/pq/internal/check_columns.hpp>
 #include <tao/pq/internal/view_iterator.hpp>
 #include <tao/pq/is_aggregate.hpp>
+#include <tao/pq/oid.hpp>
 #include <tao/pq/result_traits.hpp>
 #include <tao/pq/text_type.hpp>
 
@@ -47,6 +48,7 @@ namespace tao::pq
 
    private:
       [[nodiscard]] auto index_impl( const char* in_name ) const -> std::size_t;
+      [[nodiscard]] auto field_size( std::size_t column ) const -> std::size_t;
       [[nodiscard]] auto get_nullable( std::size_t column ) const -> const char*;
 
    public:
@@ -58,6 +60,10 @@ namespace tao::pq
       }
 
       [[nodiscard]] auto name( const std::size_t column ) const -> std::string;
+      [[nodiscard]] auto type( std::size_t column ) const -> oid;
+      [[nodiscard]] auto type_modifier( std::size_t column ) const -> int;
+      [[nodiscard]] auto table( std::size_t column ) const -> oid;
+      [[nodiscard]] auto table_column( std::size_t column ) const -> int;
 
       template< text_type T >
       [[nodiscard]] auto index( T&& in_name ) const -> std::size_t

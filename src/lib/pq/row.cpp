@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <string>
 
+#include <tao/pq/oid.hpp>
 #include <tao/pq/result.hpp>
 
 namespace tao::pq
@@ -40,6 +41,34 @@ namespace tao::pq
       return m_result->name( m_offset + column );
    }
 
+   auto row::type( const std::size_t column ) const -> oid
+   {
+      ensure_column( column );
+      assert( m_result );
+      return m_result->type( m_offset + column );
+   }
+
+   auto row::type_modifier( const std::size_t column ) const -> int
+   {
+      ensure_column( column );
+      assert( m_result );
+      return m_result->type_modifier( m_offset + column );
+   }
+
+   auto row::table( const std::size_t column ) const -> oid
+   {
+      ensure_column( column );
+      assert( m_result );
+      return m_result->table( m_offset + column );
+   }
+
+   auto row::table_column( const std::size_t column ) const -> int
+   {
+      ensure_column( column );
+      assert( m_result );
+      return m_result->table_column( m_offset + column );
+   }
+
    auto row::index_impl( const char* in_name ) const -> std::size_t
    {
       assert( m_result );
@@ -65,6 +94,13 @@ namespace tao::pq
       ensure_column( column );
       assert( m_result );
       return m_result->is_null( m_row, m_offset + column );
+   }
+
+   auto row::field_size( const std::size_t column ) const -> std::size_t
+   {
+      ensure_column( column );
+      assert( m_result );
+      return m_result->field_size( m_row, m_offset + column );
    }
 
    auto row::get_nullable( const std::size_t column ) const -> const char*

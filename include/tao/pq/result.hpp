@@ -24,6 +24,7 @@
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/check_columns.hpp>
 #include <tao/pq/internal/view_iterator.hpp>
+#include <tao/pq/oid.hpp>
 #include <tao/pq/result_status.hpp>
 #include <tao/pq/row.hpp>
 #include <tao/pq/text_type.hpp>
@@ -49,6 +50,8 @@ namespace tao::pq
       const std::size_t m_rows;
 
       void check_row( const std::size_t row ) const;
+      void check_column( std::size_t column ) const;
+      [[nodiscard]] auto field_size( std::size_t row, std::size_t column ) const -> std::size_t;
       [[nodiscard]] auto index_impl( const char* in_name ) const -> std::size_t;
       [[nodiscard]] auto get_nullable( std::size_t row, std::size_t column ) const -> const char*;
 
@@ -56,6 +59,7 @@ namespace tao::pq
 
    public:
       [[nodiscard]] auto status() const noexcept -> result_status;
+      [[nodiscard]] auto command_tag() const -> std::string;
       [[nodiscard]] auto has_rows_affected() const noexcept -> bool;
       [[nodiscard]] auto rows_affected() const -> std::size_t;
 
@@ -65,6 +69,10 @@ namespace tao::pq
       }
 
       [[nodiscard]] auto name( const std::size_t column ) const -> std::string;
+      [[nodiscard]] auto type( std::size_t column ) const -> oid;
+      [[nodiscard]] auto type_modifier( std::size_t column ) const -> int;
+      [[nodiscard]] auto table( std::size_t column ) const -> oid;
+      [[nodiscard]] auto table_column( std::size_t column ) const -> int;
 
       template< text_type T >
       [[nodiscard]] auto index( T&& in_name ) const -> std::size_t

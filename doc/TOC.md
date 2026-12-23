@@ -83,6 +83,7 @@
   * [Non-Query Results](Result.md#non-query-results)
   * [Query Results](Result.md#query-results)
     * [Basics](Result.md#basics)
+    * [Column Metadata](Result.md#column-metadata)
     * [Row Access](Result.md#row-access)
     * [Field Access](Result.md#field-access)
     * [Fields](Result.md#fields)

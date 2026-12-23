@@ -92,7 +92,9 @@ namespace tao::pq
       using const_reverse_iterator = internal::reverse_view_iterator< result, value_type, const result* >;
       using reverse_iterator = const_reverse_iterator;
 
-      // non-query result access
+      // command information
+      auto status() const noexcept -> result_status;
+      auto command_tag() const -> std::string;
       bool has_rows_affected() const noexcept;
       auto rows_affected() const -> std::size_t;
 
@@ -100,6 +102,10 @@ namespace tao::pq
       auto columns() const noexcept -> std::size_t;
 
       auto name( const std::size_t column ) const -> std::string;
+      auto type( const std::size_t column ) const -> oid;
+      auto type_modifier( const std::size_t column ) const -> int;
+      auto table( const std::size_t column ) const -> oid;
+      auto table_column( const std::size_t column ) const -> int;
       template< text_type T >
       auto index( T&& in_name ) const -> std::size_t;
 
@@ -240,6 +246,10 @@ namespace tao::pq
       auto columns() const noexcept -> std::size_t;
 
       auto name( const std::size_t column ) const -> std::string;
+      auto type( const std::size_t column ) const -> oid;
+      auto type_modifier( const std::size_t column ) const -> int;
+      auto table( const std::size_t column ) const -> oid;
+      auto table_column( const std::size_t column ) const -> int;
       template< text_type T >
       auto index( T&& in_name ) const -> std::size_t;
 
@@ -304,9 +314,15 @@ namespace tao::pq
    {
    public:
       auto name() const -> std::string;
+      auto type() const -> oid;
+      auto type_modifier() const -> int;
+      auto table() const -> oid;
+      auto table_column() const -> int;
       auto index() const -> std::size_t;
 
       bool is_null() const;
+      auto size() const -> std::size_t;
+      auto view() const -> std::string_view;
       auto get() const -> const char*;
 
       template< typename T >
@@ -343,13 +359,19 @@ namespace tao::pq
 
 ## Non-Query Results
 
-For non-query results, i.e. when you called an `INSERT`-, `UPDATE`-, or `DELETE`-statement, you really only need the `rows_affected()`-method.
-In generic programming, when you might not know what kind of result you have, you can check whether or not a result is a non-query result by calling the `has_rows_affected()`-method.
+For both queries and other commands, `command_tag()` copies PostgreSQL's command completion tag into an owning `std::string`. It is safe to call on a temporary result.
+For example, an update can return `"UPDATE 3"` as its tag, `result_status::command_ok` as its libpq status and `3` from `rows_affected()`.
+Check `has_rows_affected()` before requesting the count if the command might omit it. Without a count, `rows_affected()` throws `std::logic_error`.
 
 ```c++
-bool tao::pq::result::has_rows_affected() const;
+auto tao::pq::result::status() const noexcept -> tao::pq::result_status;
+auto tao::pq::result::command_tag() const -> std::string;
+bool tao::pq::result::has_rows_affected() const noexcept;
 auto tao::pq::result::rows_affected() const -> std::size_t;
 ```
+
+When libpq supplies no tag, `command_tag()` returns an empty string. This occurs for pipeline synchronization points and can occur during [streaming](Transaction.md#streaming-query-results).
+A partial final chunk can carry the tag while the following empty result has none. Always consume the stream through its final result, even if a chunk already has a tag.
 
 ## Query Results
 
@@ -423,6 +445,29 @@ The latter returns the raw string as returned by `libpq`; it is a low-level acce
 bool tao::pq::result::is_null( std::size_t row, std::size_t column ) const;
 auto tao::pq::result::get( std::size_t row, std::size_t column ) const& -> const char*;
 ```
+
+### Column Metadata
+
+Inspect [libpq column metadata](https://www.postgresql.org/docs/17/libpq-exec.html#LIBPQ-EXEC-SELECT-INFO) directly on a result, even when it has no rows.
+The same accessors work on rows and fields. They return values, perform no catalog queries and do not affect type conversion.
+
+| Result or row | Field | Return type | Meaning |
+|---|---|---|---|
+| `type(i)` | `type()` | `tao::pq::oid` | PostgreSQL type OID, including for SQL NULL |
+| `type_modifier(i)` | `type_modifier()` | `int` | Raw type-specific modifier, or `-1` when unavailable |
+| `table(i)` | `table()` | `tao::pq::oid` | Originating table OID, or `tao::pq::oid::invalid` when unavailable |
+| `table_column(i)` | `table_column()` | `int` | PostgreSQL attribute number in that table, or `0` when unavailable |
+
+The index `i` starts at zero and is relative to the current slice. An invalid index throws `std::out_of_range`.
+Ordinary table attribute numbers start at one and can have gaps after columns are dropped. Aliasing a table column changes its result name but preserves its origin. Computed expressions generally have no reported origin.
+
+```c++
+const auto rows = connection->execute( "SELECT name AS alias, upper(name) FROM users WHERE FALSE" );
+const auto source = rows.table( 0 );  // OID of users for a direct table reference.
+const auto derived = rows.table( 1 );  // tao::pq::oid::invalid
+```
+
+An OID need not have a named enumerator. Use `std::to_underlying()` to obtain its numeric value.
 
 ### Row Access
 
@@ -560,15 +605,24 @@ You can query a field's name by calling the `name()`-method.
 auto tao::pq::field::name() const -> std::string;
 ```
 
-Direct access to the data is provided by the `is_null()`- and `get()`-methods.
-The latter returns the raw string as returned by `libpq`; it is a low-level access method that is rarely used directly.
+A field also exposes [column metadata](#column-metadata) and the raw text returned by libpq.
 
 ```c++
 bool tao::pq::field::is_null() const;
+auto tao::pq::field::size() const -> std::size_t;
+auto tao::pq::field::view() const -> std::string_view;
 auto tao::pq::field::get() const -> const char*;
 ```
 
-Now that we have covered the basics, we can retrieve the data and convert it to the types we need.
+`size()` counts bytes excluding the terminating NUL. For `bytea` it measures the returned text representation before decoding.
+Both SQL NULL and empty text have size zero. Use `is_null()` to distinguish them. For SQL NULL, `view()` and `get()` throw `tao::pq::conversion_error`.
+
+`view()` uses the length supplied by libpq and borrows the same storage as `get()`. Keep the [result alive](#temporary-results-and-borrowing) while using either value. The row and field objects can be temporary.
+
+```c++
+const auto rows = connection->execute( "SELECT 'Ada'::text" );
+const auto name = rows[ 0 ][ 0 ].view();  // Borrows three bytes from rows.
+```
 
 ## Field Data Conversion
 

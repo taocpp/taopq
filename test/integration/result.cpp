@@ -6,6 +6,8 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <cstddef>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -77,10 +79,78 @@ namespace
       check_exception< tao::pq::result_error >( [ & ] { return command.optional< int >(); } );
    }
 
+   void check_metadata_bounds( const auto& source, const std::size_t column )
+   {
+      check_exception< std::out_of_range >( [ & ] { return source.type( column ); } );
+      check_exception< std::out_of_range >( [ & ] { return source.type_modifier( column ); } );
+      check_exception< std::out_of_range >( [ & ] { return source.table( column ); } );
+      check_exception< std::out_of_range >( [ & ] { return source.table_column( column ); } );
+   }
+
+   void check_metadata( tao::pq::connection& connection )
+   {
+      using tao::pq::oid;
+      const auto tr = connection.transaction();
+      const auto ddl = tr->execute( "CREATE TEMP TABLE metadata_test (id integer, obsolete text, name varchar(12))" );
+      TEST_ASSERT( ddl.command_tag() == "CREATE TABLE" );
+      check_metadata_bounds( ddl, 0 );
+      tr->execute( "ALTER TABLE metadata_test DROP COLUMN obsolete" );
+      const auto table = static_cast< oid >( tr->execute( "SELECT 'pg_temp.metadata_test'::regclass::oid" ).as< unsigned >() );
+      const auto inserted = tr->execute( "INSERT INTO metadata_test VALUES (1, 'Ada') RETURNING name" );
+      TEST_ASSERT( inserted.command_tag() == "INSERT 0 1" );
+      TEST_ASSERT( inserted.table( 0 ) == table );
+      TEST_ASSERT( inserted.table_column( 0 ) == 3 );
+
+      const auto empty = tr->execute( "SELECT name, NULL::text FROM metadata_test WHERE FALSE" );
+      TEST_ASSERT( empty.empty() && empty.command_tag() == "SELECT 0" );
+      TEST_ASSERT( empty.table( 0 ) == table && empty.table_column( 0 ) == 3 );
+      TEST_ASSERT( empty.type( 1 ) == oid::text && empty.type_modifier( 1 ) == -1 );
+      check_metadata_bounds( empty, 2 );
+      check_metadata_bounds( empty, std::numeric_limits< std::size_t >::max() );
+
+      const auto rows = tr->execute( "SELECT upper(name), name AS alias, id FROM metadata_test" );
+      TEST_ASSERT( rows.command_tag() == "SELECT 1" );
+      TEST_ASSERT( rows.type( 0 ) == oid::text );
+      TEST_ASSERT( rows.table( 0 ) == oid::invalid && rows.table_column( 0 ) == 0 );
+      TEST_ASSERT( rows.table_column( 2 ) == 1 );
+      const auto slice = rows[ 0 ].slice( 0, 2 ).slice( 1, 1 );
+      TEST_ASSERT( slice.type( 0 ) == rows.type( 1 ) && slice.type( 0 ) != oid::text );
+      TEST_ASSERT( slice.type_modifier( 0 ) == 16 );  // varchar(12) includes a four-byte header.
+      TEST_ASSERT( slice.table( 0 ) == table && slice.table_column( 0 ) == 3 );
+      check_metadata_bounds( slice, 1 );
+      check_metadata_bounds( slice, std::numeric_limits< std::size_t >::max() );
+      const auto field = rows[ 0 ].slice( 1, 1 )[ "alias" ];
+      TEST_ASSERT( field.index() == 0 && field.table_column() == 3 );
+      TEST_ASSERT( field.table() == table && field.type() == rows.type( 1 ) );
+      TEST_ASSERT( field.type_modifier() == rows.type_modifier( 1 ) );
+      TEST_ASSERT( field.view() == "Ada" && field.size() == 3 );
+      TEST_ASSERT( field.view().data() == rows.get( 0, 1 ) );
+      TEST_ASSERT( tr->execute( "UPDATE metadata_test SET name = NULL" ).command_tag() == "UPDATE 1" );
+      TEST_ASSERT( tr->execute( "DELETE FROM metadata_test" ).command_tag() == "DELETE 1" );
+      tr->rollback();
+   }
+
+   void check_field_views( tao::pq::connection& connection )
+   {
+      const auto rows = connection.execute( "SELECT '', NULL::text, chr(8364), repeat('x', 65536), decode('00ff', 'hex')" );
+      const auto row = rows[ 0 ];
+      TEST_ASSERT( !row[ 0 ].is_null() && row[ 0 ].size() == 0 && row[ 0 ].view().empty() );
+      TEST_ASSERT( row[ 1 ].is_null() && row[ 1 ].size() == 0 && row[ 1 ].type() == tao::pq::oid::text );
+      check_exception< tao::pq::conversion_error >( [ & ] { return row[ 1 ].view(); } );
+      TEST_ASSERT( row[ 2 ].size() == 3 && row[ 2 ].view() == "\xe2\x82\xac" );
+      TEST_ASSERT( row[ 3 ].size() == 65536 && row[ 3 ].view() == std::string( 65536, 'x' ) );
+      TEST_ASSERT( row[ 4 ].type() == tao::pq::oid::bytea );
+      TEST_ASSERT( row[ 4 ].view() == std::string_view( row[ 4 ].get() ) && row[ 4 ].size() > 2 );
+      check_exception< std::out_of_range >( [ & ] { return row.slice( 0, 1 )[ 1 ].size(); } );
+      check_exception< std::out_of_range >( [ & ] { return row.slice( 0, 1 )[ 1 ].view(); } );
+   }
+
    void run()
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
       check_empty_results( *connection );
+      check_metadata( *connection );
+      check_field_views( *connection );
 
       const auto nulls = connection->execute( "SELECT NULL" );
       TEST_ASSERT( connection->execute( "SELECT NULL" ).is_null( 0, 0 ) );

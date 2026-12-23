@@ -8,8 +8,10 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include <tao/pq/null.hpp>
+#include <tao/pq/oid.hpp>
 #include <tao/pq/result_traits.hpp>
 
 namespace tao::pq
@@ -33,9 +35,15 @@ namespace tao::pq
 
    public:
       [[nodiscard]] auto name() const -> std::string;
+      [[nodiscard]] auto type() const -> oid;
+      [[nodiscard]] auto type_modifier() const -> int;
+      [[nodiscard]] auto table() const -> oid;
+      [[nodiscard]] auto table_column() const -> int;
       [[nodiscard]] auto index() const noexcept -> std::size_t;
 
       [[nodiscard]] auto is_null() const -> bool;
+      [[nodiscard]] auto size() const -> std::size_t;
+      [[nodiscard]] auto view() const -> std::string_view;
       [[nodiscard]] auto get() const -> const char*;
 
       template< result_type T >

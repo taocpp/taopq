@@ -30,6 +30,15 @@ static_assert( std::same_as< exclusive_scan_t< std::integer_sequence< int, 3, -1
 
 static_assert( !tao::pq::result_type< void > );
 
+static_assert( requires( const tao::pq::field& f ) {
+   { f.type() } -> std::same_as< tao::pq::oid >;
+   { f.type_modifier() } -> std::same_as< int >;
+   { f.table() } -> std::same_as< tao::pq::oid >;
+   { f.table_column() } -> std::same_as< int >;
+   { f.size() } -> std::same_as< std::size_t >;
+   { f.view() } -> std::same_as< std::string_view >;
+} );
+
 static_assert( tao::pq::result_type< bool > );
 
 static_assert( tao::pq::result_type< char > );
@@ -227,6 +236,14 @@ consteval auto check_result_lifetime() -> bool
    static_assert( requires { std::declval< R >().underlying_raw_ptr(); } == lvalue );
    static_assert( requires { std::declval< R >().at( 0 ); } == lvalue );
    static_assert( requires { std::declval< R >()[ 0 ]; } == lvalue );
+   static_assert( requires { std::declval< R >()[ 0 ][ 0 ].view(); } == lvalue );
+   static_assert( requires {
+      { std::declval< R >().command_tag() } -> std::same_as< std::string >;
+      { std::declval< R >().type( 0 ) } -> std::same_as< tao::pq::oid >;
+      { std::declval< R >().type_modifier( 0 ) } -> std::same_as< int >;
+      { std::declval< R >().table( 0 ) } -> std::same_as< tao::pq::oid >;
+      { std::declval< R >().table_column( 0 ) } -> std::same_as< int >;
+   } );
    static_assert( requires { std::declval< R >().template as< std::string_view >(); } == lvalue );
    static_assert( requires { std::declval< R >().template as< const char* >(); } == lvalue );
    static_assert( requires { std::declval< R >().template as< example::label_view >(); } == lvalue );
