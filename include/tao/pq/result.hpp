@@ -11,6 +11,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <string>
 #include <tuple>
@@ -26,6 +27,7 @@
 #include <tao/pq/internal/view_iterator.hpp>
 #include <tao/pq/oid.hpp>
 #include <tao/pq/result_status.hpp>
+#include <tao/pq/result_traits_tuple.hpp>
 #include <tao/pq/row.hpp>
 #include <tao/pq/text_type.hpp>
 
@@ -159,6 +161,21 @@ namespace tao::pq
       auto rend() const&& -> const_reverse_iterator = delete;
       auto crbegin() const&& -> const_reverse_iterator = delete;
       auto crend() const&& -> const_reverse_iterator = delete;
+
+      template< result_type T, result_type... Ts >
+      [[nodiscard]] auto iter() const&
+      {
+         if constexpr( sizeof...( Ts ) == 0 ) {
+            internal::check_columns< T >( m_columns, "result" );
+            return std::views::transform( *this, []( const row& r ) { return r.as< T >(); } );
+         }
+         else {
+            return iter< std::tuple< T, Ts... > >();
+         }
+      }
+
+      template< result_type T, result_type... Ts >
+      auto iter() const&& = delete;
 
       [[nodiscard]] auto is_null( const std::size_t row, const std::size_t column ) const -> bool;
       [[nodiscard]] auto get( const std::size_t row, const std::size_t column ) const& -> const char*;

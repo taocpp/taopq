@@ -7,14 +7,58 @@
 #include "utils/run.hpp"
 
 #include <algorithm>
+#include <array>
 #include <concepts>
 #include <cstddef>
 #include <iterator>
 #include <limits>
+#include <memory>
+#include <optional>
 #include <ranges>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <tuple>
 #include <type_traits>
+#include <utility>
 
 #include <tao/pq.hpp>
+
+namespace example
+{
+   struct user
+   {
+      int id;
+      std::string name;
+   };
+
+   struct counted
+   {
+      static inline int conversions = 0;
+      std::unique_ptr< int > value;
+   };
+
+   struct unsupported
+   {};
+}  // namespace example
+
+template<>
+inline constexpr bool tao::pq::is_aggregate< example::user > = true;
+
+template<>
+struct tao::pq::result_traits< example::counted >
+{
+   static constexpr bool self_contained = true;
+
+   static auto from( const char* text ) -> example::counted
+   {
+      ++example::counted::conversions;
+      if( std::string_view( text ) == "reject" ) {
+         throw std::invalid_argument( "rejected value" );
+      }
+      return { std::make_unique< int >( tao::pq::result_traits< int >::from( text ) ) };
+   }
+};
 
 namespace
 {
@@ -86,6 +130,107 @@ namespace
    static_assert( sizeof( pq::row::const_iterator ) <= sizeof( pq::field ) );
    static_assert( sizeof( pq::table_row::const_iterator ) <= sizeof( pq::table_field ) );
    static_assert( sizeof( pq::table_reader::const_iterator ) == sizeof( void* ) );
+
+   template< typename R, typename... Ts >
+   concept can_iterate = requires( R&& r ) { std::forward< R >( r ).template iter< Ts... >(); };
+
+   static_assert( can_iterate< pq::result&, int > );
+   static_assert( can_iterate< const pq::result&, int, std::string_view > );
+   static_assert( !can_iterate< pq::result& > );
+   static_assert( !can_iterate< pq::result&, example::unsupported > );
+   static_assert( !can_iterate< pq::result&, int, example::unsupported > );
+   static_assert( !can_iterate< pq::result, int > );
+   static_assert( !can_iterate< const pq::result, std::string_view > );
+   static_assert( !can_iterate< pq::result, int, std::string > );
+   static_assert( !can_iterate< const pq::result, int, std::string_view > );
+
+   using typed_view = decltype( std::declval< const pq::result& >().iter< int, std::string_view >() );
+   static_assert( std::ranges::view< typed_view > );
+   static_assert( std::ranges::random_access_range< const typed_view > );
+   static_assert( std::ranges::sized_range< const typed_view > );
+   static_assert( std::ranges::common_range< const typed_view > );
+   static_assert( !std::ranges::borrowed_range< typed_view > );
+   static_assert( std::same_as< std::ranges::range_reference_t< const typed_view >, std::tuple< int, std::string_view > > );
+
+   template< typename Exception >
+   void expect( const auto& operation )
+   {
+      try {
+         (void)operation();
+         TEST_FAILED;
+      }
+      catch( const Exception& ) {
+         return;
+      }
+   }
+
+   void check_typed_views( pq::connection& c )
+   {
+      const auto empty = c.execute( "SELECT 1, 2 WHERE FALSE" );
+      TEST_ASSERT( empty.iter< int, int >().empty() );
+      expect< pq::result_error >( [ & ] { return empty.iter< int >(); } );
+      expect< pq::result_error >( [ & ] { return empty.iter< int, int, int >(); } );
+
+      const auto rows = c.execute( "VALUES (1, 'Ada'), (2, 'Grace') ORDER BY 1" );
+      const auto users = rows.iter< example::user >();
+      TEST_ASSERT( users.size() == 2 && users.front().id == 1 && users.back().name == "Grace" );
+      const auto pairs = rows.iter< std::pair< int, std::string > >();
+      TEST_ASSERT( pairs[ 1 ].first == 2 && pairs[ 1 ].second == "Grace" );
+      const auto tuples = rows.iter< std::tuple< int, std::string_view > >();
+      TEST_ASSERT( std::ranges::equal( tuples, rows.iter< int, std::string_view >() ) );
+      std::size_t index = 0;
+      for( const auto& [ id, name ] : rows.iter< int, std::string_view >() ) {
+         TEST_ASSERT( id == rows[ index ].get< int >( 0 ) );
+         TEST_ASSERT( name.data() == rows.get( index, 1 ) );
+         ++index;
+      }
+      TEST_ASSERT( index == 2 );
+
+      const auto nullable = c.execute( "SELECT 1, 'Ada', NULL::integer" );
+      const auto [ id, name, age ] = nullable.iter< int, std::string, std::optional< int > >().front();
+      TEST_ASSERT( id == 1 && name == "Ada" && !age );
+      const auto [ user, years ] = nullable.iter< example::user, std::optional< int > >().front();
+      TEST_ASSERT( user.name == "Ada" && !years );
+      expect< pq::result_error >( [ & ] { return nullable.iter< int, int >(); } );
+
+      const auto numbers = c.execute( "SELECT generate_series(1,5)" );
+      const auto values = numbers.iter< int >();
+      static_assert( std::same_as< std::ranges::range_reference_t< decltype( values ) >, int > );
+      TEST_ASSERT( values[ 2 ] == 3 && values.end() - values.begin() == 5 );
+      auto even = values | std::views::reverse | std::views::filter( []( const int n ) { return n % 2 == 0; } );
+      TEST_ASSERT( std::ranges::equal( even, std::array{ 4, 2 } ) );
+   }
+
+   void check_lazy_conversion( pq::connection& c )
+   {
+      using example::counted;
+      static_assert( !std::copy_constructible< counted > );
+      const auto rows = c.execute( "VALUES (1, '1'), (2, '2'), (3, 'reject'), (4, '4') ORDER BY 1" );
+      counted::conversions = 0;
+      const auto values = rows.iter< int, counted >();
+      auto it = values.begin();
+      ++it;
+      TEST_ASSERT( values.size() == 4 && counted::conversions == 0 );
+      const auto [ id, item ] = *it;
+      TEST_ASSERT( id == 2 && *item.value == 2 && counted::conversions == 1 );
+      TEST_ASSERT( *std::get< 1 >( *it ).value == 2 && counted::conversions == 2 );
+      ++it;
+      expect< std::invalid_argument >( [ & ] { return *it; } );
+      TEST_ASSERT( counted::conversions == 3 );
+      ++it;
+      TEST_ASSERT( *std::get< 1 >( *it ).value == 4 && counted::conversions == 4 );
+
+      const auto text = c.execute( "VALUES ('1'), ('reject'), ('3')" );
+      counted::conversions = 0;
+      for( const auto value : text.iter< counted >() ) {
+         TEST_ASSERT( *value.value == 1 );
+         break;
+      }
+      TEST_ASSERT( counted::conversions == 1 );
+      const auto numbers = text.iter< int >();
+      expect< pq::conversion_error >( [ & ] { return numbers[ 1 ]; } );
+      TEST_ASSERT( numbers[ 2 ] == 3 && text[ 1 ].as< std::string >() == "reject" );
+   }
 
    void check_positions( const auto& range )
    {
@@ -160,6 +305,8 @@ namespace
    void run()
    {
       const auto c = pq::connection::create( pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+      check_typed_views( *c );
+      check_lazy_conversion( *c );
       const auto empty = c->execute( "SELECT 1 WHERE FALSE" );
       TEST_ASSERT( empty.rbegin() == empty.rend() );
       TEST_ASSERT( empty.begin() == empty.end() );

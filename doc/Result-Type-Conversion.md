@@ -117,6 +117,7 @@ A conversion is *self-contained* if its return value remains valid after the inp
 For example, `std::string` copies the text, while `std::string_view` and `const char*` borrow it.
 Keep the query result alive for as long as you use any borrowed values, including those inside a container.
 [Temporary results](Result.md#temporary-results-and-borrowing) require self-contained conversions. For container methods such as `vector()` and `map()`, this applies to the container's `value_type`.
+[Typed iteration](Result.md#typed-iteration) always requires a named result because the view borrows it for later conversions, even when each converted value is self-contained.
 
 ```c++
 const auto rows = connection->execute( "SELECT name FROM users" );

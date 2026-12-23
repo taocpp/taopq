@@ -8,6 +8,7 @@ When executing a [query statement➚](https://www.postgresql.org/docs/current/qu
 When executing non-query statements, you can usually only extract the number of affected rows.
 
 Query results can be iterated or conveniently converted into a C++ data structure.
+Use [typed iteration](#typed-iteration) to convert rows on demand without building a container.
 Predefined types include most arithmetic C++ data types, STL containers, `std::pair`/`std::tuple`, and `std::optional` for [nullable➚](https://en.wikipedia.org/wiki/Nullable_type) values.
 Again custom types can be added with custom conversion functions.
 
@@ -91,7 +92,7 @@ const auto names = rows.vector< std::string_view >();
 The compiler rejects `connection->execute( sql ).as< std::string_view >()` because the view would borrow storage from a temporary.
 The same restriction covers borrowed elements in optionals, pairs, tuples, aggregates and containers, including map keys and values.
 
-Calling `get()`, `underlying_raw_ptr()`, `at()`, `operator[]` or any iterator accessor directly on a result requires an lvalue.
+Calling `get()`, `underlying_raw_ptr()`, `at()`, `operator[]`, `iter<T>()` or any iterator accessor directly on a result requires an lvalue.
 This also rules out `connection->execute( sql )[ 0 ][ 0 ].as< int >()`, even though the final integer owns its value.
 For a query returning exactly one row and one column, use `connection->execute( sql ).as< int >()`.
 To select a particular row or field, store the result first. All restrictions also apply to `std::move( rows )`.
@@ -169,6 +170,9 @@ namespace tao::pq
       auto size() const noexcept -> std::size_t;
 
       // iteration
+      template< result_type T, result_type... Ts >
+      [[nodiscard]] auto iter() const&;
+
       auto begin() const& noexcept -> const_iterator;
       auto end() const& noexcept -> const_iterator;
 
@@ -468,6 +472,51 @@ A reference bound directly to `*result.begin()` extends the row view's lifetime.
 
 The C++23 iterator concept is `std::random_access_iterator`. The legacy `iterator_category` is `std::input_iterator_tag` because dereferencing yields a value.
 Use `std::ranges::distance` or subtract iterators for constant-time distances, and use `std::ranges::prev` for backward traversal.
+
+### Typed iteration
+
+Use `iter<T>()` to read each row as a value of type `T`. With two or more types, `iter<T, U, ...>()` is shorthand for `iter<std::tuple<T, U, ...>>()`.
+
+```c++
+const auto rows = connection->execute( "SELECT id, name, age FROM users ORDER BY id" );
+for( const auto& [ id, name, age ] : rows.iter< int, std::string_view, std::optional< int > >() ) {
+   // Use id, name and age here.
+}
+```
+
+Each dereference uses [`row::as<T>()`](#row-data-conversion) and returns the converted value by value.
+You can use a scalar, a pair, a tuple, an enabled aggregate or a type with custom [result traits](Result-Type-Conversion.md).
+Each type can consume multiple columns. For example, if `user` consumes the first two columns, `rows.iter< user, std::optional< int > >()` produces a tuple containing a user and their optional age.
+
+The view checks the total column count **when you call `iter()`**, even for an empty result. A mismatch throws `tao::pq::result_error`.
+Creating the view, advancing its iterators and asking for its size perform no value conversions.
+Dereferencing or indexing converts just that row. Repeating the access repeats the conversion.
+A bad value can throw `tao::pq::conversion_error` at that point. Exceptions from custom conversions propagate unchanged. The result remains available after either failure.
+
+The returned `std::views::transform` view is a sized, common, random-access range and supports const iteration.
+Use standard range adaptors to select which rows to convert.
+
+```c++
+const auto rows = connection->execute( "SELECT id FROM users ORDER BY id" );
+const auto ids = rows.iter< int >();
+for( const int id : ids | std::views::reverse | std::views::take( 10 ) ) {
+   // Visit up to ten IDs in descending order.
+}
+```
+
+**Lifetime.** The view borrows the original result. Keep that result alive for the view and for any borrowed values such as `std::string_view`.
+Calling `iter()` on a temporary result is rejected even for `int`, since the view needs the result later.
+Keep the view itself alive while using its iterators. A range-based loop keeps a temporary view alive through the loop.
+
+```c++
+const auto rows = connection->execute( "SELECT 42" );
+const auto ids = rows.iter< int >();
+auto it = ids.begin();                    // Valid while ids and rows live.
+// auto bad = rows.iter< int >().begin(); // The temporary view would expire here.
+```
+
+Use `vector<T>()` to convert and store all values at once. Typed iteration operates on rows already in a result.
+For incremental retrieval from PostgreSQL, use [single-row or chunked mode](Transaction.md#streaming-query-results) and create a view for each result.
 
 ### Basics
 
