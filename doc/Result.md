@@ -467,7 +467,39 @@ const auto source = rows.table( 0 );  // OID of users for a direct table referen
 const auto derived = rows.table( 1 );  // tao::pq::oid::invalid
 ```
 
-An OID need not have a named enumerator. Use `std::to_underlying()` to obtain its numeric value.
+### PostgreSQL Type OIDs
+
+`tao::pq::oid` represents a PostgreSQL object identifier. Compare the value returned by `type()` with the built-in type names in [`oid.hpp`](../include/tao/pq/oid.hpp).
+The same C++ type also represents table and [large object](Large-Object.md) identifiers. Only interpret the named type constants when inspecting a type OID.
+`oid::invalid` is zero. `oid::oid` identifies PostgreSQL's SQL type `oid`.
+
+```c++
+const auto rows = connection->execute( "SELECT ARRAY[1, 2, 3]" );
+if( rows.type( 0 ) == tao::pq::oid::int4_array ) {
+   const auto values = rows.as< std::vector< int > >();
+}
+```
+
+Names follow [`pg_catalog.pg_type`](https://www.postgresql.org/docs/current/catalog-pg-type.html), except that `bool` is spelled `boolean` in C++.
+For example, SQL `integer` maps to `int4`, `character(n)` to `bpchar` and `timestamp with time zone` to `timestamptz`.
+
+| Group | Enumerators in `tao::pq::oid` |
+|---|---|
+| Boolean and numeric | `boolean`, `int2`, `int4`, `int8`, `float4`, `float8`, `numeric`, `money` |
+| Strings and binary data | `text`, `bpchar`, `varchar`, `bytea`, `bit`, `varbit` |
+| Identifiers | `name`, `oid`, `uuid` |
+| Documents and full-text search | `json`, `jsonb`, `xml`, `tsvector`, `tsquery` |
+| Network addresses | `inet`, `cidr`, `macaddr`, `macaddr8` |
+| Dates and times | `date`, `time`, `timetz`, `timestamp`, `timestamptz`, `interval` |
+| Ranges | `int4range`, `int8range`, `numrange`, `daterange`, `tsrange`, `tstzrange` |
+| Multiranges | `int4multirange`, `int8multirange`, `nummultirange`, `datemultirange`, `tsmultirange`, `tstzmultirange` |
+
+Each listed type has a corresponding `_array` enumerator. PostgreSQL uses the same array OID for all dimensions, so `int4_array` alone cannot tell you whether the result is one-dimensional.
+Type availability depends on the server version. For example, multiranges require PostgreSQL 14 or newer.
+These constants do not change parameter type inference or provide C++ conversions for every listed type.
+
+The enumeration is open-ended. Other built-in types, extensions and user-defined types can have unnamed OIDs.
+Handle these in the `default` branch of a `switch`, and use `std::to_underlying()` to obtain the numeric value.
 
 ### Row Access
 

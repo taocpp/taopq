@@ -59,6 +59,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     large_object
     log
     notifications
+    oid
     parameter
     password
     pipeline_mode

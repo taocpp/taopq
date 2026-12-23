@@ -12,7 +12,7 @@ namespace tao::pq
    {
       invalid = InvalidOid,  // InvalidOid defined by libpq
 
-      // undisclosed additional values
+      // Built-in PostgreSQL type OIDs omitted.
    };
 
    class transaction;

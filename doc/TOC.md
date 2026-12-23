@@ -84,6 +84,7 @@
   * [Query Results](Result.md#query-results)
     * [Basics](Result.md#basics)
     * [Column Metadata](Result.md#column-metadata)
+    * [PostgreSQL Type OIDs](Result.md#postgresql-type-oids)
     * [Row Access](Result.md#row-access)
     * [Field Access](Result.md#field-access)
     * [Fields](Result.md#fields)
