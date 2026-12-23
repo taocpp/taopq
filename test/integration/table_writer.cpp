@@ -35,6 +35,21 @@ namespace
    static_assert( !can_insert< tao::pq::parameter< 2 >& > );
    static_assert( !can_insert< int, const tao::pq::parameter< 2 >&, int > );
 
+   template< typename T >
+   concept can_insert_raw = requires( tao::pq::table_writer& writer, T&& data ) {
+      writer.insert_raw( std::forward< T >( data ) );
+   };
+
+   static_assert( can_insert_raw< std::string > );
+   static_assert( can_insert_raw< std::string_view > );
+   static_assert( can_insert_raw< char* > );
+   static_assert( can_insert_raw< const char ( & )[ 4 ] > );
+   static_assert( can_insert_raw< tao::pq::binary > );
+   static_assert( can_insert_raw< tao::pq::binary_view > );
+   static_assert( !can_insert_raw< std::nullptr_t > );
+   static_assert( !can_insert_raw< volatile char* > );
+   static_assert( !can_insert_raw< const char ( & )[] > );
+
    struct copy_format_failure
    {};
 
@@ -65,6 +80,9 @@ namespace
    {
       expect_exception< std::logic_error >( [ & ] { writer.insert( unexpected_conversion{} ); } );
       expect_exception< std::logic_error >( [ & ] { writer.insert_raw( "nested\n" ); } );
+      const char* missing = nullptr;
+      expect_exception< std::logic_error >( [ & ] { writer.insert_raw( missing ); } );
+      expect_exception< std::logic_error >( [ & ] { writer.insert_raw( tao::pq::binary_view{} ); } );
       expect_exception< std::logic_error >( [ & ] { std::ignore = writer.commit(); } );
    }
 
@@ -155,6 +173,7 @@ namespace
       const auto log = std::make_shared< tao::pq::log >();
       log->connection.put_copy_data.before = [ & ]( auto&, const std::size_t size ) {
          check_blocked( writer );
+         expect_exception< std::logic_error >( [ & ] { writer.abort(); } );
          TEST_ASSERT( size > 0 && size <= chunk_size );
          requested = size;
       };
@@ -169,6 +188,7 @@ namespace
       const std::string split( chunk_size, 'b' );
       const std::string large = std::string( chunk_size - 1, 'c' ) + '\t' + std::string( chunk_size, 'd' );
       writer.insert_raw( {} );
+      writer.insert_raw( tao::pq::binary_view{} );
       writer.insert_raw( "\n" );
       writer.insert_raw( exact + '\n' );
       writer.insert_raw( split + '\n' );
@@ -199,6 +219,7 @@ namespace
             log->connection.put_copy_end.before = [ & ]( const auto&, bool abort ) {
                TEST_ASSERT( abort != commit );
                check_blocked( writer );
+               expect_exception< std::logic_error >( [ & ] { writer.abort(); } );
                ended = true;
             };
             c.set_log_handler( log );
@@ -209,6 +230,7 @@ namespace
             } );
             if( commit ) {
                TEST_ASSERT( writer.commit() == 1 );
+               writer.abort();
                check_blocked( writer );
             }
          }
@@ -306,6 +328,59 @@ namespace
       TEST_ASSERT( empty.commit() == 1 );
    }
 
+   void test_raw_input( tao::pq::connection& c )
+   {
+      c.execute( "CREATE TEMP TABLE writer_raw (value text)" );
+      tao::pq::table_writer writer( c.direct(), "COPY writer_raw FROM STDIN" );
+      const char* missing = nullptr;
+      char incomplete[] = { 'x', 'y' };
+      const char unterminated[] = { 'a', 'b' };
+      expect_exception< std::invalid_argument >( [ & ] { writer.insert_raw( missing ); } );
+      expect_exception< std::invalid_argument >( [ & ] { writer.insert_raw( incomplete ); } );
+      expect_exception< std::invalid_argument >( [ & ] { writer.insert_raw( unterminated ); } );
+      expect_exception< std::invalid_argument >( [ & ] { writer.insert_raw( "truncated\0suffix" ); } );
+      char padded[ 12 ] = "ok\0unused";
+      writer.insert_raw( padded );
+      writer.insert_raw( std::string_view( incomplete, sizeof( incomplete ) ) );
+      const char* newline = "\n";
+      writer.insert_raw( newline );
+      TEST_ASSERT( writer.commit() == 1 );
+      TEST_ASSERT( c.execute( "SELECT value FROM writer_raw" ).as< std::string >() == "okxy" );
+   }
+
+   void test_abort( tao::pq::connection& c )
+   {
+      c.execute( "CREATE TEMP TABLE writer_abort (value integer)" );
+      const auto sql = "COPY writer_abort FROM STDIN";
+      const auto tr = c.transaction();
+      tao::pq::table_writer writer( tr, sql );
+      writer.insert( 42 );
+      const auto log = std::make_shared< tao::pq::log >();
+      int calls = 0;
+      log->connection.put_copy_end.before = [ & ]( const auto&, bool abort ) {
+         TEST_ASSERT( abort );
+         expect_exception< std::logic_error >( [ & ] { writer.abort(); } );
+         check_blocked( writer );
+         ++calls;
+      };
+      c.set_log_handler( log );
+      writer.abort();
+      writer.abort();
+      c.reset_log_handler();
+      TEST_ASSERT( calls == 1 );
+      check_blocked( writer );
+      TEST_ASSERT( c.transaction_status() == tao::pq::transaction_status::error );
+      tr->rollback();
+      TEST_ASSERT( c.execute( "SELECT value FROM writer_abort" ).empty() );
+
+      tao::pq::table_writer invalid( c.direct(), sql );
+      invalid.insert_raw( "invalid\n" );
+      expect_exception< tao::pq::invalid_text_representation >( [ & ] { invalid.abort(); } );
+      invalid.abort();
+      check_blocked( invalid );
+      TEST_ASSERT( c.execute( "SELECT value FROM writer_abort" ).empty() );
+   }
+
    void test_binary_copy( tao::pq::connection& c )
    {
       tao::pq::table_reader reader( c.direct(), "COPY (SELECT 42) TO STDOUT WITH (FORMAT binary)" );
@@ -317,16 +392,18 @@ namespace
       tao::pq::table_writer writer( c.direct(), "COPY writer_binary FROM STDIN WITH (FORMAT binary)" );
       TEST_ASSERT( writer.columns() == 1 );
       expect_exception< std::logic_error >( [ & ] { writer.insert( unexpected_conversion{} ); } );
-      writer.insert_raw( bytes );
+      const auto data = tao::pq::to_binary_view( bytes );
+      TEST_ASSERT( data.size() > 12 );
+      writer.insert_raw( data.first( 8 ) );
+      writer.insert_raw( std::string_view( bytes ).substr( 8, 4 ) );
+      writer.insert_raw( tao::pq::to_binary( data.subspan( 12 ) ) );
       TEST_ASSERT( writer.commit() == 1 );
       TEST_ASSERT( c.execute( "SELECT value FROM writer_binary" ).as< int >() == 42 );
    }
 
-   void test_commit_tag( tao::pq::connection& c )
+   void test_unexpected_response( tao::pq::connection& c )
    {
       c.execute( "CREATE TEMP TABLE writer_tag (value integer)" );
-      tao::pq::table_writer writer( c.direct(), "COPY writer_tag FROM STDIN" );
-      writer.insert( 42 );
       bool injected = false;
       const auto log = std::make_shared< tao::pq::log >();
       log->connection.get_result.before = [ & ]( const auto&, auto ) {
@@ -339,11 +416,21 @@ namespace
             injected = true;
          }
       };
-      c.set_log_handler( log );
-      expect_exception< tao::pq::result_error >( [ & ] { std::ignore = writer.commit(); } );
-      c.reset_log_handler();
-      TEST_ASSERT( injected );
-      check_blocked( writer );
+      for( const bool commit : { true, false } ) {
+         tao::pq::table_writer writer( c.direct(), "COPY writer_tag FROM STDIN" );
+         writer.insert( 42 );
+         injected = false;
+         c.set_log_handler( log );
+         if( commit ) {
+            expect_exception< tao::pq::result_error >( [ & ] { std::ignore = writer.commit(); } );
+         }
+         else {
+            expect_exception< tao::pq::result_error >( [ & ] { writer.abort(); } );
+         }
+         c.reset_log_handler();
+         TEST_ASSERT( injected );
+         check_blocked( writer );
+      }
       TEST_ASSERT( c.execute( "SELECT value FROM writer_tag" ).as< int >() == 42 );
    }
 
@@ -352,8 +439,10 @@ namespace
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
       test_copy_start( *connection );
       test_copy_columns( *connection );
+      test_raw_input( *connection );
+      test_abort( *connection );
       test_binary_copy( *connection );
-      test_commit_tag( *connection );
+      test_unexpected_response( *connection );
       test_copy_chunks( connection );
       test_writer_callbacks( *connection );
       test_abort_deadline( *connection );

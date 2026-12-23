@@ -40,20 +40,41 @@ tr->commit();
 A width mismatch throws `std::invalid_argument`. During binary COPY, any typed insert throws `std::logic_error`.
 Both checks precede parameter conversion and serialization. They send no data and leave the writer usable.
 
+`writer.commit()` finishes COPY and returns the row count from PostgreSQL's `COPY count` command tag. If you opened an explicit database transaction, commit it separately to keep the changes.
+An unexpected command tag or a count that cannot be represented as `std::size_t` throws `tao::pq::result_error`. The writer is finished and the server may already have applied the rows. Check the outcome before retrying.
+
+### Writing raw data
+
 Use `insert_raw()` for data already encoded in the format specified by the COPY command. It sends bytes without checking row boundaries or column counts.
 For binary COPY, supply the complete stream, including its header and trailer, in one or more calls. You can forward chunks from a [binary COPY reader](#reading-binary-copy-data) on a separate connection.
 For a table with zero columns in default text format, use `writer.insert_raw( "\n" )` for each row.
 
-`writer.commit()` finishes COPY and returns the row count from PostgreSQL's `COPY count` command tag. If you opened an explicit database transaction, commit it separately to keep the changes.
-An unexpected command tag or a count that cannot be represented as `std::size_t` throws `tao::pq::result_error`. The writer is finished and the server may already have applied the rows. Check the outcome before retrying.
+| Argument | Bytes sent |
+|---|---|
+| `std::string`, `std::string_view`, `tao::pq::binary` or `tao::pq::binary_view` | All bytes, including embedded NULs |
+| String literal or `const char[N]` | All bytes before the required final NUL. Earlier NULs are rejected. |
+| `char[N]` | Bytes before the first NUL within the array. Unused capacity is ignored. |
+| `char*` or `const char*` | Bytes before the first NUL. Supply a valid NUL-terminated string. |
+
+A null character pointer, unterminated array or embedded NUL in a constant array throws `std::invalid_argument` before transmission. The writer remains usable.
+A literal `nullptr` is rejected at compile time. Passing an array through a pointer loses its bound.
+To send a known number of bytes from a character buffer, pass `std::string_view( data, size )`. For a byte buffer, use `tao::pq::binary_view( data, size )`.
+When migrating from the former `std::string_view` overload, construct the view explicitly for braced character pointer and length pairs or custom string-like types.
 
 An empty `insert_raw()` call on an active writer sends nothing. To write a row containing one empty text field in the default format, use `writer.insert( "" )` or `writer.insert_raw( "\n" )`.
 
 taoPQ sends large buffers in chunks of at most 1 MiB. You can pass a buffer larger than `INT_MAX` bytes to `insert_raw()` without splitting it yourself.
 Chunks can span rows or split a field or escape sequence.
 `insert_raw()` borrows the supplied buffer. Keep it alive and unchanged until the call returns, including during callbacks.
-`insert()` first serializes the whole row into the writer's reusable buffer.
 
+### Aborting COPY and handling errors
+
+Call `writer.abort()` to discard the entire COPY operation and wait for PostgreSQL's response.
+The expected cancellation (SQLSTATE `57014`) completes the abort normally. An earlier server error, such as a rejected row, propagates with its SQLSTATE. An unexpected success response throws `tao::pq::result_error`.
+Once abort begins, the writer finishes and releases its transaction guard even if cleanup throws. Calling `abort()` on a finished writer has no effect, including after `commit()`.
+An explicit transaction or savepoint needs a rollback after abort. In autocommit mode you can reuse the connection once the response is consumed.
+
+`insert()` first serializes the whole row into the writer's reusable buffer.
 If parameter conversion or serialization throws, the writer remains usable because it has sent no part of the row.
 The timeout deadline is set when transmission begins. All chunks, retries and any automatic abort after a write failure share that deadline.
 If sending data throws, the writer attempts to abort COPY, releases its transaction guard and rethrows the original exception.
@@ -65,8 +86,8 @@ A [SQLSTATE exception](Error-Handling.md#structured-diagnostics) from `commit()`
 
 ### Writer callbacks
 
-Recursive calls to `insert()`, `insert_raw()` or `commit()` on the same writer throw `std::logic_error`.
-This applies during parameter conversion, serialization, transmission, commit and automatic abort.
+Recursive calls to `insert()`, `insert_raw()`, `commit()` or `abort()` on the same writer throw `std::logic_error`.
+This applies during parameter conversion, serialization, transmission, commit and both explicit and automatic abort.
 `insert()` rejects recursive calls and calls on a finished writer before constructing parameter traits or invoking `to_taopq()`.
 
 Keep the writer alive throughout each operation. The recursion check provides no synchronization between threads.
@@ -277,13 +298,17 @@ namespace tao::pq
 
       auto columns() const noexcept -> std::size_t;
 
-      void insert_raw( const std::string_view data );
+      template< text_type T >
+      void insert_raw( T&& data );
+
+      void insert_raw( binary_view data );
 
       template< parameter_type_direct... As >
          requires( sizeof...( As ) >= 1 )
       void insert( As&&... as );
 
       auto commit() -> std::size_t;
+      void abort();
    };
 
    struct null_t;

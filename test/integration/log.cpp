@@ -494,6 +494,19 @@ namespace
          TEST_ASSERT( c->execute( "SELECT 42" ).as< int >() == 42 );
          events.clear();
          {
+            tao::pq::table_writer writer( c->direct(), "COPY log_abort FROM STDIN" );
+            writer.insert_raw( "invalid\n" );
+         }
+         TEST_ASSERT( events == std::vector< std::string >{ "writer" } );
+         try {
+            std::rethrow_exception( cleanup_error );
+         }
+         catch( const tao::pq::invalid_text_representation& e ) {
+            TEST_ASSERT( e.sqlstate == "22P02" );
+         }
+         TEST_ASSERT( c->execute( "SELECT 42" ).as< int >() == 42 );
+         events.clear();
+         {
             const auto pl = c->pipeline();
             pl->send( "SELECT 42" );
             TEST_THROWS( pl->finish() );
@@ -508,6 +521,22 @@ namespace
       }
 
       const auto timeout = []( int, bool, int ) { return tao::pq::poll::status::timeout; };
+      events.clear();
+      {
+         const auto c = pool->connection();
+         c->execute( "CREATE TEMP TABLE explicit_abort ( i INTEGER )" );
+         tao::pq::table_writer writer( c->direct(), "COPY explicit_abort FROM STDIN" );
+         c->set_poll_callback( timeout );
+         try {
+            writer.abort();
+            TEST_FAILED;
+         }
+         catch( const tao::pq::timeout_reached& ) {
+            TEST_ASSERT( !c->is_open() );
+         }
+         writer.abort();
+      }
+      TEST_ASSERT( events == std::vector< std::string >{ "timeout", "invalidated" } );
       events.clear();
       try {
          const auto c = pool->connection();

@@ -734,7 +734,7 @@ The COPY `.before` callbacks on `log->connection` receive the connection and the
 Each chunk and each retry produces a pair of callbacks. A large write can produce several pairs, while an empty `insert_raw()` produces none. Count bytes written only when `put_copy_data.result` reports `1`. Read counts include rows drained during cleanup. The server's final COPY status is available through `get_result.result`, even when libpq accepted the end marker successfully.
 
 During a [COPY reader callback](Bulk-Transfer.md#reader-callbacks), trying to read, parse or cancel the same reader recursively throws `std::logic_error`.
-The same applies to inserting or committing recursively during a [COPY writer callback](Bulk-Transfer.md#writer-callbacks).
+The same applies to inserting, committing or aborting recursively during a [COPY writer callback](Bulk-Transfer.md#writer-callbacks).
 Catch the exception inside the callback if you need to observe it.
 
 ### Failure and Cleanup Events
@@ -762,7 +762,8 @@ Inside `commit_outcome_unknown`, `std::current_exception()` gives you the origin
 Inside `commit_cleanup_failed`, it gives you the cleanup exception. The confirmed outcome still determines what the caller sees.
 For example, a confirmed commit returns normally. A confirmed rollback triggers `transaction.commit_rolled_back` after `transaction.commit_cleanup_failed`, then throws `tao::pq::commit_rolled_back`.
 
-Invalidation is reported once per connection. For example, a timeout while aborting a writer emits `connection.timeout`, `connection.invalidated`, then `table_writer.destructor_cleanup_failed`. A reader that consumes a complete error response can report a cleanup failure while leaving the connection open. Normal connection destruction and pool eviction do not emit `connection.invalidated`.
+Invalidation is reported once per connection. A timeout during automatic writer abort emits `connection.timeout`, `connection.invalidated`, then `table_writer.destructor_cleanup_failed`. An explicit [`writer.abort()`](Bulk-Transfer.md#aborting-copy-and-handling-errors) emits the first two events and propagates the timeout to the caller.
+A reader or writer that consumes a complete error response can report a cleanup failure while leaving the connection open. Normal connection destruction and pool eviction do not emit `connection.invalidated`.
 
 ## Customizable `poll()`-callback
 

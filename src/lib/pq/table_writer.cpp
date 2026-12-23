@@ -11,7 +11,6 @@
 #include <stdexcept>
 #include <string_view>
 #include <system_error>
-#include <tuple>
 #include <utility>
 
 #include <libpq-fe.h>
@@ -28,19 +27,42 @@ namespace tao::pq
    {
       m_busy = true;
       if( m_transaction ) {
+         abort_noexcept( m_transaction->connection()->operation_deadline() );
+      }
+   }
+
+   void table_writer::abort()
+   {
+      const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
+      if( m_transaction ) {
+         m_transaction->check_current_transaction();
          abort_copy( m_transaction->connection()->operation_deadline() );
       }
    }
 
-   void table_writer::abort_copy( const internal::deadline end ) noexcept
+   void table_writer::abort_copy( const internal::deadline end )
    {
       const auto guard = std::move( m_transaction );
-      const auto& c = guard->connection();
+      const auto result = guard->connection()->finish_copy( connection::copy_end::abort, end );
+      if( PQresultStatus( result.get() ) != PGRES_FATAL_ERROR ) {
+         throw result_error( "unexpected successful COPY response after abort" );
+      }
+      const auto* state = PQresultErrorField( result.get(), PG_DIAG_SQLSTATE );
+      // PostgreSQL reports CopyFail as query_canceled unless an earlier error won.
+      if( !state || std::string_view( state ) != "57014" ) {
+         internal::throw_sqlstate( result.get() );
+      }
+   }
+
+   void table_writer::abort_noexcept( const internal::deadline end ) noexcept
+   {
+      // Keep the transaction guard alive through any cleanup callback.
+      const auto guard = m_transaction;
       try {
-         std::ignore = c->finish_copy( connection::copy_end::abort, end );
+         abort_copy( end );
       }
       catch( ... ) {
-         internal::log_dispatch( c->log_handler(), &log::table_writer ).invoke( &log::table_writer_t::destructor_cleanup_failed, *this );
+         internal::log_dispatch( guard->connection()->log_handler(), &log::table_writer ).invoke( &log::table_writer_t::destructor_cleanup_failed, *this );
       }
    }
 
@@ -70,11 +92,9 @@ namespace tao::pq
       }
    }
 
-   void table_writer::insert_raw( const std::string_view data )
+   void table_writer::insert_raw( const binary_view data )
    {
-      const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
-      check_active();
-      write_data( data );
+      insert_raw( data.empty() ? std::string_view{} : std::string_view( reinterpret_cast< const char* >( data.data() ), data.size() ) );
    }
 
    void table_writer::write_data( const std::string_view data )
@@ -86,7 +106,7 @@ namespace tao::pq
       }
       catch( ... ) {
          // Earlier chunks may already have been accepted. Never commit a partial write.
-         abort_copy( end );
+         abort_noexcept( end );
          throw;
       }
    }

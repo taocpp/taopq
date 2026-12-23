@@ -15,12 +15,14 @@
 #include <type_traits>
 #include <utility>
 
+#include <tao/pq/binary.hpp>
 #include <tao/pq/internal/gen.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/internal/statement.hpp>
 #include <tao/pq/parameter.hpp>
 #include <tao/pq/parameter_traits.hpp>
 #include <tao/pq/statement_type.hpp>
+#include <tao/pq/text_type.hpp>
 #include <tao/pq/transaction.hpp>
 
 namespace tao::pq
@@ -58,7 +60,8 @@ namespace tao::pq
       }
 
       void check_result( internal::deadline end );
-      void abort_copy( internal::deadline end ) noexcept;
+      void abort_copy( internal::deadline end );
+      void abort_noexcept( internal::deadline end ) noexcept;
       void check_active() const;
       void check_insert( std::size_t columns ) const;
       void write_data( std::string_view data );
@@ -92,7 +95,20 @@ namespace tao::pq
          return m_columns;
       }
 
-      void insert_raw( const std::string_view data );
+      template< text_type T >
+      void insert_raw( T&& data )
+      {
+         const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
+         check_active();
+         if constexpr( std::is_pointer_v< std::decay_t< T > > ) {
+            write_data( internal::checked_text_view( data ) );
+         }
+         else {
+            write_data( data );
+         }
+      }
+
+      void insert_raw( binary_view data );
 
       template< parameter_type_direct... As >
          requires( sizeof...( As ) >= 1 )
@@ -104,6 +120,7 @@ namespace tao::pq
       }
 
       auto commit() -> std::size_t;
+      void abort();
    };
 
 }  // namespace tao::pq

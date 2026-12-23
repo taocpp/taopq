@@ -52,7 +52,8 @@ The `pool_allocation` integration test injects allocation failures while opening
 It also fails allocations during transaction and savepoint construction up to the send callback. The connection must remain idle or the parent transaction must remain usable.
 The `transaction` test injects polling failures and alters libpq responses to check that failed transaction commands close the connection.
 The `table_writer` test checks COPY startup for both directions, typed column counts, raw binary round trips and the final row count.
-Its `test_commit_tag()` substitutes a successful `DELETE` response to verify that an unrelated affected-row count cannot pass for a COPY result.
+Its `test_unexpected_response()` substitutes a successful `DELETE` response to check that both `commit()` and `abort()` reject an unrelated command result.
+The `log` test checks that explicit abort propagates a timeout and that automatic abort reports failures through the cleanup callback.
 
 The `ubsan` preset enables `TAOPQ_TEST_UBSAN` to verify that sanitizer errors terminate the test process.
 
