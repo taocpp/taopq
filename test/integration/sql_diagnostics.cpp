@@ -8,11 +8,14 @@
 
 #include <exception>
 #include <format>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
+
+#include <libpq-fe.h>
 
 #include <tao/pq.hpp>
 
@@ -157,6 +160,126 @@ namespace
          TEST_ASSERT( e.diagnostics.context );
       }
       TEST_ASSERT( conn.execute( "SELECT count(*) FROM diagnostic_items" ).as< int >() == 1 );
+   }
+
+   void check_deferred_errors( connection& conn )
+   {
+      conn.execute( "CREATE TEMP TABLE deferred_items ( id INT CONSTRAINT deferred_key UNIQUE DEFERRABLE INITIALLY DEFERRED )" );
+      constexpr auto insert = "INSERT INTO deferred_items VALUES (1), (1)";
+      constexpr auto returning = "INSERT INTO deferred_items VALUES (1), (1) RETURNING id";
+      const auto expect_failure = []( const auto& operation ) {
+         try {
+            operation();
+            TEST_FAILED;
+         }
+         catch( const unique_violation& e ) {
+            TEST_ASSERT( e.sqlstate == "23505" );
+            TEST_ASSERT( e.diagnostics.table_name == "deferred_items" );
+            TEST_ASSERT( e.diagnostics.constraint_name == "deferred_key" );
+            TEST_ASSERT( e.diagnostics.detail );
+         }
+      };
+      const auto check_reuse = [ & ] {
+         TEST_ASSERT( conn.is_idle() );
+         TEST_ASSERT( conn.execute( "SELECT * FROM deferred_items" ).empty() );
+      };
+
+      expect_failure( [ & ] { conn.execute( insert ); } );
+      check_reuse();
+      const auto prepared_insert = conn.prepare( "deferred_insert", returning );
+      expect_failure( [ & ] { conn.execute( prepared_insert ); } );
+      check_reuse();
+      for( const bool single : { true, false } ) {
+         {
+            const auto tr = conn.direct();
+            tr->send( returning );
+            if( single ) {
+               tr->set_single_row_mode();
+               TEST_ASSERT( tr->get_result().size() == 1 );
+               TEST_ASSERT( tr->get_result().size() == 1 );
+            }
+            else {
+               tr->set_chunk_mode( 2 );
+               TEST_ASSERT( tr->get_result().size() == 2 );
+            }
+            expect_failure( [ & ] { std::ignore = tr->get_result(); } );
+         }
+         check_reuse();
+      }
+
+      table_writer writer( conn.direct(), "COPY deferred_items FROM STDIN" );
+      writer.insert( 1 );
+      writer.insert( 1 );
+      expect_failure( [ & ] { std::ignore = writer.commit(); } );
+      check_reuse();
+
+      table_reader reader( conn.direct(), "COPY (INSERT INTO deferred_items VALUES (1), (1) RETURNING id) TO STDOUT" );
+      TEST_ASSERT( reader.get_row() );
+      TEST_ASSERT( reader.get_row() );
+      expect_failure( [ & ] { std::ignore = reader.get_row(); } );
+      check_reuse();
+
+      for( const bool consume : { true, false } ) {
+         const auto pl = conn.pipeline();
+         pl->send( insert );
+         pl->sync();
+         pl->send( "SELECT count(*) FROM deferred_items" );
+         pl->sync();
+         TEST_ASSERT( pl->get_result().status() == result_status::command_ok );
+         if( consume ) {
+            expect_failure( [ & ] { pl->consume_sync(); } );
+            pl->consume_sync();
+         }
+         else {
+            expect_failure( [ & ] { std::ignore = pl->get_result(); } );
+            TEST_ASSERT( pl->get_result().status() == result_status::pipeline_sync );
+         }
+         TEST_ASSERT( pl->get_result().as< int >() == 0 );
+         pl->consume_sync();
+         pl->finish();
+         check_reuse();
+      }
+
+      conn.execute( "CREATE FUNCTION pg_temp.reject_insert() RETURNS trigger LANGUAGE plpgsql AS $$ "
+                    "BEGIN RAISE EXCEPTION 'deferred failure' USING ERRCODE = '40001', DETAIL = 'at sync'; END $$" );
+      conn.execute( "CREATE CONSTRAINT TRIGGER reject_insert AFTER INSERT ON deferred_items "
+                    "DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION pg_temp.reject_insert()" );
+      const auto pl = conn.pipeline();
+      pl->send( "INSERT INTO deferred_items VALUES (2)" );
+      pl->sync();
+      TEST_ASSERT( pl->get_result().status() == result_status::command_ok );
+      try {
+         pl->consume_sync();
+         TEST_FAILED;
+      }
+      catch( const serialization_failure& e ) {
+         TEST_ASSERT( e.sqlstate == "40001" );
+         TEST_ASSERT( e.diagnostics.detail == "at sync" );
+      }
+      TEST_ASSERT( pl->get_result().status() == result_status::pipeline_sync );
+      pl->finish();
+      check_reuse();
+   }
+
+   void check_failed_drain( const std::string& info )
+   {
+      const auto conn = connection::create( info );
+      conn->execute( "CREATE TEMP TABLE deferred_items ( id INT UNIQUE DEFERRABLE INITIALLY DEFERRED )" );
+      const auto logger = std::make_shared< tao::pq::log >();
+      bool injected = false;
+      logger->connection.get_result.result = [ & ]( const auto&, const PGresult* result ) {
+         if( result && PQresultStatus( result ) == PGRES_FATAL_ERROR ) {
+            // Replace the error's terminating null with an unexpected result.
+            auto* raw = conn->underlying_raw_ptr();
+            TEST_ASSERT( PQgetResult( raw ) == nullptr );
+            TEST_ASSERT( PQsendQuery( raw, "SELECT 1" ) == 1 );
+            injected = true;
+         }
+      };
+      conn->set_log_handler( logger );
+      TEST_THROWS( conn->execute( "INSERT INTO deferred_items VALUES (1), (1)" ) );
+      TEST_ASSERT( injected );
+      TEST_ASSERT( !conn->is_open() );
    }
 
    void check_lifetime( const std::string& info )
@@ -311,6 +434,8 @@ namespace
       check_prepared( *conn );
       check_streaming( *conn );
       check_copy( *conn );
+      check_deferred_errors( *conn );
+      check_failed_drain( info );
       check_lifetime( info );
    }
 

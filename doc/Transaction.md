@@ -106,6 +106,12 @@ When using separate calls, each `get_result()` or `consume_sync()` uses the time
 A [cancellation handle](Connection.md#query-cancellation) can be created on the connection before `execute()` or after `send()`.
 If PostgreSQL cancels a statement in an explicit transaction, roll back the transaction or the current savepoint before issuing more commands.
 
+In autocommit mode, PostgreSQL can finish a statement and then reject the implicit commit, for example when checking a deferred constraint.
+Outside pipeline mode, `execute()` or the final `get_result()` throws the corresponding [SQLSTATE exception](Error-Handling.md#sqlstate) with its diagnostics.
+This also applies to prepared statements and statements with `RETURNING`. Rows or chunks already received do not establish that the changes committed.
+taoPQ consumes the rest of the response within the same deadline. After a complete error response the connection is ready for another command.
+If taoPQ cannot finish draining the response, it closes the connection.
+
 ### Streaming Query Results
 
 For a query that returns many rows, call `set_single_row_mode()` immediately after `send()` and before reading from the connection. Each call to `get_result()` returns one row until an empty result marks successful completion. To receive up to `rows` rows per result instead, call `set_chunk_mode(rows)` after `send()`. Pass a positive chunk size.
@@ -147,6 +153,11 @@ pipeline->finish();
 ```
 
 If a statement fails, its `get_result()` call throws. Later commands skipped before the next synchronization point return `result_status::pipeline_aborted`. Consume those results and the synchronization result as well. Call `finish()` only after consuming all queued results and synchronization points. For a pipeline opened within an explicit transaction, finish the pipeline before committing or rolling back the transaction. See [PostgreSQL's pipeline documentation➚](https://www.postgresql.org/docs/14/libpq-pipeline-mode.html).
+
+An implicit transaction can fail at synchronization even if every statement returned a successful result.
+For example, a deferred unique constraint can cause `consume_sync()` or `get_result()` to throw `tao::pq::unique_violation` after the last statement result.
+**The synchronization marker remains pending.** Call `consume_sync()` again or read the marker with `get_result()` before processing the next group.
+The same rule applies to `consume_pipeline_sync()` when managing pipeline mode manually.
 
 If `finish()` fails because results are pending, the pipeline remains active. Consume the remaining results and synchronization points, then retry `finish()`. Once it succeeds, further calls to `finish()` have no effect.
 

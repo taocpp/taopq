@@ -493,7 +493,7 @@ namespace tao::pq
             static_cast< void >( finish_copy( copy_end::cancel, end ) );
          }
          else {
-            consume_empty_result( end );
+            finish_response( result, end );
          }
       }
       catch( ... ) {
@@ -547,11 +547,31 @@ namespace tao::pq
          if( !result || ( PQresultStatus( result.get() ) != PGRES_COMMAND_OK && PQresultStatus( result.get() ) != PGRES_FATAL_ERROR ) ) {
             throw pq::error( "missing or unexpected COPY result" );
          }
-         consume_empty_result( end );
+         finish_response( result, end );
          return result;
       }
       catch( ... ) {
          // Only a fully consumed response leaves the connection safe to reuse.
+         invalidate();
+         throw;
+      }
+   }
+
+   void connection::finish_response( std::unique_ptr< PGresult, decltype( &PQclear ) >& result, const internal::deadline end )
+   {
+      try {
+         if( auto extra = get_result( end ) ) {
+            // An implicit commit can fail after CommandComplete, e.g. on a deferred constraint.
+            const auto status = PQresultStatus( result.get() );
+            const auto extra_status = PQresultStatus( extra.get() );
+            if( ( status != PGRES_COMMAND_OK && status != PGRES_TUPLES_OK ) || extra_status != PGRES_FATAL_ERROR ) {
+               throw pq::error( std::format( "unexpected result status: {}", PQresStatus( extra_status ) ) );
+            }
+            result = std::move( extra );
+            consume_empty_result( end );
+         }
+      }
+      catch( ... ) {
          invalidate();
          throw;
       }
@@ -1136,7 +1156,7 @@ namespace tao::pq
       if( !result ) {
          throw pq::error( "missing prepared statement response" );
       }
-      connection::consume_empty_result( end );
+      finish_response( result, end );
       if( PQresultStatus( result.get() ) != PGRES_COMMAND_OK ) {
          internal::throw_sqlstate( result.get() );
       }

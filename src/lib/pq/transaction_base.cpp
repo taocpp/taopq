@@ -108,7 +108,7 @@ namespace tao::pq
          default:;
       }
 
-      m_connection->consume_empty_result( end );
+      m_connection->finish_response( result, end );
       return pq::result( result.release() );
    }
 
@@ -118,12 +118,17 @@ namespace tao::pq
       check_current_transaction();
       const auto end = m_connection->operation_deadline( start );
 
-      const auto result = m_connection->get_result( end );
+      auto result = m_connection->get_result( end );
       if( !result ) {
          throw pq::error( "unable to obtain result" );
       }
 
       const auto status = PQresultStatus( result.get() );
+      if( status == PGRES_FATAL_ERROR ) {
+         // Drain the error's separator, leaving the synchronization marker for the caller.
+         m_connection->finish_response( result, end );
+         internal::throw_sqlstate( result.get() );
+      }
       if( status != PGRES_PIPELINE_SYNC ) {
          throw pq::error( std::format( "unexpected result status: {}", PQresStatus( status ) ) );
       }

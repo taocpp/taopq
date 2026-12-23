@@ -235,6 +235,10 @@ An unrelated tag or an invalid count throws `tao::pq::result_error` on the read 
 The same check applies to `reader.cancel()` if PostgreSQL completed COPY successfully before cancellation took effect.
 Validation takes place after consuming the complete response, so a tag error alone leaves the connection usable.
 
+In autocommit mode, a deferred constraint can fail after PostgreSQL reports the COPY count.
+The final read or `writer.commit()` then throws the [SQLSTATE exception](Error-Handling.md#sqlstate) with the server's diagnostics.
+The transfer is finished and the connection can be reused after the complete error response. In an explicit transaction, deferred checks can instead fail at [transaction commit](Transaction.md#committing-a-transaction).
+
 If you stop reading early, the reader's destructor drains the remaining rows. This can block until the transfer completes. Read through the end yourself to receive any errors from PostgreSQL.
 If the destructor encounters a server error or an invalid command tag while draining the stream, it suppresses the exception. A [`table_reader.destructor_cleanup_failed` logging callback](Connection.md#failure-and-cleanup-events) can capture it with `std::current_exception()` for later inspection.
 

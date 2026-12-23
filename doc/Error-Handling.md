@@ -193,7 +193,8 @@ PostgreSQL can report a failure after an operation has started or after some row
 | Ordinary or prepared statements | `prepare()` for preparation errors, `execute()` for synchronous execution errors |
 | [Separate sends, streaming and pipelines](Transaction.md#statement-execution) | `get_result()` for the failing statement, even after earlier rows or chunks succeeded |
 | [COPY](Bulk-Transfer.md) | The reader or writer constructor, a read through the end of the stream, `table_writer::commit()` or an earlier server error surfaced by [`table_writer::abort()`](Bulk-Transfer.md#aborting-copy-and-handling-errors) |
-| [Deferred constraints](Transaction.md#committing-a-transaction) | `transaction::commit()` if the server rejects the commit |
+| [Deferred constraints](Transaction.md#committing-a-transaction) | `transaction::commit()` for an explicit commit. In autocommit mode, `execute()`, the final `get_result()` or COPY completion can report the failure |
+| [Implicit pipeline commit](Transaction.md#pipeline-mode) | `consume_sync()` or `get_result()` after the last statement result. The sync marker still needs to be consumed |
 
 A pipeline's skipped commands have status `pipeline_aborted`. Inspect the exception for the original failing command and continue consuming results through the synchronization point.
 

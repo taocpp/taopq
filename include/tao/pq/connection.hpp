@@ -162,6 +162,7 @@ namespace tao::pq
       [[nodiscard]] auto parameter_status_impl( const char* name ) const -> std::optional< std::string >;
       [[nodiscard]] auto password_impl( const char* passwd, const char* user, const char* algorithm ) -> std::string;
       auto finish_prepared_command( int sent, internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
+      void finish_response( std::unique_ptr< PGresult, decltype( &PQclear ) >& result, internal::deadline end );
       void consume_empty_result( const internal::deadline end );
 
       [[nodiscard]] auto start_copy( result_status expected, internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
