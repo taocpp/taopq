@@ -115,6 +115,7 @@ If you need to retain the original subscripts, select `array_lower(column, dimen
 A conversion is *self-contained* if its return value remains valid after the input storage is released.
 For example, `std::string` copies the text, while `std::string_view` and `const char*` borrow it.
 Keep the query result alive for as long as you use any borrowed values, including those inside a container.
+[Temporary results](Result.md#temporary-results-and-borrowing) require self-contained conversions. For container methods such as `vector()` and `map()`, this applies to the container's `value_type`.
 
 ```c++
 const auto rows = connection->execute( "SELECT name FROM users" );
@@ -265,7 +266,7 @@ Never retain references to temporary arguments created during conversion.
 If the above custom data type registration via `from_taopq()` is somehow not sufficient, you can specialize the `tao::pq::result_traits` class template.
 For a single field, implement `from( const char* )` to convert a non-null, zero-terminated value.
 A specialization without a `self_contained` member defaults to borrowed.
-If your existing specialization produces independent values, add `static constexpr bool self_contained = true;` to use it for SQL array elements or COPY collections.
+If your existing specialization produces independent values, add `static constexpr bool self_contained = true;` to use it with temporary query results, SQL array elements or COPY collections.
 
 ```c++
 struct label

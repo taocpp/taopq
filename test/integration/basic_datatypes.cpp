@@ -100,7 +100,8 @@ namespace
    {
       TEST_ASSERT( my_connection->execute( "UPDATE tao_basic_datatypes_test SET a=$1", t ).rows_affected() == 1 );
 
-      const auto result = my_connection->execute( "SELECT * FROM tao_basic_datatypes_test" )[ 0 ][ 0 ].as< tao::pq::binary >();
+      const auto rows = my_connection->execute( "SELECT * FROM tao_basic_datatypes_test" );
+      const auto result = rows[ 0 ][ 0 ].as< tao::pq::binary >();
       TEST_ASSERT( tao::pq::internal::compare( result, t ) );
    }
 

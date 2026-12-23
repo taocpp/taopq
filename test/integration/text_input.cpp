@@ -113,7 +113,8 @@ namespace
       check_invalid( [ & ] { tr->send( "SELECT $1\0ignored"sv, unexpected_parameter{} ); } );
       check_invalid( [ & ] { const table_reader reader( tr, "COPY bad\0"sv ); } );
       check_invalid( [ & ] { const table_writer writer( tr, "COPY bad\0"sv ); } );
-      TEST_ASSERT( tr->execute( query ).at( 0 ).at( column ).as< int >() == 42 );
+      const auto selected = tr->execute( query );
+      TEST_ASSERT( selected.at( 0 ).at( column ).as< int >() == 42 );
       tr->send( std::string_view( "SELECT $1::integer + 1"s ), 41 );
       TEST_ASSERT( tr->get_result().as< int >() == 42 );
    }

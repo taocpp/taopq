@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -209,6 +210,60 @@ static_assert( !self_contained_result_type< example::label_view > );
 static_assert( !tao::pq::result_type< std::vector< example::label_view > > );
 static_assert( !tao::pq::result_traits< example::length >::self_contained );
 static_assert( self_contained_result_type< example::length > );
+
+template< typename R >
+consteval auto check_result_lifetime() -> bool
+{
+   constexpr bool lvalue = std::is_lvalue_reference_v< R >;
+   static_assert( requires { std::declval< R >().begin(); } == lvalue );
+   static_assert( requires { std::declval< R >().end(); } == lvalue );
+   static_assert( requires { std::declval< R >().cbegin(); } == lvalue );
+   static_assert( requires { std::declval< R >().cend(); } == lvalue );
+   static_assert( requires { std::declval< R >().rbegin(); } == lvalue );
+   static_assert( requires { std::declval< R >().rend(); } == lvalue );
+   static_assert( requires { std::declval< R >().crbegin(); } == lvalue );
+   static_assert( requires { std::declval< R >().crend(); } == lvalue );
+   static_assert( requires { std::declval< R >().get( 0, 0 ); } == lvalue );
+   static_assert( requires { std::declval< R >().underlying_raw_ptr(); } == lvalue );
+   static_assert( requires { std::declval< R >().at( 0 ); } == lvalue );
+   static_assert( requires { std::declval< R >()[ 0 ]; } == lvalue );
+   static_assert( requires { std::declval< R >().template as< std::string_view >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template as< const char* >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template as< example::label_view >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template as< example::user_view >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template optional< std::string_view >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template pair< int, const char* >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template tuple< int, std::optional< std::string_view > >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template as_container< std::vector< std::string_view > >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template vector< std::string_view >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template list< std::string_view >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template set< std::string_view >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template multiset< std::string_view >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template unordered_set< std::string_view >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template unordered_multiset< std::string_view >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template map< int, std::string_view >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template multimap< int, std::string_view >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template unordered_map< int, std::string_view >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template unordered_multimap< int, std::string_view >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template map< std::string_view, int >(); } == lvalue );
+
+   static_assert( requires {
+      std::declval< R >().template as< std::string >();
+      std::declval< R >().template as< example::length >();
+      std::declval< R >().template optional< int >();
+      std::declval< R >().template pair< int, std::string >();
+      std::declval< R >().template tuple< std::optional< int >, std::string >();
+      std::declval< R >().template as_container< std::vector< example::user > >();
+      std::declval< R >().template vector< std::string >();
+      std::declval< R >().template map< std::string, int >();
+   } );
+   return true;
+}
+
+static_assert( check_result_lifetime< tao::pq::result& >() );
+static_assert( check_result_lifetime< const tao::pq::result& >() );
+static_assert( check_result_lifetime< tao::pq::result&& >() );
+static_assert( check_result_lifetime< const tao::pq::result&& >() );
 
 template< typename Reader, typename T >
 concept can_collect = requires( Reader& reader ) { reader.template as_container< std::vector< T > >(); };

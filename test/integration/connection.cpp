@@ -156,7 +156,8 @@ namespace
       TEST_ASSERT( connection->execute( "DELETE FROM tao_connection_test" ).columns() == 0 );
 
       // out of range access throws
-      TEST_THROWS( connection->execute( "SELECT * FROM tao_connection_test" ).at( 0 ) );
+      const auto empty_result = connection->execute( "SELECT * FROM tao_connection_test" );
+      TEST_THROWS( empty_result.at( 0 ) );
 
       // insert some data
       connection->execute( "INSERT INTO tao_connection_test VALUES ( 1, 42 )" );
@@ -165,7 +166,8 @@ namespace
       TEST_THROWS( connection->execute( "COPY tao_connection_test ( a, b ) FROM STDIN" ) );
 
       // read data
-      TEST_ASSERT( connection->execute( "SELECT b FROM tao_connection_test WHERE a = 1" )[ 0 ][ 0 ].get() == std::string( "42" ) );
+      const auto selected = connection->execute( "SELECT b FROM tao_connection_test WHERE a = 1" );
+      TEST_ASSERT( selected[ 0 ][ 0 ].get() == std::string( "42" ) );
 
       TEST_THROWS( connection->execute( "SELECT $1" ) );
       TEST_THROWS( connection->execute( "SELECT $1", "One", "Two" ) );

@@ -20,11 +20,45 @@ A count mismatch throws [`tao::pq::result_error`](Error-Handling.md#result-error
 An empty result and a row containing SQL NULL are different. For example, `result::optional<int>()` throws `tao::pq::conversion_error` for one row containing NULL.
 Use `result::as<std::optional<int>>()` for exactly one row with a nullable integer.
 
+## Temporary results and borrowing
+
+You can inspect a temporary result or convert it directly to a [self-contained value](Result-Type-Conversion.md#self-contained-and-borrowed-results).
+To borrow data, give the result a name and keep it alive while using the borrowed values.
+
+```c++
+const auto name = connection->execute( "SELECT 'Ada'" ).as< std::string >();
+
+const auto rows = connection->execute( "VALUES ('Ada'), ('Grace')" );
+const auto first = rows.at( 0 ).as< std::string_view >();
+const auto names = rows.vector< std::string_view >();
+```
+
+The compiler rejects `connection->execute( sql ).as< std::string_view >()` because the view would borrow storage from a temporary.
+The same restriction covers borrowed elements in optionals, pairs, tuples, aggregates and containers, including map keys and values.
+
+Calling `get()`, `underlying_raw_ptr()`, `at()`, `operator[]` or any iterator accessor directly on a result requires an lvalue.
+This also rules out `connection->execute( sql )[ 0 ][ 0 ].as< int >()`, even though the final integer owns its value.
+For a query returning exactly one row and one column, use `connection->execute( sql ).as< int >()`.
+To select a particular row or field, store the result first. All restrictions also apply to `std::move( rows )`.
+
+A range-based loop keeps the result alive through the loop. Copy any data you want to keep afterwards.
+
+```c++
+for( const auto row : connection->execute( "VALUES ('Ada'), ('Grace')" ) ) {
+   const auto name = row.as< std::string_view >();
+   // Use name here.
+}
+```
+
+Copies of a result share the underlying `PGresult`. Rows, fields and iterators refer to the specific C++ result object that produced them.
+Keep that object alive even if another result shares its storage.
+The compiler cannot detect all lifetime errors, such as returning a view into a local result from a function.
+
 ## Synopsis
 
 Don't be intimidated by the size of the API, as you can see several methods are just single-line convenience forwarders.
 
-We will first give the synopsis of everything, afterwards we will break down the API into small logical portions.
+The synopsis omits the deleted overloads that enforce the [restrictions on temporary results](#temporary-results-and-borrowing).
 
 ```c++
 namespace tao::pq
@@ -65,116 +99,116 @@ namespace tao::pq
       auto size() const noexcept -> std::size_t;
 
       // iteration
-      auto begin() const -> const_iterator;
-      auto end() const -> const_iterator;
+      auto begin() const& noexcept -> const_iterator;
+      auto end() const& noexcept -> const_iterator;
 
-      auto cbegin() const -> const_iterator;
-      auto cend() const -> const_iterator;
+      auto cbegin() const& noexcept -> const_iterator;
+      auto cend() const& noexcept -> const_iterator;
 
-      auto rbegin() const noexcept -> const_reverse_iterator;
-      auto rend() const noexcept -> const_reverse_iterator;
+      auto rbegin() const& noexcept -> const_reverse_iterator;
+      auto rend() const& noexcept -> const_reverse_iterator;
 
-      auto crbegin() const noexcept -> const_reverse_iterator;
-      auto crend() const noexcept -> const_reverse_iterator;
+      auto crbegin() const& noexcept -> const_reverse_iterator;
+      auto crend() const& noexcept -> const_reverse_iterator;
 
       // get basic information about a field
       bool is_null( const std::size_t row, const std::size_t column ) const;
-      auto get( const std::size_t row, const std::size_t column ) const -> const char*;
+      auto get( const std::size_t row, const std::size_t column ) const& -> const char*;
 
       // access rows
-      auto operator[]( const std::size_t row ) const noexcept -> pq::row;
-      auto at( const std::size_t row ) const -> pq::row;
+      auto operator[]( const std::size_t row ) const& noexcept -> pq::row;
+      auto at( const std::size_t row ) const& -> pq::row;
 
       // convenience conversions for whole result sets
 
       // expects size()==1, converts the only row to T
       template< typename T >
-      auto as() const -> T;
+      auto as() const& -> T;
 
       template< typename T >
-      auto optional() const -> std::optional< T >;
+      auto optional() const& -> std::optional< T >;
 
       // convenience conversions to pair/tuple
       template< typename T, typename U >
-      auto pair() const
+      auto pair() const&
       {
          return as< std::pair< T, U > >();
       }
 
       template< typename... Ts >
-      auto tuple() const
+      auto tuple() const&
       {
          return as< std::tuple< Ts... > >();
       }
 
       // convert each row into T::value_type and add to a container of type T
       template< typename T >
-      auto as_container() const -> T;
+      auto as_container() const& -> T;
 
       // convenience conversions to standard containers
       template< typename... Ts >
-      auto vector() const
+      auto vector() const&
       {
          return as_container< std::vector< Ts... > >();
       }
 
       template< typename... Ts >
-      auto list() const
+      auto list() const&
       {
          return as_container< std::list< Ts... > >();
       }
 
       template< typename... Ts >
-      auto set() const
+      auto set() const&
       {
          return as_container< std::set< Ts... > >();
       }
 
       template< typename... Ts >
-      auto multiset() const
+      auto multiset() const&
       {
          return as_container< std::multiset< Ts... > >();
       }
 
       template< typename... Ts >
-      auto unordered_set() const
+      auto unordered_set() const&
       {
          return as_container< std::unordered_set< Ts... > >();
       }
 
       template< typename... Ts >
-      auto unordered_multiset() const
+      auto unordered_multiset() const&
       {
          return as_container< std::unordered_multiset< Ts... > >();
       }
 
       template< typename... Ts >
-      auto map() const
+      auto map() const&
       {
          return as_container< std::map< Ts... > >();
       }
 
       template< typename... Ts >
-      auto multimap() const
+      auto multimap() const&
       {
          return as_container< std::multimap< Ts... > >();
       }
 
       template< typename... Ts >
-      auto unordered_map() const
+      auto unordered_map() const&
       {
          return as_container< std::unordered_map< Ts... > >();
       }
 
       template< typename... Ts >
-      auto unordered_multimap() const
+      auto unordered_multimap() const&
       {
          return as_container< std::unordered_multimap< Ts... > >();
       }
 
       // access underlying result pointer from libpq
-      auto underlying_raw_ptr() noexcept -> PGresult*;
-      auto underlying_raw_ptr() const noexcept -> const PGresult*;
+      auto underlying_raw_ptr() & noexcept -> PGresult*;
+      auto underlying_raw_ptr() const& noexcept -> const PGresult*;
    };
 
    class row
@@ -378,7 +412,7 @@ The latter returns the raw string as returned by `libpq`; it is a low-level acce
 
 ```c++
 bool tao::pq::result::is_null( std::size_t row, std::size_t column ) const;
-auto tao::pq::result::get( std::size_t row, std::size_t column ) const -> const char*;
+auto tao::pq::result::get( std::size_t row, std::size_t column ) const& -> const char*;
 ```
 
 ### Row Access
@@ -387,8 +421,8 @@ You can iterate over the container's elements, the rows, with the usual methods.
 This is what the `begin()`- and `end()`-methods are for, also allowing for the convenient use of [range-based for loops➚](https://en.cppreference.com/w/cpp/language/range-for).
 
 ```c++
-auto tao::pq::result::begin() const -> tao::pq::result::const_iterator;
-auto tao::pq::result::end() const -> tao::pq::result::const_iterator;
+auto tao::pq::result::begin() const& noexcept -> tao::pq::result::const_iterator;
+auto tao::pq::result::end() const& noexcept -> tao::pq::result::const_iterator;
 ```
 
 The identical `cbegin()`- and `cend()`-methods are provided for completeness.
@@ -423,8 +457,8 @@ for( std::size_t i = 0; i < result.size(); ++i ) {
 This is enabled by the accessors `at()` and `operator[]`.
 
 ```c++
-auto tao::pq::result::at( std::size_t index ) const -> tao::pq::row;
-auto tao::pq::result::operator[]( std::size_t index ) const noexcept -> tao::pq::row;
+auto tao::pq::result::at( std::size_t index ) const& -> tao::pq::row;
+auto tao::pq::result::operator[]( std::size_t index ) const& noexcept -> tao::pq::row;
 ```
 
 More conversion methods will be discussed later, after we have covered the basics for rows and fields.

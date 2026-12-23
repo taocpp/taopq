@@ -9,6 +9,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <typeinfo>
 #include <utility>
@@ -63,39 +64,52 @@ namespace
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
 
-      TEST_EXECUTE( connection->execute( "SELECT NULL" ) );
+      const auto nulls = connection->execute( "SELECT NULL" );
       TEST_ASSERT( connection->execute( "SELECT NULL" ).is_null( 0, 0 ) );
       TEST_THROWS( connection->execute( "SELECT NULL" ).is_null( 0, 1 ) );
       TEST_THROWS( connection->execute( "SELECT NULL" ).is_null( 1, 0 ) );
-      TEST_THROWS( connection->execute( "SELECT NULL" ).get( 0, 0 ) );
-      TEST_THROWS( connection->execute( "SELECT NULL" ).get( 0, 1 ) );
-      TEST_THROWS( connection->execute( "SELECT NULL" ).get( 1, 0 ) );
-      TEST_ASSERT( connection->execute( "SELECT NULL" )[ 0 ].is_null( 0 ) );
-      TEST_THROWS( connection->execute( "SELECT NULL" )[ 0 ].is_null( 1 ) );
-      TEST_ASSERT( connection->execute( "SELECT NULL" )[ 0 ][ 0 ].is_null() );
-      TEST_ASSERT( connection->execute( "SELECT NULL" )[ 0 ][ 0 ] == tao::pq::null );
-      TEST_ASSERT( tao::pq::null == connection->execute( "SELECT NULL" )[ 0 ][ 0 ] );
-      TEST_ASSERT( !( connection->execute( "SELECT NULL" )[ 0 ][ 0 ] != tao::pq::null ) );
-      TEST_ASSERT( !( tao::pq::null != connection->execute( "SELECT NULL" )[ 0 ][ 0 ] ) );
-      TEST_THROWS( connection->execute( "SELECT NULL" )[ 0 ].at( 1 ) );
-      TEST_THROWS( connection->execute( "SELECT NULL" ).at( 1 )[ 1 ] );
+      TEST_THROWS( nulls.get( 0, 0 ) );
+      TEST_THROWS( nulls.get( 0, 1 ) );
+      TEST_THROWS( nulls.get( 1, 0 ) );
+      TEST_ASSERT( nulls[ 0 ].is_null( 0 ) );
+      TEST_THROWS( nulls[ 0 ].is_null( 1 ) );
+      TEST_ASSERT( nulls[ 0 ][ 0 ].is_null() );
+      TEST_ASSERT( nulls[ 0 ][ 0 ] == tao::pq::null );
+      TEST_ASSERT( tao::pq::null == nulls[ 0 ][ 0 ] );
+      TEST_ASSERT( !( nulls[ 0 ][ 0 ] != tao::pq::null ) );
+      TEST_ASSERT( !( tao::pq::null != nulls[ 0 ][ 0 ] ) );
+      TEST_THROWS( nulls[ 0 ].at( 1 ) );
+      TEST_THROWS( nulls.at( 1 )[ 1 ] );
 
-      TEST_EXECUTE( connection->execute( "SELECT 42" ) );
+      const auto numbers = connection->execute( "SELECT 42" );
       TEST_ASSERT( !connection->execute( "SELECT 42" ).is_null( 0, 0 ) );
       TEST_THROWS( connection->execute( "SELECT 42" ).is_null( 0, 1 ) );
       TEST_THROWS( connection->execute( "SELECT 42" ).is_null( 1, 0 ) );
-      TEST_ASSERT( connection->execute( "SELECT 42" ).get( 0, 0 ) == std::string( "42" ) );
-      TEST_THROWS( connection->execute( "SELECT 42" ).get( 0, 1 ) );
-      TEST_THROWS( connection->execute( "SELECT 42" ).get( 1, 0 ) );
-      TEST_ASSERT( !connection->execute( "SELECT 42" )[ 0 ].is_null( 0 ) );
-      TEST_THROWS( connection->execute( "SELECT 42" )[ 0 ].is_null( 1 ) );
-      TEST_ASSERT( !connection->execute( "SELECT 42" )[ 0 ][ 0 ].is_null() );
-      TEST_ASSERT( connection->execute( "SELECT 42" )[ 0 ][ 0 ] != tao::pq::null );
-      TEST_ASSERT( tao::pq::null != connection->execute( "SELECT 42" )[ 0 ][ 0 ] );
-      TEST_ASSERT( !( connection->execute( "SELECT 42" )[ 0 ][ 0 ] == tao::pq::null ) );
-      TEST_ASSERT( !( tao::pq::null == connection->execute( "SELECT 42" )[ 0 ][ 0 ] ) );
-      TEST_THROWS( connection->execute( "SELECT 42" )[ 0 ].at( 1 ) );
-      TEST_THROWS( connection->execute( "SELECT 42" ).at( 1 )[ 1 ] );
+      TEST_ASSERT( numbers.get( 0, 0 ) == std::string( "42" ) );
+      TEST_THROWS( numbers.get( 0, 1 ) );
+      TEST_THROWS( numbers.get( 1, 0 ) );
+      TEST_ASSERT( !numbers[ 0 ].is_null( 0 ) );
+      TEST_THROWS( numbers[ 0 ].is_null( 1 ) );
+      TEST_ASSERT( !numbers[ 0 ][ 0 ].is_null() );
+      TEST_ASSERT( numbers[ 0 ][ 0 ] != tao::pq::null );
+      TEST_ASSERT( tao::pq::null != numbers[ 0 ][ 0 ] );
+      TEST_ASSERT( !( numbers[ 0 ][ 0 ] == tao::pq::null ) );
+      TEST_ASSERT( !( tao::pq::null == numbers[ 0 ][ 0 ] ) );
+      TEST_THROWS( numbers[ 0 ].at( 1 ) );
+      TEST_THROWS( numbers.at( 1 )[ 1 ] );
+
+      const auto text = numbers.as< std::string_view >();
+      const auto views = numbers.vector< std::string_view >();
+      TEST_ASSERT( text == "42" );
+      TEST_ASSERT( views.size() == 1 && views.front() == text );
+      TEST_ASSERT( numbers[ 0 ][ 0 ].as< std::string_view >() == text );
+      TEST_ASSERT( connection->execute( "SELECT 42" ).as< std::string >() == "42" );
+
+      int sum = 0;
+      for( const auto row : connection->execute( "VALUES (1), (2)" ) ) {
+         sum += row.as< int >();
+      }
+      TEST_ASSERT( sum == 3 );
 
       TEST_ASSERT( connection->execute( "SELECT 42" ).as< int >() == 42 );
       TEST_ASSERT( connection->execute( "SELECT 1764" ).optional< int >() == 1764 );
@@ -170,7 +184,8 @@ namespace
       check_exception< tao::pq::conversion_error >( [ & ] { return connection->execute( "SELECT 'abc'" ).as< int >(); } );
       check_exception< tao::pq::invalid_text_representation >( [ & ] { return connection->execute( "SELECT 'abc'::integer" ); } );
 
-      check_row_errors( connection->execute( "SELECT 'bad', NULL, '{bad}'" )[ 0 ] );
+      const auto invalid = connection->execute( "SELECT 'bad', NULL, '{bad}'" );
+      check_row_errors( invalid[ 0 ] );
       {
          tao::pq::table_reader reader( connection->direct(), "COPY (SELECT 'bad', NULL, '{bad}') TO STDOUT" );
          TEST_ASSERT( reader.get_row() );

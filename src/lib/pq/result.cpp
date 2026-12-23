@@ -109,7 +109,7 @@ namespace tao::pq
       return PQgetvalue( m_pgresult.get(), static_cast< int >( row ), static_cast< int >( column ) );
    }
 
-   auto result::get( const std::size_t row, const std::size_t column ) const -> const char*
+   auto result::get( const std::size_t row, const std::size_t column ) const& -> const char*
    {
       if( const auto* value = get_nullable( row, column ) ) {
          return value;
@@ -117,7 +117,7 @@ namespace tao::pq
       throw conversion_error( std::format( "unexpected NULL value in row {} column {}/'{}'", row, column, name( column ) ) );
    }
 
-   auto result::at( const std::size_t row ) const -> pq::row
+   auto result::at( const std::size_t row ) const& -> pq::row
    {
       check_row( row );
       return ( *this )[ row ];

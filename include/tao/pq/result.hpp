@@ -93,58 +93,72 @@ namespace tao::pq
       using const_reverse_iterator = internal::reverse_view_iterator< result, value_type, const result* >;
       using reverse_iterator = const_reverse_iterator;
 
-      [[nodiscard]] auto begin() const noexcept -> const_iterator
+      [[nodiscard]] auto begin() const& noexcept -> const_iterator
       {
          return { this, 0 };
       }
 
-      [[nodiscard]] auto end() const noexcept -> const_iterator
+      [[nodiscard]] auto end() const& noexcept -> const_iterator
       {
          return { this, static_cast< difference_type >( size() ) };
       }
 
-      [[nodiscard]] auto cbegin() const noexcept
+      [[nodiscard]] auto cbegin() const& noexcept
       {
          return begin();
       }
 
-      [[nodiscard]] auto cend() const noexcept
+      [[nodiscard]] auto cend() const& noexcept
       {
          return end();
       }
 
-      [[nodiscard]] auto rbegin() const noexcept -> const_reverse_iterator
+      [[nodiscard]] auto rbegin() const& noexcept -> const_reverse_iterator
       {
          return const_reverse_iterator( end() );
       }
 
-      [[nodiscard]] auto rend() const noexcept -> const_reverse_iterator
+      [[nodiscard]] auto rend() const& noexcept -> const_reverse_iterator
       {
          return const_reverse_iterator( begin() );
       }
 
-      [[nodiscard]] auto crbegin() const noexcept
+      [[nodiscard]] auto crbegin() const& noexcept
       {
          return rbegin();
       }
 
-      [[nodiscard]] auto crend() const noexcept
+      [[nodiscard]] auto crend() const& noexcept
       {
          return rend();
       }
 
-      [[nodiscard]] auto is_null( const std::size_t row, const std::size_t column ) const -> bool;
-      [[nodiscard]] auto get( const std::size_t row, const std::size_t column ) const -> const char*;
+      // Iterators and rows refer to this result object.
+      auto begin() const&& -> const_iterator = delete;
+      auto end() const&& -> const_iterator = delete;
+      auto cbegin() const&& -> const_iterator = delete;
+      auto cend() const&& -> const_iterator = delete;
+      auto rbegin() const&& -> const_reverse_iterator = delete;
+      auto rend() const&& -> const_reverse_iterator = delete;
+      auto crbegin() const&& -> const_reverse_iterator = delete;
+      auto crend() const&& -> const_reverse_iterator = delete;
 
-      [[nodiscard]] auto operator[]( const std::size_t row ) const noexcept
+      [[nodiscard]] auto is_null( const std::size_t row, const std::size_t column ) const -> bool;
+      [[nodiscard]] auto get( const std::size_t row, const std::size_t column ) const& -> const char*;
+
+      [[nodiscard]] auto operator[]( const std::size_t row ) const& noexcept
       {
          return pq::row( *this, row, 0, m_columns );
       }
 
-      [[nodiscard]] auto at( const std::size_t row ) const -> pq::row;
+      [[nodiscard]] auto at( const std::size_t row ) const& -> pq::row;
+
+      auto get( std::size_t, std::size_t ) const&& -> const char* = delete;
+      auto operator[]( std::size_t ) const&& -> pq::row = delete;
+      auto at( std::size_t ) const&& -> pq::row = delete;
 
       template< result_type T >
-      [[nodiscard]] auto as() const -> T
+      [[nodiscard]] auto as() const& -> T
       {
          switch( size() ) {
             case 0:
@@ -159,7 +173,11 @@ namespace tao::pq
       }
 
       template< result_type T >
-      [[nodiscard]] auto optional() const -> std::optional< T >
+         requires( !result_traits_self_contained< T > )
+      auto as() const&& = delete;
+
+      template< result_type T >
+      [[nodiscard]] auto optional() const& -> std::optional< T >
       {
          switch( size() ) {
             case 0:
@@ -173,21 +191,33 @@ namespace tao::pq
          }
       }
 
+      template< result_type T >
+         requires( !result_traits_self_contained< T > )
+      auto optional() const&& = delete;
+
       template< result_type T, result_type U >
-      [[nodiscard]] auto pair() const
+      [[nodiscard]] auto pair() const&
       {
          return as< std::pair< T, U > >();
       }
 
+      template< result_type T, result_type U >
+         requires( !result_traits_self_contained< std::pair< T, U > > )
+      auto pair() const&& = delete;
+
       template< result_type... Ts >
-      [[nodiscard]] auto tuple() const
+      [[nodiscard]] auto tuple() const&
       {
          return as< std::tuple< Ts... > >();
       }
 
+      template< result_type... Ts >
+         requires( !result_traits_self_contained< std::tuple< Ts... > > )
+      auto tuple() const&& = delete;
+
       template< typename T >
          requires result_type< typename T::value_type >
-      [[nodiscard]] auto as_container() const -> T
+      [[nodiscard]] auto as_container() const& -> T
       {
          T nrv;
          if constexpr( requires { nrv.reserve( size() ); } ) {
@@ -199,85 +229,131 @@ namespace tao::pq
          return nrv;
       }
 
+      template< typename T >
+         requires( !result_traits_self_contained< typename T::value_type > )
+      auto as_container() const&& = delete;
+
       template< typename... Ts >
          requires result_type< typename std::vector< Ts... >::value_type >
-      [[nodiscard]] auto vector() const
+      [[nodiscard]] auto vector() const&
       {
          return as_container< std::vector< Ts... > >();
       }
 
       template< typename... Ts >
+         requires( !result_traits_self_contained< typename std::vector< Ts... >::value_type > )
+      auto vector() const&& = delete;
+
+      template< typename... Ts >
          requires result_type< typename std::list< Ts... >::value_type >
-      [[nodiscard]] auto list() const
+      [[nodiscard]] auto list() const&
       {
          return as_container< std::list< Ts... > >();
       }
 
       template< typename... Ts >
+         requires( !result_traits_self_contained< typename std::list< Ts... >::value_type > )
+      auto list() const&& = delete;
+
+      template< typename... Ts >
          requires result_type< typename std::set< Ts... >::value_type >
-      [[nodiscard]] auto set() const
+      [[nodiscard]] auto set() const&
       {
          return as_container< std::set< Ts... > >();
       }
 
       template< typename... Ts >
+         requires( !result_traits_self_contained< typename std::set< Ts... >::value_type > )
+      auto set() const&& = delete;
+
+      template< typename... Ts >
          requires result_type< typename std::multiset< Ts... >::value_type >
-      [[nodiscard]] auto multiset() const
+      [[nodiscard]] auto multiset() const&
       {
          return as_container< std::multiset< Ts... > >();
       }
 
       template< typename... Ts >
+         requires( !result_traits_self_contained< typename std::multiset< Ts... >::value_type > )
+      auto multiset() const&& = delete;
+
+      template< typename... Ts >
          requires result_type< typename std::unordered_set< Ts... >::value_type >
-      [[nodiscard]] auto unordered_set() const
+      [[nodiscard]] auto unordered_set() const&
       {
          return as_container< std::unordered_set< Ts... > >();
       }
 
       template< typename... Ts >
+         requires( !result_traits_self_contained< typename std::unordered_set< Ts... >::value_type > )
+      auto unordered_set() const&& = delete;
+
+      template< typename... Ts >
          requires result_type< typename std::unordered_multiset< Ts... >::value_type >
-      [[nodiscard]] auto unordered_multiset() const
+      [[nodiscard]] auto unordered_multiset() const&
       {
          return as_container< std::unordered_multiset< Ts... > >();
       }
 
       template< typename... Ts >
+         requires( !result_traits_self_contained< typename std::unordered_multiset< Ts... >::value_type > )
+      auto unordered_multiset() const&& = delete;
+
+      template< typename... Ts >
          requires result_type< typename std::map< Ts... >::value_type >
-      [[nodiscard]] auto map() const
+      [[nodiscard]] auto map() const&
       {
          return as_container< std::map< Ts... > >();
       }
 
       template< typename... Ts >
+         requires( !result_traits_self_contained< typename std::map< Ts... >::value_type > )
+      auto map() const&& = delete;
+
+      template< typename... Ts >
          requires result_type< typename std::multimap< Ts... >::value_type >
-      [[nodiscard]] auto multimap() const
+      [[nodiscard]] auto multimap() const&
       {
          return as_container< std::multimap< Ts... > >();
       }
 
       template< typename... Ts >
+         requires( !result_traits_self_contained< typename std::multimap< Ts... >::value_type > )
+      auto multimap() const&& = delete;
+
+      template< typename... Ts >
          requires result_type< typename std::unordered_map< Ts... >::value_type >
-      [[nodiscard]] auto unordered_map() const
+      [[nodiscard]] auto unordered_map() const&
       {
          return as_container< std::unordered_map< Ts... > >();
       }
 
       template< typename... Ts >
+         requires( !result_traits_self_contained< typename std::unordered_map< Ts... >::value_type > )
+      auto unordered_map() const&& = delete;
+
+      template< typename... Ts >
          requires result_type< typename std::unordered_multimap< Ts... >::value_type >
-      [[nodiscard]] auto unordered_multimap() const
+      [[nodiscard]] auto unordered_multimap() const&
       {
          return as_container< std::unordered_multimap< Ts... > >();
       }
 
-      [[nodiscard]] auto underlying_raw_ptr() noexcept -> PGresult*
+      template< typename... Ts >
+         requires( !result_traits_self_contained< typename std::unordered_multimap< Ts... >::value_type > )
+      auto unordered_multimap() const&& = delete;
+
+      [[nodiscard]] auto underlying_raw_ptr() & noexcept -> PGresult*
       {
          return m_pgresult.get();
       }
 
-      [[nodiscard]] auto underlying_raw_ptr() const noexcept -> const PGresult*
+      [[nodiscard]] auto underlying_raw_ptr() const& noexcept -> const PGresult*
       {
          return m_pgresult.get();
       }
+
+      auto underlying_raw_ptr() const&& -> const PGresult* = delete;
    };
 
 }  // namespace tao::pq

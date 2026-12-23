@@ -114,18 +114,23 @@ namespace
          TEST_ASSERT( field.as< int >() == 2 );
       }
 
-      TEST_ASSERT( connection->execute( "SELECT 42" )[ 0 ].as< int >() == 42 );
-      TEST_ASSERT( connection->execute( "SELECT 1764" ).at( 0 ).optional< int >() == 1764 );
-      TEST_ASSERT( !connection->execute( "SELECT NULL" )[ 0 ].as< std::optional< int > >() );
+      const auto numbers = connection->execute( "SELECT 42" );
+      TEST_ASSERT( numbers[ 0 ].as< int >() == 42 );
+      const auto squares = connection->execute( "SELECT 1764" );
+      TEST_ASSERT( squares.at( 0 ).optional< int >() == 1764 );
+      const auto nulls = connection->execute( "SELECT NULL" );
+      TEST_ASSERT( !nulls[ 0 ].as< std::optional< int > >() );
 
-      TEST_ASSERT( connection->execute( "SELECT 42" )[ 0 ][ 0 ].get() == std::string( "42" ) );
-      TEST_ASSERT( connection->execute( "SELECT 42" )[ 0 ][ 0 ].as< int >() == 42 );
-      TEST_ASSERT( connection->execute( "SELECT 42" )[ 0 ][ 0 ].optional< int >() == 42 );
+      TEST_ASSERT( numbers[ 0 ][ 0 ].get() == std::string( "42" ) );
+      TEST_ASSERT( numbers[ 0 ][ 0 ].as< int >() == 42 );
+      TEST_ASSERT( numbers[ 0 ][ 0 ].optional< int >() == 42 );
 
-      TEST_ASSERT( connection->execute( "SELECT 1, 2" )[ 0 ].pair< int, int >() == std::pair< int, int >( 1, 2 ) );
-      TEST_ASSERT( connection->execute( "SELECT 1, 2, 3, 4" )[ 0 ].tuple< int, int, int, int >() == std::tuple< int, int, int, int >( 1, 2, 3, 4 ) );
+      const auto pairs = connection->execute( "SELECT 1, 2" );
+      TEST_ASSERT( pairs[ 0 ].pair< int, int >() == std::pair< int, int >( 1, 2 ) );
+      const auto tuples = connection->execute( "SELECT 1, 2, 3, 4" );
+      TEST_ASSERT( tuples[ 0 ].tuple< int, int, int, int >() == std::tuple< int, int, int, int >( 1, 2, 3, 4 ) );
 
-      TEST_THROWS( connection->execute( "SELECT 42" )[ 0 ].as< bool >() );
+      TEST_THROWS( numbers[ 0 ].as< bool >() );
 
       const auto result = connection->execute( "SELECT 1 AS a, 2 AS B, 3 AS \"C\", 4 as \"A\"" );
       const auto& row = result[ 0 ];
