@@ -16,16 +16,30 @@
 namespace tao::pq::internal
 {
 
+   template< typename... Ts >
+   struct aggregate_members
+   {};
+
+   // decltype of an unparenthesized binding preserves reference members.
+   // std::tie alone would make every member look like a reference.
+   template< typename... Ts >
+   using aggregate_types = aggregate_members< std::remove_cv_t< Ts >... >;
+
    // clang-format off
 
 #if ( __cpp_structured_bindings >= 202400L ) && ( __cplusplus >= 202400L )
 
-   template< typename T >
+   template< bool Types, typename T >
       requires( std::is_aggregate_v< T > && !std::is_empty_v< T > && !std::is_union_v< T > )
-   constexpr auto tie_aggregate( const T& value ) noexcept
+   constexpr auto decompose_aggregate( const T& value ) noexcept
    {
       const auto& [ ...values ] = value;
-      return std::tie( values... );
+      if constexpr( Types ) {
+         return aggregate_types< decltype( values )... >{};
+      }
+      else {
+         return std::tie( values... );
+      }
    }
 
 #else
@@ -34,8 +48,21 @@ namespace tao::pq::internal
 
    struct convert_to_any
    {
+      // Model an existing object so probing a nested tuple of references
+      // does not bind its elements to temporaries. Use a prvalue only
+      // where initializing a value member requires guaranteed copy elision.
       template< typename T >
+         requires std::is_move_constructible_v< T >
+      operator T&&() const noexcept;
+
+      template< typename T >
+         requires( !std::is_move_constructible_v< T > )
       operator T() const noexcept;
+
+      // Fall back to an lvalue for mutable reference members. Prefer the
+      // less cv-qualified conversions above for value members.
+      template< typename T >
+      operator T&() const volatile noexcept;
    };
 
    template< std::size_t >
@@ -47,72 +74,121 @@ namespace tao::pq::internal
    }( std::make_index_sequence< N >() );
 
    template< typename T, std::size_t N = 1 >
-   inline constexpr std::size_t minimum_aggregate_args = minimum_aggregate_args< T, N + 1 >;
-
-   template< typename T, std::size_t N >
-      requires check_aggregate_args< T, N >
-   inline constexpr std::size_t minimum_aggregate_args< T, N > = N;
-
-   template< typename T, std::size_t N = minimum_aggregate_args< T > >
-   inline constexpr std::size_t count_aggregate_args = N - 1;
-
-   template< typename T, std::size_t N >
-      requires check_aggregate_args< T, N >
-   inline constexpr std::size_t count_aggregate_args< T, N > = count_aggregate_args< T, N + 1 >;
-
-#define TAO_PQ_TIE( N, ... )               \
-   if constexpr( cnt == N ) {              \
-      const auto& [ __VA_ARGS__ ] = value; \
-      return std::tie( __VA_ARGS__ );      \
-   }                                       \
-   else                                    \
-      static_assert( true )
-
-#define TAO_PQ_10( P ) P##0, P##1, P##2, P##3, P##4, P##5, P##6, P##7, P##8, P##9
-#define TAO_PQ_TIE10( N, ... )                               \
-   TAO_PQ_TIE( N, __VA_ARGS__ );                             \
-   TAO_PQ_TIE( N + 1, __VA_ARGS__, a );                      \
-   TAO_PQ_TIE( N + 2, __VA_ARGS__, a, b );                   \
-   TAO_PQ_TIE( N + 3, __VA_ARGS__, a, b, c );                \
-   TAO_PQ_TIE( N + 4, __VA_ARGS__, a, b, c, d );             \
-   TAO_PQ_TIE( N + 5, __VA_ARGS__, a, b, c, d, e );          \
-   TAO_PQ_TIE( N + 6, __VA_ARGS__, a, b, c, d, e, f );       \
-   TAO_PQ_TIE( N + 7, __VA_ARGS__, a, b, c, d, e, f, g );    \
-   TAO_PQ_TIE( N + 8, __VA_ARGS__, a, b, c, d, e, f, g, h ); \
-   TAO_PQ_TIE( N + 9, __VA_ARGS__, a, b, c, d, e, f, g, h, i );
-
-   template< typename T >
-      requires( std::is_aggregate_v< T > && !std::is_empty_v< T > && !std::is_union_v< T > )
-   constexpr auto tie_aggregate( const T& value ) noexcept
+   consteval auto count_aggregate_args() -> std::size_t
    {
-      constexpr auto cnt = count_aggregate_args< T >;
-
-      TAO_PQ_TIE( 1, a );
-      TAO_PQ_TIE( 2, a, b );
-      TAO_PQ_TIE( 3, a, b, c );
-      TAO_PQ_TIE( 4, a, b, c, d );
-      TAO_PQ_TIE( 5, a, b, c, d, e );
-      TAO_PQ_TIE( 6, a, b, c, d, e, f );
-      TAO_PQ_TIE( 7, a, b, c, d, e, f, g );
-      TAO_PQ_TIE( 8, a, b, c, d, e, f, g, h );
-      TAO_PQ_TIE( 9, a, b, c, d, e, f, g, h, i );
-
-      TAO_PQ_TIE10( 10, TAO_PQ_10( a ) );
-      TAO_PQ_TIE10( 20, TAO_PQ_10( a ), TAO_PQ_10( b ) );
-      TAO_PQ_TIE10( 30, TAO_PQ_10( a ), TAO_PQ_10( b ), TAO_PQ_10( c ) );
-      TAO_PQ_TIE10( 40, TAO_PQ_10( a ), TAO_PQ_10( b ), TAO_PQ_10( c ), TAO_PQ_10( d ) );
-      TAO_PQ_TIE10( 50, TAO_PQ_10( a ), TAO_PQ_10( b ), TAO_PQ_10( c ), TAO_PQ_10( d ), TAO_PQ_10( e ) );
-      TAO_PQ_TIE10( 60, TAO_PQ_10( a ), TAO_PQ_10( b ), TAO_PQ_10( c ), TAO_PQ_10( d ), TAO_PQ_10( e ), TAO_PQ_10( f ) );
-      TAO_PQ_TIE10( 70, TAO_PQ_10( a ), TAO_PQ_10( b ), TAO_PQ_10( c ), TAO_PQ_10( d ), TAO_PQ_10( e ), TAO_PQ_10( f ), TAO_PQ_10( g ) );
-      TAO_PQ_TIE10( 80, TAO_PQ_10( a ), TAO_PQ_10( b ), TAO_PQ_10( c ), TAO_PQ_10( d ), TAO_PQ_10( e ), TAO_PQ_10( f ), TAO_PQ_10( g ), TAO_PQ_10( h ) );
-      TAO_PQ_TIE10( 90, TAO_PQ_10( a ), TAO_PQ_10( b ), TAO_PQ_10( c ), TAO_PQ_10( d ), TAO_PQ_10( e ), TAO_PQ_10( f ), TAO_PQ_10( g ), TAO_PQ_10( h ), TAO_PQ_10( i ) );
+      if constexpr( N > 99 ) {
+         return 0;
+      }
+      else if constexpr( check_aggregate_args< T, N > && !check_aggregate_args< T, N + 1 > ) {
+         return N;
+      }
+      else {
+         return count_aggregate_args< T, N + 1 >();
+      }
    }
 
-#undef TAO_PQ_TIE
-#undef TAO_PQ_10
+   // clang-format off
+
+// Generate the same list of bindings for names and for their declared types.
+// Each prefix contributes ten names and the last group contributes 1 to 10.
+#define TAO_PQ_NAME( X ) X
+#define TAO_PQ_1( F, P ) F( P##0 )
+#define TAO_PQ_2( F, P ) TAO_PQ_1( F, P ), F( P##1 )
+#define TAO_PQ_3( F, P ) TAO_PQ_2( F, P ), F( P##2 )
+#define TAO_PQ_4( F, P ) TAO_PQ_3( F, P ), F( P##3 )
+#define TAO_PQ_5( F, P ) TAO_PQ_4( F, P ), F( P##4 )
+#define TAO_PQ_6( F, P ) TAO_PQ_5( F, P ), F( P##5 )
+#define TAO_PQ_7( F, P ) TAO_PQ_6( F, P ), F( P##6 )
+#define TAO_PQ_8( F, P ) TAO_PQ_7( F, P ), F( P##7 )
+#define TAO_PQ_9( F, P ) TAO_PQ_8( F, P ), F( P##8 )
+#define TAO_PQ_10( F, P ) TAO_PQ_9( F, P ), F( P##9 )
+
+#define TAO_PQ_PREFIX_0( F )
+#define TAO_PQ_PREFIX_1( F ) TAO_PQ_PREFIX_0( F ) TAO_PQ_10( F, a ),
+#define TAO_PQ_PREFIX_2( F ) TAO_PQ_PREFIX_1( F ) TAO_PQ_10( F, b ),
+#define TAO_PQ_PREFIX_3( F ) TAO_PQ_PREFIX_2( F ) TAO_PQ_10( F, c ),
+#define TAO_PQ_PREFIX_4( F ) TAO_PQ_PREFIX_3( F ) TAO_PQ_10( F, d ),
+#define TAO_PQ_PREFIX_5( F ) TAO_PQ_PREFIX_4( F ) TAO_PQ_10( F, e ),
+#define TAO_PQ_PREFIX_6( F ) TAO_PQ_PREFIX_5( F ) TAO_PQ_10( F, f ),
+#define TAO_PQ_PREFIX_7( F ) TAO_PQ_PREFIX_6( F ) TAO_PQ_10( F, g ),
+#define TAO_PQ_PREFIX_8( F ) TAO_PQ_PREFIX_7( F ) TAO_PQ_10( F, h ),
+#define TAO_PQ_PREFIX_9( F ) TAO_PQ_PREFIX_8( F ) TAO_PQ_10( F, i ),
+
+#define TAO_PQ_MEMBERS( F, T, U ) TAO_PQ_PREFIX_##T( F ) TAO_PQ_##U( F, x )
+#define TAO_PQ_TIE( T, U )                                                 \
+   if constexpr( cnt == 10 * T + U ) {                                     \
+      const auto& [ TAO_PQ_MEMBERS( TAO_PQ_NAME, T, U ) ] = value;         \
+      if constexpr( Types ) {                                              \
+         return aggregate_types< TAO_PQ_MEMBERS( decltype, T, U ) >{};     \
+      }                                                                    \
+      else {                                                               \
+         return std::tie( TAO_PQ_MEMBERS( TAO_PQ_NAME, T, U ) );           \
+      }                                                                    \
+   }
+
+#define TAO_PQ_TIE10( T )                                                  \
+   TAO_PQ_TIE( T, 1 )                                                      \
+   TAO_PQ_TIE( T, 2 )                                                      \
+   TAO_PQ_TIE( T, 3 )                                                      \
+   TAO_PQ_TIE( T, 4 )                                                      \
+   TAO_PQ_TIE( T, 5 )                                                      \
+   TAO_PQ_TIE( T, 6 )                                                      \
+   TAO_PQ_TIE( T, 7 )                                                      \
+   TAO_PQ_TIE( T, 8 )                                                      \
+   TAO_PQ_TIE( T, 9 )                                                      \
+   TAO_PQ_TIE( T, 10 )
+
+   template< bool Types, typename T >
+      requires( std::is_aggregate_v< T > && !std::is_empty_v< T > && !std::is_union_v< T > )
+   constexpr auto decompose_aggregate( const T& value ) noexcept
+   {
+      constexpr auto cnt = count_aggregate_args< T >();
+      TAO_PQ_TIE10( 0 )
+      TAO_PQ_TIE10( 1 )
+      TAO_PQ_TIE10( 2 )
+      TAO_PQ_TIE10( 3 )
+      TAO_PQ_TIE10( 4 )
+      TAO_PQ_TIE10( 5 )
+      TAO_PQ_TIE10( 6 )
+      TAO_PQ_TIE10( 7 )
+      TAO_PQ_TIE10( 8 )
+      TAO_PQ_TIE10( 9 )
+   }
+
 #undef TAO_PQ_TIE10
+#undef TAO_PQ_TIE
+#undef TAO_PQ_MEMBERS
+#undef TAO_PQ_PREFIX_9
+#undef TAO_PQ_PREFIX_8
+#undef TAO_PQ_PREFIX_7
+#undef TAO_PQ_PREFIX_6
+#undef TAO_PQ_PREFIX_5
+#undef TAO_PQ_PREFIX_4
+#undef TAO_PQ_PREFIX_3
+#undef TAO_PQ_PREFIX_2
+#undef TAO_PQ_PREFIX_1
+#undef TAO_PQ_PREFIX_0
+#undef TAO_PQ_10
+#undef TAO_PQ_9
+#undef TAO_PQ_8
+#undef TAO_PQ_7
+#undef TAO_PQ_6
+#undef TAO_PQ_5
+#undef TAO_PQ_4
+#undef TAO_PQ_3
+#undef TAO_PQ_2
+#undef TAO_PQ_1
+#undef TAO_PQ_NAME
+
+   // clang-format on
 
 #endif
+
+   template< typename T >
+   constexpr auto tie_aggregate( const T& value ) noexcept
+   {
+      return decompose_aggregate< false >( value );
+   }
 
 }  // namespace tao::pq::internal
 

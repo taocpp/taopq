@@ -11,14 +11,14 @@
 
 #include <tao/pq/result_traits.hpp>
 
-template< typename T, typename U >
+template< tao::pq::internal::result_element T, tao::pq::internal::result_element U >
 struct tao::pq::result_traits< std::pair< T, U > >
 {
-   using DT = std::decay_t< T >;
-   using DU = std::decay_t< U >;
+   using DT = std::remove_cv_t< T >;
+   using DU = std::remove_cv_t< U >;
 
    static constexpr std::size_t size = result_traits_size< DT > + result_traits_size< DU >;
-   static constexpr bool self_contained = result_traits_self_contained< std::remove_cv_t< T > > && result_traits_self_contained< std::remove_cv_t< U > >;
+   static constexpr bool self_contained = result_traits_self_contained< DT > && result_traits_self_contained< DU >;
 
    template< typename Row >
    [[nodiscard]] static auto from( const Row& row )

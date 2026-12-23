@@ -138,6 +138,37 @@ namespace example
       int age;
    };
 
+   template< typename T >
+   struct record
+   {
+      T value;
+   };
+
+   struct mixed
+   {
+      int id;
+      const std::string& name;
+      int age;
+   };
+
+   struct invalid_conversion
+   {
+      static auto from_taopq( int, const mixed& ) -> invalid_conversion;
+   };
+
+   struct immovable
+   {
+      immovable() = default;
+      immovable( const immovable& ) = delete;
+      immovable( immovable&& ) = delete;
+      ~immovable() = default;
+
+      auto operator=( const immovable& ) -> immovable& = delete;
+      auto operator=( immovable&& ) -> immovable& = delete;
+
+      static auto from_taopq( int ) -> immovable;
+   };
+
    struct label
    {
       std::string text;
@@ -173,6 +204,12 @@ static_assert( !tao::pq::result_type< example::user2 > );  // not registered
 
 template<>
 inline constexpr bool tao::pq::is_aggregate_result< example::user_view > = true;
+
+template< typename T >
+inline constexpr bool tao::pq::is_aggregate< example::record< T > > = true;
+
+template<>
+inline constexpr bool tao::pq::is_aggregate_result< example::mixed > = true;
 
 template<>
 inline constexpr char tao::pq::array_delimiter< example::label > = '|';
@@ -219,6 +256,49 @@ static_assert( !self_contained_result_type< example::label_view > );
 static_assert( !tao::pq::result_type< std::vector< example::label_view > > );
 static_assert( !tao::pq::result_traits< example::length >::self_contained );
 static_assert( self_contained_result_type< example::length > );
+
+template< typename T >
+consteval auto check_rejected_result() -> bool
+{
+   static_assert( !tao::pq::result_type< T > );
+   static_assert( !self_contained_result_type< T > );
+   static_assert( !tao::pq::result_type< std::optional< T > > );
+   static_assert( !requires( const tao::pq::result& r ) { r.as< T >(); } );
+   static_assert( !requires( const tao::pq::result& r ) { std::move( r ).as< T >(); } );
+   static_assert( !requires( const tao::pq::result& r ) { r.optional< T >(); } );
+   static_assert( !requires( const tao::pq::result& r ) { r.iter< T >(); } );
+   static_assert( !requires( const tao::pq::result& r ) { r.iter< int, T >(); } );
+   static_assert( !requires( const tao::pq::result& r ) { r.vector< T >(); } );
+   static_assert( !requires( const tao::pq::row& r ) { r.get< T >( 0 ); } );
+   static_assert( !requires( const tao::pq::table_row& r ) { r.as< T >(); } );
+   static_assert( !requires( tao::pq::table_reader& r ) { r.vector< T >(); } );
+   return true;
+}
+
+static_assert( check_rejected_result< std::pair< const int&, int > >() );
+static_assert( check_rejected_result< std::pair< int, std::string&& > >() );
+static_assert( check_rejected_result< std::tuple< int& > >() );
+static_assert( check_rejected_result< std::tuple< int, const std::string&, int > >() );
+static_assert( check_rejected_result< example::record< int& > >() );
+static_assert( check_rejected_result< example::record< const std::string& > >() );
+static_assert( check_rejected_result< example::record< int&& > >() );
+static_assert( check_rejected_result< example::mixed >() );
+static_assert( !std::is_convertible_v< const tao::pq::row&, example::mixed > );
+static_assert( !tao::pq::result_type< example::invalid_conversion > );
+static_assert( !tao::pq::result_type< example::record< std::tuple< int&& > > > );
+static_assert( !tao::pq::result_type< example::record< example::mixed > > );
+static_assert( !tao::pq::result_type< std::tuple< int, std::optional< example::mixed > > > );
+static_assert( !tao::pq::result_type< std::pair< int, std::tuple< const int& > > > );
+static_assert( !tao::pq::result_type< std::vector< example::mixed > > );
+
+static_assert( std::is_convertible_v< const tao::pq::row&, example::record< const int > > );
+static_assert( self_contained_result_type< example::record< const std::string > > );
+static_assert( self_contained_result_type< example::record< example::immovable > > );
+static_assert( self_contained_result_type< std::pair< const int, std::string > > );
+static_assert( self_contained_result_type< std::tuple< const int > > );
+static_assert( self_contained_result_type< std::tuple< const int, const std::string > > );
+static_assert( tao::pq::result_type< example::record< const char* > > );
+static_assert( !self_contained_result_type< example::record< const char* > > );
 
 template< typename R >
 consteval auto check_result_lifetime() -> bool

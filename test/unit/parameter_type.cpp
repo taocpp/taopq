@@ -165,11 +165,13 @@ static_assert( tao::pq::parameter_type< std::optional< std::string > > );
 
 // pair
 static_assert( tao::pq::parameter_type< std::pair< bool, int > > );
+static_assert( tao::pq::parameter_type< std::pair< int&, const std::string& > > );
 static_assert( tao::pq::parameter_type< std::pair< std::string, tao::pq::binary > > );
 
 // tuple
 static_assert( !tao::pq::parameter_type< std::tuple<> > );
 static_assert( tao::pq::parameter_type< std::tuple< int > > );
+static_assert( tao::pq::parameter_type< std::tuple< int&, const std::string& > > );
 static_assert( tao::pq::parameter_type< std::tuple< bool, int, float > > );
 static_assert( tao::pq::parameter_type< std::tuple< std::string, tao::pq::binary, unsigned > > );
 
@@ -194,6 +196,12 @@ static_assert( tao::pq::parameter_type< std::set< std::vector< double > > > );
 // aggregate
 namespace example
 {
+   struct references
+   {
+      int& id;
+      const std::string& name;
+   };
+
    struct user
    {
       std::string name;
@@ -213,6 +221,11 @@ namespace example
 template<>
 inline constexpr bool tao::pq::is_aggregate< example::user > = true;
 
+template<>
+inline constexpr bool tao::pq::is_aggregate< example::references > = true;
+
+static_assert( tao::pq::parameter_type< example::references > );
+static_assert( !tao::pq::result_type< example::references > );
 static_assert( tao::pq::parameter_type< example::user > );
 static_assert( !tao::pq::parameter_type< example::user2 > );  // not registered
 

@@ -163,7 +163,7 @@ namespace tao::pq
       }
 
       template< typename T >
-         requires is_aggregate_result< T >
+         requires( is_aggregate_result< T > && result_type< T > )
       [[nodiscard]] operator T() const
       {
          return as< T >();

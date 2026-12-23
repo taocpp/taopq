@@ -7,10 +7,12 @@
 
 #include <cstddef>
 #include <optional>
+#include <type_traits>
 
 #include <tao/pq/result_traits.hpp>
 
-template< typename T >
+template< tao::pq::result_type T >
+   requires( !std::is_reference_v< T > )
 struct tao::pq::result_traits< std::optional< T > >
 {
    static constexpr std::size_t size = result_traits_size< T >;

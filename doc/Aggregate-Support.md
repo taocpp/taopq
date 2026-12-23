@@ -11,6 +11,9 @@ An aggregate data type `T` suitable for taoPQ support must meet the following re
 * [`std::is_union_v< T >`➚](https://en.cppreference.com/w/cpp/types/is_union) must yield `false`.
 * `T` must not have any base classes.
 * `T` must not have more than 99 member variables. (this limit can be raised, open an [issue](https://github.com/taocpp/taopq/issues) if necessary)
+* For result conversion, each member must be a supported result value. Members such as `const int` are fine.
+  Reference members (`T&`, `const T&` and `T&&`) are rejected, including those inside nested aggregates, pairs and tuples.
+  See [References in result types](Result-Type-Conversion.md#references-in-result-types) for alternatives.
 
 ## Registration
 
@@ -34,9 +37,27 @@ template<>
 inline constexpr bool tao::pq::is_aggregate_result< T > = true;
 ```
 
+Registration alone does not guarantee that conversion is possible.
+For example, an aggregate can borrow a string from the caller when used as a parameter.
+The caller must keep that string alive and unchanged while taoPQ uses it.
+
+```c++
+struct user_input
+{
+   const std::string& name;
+   int age;
+};
+
+template<>
+inline constexpr bool tao::pq::is_aggregate_parameter< user_input > = true;
+```
+
+Registering this type for both directions with `is_aggregate` would still leave `tao::pq::result_type< user_input >` false.
+For results, store the name as a `std::string` to own it or a `std::string_view` to borrow it from a named result.
+
 ## Direct Result Conversion
 
-An aggregate data type `T` that is registered as a result type enables the direct conversion of a `tao::pq::row` to `T`.
+A registered aggregate `T` that satisfies `tao::pq::result_type< T >` enables the direct conversion of a `tao::pq::row` to `T`.
 This is convenient when retrieving results and iterating over them, it enables you to write:
 
 ```c++

@@ -6,8 +6,6 @@
 #define TAO_PQ_RESULT_TRAITS_AGGREGATE_HPP
 
 #include <cstddef>
-#include <tuple>
-#include <type_traits>
 #include <utility>
 
 #include <tao/pq/internal/aggregate.hpp>
@@ -19,20 +17,12 @@ namespace tao::pq
 {
    namespace internal
    {
-      template< typename... Ts >
-      struct decay_tuple;
+      template< typename T, typename = decltype( decompose_aggregate< true >( std::declval< const T& >() ) ) >
+      struct aggregate_result
+      {};
 
-      template< typename... Ts >
-      struct decay_tuple< std::tuple< Ts... > >
-      {
-         using type = std::tuple< std::decay_t< Ts >... >;
-      };
-
-      template< typename T, typename = typename decay_tuple< decltype( internal::tie_aggregate( std::declval< T >() ) ) >::type >
-      struct aggregate_result;
-
-      template< typename T, typename... Ts >
-      struct aggregate_result< T, std::tuple< Ts... > >
+      template< typename T, result_element... Ts >
+      struct aggregate_result< T, aggregate_members< Ts... > >
       {
          static constexpr std::size_t size = ( 0 + ... + result_traits_size< Ts > );
          static constexpr bool self_contained = ( result_traits_self_contained< Ts > && ... );

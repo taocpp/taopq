@@ -149,6 +149,11 @@ namespace tao::pq
 
    namespace internal
    {
+      // Converted elements are temporaries. Only strip top-level cv-qualifiers
+      // (e.g. a map's const key), never a reference to the temporary.
+      template< typename T >
+      concept result_element = !std::is_reference_v< T > && result_type< std::remove_cv_t< T > >;
+
       template< typename, typename, typename >
       struct from_taopq;
 
@@ -171,6 +176,7 @@ namespace tao::pq
          }
 
          template< typename Row >
+            requires( result_type< std::decay_t< As > > && ... )
          [[nodiscard]] static auto from( const Row& row ) -> R
          {
             return from_taopq::from( row, exclusive_scan_t< std::index_sequence< result_traits_size< std::decay_t< As > >... > >() );

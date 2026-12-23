@@ -142,6 +142,29 @@ static_assert( tao::pq::self_contained_result_type< std::optional< std::string >
 static_assert( !tao::pq::self_contained_result_type< std::pair< int, std::string_view > > );
 ```
 
+### References in result types
+
+The built-in conversions for pairs, tuples and [registered aggregates](Aggregate-Support.md) reject reference elements and members at compile time.
+This includes `T&`, `const T&` and `T&&`, even when the query result stays alive.
+For example, converting a field to `std::string` creates a temporary string. A reference to it would dangle as soon as the conversion returns.
+Wrapping such a type in an optional or another composite result cannot extend that lifetime.
+
+```c++
+using invalid = std::pair< int, const std::string& >;
+static_assert( !tao::pq::result_type< invalid > );
+static_assert( !tao::pq::result_type< std::optional< invalid > > );
+
+const auto rows = connection->execute( "SELECT 42, 'Ada'" );
+const auto owned = rows.as< std::pair< const int, std::string > >();
+const auto borrowed = rows.as< std::pair< int, std::string_view > >();
+```
+
+The `const int` key is stored by value, as it is in a `std::map`.
+The string in `owned` survives destruction of `rows`. The view in `borrowed` points into `rows` and must only be used while `rows` is alive.
+The same restriction applies to a `const char*` result. For COPY, use borrowed text only while the [current row](Bulk-Transfer.md#reading-rows) is valid.
+
+These rules apply to reading results. You can still pass a pair or tuple of references, including the tuple returned by `std::tie()`, as a query parameter.
+
 ## `std::optional< T >`
 
 Represents a [nullable➚](https://en.wikipedia.org/wiki/Nullable_type) type.
@@ -241,6 +264,8 @@ Also, [ADL➚](https://en.cppreference.com/w/cpp/language/adl) would be unavaila
 ### Ownership of custom conversions
 
 For both forms of `from_taopq()`, taoPQ infers that the returned value is self-contained when all the converted arguments are self-contained.
+You can take a converted argument by reference, for example `from_taopq( const std::string& name )`.
+Copy any text you need to keep before the call returns. taoPQ cannot inspect what your custom conversion stores.
 A conversion that takes a view and only uses it during parsing can override this conservative inference.
 Declare the specialization in the same header as the conversion, before its first use.
 
