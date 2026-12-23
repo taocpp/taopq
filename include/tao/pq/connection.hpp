@@ -81,6 +81,7 @@ namespace tao::pq
       friend class transaction;
       friend class transaction_base;
 
+      friend class internal::transaction_operation;
       friend class internal::callback_guard;
       friend class internal::autocommit_transaction;
       friend class internal::top_level_transaction;
@@ -104,6 +105,7 @@ namespace tao::pq
       mutable bool m_dispatching = false;
       bool m_polling = false;
       bool m_nonblocking_read = false;
+      bool m_transaction_control = false;
       // The command result can precede a late error and the response separator.
       std::unique_ptr< PGresult, decltype( &PQclear ) > m_partial_result{ nullptr, &PQclear };
       PQnoticeReceiver m_default_receiver = nullptr;
@@ -225,6 +227,8 @@ namespace tao::pq
       auto receive( F read ) const;
       void dispatch_notices( std::span< const pq::notice > notices ) const noexcept;
       void check_not_dispatching() const;
+      [[nodiscard]] auto is_busy_impl() const -> bool;
+      [[nodiscard]] auto flush_impl() -> bool;
       void consume_input_impl();
       void dispatch_notifications( notification_delivery mode );
 
@@ -465,6 +469,10 @@ namespace tao::pq
       [[nodiscard]] auto transaction() -> std::shared_ptr< pq::transaction >;
       [[nodiscard]] auto transaction( const access_mode am, const isolation_level il = isolation_level::default_isolation_level ) -> std::shared_ptr< pq::transaction >;
       [[nodiscard]] auto transaction( const isolation_level il, const access_mode am = access_mode::default_access_mode ) -> std::shared_ptr< pq::transaction >;
+
+      [[nodiscard]] auto transaction_start() -> transaction_attempt;
+      [[nodiscard]] auto transaction_start( const access_mode am, const isolation_level il = isolation_level::default_isolation_level ) -> transaction_attempt;
+      [[nodiscard]] auto transaction_start( const isolation_level il, const access_mode am = access_mode::default_access_mode ) -> transaction_attempt;
 
       template< internal::retry_callable F >
       auto retry_transaction( F&& f, transaction_retry_options options = {} )

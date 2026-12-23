@@ -84,6 +84,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     text_input
     traits
     transaction
+    transaction_attempt
   )
 
   # Wrap scalar operator new on LP64 Linux so sanitizer runtimes retain their

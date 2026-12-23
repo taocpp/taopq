@@ -40,13 +40,13 @@ namespace
       }
    }
 
-   auto query( tao::pq::connection& c, const pg_usec_time_t deadline ) -> int
+   auto query( tao::pq::transaction& tr, const pg_usec_time_t deadline ) -> int
    {
-      const auto tr = c.direct();
-      tr->send( "SELECT $1::integer + $2::integer", 19, 23 );
+      auto& c = *tr.connection();
+      tr.send( "SELECT $1::integer + $2::integer", 19, 23 );
       while( true ) {
          const bool write = c.flush();
-         if( auto result = tr->try_get_result() ) {
+         if( auto result = tr.try_get_result() ) {
             return result->as< int >();
          }
          // Always watch for input, even while the output buffer is full.
@@ -56,6 +56,54 @@ namespace
          c.consume_input();
       }
    }
+
+   auto begin( tao::pq::connection& c, const pg_usec_time_t deadline ) -> std::shared_ptr< tao::pq::transaction >
+   {
+      auto attempt = c.transaction_start();
+      while( true ) {
+         if( auto tr = attempt.poll() ) {
+            return tr;
+         }
+         wait_for_socket( attempt.socket(), true, attempt.wait_for_write(), deadline );
+      }
+   }
+
+   void finish( tao::pq::connection& c, tao::pq::transaction_finish_attempt attempt, const pg_usec_time_t deadline )
+   {
+      while( !attempt.poll() ) {
+         try {
+            wait_for_socket( attempt.socket(), true, attempt.wait_for_write(), deadline );
+         }
+         catch( ... ) {
+            // Give the attempt a chance to report a confirmed or uncertain COMMIT.
+            c.close();
+            (void)attempt.poll();
+            return;
+         }
+      }
+   }
+
+   auto run_query( tao::pq::connection& c, const pg_usec_time_t deadline ) -> int
+   {
+      const auto tr = begin( c, deadline );
+      try {
+         const auto answer = query( *tr, deadline );
+         finish( c, tr->commit_start(), deadline );
+         return answer;
+      }
+      catch( ... ) {
+         // A completed commit attempt has already released the transaction.
+         if( tr->connection() && c.is_open() ) {
+            try {
+               finish( c, tr->rollback_start(), deadline );
+            }
+            catch( ... ) {
+               c.close();  // Avoid destructor rollback and preserve the original error.
+            }
+         }
+         throw;
+      }
+   }
 }  // namespace
 
 auto main() -> int
@@ -63,7 +111,7 @@ auto main() -> int
    try {
       const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
       const auto connection = connect_to_database( deadline );
-      const auto answer = query( *connection, deadline );
+      const auto answer = run_query( *connection, deadline );
       std::cout << answer << '\n';
       return answer == 42 ? EXIT_SUCCESS : EXIT_FAILURE;
    }

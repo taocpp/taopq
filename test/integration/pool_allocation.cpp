@@ -5,6 +5,7 @@
 #include "utils/connection_parameters.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
+#include "utils/transaction_attempt.hpp"
 
 #include <cstddef>
 #include <cstdlib>
@@ -165,7 +166,12 @@ namespace
       const auto parent = construct( [ & ] { return c.transaction( tao::pq::isolation_level::serializable ); }, tao::pq::transaction_status::idle );
       const auto child = construct( [ & ] { return parent->subtransaction(); }, tao::pq::transaction_status::in_transaction );
       child->rollback();
+      using tao::pq::internal::complete_transaction_attempt;
+      const auto nested = complete_transaction_attempt( construct( [ & ] { return parent->subtransaction_start(); }, tao::pq::transaction_status::in_transaction ) );
+      TEST_ASSERT( complete_transaction_attempt( construct( [ & ] { return nested->rollback_start(); }, tao::pq::transaction_status::in_transaction ) ) );
       parent->rollback();
+      const auto tr = complete_transaction_attempt( construct( [ & ] { return c.transaction_start(); }, tao::pq::transaction_status::idle ) );
+      TEST_ASSERT( complete_transaction_attempt( construct( [ & ] { return tr->commit_start(); }, tao::pq::transaction_status::in_transaction ) ) );
       c.reset_log_handler();
       TEST_ASSERT( c.is_idle() );
    }

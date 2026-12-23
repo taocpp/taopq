@@ -7,6 +7,7 @@
 
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 #include <libpq-fe.h>
@@ -15,6 +16,7 @@
 #include <tao/pq/parameter.hpp>
 #include <tao/pq/result.hpp>
 #include <tao/pq/statement_type.hpp>
+#include <tao/pq/transaction_attempt.hpp>
 #include <tao/pq/transaction_base.hpp>
 #include <tao/pq/transaction_status.hpp>
 
@@ -27,6 +29,8 @@ namespace tao::pq
    {
    private:
       friend class connection;
+      friend class transaction_attempt;
+      friend class internal::transaction_operation;
       friend class connection_pool;
       friend class large_object;
       friend class table_reader;
@@ -36,6 +40,8 @@ namespace tao::pq
       bool m_managed = false;
 
       void check_finish() const;
+      void check_commit() const;
+      [[nodiscard]] auto make_child( std::string& statement ) -> std::shared_ptr< transaction >;
       void rollback_impl();
 
       template< parameter_type... As >
@@ -54,9 +60,15 @@ namespace tao::pq
 
       [[nodiscard]] virtual auto v_is_direct() const noexcept -> bool = 0;
 
-      [[nodiscard]] virtual auto v_is_savepoint() const noexcept -> bool
+      struct savepoint_commands
       {
-         return false;
+         const char* release = nullptr;
+         const char* rollback = nullptr;
+      };
+
+      [[nodiscard]] virtual auto v_savepoint() const noexcept -> savepoint_commands
+      {
+         return {};
       }
 
       virtual void v_commit() = 0;
@@ -81,6 +93,10 @@ namespace tao::pq
          const internal::checked_statement checked( statement );
          return execute_impl( checked.get(), std::forward< As >( as )... );
       }
+
+      [[nodiscard]] auto subtransaction_start() -> transaction_attempt;
+      [[nodiscard]] auto commit_start() -> transaction_finish_attempt;
+      [[nodiscard]] auto rollback_start() -> transaction_finish_attempt;
 
       void commit();
       void rollback();

@@ -10,6 +10,7 @@
 #include <format>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -20,6 +21,7 @@
 #include <tao/pq/connection.hpp>
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/log.hpp>
+#include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/pipeline.hpp>
 
 namespace tao::pq
@@ -30,11 +32,11 @@ namespace tao::pq
          : public subtransaction_base
       {
       public:
-         explicit top_level_subtransaction( const std::shared_ptr< pq::connection >& connection )
+         top_level_subtransaction( const std::shared_ptr< pq::connection >& connection, std::string& statement )
             : subtransaction_base( connection )
          {
             check_start( transaction_status::idle );
-            execute_control( "START TRANSACTION", operation_deadline(), transaction_status::in_transaction );
+            statement = "START TRANSACTION";
          }
 
          ~top_level_subtransaction() override
@@ -69,7 +71,7 @@ namespace tao::pq
          std::string m_rollback;
 
       public:
-         explicit nested_subtransaction( const std::shared_ptr< pq::connection >& connection )
+         nested_subtransaction( const std::shared_ptr< pq::connection >& connection, std::string& statement )
             : subtransaction_base( connection )
          {
             check_start( transaction_status::in_transaction );
@@ -77,10 +79,9 @@ namespace tao::pq
                throw pq::error( "savepoint identifiers exhausted" );
             }
             // Prepare both cleanup commands before creating the server-side savepoint.
-            const auto savepoint = std::format( "SAVEPOINT \"TAOPQ_{}\"", ++connection->m_savepoint_id );
-            m_release = "RELEASE " + savepoint;
-            m_rollback = "ROLLBACK TO " + savepoint;
-            execute_control( savepoint.c_str(), operation_deadline(), transaction_status::in_transaction );
+            statement = std::format( "SAVEPOINT \"TAOPQ_{}\"", ++connection->m_savepoint_id );
+            m_release = "RELEASE " + statement;
+            m_rollback = "ROLLBACK TO " + statement;
          }
 
          ~nested_subtransaction() override
@@ -96,9 +97,9 @@ namespace tao::pq
          void operator=( nested_subtransaction&& ) = delete;
 
       private:
-         [[nodiscard]] auto v_is_savepoint() const noexcept -> bool override
+         [[nodiscard]] auto v_savepoint() const noexcept -> savepoint_commands override
          {
-            return true;
+            return { m_release.c_str(), m_rollback.c_str() };
          }
 
          void v_commit() override
@@ -152,11 +153,26 @@ namespace tao::pq
 
    auto transaction::subtransaction() -> std::shared_ptr< transaction >
    {
+      std::string statement;
+      auto tr = make_child( statement );
+      tr->execute_control( statement.c_str(), tr->operation_deadline(), transaction_status::in_transaction );
+      return tr;
+   }
+
+   auto transaction::subtransaction_start() -> transaction_attempt
+   {
+      std::string statement;
+      const auto tr = make_child( statement );
+      return { tr, statement.c_str() };
+   }
+
+   auto transaction::make_child( std::string& statement ) -> std::shared_ptr< transaction >
+   {
       check_current_transaction();
       if( v_is_direct() ) {
-         return std::make_shared< internal::top_level_subtransaction >( m_connection );
+         return std::make_shared< internal::top_level_subtransaction >( m_connection, statement );
       }
-      return std::make_shared< internal::nested_subtransaction >( m_connection );
+      return std::make_shared< internal::nested_subtransaction >( m_connection, statement );
    }
 
    auto transaction::pipeline() -> std::shared_ptr< pq::pipeline >
@@ -208,6 +224,43 @@ namespace tao::pq
          }
          throw pq::error( "unexpected COMMIT response" );
       }
+
+      void report_commit( const transaction& tr, const commit_outcome outcome, const PGresult* result )
+      {
+         if( outcome == commit_outcome::rejected ) {
+            internal::throw_sqlstate( result );
+         }
+         if( outcome == commit_outcome::rolled_back ) {
+            internal::log_dispatch( tr.connection()->log_handler(), &log::transaction ).cleanup( *tr.connection(), &log::transaction_t::commit_rolled_back, tr );
+            throw pq::commit_rolled_back( "COMMIT rolled back an aborted transaction" );
+         }
+      }
+
+      void check_control_result( const PGresult* result )
+      {
+         if( !result ) {
+            throw pq::error( "missing transaction command response" );
+         }
+         const auto status = PQresultStatus( result );
+         if( status == PGRES_FATAL_ERROR ) {
+            internal::throw_sqlstate( result );
+         }
+         if( status != PGRES_COMMAND_OK ) {
+            throw pq::error( std::format( "unexpected transaction command result: {}", PQresStatus( status ) ) );
+         }
+      }
+
+      void check_drain_result( const PGresult* result )
+      {
+         switch( PQresultStatus( result ) ) {
+            case PGRES_COPY_IN:
+            case PGRES_COPY_OUT:
+            case PGRES_COPY_BOTH:
+               throw std::logic_error( "cannot drain an active COPY during rollback" );
+            default:
+               break;
+         }
+      }
    }  // namespace
 
    void transaction::commit_top_level()
@@ -240,13 +293,7 @@ namespace tao::pq
          m_connection->invalidate();
          internal::log_dispatch( m_connection->log_handler(), &log::transaction ).cleanup( *m_connection, &log::transaction_t::commit_cleanup_failed, *this );
       }
-      if( outcome == commit_outcome::rejected ) {
-         internal::throw_sqlstate( result.get() );
-      }
-      if( outcome == commit_outcome::rolled_back ) {
-         internal::log_dispatch( m_connection->log_handler(), &log::transaction ).cleanup( *m_connection, &log::transaction_t::commit_rolled_back, *this );
-         throw pq::commit_rolled_back( "COMMIT rolled back an aborted transaction" );
-      }
+      report_commit( *this, outcome, result.get() );
    }
 
    void transaction::check_start( const transaction_status expected ) const
@@ -280,19 +327,24 @@ namespace tao::pq
       }
    }
 
-   void transaction::commit()
+   void transaction::check_commit() const
    {
-      const auto keep_alive = shared_from_this();
       check_finish();
       if( !v_is_direct() ) {
          const auto status = m_connection->transaction_status();
          if( status == transaction_status::active ) {
             throw std::logic_error( "cannot commit with pending results" );
          }
-         if( status == transaction_status::error && v_is_savepoint() ) {
+         if( status == transaction_status::error && v_savepoint().release ) {
             throw std::logic_error( "cannot release an aborted savepoint" );
          }
       }
+   }
+
+   void transaction::commit()
+   {
+      const auto keep_alive = shared_from_this();
+      check_commit();
       try {
          v_commit();
       }
@@ -305,23 +357,13 @@ namespace tao::pq
 
    void transaction::execute_control( const char* statement, const internal::deadline end, const transaction_status expected )
    {
-      // A failed constructor cannot rely on its derived destructor to clean up.
       try {
          if( !m_connection->is_open() ) {
             throw pq::connection_error( "connection closed before transaction command" );
          }
          send_impl( { statement } );
          const auto result = m_connection->get_result( end );
-         if( !result ) {
-            throw pq::error( "missing transaction command response" );
-         }
-         const auto status = PQresultStatus( result.get() );
-         if( status == PGRES_FATAL_ERROR ) {
-            internal::throw_sqlstate( result.get() );
-         }
-         if( status != PGRES_COMMAND_OK ) {
-            throw pq::error( std::format( "unexpected transaction command result: {}", PQresStatus( status ) ) );
-         }
+         check_control_result( result.get() );
          m_connection->consume_empty_result( end );
          if( m_connection->transaction_status() != expected ) {
             throw pq::error( "unexpected transaction state after transaction command" );
@@ -341,14 +383,7 @@ namespace tao::pq
          // Consume the entire response, including the final null separator.
          // A server error also needs draining before ROLLBACK can be sent.
          while( const auto result = m_connection->get_result( end ) ) {
-            switch( PQresultStatus( result.get() ) ) {
-               case PGRES_COPY_IN:
-               case PGRES_COPY_OUT:
-               case PGRES_COPY_BOTH:
-                  throw std::logic_error( "cannot drain an active COPY during rollback" );
-               default:
-                  break;
-            }
+            check_drain_result( result.get() );
          }
       }
       v_rollback( end );
@@ -371,7 +406,7 @@ namespace tao::pq
 
    void transaction::rollback_in_dtor() noexcept
    {
-      // A callback may release the last external owner during try_get_result().
+      // A nonblocking read or child completion can release the last external owner.
       if( m_connection->m_nonblocking_read ) {
          m_connection->invalidate();
          v_reset();
@@ -387,6 +422,299 @@ namespace tao::pq
          internal::log_dispatch( m_connection->log_handler(), &log::transaction ).cleanup( *m_connection, &log::transaction_t::destructor_rollback_failed, *this );
       }
       v_reset();
+   }
+
+   namespace internal
+   {
+      class transaction_operation final
+      {
+         enum class phase
+         {
+            local,
+            drain,
+            command,
+            separator
+         };
+
+         std::shared_ptr< transaction > m_tr;
+         phase m_phase = phase::local;
+         bool m_start = false;
+         bool m_commit = false;
+         bool m_write = false;
+         // A savepoint owns its command strings for the lifetime of m_tr.
+         const char* m_release = nullptr;
+         std::unique_ptr< PGresult, decltype( &PQclear ) > m_result{ nullptr, &PQclear };
+         std::optional< commit_outcome > m_outcome;
+
+         void send( const char* sql )
+         {
+            m_phase = phase::command;
+            m_write = true;
+            m_tr->connection()->send_params( { sql }, 0, nullptr, nullptr, nullptr, nullptr );
+         }
+
+         void rollback()
+         {
+            const auto commands = m_tr->v_savepoint();
+            m_release = commands.release;
+            send( commands.rollback ? commands.rollback : "ROLLBACK TRANSACTION" );
+         }
+
+         void invalidate() const noexcept
+         {
+            auto& c = *m_tr->connection();
+            c.invalidate();
+            if( m_commit ) {
+               log_dispatch( c.log_handler(), &log::transaction ).cleanup( c, m_outcome ? &log::transaction_t::commit_cleanup_failed : &log::transaction_t::commit_outcome_unknown, *m_tr );
+            }
+         }
+
+         void reset() noexcept
+         {
+            const auto tr = std::move( m_tr );
+            tr->connection()->m_transaction_control = false;
+            tr->v_reset();
+         }
+
+         [[noreturn]] void fail()
+         {
+            invalidate();
+            reset();
+            if( m_commit ) {
+               std::throw_with_nested( pq::transaction_outcome_unknown( "transaction outcome unknown after COMMIT" ) );
+            }
+            throw;
+         }
+
+         auto advance( connection& c ) -> bool
+         {
+            if( m_phase == phase::local ) {
+               return true;
+            }
+            if( !c.is_open() ) {
+               throw connection_error( "connection closed during transaction command" );
+            }
+            bool consumed = false;
+            while( true ) {
+               if( m_write ) {
+                  m_write = c.flush_impl();
+               }
+               std::unique_ptr< PGresult, decltype( &PQclear ) > result( nullptr, &PQclear );
+               // Process buffered confirmations before attempting another socket read.
+               if( !c.read_result( result, nullptr ) ) {
+                  if( consumed ) {
+                     return false;
+                  }
+                  c.consume_input_impl();
+                  consumed = true;
+                  continue;
+               }
+               if( m_phase == phase::drain ) {
+                  if( result ) {
+                     check_drain_result( result.get() );
+                  }
+                  else {
+                     rollback();
+                  }
+                  continue;
+               }
+               if( m_phase == phase::command ) {
+                  if( m_commit ) {
+                     m_outcome = classify_commit( result.get() );
+                     m_result = std::move( result );
+                  }
+                  else {
+                     check_control_result( result.get() );
+                  }
+                  m_phase = phase::separator;
+                  continue;
+               }
+               const auto expected = m_start || m_tr->v_savepoint().release ? transaction_status::in_transaction : transaction_status::idle;
+               if( result || c.transaction_status() != expected ) {
+                  throw pq::error( "unexpected end of transaction command response" );
+               }
+               if( !m_release ) {
+                  return true;
+               }
+               send( std::exchange( m_release, nullptr ) );
+            }
+         }
+
+      public:
+         explicit transaction_operation( const std::shared_ptr< transaction >& tr ) noexcept
+            : m_tr( tr )
+         {
+            tr->connection()->m_transaction_control = true;
+         }
+
+         ~transaction_operation()
+         {
+            if( m_tr ) {
+               invalidate();
+               reset();
+            }
+         }
+
+         transaction_operation( const transaction_operation& ) = delete;
+         transaction_operation( transaction_operation&& ) = delete;
+         void operator=( const transaction_operation& ) = delete;
+         void operator=( transaction_operation&& ) = delete;
+
+         void start( const char* statement )
+         {
+            m_start = true;
+            send( statement );
+         }
+
+         void finish( const bool commit )
+         {
+            if( m_tr->v_is_direct() ) {
+               return;
+            }
+            auto& c = *m_tr->connection();
+            if( !c.is_open() ) {
+               throw connection_error( "connection closed before transaction command" );
+            }
+            try {
+               if( commit ) {
+                  const auto release = m_tr->v_savepoint().release;
+                  m_commit = !release;
+                  send( release ? release : "COMMIT TRANSACTION" );
+               }
+               else if( c.transaction_status() == transaction_status::active ) {
+                  c.m_partial_result.reset();
+                  m_phase = phase::drain;
+                  m_write = true;
+               }
+               else {
+                  rollback();
+               }
+            }
+            catch( ... ) {
+               fail();
+            }
+         }
+
+         static auto active( const std::shared_ptr< transaction_operation >& op ) -> transaction_operation&
+         {
+            if( !op || !op->m_tr ) {
+               throw std::logic_error( "inactive transaction attempt" );
+            }
+            return *op;
+         }
+
+         [[nodiscard]] auto socket() const -> int
+         {
+            return m_tr->connection()->socket();
+         }
+
+         [[nodiscard]] auto wait_for_write() const noexcept -> bool
+         {
+            return m_write;
+         }
+
+         auto poll() -> std::shared_ptr< transaction >
+         {
+            const auto c = m_tr->connection();
+            if( c->m_dispatching ) {
+               throw std::logic_error( "transaction poll during callback" );
+            }
+            const recursion_guard guard( c->m_nonblocking_read, "recursive transaction poll" );
+            try {
+               if( !advance( *c ) ) {
+                  return nullptr;
+               }
+            }
+            catch( ... ) {
+               if( !m_outcome ) {
+                  fail();
+               }
+               // Only cleanup failed. Preserve the first result across polls.
+               invalidate();
+            }
+            if( m_start ) {
+               c->m_transaction_control = false;
+               return std::move( m_tr );
+            }
+            const auto tr = m_tr;
+            if( m_outcome ) {
+               const auto result = std::move( m_result );
+               try {
+                  report_commit( *tr, *m_outcome, result.get() );
+               }
+               catch( ... ) {
+                  reset();
+                  throw;
+               }
+            }
+            reset();
+            return tr;
+         }
+      };
+   }  // namespace internal
+
+   transaction_attempt::transaction_attempt( const std::shared_ptr< transaction >& tr, const char* statement )
+   {
+      try {
+         m_operation = std::make_shared< internal::transaction_operation >( tr );
+      }
+      catch( ... ) {
+         // No SQL was submitted. Restore the previous owner without rollback.
+         tr->v_reset();
+         throw;
+      }
+      m_operation->start( statement );
+   }
+
+   transaction_finish_attempt::transaction_finish_attempt( const std::shared_ptr< transaction >& tr, const bool commit )
+      : m_operation( std::make_shared< internal::transaction_operation >( tr ) )
+   {
+      m_operation->finish( commit );
+   }
+
+   auto transaction::commit_start() -> transaction_finish_attempt
+   {
+      check_commit();
+      return { std::static_pointer_cast< transaction >( shared_from_this() ), true };
+   }
+
+   auto transaction::rollback_start() -> transaction_finish_attempt
+   {
+      check_finish();
+      return { std::static_pointer_cast< transaction >( shared_from_this() ), false };
+   }
+
+   auto transaction_attempt::socket() const -> int
+   {
+      return internal::transaction_operation::active( m_operation ).socket();
+   }
+
+   auto transaction_attempt::wait_for_write() const -> bool
+   {
+      return internal::transaction_operation::active( m_operation ).wait_for_write();
+   }
+
+   auto transaction_attempt::poll() -> std::shared_ptr< transaction >
+   {
+      // A callback can move or destroy the public attempt.
+      const auto operation = m_operation;
+      return internal::transaction_operation::active( operation ).poll();
+   }
+
+   auto transaction_finish_attempt::socket() const -> int
+   {
+      return internal::transaction_operation::active( m_operation ).socket();
+   }
+
+   auto transaction_finish_attempt::wait_for_write() const -> bool
+   {
+      return internal::transaction_operation::active( m_operation ).wait_for_write();
+   }
+
+   auto transaction_finish_attempt::poll() -> bool
+   {
+      const auto operation = m_operation;
+      return internal::transaction_operation::active( operation ).poll() != nullptr;
    }
 
 }  // namespace tao::pq

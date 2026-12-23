@@ -156,12 +156,11 @@ namespace tao::pq
          : public transaction_base
       {
       public:
-         top_level_transaction( const std::shared_ptr< pq::connection >& connection, const isolation_level il, const access_mode am )
+         top_level_transaction( const std::shared_ptr< pq::connection >& connection, const isolation_level il, const access_mode am, std::string& statement )
             : transaction_base( connection )
          {
             check_start( transaction_status::idle );
-            const auto statement = std::format( "START TRANSACTION{}{}", isolation_level_extension( il ), access_mode_extension( am ) );
-            execute_control( statement.c_str(), operation_deadline(), transaction_status::in_transaction );
+            statement = std::format( "START TRANSACTION{}{}", isolation_level_extension( il ), access_mode_extension( am ) );
          }
 
          ~top_level_transaction() override
@@ -461,7 +460,9 @@ namespace tao::pq
 
    void connection::close()
    {
-      check_not_dispatching();
+      if( m_dispatching ) {
+         throw std::logic_error( "connection operation during callback" );
+      }
       const auto keep_alive = weak_from_this().lock();
       invalidate();
    }
@@ -484,7 +485,7 @@ namespace tao::pq
 
    auto connection::read_result( std::unique_ptr< PGresult, decltype( &PQclear ) >& result, const internal::deadline* end ) -> bool
    {
-      if( !end && is_busy() ) {
+      if( !end && is_busy_impl() ) {
          dispatch_notifications( notification_delivery::automatic );
          return false;
       }
@@ -1099,6 +1100,11 @@ namespace tao::pq
    {
       check_not_dispatching();
       const auto keep_alive = weak_from_this().lock();
+      return is_busy_impl();
+   }
+
+   auto connection::is_busy_impl() const -> bool
+   {
       const auto result = internal::connection_log( m_log ).call( &events::is_busy, *this, [ this ] {
          return receive( [ this ] { return PQisBusy( m_pgconn.get() ); } );
       } );
@@ -1109,6 +1115,11 @@ namespace tao::pq
    {
       check_not_dispatching();
       const auto keep_alive = weak_from_this().lock();
+      return flush_impl();
+   }
+
+   auto connection::flush_impl() -> bool
+   {
       const auto result = internal::connection_log( m_log ).call( &events::flush, *this, [ & ] { return PQflush( m_pgconn.get() ); } );
       switch( result ) {
          case 0:
@@ -1170,7 +1181,28 @@ namespace tao::pq
    auto connection::transaction( const isolation_level il, const access_mode am ) -> std::shared_ptr< pq::transaction >
    {
       check_not_dispatching();
-      return std::make_shared< internal::top_level_transaction >( shared_from_this(), il, am );
+      std::string statement;
+      auto tr = std::make_shared< internal::top_level_transaction >( shared_from_this(), il, am, statement );
+      tr->execute_control( statement.c_str(), operation_deadline(), pq::transaction_status::in_transaction );
+      return tr;
+   }
+
+   auto connection::transaction_start() -> transaction_attempt
+   {
+      return transaction_start( isolation_level::default_isolation_level );
+   }
+
+   auto connection::transaction_start( const access_mode am, const isolation_level il ) -> transaction_attempt
+   {
+      return transaction_start( il, am );
+   }
+
+   auto connection::transaction_start( const isolation_level il, const access_mode am ) -> transaction_attempt
+   {
+      check_not_dispatching();
+      std::string statement;
+      const auto tr = std::make_shared< internal::top_level_transaction >( shared_from_this(), il, am, statement );
+      return { tr, statement.c_str() };
    }
 
    auto connection::cleanup_attempt( const std::shared_ptr< pq::transaction >& tr ) -> bool
@@ -1279,6 +1311,9 @@ namespace tao::pq
 
    void connection::check_not_dispatching() const
    {
+      if( m_transaction_control ) {
+         throw std::logic_error( "transaction control in progress" );
+      }
       if( m_dispatching ) {
          throw std::logic_error( "connection operation during callback" );
       }

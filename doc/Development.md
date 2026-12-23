@@ -74,6 +74,10 @@ The `retry_transaction` test creates a serialization conflict by committing a co
 It checks that the next attempt sees a fresh snapshot and uses a deferred constraint trigger to reject a commit.
 It also injects rollback and commit cleanup failures, verifies pool release before retry callbacks and checks callable constraints at compile time.
 
+The `transaction_attempt` test drives transaction control with an external socket wait. It checks savepoint release failure, rollback with unread results, ownership, abandonment and commit outcome reporting.
+A second session holds an advisory lock to keep a substituted response pending after commit confirmation. The test then closes the connection or abandons the attempt.
+The `pool_allocation` test also checks allocation failures before nonblocking start, savepoint creation, rollback and commit.
+
 The `transaction` test injects polling failures and alters libpq responses to check that failed transaction commands close the connection.
 The `sql_diagnostics` test checks late errors from deferred constraints and triggers across autocommit statements, streaming, COPY and pipeline synchronization.
 It also substitutes an extra result for the terminating null after a late error and checks that taoPQ closes the connection.

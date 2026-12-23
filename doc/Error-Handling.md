@@ -282,6 +282,7 @@ The table assumes an ordinary SQL error with a complete response and successful 
 | Query polling deadline expires | The connection is closed. During commit, use the [commit outcome rules](Transaction.md#committing-a-transaction). |
 | [Interrupted synchronous command](Connection.md#interrupted-synchronous-operations) | After submission, failure to obtain the response closes the connection. Check the outcome of an autocommit write. |
 | Poll callback interrupts an asynchronous read | If the connection remains open and the next result has yet to be retrieved, resume with `get_result()` or [`try_get_result()`](Transaction.md#nonblocking-result-retrieval) on the same owner. |
+| [Nonblocking transaction control](Transaction.md#ownership-and-recovery) reaches a hard deadline | Close the connection and poll the attempt once more. A confirmed commit keeps its outcome. An unconfirmed commit raises `transaction_outcome_unknown`. |
 | [Explicit closure](Connection.md#closing-a-connection) or unexpected COPY during nonblocking retrieval | Obtain a new connection. Check the outcome before repeating a write. |
 | [Direct transaction](Transaction.md#direct-transactions) abandoned with unread results outside pipeline mode | The connection is closed. The command may have completed. |
 | Failed transaction rollback or failed savepoint release after dispatch | The connection is closed. Discard the transaction and obtain a new connection. |
@@ -467,7 +468,7 @@ For example, a deferred unique constraint violation throws `tao::pq::unique_viol
 
 ### `tao::pq::transaction_outcome_unknown`
 
-[`transaction::commit()`](Transaction.md#committing-a-transaction) throws this exception when the server may have committed the transaction but taoPQ cannot establish the outcome.
+[`transaction::commit()`](Transaction.md#committing-a-transaction) and [nonblocking commit](Transaction.md#nonblocking-transaction-control) throw this exception when the server may have committed the transaction but taoPQ cannot establish the outcome.
 It derives directly from `tao::pq::error`. A timeout, connection failure, missing or unexpected response, or exception from a polling callback can cause it.
 A COMMIT error with a missing or malformed SQLSTATE leaves the outcome uncertain.
 The same applies to SQLSTATE class `08` (connection exceptions) and `40003` (statement completion unknown).

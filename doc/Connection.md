@@ -210,6 +210,12 @@ namespace tao::pq
                         const access_mode am = access_mode::default_access_mode )
          -> std::shared_ptr< pq::transaction >;
 
+      auto transaction_start() -> transaction_attempt;
+      auto transaction_start( access_mode am, isolation_level il = isolation_level::default_isolation_level )
+         -> transaction_attempt;
+      auto transaction_start( isolation_level il, access_mode am = access_mode::default_access_mode )
+         -> transaction_attempt;
+
       template< typename F >
       auto retry_transaction( F&& f, transaction_retry_options options = {} );
 
@@ -502,6 +508,8 @@ auto tao::pq::connection::direct()
 However, calling either the `commit()`- or `rollback()`-method will end the transaction's logical lifetime and it will unregister itself from the connection.
 
 ### Creating a Database Transaction
+
+For [nonblocking transaction control](Transaction.md#nonblocking-transaction-control), use `transaction_start()` with the same options.
 
 The `transaction()`-method begins a real [database transaction➚](https://www.postgresql.org/docs/current/tutorial-transactions.html).
 
@@ -1141,7 +1149,7 @@ If the exception owns the connection, the pool must still wait until all copies 
 
 ## Event Loop
 
-The [runnable example](../example/event_loop/main.cpp) connects and runs a parameterized query under one deadline.
+The [runnable example](../example/event_loop/main.cpp) connects, starts a transaction, runs a parameterized query and commits under one deadline. It attempts rollback if the query fails.
 It uses `PQsocketPoll()` as the external wait. In an application, register the socket interests and timer with your event loop instead.
 The socket is borrowed. Never close it yourself. Remove registrations before closing or releasing the connection.
 
@@ -1187,7 +1195,9 @@ Use your own timer. A zero [connection timeout](#timeouts) can still close the c
 For graceful cancellation, drive a [nonblocking cancellation attempt](#nonblocking-query-cancellation) on its own socket while continuing to read the original response.
 For a hard deadline, [close the connection](#closing-a-connection). Closing it cannot establish whether a write took effect.
 
-Query retrieval is only one part of an event-driven application. Pool checkout, transaction start, commit, rollback, prepared statement management, COPY and automatic database transaction rollback can still wait.
+For [nonblocking transaction control](Transaction.md#nonblocking-transaction-control), use `transaction_start()`, `subtransaction_start()`, `commit_start()` and `rollback_start()`.
+These attempts handle socket I/O internally. Call their `poll()` immediately and on each readiness event.
+Pool checkout, synchronous transaction methods, prepared statement management, COPY and automatic database transaction rollback can still wait.
 For an event-driven autocommit query, use a direct transaction and keep it alive until the response is complete.
 If a callback releases the last owner of a database transaction during `try_get_result()`, taoPQ closes the connection to avoid a blocking destructor rollback.
 
@@ -1389,7 +1399,7 @@ Each callback receives a const reference to the object named by its group. For e
 | `connection.timeout` | The wait times out, just before taoPQ closes the connection. |
 | `connection.invalidated` | taoPQ has closed the connection after an explicit `close()`, timeout, interrupted synchronous command, abandoned direct query, unexpected nonblocking COPY response, uncertain commit or failed cleanup. |
 | `transaction.commit_rolled_back` | PostgreSQL returns a `ROLLBACK` command tag for `COMMIT`, before `commit()` throws `tao::pq::commit_rolled_back`. |
-| `transaction.commit_outcome_unknown` | taoPQ cannot determine the outcome of `COMMIT`, before `commit()` throws `tao::pq::transaction_outcome_unknown`. |
+| `transaction.commit_outcome_unknown` | taoPQ cannot determine the outcome of `COMMIT`, including when an unfinished commit attempt is abandoned before confirmation. |
 | `transaction.commit_cleanup_failed` | The outcome is known, but draining the response failed or the connection did not return to idle. |
 | `transaction.destructor_rollback_failed` | An automatic rollback fails. |
 | `pipeline.destructor_finish_failed` | The destructor cannot exit pipeline mode. |
@@ -1401,7 +1411,8 @@ Use `std::current_exception()` inside a destructor failure callback to inspect t
 
 For a [top-level commit](Transaction.md#committing-a-transaction), `transaction.commit_outcome_unknown` and `transaction.commit_cleanup_failed` are mutually exclusive.
 Both receive a `const tao::pq::transaction&` after `connection.invalidated` and before the transaction releases its connection.
-Inside `commit_outcome_unknown`, `std::current_exception()` gives you the original cause that taoPQ will nest in `transaction_outcome_unknown`.
+When an unfinished attempt is abandoned, the log event reports abandonment and there may be no associated exception.
+For an exception during commit, `std::current_exception()` inside `commit_outcome_unknown` gives you the original cause that taoPQ will nest in `transaction_outcome_unknown`.
 Inside `commit_cleanup_failed`, it gives you the cleanup exception. The confirmed outcome still determines what the caller sees.
 For example, a confirmed commit returns normally. A confirmed rollback triggers `transaction.commit_rolled_back` after `transaction.commit_cleanup_failed`, then throws `tao::pq::commit_rolled_back`.
 
