@@ -13,6 +13,7 @@
 #include <tao/pq/oid.hpp>
 
 #include <tao/pq/cancel_handle.hpp>
+#include <tao/pq/chrono.hpp>
 #include <tao/pq/connection.hpp>
 #include <tao/pq/connection_parameters.hpp>
 #include <tao/pq/connection_pool.hpp>

@@ -44,6 +44,7 @@ If you used `std::string_view{}` or `tao::pq::binary_view{}` to indicate a missi
   * `char*`, `const char*` and bounded character arrays, including string literals
   * `std::string`
   * `std::string_view`
+* [Dates, times and intervals](Chrono.md) using `std::chrono`
 * [Binary](Binary-Data.md) ([`BYTEA`➚](https://www.postgresql.org/docs/current/datatype-binary.html))
   * `std::vector< std::byte >`
   * `std::span< std::byte >`

@@ -43,6 +43,7 @@ By default, the following C++ types are available for use as result types.
   * `const char*`
   * `std::string`
   * `std::string_view`
+* [Dates, times and intervals](Chrono.md) using `std::chrono`
 * [Binary](Binary-Data.md) ([`BYTEA`➚](https://www.postgresql.org/docs/current/datatype-binary.html))
   * `std::vector< std::byte >`
 * [`ARRAY`➚](https://www.postgresql.org/docs/current/arrays.html)

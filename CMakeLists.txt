@@ -24,6 +24,7 @@ configure_file(cmake/version.hpp.in include/tao/pq/internal/version.hpp @ONLY)
 
 add_library(taopq STATIC
   src/lib/pq/cancel_handle.cpp
+  src/lib/pq/chrono.cpp
   src/lib/pq/connection.cpp
   src/lib/pq/connection_pool.cpp
   src/lib/pq/exception.cpp

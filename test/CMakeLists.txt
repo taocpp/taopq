@@ -22,6 +22,7 @@ endif()
 taopq_add_tests(unit
   binary
   channel_name
+  chrono
   connection_info
   copy_parser
   floating_point
@@ -49,6 +50,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     array
     basic_datatypes
     cancel_handle
+    chrono_types
     chunk_mode
     commit
     connection
