@@ -35,7 +35,7 @@ ctest --preset dev -R '^transaction$'
 ctest --preset dev --rerun-failed
 ```
 
-With `TAOPQ_BUILD_EXAMPLES=ON` (the default), the integration suite includes the `get_version`, [`event_loop`](../example/event_loop/main.cpp) and [`nonblocking_copy`](../example/nonblocking_copy/main.cpp) examples.
+With `TAOPQ_BUILD_EXAMPLES=ON` (the default), the integration suite includes the `get_version`, [`event_loop`](../example/event_loop/main.cpp), [`nonblocking_copy`](../example/nonblocking_copy/main.cpp) and [`multiplexed`](../example/multiplexed/main.cpp) examples.
 The event-loop and COPY examples share a [polling helper](../example/attempt.hpp). The [integration test helper](../test/utils/attempt.hpp) checks the `interest()` return type at compile time and validates the descriptor and requested events before waiting.
 Each example reads `TAOPQ_TEST_DATABASE` first and falls back to `PGDATABASE`. Use `-V` to see its output.
 
@@ -72,6 +72,14 @@ It also covers streaming, pipelines, COPY rejection, callback lifetimes and expl
 Its portable event-loop test models one-shot registration with fresh `PQsocketPoll()` waits and a ten-second deadline per operation. It reads a 2 MiB result, single rows, chunks, a pipeline and over 4 MiB of COPY data.
 A budget of one result or COPY row forces continuations independently of packet boundaries. The test checks registration cleanup on success and SQL failure. It does not exercise a platform-specific edge-triggered backend.
 The `pipeline_mode` and `nonblocking` tests check that a completed single-row or chunked stream prevents pipeline entry until a regular query clears the mode. They verify that the first pipelined query then returns all rows in one result.
+
+The [multiplexed example](../example/multiplexed/main.cpp) and the `multiplexed_queries` integration test share a [multi-socket polling helper](../example/multiplexed/poll.hpp).
+Run all three related targets with `ctest --preset dev -R '^multiplexed' -V`.
+The `multiplexed_poll` unit test uses simulated registrations to check changing descriptors and events, hangup delivery, descriptor reuse and deadline expiry without a server.
+The integration test uses up to four sessions, including a synchronous observer that holds advisory locks and checks `pg_locks`. It forbids synchronous waits on the connections driven by the loop.
+It drives pool checkout, cancellation dispatch and unrelated queries while a query is blocked. It expires a waiting operation between streamed rows and checks that a peer continues after another backend is terminated.
+An 8 MiB COPY insertion exercises backpressure alongside a chunked query and a short query. The test releases the locks only after the short query completes and the stream makes progress.
+It checks transaction recovery, connection reuse and pool capacity without sleep-based timing assertions.
 
 The `transport_failure` test terminates its own idle and busy test backends using another connection with the same role.
 For deterministic failures, only this test target compiles a separate copy of `connection.cpp` with `PQflush`, `PQconsumeInput` and `PQisBusy` redirected to forwarding functions. The library itself always calls libpq directly.

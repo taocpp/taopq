@@ -28,6 +28,7 @@ taopq_add_tests(unit
   floating_point
   getenv
   log_header
+  multiplexed_poll
   parameter_type
   poll
   prepared_name
@@ -66,6 +67,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     iterator
     large_object
     log
+    multiplexed_queries
     nonblocking
     notices
     notifications

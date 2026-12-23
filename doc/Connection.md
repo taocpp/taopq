@@ -1349,6 +1349,35 @@ After processing an item, try the next expected item before waiting. Respect [pe
 For example, a callback can process up to 64 rows. If it reaches that budget, post a continuation to the event loop so other work gets a turn. If the consumer pauses, post it when the consumer is ready again.
 The continuation should try buffered work immediately. Register socket interest only when the step needs I/O. Repeatedly polling an incomplete operation without checking readiness can spin.
 
+### Multiple concurrent operations
+
+The [multiplexed example](../example/multiplexed/main.cpp) opens three connections concurrently on one thread.
+Connection B holds a transaction-level advisory lock. A requests the same lock while B streams a query in chunks and C reads COPY rows.
+After both streams finish, B rolls back its read-only work. The loop continues to drive both the rollback and A's query until both complete.
+Waiting for A alone would prevent B from releasing the lock.
+
+The [polling helper](../example/multiplexed/poll.hpp) uses `poll()` on POSIX and `WSAPoll()` on Windows. It belongs to the example and is not installed with taoPQ.
+Each operation starts ready. Give every ready operation one turn, then rebuild the list of sockets.
+
+| Outcome of one step | Next turn |
+|---|---|
+| An attempt is pending | Copy its current `interest()`, including the descriptor. Resume on either requested event, error or hangup. |
+| A manual query needs I/O | Watch for input and, if `flush()` reports pending output, also for writable space. Call `consume_input()` on delivery. |
+| The processing budget is exhausted | Keep the operation ready. Check the other sockets with a zero timeout before continuing locally. |
+| Work completes or fails | Remove the registration before releasing the operation and its owners. |
+
+The example processes at most one query chunk and 128 COPY rows per turn. Its [query helper](../example/multiplexed/query.hpp) handles individual `SELECT` statements, including streamed results.
+The loop borrows the operation records for one call to `next_turn()`. Each record stores a copy of the requested events and a borrowed descriptor. Keep the corresponding attempt, connection and transaction alive.
+The loop dispatches readiness to the original records before running any application code. It retains no descriptor list across turns, so an old event cannot be delivered to a new owner of the same descriptor.
+
+Check the earliest active deadline on every turn, even during continuous progress. With no local work, wait only until that deadline. Recompute the remaining time after an interrupted wait.
+The example gives the whole sequence ten seconds and exits on failure. For independent operations, give each its own deadline and handle expiry or failure for the affected operation. Remove its watch, then [recover or close its connection](Error-Handling.md) and continue servicing the others.
+An expired application deadline does not cancel server work automatically.
+
+[Nonblocking cancellation](#query-cancellation) needs a separate registration for the cancellation attempt. Keep driving the original query as well.
+Either can finish first. Settle both before reusing the connection and roll back a failed transaction.
+A [pool checkout](Connection-Pool.md#nonblocking-checkout) can complete on the first poll without any socket registration.
+
 ### Driving a query
 
 1. Obtain a connection, optionally through [nonblocking connection establishment](#nonblocking-connection-establishment). Keep the connection and transaction alive for the entire query.
