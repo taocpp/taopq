@@ -148,21 +148,24 @@ namespace tao::pq
    {
    public:
       // create a new connection
-      static auto create( const std::string& connection_info )
+      template< text_type T >
+      static auto create( T&& connection_info )
          -> std::shared_ptr< connection >;
       static auto create( const connection_parameters& parameters )
          -> std::shared_ptr< connection >;
       static auto create( std::initializer_list< connection_parameters::entry > entries )
          -> std::shared_ptr< connection >;
 
-      static auto create( const std::string& connection_info, std::chrono::steady_clock::time_point deadline )
+      template< text_type T >
+      static auto create( T&& connection_info, std::chrono::steady_clock::time_point deadline )
          -> std::shared_ptr< connection >;
       static auto create( const connection_parameters& parameters, std::chrono::steady_clock::time_point deadline )
          -> std::shared_ptr< connection >;
       static auto create( std::initializer_list< connection_parameters::entry > entries, std::chrono::steady_clock::time_point deadline )
          -> std::shared_ptr< connection >;
 
-      static auto connect_start( const std::string& connection_info )
+      template< text_type T >
+      static auto connect_start( T&& connection_info )
          -> connection_attempt;
       static auto connect_start( const connection_parameters& parameters )
          -> connection_attempt;
@@ -367,13 +370,19 @@ Omitting the algorithm selects `"scram-sha-256"`. Password argument validation e
 Call `tao::pq::connection::create()` with a connection string, URI or [structured connection parameters](#structured-connection-parameters).
 
 ```c++
-auto tao::pq::connection::create( const std::string& connection_info )
+template< tao::pq::text_type T >
+auto tao::pq::connection::create( T&& connection_info )
     -> std::shared_ptr< tao::pq::connection >;
 ```
 
 The string overload passes the [connection string➚](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING) to libpq.
 The connection string contains parameters and options, such as the server address or database name.
-An empty string uses libpq defaults. If the string contains a NUL character, `create()` throws `std::invalid_argument` before attempting a connection. The exception message omits the connection string.
+An empty string uses libpq defaults. Connection strings and URIs follow the [text argument rules](Statement.md#text-arguments).
+Both `create()` and `connect_start()` borrow strings, arrays and pointers only for the call. Keep that storage alive and unchanged until the call returns.
+A `std::string_view` supplies exactly its specified range. taoPQ copies it for NUL termination.
+Invalid text, including an embedded NUL in a literal, throws `std::invalid_argument` before connecting. The validation message omits the connection string.
+A raw pointer supplies only the prefix up to the first NUL. Pass the original array to preserve its bound.
+
 Connection parameters that are not specified in the connection string can also be set via [environment variables➚](https://www.postgresql.org/docs/current/libpq-envars.html).
 
 taoPQ requires [UTF-8](Requirements.md#text-encoding) for both the database (`server_encoding`) and the connection (`client_encoding`).
@@ -449,7 +458,7 @@ c->execute( "SELECT 42" );
 ```
 
 For a limit on establishment alone, call `c->reset_deadline()` after creation.
-An expired deadline throws `tao::pq::timeout_reached` before connecting. Expiry during establishment releases the unfinished connection and throws the same exception.
+An already expired deadline throws `tao::pq::timeout_reached` before the factory validates the connection string or starts connecting. Expiry during establishment releases the unfinished connection and throws the same exception.
 Connection and encoding errors still raise `tao::pq::connection_error`.
 
 This synchronous overload drives [nonblocking establishment](#nonblocking-connection-establishment) internally.

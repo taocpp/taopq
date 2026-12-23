@@ -35,13 +35,28 @@ namespace tao::pq
       [[nodiscard]] static auto checked_connection( const std::shared_ptr< transaction >& tr ) -> connection&;
       [[nodiscard]] auto checked_connection() const -> connection&;
 
+      [[nodiscard]] static auto import_file_impl( const std::shared_ptr< transaction >& transaction, const char* filename, const oid desired_id ) -> oid;
+      static void export_file_impl( const std::shared_ptr< transaction >& transaction, const oid id, const char* filename );
+
    public:
       [[nodiscard]] static auto create( const std::shared_ptr< transaction >& transaction, const oid desired_id = oid::invalid ) -> oid;
 
       static void remove( const std::shared_ptr< transaction >& transaction, const oid id );
 
-      [[nodiscard]] static auto import_file( const std::shared_ptr< transaction >& transaction, const char* filename, const oid desired_id = oid::invalid ) -> oid;
-      static void export_file( const std::shared_ptr< transaction >& transaction, const oid id, const char* filename );
+      // A logging callback can change the caller's filename before libpq uses it.
+      template< text_type T >
+      [[nodiscard]] static auto import_file( const std::shared_ptr< transaction >& transaction, T&& filename, const oid desired_id = oid::invalid ) -> oid
+      {
+         const std::string path( internal::checked_text_view( filename ) );
+         return import_file_impl( transaction, path.c_str(), desired_id );
+      }
+
+      template< text_type T >
+      static void export_file( const std::shared_ptr< transaction >& transaction, const oid id, T&& filename )
+      {
+         const std::string path( internal::checked_text_view( filename ) );
+         export_file_impl( transaction, id, path.c_str() );
+      }
 
       large_object( const std::shared_ptr< transaction >& transaction, const oid id, const std::ios_base::openmode m );
 

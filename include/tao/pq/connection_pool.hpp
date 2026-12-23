@@ -14,7 +14,6 @@
 #include <mutex>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -29,6 +28,7 @@
 #include <tao/pq/poll.hpp>
 #include <tao/pq/result.hpp>
 #include <tao/pq/statement_type.hpp>
+#include <tao/pq/text_type.hpp>
 #include <tao/pq/transaction_retry_options.hpp>
 
 namespace tao::pq
@@ -132,7 +132,12 @@ namespace tao::pq
       void operator=( const connection_pool& ) = delete;
       void operator=( connection_pool&& ) = delete;
 
-      [[nodiscard]] static auto create( std::string_view connection_info, connection_pool_options options = {} ) -> std::shared_ptr< connection_pool >;
+      template< text_type T >
+      [[nodiscard]] static auto create( T&& connection_info, connection_pool_options options = {} ) -> std::shared_ptr< connection_pool >
+      {
+         return std::make_shared< connection_pool >( private_key(), std::string( internal::checked_text_view( connection_info ) ), std::move( options ) );
+      }
+
       [[nodiscard]] static auto create( const connection_parameters& parameters, connection_pool_options options = {} ) -> std::shared_ptr< connection_pool >;
       [[nodiscard]] static auto create( std::initializer_list< connection_parameters::entry > entries, connection_pool_options options = {} ) -> std::shared_ptr< connection_pool >;
 

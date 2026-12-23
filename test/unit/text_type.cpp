@@ -7,8 +7,10 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <chrono>
 #include <concepts>
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -31,6 +33,12 @@ namespace
    consteval void check_text_type()
    {
       static_assert( text_type< T > == Expected );
+      static_assert( requires( T&& t ) { connection::create( std::forward< T >( t ) ); } == Expected );
+      static_assert( requires( T&& t ) { connection::create( std::forward< T >( t ), std::chrono::steady_clock::now() ); } == Expected );
+      static_assert( requires( T&& t ) { connection::connect_start( std::forward< T >( t ) ); } == Expected );
+      static_assert( requires( T&& t ) { connection_pool::create( std::forward< T >( t ) ); } == Expected );
+      static_assert( requires( const std::shared_ptr< transaction >& tr, T&& t ) { large_object::import_file( tr, std::forward< T >( t ) ); } == Expected );
+      static_assert( requires( const std::shared_ptr< transaction >& tr, T&& t ) { large_object::export_file( tr, oid::invalid, std::forward< T >( t ) ); } == Expected );
       static_assert( std::constructible_from< connection_parameters::entry, T, std::string > == Expected );
       static_assert( std::constructible_from< connection_parameters::entry, std::string, T > == Expected );
       static_assert( requires( connection_parameters& p, T&& t ) { p.add( std::forward< T >( t ), "value" ); } == Expected );

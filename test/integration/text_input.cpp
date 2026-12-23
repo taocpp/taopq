@@ -171,7 +171,13 @@ namespace
    void check_pool_views( const std::string_view info )
    {
       std::string sql = "SELECT 42";
-      const auto pool = connection_pool::create( info, { .initialize = [ & ]( connection& ) { sql.back() = '3'; } } );
+      std::string settings( info );
+      const auto pool = connection_pool::create( static_cast< std::string&& >( settings ), { .initialize = [ & ]( connection& ) { sql.back() = '3'; } } );
+      TEST_ASSERT( settings == info );
+      settings = "taopq_unknown_option=1";
+      const auto storage = std::string( info ) + " taopq_unknown_option=1";
+      const auto prefix = std::string_view( storage ).substr( 0, info.size() );
+      TEST_ASSERT( connection_pool::create( prefix )->execute( "SELECT 42" ).as< int >() == 42 );
 
       // Validation and copying precede checkout, even for an already terminated view.
       TEST_ASSERT( pool->execute( std::string_view( sql ) ).as< int >() == 42 );

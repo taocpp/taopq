@@ -12,6 +12,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -53,6 +54,12 @@ namespace
    void run()
    {
       const auto info = internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+      auto storage = info + " taopq_unknown_option=1";
+      const auto prefix = std::string_view( storage ).substr( 0, info.size() );
+      const auto direct = connection::create( prefix );
+      auto from_view = connection::connect_start( prefix );
+      storage.assign( "taopq_unknown_option=1" );
+      TEST_ASSERT( internal::complete_attempt( from_view )->database() == direct->database() );
       const auto before = std::chrono::steady_clock::now();
       auto first = connection::connect_start( std::string( info ) );
       const auto after = std::chrono::steady_clock::now();

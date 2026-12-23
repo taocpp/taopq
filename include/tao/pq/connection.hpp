@@ -142,7 +142,7 @@ namespace tao::pq
       [[nodiscard]] static auto connect( const connection_parameters& parameters, decltype( &PQconnectdbParams ) open_connection ) -> PGconn*;
       void initialize();
 
-      static void validate_connection_info( std::string_view connection_info );
+      [[nodiscard]] static auto connect_start_impl( const char* connection_info ) -> connection_attempt;
 
       [[nodiscard]] auto escape_identifier( const std::string_view identifier ) const -> std::unique_ptr< char, decltype( &PQfreemem ) >;
       [[nodiscard]] auto quote_identifier_impl( std::span< const std::string_view > identifiers ) const -> std::string;
@@ -371,7 +371,10 @@ namespace tao::pq
       };
 
    public:
-      connection( const private_key /*unused*/, const std::string& connection_info );
+      connection( const private_key /*unused*/, const char* connection_info );
+      connection( const private_key key, const std::string& connection_info )
+         : connection( key, connection_info.c_str() )
+      {}
       connection( const private_key /*unused*/, const connection_parameters& parameters );
       connection( const private_key /*unused*/, std::unique_ptr< PGconn, decltype( &PQfinish ) > pgconn, std::chrono::steady_clock::time_point created_at );
 
@@ -380,15 +383,31 @@ namespace tao::pq
       void operator=( const connection& ) = delete;
       void operator=( connection&& ) = delete;
 
-      [[nodiscard]] static auto create( const std::string& connection_info ) -> std::shared_ptr< connection >;
+      template< text_type T >
+      [[nodiscard]] static auto create( T&& connection_info ) -> std::shared_ptr< connection >
+      {
+         return std::make_shared< connection >( private_key(), internal::checked_text( connection_info ).c_str() );
+      }
+
       [[nodiscard]] static auto create( const connection_parameters& parameters ) -> std::shared_ptr< connection >;
       [[nodiscard]] static auto create( std::initializer_list< connection_parameters::entry > entries ) -> std::shared_ptr< connection >;
 
-      [[nodiscard]] static auto create( const std::string& connection_info, std::chrono::steady_clock::time_point deadline ) -> std::shared_ptr< connection >;
+      template< text_type T >
+      [[nodiscard]] static auto create( T&& connection_info, const std::chrono::steady_clock::time_point deadline ) -> std::shared_ptr< connection >
+      {
+         internal::check_connect_deadline( deadline );
+         return finish_connect( connect_start( connection_info ), deadline );
+      }
+
       [[nodiscard]] static auto create( const connection_parameters& parameters, std::chrono::steady_clock::time_point deadline ) -> std::shared_ptr< connection >;
       [[nodiscard]] static auto create( std::initializer_list< connection_parameters::entry > entries, std::chrono::steady_clock::time_point deadline ) -> std::shared_ptr< connection >;
 
-      [[nodiscard]] static auto connect_start( const std::string& connection_info ) -> connection_attempt;
+      template< text_type T >
+      [[nodiscard]] static auto connect_start( T&& connection_info ) -> connection_attempt
+      {
+         return connect_start_impl( internal::checked_text( connection_info ).c_str() );
+      }
+
       [[nodiscard]] static auto connect_start( const connection_parameters& parameters ) -> connection_attempt;
       [[nodiscard]] static auto connect_start( std::initializer_list< connection_parameters::entry > entries ) -> connection_attempt;
 

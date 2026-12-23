@@ -440,9 +440,18 @@ namespace
       expect_exception< std::invalid_argument >( [ & ] { object.write( bytes, 1 ); } );
       expect_exception< std::invalid_argument >( [ & ] { object.write( nullptr ); } );
       expect_exception< std::invalid_argument >( [ & ] { object.write( missing ); } );
-      expect_exception< std::invalid_argument >( [ & ] { std::ignore = large_object::import_file( tr, nullptr ); } );
-      expect_exception< std::invalid_argument >( [ & ] { large_object::export_file( tr, id, nullptr ); } );
       char raw[] = { 'd', 'e' };
+      const auto reject_filename = [ & ]( auto&& filename ) {
+         expect_exception< std::invalid_argument >( [ & ] { std::ignore = large_object::import_file( tr, filename ); } );
+         expect_exception< std::invalid_argument >( [ & ] { large_object::export_file( tr, id, filename ); } );
+      };
+      const char padded_name[ 16 ] = "dummy.txt";
+      reject_filename( missing );
+      reject_filename( raw );
+      reject_filename( padded_name );
+      reject_filename( "x\0y" );
+      reject_filename( std::string( "x\0y", 3 ) );
+      reject_filename( std::string_view( "x\0y", 3 ) );
       expect_exception< std::invalid_argument >( [ & ] { object.write( raw ); } );
       expect_exception< std::invalid_argument >( [ & ] { object.write( "x\0y" ); } );
       conn.reset_log_handler();
@@ -751,12 +760,18 @@ namespace
       {
          const auto transaction = connection->transaction();
          const auto oid = tao::pq::large_object::create( transaction );
-         const char* filename = "dummy.txt";
+         std::string filename = "dummy.txt";
+         char input[ 32 ] = "dummy.txt";
+         {
+            tao::pq::large_object object( transaction, oid, std::ios_base::out );
+            object.write( "snapshot" );
+         }
          const auto log = std::make_shared< tao::pq::log >();
          std::vector< std::string > events;
          tao::pq::oid imported = tao::pq::oid::invalid;
          log->large_object.export_file.before = [ & ]( auto&, auto id ) {
             TEST_ASSERT( id == oid );
+            filename.clear();
             events.emplace_back( "export" );
          };
          log->large_object.export_file.result = [ & ]( auto&, int result ) {
@@ -764,6 +779,7 @@ namespace
          };
          log->large_object.import_file.before = [ & ]( auto&, auto requested ) {
             TEST_ASSERT( requested == tao::pq::oid::invalid );
+            input[ 0 ] = '\0';
             events.emplace_back( "import" );
          };
          log->large_object.import_file.result = [ & ]( auto&, auto id ) {
@@ -772,14 +788,19 @@ namespace
          };
          connection->set_log_handler( log );
          tao::pq::large_object::export_file( transaction, oid, filename );
-         const auto oid2 = tao::pq::large_object::import_file( transaction, filename );
+         const auto oid2 = tao::pq::large_object::import_file( transaction, input );
          TEST_ASSERT( oid != oid2 );
          TEST_ASSERT( imported == oid2 );
+         TEST_ASSERT( filename.empty() && input[ 0 ] == '\0' );
+         TEST_ASSERT( tao::pq::large_object( transaction, oid2, std::ios_base::in ).read< std::string >( 8 ) == "snapshot" );
          TEST_THROWS( tao::pq::large_object::export_file( transaction, oid, "" ) );
          TEST_THROWS( tao::pq::large_object::import_file( transaction, "" ) );
          TEST_ASSERT( imported == tao::pq::oid::invalid );
          TEST_ASSERT( events == std::vector< std::string >{ "export", "1", "import", "import result", "export", "-1", "import", "import result" } );
          connection->reset_log_handler();
+         const std::string_view path( "dummy.txt.suffix", 9 );
+         tao::pq::large_object::export_file( transaction, oid, path );
+         TEST_ASSERT( tao::pq::large_object::import_file( transaction, path ) != tao::pq::oid::invalid );
       }
 
       {

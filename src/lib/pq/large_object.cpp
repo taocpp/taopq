@@ -120,13 +120,10 @@ namespace tao::pq
       }
    }
 
-   auto large_object::import_file( const std::shared_ptr< transaction >& transaction, const char* filename, const oid desired_id ) -> oid
+   auto large_object::import_file_impl( const std::shared_ptr< transaction >& transaction, const char* filename, const oid desired_id ) -> oid
    {
       auto& conn = checked_connection( transaction );
       const auto keep_alive = transaction->shared_from_this();
-      if( !filename ) {
-         throw std::invalid_argument( "null large object filename" );
-      }
       const oid id = logged_call< &events::import_file >( conn, [ filename ]( PGconn* c, oid requested ) { return static_cast< oid >( lo_import_with_oid( c, filename, std::to_underlying( requested ) ) ); }, desired_id );
       if( id == oid::invalid ) {
          throw pq::error( std::format( "tao::pq::large_object::import_file() failed: {}", conn.error_message() ) );
@@ -134,13 +131,10 @@ namespace tao::pq
       return id;
    }
 
-   void large_object::export_file( const std::shared_ptr< transaction >& transaction, const oid id, const char* filename )
+   void large_object::export_file_impl( const std::shared_ptr< transaction >& transaction, const oid id, const char* filename )
    {
       auto& conn = checked_connection( transaction );
       const auto keep_alive = transaction->shared_from_this();
-      if( !filename ) {
-         throw std::invalid_argument( "null large object filename" );
-      }
       const auto result = logged_call< &events::export_file >( conn, [ filename ]( PGconn* c, oid target ) { return lo_export( c, std::to_underlying( target ), filename ); }, id );
       if( result == -1 ) {
          throw pq::error( std::format( "tao::pq::large_object::export_file() failed: {}", conn.error_message() ) );

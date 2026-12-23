@@ -127,12 +127,6 @@ namespace tao::pq
       }
    }
 
-   auto connection_pool::create( const std::string_view connection_info, connection_pool_options options ) -> std::shared_ptr< connection_pool >
-   {
-      pq::connection::validate_connection_info( connection_info );
-      return std::make_shared< connection_pool >( private_key(), std::string( connection_info ), std::move( options ) );
-   }
-
    auto connection_pool::create( const connection_parameters& parameters, connection_pool_options options ) -> std::shared_ptr< connection_pool >
    {
       return std::make_shared< connection_pool >( private_key(), parameters, std::move( options ) );

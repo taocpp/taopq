@@ -60,8 +60,8 @@ should pass a supported type directly. Let the compiler deduce the statement typ
 ### Text arguments
 
 The `tao::pq::text_type` concept is available from `<tao/pq/text_type.hpp>` and `<tao/pq.hpp>`.
-It constrains prepared statement names, the SQL argument of `prepare()`, column names, [notification channel names and payloads](Connection.md#channel-names) and each argument of `connection::password()`.
-Pass the original string, view, pointer or array directly. Temporary strings are valid for the duration of the call.
+It constrains [connection strings](Connection.md#creating-a-connection), [pool connection strings](Connection-Pool.md#creating-connection-pools), [large object filenames](Large-Object.md#importing-a-large-object), prepared statement names, the SQL argument of `prepare()`, column names, [notification channel names and payloads](Connection.md#channel-names) and each argument of `connection::password()`.
+Pass the original string, view, pointer or array directly. For types that only convert implicitly to text, supply an explicit `std::string` or `std::string_view`. Temporary strings are valid for the duration of the call.
 A `tao::pq::prepared` identifier satisfies `statement_type` but cannot be used as text.
 Bound [character array parameters](Parameter-Type-Conversion.md#zero-bytes-in-text) use the same array checks. A null character pointer used as a parameter binds SQL NULL.
 

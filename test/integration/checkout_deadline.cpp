@@ -11,6 +11,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -78,13 +79,15 @@ namespace
    {
       const auto parameters = internal::test_parameters( info );
       reject< timeout_reached >( [ & ] { return connection::create( info, expired ); } );
+      reject< timeout_reached >( [] { return connection::create( "x\0y", expired ); } );
       reject< timeout_reached >( [ & ] { return connection::create( parameters, expired ); } );
       reject< timeout_reached >( [] { return connection::create( { { "dbname", "invalid" } }, expired ); } );
       TEST_ASSERT( waits == 0 );
 
       const auto deadline = steady_clock::now() + 1min;
       next_wait = fault::interrupt;
-      const auto c = connection::create( info, deadline );
+      const auto storage = info + " taopq_unknown_option=1";
+      const auto c = connection::create( std::string_view( storage ).substr( 0, info.size() ), deadline );
       TEST_ASSERT( waits > 1 && c->deadline() == deadline && !c->timeout() );
       TEST_ASSERT( c->execute( "SELECT 42" ).as< int >() == 42 );
       c->reset_deadline();

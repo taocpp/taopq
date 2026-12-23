@@ -867,8 +867,8 @@ namespace tao::pq
       return open_connection( keywords.data(), values.data(), 0 );
    }
 
-   connection::connection( const private_key /*unused*/, const std::string& connection_info )
-      : m_pgconn( PQconnectdb( connection_info.c_str() ), &PQfinish ),
+   connection::connection( const private_key /*unused*/, const char* connection_info )
+      : m_pgconn( PQconnectdb( connection_info ), &PQfinish ),
         m_poll( internal::poll )
    {
       initialize();
@@ -908,19 +908,6 @@ namespace tao::pq
       }
    }
 
-   void connection::validate_connection_info( const std::string_view connection_info )
-   {
-      if( connection_info.contains( '\0' ) ) {
-         throw std::invalid_argument( "connection string contains a NUL character" );
-      }
-   }
-
-   auto connection::create( const std::string& connection_info ) -> std::shared_ptr< connection >
-   {
-      validate_connection_info( connection_info );
-      return std::make_shared< connection >( private_key(), connection_info );
-   }
-
    auto connection::create( const connection_parameters& parameters ) -> std::shared_ptr< connection >
    {
       return std::make_shared< connection >( private_key(), parameters );
@@ -939,12 +926,6 @@ namespace tao::pq
       return c;
    }
 
-   auto connection::create( const std::string& connection_info, const std::chrono::steady_clock::time_point deadline ) -> std::shared_ptr< connection >
-   {
-      internal::check_connect_deadline( deadline );
-      return finish_connect( connect_start( connection_info ), deadline );
-   }
-
    auto connection::create( const connection_parameters& parameters, const std::chrono::steady_clock::time_point deadline ) -> std::shared_ptr< connection >
    {
       internal::check_connect_deadline( deadline );
@@ -957,11 +938,10 @@ namespace tao::pq
       return finish_connect( connect_start( entries ), deadline );
    }
 
-   auto connection::connect_start( const std::string& connection_info ) -> connection_attempt
+   auto connection::connect_start_impl( const char* connection_info ) -> connection_attempt
    {
-      validate_connection_info( connection_info );
       const auto start = std::chrono::steady_clock::now();
-      return connection_attempt( PQconnectStart( connection_info.c_str() ), start );
+      return connection_attempt( PQconnectStart( connection_info ), start );
    }
 
    auto connection::connect_start( const connection_parameters& parameters ) -> connection_attempt

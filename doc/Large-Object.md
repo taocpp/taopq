@@ -26,13 +26,15 @@ namespace tao::pq
       static void remove( const std::shared_ptr< transaction >& transaction,
                           const oid id );
 
+      template< text_type T >
       static auto import_file( const std::shared_ptr< transaction >& transaction,
-                               const char* filename,
+                               T&& filename,
                                const oid desired_id = oid::invalid ) -> oid;
 
+      template< text_type T >
       static void export_file( const std::shared_ptr< transaction >& transaction,
                                const oid id,
-                               const char* filename );
+                               T&& filename );
 
       large_object( const std::shared_ptr< transaction >& transaction,
                     const oid id,
@@ -160,27 +162,33 @@ tao::pq::large_object::remove( tr, id );
 To [import➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-IMPORT) an operating system file as a large object, call
 
 ```c++
-static auto tao::pq::large_object::import_file( const std::shared_ptr<tao::pq::transaction>& transaction,
-                                                const char* filename,
-                                                const tao::pq::oid desired_id = tao::pq::oid::invalid ) -> tao::pq::oid;
+template< tao::pq::text_type T >
+auto tao::pq::large_object::import_file( const std::shared_ptr<tao::pq::transaction>& transaction,
+                                         T&& filename,
+                                         const tao::pq::oid desired_id = tao::pq::oid::invalid ) -> tao::pq::oid;
 ```
 
 If no desired oid is given, the server will return the oid that was assigned to the new large object.
 If you specify a desired oid and that oid is already used, or if any other error occurs, an exception will be thrown.
 
-`import_file()` reads a file on the client machine. Pass a NUL-terminated filename. A null filename throws `std::invalid_argument`.
+`import_file()` reads a file on the client machine. Both file operations accept [text arguments](Statement.md#text-arguments).
+They validate and copy the filename before logging or accessing the file. Changing the original storage in a callback cannot redirect the operation.
+A view supplies exactly its specified range. Invalid text throws `std::invalid_argument` without including the filename.
+A literal `nullptr` is rejected at compile time. A null pointer variable is rejected at runtime.
+An empty filename is passed to libpq, which reports file errors through `tao::pq::error`.
 
 ## Exporting a Large Object
 
 To [export➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-EXPORT) a large object into an operating system file, call
 
 ```c++
-static void tao::pq::large_object::export_file( const std::shared_ptr<tao::pq::transaction>& transaction,
+template< tao::pq::text_type T >
+void tao::pq::large_object::export_file( const std::shared_ptr<tao::pq::transaction>& transaction,
                                                 const tao::pq::oid id,
-                                                const char* filename );
+                                                T&& filename );
 ```
 
-`export_file()` writes a file on the client machine. Pass a NUL-terminated filename. A null filename throws `std::invalid_argument`. If an error occurs an exception will be thrown.
+`export_file()` writes a file on the client machine and uses the same [filename validation and copying rules](#importing-a-large-object) as `import_file()`.
 
 ## Opening an Existing Large Object
 

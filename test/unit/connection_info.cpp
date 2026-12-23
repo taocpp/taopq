@@ -4,6 +4,7 @@
 
 #include "utils/macros.hpp"
 
+#include <chrono>
 #include <concepts>
 #include <stdexcept>
 #include <string>
@@ -22,6 +23,8 @@ namespace
    static_assert( std::copyable< connection_parameters > );
    static_assert( requires( const connection_parameters& params, connection_pool_options options ) {
       connection::create( {} );
+      connection::create( {}, std::chrono::steady_clock::now() );
+      connection::connect_start( {} );
       connection::create( { { "dbname", "test" } } );
       connection::create( { { "host", "localhost" }, { "dbname", "test" } } );
       connection::create( params );
@@ -79,13 +82,27 @@ namespace
 
 auto main() -> int
 {
-   using namespace std::string_literals;
+   using namespace std::string_view_literals;
    check_parameters();
    // An unknown option also prevents a network attempt if validation regresses.
-   for( const auto& info : { "taopq_unknown_option=secret\0dbname=test"s, "taopq_unknown_option=secret\0"s } ) {
+   const auto reject = []( auto&& info ) {
       check_invalid( [ & ] { (void)tao::pq::connection::create( info ); } );
+      check_invalid( [ & ] { (void)tao::pq::connection::create( info, std::chrono::steady_clock::time_point::max() ); } );
+      check_invalid( [ & ] { (void)tao::pq::connection::connect_start( info ); } );
       check_invalid( [ & ] { (void)tao::pq::connection_pool::create( info ); } );
-   }
+   };
+   const char* missing = nullptr;
+   char raw[] = { 'x', 'y' };
+   const char padded[ 32 ] = "taopq_unknown_option=secret";
+   reject( missing );
+   reject( raw );
+   reject( padded );
+   reject( "taopq_unknown_option=secret\0dbname=test" );
+   reject( "taopq_unknown_option=secret\0dbname=test"sv );
+   reject( std::string( "taopq_unknown_option=secret\0"sv ) );
+   char buffer[ 32 ] = "dbname=test";
+   TEST_ASSERT( tao::pq::connection_pool::create( buffer )->empty() );
+   TEST_ASSERT( tao::pq::connection_pool::create( std::string_view{} )->empty() );
    TEST_ASSERT( tao::pq::connection_pool::create( "" )->empty() );
    TEST_ASSERT( tao::pq::connection_pool::create( "dbname=test" )->empty() );
    return 0;

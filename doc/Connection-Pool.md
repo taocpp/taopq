@@ -81,7 +81,8 @@ namespace tao::pq
       : public std::enable_shared_from_this< connection_pool >
    {
    public:
-      static auto create( std::string_view connection_info, connection_pool_options options = {} )
+      template< text_type T >
+      static auto create( T&& connection_info, connection_pool_options options = {} )
          -> std::shared_ptr< connection_pool >;
       static auto create( const connection_parameters& parameters, connection_pool_options options = {} )
          -> std::shared_ptr< connection_pool >;
@@ -165,13 +166,20 @@ See [statement types](Statement.md#statement-types) for the accepted SQL and pre
 A connection pool is created by calling `tao::pq::connection_pool`'s static `create()`-method.
 
 ```c++
-auto tao::pq::connection_pool::create( std::string_view connection_info,
+template< tao::pq::text_type T >
+auto tao::pq::connection_pool::create( T&& connection_info,
                                        tao::pq::connection_pool_options options = {} )
     -> std::shared_ptr< tao::pq::connection_pool >;
 ```
 
-The pool copies the [connection string➚](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING), URI or [structured connection parameters](Connection.md#structured-connection-parameters) for every new connection it opens.
-An empty string uses libpq defaults. As with [direct connections](Connection.md), a NUL character in the string causes `create()` to throw `std::invalid_argument` immediately, even though the pool opens connections lazily. The exception message omits the connection string.
+At creation the pool copies the [connection string➚](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING), URI or [structured connection parameters](Connection.md#structured-connection-parameters) and reuses its copy for every new connection.
+The [text argument rules](Statement.md#text-arguments) apply even though the pool opens connections lazily.
+Invalid text throws `std::invalid_argument` immediately. The validation message omits the connection string.
+An empty string uses libpq defaults. The pool copies exactly the supplied view range and leaves even an rvalue string unchanged.
+You can change or destroy the original storage as soon as `create()` returns.
+
+If you take the address of the text factory, use `const std::string_view&` in place of the previous by-value `std::string_view` parameter.
+For a pointer and a length, pass `std::string_view( data, size )` explicitly so the template can deduce the argument type.
 
 ```c++
 const auto pool = tao::pq::connection_pool::create( {
