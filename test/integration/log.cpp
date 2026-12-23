@@ -228,7 +228,7 @@ namespace
       next->connection.send_query.result = [ & ]( auto&, int ) { events.emplace_back( "next result" ); };
       next->connection.set_single_row_mode.before = [ &conn ]( auto& ) { conn->reset_log_handler(); };
       next->connection.set_single_row_mode.result = [ & ]( auto&, int result ) {
-         TEST_ASSERT( result == 0 );
+         TEST_ASSERT( result == 1 );
          events.emplace_back( "reset result" );
       };
       std::weak_ptr< tao::pq::log > original;
@@ -248,9 +248,15 @@ namespace
       TEST_ASSERT( events == std::vector< std::string >{ "send", "original result", "next result" } );
 
       events.clear();
-      TEST_THROWS( conn->direct()->set_single_row_mode() );
+      {
+         const auto tr = conn->direct();
+         tr->send( "SELECT 3" );
+         tr->set_single_row_mode();
+         TEST_ASSERT( tr->get_result().as< int >() == 3 );
+         TEST_ASSERT( tr->get_result().empty() );
+      }
       TEST_ASSERT( !conn->log_handler() );
-      TEST_ASSERT( events == std::vector< std::string >{ "reset result" } );
+      TEST_ASSERT( events == std::vector< std::string >{ "next result", "reset result" } );
 
       // Replace the logger inside a nested poll and force one retry.
       events.clear();
@@ -346,8 +352,7 @@ namespace
       {
          const auto tr = conn->direct();
          TEST_THROWS( tr->set_single_row_mode() );
-         TEST_ASSERT( events == std::vector< std::string >{ "single", "single 0" } );
-         events.clear();
+         TEST_ASSERT( events.empty() );
          tr->send( "SELECT 42" );
          TEST_THROWS( conn->prepare( "log_prepare", "SELECT 42" ) );
          TEST_THROWS( conn->describe( log_prepare ) );
@@ -363,7 +368,7 @@ namespace
          tr->set_chunk_mode( 2 );
          TEST_ASSERT( tr->get_result().size() == 2 );
          TEST_ASSERT( tr->get_result().empty() );
-         TEST_ASSERT( events == std::vector< std::string >{ "chunk", "chunk 0", "chunk", "chunk 1" } );
+         TEST_ASSERT( events == std::vector< std::string >{ "chunk", "chunk 1" } );
       }
       events.clear();
       conn->deallocate( log_prepare );
@@ -530,7 +535,7 @@ namespace
          try {
             std::rethrow_exception( cleanup_error );
          }
-         catch( const tao::pq::connection_error& ) {
+         catch( const std::logic_error& ) {
          }
       }
 

@@ -142,8 +142,8 @@ namespace
          expect< interrupted >( [ & ] { return tr->get_result(); } );
          c.reset_poll_callback();
          check_pending( *tr );
-         expect< connection_error >( [ & ] { tr->execute( "SELECT 0" ); } );
-         expect< connection_error >( [ & ] { c.prepare( "busy", "SELECT 0" ); } );
+         expect< std::logic_error >( [ & ] { tr->execute( "SELECT 0" ); } );
+         expect< std::logic_error >( [ & ] { c.prepare( "busy", "SELECT 0" ); } );
          TEST_ASSERT( tr->get_result().as< int >() == 42 );
          tr->commit();
       }

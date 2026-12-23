@@ -116,9 +116,9 @@ namespace
       c.exit_pipeline_mode();
       const auto tr = c.transaction();
       tr->send( "SELECT 42" );
-      expect< connection_error >( [ & ] { return c.prepare_start( "p", "SELECT 0" ); } );
-      expect< connection_error >( [ & ] { return c.describe_start( "p" ); } );
-      expect< connection_error >( [ & ] { return c.deallocate_start( "p" ); } );
+      expect< std::logic_error >( [ & ] { return c.prepare_start( "p", "SELECT 0" ); } );
+      expect< std::logic_error >( [ & ] { return c.describe_start( "p" ); } );
+      expect< std::logic_error >( [ & ] { return c.deallocate_start( "p" ); } );
       TEST_ASSERT( tr->get_result().as< int >() == 42 );
       auto child_start = tr->subtransaction_start();
       expect( [ & ] { return c.prepare_start( "p", "SELECT 1" ); } );

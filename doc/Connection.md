@@ -761,7 +761,7 @@ Recursive polling from a callback throws `std::logic_error` and leaves the outer
 **Completion and failure.** Moving transfers ownership. Success and terminal exceptions consume the attempt.
 Using a moved-from or consumed attempt throws `std::logic_error`.
 
-* Invalid arguments, pipeline mode and local allocation failures before submission leave existing work untouched. A closed connection or pending query results raise `connection_error`. You can still read a pending query through its original owner.
+* Invalid arguments, pipeline mode and local allocation failures before submission leave existing work untouched. A closed connection raises `connection_error`. Pending query results raise `std::logic_error`. You can still read a pending query through its original owner.
 * A fully consumed server error raises the usual [SQLSTATE exception](Error-Handling.md). The connection remains usable, subject to rollback of an aborted transaction. Describing a missing statement fails and deallocating a missing statement succeeds.
 * A communication failure, missing result or malformed response closes the connection. Destroying or overwriting an unfinished attempt also closes it without waiting, even if the server may have completed the command.
 * If completion releases the last owner of a database transaction or savepoint, taoPQ closes the connection to avoid a blocking automatic rollback. Keep the transaction alive and [finish it explicitly](Transaction.md#nonblocking-transaction-control).
@@ -1338,6 +1338,7 @@ See each operation's documentation for abandonment and recovery, especially [com
 
 **Migration.** Replace attempt-level `socket()` and `wait_for_write()` with `interest()`. For connection and cancellation attempts, move the first `poll()` ahead of the first wait.
 Manual queries and pipelines still use `connection::socket()`, `flush()`, `consume_input()` and `try_get_result()`.
+`connection::socket()` returns a borrowed descriptor owned by libpq. It throws `tao::pq::connection_error` if no descriptor is available, including after closure.
 
 ### Readiness and event triggering
 

@@ -170,7 +170,7 @@ namespace
       {
          const auto tr = conn.transaction();
          TEST_THROWS( tr->execute( "SELECT 1 / 0" ) );
-         check_rejected< error >( tr );
+         check_rejected< std::logic_error >( tr );
          tr->rollback();
          TEST_ASSERT( conn.is_idle() );
       }
@@ -252,7 +252,7 @@ namespace
       catch( const error& e ) {
          TEST_ASSERT( std::string_view( e.what() ).starts_with( "tao::pq::large_object::close() failed:" ) );
       }
-      check_rejected_io< error >( object );
+      check_rejected_io< std::logic_error >( object );
       tr->rollback();
       object.close();
    }
@@ -375,7 +375,7 @@ namespace
       // Invalidate the destination to force lo_close() itself to fail.
       large_object::remove( child, id );
       expect_exception< error >( [ & ] { target = std::move( source ); } );
-      check_rejected_io< error >( target );
+      check_rejected_io< std::logic_error >( target );
       child->rollback();
 
       TEST_ASSERT( source.tell() == 7 );
@@ -690,7 +690,7 @@ namespace
                transfer();
                TEST_FAILED;
             }
-            catch( const tao::pq::error& e ) {
+            catch( const std::length_error& e ) {
                TEST_ASSERT( std::string_view( e.what() ) == "large object transfer size exceeds integer range" );
             }
          };

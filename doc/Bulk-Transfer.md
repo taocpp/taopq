@@ -230,7 +230,7 @@ When you catch an exception while the reader is still alive, the next step depen
 |---|---|
 | Malformed text row (`tao::pq::result_error`) | The reader discards the failed row. You can read the next row or cancel the transfer. |
 | Field conversion (`tao::pq::conversion_error`) | The parsed row remains available. Inspect it with `row()` or try another conversion before advancing. |
-| Typed access to binary COPY (`tao::pq::result_error`) | The binary stream is unchanged. Continue with [raw reads](#reading-binary-copy-data). |
+| Typed access to binary COPY (`std::logic_error`) | The binary stream is unchanged. Continue with [raw reads](#reading-binary-copy-data). |
 | PostgreSQL reports an error at the end of COPY | The reader releases its transaction guard. Roll back an aborted transaction or savepoint before continuing. |
 | Invalid [COPY completion tag](#finishing-a-transfer) (`tao::pq::result_error`) | The reader is finished and has released its transaction guard. The connection remains usable after the complete response has been consumed. |
 
@@ -344,7 +344,7 @@ for( auto chunk = reader.get_raw_data(); !chunk.empty(); chunk = reader.get_raw_
 }
 ```
 
-During binary COPY, `get_row()`, iteration and container conversion throw `tao::pq::result_error` before fetching data.
+During binary COPY, `get_row()`, iteration and container conversion throw `std::logic_error` before fetching data.
 Calling `parse_row()` on a buffered binary chunk throws the same exception and leaves the view and its bytes intact.
 With no buffered data, `parse_row()` still returns `false`. You can continue reading raw bytes after a rejected typed operation.
 `has_row()` remains false and `fields()` stays empty because both describe decoded fields.
@@ -411,7 +411,7 @@ while( true ) {
 
 The last row can precede completion. Continue reading until the terminal result to observe late errors.
 Use `row()`, `fields()`, `has_row()` and `parse_row()` as with the synchronous reader.
-Raw reads support CSV and binary COPY. Typed reads require the [default text format](#copy-format-and-encoding).
+Raw reads support CSV and binary COPY. For binary COPY, `try_get_row()` and parsing a buffered chunk with `parse_row()` throw `std::logic_error` without consuming data. Typed reads require the [default text format](#copy-format-and-encoding).
 Malformed text discards the affected row. A field conversion failure leaves the row available.
 
 Rows, fields, spans and raw bytes borrow the transfer's storage. Moving the handle preserves them.

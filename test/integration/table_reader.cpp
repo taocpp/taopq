@@ -427,7 +427,7 @@ namespace
             operation();
             TEST_FAILED;
          }
-         catch( const tao::pq::result_error& e ) {
+         catch( const std::logic_error& e ) {
             TEST_ASSERT( std::string_view( e.what() ) == "typed COPY reading requires text format" );
             TEST_ASSERT( !reader.has_row() );
             TEST_ASSERT( reader.fields().empty() );

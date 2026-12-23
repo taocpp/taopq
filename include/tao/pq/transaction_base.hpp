@@ -82,6 +82,7 @@ namespace tao::pq
       using native_result = std::unique_ptr< PGresult, decltype( &PQclear ) >;
 
       void check_order() const;
+      void check_pending_result( bool allow_sync ) const;
       [[nodiscard]] auto read_result( native_result result, const internal::deadline* end ) -> native_result;
 
       void send_params( const internal::statement statement,

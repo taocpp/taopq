@@ -336,13 +336,13 @@ The [event loop](Connection.md#event-loop) drives outgoing data with `flush()` a
 | SQL exception | PostgreSQL reported an error. For a complete response the exception carries the same SQLSTATE and diagnostics as `get_result()`. |
 
 **An empty result and an incomplete response are different.** A query returning zero rows still produces an engaged optional.
-Calling without a pending result throws `tao::pq::error`. Calling on a finished or out-of-order transaction throws `std::logic_error`.
+Both `get_result()` and `try_get_result()` throw `std::logic_error` if no result or sync marker is pending or the transaction is finished or out of order.
 Keep track of how many responses you expect, including pipeline synchronization markers.
 
 An ordinary command result is provisional until the end of its response. For example, a deferred constraint can fail after PostgreSQL reports the affected row count.
 taoPQ retains the native result between calls and reports a late error in place of success. Keep the transaction alive even if [`is_busy()`](Connection.md#checking-status) returned false.
 Outside pipeline mode, the response remains pending until taoPQ delivers the result or reports its error.
-Even if libpq has already parsed `ReadyForQuery`, a second `send()` or `execute()`, prepared statement management and entering pipeline mode throw `tao::pq::connection_error`.
+Even if libpq has already parsed `ReadyForQuery`, a second `send()` or `execute()`, prepared statement management and entering pipeline mode throw `std::logic_error`.
 Starting a child transaction or COPY, committing and accessing a large object in a database transaction throw `std::logic_error`.
 These checks preserve the pending response. Continue reading it through the same transaction, or roll back the enclosing database transaction or savepoint.
 A [direct transaction](#direct-transactions) must finish reading before either explicit finish operation.
@@ -361,6 +361,10 @@ Blocking `get_result()` retains its existing COPY recovery behaviour.
 ### Streaming Query Results
 
 For a query that returns many rows, call `set_single_row_mode()` immediately after `send()` and before reading from the connection. Each call to `get_result()` returns one row until an empty result marks successful completion. To receive up to `rows` rows per result instead, call `set_chunk_mode(rows)` after `send()`. Pass a positive chunk size.
+
+A nonpositive chunk size throws `std::invalid_argument`. Both mode setters throw `std::logic_error` if there is no pending query or a synchronization marker is next.
+These checks run before the native mode call and its logging callbacks. You can correct the size and retry without resending the query.
+If libpq rejects a mode change for a pending query, taoPQ throws `tao::pq::error`.
 
 ```c++
 auto tr = connection->direct();
@@ -515,7 +519,7 @@ For example, a deferred unique constraint can cause `consume_sync()` or `get_res
 **The synchronization marker remains pending.** Call `consume_sync()` again or read the marker with `get_result()` before processing the next group.
 The same rule applies to `consume_pipeline_sync()` when managing pipeline mode manually.
 
-If results or markers are pending, `finish()` or manual `exit_pipeline_mode()` throws `tao::pq::connection_error` and leaves the pipeline active. Consume the remaining results and synchronization points, then retry. Once `finish()` succeeds, further calls to it have no effect.
+If results or markers are pending, `finish()` or manual `exit_pipeline_mode()` throws `std::logic_error` and leaves the pipeline active. Consume the remaining results and synchronization points, then retry. Once `finish()` succeeds, further calls to it have no effect.
 
 The pipeline destructor attempts to exit pipeline mode without sending a synchronization point. If it cannot exit, it closes the connection.
 Keep an explicit database transaction alive until after `finish()`. With `connection->transaction()->pipeline()`, the pipeline owns the only reference to its parent, so finishing or destroying it [closes the connection](#transaction-destruction) to avoid waiting for rollback.
@@ -526,7 +530,7 @@ After using single-row or chunked mode **outside a pipeline**, finish a regular 
 Even after you read the entire stream, libpq can carry the streaming mode into the first pipelined query and split its result into several parts.
 taoPQ enforces this rule on all supported libpq versions, including when a streamed query ends with an error.
 
-While results are pending, pipeline entry still throws `tao::pq::connection_error`. Once the stream is complete, `tr->pipeline()`, `connection->pipeline()` and `connection->enter_pipeline_mode()` throw `std::logic_error` if the streaming mode remains set.
+While results are pending, pipeline entry throws `std::logic_error`. Once the stream is complete, `tr->pipeline()`, `connection->pipeline()` and `connection->enter_pipeline_mode()` throw `std::logic_error` if the streaming mode remains set.
 Rejection leaves the connection, current transaction and pending results unchanged. taoPQ sends no SQL and does not wait for socket readiness.
 
 Any regular query you already need can clear the setting. For example, after reading the final stream result, you can use the same transaction synchronously.
@@ -578,7 +582,7 @@ With manual pipeline management, use `connection::send_flush_request()`.
 [libpq](https://www.postgresql.org/docs/17/libpq-pipeline-mode.html) can buffer the request itself. `get_result()` drives the client flush and waits using the regular timeout. In a custom event loop, drive `connection::flush()` as usual.
 A flush request has no result of its own. It neither commits an implicit transaction nor recovers an aborted pipeline.
 Always send and consume a synchronization point before finishing the group, even after reading the last query result.
-If you call `finish()` or `exit_pipeline_mode()` with commands sent since the last sync, taoPQ throws `tao::pq::connection_error` and leaves the pipeline active.
+If you call `finish()` or `exit_pipeline_mode()` with commands sent since the last sync, taoPQ throws `std::logic_error` and leaves the pipeline active.
 You can still synchronize, consume pending results and finish. Abandoning an unsynchronized pipeline closes its connection so the next borrower cannot inherit unfinished work.
 
 Calling either flush-request method outside pipeline mode, on a finished pipeline or during notice or notification delivery throws `std::logic_error`.

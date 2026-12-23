@@ -7,6 +7,10 @@ Choose a more specific handler when your application can respond to that failure
 
 | Failure | Exception to catch |
 |---|---|
+| Invalid argument value | `std::invalid_argument` |
+| Excessive size or count | `std::length_error` |
+| Invalid index | `std::out_of_range` |
+| Operation unavailable in the current state | [`std::logic_error`](#standard-exceptions) |
 | Connection establishment fails without a SQLSTATE | `tao::pq::connection_error` |
 | libpq reports a failed flush or input read without a retained server error | [`tao::pq::connection_error`](#transport-failures) |
 | PostgreSQL reports SQLSTATE class `08` | `tao::pq::connection_exception` |
@@ -18,7 +22,7 @@ Choose a more specific handler when your application can respond to that failure
 | The default polling function reports a network failure | `tao::pq::network_error` |
 | The operation reaches its polling or absolute deadline | `tao::pq::timeout_reached` |
 | A bounded pool has no available capacity | [`tao::pq::pool_exhausted`](#pool-exhaustion) |
-| A libpq error result has no usable SQLSTATE | `tao::pq::error` |
+| Other operational failure, including a libpq error result without a usable SQLSTATE | `tao::pq::error` |
 | The outcome of a commit is uncertain | [`tao::pq::transaction_outcome_unknown`](#taopqtransaction_outcome_unknown) |
 
 A handler for `tao::pq::error` covers the library exceptions above. Standard exceptions and exceptions propagated from application code can also reach the caller.
@@ -68,7 +72,15 @@ taoPQ uses standard exceptions for errors it detects in arguments and API usage.
 | `std::invalid_argument` | Invalid [text argument](Statement.md#text-arguments), [notification channel name](Connection.md#channel-names) or prepared statement name, non-ASCII `char` parameter, unterminated character array, embedded NUL in a text parameter or connection string, invalid pool limits, zero-width slice or wrong number of columns in a [typed COPY insert](Bulk-Transfer.md#writing-rows) |
 | `std::length_error` | Excessive parameter count, oversized parameter or negative binary parameter length |
 | `std::out_of_range` | Invalid index passed to `at()`, unknown column name or slice outside the row |
-| `std::logic_error` | Using a moved-from, consumed or expired [cancellation handle](Connection.md#query-cancellation), recursive mutation of a [dynamic parameter list](Statement.md#dynamic-parameters), incorrect transaction order, invalid [transaction start state](Transaction.md#construction-and-failure-guarantees), committing with pending results or an aborted savepoint, starting COPY in pipeline mode, recursively advancing or cancelling a [COPY reader](Bulk-Transfer.md#reader-callbacks), accessing a [COPY row](Bulk-Transfer.md#row-access-and-bounds) when none is available, inserting into a finished writer or using typed inserts during binary COPY |
+| `std::logic_error` | Using a moved-from, consumed or expired [cancellation handle](Connection.md#query-cancellation), recursive mutation of a [dynamic parameter list](Statement.md#dynamic-parameters), incorrect transaction order, invalid [transaction start state](Transaction.md#construction-and-failure-guarantees), committing with pending results or an aborted savepoint, starting COPY in pipeline mode, recursively advancing or cancelling a [COPY reader](Bulk-Transfer.md#reader-callbacks), accessing a [COPY row](Bulk-Transfer.md#row-access-and-bounds) when none is available, inserting into a finished writer or using typed reads or writes during binary COPY |
+
+**Migration.** Pending results now cause `std::logic_error` when they prevent another command, prepared statement management or a pipeline mode change. Keep the owner alive and finish reading the response. For premature pipeline exit, queue any missing synchronization point and consume all results and markers before retrying.
+Reading without a pending result, selecting a streaming mode without a pending query, using typed binary COPY reads and accessing large objects in an aborted transaction also raise `std::logic_error`.
+Nonpositive chunk sizes raise `std::invalid_argument` and oversized large object transfers raise `std::length_error`.
+
+These local errors previously raised exceptions derived from `tao::pq::error`. Handlers for `tao::pq::error` or `std::runtime_error` no longer catch them, and standard exceptions have no `location()`.
+Catch `std::invalid_argument`, `std::length_error` and `std::out_of_range` before their base `std::logic_error` if you need to distinguish them.
+A missing connection socket now raises `tao::pq::connection_error`, which remains catchable as `tao::pq::error`.
 
 Conflicting [pipeline ownership](Transaction.md#pipeline-ownership) and attempts to consume a synchronization marker before it is due throw `std::logic_error`.
 This includes calling `consume_sync()` without queuing a marker, which previously threw `tao::pq::error`. Pending results remain available.
@@ -99,10 +111,10 @@ These rules apply to the operation in which the exception occurs. For example, a
 
 Catch `tao::pq::error` after any more specific handlers. taoPQ throws this base type directly for the following operational failures.
 
-* An empty query or a missing or unexpected result.
-* Failure to enable single-row or chunked mode.
+* An empty query or a missing or unexpected result for a submitted command.
+* Native failure to enable single-row or chunked mode for a pending query.
 * A statement that returns ordinary rows when a COPY operation was expected, or an unexpected `COPY TO STDOUT`.
-* [Large object](Large-Object.md) operation failures, oversized transfers and short writes.
+* [Large object](Large-Object.md) operation failures and short writes.
 
 These failures previously threw `std::runtime_error` directly. Existing handlers for `std::runtime_error` still catch them because `tao::pq::error` derives from it.
 The message is available through `what()`. [Error verbosity and context](Connection.md#error-verbosity-and-context) control libpq formatting without changing structured diagnostic fields. Only `tao::pq::sql_error` and its subclasses carry a SQLSTATE.
@@ -116,7 +128,6 @@ Exhausting the connection's internal savepoint identifiers also throws `tao::pq:
 The [explicit result assertions](Result.md#explicit-result-assertions) throw the same exception when the returned row count, column count or affected row count differs from the expected count.
 If the statement reports no affected row count, `expect_rows_affected()` throws `std::logic_error` just like `rows_affected()`.
 It also reports malformed [text COPY rows](Bulk-Transfer.md#reading-rows), including invalid escape sequences and unexpected field counts.
-Attempting to decode [binary COPY data](Bulk-Transfer.md#reading-binary-copy-data) as typed rows throws the same exception without consuming the bytes.
 An unexpected command tag or invalid row count on [COPY completion](Bulk-Transfer.md#finishing-a-transfer) raises `result_error` in `table_writer::commit()`, the final read or `table_reader::cancel()` when COPY completed before cancellation.
 Its subclass `tao::pq::conversion_error` covers failures to convert individual values, including array elements and COPY fields.
 For [COPY recovery](Bulk-Transfer.md#recovering-from-read-errors), a failed field conversion leaves the parsed row available for inspection. A malformed text row is discarded.
@@ -499,7 +510,7 @@ Previously a failed flush threw the less specific `tao::pq::error`, and manual I
 If taoPQ has already received a server error with a valid SQLSTATE for the response it is finishing, it preserves the typed exception and structured diagnostics when further I/O fails. The connection is still closed.
 libpq can defer a write error to receive a more informative server response. Continue reading results after a successful flush. taoPQ does not issue extra reads to search for diagnostics after an explicit I/O failure.
 
-Check `is_open()` before attempting recovery. A complete SQL error response can leave the connection usable, and a rejected operation such as sending a second command with pending results can throw `connection_error` without closing it.
+Check `is_open()` before attempting recovery. A complete SQL error response can leave the connection usable. Check the transaction status to determine whether rollback is needed.
 Failures from the default operating-system polling function still raise `network_error`. Application polling exceptions and [commit outcomes](#taopqtransaction_outcome_unknown) retain their existing handling.
 
 ### Migrating connection error handlers

@@ -80,7 +80,7 @@ namespace tao::pq
    void table_reader::check_text_format() const
    {
       if( m_binary && m_transaction ) {
-         throw result_error( "typed COPY reading requires text format" );
+         throw std::logic_error( "typed COPY reading requires text format" );
       }
    }
 

@@ -6,6 +6,7 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <stdexcept>
 #include <string_view>
 #include <tuple>
 #include <typeinfo>
@@ -14,14 +15,15 @@
 
 namespace
 {
+   template< typename Exception = tao::pq::error >
    void check_error( const std::string_view message, const auto& operation )
    {
       try {
          operation();
          TEST_FAILED;
       }
-      catch( const tao::pq::error& e ) {
-         TEST_ASSERT( typeid( e ) == typeid( tao::pq::error ) );
+      catch( const Exception& e ) {
+         TEST_ASSERT( typeid( e ) == typeid( Exception ) );
          TEST_ASSERT( !std::string_view( e.what() ).empty() );
          if( !message.empty() ) {
             TEST_ASSERT( e.what() == message );
@@ -117,9 +119,9 @@ namespace
       // An empty prefix must not execute the query at data().
       const auto prefix = std::string_view( "SELECT 1" ).substr( 0, 0 );
       check_error( "unexpected empty query", [ & ] { connection->execute( prefix ); } );
-      check_error( "unable to obtain result", [ & ] { std::ignore = connection->direct()->get_result(); } );
-      check_error( "unable to switch to single row mode", [ & ] { connection->direct()->set_single_row_mode(); } );
-      check_error( "unable to switch to chunk mode", [ & ] { connection->direct()->set_chunk_mode( 2 ); } );
+      check_error< std::logic_error >( "no pending result", [ & ] { std::ignore = connection->direct()->get_result(); } );
+      check_error< std::logic_error >( "no pending query", [ & ] { connection->direct()->set_single_row_mode(); } );
+      check_error< std::logic_error >( "no pending query", [ & ] { connection->direct()->set_chunk_mode( 2 ); } );
       check_error( "expected COPY TO statement", [ & ] { tao::pq::table_reader reader( connection->direct(), "SELECT 1" ); } );
       check_error( "expected COPY FROM statement", [ & ] { tao::pq::table_writer writer( connection->direct(), "SELECT 1" ); } );
       check_error( "unexpected empty query", [ & ] { tao::pq::table_writer writer( connection->direct(), "" ); } );

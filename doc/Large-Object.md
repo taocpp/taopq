@@ -92,7 +92,7 @@ They leave pending results and active transfers untouched when validation fails.
 | Descriptor operation on a closed or moved-from object | `std::logic_error` |
 | Direct, completed or non-current transaction | `std::logic_error` |
 | Pending results, active COPY, pipeline mode or no database transaction | `std::logic_error` |
-| Aborted database transaction | `tao::pq::error` |
+| Aborted database transaction | `std::logic_error` |
 | Lost connection | `tao::pq::connection_error` |
 
 The static functions borrow the transaction for the call. An open `large_object` shares ownership of the transaction object.
@@ -217,7 +217,7 @@ Repeated calls after a successful close have no effect. Closing a moved-from obj
   Descriptor operations after transaction completion throw `std::logic_error`, even if another transaction has since opened a descriptor with the same number.
   Use taoPQ's transaction methods to end transactions. Manually ending and restarting a transaction through SQL can make a stale descriptor indistinguishable from a new one.
 * While a child transaction, pipeline, COPY operation or pending result prevents closing, `close()` throws `std::logic_error`. Finish that work and retry the close.
-* An aborted transaction or a failed `lo_close()` raises `tao::pq::error`. If the transaction is aborted, roll it back before retrying.
+* An aborted transaction raises `std::logic_error`. Roll it back before retrying. A native `lo_close()` failure raises `tao::pq::error`.
 
 The destructor attempts the same cleanup and suppresses exceptions. Closing a descriptor does not consume pending results.
 Releasing the last owner of a transaction still triggers its usual transaction cleanup.
@@ -270,7 +270,7 @@ lo.write( buffer, sizeof( buffer ) );       // 8 bytes
 lo.write( std::string_view( "a\0b", 3 ) );  // 3 bytes
 ```
 
-Each write accepts up to `INT_MAX` bytes. Larger requests throw `tao::pq::error` before calling libpq.
+Each write accepts up to `INT_MAX` bytes. Larger requests throw `std::length_error` before calling libpq.
 If libpq reports a short write, taoPQ throws `tao::pq::error` with the actual and requested byte counts.
 Some data may already have been written. Roll back the transaction to discard it.
 
@@ -304,7 +304,7 @@ The method template returns an object of type `T` sized to the bytes actually re
 * `std::string`
 * [`tao::pq::binary`](Binary-Data.md) aka `std::vector<std::byte>`
 
-All read overloads reject requests larger than `INT_MAX` bytes with `tao::pq::error` before allocating a destination or calling libpq.
+All read overloads reject requests larger than `INT_MAX` bytes with `std::length_error` before allocating a destination or calling libpq.
 Use multiple calls to read or write larger objects.
 
 If an error occurs an exception will be thrown.

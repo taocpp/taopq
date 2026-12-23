@@ -420,10 +420,10 @@ namespace
       forbid_wait( c );
       auto reader = table_reader::start( c.direct(), "COPY (VALUES (7), (42)) TO STDOUT (FORMAT binary)" );
       ready( reader );
-      expect< result_error >( [ & ] { return reader.try_get_row(); } );
+      expect< std::logic_error >( [ & ] { return reader.try_get_row(); } );
       std::string bytes;
       for( auto data = raw( reader ); !data.empty(); data = raw( reader ) ) {
-         expect< result_error >( [ & ] { return reader.parse_row(); } );
+         expect< std::logic_error >( [ & ] { return reader.parse_row(); } );
          bytes += data;
       }
       auto writer = table_writer::start( c.direct(), "COPY nb_bin FROM STDIN (FORMAT binary)" );

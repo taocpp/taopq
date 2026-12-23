@@ -57,11 +57,30 @@ namespace tao::pq
       m_connection->send_params( statement, n_params, types, values, lengths, formats );
    }
 
+   void transaction_base::check_pending_result( const bool allow_sync ) const
+   {
+      if( !m_connection->is_open() ) {
+         m_connection->invalidate();
+         throw pq::connection_error( "connection closed before reading result" );
+      }
+      if( const auto& pipeline = m_connection->m_pipeline ) {
+         // A group with no commands left still has a synchronization marker.
+         if( pipeline->groups.empty() ? pipeline->pending != 0 : ( allow_sync || pipeline->groups.front() != 0 ) ) {
+            return;
+         }
+      }
+      else if( m_pending_result ) {
+         return;
+      }
+      throw std::logic_error( allow_sync ? "no pending result" : "no pending query" );
+   }
+
    void transaction_base::set_single_row_mode()
    {
       const internal::nonblocking_guard cleanup( m_connection );
       const auto keep_alive = shared_from_this();
       check_current_transaction();
+      check_pending_result( false );
       const auto set_mode = [ & ] { return PQsetSingleRowMode( m_connection->underlying_raw_ptr() ); };
       const auto result = internal::connection_log( m_connection->log_handler() ).call( &log::connection_t::set_single_row_mode, *m_connection, set_mode );
       if( result == 0 ) {
@@ -75,6 +94,10 @@ namespace tao::pq
       const internal::nonblocking_guard cleanup( m_connection );
       const auto keep_alive = shared_from_this();
       check_current_transaction();
+      if( rows <= 0 ) {
+         throw std::invalid_argument( "chunk size must be positive" );
+      }
+      check_pending_result( false );
       const auto set_mode = [ & ] { return PQsetChunkedRowsMode( m_connection->underlying_raw_ptr(), rows ); };
       const auto result = internal::connection_log( m_connection->log_handler() ).call( &log::connection_t::set_chunk_mode, *m_connection, set_mode, rows );
       if( result == 0 ) {
@@ -87,10 +110,9 @@ namespace tao::pq
    {
       const auto keep_alive = shared_from_this();
       check_current_transaction();
+      check_pending_result( true );
       const auto end = m_connection->operation_deadline( start );
-      if( m_pending_result || in_pipeline() ) {
-         m_connection->check_deadline( end );
-      }
+      m_connection->check_deadline( end );
       return pq::result( read_result( std::move( m_connection->m_partial_result ), &end ).release() );
    }
 
@@ -101,6 +123,7 @@ namespace tao::pq
       const auto c = m_connection;
       const internal::recursion_guard guard( c->m_nonblocking_read, "recursive nonblocking read" );
       const auto keep_alive = shared_from_this();
+      check_pending_result( true );
       if( auto result = read_result( std::move( c->m_partial_result ), nullptr ) ) {
          return pq::result( result.release() );
       }

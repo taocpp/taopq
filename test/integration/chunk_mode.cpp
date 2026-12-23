@@ -8,12 +8,26 @@
 
 #include <cstddef>
 #include <initializer_list>
+#include <memory>
+#include <stdexcept>
 #include <string_view>
 
 #include <tao/pq.hpp>
 
 namespace
 {
+   template< typename Exception >
+   void reject( const auto& operation )
+   {
+      try {
+         operation();
+      }
+      catch( const Exception& ) {
+         return;
+      }
+      TEST_FAILED;
+   }
+
    void run()
    {
       // overwrite the default with an environment variable if needed
@@ -66,17 +80,26 @@ namespace
       check_chunks( 2, { 2, 2, 2 } );
       check_chunks( 4, { 4, 2 } );
 
-      TEST_THROWS( tr->set_single_row_mode() );
-      TEST_THROWS( tr->set_chunk_mode( 2 ) );
+      const auto log = std::make_shared< tao::pq::log >();
+      log->connection.set_chunk_mode.before = []( const auto&... ) { TEST_FAILED; };
+      log->connection.set_single_row_mode.before = []( const auto&... ) { TEST_FAILED; };
+      conn->set_log_handler( log );
+      reject< std::logic_error >( [ & ] { tr->set_single_row_mode(); } );
+      reject< std::logic_error >( [ & ] { tr->set_chunk_mode( 2 ); } );
 
       tr->send( select_users );
-      TEST_THROWS( tr->set_chunk_mode( 0 ) );
-      TEST_THROWS( tr->set_chunk_mode( -1 ) );
+      reject< std::invalid_argument >( [ & ] { tr->set_chunk_mode( 0 ); } );
+      reject< std::invalid_argument >( [ & ] { tr->set_chunk_mode( -1 ); } );
+      conn->reset_log_handler();
       tr->set_chunk_mode( 2 );
       tr->set_chunk_mode( 4 );
       tr->set_single_row_mode();
       tr->set_chunk_mode( 2 );
-      TEST_THROWS( tr->set_chunk_mode( -1 ) );
+      reject< std::invalid_argument >( [ & ] { tr->set_chunk_mode( -1 ); } );
+      for( int i = 0; i < 3; ++i ) {
+         TEST_ASSERT( tr->get_result().size() == 2 );
+      }
+      TEST_ASSERT( tr->get_result().empty() );
    }
 
 }  // namespace

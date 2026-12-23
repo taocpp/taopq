@@ -40,7 +40,7 @@ namespace tao::pq
       void check_transfer_size( const std::size_t size )
       {
          if( !std::in_range< int >( size ) ) {
-            throw pq::error( "large object transfer size exceeds integer range" );
+            throw std::length_error( "large object transfer size exceeds integer range" );
          }
       }
 
@@ -91,7 +91,7 @@ namespace tao::pq
          throw pq::connection_error( "large object connection is unavailable" );
       }
       if( status == transaction_status::error ) {
-         throw pq::error( "large object operation in an aborted transaction" );
+         throw std::logic_error( "large object operation in an aborted transaction" );
       }
       if( status != transaction_status::in_transaction || conn.pipeline_status() != pipeline_status::off ) {
          throw std::logic_error( "large objects require a current database transaction without pending commands" );

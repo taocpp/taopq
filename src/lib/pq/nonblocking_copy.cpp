@@ -278,7 +278,7 @@ namespace tao::pq
                throw std::logic_error( "COPY reader not ready" );
             }
             if( typed && row.m_binary ) {
-               throw result_error( "typed COPY reading requires text format" );
+               throw std::logic_error( "typed COPY reading requires text format" );
             }
             m_draining = drain;
             row.m_has_row = false;
@@ -320,7 +320,7 @@ namespace tao::pq
                return false;
             }
             if( row.m_binary ) {
-               throw result_error( "typed COPY reading requires text format" );
+               throw std::logic_error( "typed COPY reading requires text format" );
             }
             row.parse_buffer();
             return true;

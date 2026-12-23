@@ -407,7 +407,7 @@ namespace tao::pq
                                  const int formats[] )
    {
       if( pipeline_status() == pq::pipeline_status::off && effective_transaction_status() == pq::transaction_status::active ) {
-         throw pq::connection_error( "cannot send a command with pending results" );
+         throw std::logic_error( "cannot send a command with pending results" );
       }
       const auto logger = internal::connection_log( m_log );
       internal::check_submission( statement.end );
@@ -1167,7 +1167,7 @@ namespace tao::pq
          throw std::logic_error( "pipeline mode already active" );
       }
       if( effective_transaction_status() == pq::transaction_status::active ) {
-         throw pq::connection_error( "cannot enter pipeline mode with pending results" );
+         throw std::logic_error( "cannot enter pipeline mode with pending results" );
       }
       if( m_streaming_mode ) {
          throw std::logic_error( "cannot enter pipeline mode after a streamed query; execute a regular query first" );
@@ -1205,10 +1205,10 @@ namespace tao::pq
          throw std::logic_error( "cannot exit pipeline mode owned by another caller" );
       }
       if( m_pipeline->needs_sync ) {
-         throw pq::connection_error( "cannot exit pipeline mode before synchronization" );
+         throw std::logic_error( "cannot exit pipeline mode before synchronization" );
       }
       if( !m_pipeline->groups.empty() ) {
-         throw pq::connection_error( "cannot exit pipeline mode with pending results" );
+         throw std::logic_error( "cannot exit pipeline mode with pending results" );
       }
       const auto keep_alive = weak_from_this().lock();
       const auto result = internal::connection_log( m_log ).call( &events::exit_pipeline_mode, *this, [ & ] { return PQexitPipelineMode( m_pgconn.get() ); } );
@@ -1452,7 +1452,7 @@ namespace tao::pq
          throw std::logic_error( "cannot manage prepared statements in pipeline mode" );
       }
       if( effective_transaction_status() == pq::transaction_status::active ) {
-         throw pq::connection_error( "cannot manage prepared statements with pending results" );
+         throw std::logic_error( "cannot manage prepared statements with pending results" );
       }
    }
 
@@ -1584,7 +1584,7 @@ namespace tao::pq
    {
       const auto fd = PQsocket( m_pgconn.get() );
       if( fd < 0 ) {
-         throw pq::error( "PQsocket(): unable to retrieve file descriptor" );  // LCOV_EXCL_LINE
+         throw pq::connection_error( "PQsocket(): unable to retrieve file descriptor" );
       }
       return fd;
    }

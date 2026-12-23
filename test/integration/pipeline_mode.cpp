@@ -49,14 +49,20 @@ namespace
       TEST_ASSERT( tr->get_result().as< int >() == 42 );
 
       c.enter_pipeline_mode();
+      reject( [ & ] { return tr->get_result(); } );
+      reject( [ & ] { return tr->try_get_result(); } );
       tr->send( "SELECT 43" );
+      reject( [ & ] { c.exit_pipeline_mode(); } );
       c.pipeline_sync();
       c.set_log_handler( log );
       c.enter_pipeline_mode();
       reject( [ & ] { return tr->pipeline(); } );
       reject( [ & ] { tr->consume_pipeline_sync(); } );
       c.reset_log_handler();
+      reject( [ & ] { c.exit_pipeline_mode(); } );
       TEST_ASSERT( tr->get_result().as< int >() == 43 );
+      reject( [ & ] { tr->set_chunk_mode( 1 ); } );
+      reject( [ & ] { c.exit_pipeline_mode(); } );
       tr->consume_pipeline_sync();
       c.exit_pipeline_mode();
       tr->commit();
@@ -156,7 +162,7 @@ namespace
          pl->finish();
          TEST_FAILED;
       }
-      catch( const tao::pq::connection_error& ) {
+      catch( const std::logic_error& ) {
          TEST_ASSERT( conn.pipeline_status() == tao::pq::pipeline_status::on );
       }
       // A flush produces no result and leaves this implicit transaction open.
@@ -307,7 +313,7 @@ namespace
          const auto pl = tr->pipeline();
          pl->send( "SELECT 42" );
          pl->sync();
-         TEST_THROWS( pl->finish() );
+         reject( [ & ] { pl->finish(); } );
          TEST_THROWS( tr->execute( "SELECT 1" ) );
          TEST_ASSERT( pl->get_result().as< int >() == 42 );
          pl->consume_sync();

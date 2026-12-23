@@ -90,7 +90,8 @@ namespace
       const auto id = c.prepare( "sum_int", "SELECT $1::integer + $2::integer" );
       forbid_wait( c );
       const auto tr = c.direct();
-      expect< error >( [ & ] { return tr->try_get_result(); } );
+      expect< std::logic_error >( [ & ] { return tr->try_get_result(); } );
+      expect< std::logic_error >( [ & ] { return tr->get_result(); } );
       tr->send( id, 11, 31 );
       TEST_ASSERT( !tr->try_get_result() );
       TEST_ASSERT( !tr->try_get_result() );
@@ -109,7 +110,7 @@ namespace
       catch( const division_by_zero& e ) {
          TEST_ASSERT( e.sqlstate == "22012" && e.diagnostics.message_primary );
       }
-      expect< error >( [ & ] { return tr->try_get_result(); } );
+      expect< std::logic_error >( [ & ] { return tr->try_get_result(); } );
       tr->send( "SELECT 42" );
       TEST_ASSERT( next( *tr ).as< int >() == 42 && c.is_idle() );
    }
@@ -127,7 +128,7 @@ namespace
             else {
                tr->set_chunk_mode( 2 );
             }
-            expect< connection_error >( [ & ] { c.enter_pipeline_mode(); } );
+            expect< std::logic_error >( [ & ] { c.enter_pipeline_mode(); } );
             const auto first = next( *tr );
             TEST_ASSERT( first.status() == ( single ? result_status::single_tuple : result_status::tuples_chunk ) );
             TEST_ASSERT( first.size() == ( single ? 1 : 2 ) );
@@ -353,11 +354,13 @@ namespace
 
    void check_competing_commands( connection& c, const std::shared_ptr< transaction >& tr )
    {
-      expect< connection_error >( [ & ] { tr->send( "SELECT 0" ); } );
-      expect< connection_error >( [ & ] { tr->execute( "SELECT 0" ); } );
-      expect< connection_error >( [ & ] { return c.prepare( "busy", "SELECT 0" ); } );
-      expect< connection_error >( [ & ] { return c.prepare_start( "busy", "SELECT 0" ); } );
-      expect< connection_error >( [ & ] { c.enter_pipeline_mode(); } );
+      expect< std::logic_error >( [ & ] { tr->send( "SELECT 0" ); } );
+      expect< std::logic_error >( [ & ] { tr->execute( "SELECT 0" ); } );
+      expect< std::logic_error >( [ & ] { return c.prepare( "busy", "SELECT 0" ); } );
+      expect< std::logic_error >( [ & ] { return c.describe( "busy" ); } );
+      expect< std::logic_error >( [ & ] { c.deallocate( "busy" ); } );
+      expect< std::logic_error >( [ & ] { return c.prepare_start( "busy", "SELECT 0" ); } );
+      expect< std::logic_error >( [ & ] { c.enter_pipeline_mode(); } );
       expect< std::logic_error >( [ & ] { return tr->subtransaction(); } );
       expect< std::logic_error >( [ & ] { return tr->subtransaction_start(); } );
       expect< std::logic_error >( [ & ] { return table_reader::start( tr, "COPY (SELECT 0) TO STDOUT" ); } );
@@ -546,6 +549,9 @@ namespace
          c->close();
          c->close();
          TEST_ASSERT( closed == 1 && !c->underlying_raw_ptr() );
+         expect< connection_error >( [ & ] { return c->socket(); } );
+         expect< connection_error >( [ & ] { tr->set_single_row_mode(); } );
+         expect< connection_error >( [ & ] { tr->set_chunk_mode( 1 ); } );
          expect< connection_error >( [ & ] { return tr->try_get_result(); } );
          expect< connection_error >( [ & ] { return tr->get_result(); } );
       }
