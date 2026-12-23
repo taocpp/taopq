@@ -887,7 +887,7 @@ The [integration test](../test/integration/cancel_handle.cpp) shows how a second
 
 A successful return from `cancel()` means libpq dispatched the request. The database thread must still process the original result, even if dispatch threw.
 A command that already finished can succeed normally. When PostgreSQL reports cancellation, `execute()`, `get_result()` or `try_get_result()` throws `tao::pq::query_canceled`.
-Other causes, such as a server-side `statement_timeout`, can produce the same SQLSTATE.
+Other causes, such as a server-side [`statement_timeout`](Timeouts.md#errors-and-recovery), can produce the same SQLSTATE.
 
 In an explicit transaction, roll back the failed transaction or its current savepoint before continuing.
 In a [pipeline](Transaction.md#pipeline-mode), the request can affect whichever command is running. Consume skipped results and the synchronization marker as usual.
@@ -1449,6 +1449,8 @@ For an event-driven autocommit query, use a direct transaction and keep it alive
 If a callback releases the last owner of a database transaction during `try_get_result()`, taoPQ closes the connection to avoid a blocking destructor rollback.
 
 ## Timeouts
+
+See [Timeouts and deadlines](Timeouts.md) for how to combine client waits with PostgreSQL statement and lock timeouts.
 
 By default, taoPQ waits indefinitely for socket readiness. Use `set_timeout()` to limit the wait and `reset_timeout()` to restore unlimited waiting.
 

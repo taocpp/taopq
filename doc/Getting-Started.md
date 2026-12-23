@@ -53,6 +53,7 @@ The following chapters are good next steps to get to know taoPQ:
 
 ## Advanced Topics
 
+* [Timeouts and deadlines](Timeouts.md) explains how to limit lock waits, statement execution and client socket waits, and how to recover after expiry.
 * The [Error Handling](Error-Handling.md) chapter explains how errors are communicated to the application and gives general guidance on handling error scenarios.
 * The [Parameter Type Conversion](Parameter-Type-Conversion.md) chapter explains which C++ data types can be used as parameters when executing SQL statements, how NULL values are mapped to C++ data types, and how you can extend the supported types by registering your own.
 * The [Result Type Conversion](Result-Type-Conversion.md) chapter explains which C++ data types can be extracted from results, how you can extend the supported types by registering your own, and how to use `tao::pq::result`'s API effectively.

@@ -227,7 +227,7 @@ The following conditions now have specific exception types. All names in the tab
 | `58P03` | `file_name_too_long` | `system_error` |
 
 `transaction_timeout` and `idle_session_timeout` represent SQLSTATEs reported by PostgreSQL.
-A timeout detected by taoPQ's own polling deadline still throws `timeout_reached`.
+A timeout detected by taoPQ's own polling deadline still throws `timeout_reached`. See [timeout exceptions and recovery](Timeouts.md#errors-and-recovery) for the corresponding SQLSTATEs and commit rules.
 
 ### Class of Error
 
@@ -284,7 +284,7 @@ The table assumes an ordinary SQL error with a complete response and successful 
 | SQL error in a database transaction | Roll back the transaction. If a savepoint contains the error, roll back that savepoint to recover the parent. |
 | Rejected top-level commit or `commit_rolled_back` | The transaction has ended without committing. Handle the rejection or earlier SQL error. No further rollback is needed. |
 | [`transaction_outcome_unknown`](#taopqtransaction_outcome_unknown) | The connection is closed. Reconcile the operation on a new connection before deciding whether to repeat it. |
-| Query polling deadline expires | The connection is closed. During commit, use the [commit outcome rules](Transaction.md#committing-a-transaction). |
+| [Client polling timeout](Timeouts.md#client-side-waits) | The connection is closed. During commit, use the [commit outcome rules](Transaction.md#committing-a-transaction). |
 | [Interrupted synchronous command](Connection.md#interrupted-synchronous-operations) | After submission, failure to obtain the response closes the connection. Check the outcome of an autocommit write. |
 | Poll callback interrupts an asynchronous read | If the connection remains open and the next result has yet to be retrieved, resume with `get_result()` or [`try_get_result()`](Transaction.md#nonblocking-result-retrieval) on the same owner. |
 | [Nonblocking transaction control](Transaction.md#ownership-and-recovery) reaches a hard deadline | Close the connection and poll the attempt once more. A confirmed commit keeps its outcome. An unconfirmed commit raises `transaction_outcome_unknown`. |

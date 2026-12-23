@@ -244,7 +244,7 @@ When the limit is reached, the last SQL exception propagates with its original d
 If a retry is scheduled, `on_retry` runs synchronously after cleanup and before the next checkout or transaction start.
 It receives the one-based number of the failed attempt and a reference to the exception valid for the callback only.
 Copy any diagnostics you need later. Throwing from `on_retry` stops the loop and propagates that exception.
-There is no built-in delay or overall deadline. Use the callback for logging, backoff or checking a deadline between attempts. Individual [operation timeouts](Connection.md#timeouts) still apply.
+There is no built-in delay or [overall deadline](Timeouts.md#one-deadline-for-a-request). Use the callback for logging, backoff or checking a deadline between attempts. Individual [operation timeouts](Connection.md#timeouts) still apply.
 
 The helper owns the top-level transaction. Calling its `commit()` or `rollback()` inside the work throws `std::logic_error`.
 You can use savepoints, COPY and pipelines. Finish them and read all pending results before returning.
@@ -441,6 +441,7 @@ A closed connection or failed native request raises `tao::pq::connection_error`.
 ## Terminating a Transaction
 
 See [Recovery](Error-Handling.md#recovery) for how to distinguish a failed transaction, a closed connection and an uncertain commit.
+After a [statement or lock timeout](Timeouts.md#errors-and-recovery), roll back the failed transaction or savepoint before continuing.
 
 A transaction can be terminated in one of two ways.
 
@@ -467,7 +468,7 @@ The rollback is confirmed, the transaction has ended and the connection can be r
 This also applies to a transaction started by calling `subtransaction()` on a direct transaction.
 
 If taoPQ attempts to send `COMMIT` and cannot determine the outcome, it throws [`tao::pq::transaction_outcome_unknown`](Error-Handling.md#taopqtransaction_outcome_unknown).
-For example, PostgreSQL may have committed the changes before the connection failed.
+For example, PostgreSQL may have committed the changes before the connection failed or a [client-side wait timed out](Timeouts.md#client-side-waits).
 An error response confirms rejection only if its non-localized severity is `ERROR` and it carries a
 [well-formed SQLSTATE](Error-Handling.md#sql-errors) outside class `08` and code `40003`.
 A valid code can confirm rejection even if taoPQ has no specific exception type for it.

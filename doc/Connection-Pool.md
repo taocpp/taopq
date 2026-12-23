@@ -576,6 +576,7 @@ The pool restores the default [error verbosity and context visibility](Connectio
 Native [protocol tracing](Connection.md#native-protocol-tracing) is outside this cleanup. Disable it before releasing a borrowed connection.
 
 Each checkout applies the pool's current operation timeout, copies its polling callback and shares its log handler. These defaults also apply to statements executed through `pool->execute()`.
+To include checkout and connection establishment in [one request deadline](Timeouts.md#one-deadline-for-a-request), drive a [nonblocking checkout](#nonblocking-checkout).
 
 You can override these defaults on a borrowed connection. A transaction that holds the connection keeps its callbacks active. On return, the connection releases its log handler, polling callback and all notice and notification handlers. It also clears their saved exceptions. Install application handlers each time you borrow a connection.
 Use the pool's `log->connection.notice` callback for [server notices and warnings](Connection.md#server-notices-and-warnings) across checkouts, including `pool->execute()`. Retrieve any saved notice exception before returning a borrowed connection.
@@ -638,6 +639,7 @@ A checkout uses one logger for creation and borrowing. Release and discard each 
 ### Session State
 
 The pool does not reset the PostgreSQL session between borrowers. A connection can be idle and still carry changes from its previous user.
+Use [transaction-local timeouts](Timeouts.md#connection-pools) to avoid changing the next borrower's statement and lock limits.
 There is no guarantee that consecutive calls to `connection()` or `execute()` use the same session.
 
 | Session state | Effect on later borrowers |
