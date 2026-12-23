@@ -287,7 +287,8 @@ namespace
       }
 
       {
-         auto pl = connection->transaction()->pipeline();
+         const auto tr = connection->transaction();
+         auto pl = tr->pipeline();
 
          pl->send( "SELECT 42" );
          pl->send( "SELECT 1234" );
@@ -305,6 +306,8 @@ namespace
          pl->consume_sync();
 
          pl->finish();
+         TEST_ASSERT( connection->transaction_status() == tao::pq::transaction_status::in_transaction );
+         tr->rollback();
       }
 
       {

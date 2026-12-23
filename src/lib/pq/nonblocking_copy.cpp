@@ -13,6 +13,7 @@
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/copy_parser.hpp>
 #include <tao/pq/internal/copy_reader_buffer.hpp>
+#include <tao/pq/internal/nonblocking_guard.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
 
 namespace tao::pq
@@ -50,16 +51,13 @@ namespace tao::pq
 
          void release() noexcept
          {
-            const auto c = m_guard->connection();
-            c->m_operation_active = false;
+            const nonblocking_guard cleanup( m_guard->connection() );
+            source().m_operation_active = false;
             m_phase = phase::finished;
             m_result.reset();
             m_pending = {};
             std::string().swap( output );
-            // The guard may be the last owner of a transaction with automatic rollback.
-            const bool previous = std::exchange( c->m_nonblocking_read, true );
             m_guard.reset();
-            c->m_nonblocking_read = previous;
          }
 
          void check_active() const

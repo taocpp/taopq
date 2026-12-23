@@ -61,6 +61,7 @@ It waits for the `PgSleep` wait event before dispatching cancellation and requir
 
 The `callback_reentrancy` test attempts rollback from a send logger and checks that the insert stays in its original transaction.
 It exercises polling callback replacement, parameter conversion, cross-connection operations, and owner release during submission, pipeline operations and pool checkout.
+Another session holds an advisory lock while a send logger releases the transaction. The test forbids synchronous polling and rollback SQL and checks abandonment, pool capacity and exception propagation during failed conversion.
 
 The `nonblocking` test fails if the connection polling callback runs during externally driven retrieval.
 A deferred trigger flushes a notice and waits on an advisory lock held by another test session.

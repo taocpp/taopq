@@ -1227,6 +1227,10 @@ The [runnable example](../example/event_loop/main.cpp) opens and reuses a pooled
 It uses `PQsocketPoll()` as the external wait. In an application, register the socket interests and timer with your event loop instead.
 The socket is borrowed. Never close it yourself. Remove registrations before closing or releasing the connection.
 
+Keep an owning reference to each transaction until you explicitly finish it. A pipeline or COPY operation can temporarily keep its parent alive.
+If a nonblocking operation releases the last owner of a transaction that needs rollback, taoPQ [closes the connection](Transaction.md#transaction-destruction) and reports `transaction.abandoned` instead of waiting for rollback.
+Callbacks and parameter conversions run synchronously on the calling thread. Blocking work in either can stall the event loop.
+
 ### Polling an attempt
 
 Use the same protocol for every attempt and for COPY startup. Include `<tao/pq.hpp>` or the individual attempt header.

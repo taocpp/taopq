@@ -369,6 +369,7 @@ The same rule applies to `consume_pipeline_sync()` when managing pipeline mode m
 If `finish()` fails because results are pending, the pipeline remains active. Consume the remaining results and synchronization points, then retry `finish()`. Once it succeeds, further calls to `finish()` have no effect.
 
 The pipeline destructor attempts to exit pipeline mode without sending a synchronization point. If it cannot exit, it closes the connection.
+Keep an explicit database transaction alive until after `finish()`. With `connection->transaction()->pipeline()`, the pipeline owns the only reference to its parent, so finishing or destroying it [closes the connection](#transaction-destruction) to avoid waiting for rollback.
 
 #### Pipeline flush requests
 
@@ -503,7 +504,24 @@ When the last owner releases an unfinished database transaction or savepoint, it
 
 Each child follows its own creation method. Abandoning a nonblocking savepoint closes the entire session, so even a synchronously created parent can no longer continue.
 A synchronous savepoint inside a nonblocking transaction still attempts automatic rollback.
-Keep the parent alive while finishing a child. If a nonblocking result read or completion releases the last owner of a synchronous transaction, taoPQ closes the connection to avoid waiting inside that operation.
+
+**Keep the parent alive while finishing a child or pipeline.** If a nonblocking operation releases the last owner of an unfinished database transaction or savepoint that needs rollback, taoPQ closes the connection without waiting, even for a synchronously created transaction.
+This applies to `send()`, `set_single_row_mode()`, `set_chunk_mode()`, `try_get_result()`, pipeline setup, submission and cleanup, and nonblocking transaction, prepared statement and COPY operations.
+It also applies during exception unwinding. For example, if parameter conversion releases the caller's last transaction owner and throws, `send()` propagates the conversion exception without attempting synchronous rollback.
+
+Using `send()` leaves the transaction's normal destruction policy unchanged. For example, this transaction still rolls back on scope exit.
+
+```cpp
+{
+   const auto tr = connection->transaction();
+   tr->send( "SELECT 42" );
+   const auto value = tr->get_result().as< int >();
+   // Use value here.
+}
+```
+
+If a logging callback resets the last external owner during `send()`, the temporary owner held by `send()` keeps the transaction alive until submission ends. Releasing that owner closes the connection.
+The synchronous `execute()` can still wait for automatic rollback when it releases its temporary owner.
 
 You can explicitly finish either kind with `commit()`, `rollback()`, `commit_start()` or `rollback_start()`. Using synchronous queries on a transaction created with `transaction_start()` leaves its destruction policy unchanged.
 Closing the connection reports [`transaction.abandoned`](Connection.md#failure-and-cleanup-events) when the destructor skips rollback to avoid waiting. Logging callbacks still run synchronously.

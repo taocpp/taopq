@@ -33,6 +33,7 @@
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/callback_guard.hpp>
 #include <tao/pq/internal/log.hpp>
+#include <tao/pq/internal/nonblocking_guard.hpp>
 #include <tao/pq/internal/poll.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/isolation_level.hpp>
@@ -51,6 +52,18 @@ namespace tao::pq
          : m_active( c.m_dispatching ),
            m_previous( std::exchange( m_active, true ) )
       {}
+
+      nonblocking_guard::nonblocking_guard( const std::shared_ptr< connection >& c ) noexcept
+         : m_connection( c ),
+           m_previous( c && std::exchange( c->m_nonblocking_cleanup, true ) )
+      {}
+
+      nonblocking_guard::~nonblocking_guard()
+      {
+         if( m_connection ) {
+            m_connection->m_nonblocking_cleanup = m_previous;
+         }
+      }
 
       class transaction_base
          : public transaction
@@ -1202,8 +1215,10 @@ namespace tao::pq
    auto connection::transaction_start( const isolation_level il, const access_mode am ) -> transaction_attempt
    {
       check_not_dispatching();
+      const auto c = shared_from_this();
+      const internal::nonblocking_guard cleanup( c );
       std::string statement;
-      const auto tr = std::make_shared< internal::top_level_transaction >( shared_from_this(), il, am, statement );
+      const auto tr = std::make_shared< internal::top_level_transaction >( c, il, am, statement );
       return { tr, statement.c_str() };
    }
 

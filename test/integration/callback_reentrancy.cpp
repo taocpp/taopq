@@ -2,6 +2,7 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include "utils/attempt.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
@@ -231,7 +232,7 @@ namespace
          TEST_ASSERT( !c->flush() );
          TEST_ASSERT( weak.expired() && pool.attached() == 0 );
       }
-      for( const bool execute : { true, false } ) {
+      {
          const auto c = pool.connection();
          auto tr = c->transaction();
          const std::weak_ptr weak = tr;
@@ -243,12 +244,7 @@ namespace
             }
          };
          c->set_log_handler( logger );
-         if( execute ) {
-            TEST_ASSERT( tr->execute( "SELECT 42" ).as< int >() == 42 );
-         }
-         else {
-            tr->send( "SELECT 42" );
-         }
+         TEST_ASSERT( tr->execute( "SELECT 42" ).as< int >() == 42 );
          TEST_ASSERT( weak.expired() && c->is_idle() );
       }
       {
@@ -289,6 +285,102 @@ namespace
       TEST_ASSERT( pool.empty() );
    }
 
+   void check_abandonment( connection_pool& pool, const auto& operation, const bool nested = false )
+   {
+      auto c = pool.connection();
+      auto parent = nested ? internal::complete_attempt( c->transaction_start() ) : nullptr;
+      auto tr = parent ? parent->subtransaction() : c->transaction();
+      const std::weak_ptr weak = tr;
+      int abandoned = 0;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->transaction.abandoned = [ & ]( const auto& ) { ++abandoned; };
+      logger->transaction.destructor_rollback_failed = []( const auto& ) { TEST_FAILED; };
+      logger->connection.send_query.before = []( const auto&, std::string_view sql, const auto&... ) {
+         TEST_ASSERT( !sql.starts_with( "ROLLBACK" ) );
+      };
+      c->set_log_handler( logger );
+      c->set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
+      operation( tr, *logger );
+      TEST_ASSERT( weak.expired() && !c->is_open() && abandoned == 1 );
+      parent.reset();
+      TEST_ASSERT( abandoned == 1 );
+      c.reset();
+      TEST_ASSERT( pool.empty() && pool.attached() == 0 );
+   }
+
+   void check_nonblocking_cleanup( connection_pool& pool, connection& other )
+   {
+      const auto blocker = other.transaction();
+      check_abandonment( pool, [ & ]( auto& tr, auto& logger ) {
+         const auto pid = tr->connection()->backend_pid();
+         blocker->execute( "SELECT pg_advisory_xact_lock(17422, $1::integer)", pid );
+         const std::weak_ptr weak = tr;
+         logger.connection.send_query.before = [ & ]( const auto&, std::string_view sql, const auto&... ) {
+            TEST_ASSERT( sql.starts_with( "SELECT" ) );
+            rejected( [ & ] { tr->send( "SELECT 0" ); } );
+            tr.reset();
+            TEST_ASSERT( !weak.expired() );
+         };
+         tr->send( "SELECT pg_advisory_xact_lock(17422, $1::integer)", pid );
+      } );
+      blocker->rollback();
+
+      for( const bool single : { false, true } ) {
+         check_abandonment( pool, [ single ]( auto& tr, auto& logger ) {
+            tr->send( "SELECT 42" );
+            if( single ) {
+               logger.connection.set_single_row_mode.before = [ & ]( const auto& ) { tr.reset(); };
+               tr->set_single_row_mode();
+            }
+            else {
+               logger.connection.set_chunk_mode.before = [ & ]( const auto&, int ) { tr.reset(); };
+               tr->set_chunk_mode( 2 );
+            }
+         } );
+      }
+      for( const bool nested : { false, true } ) {
+         check_abandonment( pool, []( auto& tr, auto& ) { tr->send( "SELECT $1::int", parameter_callback{ [ & ] { tr.reset(); } } ); }, nested );
+      }
+      for( const bool copy : { false, true } ) {
+         check_abandonment( pool, [ copy ]( auto& tr, auto& ) {
+            const parameter_callback value{ [ & ] {
+               tr.reset();
+               throw std::invalid_argument( "conversion failed" );
+            } };
+            try {
+               if( copy ) {
+                  (void)table_reader::start( tr, "COPY (SELECT $1::int) TO STDOUT", value );
+               }
+               else {
+                  tr->send( "SELECT $1::int", value );
+               }
+               TEST_FAILED;
+            }
+            catch( const std::invalid_argument& e ) {
+               TEST_ASSERT( std::string_view( e.what() ) == "conversion failed" );
+            }
+         } );
+      }
+      for( const bool finish : { false, true } ) {
+         check_abandonment( pool, [ finish ]( auto& tr, auto& logger ) {
+            logger.connection.enter_pipeline_mode.before = [ & ]( const auto& ) { tr.reset(); };
+            const auto pl = tr->pipeline();
+            if( finish ) {
+               pl->finish();
+            }
+         } );
+      }
+      {
+         const auto c = pool.connection();
+         {
+            const auto tr = c->transaction();
+            tr->send( "SELECT 42" );
+            TEST_ASSERT( tr->get_result().as< int >() == 42 );
+         }
+         TEST_ASSERT( c->is_idle() );
+      }
+   }
+
    void run()
    {
       const auto info = internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
@@ -299,6 +391,7 @@ namespace
       check_conversion( *c );
       check_pipeline( *c );
       check_lifetimes( *connection_pool::create( info ) );
+      check_nonblocking_cleanup( *connection_pool::create( info ), *c );
    }
 }  // namespace
 

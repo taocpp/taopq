@@ -21,6 +21,7 @@
 #include <tao/pq/connection.hpp>
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/log.hpp>
+#include <tao/pq/internal/nonblocking_guard.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/pipeline.hpp>
 
@@ -161,6 +162,7 @@ namespace tao::pq
 
    auto transaction::subtransaction_start() -> transaction_attempt
    {
+      const internal::nonblocking_guard cleanup( m_connection );
       std::string statement;
       const auto tr = make_child( statement );
       return { tr, statement.c_str() };
@@ -177,6 +179,7 @@ namespace tao::pq
 
    auto transaction::pipeline() -> std::shared_ptr< pq::pipeline >
    {
+      const internal::nonblocking_guard cleanup( m_connection );
       check_current_transaction();
       return std::make_shared< pq::pipeline >( pq::pipeline::private_key(), m_connection );
    }
@@ -408,7 +411,7 @@ namespace tao::pq
    {
       // A nonblocking operation can also release the last owner of a
       // synchronously created parent. Neither case may wait for rollback.
-      if( !m_rollback_on_destruction || m_connection->m_nonblocking_read ) {
+      if( !m_rollback_on_destruction || m_connection->m_nonblocking_cleanup ) {
          const internal::log_dispatch logger( m_connection->log_handler(), &log::transaction );
          m_connection->invalidate();
          logger.cleanup( *m_connection, &log::transaction_t::abandoned, *this );
@@ -474,6 +477,7 @@ namespace tao::pq
 
          void reset() noexcept
          {
+            const nonblocking_guard cleanup( m_tr->connection() );
             const auto tr = std::move( m_tr );
             tr->connection()->m_operation_active = false;
             tr->v_reset();
@@ -617,6 +621,7 @@ namespace tao::pq
             if( c->m_dispatching ) {
                throw std::logic_error( "transaction poll during callback" );
             }
+            const nonblocking_guard cleanup( c );
             const recursion_guard guard( c->m_nonblocking_read, "recursive transaction poll" );
             try {
                if( !advance( *c ) ) {
@@ -673,12 +678,14 @@ namespace tao::pq
 
    auto transaction::commit_start() -> transaction_finish_attempt
    {
+      const internal::nonblocking_guard cleanup( m_connection );
       check_commit();
       return { std::static_pointer_cast< transaction >( shared_from_this() ), true };
    }
 
    auto transaction::rollback_start() -> transaction_finish_attempt
    {
+      const internal::nonblocking_guard cleanup( m_connection );
       check_finish();
       return { std::static_pointer_cast< transaction >( shared_from_this() ), false };
    }

@@ -17,6 +17,7 @@
 #include <tao/pq/connection.hpp>
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/log.hpp>
+#include <tao/pq/internal/nonblocking_guard.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/result.hpp>
 
@@ -58,6 +59,7 @@ namespace tao::pq
 
    void transaction_base::set_single_row_mode()
    {
+      const internal::nonblocking_guard cleanup( m_connection );
       const auto keep_alive = shared_from_this();
       check_current_transaction();
       const auto set_mode = [ & ] { return PQsetSingleRowMode( m_connection->underlying_raw_ptr() ); };
@@ -70,6 +72,7 @@ namespace tao::pq
 
    void transaction_base::set_chunk_mode( const int rows )
    {
+      const internal::nonblocking_guard cleanup( m_connection );
       const auto keep_alive = shared_from_this();
       check_current_transaction();
       const auto set_mode = [ & ] { return PQsetChunkedRowsMode( m_connection->underlying_raw_ptr(), rows ); };
@@ -90,6 +93,7 @@ namespace tao::pq
 
    auto transaction_base::try_get_result() -> std::optional< result >
    {
+      const internal::nonblocking_guard cleanup( m_connection );
       check_current_transaction();
       const auto c = m_connection;
       const internal::recursion_guard guard( c->m_nonblocking_read, "recursive nonblocking read" );

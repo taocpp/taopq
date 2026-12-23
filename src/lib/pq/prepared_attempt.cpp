@@ -13,6 +13,7 @@
 
 #include <tao/pq/connection.hpp>
 #include <tao/pq/exception.hpp>
+#include <tao/pq/internal/nonblocking_guard.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
 
 namespace tao::pq
@@ -31,6 +32,7 @@ namespace tao::pq
 
          void reset() noexcept
          {
+            const nonblocking_guard cleanup( m_connection );
             m_result.reset();
             m_connection->m_operation_active = false;
             m_transaction.reset();
@@ -101,6 +103,7 @@ namespace tao::pq
                throw std::logic_error( "prepared statement poll during callback" );
             }
             // Releasing the last transaction owner must never block this poll.
+            const nonblocking_guard cleanup( c );
             const recursion_guard guard( c->m_nonblocking_read, "recursive prepared statement poll" );
             try {
                if( !c->is_open() ) {
@@ -143,7 +146,9 @@ namespace tao::pq
    auto connection::start_prepared_command( const prepared_command command, prepared id, const char* statement ) -> std::shared_ptr< internal::prepared_operation >
    {
       check_prepared_command( id );
-      auto op = std::make_shared< internal::prepared_operation >( shared_from_this(), std::move( id ) );
+      const auto c = shared_from_this();
+      const internal::nonblocking_guard cleanup( c );
+      auto op = std::make_shared< internal::prepared_operation >( c, std::move( id ) );
       send_prepared_command( command, op->id(), statement );
       return op;
    }

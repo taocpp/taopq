@@ -19,6 +19,7 @@
 
 #include <tao/pq/internal/callback_guard.hpp>
 #include <tao/pq/internal/gen.hpp>
+#include <tao/pq/internal/nonblocking_guard.hpp>
 #include <tao/pq/internal/parameter_traits_helper.hpp>
 #include <tao/pq/internal/poll.hpp>
 #include <tao/pq/internal/statement.hpp>
@@ -178,6 +179,7 @@ namespace tao::pq
          requires internal::valid_parameter_count< As... >
       void send( S&& statement, As&&... as )
       {
+         const internal::nonblocking_guard cleanup( m_connection );
          const auto keep_alive = shared_from_this();
          const internal::checked_statement checked( statement );
          send_impl( checked.get(), std::forward< As >( as )... );

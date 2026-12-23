@@ -8,6 +8,7 @@
 
 #include <tao/pq/connection.hpp>
 #include <tao/pq/internal/log.hpp>
+#include <tao/pq/internal/nonblocking_guard.hpp>
 
 namespace tao::pq
 {
@@ -21,6 +22,7 @@ namespace tao::pq
 
    pipeline::~pipeline()
    {
+      const internal::nonblocking_guard cleanup( m_connection );
       try {
          finish_impl();
       }
@@ -34,6 +36,7 @@ namespace tao::pq
 
    void pipeline::send_flush_request()
    {
+      const internal::nonblocking_guard cleanup( m_connection );
       const auto keep_alive = shared_from_this();
       check_current_transaction();
       connection()->send_flush_request();
@@ -41,6 +44,7 @@ namespace tao::pq
 
    void pipeline::sync()
    {
+      const internal::nonblocking_guard cleanup( m_connection );
       const auto keep_alive = shared_from_this();
       check_current_transaction();
       connection()->pipeline_sync();
@@ -53,6 +57,7 @@ namespace tao::pq
 
    void pipeline::finish()
    {
+      const internal::nonblocking_guard cleanup( m_connection );
       const auto keep_alive = shared_from_this();
       finish_impl();
    }

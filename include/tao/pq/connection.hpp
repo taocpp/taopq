@@ -34,6 +34,7 @@
 #include <tao/pq/internal/callback_guard.hpp>
 #include <tao/pq/internal/channel_name.hpp>
 #include <tao/pq/internal/identifier.hpp>
+#include <tao/pq/internal/nonblocking_guard.hpp>
 #include <tao/pq/internal/poll.hpp>
 #include <tao/pq/internal/statement.hpp>
 #include <tao/pq/isolation_level.hpp>
@@ -88,6 +89,7 @@ namespace tao::pq
       friend class internal::prepared_operation;
       friend class internal::transaction_operation;
       friend class internal::callback_guard;
+      friend class internal::nonblocking_guard;
       friend class internal::autocommit_transaction;
       friend class internal::top_level_transaction;
       friend class internal::top_level_subtransaction;
@@ -110,6 +112,7 @@ namespace tao::pq
       mutable bool m_dispatching = false;
       bool m_polling = false;
       bool m_nonblocking_read = false;
+      bool m_nonblocking_cleanup = false;
       bool m_operation_active = false;
       // The command result can precede a late error and the response separator.
       std::unique_ptr< PGresult, decltype( &PQclear ) > m_partial_result{ nullptr, &PQclear };
