@@ -2,6 +2,8 @@
 
 Use `tao::pq::table_writer` to send rows with `COPY FROM STDIN` and `tao::pq::table_reader` to receive rows with `COPY TO STDOUT`.
 
+For event loops, see [Nonblocking COPY](#nonblocking-copy).
+
 Both constructors accept [SQL text](Statement.md#statement-types) or [prepared identifiers](Statement.md#prepared-statements) and require the current transaction.
 You can release the statement buffer as soon as the constructor returns, even if the transfer is still in progress.
 Passing a completed transaction or a parent with an active subtransaction throws `std::logic_error` before sending the COPY statement.
@@ -314,6 +316,122 @@ Calling `parse_row()` on a buffered binary chunk throws the same exception and l
 With no buffered data, `parse_row()` still returns `false`. You can continue reading raw bytes after a rejected typed operation.
 `has_row()` remains false and `fields()` stays empty because both describe decoded fields.
 
+## Nonblocking COPY
+
+Use `table_reader::start()` and `table_writer::start()` for an [event loop](Connection.md#event-loop).
+They return move-only `nonblocking_table_reader` and `nonblocking_table_writer` handles. The [runnable example](../example/nonblocking_copy/main.cpp) creates a temporary table and writes and reads 100,000 rows under one deadline.
+
+Both factories take the same current transaction, [statement and parameters](Statement.md#statement-types) as the corresponding constructor.
+The transaction is retained. Statement text, prepared identifiers and borrowed parameter data need to stay valid and unchanged only until `start()` returns, including during conversion and logging callbacks.
+The usual [parameter ownership rules](Parameter-Type-Conversion.md) apply. Startup submits the command immediately.
+
+Call `poll()` immediately to read the initial server response. Once it returns true, `columns()` reports the number of columns and the transfer can begin.
+Whenever a step is pending, watch the borrowed `socket()` for **reading** and additionally for **writing** if `wait_for_write()` returns true. Repeat the same step on either event.
+Try the next step before sleeping, since libpq may already have the data.
+The handles flush and consume input internally. They never wait for socket readiness, use a synchronous timeout or call the configured polling callback.
+Callbacks, serialization, parsing and memory allocation run on the calling thread.
+
+These examples use a small external wait. In an event loop register the same interests and your own timer.
+
+```c++
+void wait_for_copy( const auto& transfer, pg_usec_time_t deadline )
+{
+   if( PQgetCurrentTimeUSec() >= deadline ||
+       PQsocketPoll( transfer.socket(), true, transfer.wait_for_write(), deadline ) != 1 ) {
+      throw std::runtime_error( "COPY wait failed or timed out" );
+   }
+}
+```
+
+### Reading without waiting
+
+```c++
+auto reader = tao::pq::table_reader::start( tr, "COPY users (name, age) TO STDOUT" );
+while( !reader.poll() ) {
+   wait_for_copy( reader, deadline );
+}
+
+while( true ) {
+   const auto status = reader.try_get_row();
+   if( status == tao::pq::copy_read_status::done ) {
+      break;
+   }
+   if( status == tao::pq::copy_read_status::pending ) {
+      wait_for_copy( reader, deadline );
+      continue;
+   }
+   const auto [ name, age ] = reader.row().pair< std::string, int >();
+   process( name, age );
+}
+```
+
+| `try_get_row()` | `try_get_raw_data()` | Meaning |
+| --- | --- | --- |
+| `copy_read_status::pending` | `std::nullopt` | Wait for readiness and repeat the read. |
+| `copy_read_status::row` | Nonempty `std::string_view` | A parsed row or raw chunk is available. |
+| `copy_read_status::done` | Engaged optional containing an empty view | The final response was consumed and the COPY count validated. |
+
+The last row can precede completion. Continue reading until the terminal result to observe late errors.
+Use `row()`, `fields()`, `has_row()` and `parse_row()` as with the synchronous reader.
+Raw reads support CSV and binary COPY. Typed reads require the [default text format](#copy-format-and-encoding).
+Malformed text discards the affected row. A field conversion failure leaves the row available.
+
+Rows, fields, spans and raw bytes borrow the transfer's storage. Moving the handle preserves them.
+The next read or drain invalidates them even if it returns pending. Destruction also invalidates them.
+Parsing modifies raw bytes in place. Copy any bytes you need before parsing.
+
+To stop reading early, call `try_drain()` until it returns true. It discards remaining rows and checks the final response. Once draining starts, continue with `try_drain()`.
+To stop the server too, obtain a [cancellation handle](Connection.md#nonblocking-query-cancellation) **before** starting COPY.
+Drive `cancel_start()` on its own socket while continuing the drain on the original connection.
+Draining raises `query_canceled` if cancellation takes effect and can succeed if COPY finishes first. Settle both operations before reusing the connection.
+
+### Writing without waiting
+
+```c++
+auto writer = tao::pq::table_writer::start( tr, "COPY users (name, age) FROM STDIN" );
+while( !writer.poll() ) {
+   wait_for_copy( writer, deadline );
+}
+for( const auto& user : users ) {
+   writer.insert( user.name, user.age );
+   while( !writer.poll() ) {
+      wait_for_copy( writer, deadline );
+   }
+}
+std::optional< std::size_t > count;
+while( !( count = writer.try_commit() ) ) {
+   wait_for_copy( writer, deadline );
+}
+```
+
+Submit each insertion **exactly once**. `insert()` serializes a complete row into writer-owned storage.
+`insert_raw()` copies the supplied text or binary bytes, including any embedded NULs in sized input.
+The same [format and width checks](#writing-rows) apply. Conversion or serialization failure sends none of the row and leaves the writer available.
+Both calls attempt immediate transmission. You can release the input when the call returns.
+
+The writer retains at most one logical insertion and resumes at the first unsent byte.
+Choose a bounded raw buffer size to limit memory use. Large writes are sent in chunks of at most 1 MiB.
+Call `poll()` until it returns true before submitting another insertion. Inserting while a write is pending throws `std::logic_error`.
+Readiness means the writer can accept the next insertion. Small writes may remain buffered in libpq and PostgreSQL can still reject the data.
+
+* `try_commit()` resumes any pending insertion, queues the end marker once, flushes output and checks the complete response. An empty optional means pending. An engaged optional contains the validated row count, including zero for an empty transfer. Commit any enclosing transaction separately.
+* `try_abort()` discards unsent application data, requests failure and returns true once the expected cancellation response is consumed. Earlier server errors propagate. Roll back an enclosing transaction or savepoint after abort.
+
+Once either finish operation begins, repeat only that operation until completion. Switching between commit and abort or inserting more data throws `std::logic_error`.
+
+### COPY ownership and recovery
+
+The handle retains exclusive access to the connection, including any pool checkout, until completion.
+Competing commands, manual socket I/O, pipeline operations and recursive transfer operations throw `std::logic_error`.
+Keep the transfer alive during callbacks. As with other [nonblocking operations](Transaction.md#ownership-and-recovery), keep an explicit transaction alive and finish it separately to avoid automatic rollback.
+If transfer completion releases its last owner, taoPQ closes the connection to avoid a blocking rollback.
+After completion, use the transaction or connection for further work. Polling, reading, writing or finishing again throws `std::logic_error`.
+
+* Invalid transaction order, pipeline mode and parameter conversion errors before submission leave existing work alone.
+* A non-COPY command is consumed before raising an error. A fully consumed SQL error preserves its diagnostics. An explicit transaction may require rollback. The [final command tag and late error rules](#finishing-a-transfer) apply in both directions.
+* An unexpected COPY direction, transport failure or incomplete protocol response closes the connection. A hard deadline can be enforced with `connection::close()`. Check the outcome before repeating a write in autocommit mode.
+* Destroying or overwriting an unfinished handle closes the connection immediately, including during startup. The destructor never waits, sends cancellation, drains rows or attempts an abort. Use explicit draining or abortion to preserve the session.
+
 ## Migrating earlier COPY reader code
 
 The low-level reader methods are part of the supported public API. The following renames have no compatibility aliases.
@@ -334,6 +452,8 @@ The synopsis omits `[[nodiscard]]` attributes and shows deduced return types exp
 namespace tao::pq
 {
    class transaction;
+   class nonblocking_table_reader;
+   class nonblocking_table_writer;
 
    class table_writer final
    {
@@ -341,6 +461,11 @@ namespace tao::pq
       template< statement_type S, parameter_type... As >
          requires internal::valid_parameter_count< As... >
       table_writer( const std::shared_ptr< transaction >& transaction, S&& statement, As&&... as );
+
+      template< statement_type S, parameter_type... As >
+         requires internal::valid_parameter_count< As... >
+      static auto start( const std::shared_ptr< transaction >& parent, S&& statement, As&&... as )
+         -> nonblocking_table_writer;
 
       ~table_writer();
 
@@ -392,6 +517,11 @@ namespace tao::pq
       template< statement_type S, parameter_type... As >
          requires internal::valid_parameter_count< As... >
       table_reader( const std::shared_ptr< transaction >& transaction, S&& statement, As&&... as );
+
+      template< statement_type S, parameter_type... As >
+         requires internal::valid_parameter_count< As... >
+      static auto start( const std::shared_ptr< transaction >& parent, S&& statement, As&&... as )
+         -> nonblocking_table_reader;
 
       ~table_reader();
 

@@ -1,4 +1,4 @@
-foreach(name IN ITEMS get_version event_loop)
+foreach(name IN ITEMS get_version event_loop nonblocking_copy)
   add_executable(taopq_example_${name} ${name}/main.cpp)
   target_link_libraries(taopq_example_${name} PRIVATE taocpp::taopq)
   taopq_set_warnings(taopq_example_${name})

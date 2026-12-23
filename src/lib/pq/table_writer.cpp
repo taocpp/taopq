@@ -43,13 +43,18 @@ namespace tao::pq
    {
       const auto guard = std::move( m_transaction );
       const auto result = guard->connection()->finish_copy( connection::copy_end::abort, end );
-      if( PQresultStatus( result.get() ) != PGRES_FATAL_ERROR ) {
+      internal::check_copy_abort( result.get() );
+   }
+
+   void internal::check_copy_abort( const PGresult* result )
+   {
+      if( PQresultStatus( result ) != PGRES_FATAL_ERROR ) {
          throw result_error( "unexpected successful COPY response after abort" );
       }
-      const auto* state = PQresultErrorField( result.get(), PG_DIAG_SQLSTATE );
+      const auto* state = PQresultErrorField( result, PG_DIAG_SQLSTATE );
       // PostgreSQL reports CopyFail as query_canceled unless an earlier error won.
       if( !state || std::string_view( state ) != "57014" ) {
-         internal::throw_sqlstate( result.get() );
+         internal::throw_sqlstate( result );
       }
    }
 

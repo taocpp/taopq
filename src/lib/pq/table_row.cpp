@@ -9,12 +9,13 @@
 #include <stdexcept>
 #include <utility>
 
-#include <tao/pq/table_reader.hpp>
+#include <tao/pq/internal/copy_reader_buffer.hpp>
 
 namespace tao::pq
 {
-   table_row::conversion_guard::conversion_guard( table_reader& reader ) noexcept
-      : m_busy( reader.m_busy ),
+   table_row::conversion_guard::conversion_guard( internal::copy_reader_buffer& reader ) noexcept
+      : m_owner( reader.m_owner.lock() ),
+        m_busy( reader.m_busy ),
         m_previous( std::exchange( m_busy, true ) )
    {}
 
@@ -46,7 +47,7 @@ namespace tao::pq
    auto table_row::get( const std::size_t column ) const -> const char*
    {
       ensure_column( column );
-      return m_reader->fields()[ m_offset + column ];
+      return m_reader->m_fields[ m_offset + column ];
    }
 
    auto table_row::at( const std::size_t column ) const -> table_field

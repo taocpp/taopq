@@ -36,6 +36,7 @@ add_library(taopq STATIC
   src/lib/pq/internal/poll.cpp
   src/lib/pq/internal/strtox.cpp
   src/lib/pq/large_object.cpp
+  src/lib/pq/nonblocking_copy.cpp
   src/lib/pq/parameter_traits.cpp
   src/lib/pq/pipeline.cpp
   src/lib/pq/prepared_attempt.cpp

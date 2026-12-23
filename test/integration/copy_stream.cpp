@@ -1,0 +1,578 @@
+// Copyright (c) 2026 Daniel Frey and Dr. Colin Hirsch
+// Distributed under the Boost Software License, Version 1.0.
+// (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
+
+#include "utils/getenv.hpp"
+#include "utils/macros.hpp"
+#include "utils/run.hpp"
+#include "utils/transaction_attempt.hpp"
+
+#include <chrono>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+
+#include <libpq-fe.h>
+
+#include <tao/pq.hpp>
+
+namespace
+{
+   thread_local std::optional< tao::pq::nonblocking_table_reader > conversion_reader;
+
+   struct converted_text
+   {
+      std::string text;
+   };
+}  // namespace
+
+template<>
+struct tao::pq::result_traits< converted_text >
+{
+   static constexpr bool self_contained = true;
+
+   static auto from( const char* value ) -> converted_text
+   {
+      conversion_reader.reset();
+      // The input remains pinned through conversion even after the handle is gone.
+      return { value };
+   }
+};
+
+namespace
+{
+   using namespace tao::pq;
+
+   template< typename T >
+   constexpr bool valid_attempt = !std::is_default_constructible_v< T > && !std::is_copy_constructible_v< T > && !std::is_copy_assignable_v< T > && std::is_nothrow_move_constructible_v< T > && std::is_nothrow_move_assignable_v< T > && std::is_nothrow_destructible_v< T >;
+
+   static_assert( self_contained_result_type< converted_text > );
+   static_assert( valid_attempt< nonblocking_table_reader > );
+   static_assert( valid_attempt< nonblocking_table_writer > );
+
+   template< typename E = std::logic_error >
+   void expect( const auto& operation )
+   {
+      try {
+         (void)operation();
+      }
+      catch( const E& ) {
+         return;
+      }
+      TEST_FAILED;
+   }
+
+   void inactive( auto& attempt )
+   {
+      expect( [ & ] { return attempt.poll(); } );
+      expect( [ & ] { return attempt.socket(); } );
+      expect( [ & ] { return attempt.wait_for_write(); } );
+   }
+
+   using internal::complete_transaction_attempt;
+
+   void forbid_wait( connection& c )
+   {
+      c.set_timeout( std::chrono::milliseconds::zero() );
+      c.set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
+   }
+
+   template< typename... Ts >
+   concept can_insert = requires( nonblocking_table_writer& w, Ts&&... args ) { w.insert( std::forward< Ts >( args )... ); };
+
+   static_assert( can_insert< int, std::string > );
+   static_assert( !can_insert<> && !can_insert< parameter<> > );
+   static_assert( std::is_same_v< decltype( std::declval< nonblocking_table_reader& >().try_get_raw_data() ), std::optional< std::string_view > > );
+
+   void wait_ready( const auto& op, const pg_usec_time_t deadline )
+   {
+      if( PQgetCurrentTimeUSec() >= deadline || PQsocketPoll( op.socket(), true, op.wait_for_write(), deadline ) != 1 ) {
+         throw std::runtime_error( "COPY timed out" );
+      }
+   }
+
+   void ready( auto& op )
+   {
+      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+      while( !op.poll() ) {
+         wait_ready( op, deadline );
+      }
+   }
+
+   auto commit( nonblocking_table_writer& writer ) -> std::size_t
+   {
+      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+      while( true ) {
+         if( const auto count = writer.try_commit() ) {
+            return *count;
+         }
+         wait_ready( writer, deadline );
+      }
+   }
+
+   void abort_copy( nonblocking_table_writer& writer )
+   {
+      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+      while( !writer.try_abort() ) {
+         wait_ready( writer, deadline );
+      }
+   }
+
+   void drain( nonblocking_table_reader& reader )
+   {
+      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+      while( !reader.try_drain() ) {
+         wait_ready( reader, deadline );
+      }
+   }
+
+   auto next( nonblocking_table_reader& reader ) -> bool
+   {
+      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+      while( true ) {
+         const auto status = reader.try_get_row();
+         if( status != copy_read_status::pending ) {
+            return status == copy_read_status::row;
+         }
+         wait_ready( reader, deadline );
+      }
+   }
+
+   auto raw( nonblocking_table_reader& reader ) -> std::string_view
+   {
+      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+      while( true ) {
+         if( const auto data = reader.try_get_raw_data() ) {
+            return *data;
+         }
+         wait_ready( reader, deadline );
+      }
+   }
+
+   struct bad_value
+   {
+      auto to_taopq() const -> int
+      {
+         throw std::runtime_error( "conversion failed" );
+      }
+   };
+
+   struct release_parent
+   {
+      std::shared_ptr< transaction >& parent;
+
+      auto to_taopq() const -> int
+      {
+         parent.reset();
+         throw std::runtime_error( "conversion failed after owner release" );
+      }
+   };
+
+   void check_start_failure( connection& c )
+   {
+      auto tr = c.transaction();
+      forbid_wait( c );
+      expect< std::runtime_error >( [ & ] { return table_reader::start( tr, "SELECT $1::integer", bad_value{} ); } );
+      TEST_ASSERT( c.is_open() && tr );
+      expect< std::runtime_error >( [ & ] { return table_reader::start( tr, "SELECT $1::integer", release_parent{ tr } ); } );
+      TEST_ASSERT( !tr && !c.is_open() );
+   }
+
+   void check_roundtrip( connection& c )
+   {
+      c.execute( "CREATE TEMP TABLE nb_data (id integer, value text)" );
+      const auto in = c.prepare( "input", "COPY nb_data FROM STDIN" );
+      const auto out = c.prepare( "output", "COPY (SELECT * FROM nb_data ORDER BY id) TO STDOUT" );
+      forbid_wait( c );
+      const auto tr = complete_transaction_attempt( c.transaction_start() );
+      const auto child = complete_transaction_attempt( tr->subtransaction_start() );
+      auto start = table_writer::start( child, in );
+      expect( [ & ] { return start.columns(); } );
+      expect( [ & ] { start.insert( 1, "bad" ); } );
+      expect( [ & ] { return c.flush(); } );
+      expect( [ & ] { return c.describe_start( in ); } );
+      expect( [ & ] { return child->rollback_start(); } );
+      auto writer = std::move( start );
+      inactive( start );
+      ready( writer );
+      TEST_ASSERT( writer.columns() == 2 );
+      expect< std::invalid_argument >( [ & ] { writer.insert( bad_value{} ); } );
+      expect< std::runtime_error >( [ & ] { writer.insert( 0, bad_value{} ); } );
+      writer.insert( 1, "a\tb\nc\\" );
+      ready( writer );
+      writer.insert( std::tuple( 2, null ) );
+      ready( writer );
+      writer.insert_raw( std::string( "3\tlast\n" ) );
+      TEST_ASSERT( commit( writer ) == 3 && writer.columns() == 2 );
+      inactive( writer );
+      expect( [ & ] { writer.insert_raw( "" ); } );
+      TEST_ASSERT( complete_transaction_attempt( child->commit_start() ) );
+
+      auto reader = table_reader::start( tr, out );
+      expect( [ & ] { return reader.try_get_row(); } );
+      ready( reader );
+      TEST_ASSERT( reader.columns() == 2 && !reader.has_row() );
+      TEST_ASSERT( next( reader ) );
+      const auto row = reader.row();
+      auto moved = std::move( reader );
+      inactive( reader );
+      TEST_ASSERT( row.get< int >( 0 ) == 1 && row[ 1 ].as< std::string >() == "a\tb\nc\\" );
+      TEST_ASSERT( raw( moved ) == "2\t\\N\n" && !moved.has_row() );
+      TEST_ASSERT( moved.parse_row() && moved.parse_row() );
+      TEST_ASSERT( moved.fields().size() == 2 && moved.row().is_null( 1 ) );
+      TEST_ASSERT( next( moved ) && moved.row().slice( 1, 1 ).as< std::string >() == "last" );
+      TEST_ASSERT( !next( moved ) && moved.fields().empty() );
+      inactive( moved );
+      TEST_ASSERT( complete_transaction_attempt( tr->commit_start() ) );
+      auto empty = table_reader::start( c.direct(), "COPY (SELECT 1 WHERE FALSE) TO STDOUT" );
+      ready( empty );
+      TEST_ASSERT( !next( empty ) );
+      auto zero = table_writer::start( c.direct(), in );
+      ready( zero );
+      zero.insert_raw( "" );
+      TEST_ASSERT( commit( zero ) == 0 && c.is_idle() );
+   }
+
+   void check_binary( connection& c )
+   {
+      c.execute( "CREATE TEMP TABLE nb_bin (n integer)" );
+      forbid_wait( c );
+      auto reader = table_reader::start( c.direct(), "COPY (VALUES (7), (42)) TO STDOUT (FORMAT binary)" );
+      ready( reader );
+      expect< result_error >( [ & ] { return reader.try_get_row(); } );
+      std::string bytes;
+      for( auto data = raw( reader ); !data.empty(); data = raw( reader ) ) {
+         expect< result_error >( [ & ] { return reader.parse_row(); } );
+         bytes += data;
+      }
+      auto writer = table_writer::start( c.direct(), "COPY nb_bin FROM STDIN (FORMAT binary)" );
+      ready( writer );
+      expect( [ & ] { writer.insert( 1 ); } );
+      writer.insert_raw( to_binary_view( bytes ) );
+      TEST_ASSERT( commit( writer ) == 2 );
+      auto check = table_reader::start( c.direct(), "COPY (SELECT sum(n) FROM nb_bin) TO STDOUT" );
+      ready( check );
+      TEST_ASSERT( next( check ) && check.row().as< int >() == 49 );
+      drain( check );
+   }
+
+   void check_errors( connection& c )
+   {
+      c.execute( "CREATE TEMP TABLE nb_errors (n integer UNIQUE DEFERRABLE INITIALLY DEFERRED)" );
+      const auto direct = c.direct();
+      direct->send( "SELECT 42" );
+      expect( [ & ] { return table_reader::start( direct, "COPY nb_errors TO STDOUT" ); } );
+      TEST_ASSERT( direct->get_result().as< int >() == 42 );
+      c.enter_pipeline_mode();
+      expect( [ & ] { return table_writer::start( direct, "COPY nb_errors FROM STDIN" ); } );
+      c.exit_pipeline_mode();
+      forbid_wait( c );
+      auto bad = table_reader::start( direct, "COPY no_such_nb_table TO STDOUT" );
+      expect< undefined_table >( [ & ] { ready( bad ); } );
+      auto query = table_writer::start( direct, "SELECT $1::integer", 42 );
+      expect< error >( [ & ] { ready( query ); } );
+      TEST_ASSERT( c.is_idle() );
+
+      auto reader = table_reader::start( direct, "COPY (VALUES ('bad'), (E'bad\\trow'), ('42')) TO STDOUT WITH (FORMAT csv)" );
+      ready( reader );
+      TEST_ASSERT( next( reader ) );
+      expect< conversion_error >( [ & ] { return reader.row().as< int >(); } );
+      TEST_ASSERT( reader.row().as< std::string >() == "bad" );
+      expect< result_error >( [ & ] { return next( reader ); } );
+      TEST_ASSERT( !reader.has_row() && next( reader ) && reader.row().as< int >() == 42 );
+      drain( reader );
+      auto invalid = table_writer::start( direct, "COPY nb_errors FROM STDIN" );
+      ready( invalid );
+      invalid.insert_raw( "invalid\n" );
+      expect< invalid_text_representation >( [ & ] { commit( invalid ); } );
+      auto late = table_writer::start( direct, "COPY nb_errors FROM STDIN" );
+      ready( late );
+      late.insert_raw( "1\n1\n" );
+      expect< unique_violation >( [ & ] { commit( late ); } );
+      auto aborted = table_writer::start( direct, "COPY nb_errors FROM STDIN" );
+      ready( aborted );
+      aborted.insert( 1 );
+      abort_copy( aborted );
+      TEST_ASSERT( c.is_idle() );
+   }
+
+   void check_abandon( connection_pool& pool )
+   {
+      {
+         auto reader = table_reader::start( pool.connection()->direct(), "COPY (SELECT 1) TO STDOUT" );
+         TEST_ASSERT( pool.attached() == 1 );
+         ready( reader );
+         TEST_ASSERT( next( reader ) );
+         reader = table_reader::start( pool.connection()->direct(), "COPY (SELECT 2) TO STDOUT" );
+         TEST_ASSERT( pool.attached() == 1 );
+      }
+      TEST_ASSERT( pool.empty() && pool.attached() == 0 );
+      {
+         auto reader = table_reader::start( pool.connection()->direct(), "COPY (SELECT 1) TO STDOUT" );
+         ready( reader );
+         drain( reader );
+         TEST_ASSERT( pool.size() == 1 );
+      }
+      const auto c = pool.connection();
+      c->execute( "CREATE TEMP TABLE nb_abandon (id integer)" );
+      forbid_wait( *c );
+      {
+         auto writer = table_writer::start( c->direct(), "COPY nb_abandon FROM STDIN" );
+         ready( writer );
+         writer.insert( 17 );
+      }
+      TEST_ASSERT( !c->is_open() );
+   }
+
+   void check_direction( connection& c, const bool reader )
+   {
+      c.execute( "CREATE TEMP TABLE nb_direction (id integer)" );
+      forbid_wait( c );
+      if( reader ) {
+         auto transfer = table_reader::start( c.direct(), "COPY nb_direction FROM STDIN" );
+         expect< error >( [ & ] { ready( transfer ); } );
+      }
+      else {
+         auto transfer = table_writer::start( c.direct(), "COPY nb_direction TO STDOUT" );
+         expect< error >( [ & ] { ready( transfer ); } );
+      }
+      TEST_ASSERT( !c.is_open() );
+   }
+
+   struct counted_value
+   {
+      int& calls;
+
+      auto to_taopq() const -> std::string
+      {
+         ++calls;
+         return std::string( 8 * 1024 * 1024, 'x' );
+      }
+   };
+
+   void check_backpressure( connection& c, connection& other, const bool abort )
+   {
+      c.execute( "CREATE TEMP TABLE nb_slow (value text)" );
+      c.execute( "CREATE FUNCTION pg_temp.slow_write() RETURNS trigger LANGUAGE plpgsql AS $$ "
+                 "BEGIN PERFORM pg_advisory_xact_lock(17423,pg_backend_pid()); RETURN NEW; END $$" );
+      c.execute( "CREATE TRIGGER slow_write BEFORE INSERT ON nb_slow FOR EACH ROW EXECUTE FUNCTION pg_temp.slow_write()" );
+      const auto blocker = other.transaction();
+      blocker->execute( "SELECT pg_advisory_xact_lock(17423,$1::integer)", c.backend_pid() );
+      forbid_wait( c );
+      auto writer = table_writer::start( c.direct(), "COPY nb_slow FROM STDIN" );
+      ready( writer );
+      writer.insert( "first" );
+      ready( writer );
+      int calls = 0;
+      if( abort ) {
+         std::string bytes( 8 * 1024 * 1024, 'a' );
+         bytes += '\n';
+         writer.insert_raw( bytes );
+      }
+      else {
+         writer.insert( counted_value{ calls } );
+      }
+      TEST_ASSERT( !writer.poll() && writer.wait_for_write() );
+      expect( [ & ] { writer.insert( counted_value{ calls } ); } );
+      TEST_ASSERT( calls == ( abort ? 0 : 1 ) );
+      auto moved = std::move( writer );
+      if( abort ) {
+         TEST_ASSERT( !moved.try_abort() );
+         expect( [ & ] { return moved.try_commit(); } );
+         blocker->rollback();
+         abort_copy( moved );
+      }
+      else {
+         TEST_ASSERT( !moved.try_commit() );
+         expect( [ & ] { return moved.try_abort(); } );
+         blocker->rollback();
+         TEST_ASSERT( commit( moved ) == 2 && calls == 1 );
+      }
+      auto check = table_reader::start( c.direct(), "COPY (SELECT length(value) FROM nb_slow ORDER BY length(value)) TO STDOUT" );
+      ready( check );
+      if( !abort ) {
+         TEST_ASSERT( next( check ) && check.row().as< int >() == 5 );
+         TEST_ASSERT( next( check ) && check.row().as< int >() == 8 * 1024 * 1024 );
+      }
+      TEST_ASSERT( !next( check ) );
+   }
+
+   void check_cancellation( connection& c, connection& other )
+   {
+      const auto blocker = other.transaction();
+      blocker->execute( "SELECT pg_advisory_xact_lock(17424,$1::integer)", c.backend_pid() );
+      const auto tr = c.transaction();
+      auto handle = c.make_cancel_handle();
+      forbid_wait( c );
+      auto reader = table_reader::start( tr, "COPY (SELECT generate_series(1,5000) UNION ALL SELECT 0 FROM pg_advisory_xact_lock(17424,pg_backend_pid())) TO STDOUT" );
+      ready( reader );
+      TEST_ASSERT( next( reader ) );
+      TEST_ASSERT( !reader.try_drain() );
+      expect( [ & ] { return reader.try_get_row(); } );
+      auto cancel = handle.cancel_start();
+      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+      do {
+         const bool write = cancel.wait_for_write();
+         TEST_ASSERT( PQsocketPoll( cancel.socket(), !write, write, deadline ) == 1 );
+      } while( !cancel.poll() );
+      expect< query_canceled >( [ & ] { drain( reader ); } );
+      TEST_ASSERT( c.transaction_status() == transaction_status::error );
+      TEST_ASSERT( complete_transaction_attempt( tr->rollback_start() ) && c.is_idle() );
+      blocker->rollback();
+   }
+
+   void check_delayed_finish( connection& c, connection& other, const bool disconnect )
+   {
+      c.execute( "SET client_min_messages = notice" );
+      c.execute( "CREATE TEMP TABLE nb_deferred (n integer)" );
+      c.execute( "CREATE FUNCTION pg_temp.slow_finish() RETURNS trigger LANGUAGE plpgsql AS $$ "
+                 "BEGIN RAISE NOTICE 'waiting'; PERFORM pg_advisory_xact_lock(17425,pg_backend_pid()); "
+                 "RAISE EXCEPTION 'late failure' USING ERRCODE = '40001'; END $$" );
+      c.execute( "CREATE CONSTRAINT TRIGGER slow_finish AFTER INSERT ON nb_deferred DEFERRABLE INITIALLY DEFERRED "
+                 "FOR EACH ROW EXECUTE FUNCTION pg_temp.slow_finish()" );
+      const auto blocker = other.transaction();
+      blocker->execute( "SELECT pg_advisory_xact_lock(17425,$1::integer)", c.backend_pid() );
+      forbid_wait( c );
+      auto writer = table_writer::start( c.direct(), "COPY nb_deferred FROM STDIN" );
+      ready( writer );
+      bool seen = false;
+      c.set_notice_handler( [ & ]( const notice& ) { seen = true; } );
+      writer.insert( 1 );
+      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+      while( !seen ) {
+         TEST_ASSERT( !writer.try_commit() );
+         if( !seen ) {
+            wait_ready( writer, deadline );
+         }
+      }
+      TEST_ASSERT( !writer.try_commit() );
+      if( disconnect ) {
+         TEST_ASSERT( blocker->execute( "SELECT pg_terminate_backend($1)", c.backend_pid() ).as< bool >() );
+         expect< error >( [ & ] { commit( writer ); } );
+         TEST_ASSERT( !c.is_open() );
+      }
+      else {
+         blocker->rollback();
+         expect< serialization_failure >( [ & ] { commit( writer ); } );
+         TEST_ASSERT( c.is_idle() );
+      }
+      inactive( writer );
+   }
+
+   void check_callbacks( connection& c )
+   {
+      c.execute( "CREATE TEMP TABLE nb_callbacks (v text)" );
+      forbid_wait( c );
+      auto writer = table_writer::start( c.direct(), "COPY nb_callbacks FROM STDIN" );
+      ready( writer );
+      const auto logger = std::make_shared< tao::pq::log >();
+      std::string data = "original\n";
+      logger->connection.put_copy_data.before = [ & ]( const auto&, std::size_t ) {
+         data.assign( 1000, 'x' );
+         expect( [ & ] { writer.insert( "nested" ); } );
+         expect( [ & ] { return writer.try_abort(); } );
+         expect( [ & ] { c.close(); } );
+      };
+      c.set_log_handler( logger );
+      writer.insert_raw( data );
+      TEST_ASSERT( commit( writer ) == 1 );
+      std::optional reader( table_reader::start( c.direct(), "COPY nb_callbacks TO STDOUT" ) );
+      ready( *reader );
+      TEST_ASSERT( next( *reader ) && reader->row().as< std::string >() == "original" );
+      logger->connection.get_copy_data.before = [ & ]( const auto& ) {
+         if( reader ) {
+            expect( [ & ] { return reader->try_drain(); } );
+            reader.reset();
+         }
+      };
+      (void)reader->try_get_row();
+      TEST_ASSERT( !reader );
+      c.reset_log_handler();
+   }
+
+   void check_conversion_release( connection& c )
+   {
+      forbid_wait( c );
+      conversion_reader.emplace( table_reader::start( c.direct(), "COPY (SELECT 'original') TO STDOUT" ) );
+      ready( *conversion_reader );
+      TEST_ASSERT( next( *conversion_reader ) );
+      const auto converted = conversion_reader->row()[ 0 ].as< converted_text >();
+      TEST_ASSERT( converted.text == "original" && !conversion_reader && !c.is_open() );
+   }
+
+   void check_command_tag( connection& c )
+   {
+      c.execute( "CREATE TEMP TABLE nb_tag (n integer)" );
+      forbid_wait( c );
+      const auto logger = std::make_shared< tao::pq::log >();
+      bool injected = false;
+      logger->connection.get_result.before = [ & ]( const auto&, auto ) {
+         if( !injected ) {
+            // Replace COPY count with a successful command that also has a row count.
+            auto* raw = c.underlying_raw_ptr();
+            PQclear( PQgetResult( raw ) );
+            TEST_ASSERT( PQgetResult( raw ) == nullptr );
+            TEST_ASSERT( PQsendQuery( raw, "DELETE FROM nb_tag WHERE false" ) == 1 );
+            injected = true;
+         }
+      };
+      auto writer = table_writer::start( c.direct(), "COPY nb_tag FROM STDIN" );
+      ready( writer );
+      writer.insert( 42 );
+      c.set_log_handler( logger );
+      expect< result_error >( [ & ] { commit( writer ); } );
+      c.reset_log_handler();
+      TEST_ASSERT( injected && c.is_idle() );
+      auto reader = table_reader::start( c.direct(), "COPY nb_tag TO STDOUT" );
+      ready( reader );
+      TEST_ASSERT( next( reader ) && reader.row().as< int >() == 42 );
+      injected = false;
+      c.set_log_handler( logger );
+      expect< result_error >( [ & ] { drain( reader ); } );
+      c.reset_log_handler();
+      TEST_ASSERT( injected && c.is_idle() );
+   }
+
+   void check_closed( connection& c, const bool starting )
+   {
+      forbid_wait( c );
+      auto reader = table_reader::start( c.direct(), "COPY (SELECT 42) TO STDOUT" );
+      if( !starting ) {
+         ready( reader );
+      }
+      c.close();
+      expect< connection_error >( [ & ] { return starting ? reader.poll() : reader.try_drain(); } );
+      inactive( reader );
+   }
+
+   void run()
+   {
+      const auto info = internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+      check_start_failure( *connection::create( info ) );
+      check_roundtrip( *connection::create( info ) );
+      check_binary( *connection::create( info ) );
+      check_errors( *connection::create( info ) );
+      check_abandon( *connection_pool::create( info ) );
+      check_callbacks( *connection::create( info ) );
+      check_conversion_release( *connection::create( info ) );
+      check_command_tag( *connection::create( info ) );
+      const auto other = connection::create( info );
+      check_cancellation( *connection::create( info ), *other );
+      for( const bool flag : { false, true } ) {
+         check_closed( *connection::create( info ), flag );
+         check_direction( *connection::create( info ), flag );
+         check_backpressure( *connection::create( info ), *other, flag );
+         check_delayed_finish( *connection::create( info ), *other, flag );
+      }
+   }
+}  // namespace
+
+auto main() -> int
+{
+   return tao::pq::internal::run_test( run );
+}

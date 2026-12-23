@@ -197,6 +197,7 @@ PostgreSQL can report a failure after an operation has started or after some row
 | [Nonblocking prepared statement management](Connection.md#nonblocking-prepared-statement-management) | The start method for validation or submission failures, `poll()` for server errors and failures reading the response |
 | [Separate sends, streaming and pipelines](Transaction.md#statement-execution) | `get_result()` for the failing statement, even after earlier rows or chunks succeeded |
 | [COPY](Bulk-Transfer.md) | The reader or writer constructor, a read through the end of the stream, `table_writer::commit()` or an earlier server error surfaced by [`table_writer::abort()`](Bulk-Transfer.md#aborting-copy-and-handling-errors) |
+| [Nonblocking COPY](Bulk-Transfer.md#nonblocking-copy) | Startup `poll()`, the final read or drain, `try_commit()` or `try_abort()`. A pending step can still fail. |
 | [Deferred constraints](Transaction.md#committing-a-transaction) | `transaction::commit()` for an explicit commit. In autocommit mode, `execute()`, the final `get_result()` or COPY completion can report the failure |
 | [Implicit pipeline commit](Transaction.md#pipeline-mode) | `consume_sync()` or `get_result()` after the last statement result. The sync marker still needs to be consumed |
 

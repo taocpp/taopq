@@ -9,17 +9,15 @@
 #include <memory>
 #include <string>
 #include <string_view>
-#if !( defined( __cpp_pack_indexing ) && ( __cplusplus >= 202603L ) )
-#include <tuple>
-#endif
 #include <type_traits>
 #include <utility>
 
 #include <tao/pq/binary.hpp>
 #include <tao/pq/internal/callback_guard.hpp>
-#include <tao/pq/internal/gen.hpp>
+#include <tao/pq/internal/copy_writer_buffer.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/internal/statement.hpp>
+#include <tao/pq/nonblocking_copy.hpp>
 #include <tao/pq/parameter.hpp>
 #include <tao/pq/parameter_traits.hpp>
 #include <tao/pq/statement_type.hpp>
@@ -36,28 +34,6 @@ namespace tao::pq
       std::size_t m_columns = 0;
       bool m_binary = false;
       bool m_busy = false;
-
-      template< std::size_t... Os, std::size_t... Is >
-      void insert_indexed( std::index_sequence< Os... > /*unused*/,
-                           std::index_sequence< Is... > /*unused*/,
-                           const auto&... ts )
-      {
-         m_buffer.clear();
-#if defined( __cpp_pack_indexing ) && ( __cplusplus >= 202603L )
-         ( ( ts...[ Os ].template copy_to< Is >( m_buffer ), m_buffer += '\t' ), ... );
-#else
-         const auto tuple = std::tie( ts... );
-         ( ( std::get< Os >( tuple ).template copy_to< Is >( m_buffer ), m_buffer += '\t' ), ... );
-#endif
-         m_buffer.back() = '\n';
-      }
-
-      template< typename... Ts >
-      void insert_traits( const Ts&... ts )
-      {
-         using gen = internal::gen< Ts::columns... >;
-         table_writer::insert_indexed( typename gen::outer_sequence(), typename gen::inner_sequence(), ts... );
-      }
 
       void check_result( internal::deadline end );
       void abort_copy( internal::deadline end );
@@ -82,6 +58,17 @@ namespace tao::pq
       table_writer( const std::shared_ptr< transaction >& transaction, S&& statement, As&&... as )
          : table_writer( transaction, internal::checked_statement( statement ), std::forward< As >( as )... )
       {}
+
+      template< statement_type S, parameter_type... As >
+         requires internal::valid_parameter_count< As... >
+      [[nodiscard]] static auto start( const std::shared_ptr< transaction >& parent, S&& statement, As&&... as ) -> nonblocking_table_writer
+      {
+         const internal::checked_statement checked( statement );
+         nonblocking_table_writer transfer( pq::transaction::acquire_guard( parent ) );
+         transfer.guard().send_impl( checked.get(), std::forward< As >( as )... );
+         transfer.activate();
+         return transfer;
+      }
 
       ~table_writer();
 
@@ -118,7 +105,7 @@ namespace tao::pq
          check_insert( ( parameter_traits< std::decay_t< As > >::columns + ... ) );
          {
             const internal::callback_guard guard( *m_transaction->connection() );
-            insert_traits( parameter_traits< std::decay_t< As > >( std::forward< As >( as ) )... );
+            internal::serialize_copy_row( m_buffer, parameter_traits< std::decay_t< As > >( std::forward< As >( as ) )... );
          }
          write_data( m_buffer );
       }

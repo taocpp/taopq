@@ -1266,7 +1266,8 @@ For a hard deadline, [close the connection](#closing-a-connection). Closing it c
 For [nonblocking transaction control](Transaction.md#nonblocking-transaction-control), use `transaction_start()`, `subtransaction_start()`, `commit_start()` and `rollback_start()`.
 For [nonblocking prepared statement management](#nonblocking-prepared-statement-management), use `prepare_start()`, `describe_start()` and `deallocate_start()`.
 Both groups of attempts handle socket I/O internally. Call their `poll()` immediately and on each readiness event.
-Pool checkout, synchronous transaction and prepared statement methods, COPY and automatic database transaction rollback can still wait.
+For [nonblocking COPY](Bulk-Transfer.md#nonblocking-copy), use `table_reader::start()` or `table_writer::start()`. After startup, resume the pending read, write or finish step on each readiness event.
+Pool checkout, synchronous transaction and prepared statement methods, synchronous COPY and automatic database transaction rollback can still wait.
 For an event-driven autocommit query, use a direct transaction and keep it alive until the response is complete.
 If a callback releases the last owner of a database transaction during `try_get_result()`, taoPQ closes the connection to avoid a blocking destructor rollback.
 
@@ -1466,7 +1467,7 @@ Each callback receives a const reference to the object named by its group. For e
 | Callback | When it runs |
 | --- | --- |
 | `connection.timeout` | The wait times out, just before taoPQ closes the connection. |
-| `connection.invalidated` | taoPQ has closed the connection after an explicit `close()`, timeout, interrupted synchronous command, abandoned direct query or unfinished attempt, unexpected nonblocking COPY response, uncertain commit or failed cleanup. |
+| `connection.invalidated` | taoPQ has closed the connection after an explicit `close()`, timeout, interrupted synchronous command, abandoned direct query, unfinished attempt or abandoned nonblocking COPY transfer, unexpected nonblocking COPY response, uncertain commit or failed cleanup. |
 | `transaction.commit_rolled_back` | PostgreSQL returns a `ROLLBACK` command tag for `COMMIT`, before `commit()` throws `tao::pq::commit_rolled_back`. |
 | `transaction.commit_outcome_unknown` | taoPQ cannot determine the outcome of `COMMIT`, including when an unfinished commit attempt is abandoned before confirmation. |
 | `transaction.commit_cleanup_failed` | The outcome is known, but draining the response failed or the connection did not return to idle. |

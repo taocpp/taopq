@@ -144,7 +144,7 @@ namespace tao::pq
       return true;
    }
 
-   void table_reader::parse_buffer()
+   void internal::copy_reader_buffer::parse_buffer()
    {
       try {
          internal::parse_copy_row( { m_buffer.get(), m_buffer_size }, { m_fields.get(), m_columns } );

@@ -13,7 +13,12 @@
 
 namespace tao::pq
 {
-   class table_reader;
+   namespace internal
+   {
+      class copy_operation;
+      struct copy_reader_buffer;
+   }  // namespace internal
+
    class table_row;
 
    class table_field
@@ -21,7 +26,7 @@ namespace tao::pq
    private:
       friend class table_row;
 
-      table_reader* m_reader;
+      internal::copy_reader_buffer* m_reader;
       std::size_t m_offset;
       std::size_t m_columns;
       std::size_t m_column;

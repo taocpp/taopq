@@ -653,91 +653,87 @@ namespace tao::pq
       }
    }
 
+   auto connection::try_get_copy_data( copy_buffer& buffer ) -> std::optional< std::size_t >
+   {
+      const auto read_data = [ & ] {
+#ifdef __cpp_lib_out_ptr
+         return PQgetCopyData( m_pgconn.get(), std::out_ptr( buffer ), 1 );
+#else
+         char* ptr = nullptr;
+         const auto size = PQgetCopyData( m_pgconn.get(), &ptr, 1 );
+         buffer.reset( ptr );
+         return size;
+#endif
+      };
+      const auto result = internal::connection_log( m_log ).call( &events::get_copy_data, *this, [ & ] { return receive( read_data ); } );
+      if( result > 0 ) {
+         return static_cast< std::size_t >( result );
+      }
+      switch( result ) {
+         case 0:
+            return std::nullopt;
+
+         case -1:
+            return 0;
+
+            // LCOV_EXCL_START
+         case -2:
+            throw pq::error( std::format( "PQgetCopyData() failed: {}", error_message() ) );
+
+         default:
+            std::unreachable();
+            // LCOV_EXCL_STOP
+      }
+   }
+
    auto connection::get_copy_data( copy_buffer& buffer, const internal::deadline end ) -> std::size_t
    {
       while( true ) {
-         const auto read_data = [ & ] {
-#ifdef __cpp_lib_out_ptr
-            return PQgetCopyData( m_pgconn.get(), std::out_ptr( buffer ), 1 );
-#else
-            char* ptr = nullptr;
-            const auto size = PQgetCopyData( m_pgconn.get(), &ptr, 1 );
-            buffer.reset( ptr );
-            return size;
-#endif
-         };
-         const auto result = internal::connection_log( m_log ).call( &events::get_copy_data, *this, [ & ] { return receive( read_data ); } );
-         if( result > 0 ) {
-            return static_cast< std::size_t >( result );
+         if( const auto size = try_get_copy_data( buffer ) ) {
+            return *size;
          }
-         switch( result ) {
-            case 0:
-               connection::wait( false, end );
-               break;
-
-            case -1:
-               return 0;
-
-               // LCOV_EXCL_START
-            case -2:
-               throw pq::error( std::format( "PQgetCopyData() failed: {}", error_message() ) );
-
-            default:
-               std::unreachable();
-               // LCOV_EXCL_STOP
-         }
+         wait( false, end );
       }
+   }
+
+   auto connection::try_put_copy_data( const std::string_view data ) -> bool
+   {
+      static_assert( std::in_range< int >( copy_chunk_size ) );
+      const auto write_data = [ & ] { return PQputCopyData( m_pgconn.get(), data.data(), static_cast< int >( data.size() ) ); };
+      const auto result = internal::connection_log( m_log ).call( &events::put_copy_data, *this, [ & ] { return receive( write_data ); }, data.size() );
+      if( result < 0 ) {
+         throw pq::error( std::format( "PQputCopyData() failed: {}", error_message() ) );
+      }
+      return result == 1;
    }
 
    void connection::put_copy_data( std::string_view data, const internal::deadline end )
    {
-      constexpr std::size_t chunk_size = 1024 * 1024;
-      static_assert( std::in_range< int >( chunk_size ) );
       while( !data.empty() ) {
-         const auto size = std::min( data.size(), chunk_size );
-         const auto write_data = [ & ] { return PQputCopyData( m_pgconn.get(), data.data(), static_cast< int >( size ) ); };
-         const auto result = internal::connection_log( m_log ).call( &events::put_copy_data, *this, [ & ] { return receive( write_data ); }, size );
-         switch( result ) {
-            case 1:
-               data.remove_prefix( size );
-               break;
-
-               // LCOV_EXCL_START
-            case 0:
-               connection::wait( true, end );
-               break;
-
-            case -1:
-               throw pq::error( std::format( "PQputCopyData() failed: {}", error_message() ) );
-
-            default:
-               std::unreachable();
-               // LCOV_EXCL_STOP
+         const auto chunk = data.substr( 0, copy_chunk_size );
+         if( try_put_copy_data( chunk ) ) {
+            data.remove_prefix( chunk.size() );
+         }
+         else {
+            wait( true, end );
          }
       }
    }
 
+   auto connection::try_put_copy_end( const char* error_message ) -> bool
+   {
+      const auto end_copy = [ & ] { return PQputCopyEnd( m_pgconn.get(), error_message ); };
+      const auto result = internal::connection_log( m_log ).call( &events::put_copy_end, *this, [ & ] { return receive( end_copy ); }, error_message != nullptr );
+      if( result < 0 ) {
+         throw pq::error( std::format( "PQputCopyEnd() failed: {}", connection::error_message() ) );
+      }
+      return result == 1;
+   }
+
    void connection::put_copy_end( const internal::deadline end, const char* error_message )
    {
-      while( true ) {
-         const auto end_copy = [ & ] { return PQputCopyEnd( m_pgconn.get(), error_message ); };
-         const auto result = internal::connection_log( m_log ).call( &events::put_copy_end, *this, [ & ] { return receive( end_copy ); }, error_message != nullptr );
-         switch( result ) {
-            case 1:
-               return;
-
-               // LCOV_EXCL_START
-            case 0:
-               connection::wait( true, end );
-               break;
-
-            case -1:
-               throw pq::error( std::format( "PQputCopyEnd() failed: {}", connection::error_message() ) );
-
-            default:
-               std::unreachable();
-               // LCOV_EXCL_STOP
-         }
+      while( !try_put_copy_end( error_message ) ) {
+         wait( true, end );
       }
    }
 

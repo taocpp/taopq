@@ -52,7 +52,7 @@ During conversion, including `to_taopq()`, [protocol operations on the same conn
 If conversion throws, taoPQ propagates the exception without sending the statement. Building a standalone parameter list and converting a completed result do not establish this guard.
 
 Temporary statements are safe. You can reuse a buffer as soon as `send()` returns, even before pipeline synchronization or result retrieval.
-For COPY, the statement is needed only until the reader or writer constructor returns.
+For COPY, the statement is needed only until the reader or writer constructor or [nonblocking `start()`](Bulk-Transfer.md#nonblocking-copy) returns.
 
 For reuse, keep the SQL string or prepared identifier. Code using the old internal wrappers or a type with an implicit string conversion
 should pass a supported type directly. Let the compiler deduce the statement type and parameter types.

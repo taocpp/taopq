@@ -63,6 +63,7 @@ namespace tao::pq
 
    namespace internal
    {
+      class copy_operation;
       class autocommit_transaction;
       class top_level_transaction;
       class top_level_subtransaction;
@@ -82,6 +83,7 @@ namespace tao::pq
       friend class transaction;
       friend class transaction_base;
 
+      friend class internal::copy_operation;
       friend class internal::prepared_operation;
       friend class internal::transaction_operation;
       friend class internal::callback_guard;
@@ -272,6 +274,12 @@ namespace tao::pq
       [[nodiscard]] auto finish_copy( copy_end action, const internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
 
       using copy_buffer = std::unique_ptr< char, decltype( &PQfreemem ) >;
+
+      static constexpr std::size_t copy_chunk_size = 1024 * 1024;
+
+      [[nodiscard]] auto try_get_copy_data( copy_buffer& buffer ) -> std::optional< std::size_t >;
+      [[nodiscard]] auto try_put_copy_data( std::string_view data ) -> bool;
+      [[nodiscard]] auto try_put_copy_end( const char* error_message ) -> bool;
 
       [[nodiscard]] auto get_copy_data( copy_buffer& buffer, const internal::deadline end ) -> std::size_t;
 

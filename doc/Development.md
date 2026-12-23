@@ -35,7 +35,7 @@ ctest --preset dev -R '^transaction$'
 ctest --preset dev --rerun-failed
 ```
 
-With `TAOPQ_BUILD_EXAMPLES=ON` (the default), the integration suite includes the `get_version` and [`event_loop`](../example/event_loop/main.cpp) examples.
+With `TAOPQ_BUILD_EXAMPLES=ON` (the default), the integration suite includes the `get_version`, [`event_loop`](../example/event_loop/main.cpp) and [`nonblocking_copy`](../example/nonblocking_copy/main.cpp) examples.
 Each reads `TAOPQ_TEST_DATABASE` first and falls back to `PGDATABASE`. Use `-V` to see its output.
 
 With `BUILD_TESTING=ON` (the default), unit tests are always built.
@@ -86,6 +86,8 @@ The `transaction` test injects polling failures and alters libpq responses to ch
 The `sql_diagnostics` test checks late errors from deferred constraints and triggers across autocommit statements, streaming, COPY and pipeline synchronization.
 It also substitutes an extra result for the terminating null after a late error and checks that taoPQ closes the connection.
 The `table_writer` test checks COPY startup for both directions, typed column counts, raw binary round trips and the final row count.
+The `copy_stream` integration test rejects synchronous waits and uses advisory locks on a second session to force backpressure during an 8 MiB write, cancellation during a read and a delayed final response.
+It terminates its own blocked test backend in one case to verify connection loss during completion.
 The `copy_parser` unit test covers COPY command tags, including malformed and overflowing counts.
 The `table_writer` and `table_reader` tests substitute a successful `DELETE` response for the final COPY result.
 They check rejection on commit, abort, read completion, cancellation and automatic draining, including cleanup logging and connection reuse.

@@ -6,6 +6,7 @@
 #define TAO_PQ_TABLE_ROW_HPP
 
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <ranges>
 #include <tuple>
@@ -26,15 +27,17 @@ namespace tao::pq
    private:
       friend class table_field;
       friend class table_reader;
+      friend class nonblocking_table_reader;
 
       // Conversions may nest inside another conversion or a container collection.
       class conversion_guard
       {
+         std::shared_ptr< internal::copy_operation > m_owner;
          bool& m_busy;
          const bool m_previous;
 
       public:
-         explicit conversion_guard( table_reader& reader ) noexcept;
+         explicit conversion_guard( internal::copy_reader_buffer& reader ) noexcept;
 
          ~conversion_guard()
          {
@@ -47,13 +50,13 @@ namespace tao::pq
          void operator=( conversion_guard&& ) = delete;
       };
 
-      table_reader* m_reader = nullptr;
+      internal::copy_reader_buffer* m_reader = nullptr;
       std::size_t m_offset = 0;
       std::size_t m_columns = 0;
 
       table_row() = default;
 
-      table_row( table_reader& in_reader, const std::size_t in_offset, const std::size_t in_columns ) noexcept
+      table_row( internal::copy_reader_buffer& in_reader, const std::size_t in_offset, const std::size_t in_columns ) noexcept
          : m_reader( &in_reader ),
            m_offset( in_offset ),
            m_columns( in_columns )
