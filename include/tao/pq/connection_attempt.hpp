@@ -17,6 +17,7 @@ namespace tao::pq
    class connection_attempt final
    {
       friend class connection;
+      friend class connection_pool;
 
       std::unique_ptr< PGconn, decltype( &PQfinish ) > m_pgconn;
       std::chrono::steady_clock::time_point m_created_at;
@@ -24,6 +25,7 @@ namespace tao::pq
 
       connection_attempt( PGconn* pgconn, std::chrono::steady_clock::time_point created_at );
       void check_active() const;
+      [[nodiscard]] auto poll_native() -> std::unique_ptr< PGconn, decltype( &PQfinish ) >;
 
    public:
       connection_attempt( const connection_attempt& ) = delete;

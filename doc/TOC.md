@@ -18,6 +18,7 @@
   * [Synopsis](Connection-Pool.md#synopsis)
   * [Creating Connection Pools](Connection-Pool.md#creating-connection-pools)
   * [Borrowing Connections](Connection-Pool.md#borrowing-connections)
+    * [Nonblocking checkout](Connection-Pool.md#nonblocking-checkout)
     * [Session State](Connection-Pool.md#session-state)
   * [Executing Statements](Connection-Pool.md#executing-statements)
   * [Cleanup](Connection-Pool.md#cleanup)

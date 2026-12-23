@@ -19,6 +19,7 @@
 #include <tao/pq/connection_attempt.hpp>
 #include <tao/pq/connection_parameters.hpp>
 #include <tao/pq/connection_pool.hpp>
+#include <tao/pq/connection_pool_attempt.hpp>
 #include <tao/pq/pipeline.hpp>
 #include <tao/pq/prepared.hpp>
 #include <tao/pq/prepared_attempt.hpp>

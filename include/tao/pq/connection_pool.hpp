@@ -21,6 +21,7 @@
 
 #include <tao/pq/connection.hpp>
 #include <tao/pq/connection_parameters.hpp>
+#include <tao/pq/connection_pool_attempt.hpp>
 #include <tao/pq/internal/poll.hpp>
 #include <tao/pq/internal/statement.hpp>
 #include <tao/pq/log.hpp>
@@ -84,6 +85,8 @@ namespace tao::pq
       struct deleter;
       struct change_notification;
       class reservation;
+      class checkout_state;
+      friend class connection_pool_attempt;
 
       enum class checkout
       {
@@ -98,10 +101,11 @@ namespace tao::pq
       void notify_change() const noexcept;
       void log_discard( const pq::connection& c ) const noexcept;
       void return_connection( std::unique_ptr< pq::connection > c ) noexcept;
-      [[nodiscard]] auto create_connection( const std::shared_ptr< const pq::log >& snapshot ) const -> std::shared_ptr< pq::connection >;
+      [[nodiscard]] auto open_connection() const -> std::shared_ptr< pq::connection >;
 
       static void reset_checkout_state( pq::connection& c ) noexcept;
-      void configure( pq::connection& c, std::function< poll::callback > poll, const std::shared_ptr< const pq::log >& snapshot ) const;
+      void initialize_connection( const std::shared_ptr< pq::connection >& c, std::optional< std::chrono::milliseconds > timeout, const std::function< poll::callback >& poll, const std::shared_ptr< const pq::log >& snapshot ) const;
+      static void configure( pq::connection& c, std::optional< std::chrono::milliseconds > timeout, std::function< poll::callback > poll, const std::shared_ptr< const pq::log >& snapshot );
       [[nodiscard]] auto borrow( checkout mode ) -> std::shared_ptr< pq::connection >;
 
       // pass-key idiom
@@ -171,6 +175,7 @@ namespace tao::pq
       }
 
       [[nodiscard]] auto connection() -> std::shared_ptr< pq::connection >;
+      [[nodiscard]] auto connection_start() -> connection_pool_attempt;
       [[nodiscard]] auto try_borrow() -> std::shared_ptr< pq::connection >;
       [[nodiscard]] auto add_connection() -> bool;
 

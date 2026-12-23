@@ -29,15 +29,15 @@ namespace
       }
    }
 
-   auto connect_to_database( const pg_usec_time_t deadline ) -> std::shared_ptr< tao::pq::connection >
+   auto checkout( tao::pq::connection_pool& pool, const pg_usec_time_t deadline ) -> std::shared_ptr< tao::pq::connection >
    {
-      auto attempt = tao::pq::connection::connect_start( connection_info() );
+      auto attempt = pool.connection_start();
       while( true ) {
-         const bool write = attempt.wait_for_write();
-         wait_for_socket( attempt.socket(), !write, write, deadline );
          if( auto c = attempt.poll() ) {
             return c;
          }
+         const bool write = attempt.wait_for_write();
+         wait_for_socket( attempt.socket(), !write, write, deadline );
       }
    }
 
@@ -114,7 +114,13 @@ auto main() -> int
 {
    try {
       const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
-      const auto connection = connect_to_database( deadline );
+      const auto pool = tao::pq::connection_pool::create( connection_info(), { .max_connections = 1 } );
+      // Release the first checkout at the end of the expression, then reuse it.
+      const auto pid = checkout( *pool, deadline )->backend_pid();
+      const auto connection = checkout( *pool, deadline );
+      if( connection->backend_pid() != pid ) {
+         throw std::runtime_error( "expected an idle connection" );
+      }
       const auto id = read_prepared_response( connection->prepare_start( "sum_int", "SELECT $1::integer + $2::integer" ), deadline );
       const auto description = read_prepared_response( connection->describe_start( id ), deadline );
       if( description.parameters() != 2 || description.columns() != 1 || description.type( 0 ) != tao::pq::oid::int4 ) {

@@ -70,6 +70,7 @@ The `recovery` test interrupts synchronous queries and prepared statement operat
 It also distinguishes buffered results from idle sessions and checks transaction and pipeline states before and after recovery.
 It covers abandoned row and chunk streams, pool eviction, manual pipelines and the order of invalidation relative to exception propagation.
 The `connection_pool` test transfers a checkout to a worker and back while a second checkout executes independently.
+The `connection_pool_attempt` test covers nonblocking creation, idle reuse, capacity limits, callback lifetimes, configuration changes, failures and abandonment. The `pool_allocation` test also injects failures during nonblocking checkout.
 The `retry_transaction` test creates a serialization conflict by committing a competing update between the first read and write.
 It checks that the next attempt sees a fresh snapshot and uses a deferred constraint trigger to reject a commit.
 It also injects rollback and commit cleanup failures, verifies pool release before retry callbacks and checks callable constraints at compile time.

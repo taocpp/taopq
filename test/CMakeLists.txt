@@ -58,6 +58,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     connection_attempt
     connection_parameters
     connection_pool
+    connection_pool_attempt
     copy_stream
     example
     exception

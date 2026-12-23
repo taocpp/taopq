@@ -16,6 +16,8 @@
 #include <string>
 #include <utility>
 
+#include <libpq-fe.h>
+
 #include <tao/pq/connection_pool.hpp>
 #include <tao/pq/parameter.hpp>
 #include <tao/pq/transaction.hpp>
@@ -103,6 +105,29 @@ namespace
       }
 
       const auto pool = tao::pq::connection_pool::create( assigned, { .max_connections = 1 } );
+      // Include attempt storage, parameter conversion and ownership transfer
+      // after libpq has established the connection.
+      for( int i = 0;; ++i ) {
+         allocations_before_failure = i;
+         try {
+            auto attempt = pool->connection_start();
+            const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+            std::shared_ptr< tao::pq::connection > c;
+            while( !( c = attempt.poll() ) ) {
+               const bool write = attempt.wait_for_write();
+               if( PQsocketPoll( attempt.socket(), !write, write, deadline ) != 1 ) {
+                  TEST_FAILED;
+               }
+            }
+            allocations_before_failure = -1;
+            c->discard_on_return();
+            break;
+         }
+         catch( const std::bad_alloc& ) {
+            TEST_ASSERT( allocations_before_failure == -1 );
+            TEST_ASSERT( pool->statistics().total() == 0 );
+         }
+      }
       for( int i = 0;; ++i ) {
          allocations_before_failure = i;
          try {

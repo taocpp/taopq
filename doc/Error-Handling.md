@@ -424,7 +424,7 @@ Bound the number of attempts and the total waiting time. Database rollback canno
 
 ## Pool Exhaustion
 
-When a [bounded connection pool](Connection-Pool.md#connection-limits) has no reusable connection and cannot reserve another slot, `connection()` and `execute()` throw `tao::pq::pool_exhausted`.
+When a [bounded connection pool](Connection-Pool.md#connection-limits) has no reusable connection and cannot reserve another slot, `connection()`, [`connection_start()`](Connection-Pool.md#nonblocking-checkout) and `execute()` throw `tao::pq::pool_exhausted`.
 This exception derives directly from `tao::pq::error` and has no SQLSTATE. The pool has not sent the requested statement.
 Release an existing checkout, use a connection you already hold, or use [`try_borrow()`](Connection-Pool.md#application-managed-creation) for an idle-only checkout that returns an empty pointer when none is available.
 

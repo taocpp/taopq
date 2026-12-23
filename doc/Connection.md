@@ -462,7 +462,7 @@ If libpq has no valid socket, `socket()` throws `tao::pq::connection_error`.
 
 [libpq's asynchronous connection functions➚](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-PQCONNECTSTART) ignore `connect_timeout`. Manage the deadline yourself.
 DNS lookups can still block. Supply `hostaddr` to avoid resolving a server name and retain `host` when needed for authentication or certificate verification.
-A deadline cannot interrupt blocking work inside libpq. Synchronous `create()` and connection pool acquisition retain their usual behaviour.
+A deadline cannot interrupt blocking work inside libpq. For a pooled connection, use [nonblocking checkout](Connection-Pool.md#nonblocking-checkout) and call `poll()` before the first wait.
 
 ### Connection age
 
@@ -1217,7 +1217,7 @@ If the exception owns the connection, the pool must still wait until all copies 
 
 ## Event Loop
 
-The [runnable example](../example/event_loop/main.cpp) connects, prepares and describes a statement, executes it in a transaction, commits and deallocates the statement under one deadline. It attempts rollback if the query fails.
+The [runnable example](../example/event_loop/main.cpp) opens and reuses a pooled connection, prepares and describes a statement, executes it in a transaction, commits and deallocates the statement under one deadline. It attempts rollback if the query fails.
 It uses `PQsocketPoll()` as the external wait. In an application, register the socket interests and timer with your event loop instead.
 The socket is borrowed. Never close it yourself. Remove registrations before closing or releasing the connection.
 
@@ -1267,7 +1267,7 @@ For [nonblocking transaction control](Transaction.md#nonblocking-transaction-con
 For [nonblocking prepared statement management](#nonblocking-prepared-statement-management), use `prepare_start()`, `describe_start()` and `deallocate_start()`.
 Both groups of attempts handle socket I/O internally. Call their `poll()` immediately and on each readiness event.
 For [nonblocking COPY](Bulk-Transfer.md#nonblocking-copy), use `table_reader::start()` or `table_writer::start()`. After startup, resume the pending read, write or finish step on each readiness event.
-Pool checkout, synchronous transaction and prepared statement methods, synchronous COPY and automatic database transaction rollback can still wait.
+Synchronous pool checkout, synchronous transaction and prepared statement methods, synchronous COPY and automatic database transaction rollback can still wait.
 For an event-driven autocommit query, use a direct transaction and keep it alive until the response is complete.
 If a callback releases the last owner of a database transaction during `try_get_result()`, taoPQ closes the connection to avoid a blocking destructor rollback.
 

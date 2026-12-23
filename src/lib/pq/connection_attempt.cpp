@@ -48,7 +48,7 @@ namespace tao::pq
       return m_wait_for_write;
    }
 
-   auto connection_attempt::poll() -> std::shared_ptr< connection >
+   auto connection_attempt::poll_native() -> std::unique_ptr< PGconn, decltype( &PQfinish ) >
    {
       check_active();
       auto pgconn = std::move( m_pgconn );
@@ -60,13 +60,21 @@ namespace tao::pq
             m_wait_for_write = true;
             break;
          case PGRES_POLLING_OK:
-            return std::make_shared< connection >( connection::private_key(), std::move( pgconn ), m_created_at );
+            return pgconn;
          case PGRES_POLLING_FAILED:
             throw connection_error( PQerrorMessage( pgconn.get() ) );
          default:
             throw connection_error( "unexpected PQconnectPoll() status" );
       }
       m_pgconn = std::move( pgconn );
+      return { nullptr, &PQfinish };
+   }
+
+   auto connection_attempt::poll() -> std::shared_ptr< connection >
+   {
+      if( auto pgconn = poll_native() ) {
+         return std::make_shared< connection >( connection::private_key(), std::move( pgconn ), m_created_at );
+      }
       return nullptr;
    }
 
