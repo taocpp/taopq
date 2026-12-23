@@ -22,7 +22,7 @@ namespace
    void run()
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
-      const auto version = PQserverVersion( connection->underlying_raw_ptr() );
+      const auto version = connection->server_version();
       const auto catalog = connection->execute( "SELECT t.typname, t.oid, t.typarray FROM pg_catalog.pg_type t "
                                                 "JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace "
                                                 "WHERE n.nspname = 'pg_catalog' AND t.typarray <> 0" )

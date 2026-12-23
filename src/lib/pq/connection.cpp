@@ -772,6 +772,70 @@ namespace tao::pq
       return static_cast< connection_status >( PQstatus( m_pgconn.get() ) );
    }
 
+   auto connection::backend_pid() const noexcept -> int
+   {
+      return is_open() ? PQbackendPID( m_pgconn.get() ) : 0;
+   }
+
+   auto connection::server_version() const noexcept -> int
+   {
+      return is_open() ? PQserverVersion( m_pgconn.get() ) : 0;
+   }
+
+   auto connection::protocol_version() const noexcept -> int
+   {
+      return is_open() ? PQprotocolVersion( m_pgconn.get() ) : 0;
+   }
+
+   auto connection::ssl_in_use() const noexcept -> bool
+   {
+      return is_open() && PQsslInUse( m_pgconn.get() ) != 0;
+   }
+
+   namespace
+   {
+      [[nodiscard]] auto connection_text( const connection& c, const auto get ) -> std::string
+      {
+         const auto* value = c.is_open() ? get( c.underlying_raw_ptr() ) : nullptr;
+         return value ? value : "";
+      }
+   }  // namespace
+
+   auto connection::database() const -> std::string
+   {
+      return connection_text( *this, PQdb );
+   }
+
+   auto connection::user() const -> std::string
+   {
+      return connection_text( *this, PQuser );
+   }
+
+   auto connection::host() const -> std::string
+   {
+      return connection_text( *this, PQhost );
+   }
+
+   auto connection::host_address() const -> std::string
+   {
+      return connection_text( *this, PQhostaddr );
+   }
+
+   auto connection::port() const -> std::string
+   {
+      return connection_text( *this, PQport );
+   }
+
+   auto connection::parameter_status_impl( const char* name ) const -> std::optional< std::string >
+   {
+      if( is_open() ) {
+         if( const auto* value = PQparameterStatus( m_pgconn.get(), name ) ) {
+            return value;
+         }
+      }
+      return std::nullopt;
+   }
+
    auto connection::transaction_status() const noexcept -> pq::transaction_status
    {
       return static_cast< pq::transaction_status >( PQtransactionStatus( m_pgconn.get() ) );

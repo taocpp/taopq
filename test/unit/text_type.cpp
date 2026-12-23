@@ -35,6 +35,7 @@ namespace
       static_assert( std::constructible_from< connection_parameters::entry, std::string, T > == Expected );
       static_assert( requires( connection_parameters& p, T&& t ) { p.add( std::forward< T >( t ), "value" ); } == Expected );
       static_assert( requires( connection_parameters& p, T&& t ) { p.add( "key", std::forward< T >( t ) ); } == Expected );
+      static_assert( requires( const connection& c, T&& t ) { c.parameter_status( std::forward< T >( t ) ); } == Expected );
       static_assert( quotable< T > == Expected );
       static_assert( quotable< std::string_view, T > == Expected );
       static_assert( requires( connection& c, T&& t ) { c.prepare( std::forward< T >( t ), "SELECT 1" ); } == Expected );

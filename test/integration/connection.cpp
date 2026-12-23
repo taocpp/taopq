@@ -7,11 +7,15 @@
 #include "utils/run.hpp"
 
 #include <chrono>
+#include <concepts>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <utility>
+
+#include <libpq-fe.h>
 
 #include <tao/pq.hpp>
 
@@ -64,6 +68,64 @@ namespace
       }
    }
 
+   void check_metadata( tao::pq::connection& conn )
+   {
+      const auto& c = std::as_const( conn );
+      static_assert( noexcept( c.backend_pid() ) && noexcept( c.server_version() ) && noexcept( c.protocol_version() ) && noexcept( c.ssl_in_use() ) );
+      static_assert( std::same_as< decltype( c.database() ), std::string > );
+      static_assert( std::same_as< decltype( c.user() ), std::string > );
+      static_assert( std::same_as< decltype( c.host() ), std::string > );
+      static_assert( std::same_as< decltype( c.host_address() ), std::string > );
+      static_assert( std::same_as< decltype( c.port() ), std::string > );
+      static_assert( std::same_as< decltype( c.parameter_status( "TimeZone" ) ), std::optional< std::string > > );
+
+      const auto pid = conn.execute( "SELECT pg_backend_pid()" ).as< int >();
+      const auto version = conn.execute( "SHOW server_version_num" ).as< int >();
+      const auto database = conn.execute( "SELECT current_database()" ).as< std::string >();
+      const auto timezone = conn.execute( "SHOW TimeZone" ).as< std::string >();
+      auto* raw = conn.underlying_raw_ptr();
+      const auto tr = conn.transaction();
+      tr->send( "SELECT 42" );
+      // All of these lookups must leave the pending result alone.
+      TEST_ASSERT( c.backend_pid() == pid );
+      TEST_ASSERT( c.server_version() == version );
+      TEST_ASSERT( c.protocol_version() == PQprotocolVersion( raw ) );
+      TEST_ASSERT( c.ssl_in_use() == ( PQsslInUse( raw ) != 0 ) );
+      TEST_ASSERT( c.database() == database );
+      TEST_ASSERT( c.user() == PQuser( raw ) );
+      TEST_ASSERT( c.host() == PQhost( raw ) );
+      TEST_ASSERT( c.host_address() == PQhostaddr( raw ) );
+      TEST_ASSERT( c.port() == PQport( raw ) );
+      TEST_ASSERT( c.parameter_status( "TimeZone" ) == timezone );
+      TEST_ASSERT( !c.parameter_status( "taopq.unknown" ) );
+      TEST_ASSERT( !c.parameter_status( "" ) );
+      TEST_ASSERT( tr->get_result().as< int >() == 42 );
+
+      const auto original = c.parameter_status( "application_name" );
+      tr->execute( "SET LOCAL application_name = 'taopq metadata'" );
+      const auto snapshot = c.parameter_status( "application_name" );
+      tr->execute( "SET LOCAL application_name = ''" );
+      TEST_ASSERT( c.parameter_status( "application_name" ) == "" );
+      tr->rollback();
+      TEST_ASSERT( c.parameter_status( "application_name" ) == original );
+      TEST_ASSERT( snapshot == "taopq metadata" );
+   }
+
+   void check_closed_metadata( const tao::pq::connection& c )
+   {
+      TEST_ASSERT( !c.is_open() );
+      TEST_ASSERT( c.backend_pid() == 0 );
+      TEST_ASSERT( c.server_version() == 0 );
+      TEST_ASSERT( c.protocol_version() == 0 );
+      TEST_ASSERT( !c.ssl_in_use() );
+      TEST_ASSERT( c.database().empty() );
+      TEST_ASSERT( c.user().empty() );
+      TEST_ASSERT( c.host().empty() );
+      TEST_ASSERT( c.host_address().empty() );
+      TEST_ASSERT( c.port().empty() );
+      TEST_ASSERT( !c.parameter_status( "server_encoding" ) );
+   }
+
    void run()
    {
       using namespace std::chrono_literals;
@@ -78,6 +140,7 @@ namespace
       const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       check_encodings( connection_string );
       const auto connection = tao::pq::connection::create( connection_string );
+      check_metadata( *connection );
       connection->set_timeout( 1s );
 
       // open a second, independent connection (and discard it immediately)
@@ -197,6 +260,7 @@ namespace
 
       connection->set_timeout( 100ms );
       TEST_THROWS( connection->execute( "SELECT pg_sleep( .2 )" ) );
+      check_closed_metadata( *connection );
    }
 
 }  // namespace

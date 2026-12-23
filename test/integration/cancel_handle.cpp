@@ -93,7 +93,7 @@ namespace
 
    void check_cancellation( connection& target, connection& observer )
    {
-      const auto pid = target.execute( "SELECT pg_backend_pid()" ).as< int >();
+      const auto pid = target.backend_pid();
       const auto cancel_during = [ & ]( const auto& operation ) {
          auto worker = std::async( std::launch::async, [ &observer, pid, handle = target.make_cancel_handle() ]() mutable {
             // Wait for this backend to actually enter pg_sleep, even in a pipeline.

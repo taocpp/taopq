@@ -59,7 +59,7 @@ namespace
 
       // If the first dbname were expanded, libpq would reject the unknown option.
       auto literal = internal::test_parameters( info, { { "dbname", "taopq_unknown_option=1" } } );
-      literal.add( "dbname", PQdb( c->underlying_raw_ptr() ) );
+      literal.add( "dbname", c->database() );
       TEST_ASSERT( connection::create( literal )->is_open() );
 
       auto utf8 = base;

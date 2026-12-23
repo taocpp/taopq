@@ -121,6 +121,21 @@ namespace tao::pq
       bool is_open() const noexcept;
       bool is_idle() const noexcept;
 
+      // connection and server metadata
+      auto backend_pid() const noexcept -> int;
+      auto server_version() const noexcept -> int;
+      auto protocol_version() const noexcept -> int;
+      auto ssl_in_use() const noexcept -> bool;
+
+      auto database() const -> std::string;
+      auto user() const -> std::string;
+      auto host() const -> std::string;
+      auto host_address() const -> std::string;
+      auto port() const -> std::string;
+
+      template< text_type T >
+      auto parameter_status( T&& name ) const -> std::optional< std::string >;
+
       // create transactions
       auto direct()
          -> std::shared_ptr< pq::transaction >;
@@ -482,6 +497,42 @@ For further details, check the documentation for the underlying [`PQstatus()`➚
 
 The second method returns `true` when the connection is open and is in the idle state, and `false` otherwise.
 For further details, check the documentation for the underlying [`PQtransactionStatus()`➚](https://www.postgresql.org/docs/current/libpq-status.html)-function provided by `libpq`.
+
+## Connection and Server Metadata
+
+These accessors read [libpq's connection state](https://www.postgresql.org/docs/17/libpq-status.html) without sending SQL or consuming input.
+You can inspect a connection while a result is pending. The usual requirement for exclusive access to the connection still applies.
+
+```c++
+const auto pid = connection->backend_pid();
+const auto database = connection->database();
+const bool supports_merge = connection->server_version() >= 150000;
+
+if( const auto zone = connection->parameter_status( "TimeZone" ) ) {
+   std::cout << *zone << '\n';
+}
+```
+
+| Accessor | Value on an open connection |
+|---|---|
+| `backend_pid()` | Process ID of the PostgreSQL backend serving this session |
+| `server_version()` | Numeric server version as returned by `PQserverVersion`, for example `170002` for PostgreSQL 17.2 |
+| `protocol_version()` | Major version of the negotiated wire protocol, for example `3` |
+| `ssl_in_use()` | Whether libpq is using SSL/TLS for this connection |
+| `database()` | Database name |
+| `user()` | Connection user name, unchanged by `SET ROLE` |
+| `host()` | Host selected by libpq, which can be a host name, address or Unix socket directory |
+| `host_address()` | Numeric address of the connected host, empty when unavailable, including for Unix sockets |
+| `port()` | Port of the selected endpoint as text, preserving libpq's representation |
+| `parameter_status(name)` | Last value reported by the server for this parameter, or `std::nullopt` if unknown |
+
+`parameter_status()` accepts a [text argument](Statement.md#text-arguments). It borrows the name only for the call and copies a string view to obtain a terminating NUL.
+Invalid text throws `std::invalid_argument`. Use the spelling reported by PostgreSQL, for example `TimeZone`, `client_encoding` or `application_name`.
+Only some settings are reported automatically. Use `SHOW` or `current_setting()` to query other settings.
+An engaged optional containing an empty string represents a reported empty value.
+
+All returned strings are owned copies. They remain valid after settings change, the connection closes or a pool checkout ends.
+Copying text can throw an allocation exception. If `is_open()` is false, integer accessors return zero, `ssl_in_use()` returns false, string accessors return empty strings and `parameter_status()` returns `std::nullopt` for a valid name.
 
 ## Query Cancellation
 

@@ -148,6 +148,7 @@ namespace tao::pq
       [[nodiscard]] auto get_result( const internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
       auto prepare_impl( prepared id, const char* statement ) -> prepared;
       void deallocate_impl( prepared id );
+      [[nodiscard]] auto parameter_status_impl( const char* name ) const -> std::optional< std::string >;
       [[nodiscard]] auto password_impl( const char* passwd, const char* user, const char* algorithm ) -> std::string;
       void finish_prepared_command( int sent, internal::deadline end );
       void consume_empty_result( const internal::deadline end );
@@ -290,6 +291,23 @@ namespace tao::pq
       }
 
       [[nodiscard]] auto status() const noexcept -> connection_status;
+      [[nodiscard]] auto backend_pid() const noexcept -> int;
+      [[nodiscard]] auto server_version() const noexcept -> int;
+      [[nodiscard]] auto protocol_version() const noexcept -> int;
+      [[nodiscard]] auto ssl_in_use() const noexcept -> bool;
+
+      [[nodiscard]] auto database() const -> std::string;
+      [[nodiscard]] auto user() const -> std::string;
+      [[nodiscard]] auto host() const -> std::string;
+      [[nodiscard]] auto host_address() const -> std::string;
+      [[nodiscard]] auto port() const -> std::string;
+
+      template< text_type T >
+      [[nodiscard]] auto parameter_status( T&& name ) const -> std::optional< std::string >
+      {
+         return parameter_status_impl( internal::checked_text( name ).c_str() );
+      }
+
       [[nodiscard]] auto transaction_status() const noexcept -> pq::transaction_status;
 
       [[nodiscard]] auto pipeline_status() const noexcept -> pq::pipeline_status;
