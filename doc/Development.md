@@ -54,7 +54,9 @@ For dynamic parameters it fails successive allocations in `bind()` and `reset()`
 The `parameter` test changes input lists during conversion and logging and checks the values received by PostgreSQL.
 The `transaction` test injects polling failures and alters libpq responses to check that failed transaction commands close the connection.
 The `table_writer` test checks COPY startup for both directions, typed column counts, raw binary round trips and the final row count.
-Its `test_unexpected_response()` substitutes a successful `DELETE` response to check that both `commit()` and `abort()` reject an unrelated command result.
+The `copy_parser` unit test covers COPY command tags, including malformed and overflowing counts.
+The `table_writer` and `table_reader` tests substitute a successful `DELETE` response for the final COPY result.
+They check rejection on commit, abort, read completion, cancellation and automatic draining, including cleanup logging and connection reuse.
 The `log` test checks that explicit abort propagates a timeout and that automatic abort reports failures through the cleanup callback.
 
 The `ubsan` preset enables `TAOPQ_TEST_UBSAN` to verify that sanitizer errors terminate the test process.

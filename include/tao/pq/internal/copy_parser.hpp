@@ -5,10 +5,19 @@
 #ifndef TAO_PQ_INTERNAL_COPY_PARSER_HPP
 #define TAO_PQ_INTERNAL_COPY_PARSER_HPP
 
+#include <cstddef>
 #include <span>
+#include <string_view>
+
+#include <libpq-fe.h>
 
 namespace tao::pq::internal
 {
+   [[nodiscard]] auto parse_copy_count( std::string_view tag ) -> std::size_t;
+
+   // Borrow the fully consumed response returned by connection::finish_copy().
+   [[nodiscard]] auto check_copy_result( PGresult* result ) -> std::size_t;
+
    // Decode one complete default text COPY row in place. Discard both spans' contents on failure.
    void parse_copy_row( std::span< char > buffer, std::span< const char* > fields );
 

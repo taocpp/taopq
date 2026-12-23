@@ -10,8 +10,11 @@
 #include <array>
 #include <cstddef>
 #include <initializer_list>
+#include <limits>
 #include <span>
+#include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include <tao/pq/exception.hpp>
@@ -20,6 +23,30 @@ namespace
 {
    using tao::pq::internal::parse_copy_row;
    using namespace std::string_view_literals;
+
+   void check_copy_count()
+   {
+      using tao::pq::internal::parse_copy_count;
+      TEST_ASSERT( parse_copy_count( "COPY 0" ) == 0 );
+      TEST_ASSERT( parse_copy_count( "COPY 123" ) == 123 );
+      constexpr auto max = std::numeric_limits< std::size_t >::max();
+      const auto largest = "COPY " + std::to_string( max );
+      TEST_ASSERT( parse_copy_count( largest ) == max );
+
+      const auto reject_tag = []( const std::string_view tag ) {
+         try {
+            std::ignore = parse_copy_count( tag );
+            TEST_FAILED;
+         }
+         catch( const tao::pq::result_error& e ) {
+            TEST_ASSERT( std::string_view( e.what() ) == "unexpected COPY command tag" );
+         }
+      };
+      for( const auto* tag : { "", "DELETE 0", "COPY", "COPY ", "COPY  1", "COPY -1", "COPY +1", "COPY 1 ", "COPY 1x" } ) {
+         reject_tag( tag );
+      }
+      reject_tag( largest + "0" );
+   }
 
    void check( const std::string_view input, const std::initializer_list< const char* > expected )
    {
@@ -80,6 +107,7 @@ namespace
 
    void run()
    {
+      check_copy_count();
       check( "\n", {} );
       check( "\n", { "" } );
       check( "abc\n", { "abc" } );

@@ -250,6 +250,57 @@ namespace
       TEST_ASSERT( connection.execute( "SELECT 42" ).as< int >() == 42 );
    }
 
+   void check_unexpected_response( tao::pq::connection& connection )
+   {
+      connection.execute( "CREATE TEMP TABLE reader_tag (value integer)" );
+      enum class finish
+      {
+         read,
+         cancel,
+         drain
+      };
+      for( const auto action : { finish::read, finish::cancel, finish::drain } ) {
+         bool injected = false;
+         std::exception_ptr cleanup_error;
+         const auto logger = std::make_shared< tao::pq::log >();
+         logger->connection.get_result.before = [ & ]( const auto&, auto ) {
+            if( !injected ) {
+               // Replace the final COPY response with another successful command carrying a count.
+               auto* raw = connection.underlying_raw_ptr();
+               PQclear( PQgetResult( raw ) );
+               TEST_ASSERT( PQgetResult( raw ) == nullptr );
+               TEST_ASSERT( PQsendQuery( raw, "DELETE FROM reader_tag WHERE false" ) == 1 );
+               injected = true;
+            }
+         };
+         logger->table_reader.destructor_cleanup_failed = [ & ]( const auto& ) { cleanup_error = std::current_exception(); };
+         {
+            tao::pq::table_reader reader( connection.direct(), "COPY (SELECT 1) TO STDOUT" );
+            TEST_ASSERT( reader.get_row() );
+            connection.set_log_handler( logger );
+            if( action == finish::read ) {
+               expect_exception< tao::pq::result_error >( [ & ] { std::ignore = reader.get_row(); } );
+            }
+            else if( action == finish::cancel ) {
+               expect_exception< tao::pq::result_error >( [ & ] { reader.cancel(); } );
+            }
+            if( action != finish::drain ) {
+               TEST_ASSERT( !reader.has_row() );
+               TEST_ASSERT( !reader.get_row() );
+               reader.cancel();
+               TEST_ASSERT( connection.execute( "SELECT 42" ).as< int >() == 42 );
+            }
+         }
+         connection.reset_log_handler();
+         TEST_ASSERT( injected );
+         TEST_ASSERT( ( cleanup_error != nullptr ) == ( action == finish::drain ) );
+         if( cleanup_error ) {
+            expect_exception< tao::pq::result_error >( [ & ] { std::rethrow_exception( cleanup_error ); } );
+         }
+         TEST_ASSERT( connection.execute( "SELECT 42" ).as< int >() == 42 );
+      }
+   }
+
    void check_poll_reentry( tao::pq::connection& connection )
    {
       // Force a read beyond libpq's initial input buffer.
@@ -454,6 +505,7 @@ namespace
       check_temporary_reader( *connection );
       check_read_callbacks( *connection );
       check_cleanup_callbacks( *connection );
+      check_unexpected_response( *connection );
       check_poll_reentry( *connection );
       check_row_access( *connection );
       check_utf8_copy( *connection );

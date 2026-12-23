@@ -193,6 +193,7 @@ When you catch an exception while the reader is still alive, the next step depen
 | Field conversion (`tao::pq::conversion_error`) | The parsed row remains available. Inspect it with `row()` or try another conversion before advancing. |
 | Typed access to binary COPY (`tao::pq::result_error`) | The binary stream is unchanged. Continue with [raw reads](#reading-binary-copy-data). |
 | PostgreSQL reports an error at the end of COPY | The reader releases its transaction guard. Roll back an aborted transaction or savepoint before continuing. |
+| Invalid [COPY completion tag](#finishing-a-transfer) (`tao::pq::result_error`) | The reader is finished and has released its transaction guard. The connection remains usable after the complete response has been consumed. |
 
 Local parsing and conversion failures leave COPY active. If the reader goes out of scope during exception handling, its destructor attempts to drain the stream.
 After a successful drain you can continue using the same transaction. A later server error during cleanup can still abort the transaction. The original exception continues to propagate.
@@ -224,8 +225,14 @@ Starting COPY, reading a row, writing a buffer and finishing the transfer each u
 The read that reaches the end of the stream keeps its deadline while consuming the final result.
 Likewise, `writer.commit()` uses one deadline to send the end marker and receive the response.
 
+On successful completion, both the reader and `writer.commit()` require PostgreSQL's `COPY count` command tag.
+The count must be an unsigned decimal integer that fits in `std::size_t`. The writer returns the count. The reader validates it without comparing it to the number of rows the application read.
+An unrelated tag or an invalid count throws `tao::pq::result_error` on the read that reaches the end of the stream or on `commit()`.
+The same check applies to `reader.cancel()` if PostgreSQL completed COPY successfully before cancellation took effect.
+Validation takes place after consuming the complete response, so a tag error alone leaves the connection usable.
+
 If you stop reading early, the reader's destructor drains the remaining rows. This can block until the transfer completes. Read through the end yourself to receive any errors from PostgreSQL.
-If the destructor encounters a server error while draining the stream, it suppresses the exception. A [`table_reader.destructor_cleanup_failed` logging callback](Connection.md#failure-and-cleanup-events) can capture it with `std::current_exception()` for later inspection.
+If the destructor encounters a server error or an invalid command tag while draining the stream, it suppresses the exception. A [`table_reader.destructor_cleanup_failed` logging callback](Connection.md#failure-and-cleanup-events) can capture it with `std::current_exception()` for later inspection.
 
 To ask PostgreSQL to stop producing rows, call `reader.cancel()`. The reader discards buffered rows and releases the transaction guard. If cancellation reaches the server before COPY finishes, an explicit transaction will need a rollback. Calling `cancel()` again has no effect.
 

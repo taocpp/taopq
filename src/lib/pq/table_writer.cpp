@@ -4,19 +4,18 @@
 
 #include <tao/pq/table_writer.hpp>
 
-#include <charconv>
 #include <cstddef>
 #include <format>
 #include <memory>
 #include <stdexcept>
 #include <string_view>
-#include <system_error>
 #include <utility>
 
 #include <libpq-fe.h>
 
 #include <tao/pq/connection.hpp>
 #include <tao/pq/exception.hpp>
+#include <tao/pq/internal/copy_parser.hpp>
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/result_status.hpp>
@@ -118,20 +117,7 @@ namespace tao::pq
       const auto guard = std::move( m_transaction );
       const auto& c = guard->connection();
       const auto result = c->finish_copy( connection::copy_end::commit, c->operation_deadline() );
-      if( PQresultStatus( result.get() ) == PGRES_FATAL_ERROR ) {
-         internal::throw_sqlstate( result.get() );
-      }
-      constexpr std::string_view prefix = "COPY ";
-      const std::string_view tag = PQcmdStatus( result.get() );
-      if( tag.starts_with( prefix ) ) {
-         std::size_t count;
-         const auto* const end = tag.data() + tag.size();
-         const auto [ ptr, ec ] = std::from_chars( tag.data() + prefix.size(), end, count );
-         if( ec == std::errc() && ptr == end ) {
-            return count;
-         }
-      }
-      throw result_error( "unexpected COPY command tag" );
+      return internal::check_copy_result( result.get() );
    }
 
 }  // namespace tao::pq

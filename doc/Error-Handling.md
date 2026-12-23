@@ -70,7 +70,7 @@ Exhausting the connection's internal savepoint identifiers also throws `tao::pq:
 `tao::pq::result_error` derives from `tao::pq::error`. It covers a mismatch between the returned rows or columns and the requested C++ type.
 It also reports malformed [text COPY rows](Bulk-Transfer.md#reading-rows), including invalid escape sequences and unexpected field counts.
 Attempting to decode [binary COPY data](Bulk-Transfer.md#reading-binary-copy-data) as typed rows throws the same exception without consuming the bytes.
-[`table_writer::commit()`](Bulk-Transfer.md#writing-rows) also throws `result_error` if it receives an unexpected command tag or an invalid row count.
+An unexpected command tag or invalid row count on [COPY completion](Bulk-Transfer.md#finishing-a-transfer) raises `result_error` in `table_writer::commit()`, the final read or `table_reader::cancel()` when COPY completed before cancellation.
 Its subclass `tao::pq::conversion_error` covers failures to convert individual values, including array elements and COPY fields.
 For [COPY recovery](Bulk-Transfer.md#recovering-from-read-errors), a failed field conversion leaves the parsed row available for inspection. A malformed text row is discarded.
 Catch the subclass first if you handle these failures differently.

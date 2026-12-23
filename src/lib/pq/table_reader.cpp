@@ -17,7 +17,7 @@
 #include <tao/pq/internal/copy_parser.hpp>
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
-#include <tao/pq/result.hpp>
+#include <tao/pq/result_status.hpp>
 
 namespace tao::pq
 {
@@ -28,9 +28,7 @@ namespace tao::pq
          const auto& c = guard->connection();
          try {
             const auto result = c->finish_copy( connection::copy_end::drain, c->operation_deadline() );
-            if( PQresultStatus( result.get() ) == PGRES_FATAL_ERROR ) {
-               internal::throw_sqlstate( result.get() );
-            }
+            std::ignore = internal::check_copy_result( result.get() );
          }
          catch( ... ) {
             internal::log_dispatch( c->log_handler(), &log::table_reader ).invoke( &log::table_reader_t::destructor_cleanup_failed, *this );
@@ -49,9 +47,9 @@ namespace tao::pq
          m_buffer_size = 0;
          m_buffer.reset();
          const auto& c = guard->connection();
-         auto result = c->finish_copy( connection::copy_end::cancel, c->operation_deadline() );
+         const auto result = c->finish_copy( connection::copy_end::cancel, c->operation_deadline() );
          try {
-            std::ignore = pq::result( result.release() );
+            std::ignore = internal::check_copy_result( result.get() );
          }
          catch( const pq::query_canceled& ) {
             // Cancellation reached the server before COPY completed.
@@ -127,7 +125,8 @@ namespace tao::pq
 
       const auto guard = std::move( m_transaction );
       const auto& c = guard->connection();
-      std::ignore = pq::result( c->finish_copy( connection::copy_end::read, end ).release() );
+      const auto result = c->finish_copy( connection::copy_end::read, end );
+      std::ignore = internal::check_copy_result( result.get() );
       return {};
    }
 

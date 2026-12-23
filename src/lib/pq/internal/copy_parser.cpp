@@ -4,9 +4,13 @@
 
 #include <tao/pq/internal/copy_parser.hpp>
 
+#include <charconv>
 #include <cstddef>
 #include <format>
 #include <string_view>
+#include <system_error>
+
+#include <libpq-fe.h>
 
 #include <tao/pq/exception.hpp>
 
@@ -66,6 +70,28 @@ namespace tao::pq::internal
       }
 
    }  // namespace
+
+   auto parse_copy_count( const std::string_view tag ) -> std::size_t
+   {
+      constexpr std::string_view prefix = "COPY ";
+      if( tag.starts_with( prefix ) ) {
+         std::size_t count;
+         const auto* const end = tag.data() + tag.size();
+         const auto [ ptr, ec ] = std::from_chars( tag.data() + prefix.size(), end, count );
+         if( ec == std::errc() && ptr == end ) {
+            return count;
+         }
+      }
+      throw result_error( "unexpected COPY command tag" );
+   }
+
+   auto check_copy_result( PGresult* result ) -> std::size_t
+   {
+      if( PQresultStatus( result ) == PGRES_FATAL_ERROR ) {
+         internal::throw_sqlstate( result );
+      }
+      return parse_copy_count( PQcmdStatus( result ) );
+   }
 
    void parse_copy_row( const std::span< char > buffer, const std::span< const char* > fields )
    {
