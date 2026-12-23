@@ -75,8 +75,11 @@ The stream has its own locale.
 taoPQ handles infinities and NaNs directly because native parsers differ in the NaN payloads they accept.
 For decimal numbers, the parser selects `std::from_chars` independently of the formatter. Both parsing paths reject a leading `+` and require complete consumption.
 When `long double` and `double` have the same precision and exponent range, the parser can use the `double` overload for both.
-On systems with missing overloads, the POSIX fallback uses `strtof_l`, `strtod_l` or `strtold_l` with a private C locale.
+The parser uses the POSIX fallback only when the selected type lacks a `std::from_chars` overload.
 The choice is made at compile time. Failed conversions are never retried with a different parser.
+
+Each fallback call owns a private C locale for `strtof_l`, `strtod_l` or `strtold_l` and releases it on success or failure.
+This keeps conversions usable during static destruction. If locale creation fails, that call throws `tao::pq::error` and the next call can try again.
 
 Run `ctest --preset dev -R '^floating_point_parameters$' -V` against the test database.
 This [integration test](../test/integration/floating_point_parameters.cpp) checks array cardinality and values, dynamic bindings and typed COPY using PostgreSQL comparisons.

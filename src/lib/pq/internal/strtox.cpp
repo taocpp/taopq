@@ -50,10 +50,9 @@ namespace tao::pq::internal
       template< typename T >
       [[nodiscard]] auto parse_with_c_locale( const char* input, T& value ) -> bool
       {
-         // Older libc++ lacks floating-point from_chars. Use a private locale
-         // without changing the application's process or thread locale.
+         // Keep the locale local to the call so parsing also works during static destruction.
          constexpr auto release = []( locale_t loc ) { freelocale( loc ); };
-         static const std::unique_ptr< std::remove_pointer_t< locale_t >, decltype( release ) > locale( newlocale( LC_ALL_MASK, "C", nullptr ), release );
+         const std::unique_ptr< std::remove_pointer_t< locale_t >, decltype( release ) > locale( newlocale( LC_ALL_MASK, "C", nullptr ), release );
          if( !locale ) {
             throw error( "unable to create C locale for floating-point conversion" );
          }

@@ -7,6 +7,7 @@
 
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <initializer_list>
 #include <iostream>
@@ -151,8 +152,18 @@ namespace
       }
    }
 
+   void check_at_exit()
+   {
+      if( tao::pq::result_traits< float >::from( "1.25" ) != 1.25F || tao::pq::result_traits< double >::from( "1.25" ) != 1.25 || tao::pq::result_traits< long double >::from( "1.25" ) != 1.25L ) {
+         std::abort();
+      }
+   }
+
    void run()
    {
+      // Register before the first conversion so this runs after destruction
+      // of any function-local statics initialized by the parser.
+      TEST_ASSERT( std::atexit( check_at_exit ) == 0 );
       check< float >( "float" );
       check< double >( "double" );
       check< long double >( "long double" );
