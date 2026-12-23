@@ -101,7 +101,10 @@ The `sql_diagnostics` test checks late errors from deferred constraints and trig
 It also substitutes an extra result for the terminating null after a late error and checks that taoPQ closes the connection.
 The `table_writer` test checks COPY startup for both directions, typed column counts, raw binary round trips and the final row count.
 The `copy_stream` integration test rejects synchronous waits and uses advisory locks on a second session to force backpressure during an 8 MiB write, cancellation during a read and a delayed final response.
-It also round-trips over 2 MiB of raw COPY data in 64 KiB insertions that split fields and rows. It discards raw chunks in batches of eight and verifies connection reuse after both successful completion and a late division-by-zero error.
+For both writer APIs it checks abort after a trigger raises SQLSTATE `57014` and after a cancellation handle interrupts a blocked insert.
+It observes the advisory lock wait in `pg_locks` before dispatch and waits for it to disappear before aborting. The blocking session holds the lock throughout.
+The test checks the logged result, rollback and connection reuse. It also checks automatic synchronous abort and propagation of invalid input during nonblocking abort.
+The same test round-trips over 2 MiB of raw COPY data in 64 KiB insertions that split fields and rows. It discards raw chunks in batches of eight and verifies connection reuse after both successful completion and a late division-by-zero error.
 It terminates its own blocked test backend in one case to verify connection loss during completion.
 The `copy_parser` unit test covers COPY command tags, including malformed and overflowing counts.
 The `table_writer` and `table_reader` tests substitute a successful `DELETE` response for the final COPY result.

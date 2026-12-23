@@ -10,7 +10,7 @@ Choose a more specific handler when your application can respond to that failure
 | Connection establishment fails without a SQLSTATE | `tao::pq::connection_error` |
 | libpq reports a failed flush or input read without a retained server error | [`tao::pq::connection_error`](#transport-failures) |
 | PostgreSQL reports SQLSTATE class `08` | `tao::pq::connection_exception` |
-| PostgreSQL reports [query cancellation](Connection.md#query-cancellation) (SQLSTATE `57014`) | `tao::pq::query_canceled` on the thread processing the result |
+| PostgreSQL reports [query cancellation](Connection.md#query-cancellation) (SQLSTATE `57014`) | `tao::pq::query_canceled` on the thread processing the result, except during [COPY writer abort](Bulk-Transfer.md#aborting-copy-and-handling-errors), which accepts any `57014` |
 | Native cancellation request fails | `tao::pq::error` on the thread sending the request |
 | Any SQLSTATE exception, including class `08` | `tao::pq::sql_error` |
 | Unexpected row count or column count during conversion | [`tao::pq::result_error`](#result-errors) |
@@ -197,8 +197,8 @@ PostgreSQL can report a failure after an operation has started or after some row
 | Ordinary or prepared statements | `prepare()` for synchronous preparation errors, `execute()` for synchronous execution errors |
 | [Nonblocking prepared statement management](Connection.md#nonblocking-prepared-statement-management) | The start method for validation or submission failures, `poll()` for server errors and failures reading the response |
 | [Separate sends, streaming and pipelines](Transaction.md#statement-execution) | `get_result()` for the failing statement, even after earlier rows or chunks succeeded |
-| [COPY](Bulk-Transfer.md) | The reader or writer constructor, a read through the end of the stream, `table_writer::commit()` or an earlier server error surfaced by [`table_writer::abort()`](Bulk-Transfer.md#aborting-copy-and-handling-errors) |
-| [Nonblocking COPY](Bulk-Transfer.md#nonblocking-copy) | Startup `poll()`, the final read or drain, `try_commit()` or `try_abort()`. A pending step can still fail. |
+| [COPY](Bulk-Transfer.md) | The reader or writer constructor, a read through the end of the stream, `table_writer::commit()` or a server error other than `57014` surfaced by [`table_writer::abort()`](Bulk-Transfer.md#aborting-copy-and-handling-errors) |
+| [Nonblocking COPY](Bulk-Transfer.md#nonblocking-copy) | Startup `poll()`, the final read or drain, `try_commit()` or `try_abort()` (except `57014` during abort). A pending step can still fail. |
 | [Deferred constraints](Transaction.md#committing-a-transaction) | `transaction::commit()` for an explicit commit. In autocommit mode, `execute()`, the final `get_result()` or COPY completion can report the failure |
 | [Implicit pipeline commit](Transaction.md#pipeline-mode) | `consume_sync()` or `get_result()` after the last statement result. The sync marker still needs to be consumed |
 

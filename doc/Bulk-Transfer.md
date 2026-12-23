@@ -72,7 +72,15 @@ Chunks can span rows or split a field or escape sequence.
 ### Aborting COPY and handling errors
 
 Call `writer.abort()` to discard the entire COPY operation and wait for PostgreSQL's response.
-The expected cancellation (SQLSTATE `57014`) completes the abort normally. An earlier server error, such as a rejected row, propagates with its SQLSTATE. An unexpected success response throws `tao::pq::result_error`.
+A normal return from an active writer means COPY failed and taoPQ consumed the response.
+PostgreSQL reports the writer's `CopyFail` message as SQLSTATE `57014` (`query_canceled`). An independent cancellation, a server-side `statement_timeout` or a trigger can produce the same SQLSTATE first.
+The writer accepts any `57014` during abort, so a normal return cannot tell you what caused the cancellation.
+Other server errors, such as invalid input with SQLSTATE `22P02`, propagate as [SQLSTATE exceptions](Error-Handling.md). An unexpected success response throws `tao::pq::result_error`.
+
+For diagnostics, the `connection.get_result.result` [logging callback](Connection.md#logging) can inspect the final result before the writer checks the SQLSTATE.
+Use `PQresultErrorField()` with `PG_DIAG_SQLSTATE` or `PG_DIAG_MESSAGE_PRIMARY` on a non-null error result. The callback borrows the result and its fields. Copy any values you need to keep before returning.
+Server messages can vary by locale and version. Avoid using their text to decide what caused a cancellation.
+
 Once abort begins, the writer finishes and releases its transaction guard even if cleanup throws. Calling `abort()` on a finished writer has no effect, including after `commit()`.
 An explicit transaction or savepoint needs a rollback after abort. In autocommit mode you can reuse the connection once the response is consumed.
 
@@ -83,6 +91,8 @@ If sending data throws, the writer attempts to abort COPY, releases its transact
 Further writes and `commit()` on that writer fail with `std::logic_error`. This prevents committing a partially sent buffer.
 
 Destroying an active writer aborts COPY with a fresh deadline. If automatic abort fails, taoPQ reports it through [`table_writer.destructor_cleanup_failed`](Connection.md#failure-and-cleanup-events).
+Automatic abort also accepts `57014` without reporting a cleanup failure.
+Both `commit()` and `try_commit()` report it as `tao::pq::query_canceled`.
 If PostgreSQL rejects the data, `commit()` throws and releases the writer's transaction guard. Roll back the enclosing transaction after a failed or aborted COPY before continuing.
 A [SQLSTATE exception](Error-Handling.md#structured-diagnostics) from `commit()` can identify the violated constraint in `e.diagnostics.constraint_name` and provide COPY-specific information in `e.diagnostics.context`. Both fields are optional.
 
@@ -450,7 +460,7 @@ Pause the producer while an insertion is pending. If several insertions complete
 Readiness means the writer can accept the next insertion. Small writes may remain buffered in libpq and PostgreSQL can still reject the data.
 
 * `try_commit()` resumes any pending insertion, queues the end marker once, flushes output and checks the complete response. An empty optional means pending. An engaged optional contains the validated row count, including zero for an empty transfer. Commit any enclosing transaction separately.
-* `try_abort()` discards unsent application data, requests failure and returns true once the expected cancellation response is consumed. Earlier server errors propagate. Roll back an enclosing transaction or savepoint after abort.
+* `try_abort()` discards unsent application data, requests failure and returns false while pending. It returns true after consuming a `57014` response, even if an independent cancellation reached PostgreSQL first. The same [abort rules](#aborting-copy-and-handling-errors) apply to other errors and unexpected success. Roll back an enclosing transaction or savepoint after abort.
 
 Once either finish operation begins, repeat only that operation until completion. Switching between commit and abort or inserting more data throws `std::logic_error`.
 

@@ -387,6 +387,12 @@ namespace
       ready( invalid );
       invalid.insert_raw( "invalid\n" );
       expect< invalid_text_representation >( [ & ] { commit( invalid ); } );
+      auto rejected = table_writer::start( direct, "COPY nb_errors FROM STDIN" );
+      ready( rejected );
+      rejected.insert_raw( "invalid\n" );
+      expect< invalid_text_representation >( [ & ] { abort_copy( rejected ); } );
+      inactive( rejected );
+      TEST_ASSERT( c.is_idle() );
       auto late = table_writer::start( direct, "COPY nb_errors FROM STDIN" );
       ready( late );
       late.insert_raw( "1\n1\n" );
@@ -497,6 +503,108 @@ namespace
          TEST_ASSERT( next( check ) && check.row().as< int >() == 8 * 1024 * 1024 );
       }
       TEST_ASSERT( !next( check ) );
+   }
+
+   void cancel_blocked_writer( connection& c, transaction& blocker, cancel_handle& handle, const bool nonblocking )
+   {
+      // Flush the single buffered row without sending CopyFail yet.
+      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+      auto* conn = c.underlying_raw_ptr();
+      while( const int status = PQflush( conn ) ) {
+         TEST_ASSERT( status == 1 );
+         internal::wait_for_interest( { PQsocket( conn ), false, true }, deadline );
+      }
+      const auto wait_for_lock = [ & ]( const bool waiting ) {
+         while( blocker.execute( "SELECT EXISTS (SELECT FROM pg_locks WHERE pid=$1 AND locktype='advisory' AND NOT granted)", c.backend_pid() ).as< bool >() != waiting ) {
+            if( PQgetCurrentTimeUSec() >= deadline ) {
+               TEST_FAILED;
+            }
+         }
+      };
+      wait_for_lock( true );
+      if( nonblocking ) {
+         TEST_ASSERT( complete_attempt( handle.cancel_start() ) );
+      }
+      else {
+         handle.cancel();
+      }
+      // The blocker still owns the lock, so the cancellation interrupted COPY.
+      wait_for_lock( false );
+   }
+
+   void check_writer_cancellation( connection& c, connection& other, const bool nonblocking )
+   {
+      c.execute( "CREATE TEMP TABLE canceled_write (n integer)" );
+      c.execute( "CREATE FUNCTION pg_temp.cancel_write() RETURNS trigger LANGUAGE plpgsql AS $$ "
+                 "BEGIN IF NEW.n = 1 THEN RAISE EXCEPTION USING ERRCODE = '57014', MESSAGE = 'independent cancellation'; END IF; "
+                 "PERFORM pg_advisory_xact_lock(17426,pg_backend_pid()); RETURN NEW; END $$" );
+      c.execute( "CREATE TRIGGER cancel_write BEFORE INSERT ON canceled_write FOR EACH ROW EXECUTE FUNCTION pg_temp.cancel_write()" );
+      const auto blocker = other.transaction();
+      blocker->execute( "SELECT pg_advisory_xact_lock(17426,$1::integer)", c.backend_pid() );
+      const auto sql = "COPY canceled_write FROM STDIN";
+      enum class scenario
+      {
+         trigger,
+         cancellation,
+         automatic_abort
+      };
+      for( const auto test : { scenario::trigger, scenario::cancellation, scenario::automatic_abort } ) {
+         if( nonblocking && test == scenario::automatic_abort ) {
+            continue;
+         }
+         const bool dispatch = test == scenario::cancellation;
+         bool observed = false;
+         const auto tr = c.transaction();
+         auto handle = c.make_cancel_handle();
+         const auto logger = std::make_shared< tao::pq::log >();
+         logger->connection.get_result.result = [ &observed, dispatch ]( const auto&, const PGresult* r ) {
+            if( r && PQresultStatus( r ) == PGRES_FATAL_ERROR ) {
+               const auto* state = PQresultErrorField( r, PG_DIAG_SQLSTATE );
+               TEST_ASSERT( state && std::string_view( state ) == "57014" );
+               if( !dispatch ) {
+                  const auto* message = PQresultErrorField( r, PG_DIAG_MESSAGE_PRIMARY );
+                  TEST_ASSERT( message && std::string_view( message ) == "independent cancellation" );
+               }
+               observed = true;
+            }
+         };
+         logger->table_writer.destructor_cleanup_failed = []( const auto& ) { TEST_FAILED; };
+         c.set_log_handler( logger );
+         if( nonblocking ) {
+            forbid_wait( c );
+            auto writer = table_writer::start( tr, sql );
+            ready( writer );
+            writer.insert( dispatch ? 2 : 1 );
+            ready( writer );
+            if( dispatch ) {
+               cancel_blocked_writer( c, *blocker, handle, true );
+            }
+            abort_copy( writer );
+            inactive( writer );
+         }
+         else {
+            table_writer writer( tr, sql );
+            writer.insert( dispatch ? 2 : 1 );
+            if( dispatch ) {
+               cancel_blocked_writer( c, *blocker, handle, false );
+            }
+            if( test != scenario::automatic_abort ) {
+               writer.abort();
+            }
+         }
+         c.reset_log_handler();
+         TEST_ASSERT( observed && c.transaction_status() == transaction_status::error );
+         if( nonblocking ) {
+            TEST_ASSERT( complete_attempt( tr->rollback_start() ) );
+            c.reset_poll_callback();
+            c.reset_timeout();
+         }
+         else {
+            tr->rollback();
+         }
+         TEST_ASSERT( c.is_idle() && c.execute( "SELECT * FROM canceled_write" ).empty() );
+      }
+      blocker->rollback();
    }
 
    void check_cancellation( connection& c, connection& other )
@@ -662,6 +770,7 @@ namespace
          check_incremental_discard( *connection::create( info ), flag );
          check_closed( *connection::create( info ), flag );
          check_direction( *connection::create( info ), flag );
+         check_writer_cancellation( *connection::create( info ), *other, flag );
          check_backpressure( *connection::create( info ), *other, flag );
          check_delayed_finish( *connection::create( info ), *other, flag );
       }

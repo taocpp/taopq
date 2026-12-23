@@ -891,7 +891,8 @@ Other causes, such as a server-side `statement_timeout`, can produce the same SQ
 
 In an explicit transaction, roll back the failed transaction or its current savepoint before continuing.
 In a [pipeline](Transaction.md#pipeline-mode), the request can affect whichever command is running. Consume skipped results and the synchronization marker as usual.
-For an active COPY transfer, use the reader's `cancel()` or the writer's `abort()` on the owning thread to perform protocol cleanup.
+For an active synchronous COPY transfer, use the reader's `cancel()` or the writer's `abort()` on the owning thread to perform protocol cleanup.
+[Writer abort](Bulk-Transfer.md#aborting-copy-and-handling-errors) treats SQLSTATE `57014` as completed cleanup, even when a separate cancellation or server timeout caused it. This also applies to nonblocking `try_abort()`.
 
 ### Nonblocking query cancellation
 

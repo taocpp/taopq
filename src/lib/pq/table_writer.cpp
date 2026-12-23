@@ -52,7 +52,8 @@ namespace tao::pq
          throw result_error( "unexpected successful COPY response after abort" );
       }
       const auto* state = PQresultErrorField( result, PG_DIAG_SQLSTATE );
-      // PostgreSQL reports CopyFail as query_canceled unless an earlier error won.
+      // CopyFail, independent cancellation and statement_timeout can all produce
+      // query_canceled. The SQLSTATE cannot identify the cause.
       if( !state || std::string_view( state ) != "57014" ) {
          internal::throw_sqlstate( result );
       }
