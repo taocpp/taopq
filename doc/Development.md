@@ -53,7 +53,8 @@ The `pool_allocation` integration test injects allocation failures while opening
 It checks that failed additions and copy assignments preserve existing connection parameters and that failed structured connection attempts release pool reservations.
 It also fails allocations during transaction and savepoint construction up to the send callback. The connection must remain idle or the parent transaction must remain usable.
 It fails successive notice capture allocations and checks that the command succeeds and `take_notice_exception()` reports the failure.
-For dynamic parameters it fails successive allocations in `bind()` and `reset()` and executes the original bindings after each failure.
+For dynamic parameters it fails successive allocations in `bind()`, `reset()` and `bind_placeholders()`, including allocation of the SQL string, and executes the original bindings after each failure.
+The `placeholder` unit test checks compile-time constraints, numbering and range limits. The `parameter` integration test executes generated SQL with repeated positions, multi-row inserts, optional multi-column values and aliased lists.
 The `parameter` test changes input lists during conversion and logging and checks the values received by PostgreSQL.
 The `cancel_handle` test uses a second connection with the same role to observe the target backend in `pg_stat_activity`.
 It exercises blocking and nonblocking dispatch, including checkout retention, abandonment and transaction and pipeline recovery.

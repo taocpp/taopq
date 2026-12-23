@@ -33,10 +33,20 @@ public:
    static constexpr std::size_t columns = U::columns;
    static constexpr bool self_contained = U::self_contained;
 
+   // Preserve static metadata when available. Pairs and tuples need an
+   // instance, so absent values use the same metadata as pq::null.
    template< std::size_t I >
+      requires requires { U::template type< I >(); }
    [[nodiscard]] static constexpr auto type() noexcept( noexcept( U::template type< I >() ) ) -> oid
    {
       return U::template type< I >();
+   }
+
+   template< std::size_t I >
+      requires( !requires { U::template type< I >(); } )
+   [[nodiscard]] constexpr auto type() const noexcept( noexcept( m_forwarder->template type< I >() ) ) -> oid
+   {
+      return m_forwarder ? m_forwarder->template type< I >() : oid::invalid;
    }
 
    template< std::size_t I >
@@ -52,9 +62,17 @@ public:
    }
 
    template< std::size_t I >
+      requires requires { U::template format< I >(); }
    [[nodiscard]] static constexpr auto format() noexcept( noexcept( U::template format< I >() ) ) -> int
    {
       return U::template format< I >();
+   }
+
+   template< std::size_t I >
+      requires( !requires { U::template format< I >(); } )
+   [[nodiscard]] constexpr auto format() const noexcept( noexcept( m_forwarder->template format< I >() ) ) -> int
+   {
+      return m_forwarder ? m_forwarder->template format< I >() : 0;
    }
 
    template< std::size_t I >

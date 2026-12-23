@@ -189,6 +189,9 @@ Represents a [nullable➚](https://en.wikipedia.org/wiki/Nullable_type) type.
 If the optional is not empty, then the parameters from `T` are generated.
 If the optional is empty, it is equivalent to one or more `tao::pq::null` parameter(s).
 The number of NULL values generated depends on the number of parameters that `T` would generate.
+For example, an empty `std::optional< std::pair< int, int > >` binds two NULLs and [generates two placeholders](Statement.md#binding-and-generating-placeholders).
+When the underlying traits provide static type or format metadata, an empty optional retains it.
+Metadata that requires an instance uses the corresponding `tao::pq::null` default when absent. Supply SQL casts if PostgreSQL needs more type information.
 
 ## `std::pair< T, U >`
 

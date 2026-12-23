@@ -157,6 +157,36 @@ For example, a pair of scalars fits alongside 65,533 fixed positions. Adding one
 Dynamic lists contribute their actual bound positions at runtime. Unused capacity does not count.
 If the combined count exceeds the limit, taoPQ throws `std::length_error` before sending the statement.
 
+### Generating placeholders
+
+Use `<tao/pq/placeholder.hpp>` or `<tao/pq.hpp>` to generate SQL positions independently of the values.
+For dynamic queries, you can also [generate placeholders while binding](#binding-and-generating-placeholders).
+
+```c++
+namespace tao::pq
+{
+   [[nodiscard]] auto placeholder( std::size_t position ) -> std::string;
+   [[nodiscard]] auto placeholders( std::size_t count, std::size_t first = 1 ) -> std::string;
+}
+```
+
+| Call | Returned SQL |
+|---|---|
+| `tao::pq::placeholder( 3 )` | `$3` |
+| `tao::pq::placeholders( 3 )` | `$1, $2, $3` |
+| `tao::pq::placeholders( 2, 4 )` | `$4, $5` |
+| `tao::pq::placeholders( 0 )` | Empty string |
+
+Positions are one-based. Passing zero for `position` or `first` throws `std::invalid_argument`.
+A position or range beyond `PQ_QUERY_PARAM_MAX_LIMIT` (65,535) throws `std::length_error`. The starting position must be valid even for a count of zero.
+The functions return owning strings and have no connection or binding state. Supply any parentheses or casts in the surrounding SQL.
+
+```c++
+const auto sql = "INSERT INTO users (name, age) VALUES (" + tao::pq::placeholders( 2 ) + ")";
+const auto insert = connection->prepare( "insert_user", sql );
+connection->execute( insert, "Daniel", 42 );
+```
+
 ## Dynamic parameters
 
 Use `tao::pq::parameter< Max >` to build a parameter list before calling `execute()` or `send()`.
@@ -193,6 +223,64 @@ These checks do not synchronize concurrent access.
 
 Default construction, same-capacity copy construction and `bind()` without arguments are `noexcept`.
 Move construction, copy and move assignment and even `reset()` without arguments can throw to reject recursive mutation.
+
+### Binding and generating placeholders
+
+Use `bind_placeholder(value)` to append a single value and get its position in one call.
+This method accepts only direct parameter types that supply exactly one SQL position. The constraint is checked at compile time.
+
+```c++
+tao::pq::parameter<> params;
+std::string sql = "SELECT name FROM users WHERE TRUE";
+
+if( pattern ) {
+   const auto search = params.bind_placeholder( *pattern );
+   sql += " AND (name ILIKE " + search + " OR email ILIKE " + search + ")";
+}
+if( min_age ) {
+   sql += " AND age >= " + params.bind_placeholder( *min_age );
+}
+const auto users = connection->execute( sql, params );
+```
+
+Reusing `search` binds the pattern just once. The age gets `$2` when a pattern is present and `$1` otherwise.
+Only placeholder text goes into the SQL. Pass values separately, including strings containing quotes.
+
+Use `bind_placeholders(args...)` for a group of arguments, multi-column values or other dynamic lists.
+It returns only the newly appended positions, separated by a comma and space. Calling `placeholders()` on the list returns all its positions without changing it.
+
+```c++
+tao::pq::parameter<> params( 7 );
+const auto row = params.bind_placeholders( std::pair( "Alice", 21 ) );  // "$2, $3"
+const auto all = params.placeholders();                                 // "$1, $2, $3"
+```
+
+Each SQL position counts, including every NULL. With no arguments or only empty lists, `bind_placeholders()` returns an empty string and leaves the bindings unchanged.
+The methods number from the beginning of the list. Include any preceding fixed values in that same list, as in the example above.
+Sequence separate binding calls in separate statements when order matters. C++ can evaluate operands of a concatenation in either order.
+
+For example, to insert several rows from a range of pairs or user-defined two-column values, add parentheses around each group.
+
+```c++
+tao::pq::parameter< 1024 > params;
+std::string sql = "INSERT INTO users (name, age) VALUES ";
+for( const auto& user : users ) {
+   if( !params.empty() ) {
+      sql += ", ";
+   }
+   sql += "(" + params.bind_placeholders( user ) + ")";
+}
+if( !params.empty() ) {
+   connection->execute( sql, params );
+}
+```
+
+Here the list holds at most 512 two-column rows. For larger transfers, consider [COPY](Bulk-Transfer.md).
+
+Both binding methods capture values like `bind()`, including its snapshot, ownership and recursive mutation rules.
+Capacity, conversion, validation or formatting failures leave the destination unchanged. Moved arguments may already have been consumed.
+Once the method returns, the binding is complete. A subsequent failure while appending SQL to your own string cannot undo it.
+All three methods return owning `std::string` values. They survive changes to the list and its destruction. If you replace or reorder the bindings, check that the SQL still refers to the intended values.
 
 ### Copying and combining lists
 

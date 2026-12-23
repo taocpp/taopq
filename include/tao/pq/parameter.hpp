@@ -20,6 +20,7 @@
 #include <tao/pq/internal/parameter_traits_helper.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/parameter_traits.hpp>
+#include <tao/pq/placeholder.hpp>
 
 namespace tao::pq
 {
@@ -334,6 +335,39 @@ namespace tao::pq
             const internal::recursion_guard guard( m_busy, recursive_mutation );
             // Snapshot every list before a conversion can change a later argument.
             m_storage = build( m_storage, capture( std::forward< As >( as ) )... );
+         }
+      }
+
+      [[nodiscard]] auto placeholders() const -> std::string
+      {
+         return pq::placeholders( size() );
+      }
+
+      template< parameter_type_direct A >
+         requires( parameter_traits< std::decay_t< A > >::columns == 1 )
+      [[nodiscard]] auto bind_placeholder( A&& a ) -> std::string
+      {
+         return bind_placeholders( std::forward< A >( a ) );
+      }
+
+      template< parameter_type... As >
+      [[nodiscard]] auto bind_placeholders( As&&... as ) noexcept( sizeof...( As ) == 0 ) -> std::string
+      {
+         if constexpr( sizeof...( As ) == 0 ) {
+            return {};
+         }
+         else {
+            const internal::recursion_guard guard( m_busy, recursive_mutation );
+            const auto previous = size();
+            auto pending = build( m_storage, capture( std::forward< As >( as ) )... );
+            const auto count = width( pending ) - previous;
+            if( count == 0 ) {
+               return {};
+            }
+            // Formatting can throw. Publish the new bindings only once the SQL is ready.
+            auto sql = pq::placeholders( count, previous + 1 );
+            m_storage = std::move( pending );
+            return sql;
          }
       }
 

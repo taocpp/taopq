@@ -30,6 +30,7 @@ taopq_add_tests(unit
   log_header
   multiplexed_poll
   parameter_type
+  placeholder
   poll
   prepared_name
   recursion_guard

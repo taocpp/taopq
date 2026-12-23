@@ -121,6 +121,64 @@ namespace
       TEST_ASSERT( c.execute( "SELECT $1::int", source ).as< int >() == 42 );
    }
 
+   void check_placeholders( tao::pq::connection& c )
+   {
+      namespace pq = tao::pq;
+      pq::parameter<> params;
+      const auto name = params.bind_placeholder( std::string( "O'Reilly" ) );
+      const auto age = params.bind_placeholder( 42 );
+      const auto sql = "SELECT " + name + "::text || ' ' || " + age + "::text || ' ' || " + name;
+      TEST_ASSERT( c.execute( sql, params ).as< std::string >() == "O'Reilly 42 O'Reilly" );
+
+      c.execute( "CREATE TEMP TABLE placeholder_users (name text, age integer)" );
+      params.reset();
+      std::string insert = "INSERT INTO placeholder_users VALUES ";
+      for( const auto& user : { record{ "Alice", 21 }, record{ "Bob", 22 } } ) {
+         if( !params.empty() ) {
+            insert += ", ";
+         }
+         insert += "(" + params.bind_placeholders( user ) + ")";
+      }
+      TEST_ASSERT( insert == "INSERT INTO placeholder_users VALUES ($1, $2), ($3, $4)" );
+      c.execute( insert, params );
+      TEST_ASSERT( c.execute( "SELECT string_agg(name || age, ',' ORDER BY age) FROM placeholder_users" ).as< std::string >() == "Alice21,Bob22" );
+
+      const auto id = c.prepare( "placeholder_sum", "SELECT " + pq::placeholder( 1 ) + "::int + " + pq::placeholder( 2 ) + "::int" );
+      params.reset( 21 );
+      TEST_ASSERT( params.bind_placeholders( params ) == "$2" );
+      TEST_ASSERT( c.execute( id, params ).as< int >() == 42 );
+
+      params.reset();
+      const std::optional< std::pair< int, int > > present( std::in_place, 1, 2 );
+      const std::optional< std::tuple< int, int > > absent;
+      TEST_ASSERT( params.bind_placeholders( present, absent ) == "$1, $2, $3, $4" );
+      TEST_ASSERT( c.execute( "SELECT ARRAY[" + params.placeholders() + "]::int[] = ARRAY[1,2,NULL,NULL]", params ).as< bool >() );
+
+      pq::parameter< 2 > source( 1 );
+      const replace_source replace{ source };
+      params.reset();
+      TEST_ASSERT( params.bind_placeholders( source, replace, source ) == "$1, $2, $3" );
+      TEST_ASSERT( c.execute( "SELECT ARRAY[" + params.placeholders() + "]::int[] = ARRAY[1,2,1]", params ).as< bool >() );
+
+      source.reset( 42 );
+      try {
+         (void)source.bind_placeholder( replace );
+         TEST_FAILED;
+      }
+      catch( const std::logic_error& ) {
+         TEST_ASSERT( source.size() == 1 );
+      }
+      try {
+         (void)source.bind_placeholder( throwing_parameter{} );
+         TEST_FAILED;
+      }
+      catch( const std::invalid_argument& ) {
+         TEST_ASSERT( source.size() == 1 );
+      }
+      TEST_ASSERT( source.bind_placeholder( 0 ) == "$2" );
+      TEST_ASSERT( c.execute( id, source ).as< int >() == 42 );
+   }
+
    void check_send_callbacks( tao::pq::connection& c )
    {
       const auto sql = "SELECT $1::text";
@@ -161,6 +219,7 @@ namespace
       // open a connection to the database
       const auto conn = tao::pq::connection::create( connection_string );
       check_snapshots( *conn );
+      check_placeholders( *conn );
       check_send_callbacks( *conn );
 
       {
@@ -224,6 +283,7 @@ namespace
          };
          check_conversion( [ & ] { conn->execute( "SELECT $1::int", throwing_parameter{} ); } );
          check_conversion( [ & ] { params.bind( 3, throwing_parameter{} ); } );
+         check_conversion( [ & ] { (void)params.bind_placeholders( 3, throwing_parameter{} ); } );
          check_conversion( [ & ] { params.reset( std::string( "b" ), throwing_parameter{} ); } );
          TEST_ASSERT( conn->execute( "SELECT $1 || $2", params ).as< std::string >() == "aa" );
          params.reset( 1, params, params );

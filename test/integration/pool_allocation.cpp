@@ -162,6 +162,25 @@ namespace
 
    void check_parameter_allocation( tao::pq::connection& c )
    {
+      // The generated SQL exceeds the short string buffer. Fail each allocation
+      // through formatting and verify that the original binding remains usable.
+      const tao::pq::parameter<> more( 2, 3, 4, 5, 6, 7, 8, 9 );
+      tao::pq::parameter<> original( 42 );
+      for( int i = 0;; ++i ) {
+         allocations_before_failure = i;
+         try {
+            const auto sql = original.bind_placeholders( more );
+            allocations_before_failure = -1;
+            TEST_ASSERT( sql == "$2, $3, $4, $5, $6, $7, $8, $9" && original.size() == 9 );
+            break;
+         }
+         catch( const std::bad_alloc& ) {
+            TEST_ASSERT( allocations_before_failure == -1 );
+            TEST_ASSERT( original.size() == 1 );
+            TEST_ASSERT( c.execute( "SELECT $1::int", original ).as< int >() == 42 );
+         }
+      }
+
       const std::string text( 4096, 'x' );
       for( const bool replace : { false, true } ) {
          tao::pq::parameter< 3 > params( 42 );
