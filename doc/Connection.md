@@ -158,6 +158,7 @@ namespace tao::pq
          -> connection_attempt;
 
       auto created_at() const noexcept -> std::chrono::steady_clock::time_point;
+      void close();
       void discard_on_return() noexcept;
 
       // non-copyable, non-movable
@@ -454,6 +455,21 @@ Both `create()` and `connect_start()` record this timestamp before asking libpq 
 Its age includes connection establishment and all time spent idle or borrowed. Returning it to a pool leaves the timestamp unchanged.
 Use `std::chrono::steady_clock::now() - conn->created_at()` to measure elapsed time.
 See [custom pool validation](Connection-Pool.md#custom-validation) for a connection lifetime example.
+
+### Closing a connection
+
+```c++
+void tao::pq::connection::close();
+```
+
+Call `close()` to abandon the session immediately. It releases the native connection without draining responses, waiting for rollback or dispatching a cancellation request.
+The operation affects every shared owner. Repeated calls have no further effect.
+Remove event registrations first. The borrowed socket and native connection pointer become invalid. Results already returned remain usable.
+
+Outstanding transactions, pipelines and COPY transfers can be destroyed safely. They cannot continue on the closed connection.
+A pool discards the connection when the last owner releases it. To keep using the current checkout but prevent its reuse, use [`discard_on_return()`](#discard-on-return).
+Calling `close()` from a prohibited [callback](#callback-reentrancy) throws `std::logic_error` and leaves the connection unchanged.
+An autocommit statement may already have taken effect. See [Recovery](Error-Handling.md#recovery) before deciding whether to repeat it.
 
 ### Discard on return
 
@@ -783,7 +799,7 @@ The [integration test](../test/integration/cancel_handle.cpp) shows how a second
 * `cancel()` blocks while [libpq sends the request](https://www.postgresql.org/docs/17/libpq-cancel.html). It uses the original connection's encryption requirements and runs independently of taoPQ's [operation timeout](#timeouts), polling callback and cancellation logger.
 
 A successful return from `cancel()` means libpq dispatched the request. The database thread must still process the original result, even if dispatch threw.
-A command that already finished can succeed normally. When PostgreSQL reports cancellation, `execute()` or `get_result()` throws `tao::pq::query_canceled`.
+A command that already finished can succeed normally. When PostgreSQL reports cancellation, `execute()`, `get_result()` or `try_get_result()` throws `tao::pq::query_canceled`.
 Other causes, such as a server-side `statement_timeout`, can produce the same SQLSTATE.
 
 In an explicit transaction, roll back the failed transaction or its current savepoint before continuing.
@@ -1123,9 +1139,57 @@ If the exception needs to refer back to the connection, store a `std::weak_ptr` 
 `take_notification_exception()` breaks the cycle by clearing the connection's copy.
 If the exception owns the connection, the pool must still wait until all copies of the exception pointer are released and any active exception handling has finished.
 
-### Event Loop
+## Event Loop
 
-**TODO** Support event loops? How?
+The [runnable example](../example/event_loop/main.cpp) connects and runs a parameterized query under one deadline.
+It uses `PQsocketPoll()` as the external wait. In an application, register the socket interests and timer with your event loop instead.
+The socket is borrowed. Never close it yourself. Remove registrations before closing or releasing the connection.
+
+### Driving a query
+
+1. Obtain a connection, optionally through [nonblocking connection establishment](#nonblocking-connection-establishment). Keep the connection and transaction alive for the entire query.
+2. Call `tr->send(...)` once. Advance immediately, before waiting for a socket event.
+3. Call `connection->flush()`. Its return value tells you whether output remains buffered. Try [`tr->try_get_result()`](Transaction.md#nonblocking-result-retrieval) even if no socket event has fired.
+4. If more input is needed, watch for **reading at all times** and **writing only while output remains**. When readable, call `consume_input()` before advancing again. When writable, advance again to retry the flush.
+5. Process each result. Stop when you have consumed the full response or all expected pipeline groups. If you expect more results, try the buffered input again before waiting.
+
+PostgreSQL may need to send data before it can read the rest of a query. Watching exclusively for writing can stall both ends.
+Remove write interest once the output buffer is empty to avoid a busy loop. See [libpq's asynchronous command interface](https://www.postgresql.org/docs/17/libpq-async.html).
+
+For an ordinary, non-streaming query, a readiness callback can use a function like this. Pass `readable = false` for the initial call and for write-only events.
+The caller registers the next interests only when the function returns `std::nullopt`.
+
+```c++
+auto advance( tao::pq::transaction& tr, bool readable, bool& watch_write )
+   -> std::optional< tao::pq::result >
+{
+   const auto& c = tr.connection();
+   if( readable ) {
+      c->consume_input();
+   }
+   watch_write = c->flush();
+   return tr.try_get_result();
+}
+```
+
+A [stream](Transaction.md#streaming-query-results) or [pipeline](Transaction.md#pipeline-mode) may already have several results buffered.
+If you pause processing for backpressure or fairness, schedule another attempt when ready to resume. Waiting solely for a new read event can miss the buffered work.
+Apply per-command streaming modes before parsing the next pipeline response.
+
+### Notifications and deadlines
+
+For an idle listening connection, process any buffered notifications with `handle_notifications()` before waiting.
+On read readiness, call `get_notifications()`, or call `consume_input()` followed by `handle_notifications()`.
+These explicit delivery calls propagate handler exceptions. During queries, `try_get_result()` uses [automatic delivery](#asynchronous-notifications) and saves handler failures separately.
+Callbacks, including logging and notice handlers, run synchronously. Keep them short and avoid blocking I/O.
+
+Use your own timer. A zero [connection timeout](#timeouts) can still close the connection on a blocking operation.
+For graceful cancellation, drive a [nonblocking cancellation attempt](#nonblocking-query-cancellation) on its own socket while continuing to read the original response.
+For a hard deadline, [close the connection](#closing-a-connection). Closing it cannot establish whether a write took effect.
+
+Query retrieval is only one part of an event-driven application. Pool checkout, transaction start, commit, rollback, prepared statement management, COPY and automatic database transaction rollback can still wait.
+For an event-driven autocommit query, use a direct transaction and keep it alive until the response is complete.
+If a callback releases the last owner of a database transaction during `try_get_result()`, taoPQ closes the connection to avoid a blocking destructor rollback.
 
 ## Timeouts
 
@@ -1141,7 +1205,8 @@ Each operation takes a snapshot of the configured timeout. All socket waits and 
 Calling `set_timeout()` or `reset_timeout()` from a notification handler, logger or polling callback changes the setting returned by `timeout()` immediately.
 The new setting applies to subsequent operations. For example, resetting a timeout while `execute()` is waiting for a response leaves that call's original deadline in effect.
 
-Zero and negative durations request a nonblocking check. An operation can still succeed if the socket is ready.
+For [nonblocking result retrieval](Transaction.md#nonblocking-result-retrieval), `try_get_result()` ignores the connection timeout.
+Zero and negative durations request a nonblocking check for each wait in a blocking operation. An operation can still succeed if the socket is ready.
 Finite waits use a fixed `std::chrono::steady_clock` deadline. Deadlines beyond the clock's range saturate at `time_point::max()`.
 If polling times out on the final interval, taoPQ closes the connection and throws `tao::pq::timeout_reached`.
 
@@ -1166,7 +1231,7 @@ The restriction follows the connection through its transactions, pipelines, COPY
 
 * You can inspect status, metadata and the socket, change timeouts, replace log or message handlers, retrieve saved exceptions and mark a checkout for discard.
 * You cannot send commands, retrieve results, finish or start a transaction, change result or pipeline modes, perform COPY or large object transfers, or process input or notifications.
-  This includes `is_busy()`, `flush()`, `quote_identifier()` and `make_cancel_handle()`. You can still dispatch a previously created [cancellation handle](#query-cancellation).
+  This includes `close()`, `try_get_result()`, `is_busy()`, `flush()`, `quote_identifier()` and `make_cancel_handle()`. You can still dispatch a previously created [cancellation handle](#query-cancellation).
 * Use another connection for independent database work. The guard applies even when a callback on that second connection calls back into the first.
   Pool initialization can still run SQL on the new connection. Follow the [pool callback ownership rules](Connection-Pool.md#callback-ownership).
 
@@ -1230,7 +1295,9 @@ Keep the reference local to the callback. If you need another object that owns t
 
 Even when both callbacks are installed, `.before` does not guarantee a matching `.result`. The result callback reports a returned value, including an error code or a null result. If the operation throws before returning a value, taoPQ skips that result callback.
 
-For example, `get_result.before` runs before taoPQ waits for input. If the final polling interval times out, `poll.result` receives that status, then `connection.timeout` and `connection.invalidated` run. The wait throws `timeout_reached` without calling `get_result.result`. If the polling function itself throws, neither `poll.result` nor `get_result.result` runs. An interrupted synchronous command then emits `connection.invalidated` before the exception reaches the caller.
+For `try_get_result()`, a busy check alone produces no `get_result` events. Each native result retrieval, including a response separator, uses the usual callbacks and reports the current time instead of a timeout deadline.
+
+For blocking retrieval, `get_result.before` runs before taoPQ waits for input. If the final polling interval times out, `poll.result` receives that status, then `connection.timeout` and `connection.invalidated` run. The wait throws `timeout_reached` without calling `get_result.result`. If the polling function itself throws, neither `poll.result` nor `get_result.result` runs. An interrupted synchronous command then emits `connection.invalidated` before the exception reaches the caller.
 
 If you use these callbacks for tracing or counting outstanding operations, handle unfinished work when the enclosing call throws. A logging callback that throws does not interrupt the operation.
 
@@ -1320,7 +1387,7 @@ Each callback receives a const reference to the object named by its group. For e
 | Callback | When it runs |
 | --- | --- |
 | `connection.timeout` | The wait times out, just before taoPQ closes the connection. |
-| `connection.invalidated` | taoPQ has closed the connection after a timeout, interrupted synchronous command, abandoned direct query, uncertain commit or failed cleanup. |
+| `connection.invalidated` | taoPQ has closed the connection after an explicit `close()`, timeout, interrupted synchronous command, abandoned direct query, unexpected nonblocking COPY response, uncertain commit or failed cleanup. |
 | `transaction.commit_rolled_back` | PostgreSQL returns a `ROLLBACK` command tag for `COMMIT`, before `commit()` throws `tao::pq::commit_rolled_back`. |
 | `transaction.commit_outcome_unknown` | taoPQ cannot determine the outcome of `COMMIT`, before `commit()` throws `tao::pq::transaction_outcome_unknown`. |
 | `transaction.commit_cleanup_failed` | The outcome is known, but draining the response failed or the connection did not return to idle. |

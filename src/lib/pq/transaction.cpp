@@ -259,11 +259,6 @@ namespace tao::pq
       }
    }
 
-   auto transaction::get_execute_result( const internal::deadline end ) -> result
-   {
-      return finish_result( m_connection->get_synchronous_result( end, "unable to obtain result" ), end );
-   }
-
    void transaction::check_finish() const
    {
       check_current_transaction();
@@ -342,6 +337,7 @@ namespace tao::pq
    {
       const auto end = m_connection->operation_deadline();
       if( !v_is_direct() && m_connection->transaction_status() == transaction_status::active ) {
+         m_connection->m_partial_result.reset();
          // Consume the entire response, including the final null separator.
          // A server error also needs draining before ROLLBACK can be sent.
          while( const auto result = m_connection->get_result( end ) ) {
@@ -375,6 +371,12 @@ namespace tao::pq
 
    void transaction::rollback_in_dtor() noexcept
    {
+      // A callback may release the last external owner during try_get_result().
+      if( m_connection->m_nonblocking_read ) {
+         m_connection->invalidate();
+         v_reset();
+         return;
+      }
       try {
          check_finish();
          rollback_impl();

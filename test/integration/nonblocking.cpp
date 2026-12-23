@@ -1,0 +1,396 @@
+// Copyright (c) 2026 Daniel Frey and Dr. Colin Hirsch
+// Distributed under the Boost Software License, Version 1.0.
+// (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
+
+#include "utils/getenv.hpp"
+#include "utils/macros.hpp"
+#include "utils/run.hpp"
+
+#include <chrono>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+
+#include <libpq-fe.h>
+
+#include <tao/pq.hpp>
+
+namespace
+{
+   using namespace tao::pq;
+
+   static_assert( std::is_same_v< decltype( std::declval< transaction& >().try_get_result() ), std::optional< result > > );
+   static_assert( std::is_same_v< decltype( std::declval< pipeline& >().try_get_result() ), std::optional< result > > );
+
+   template< typename E >
+   void expect( const auto& operation )
+   {
+      try {
+         (void)operation();
+      }
+      catch( const E& ) {
+         return;
+      }
+      TEST_FAILED;
+   }
+
+   void forbid_wait( connection& c )
+   {
+      c.set_timeout( std::chrono::milliseconds::zero() );
+      c.set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
+   }
+
+   void read_input( connection& c, const bool write, const pg_usec_time_t deadline )
+   {
+      if( PQgetCurrentTimeUSec() >= deadline || PQsocketPoll( c.socket(), true, write, deadline ) != 1 ) {
+         throw std::runtime_error( "nonblocking query timed out" );
+      }
+      c.consume_input();
+   }
+
+   auto next( transaction_base& tr ) -> result
+   {
+      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+      const auto& c = tr.connection();
+      while( true ) {
+         const bool write = c->flush();
+         if( auto r = tr.try_get_result() ) {
+            return *r;
+         }
+         read_input( *c, write, deadline );
+      }
+   }
+
+   void check_queries( connection& c )
+   {
+      const auto id = c.prepare( "sum_int", "SELECT $1::integer + $2::integer" );
+      forbid_wait( c );
+      const auto tr = c.direct();
+      expect< error >( [ & ] { return tr->try_get_result(); } );
+      tr->send( id, 11, 31 );
+      TEST_ASSERT( !tr->try_get_result() );
+      TEST_ASSERT( !tr->try_get_result() );
+      const auto sum = next( *tr );
+      TEST_ASSERT( sum.as< int >() == 42 );
+      tr->send( "SELECT 42 WHERE false" );
+      const auto empty = next( *tr );
+      TEST_ASSERT( empty.empty() && empty.columns() == 1 );
+      tr->send( "SELECT length($1::text)", std::string( 4 * 1024 * 1024, 'x' ) );
+      TEST_ASSERT( next( *tr ).as< int >() == 4 * 1024 * 1024 );
+      tr->send( "SELECT 1 / 0" );
+      try {
+         (void)next( *tr );
+         TEST_FAILED;
+      }
+      catch( const division_by_zero& e ) {
+         TEST_ASSERT( e.sqlstate == "22012" && e.diagnostics.message_primary );
+      }
+      expect< error >( [ & ] { return tr->try_get_result(); } );
+      tr->send( "SELECT 42" );
+      TEST_ASSERT( next( *tr ).as< int >() == 42 && c.is_idle() );
+   }
+
+   void check_streams( connection& c )
+   {
+      forbid_wait( c );
+      const auto tr = c.direct();
+      for( const bool single : { false, true } ) {
+         for( const bool fail : { false, true } ) {
+            tr->send( "SELECT 12 / i FROM generate_series(3, $1::integer, -1) i", fail ? 0 : 1 );
+            if( single ) {
+               tr->set_single_row_mode();
+            }
+            else {
+               tr->set_chunk_mode( 2 );
+            }
+            const auto first = next( *tr );
+            TEST_ASSERT( first.status() == ( single ? result_status::single_tuple : result_status::tuples_chunk ) );
+            TEST_ASSERT( first.size() == ( single ? 1 : 2 ) );
+            if( single ) {
+               TEST_ASSERT( next( *tr ).as< int >() == 6 );
+            }
+            if( fail ) {
+               if( single ) {
+                  TEST_ASSERT( next( *tr ).as< int >() == 12 );
+               }
+               expect< division_by_zero >( [ & ] { return next( *tr ); } );
+            }
+            else {
+               TEST_ASSERT( next( *tr ).as< int >() == 12 );
+               const auto last = next( *tr );
+               TEST_ASSERT( last.empty() && last.status() == result_status::tuples_ok );
+            }
+            TEST_ASSERT( c.is_idle() );
+         }
+      }
+   }
+
+   void check_pipeline( connection& c )
+   {
+      c.execute( "CREATE TEMP TABLE deferred_nb (i integer UNIQUE DEFERRABLE INITIALLY DEFERRED)" );
+      forbid_wait( c );
+      const auto pl = c.pipeline();
+      pl->send( "SELECT 1" );
+      pl->send_flush_request();
+      TEST_ASSERT( next( *pl ).as< int >() == 1 );
+      pl->send( "SELECT 1 / 0" );
+      pl->send( "SELECT 2" );
+      pl->sync();
+      pl->send( "INSERT INTO deferred_nb VALUES (1), (1)" );
+      pl->sync();
+      pl->send( "SELECT generate_series(3, 4)" );
+      pl->sync();
+      expect< division_by_zero >( [ & ] { return next( *pl ); } );
+      TEST_ASSERT( next( *pl ).status() == result_status::pipeline_aborted );
+      TEST_ASSERT( next( *pl ).status() == result_status::pipeline_sync );
+      TEST_ASSERT( next( *pl ).status() == result_status::command_ok );
+      expect< unique_violation >( [ & ] { return next( *pl ); } );
+      TEST_ASSERT( next( *pl ).status() == result_status::pipeline_sync );
+      pl->set_single_row_mode();
+      TEST_ASSERT( next( *pl ).as< int >() == 3 );
+      TEST_ASSERT( next( *pl ).as< int >() == 4 );
+      TEST_ASSERT( next( *pl ).empty() );
+      TEST_ASSERT( next( *pl ).status() == result_status::pipeline_sync );
+      pl->finish();
+      TEST_ASSERT( c.is_idle() );
+   }
+
+   enum class completion
+   {
+      success,
+      failure,
+      blocking,
+      abandon,
+      disconnect,
+      close
+   };
+
+   void check_partial( connection& c, connection& other, const completion action )
+   {
+      c.execute( "SET client_min_messages = notice" );
+      c.execute( "CREATE TEMP TABLE partial_nb (fail boolean)" );
+      // A notice flushes CommandComplete before the deferred trigger waits for the other session.
+      c.execute( "CREATE FUNCTION pg_temp.hold_response() RETURNS trigger LANGUAGE plpgsql AS $$ "
+                 "BEGIN RAISE NOTICE 'waiting'; PERFORM pg_advisory_xact_lock(17421,pg_backend_pid()); "
+                 "IF NEW.fail THEN RAISE EXCEPTION 'late failure' USING ERRCODE = '40001'; END IF; RETURN NEW; END $$" );
+      c.execute( "CREATE CONSTRAINT TRIGGER hold_response AFTER INSERT ON partial_nb "
+                 "DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION pg_temp.hold_response()" );
+      const auto blocker = other.transaction();
+      blocker->execute( "SELECT pg_advisory_xact_lock(17421, $1::integer)", c.backend_pid() );
+      forbid_wait( c );
+      bool received = false;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.get_result.result = [ & ]( const auto&, const PGresult* r ) {
+         if( r && PQresultStatus( r ) == PGRES_TUPLES_OK ) {
+            TEST_ASSERT( !received );
+            received = true;
+         }
+      };
+      c.set_log_handler( logger );
+      bool notice_seen = false;
+      c.set_notice_handler( [ & ]( const notice& ) { notice_seen = true; } );
+      auto tr = c.direct();
+      tr->send( "INSERT INTO partial_nb VALUES ($1) RETURNING 42", action == completion::failure );
+      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+      while( !notice_seen ) {
+         const bool write = c.flush();
+         TEST_ASSERT( !tr->try_get_result() );
+         if( !notice_seen ) {
+            read_input( c, write, deadline );
+         }
+      }
+      TEST_ASSERT( received && !tr->try_get_result() );
+      expect< std::logic_error >( [ & ] { tr->consume_pipeline_sync(); } );
+      expect< std::logic_error >( [ & ] { tr->commit(); } );
+      if( action == completion::abandon ) {
+         tr.reset();
+         TEST_ASSERT( !c.is_open() );
+      }
+      if( action == completion::close ) {
+         c.close();
+         expect< connection_error >( [ & ] { return tr->try_get_result(); } );
+      }
+      if( action == completion::disconnect ) {
+         // Only terminate the backend opened for this case, while it is still blocked.
+         TEST_ASSERT( blocker->execute( "SELECT pg_terminate_backend($1)", c.backend_pid() ).as< bool >() );
+         expect< error >( [ & ] { return next( *tr ); } );
+         TEST_ASSERT( !c.is_open() );
+         expect< connection_error >( [ & ] { return tr->try_get_result(); } );
+      }
+      blocker->rollback();
+      if( action == completion::failure ) {
+         expect< serialization_failure >( [ & ] { return next( *tr ); } );
+      }
+      if( action == completion::success ) {
+         TEST_ASSERT( next( *tr ).as< int >() == 42 );
+      }
+      if( action == completion::blocking ) {
+         c.reset_timeout();
+         c.reset_poll_callback();
+         TEST_ASSERT( tr->get_result().as< int >() == 42 );
+      }
+      TEST_ASSERT( !c.is_open() || c.is_idle() );
+   }
+
+   void check_notifications( connection& c )
+   {
+      c.listen( "taopq_nonblocking" );
+      int calls = 0;
+      c.set_notification_handler( "taopq_nonblocking", [ & ]( const char* payload ) {
+         TEST_ASSERT( std::string_view( payload ) == "hello" );
+         ++calls;
+         expect< std::logic_error >( [ & ] { c.close(); } );
+         throw std::runtime_error( "delivery failed" );
+      } );
+      forbid_wait( c );
+      const auto pl = c.pipeline();
+      pl->send( "SELECT pg_notify('taopq_nonblocking', 'hello')" );
+      pl->sync();
+      pl->send( "SELECT 42" );
+      pl->sync();
+      TEST_ASSERT( next( *pl ).status() == result_status::tuples_ok );
+      TEST_ASSERT( next( *pl ).status() == result_status::pipeline_sync );
+      TEST_ASSERT( next( *pl ).as< int >() == 42 );
+      TEST_ASSERT( next( *pl ).status() == result_status::pipeline_sync );
+      pl->finish();
+      TEST_ASSERT( calls == 1 && c.take_notification_exception() && !c.take_notification_exception() );
+   }
+
+   void check_close( connection_pool& pool )
+   {
+      {
+         const auto c = pool.connection();
+         const auto tr = c->transaction();
+         forbid_wait( *c );
+         tr->send( "SELECT 42" );
+         int closed = 0;
+         const auto logger = std::make_shared< tao::pq::log >();
+         logger->connection.invalidated = [ & ]( const connection& source ) {
+            ++closed;
+            TEST_ASSERT( !source.is_open() );
+            expect< std::logic_error >( [ & ] { c->close(); } );
+         };
+         c->set_log_handler( logger );
+         c->close();
+         c->close();
+         TEST_ASSERT( closed == 1 && !c->underlying_raw_ptr() );
+         expect< connection_error >( [ & ] { return tr->try_get_result(); } );
+         expect< connection_error >( [ & ] { return tr->get_result(); } );
+      }
+      TEST_ASSERT( pool.empty() );
+      {
+         const auto c = pool.connection();
+         const auto pl = c->pipeline();
+         forbid_wait( *c );
+         pl->send( "SELECT 42" );
+         pl->sync();
+         c->close();
+         expect< connection_error >( [ & ] { return pl->try_get_result(); } );
+      }
+      TEST_ASSERT( pool.empty() );
+      {
+         const auto c = pool.connection();
+         const table_reader reader( c->direct(), "COPY (SELECT 1) TO STDOUT" );
+         forbid_wait( *c );
+         c->close();
+      }
+      TEST_ASSERT( pool.empty() );
+      {
+         const auto c = pool.connection();
+         c->execute( "CREATE TEMP TABLE nb_data (i integer)" );
+         const table_writer writer( c->direct(), "COPY nb_data FROM STDIN" );
+         forbid_wait( *c );
+         c->close();
+      }
+      TEST_ASSERT( pool.empty() );
+      for( const bool input : { false, true } ) {
+         const auto c = pool.connection();
+         c->execute( "CREATE TEMP TABLE nb_data (i integer)" );
+         forbid_wait( *c );
+         const auto tr = c->direct();
+         tr->send( input ? "COPY nb_data FROM STDIN" : "COPY nb_data TO STDOUT" );
+         expect< error >( [ & ] { return next( *tr ); } );
+         TEST_ASSERT( !c->is_open() );
+      }
+      TEST_ASSERT( pool.empty() );
+   }
+
+   void check_lifetime( connection_pool& pool )
+   {
+      {
+         auto tr = pool.connection()->direct();
+         forbid_wait( *tr->connection() );
+         tr->send( "SELECT 42" );
+         TEST_ASSERT( pool.attached() == 1 && !tr->try_get_result() );
+         const auto r = next( *tr );
+         tr.reset();
+         TEST_ASSERT( pool.attached() == 0 && pool.size() == 1 && r.as< int >() == 42 );
+      }
+      for( const bool direct : { false, true } ) {
+         const auto c = pool.connection();
+         auto tr = direct ? c->direct() : c->transaction();
+         const std::weak_ptr weak = tr;
+         forbid_wait( *c );
+         tr->send( "SELECT 42" );
+         const auto logger = std::make_shared< tao::pq::log >();
+         logger->connection.is_busy.before = [ & ]( const auto& ) {
+            expect< std::logic_error >( [ & ] { return tr->try_get_result(); } );
+            expect< std::logic_error >( [ & ] { c->close(); } );
+            tr.reset();
+            TEST_ASSERT( !weak.expired() );
+         };
+         c->set_log_handler( logger );
+         TEST_ASSERT( !tr->try_get_result() );
+         TEST_ASSERT( weak.expired() && !c->is_open() );
+      }
+      TEST_ASSERT( pool.empty() );
+      auto c = pool.connection();
+      const std::weak_ptr weak = c;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.invalidated = [ & ]( const auto& ) {
+         c.reset();
+         TEST_ASSERT( !weak.expired() );
+      };
+      c->set_log_handler( logger );
+      c->close();
+      TEST_ASSERT( weak.expired() && pool.empty() );
+   }
+
+   void check_resume( connection& c )
+   {
+      const auto tr = c.direct();
+      tr->send( "SELECT 42" );
+      c.set_poll_callback( []( int, bool, int ) -> poll::status { throw std::runtime_error( "interrupted" ); } );
+      expect< std::runtime_error >( [ & ] { return tr->get_result(); } );
+      forbid_wait( c );
+      TEST_ASSERT( next( *tr ).as< int >() == 42 );
+      tr->commit();
+      expect< std::logic_error >( [ & ] { return tr->try_get_result(); } );
+   }
+
+   void run()
+   {
+      const auto info = internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+      check_queries( *connection::create( info ) );
+      check_streams( *connection::create( info ) );
+      check_pipeline( *connection::create( info ) );
+      check_notifications( *connection::create( info ) );
+      check_resume( *connection::create( info ) );
+      const auto pool = connection_pool::create( info );
+      check_close( *pool );
+      check_lifetime( *pool );
+      const auto other = connection::create( info );
+      for( const auto action : { completion::success, completion::failure, completion::blocking, completion::abandon, completion::disconnect, completion::close } ) {
+         check_partial( *connection::create( info ), *other, action );
+      }
+   }
+}  // namespace
+
+auto main() -> int
+{
+   return tao::pq::internal::run_test( run );
+}

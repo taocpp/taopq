@@ -459,9 +459,17 @@ namespace tao::pq
       }
    }
 
+   void connection::close()
+   {
+      check_not_dispatching();
+      const auto keep_alive = weak_from_this().lock();
+      invalidate();
+   }
+
    void connection::invalidate() noexcept
    {
       if( m_pgconn ) {
+         m_partial_result.reset();
          m_pgconn.reset();
          internal::connection_log( m_log ).invoke( &events::invalidated, *this );
       }
@@ -469,14 +477,27 @@ namespace tao::pq
 
    auto connection::get_result( const internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >
    {
+      std::unique_ptr< PGresult, decltype( &PQclear ) > result( nullptr, &PQclear );
+      (void)read_result( result, &end );
+      return result;
+   }
+
+   auto connection::read_result( std::unique_ptr< PGresult, decltype( &PQclear ) >& result, const internal::deadline* end ) -> bool
+   {
+      if( !end && is_busy() ) {
+         dispatch_notifications( notification_delivery::automatic );
+         return false;
+      }
       const auto logger = internal::connection_log( m_log );
-      logger.before( &events::get_result, *this, end.time );
-      bool wait_for_write = true;
-      while( is_busy() ) {
-         if( wait_for_write ) {
-            wait_for_write = flush();
+      logger.before( &events::get_result, *this, end ? end->time : std::chrono::steady_clock::now() );
+      if( end ) {
+         bool wait_for_write = true;
+         while( is_busy() ) {
+            if( wait_for_write ) {
+               wait_for_write = flush();
+            }
+            connection::wait( wait_for_write, *end );
          }
-         connection::wait( wait_for_write, end );
       }
 
       // PQnotifies can parse buffered input. Drain notifications while the current
@@ -485,14 +506,14 @@ namespace tao::pq
       if( pipelined ) {
          dispatch_notifications( notification_delivery::automatic );
       }
-      auto result = receive( [ this ] {
+      result = receive( [ this ] {
          return std::unique_ptr< PGresult, decltype( &PQclear ) >( PQgetResult( m_pgconn.get() ), &PQclear );
       } );
       logger.result( &events::get_result, *this, result.get() );
       if( !pipelined ) {
          dispatch_notifications( notification_delivery::automatic );
       }
-      return result;
+      return true;
    }
 
    auto connection::get_synchronous_result( const internal::deadline end, const char* missing ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >
@@ -596,8 +617,17 @@ namespace tao::pq
 
    void connection::finish_response( std::unique_ptr< PGresult, decltype( &PQclear ) >& result, const internal::deadline end )
    {
+      (void)advance_response( result, &end );
+   }
+
+   auto connection::advance_response( std::unique_ptr< PGresult, decltype( &PQclear ) >& result, const internal::deadline* end ) -> bool
+   {
       try {
-         if( auto extra = get_result( end ) ) {
+         std::unique_ptr< PGresult, decltype( &PQclear ) > extra( nullptr, &PQclear );
+         while( read_result( extra, end ) ) {
+            if( !extra ) {
+               return true;
+            }
             // An implicit commit can fail after CommandComplete, e.g. on a deferred constraint.
             const auto status = PQresultStatus( result.get() );
             const auto extra_status = PQresultStatus( extra.get() );
@@ -605,8 +635,8 @@ namespace tao::pq
                throw pq::error( std::format( "unexpected result status: {}", PQresStatus( extra_status ) ) );
             }
             result = std::move( extra );
-            consume_empty_result( end );
          }
+         return false;
       }
       catch( ... ) {
          invalidate();
@@ -1101,14 +1131,23 @@ namespace tao::pq
 
    void connection::consume_input_impl()
    {
-      const auto result = internal::connection_log( m_log ).call( &events::consume_input, *this, [ this ] {
-         if( !m_pgconn ) {
-            throw pq::connection_error( "connection closed before consuming input" );
+      try {
+         const auto result = internal::connection_log( m_log ).call( &events::consume_input, *this, [ this ] {
+            if( !m_pgconn ) {
+               throw pq::connection_error( "connection closed before consuming input" );
+            }
+            return receive( [ this ] { return PQconsumeInput( m_pgconn.get() ); } );
+         } );
+         if( result == 0 ) {
+            throw pq::connection_error( error_message() );
          }
-         return receive( [ this ] { return PQconsumeInput( m_pgconn.get() ); } );
-      } );
-      if( result == 0 ) {
-         throw pq::connection_error( error_message() );
+      }
+      catch( ... ) {
+         // The event loop may be reading the remainder of a provisional response.
+         if( m_partial_result ) {
+            invalidate();
+         }
+         throw;
       }
    }
 

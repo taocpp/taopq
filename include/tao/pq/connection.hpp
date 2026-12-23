@@ -103,6 +103,9 @@ namespace tao::pq
       bool m_pipeline_needs_sync = false;
       mutable bool m_dispatching = false;
       bool m_polling = false;
+      bool m_nonblocking_read = false;
+      // The command result can precede a late error and the response separator.
+      std::unique_ptr< PGresult, decltype( &PQclear ) > m_partial_result{ nullptr, &PQclear };
       PQnoticeReceiver m_default_receiver = nullptr;
       std::shared_ptr< const notice_callback > m_notice_handler;
       mutable std::exception_ptr m_notice_exception;
@@ -225,6 +228,9 @@ namespace tao::pq
       void consume_input_impl();
       void dispatch_notifications( notification_delivery mode );
 
+      // Without a deadline pointer, return false instead of waiting. A null result on success is a separator.
+      [[nodiscard]] auto read_result( std::unique_ptr< PGresult, decltype( &PQclear ) >& result, const internal::deadline* end ) -> bool;
+      [[nodiscard]] auto advance_response( std::unique_ptr< PGresult, decltype( &PQclear ) >& result, const internal::deadline* end ) -> bool;
       [[nodiscard]] auto get_result( const internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
       [[nodiscard]] auto get_synchronous_result( internal::deadline end, const char* missing ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
       auto prepare_impl( prepared id, const char* statement ) -> prepared;
@@ -290,6 +296,8 @@ namespace tao::pq
       {
          return m_created_at;
       }
+
+      void close();
 
       void discard_on_return() noexcept
       {

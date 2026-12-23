@@ -36,7 +36,6 @@ namespace tao::pq
       bool m_managed = false;
 
       void check_finish() const;
-      [[nodiscard]] auto get_execute_result( internal::deadline end ) -> result;
       void rollback_impl();
 
       template< parameter_type... As >

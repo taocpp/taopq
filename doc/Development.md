@@ -35,8 +35,8 @@ ctest --preset dev -R '^transaction$'
 ctest --preset dev --rerun-failed
 ```
 
-With `TAOPQ_BUILD_EXAMPLES=ON` (the default), the integration suite includes the `get_version` example.
-It reads `TAOPQ_TEST_DATABASE` first and falls back to `PGDATABASE`. Use `-V` to see its output.
+With `TAOPQ_BUILD_EXAMPLES=ON` (the default), the integration suite includes the `get_version` and [`event_loop`](../example/event_loop/main.cpp) examples.
+Each reads `TAOPQ_TEST_DATABASE` first and falls back to `PGDATABASE`. Use `-V` to see its output.
 
 With `BUILD_TESTING=ON` (the default), unit tests are always built.
 Set `TAOPQ_BUILD_INTEGRATION_TESTS=OFF` to build only unit tests or `BUILD_TESTING=OFF` to disable all tests.
@@ -60,6 +60,11 @@ It waits for the `PgSleep` wait event before dispatching cancellation and requir
 
 The `callback_reentrancy` test attempts rollback from a send logger and checks that the insert stays in its original transaction.
 It exercises polling callback replacement, parameter conversion, cross-connection operations, and owner release during submission, pipeline operations and pool checkout.
+
+The `nonblocking` test fails if the connection polling callback runs during externally driven retrieval.
+A deferred trigger flushes a notice and waits on an advisory lock held by another test session.
+This separates the initial result from the end of its response without sleeps. One case calls `pg_terminate_backend()` on its own blocked test session to verify disconnect handling.
+The test also covers streaming, pipelines, COPY rejection, callback lifetimes and explicit closure.
 
 The `recovery` test interrupts synchronous queries and prepared statement operations, resumes asynchronous reads and checks direct transaction ownership.
 It also distinguishes buffered results from idle sessions and checks transaction and pipeline states before and after recovery.

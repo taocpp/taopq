@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <format>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -16,6 +17,7 @@
 #include <tao/pq/connection.hpp>
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/log.hpp>
+#include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/result.hpp>
 
 namespace tao::pq
@@ -83,11 +85,25 @@ namespace tao::pq
       const auto keep_alive = shared_from_this();
       check_current_transaction();
       const auto end = m_connection->operation_deadline( start );
-      auto result = m_connection->get_result( end );
-      if( !result ) {
-         throw pq::error( "unable to obtain result" );
+      return pq::result( read_result( std::move( m_connection->m_partial_result ), &end ).release() );
+   }
+
+   auto transaction_base::try_get_result() -> std::optional< result >
+   {
+      check_current_transaction();
+      const auto c = m_connection;
+      const internal::recursion_guard guard( c->m_nonblocking_read, "recursive nonblocking read" );
+      const auto keep_alive = shared_from_this();
+      if( auto result = read_result( std::move( c->m_partial_result ), nullptr ) ) {
+         return pq::result( result.release() );
       }
-      return finish_result( std::move( result ), end );
+      return std::nullopt;
+   }
+
+   auto transaction_base::get_execute_result( const internal::deadline end ) -> result
+   {
+      auto result = m_connection->get_synchronous_result( end, "unable to obtain result" );
+      return pq::result( read_result( std::move( result ), &end ).release() );
    }
 
    auto transaction_base::operation_deadline() const -> internal::deadline
@@ -101,15 +117,32 @@ namespace tao::pq
       return m_connection->pipeline_status() != pipeline_status::off;
    }
 
-   auto transaction_base::finish_result( std::unique_ptr< PGresult, decltype( &PQclear ) > result, const internal::deadline end ) -> pq::result
+   auto transaction_base::read_result( native_result result, const internal::deadline* end ) -> native_result
    {
-      switch( PQresultStatus( result.get() ) ) {
+      if( !m_connection->is_open() ) {
+         m_connection->invalidate();
+         throw pq::connection_error( "connection closed before reading result" );
+      }
+      if( !result ) {
+         if( !m_connection->read_result( result, end ) ) {
+            return result;
+         }
+         if( !result ) {
+            throw pq::error( "unable to obtain result" );
+         }
+      }
+      const auto status = PQresultStatus( result.get() );
+      if( !end && ( status == PGRES_COPY_IN || status == PGRES_COPY_OUT || status == PGRES_COPY_BOTH ) ) {
+         m_connection->invalidate();
+         throw pq::error( "unexpected COPY during nonblocking result retrieval" );
+      }
+      switch( status ) {
          case PGRES_COPY_IN:
-            result = m_connection->finish_copy( pq::connection::copy_end::abort, end );
+            result = m_connection->finish_copy( pq::connection::copy_end::abort, *end );
             break;
 
          case PGRES_COPY_OUT:
-            std::ignore = m_connection->finish_copy( pq::connection::copy_end::cancel, end );
+            std::ignore = m_connection->finish_copy( pq::connection::copy_end::cancel, *end );
             m_pending_result = false;
             throw pq::error( "unexpected COPY TO statement" );
 
@@ -117,15 +150,18 @@ namespace tao::pq
          case PGRES_PIPELINE_SYNC:
          case PGRES_SINGLE_TUPLE:
          case PGRES_TUPLES_CHUNK:
-            return pq::result( result.release() );
+            return result;
 
          default:
-            m_connection->finish_response( result, end );
+            if( !m_connection->advance_response( result, end ) ) {
+               m_connection->m_partial_result = std::move( result );
+               return { nullptr, &PQclear };
+            }
       }
 
       // Construction can throw a SQL error even though the entire response was read.
       m_pending_result = false;
-      return pq::result( result.release() );
+      return result;
    }
 
    void transaction_base::consume_pipeline_sync( const std::chrono::steady_clock::time_point start )
@@ -133,6 +169,9 @@ namespace tao::pq
       const auto keep_alive = shared_from_this();
       check_current_transaction();
       const auto end = m_connection->operation_deadline( start );
+      if( m_connection->m_partial_result ) {
+         throw std::logic_error( "cannot consume synchronization marker during a partial response" );
+      }
 
       auto result = m_connection->get_result( end );
       if( !result ) {

@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstddef>
 #include <memory>
+#include <optional>
 #if !( defined( __cpp_pack_indexing ) && ( __cplusplus >= 202603L ) )
 #include <tuple>
 #endif
@@ -59,7 +60,7 @@ namespace tao::pq
       void check_current_transaction() const;
       [[nodiscard]] auto operation_deadline() const -> internal::deadline;
       [[nodiscard]] auto in_pipeline() const noexcept -> bool;
-      [[nodiscard]] auto finish_result( std::unique_ptr< PGresult, decltype( &PQclear ) > result, internal::deadline end ) -> pq::result;
+      [[nodiscard]] auto get_execute_result( internal::deadline end ) -> result;
 
       template< parameter_type... As >
       void send_impl( const internal::statement statement, As&&... as )
@@ -75,7 +76,10 @@ namespace tao::pq
       }
 
    private:
+      using native_result = std::unique_ptr< PGresult, decltype( &PQclear ) >;
+
       void check_order() const;
+      [[nodiscard]] auto read_result( native_result result, const internal::deadline* end ) -> native_result;
 
       void send_params( const internal::statement statement,
                         const int n_params,
@@ -183,6 +187,7 @@ namespace tao::pq
       void set_single_row_mode();
       void set_chunk_mode( const int rows );
 
+      [[nodiscard]] auto try_get_result() -> std::optional< result >;
       [[nodiscard]] auto get_result( const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now() ) -> result;
       void consume_pipeline_sync( const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now() );
    };

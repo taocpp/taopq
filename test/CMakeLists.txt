@@ -64,6 +64,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     iterator
     large_object
     log
+    nonblocking
     notices
     notifications
     oid

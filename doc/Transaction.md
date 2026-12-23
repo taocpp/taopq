@@ -35,6 +35,7 @@ namespace tao::pq
       void send( S&& statement, As&&... as );
 
       // asynchronous result retrieval
+      auto try_get_result() -> std::optional< result >;
       auto get_result( std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now() ) -> result;
 
       void set_single_row_mode();
@@ -188,7 +189,7 @@ Both `execute()` and `send()` accept SQL strings or [prepared identifiers](State
 Executing a statement on a connection object directly creates an implicit direct transaction and forwards the execution to that temporary transaction.
 The `execute()`-method itself is documented in the [Statement](Statement.md) chapter.
 
-Use `send()` followed by `get_result()` to submit a statement and retrieve its result in separate calls. Outside pipeline mode, consume the result before sending the next statement on that connection.
+Use `send()` followed by `get_result()` or [`try_get_result()`](#nonblocking-result-retrieval) to submit a statement and retrieve its result in separate calls. Outside pipeline mode, consume the result before sending the next statement on that connection.
 You can reuse the [SQL buffer](Statement.md#statement-types) as soon as `send()` returns, even before calling `sync()` on a pipeline.
 
 `execute()` takes its [timeout](Connection.md#timeouts) before sending the statement and keeps it through result processing.
@@ -207,6 +208,39 @@ Outside pipeline mode, `execute()` or the final `get_result()` throws the corres
 This also applies to prepared statements and statements with `RETURNING`. Rows or chunks already received do not establish that the changes committed.
 taoPQ consumes the rest of the response within the same deadline. After a complete error response the connection is ready for another command.
 If taoPQ cannot finish draining the response, it closes the connection.
+
+### Nonblocking result retrieval
+
+```c++
+auto tao::pq::transaction_base::try_get_result() -> std::optional< tao::pq::result >;
+```
+
+After `send()`, use `try_get_result()` on the same transaction or pipeline to process input already buffered by libpq.
+This works for SQL text and prepared statements. The method never waits for socket readiness, calls the polling callback or uses the configured timeout.
+The [event loop](Connection.md#event-loop) drives outgoing data with `flush()` and reads available input with `consume_input()`.
+
+| Outcome | Meaning |
+|---|---|
+| A result | One complete result, streamed row or chunk, skipped pipeline command or sync marker is available. The returned result owns its data. |
+| `std::nullopt` | More input is needed. Keep the owner alive and resume later without resending the command. |
+| SQL exception | PostgreSQL reported an error. For a complete response the exception carries the same SQLSTATE and diagnostics as `get_result()`. |
+
+**An empty result and an incomplete response are different.** A query returning zero rows still produces an engaged optional.
+Calling without a pending result throws `tao::pq::error`. Calling on a finished or out-of-order transaction throws `std::logic_error`.
+Keep track of how many responses you expect, including pipeline synchronization markers.
+
+An ordinary command result is provisional until the end of its response. For example, a deferred constraint can fail after PostgreSQL reports the affected row count.
+taoPQ retains the native result between calls and reports a late error in place of success. Keep the transaction alive even if [`is_busy()`](Connection.md#checking-status) returned false.
+You can switch to `get_result()` at any point to finish reading with the usual timeout. After an interrupted blocking wait, you can resume with `try_get_result()` if the connection is still open and the result has yet to be consumed.
+A failed drain closes the connection.
+
+For [streaming](#streaming-query-results), choose the mode immediately after submission. Process each `single_tuple` or `tuples_chunk` as it arrives.
+Continue until `tuples_ok` or an exception. Previously delivered rows do not guarantee success.
+For [pipelines](#pipeline-mode), use `try_get_result()` for both commands and `pipeline_sync` markers. After an error, keep consuming `pipeline_aborted` results and the next marker.
+If an implicit commit fails at synchronization, the marker remains pending. Call `try_get_result()` again.
+
+**COPY requires its own [transfer API](Bulk-Transfer.md).** Encountering a COPY response in `try_get_result()` closes the connection and throws `tao::pq::error`.
+Blocking `get_result()` retains its existing COPY recovery behaviour.
 
 ### Streaming Query Results
 
