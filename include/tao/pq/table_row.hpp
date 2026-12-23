@@ -28,6 +28,26 @@ namespace tao::pq
       friend class table_field;
       friend class table_reader;
 
+      // Conversions may nest inside another conversion or a container collection.
+      class conversion_guard
+      {
+         bool& m_busy;
+         const bool m_previous;
+
+      public:
+         explicit conversion_guard( table_reader& reader ) noexcept;
+
+         ~conversion_guard()
+         {
+            m_busy = m_previous;
+         }
+
+         conversion_guard( const conversion_guard& ) = delete;
+         conversion_guard( conversion_guard&& ) = delete;
+         void operator=( const conversion_guard& ) = delete;
+         void operator=( conversion_guard&& ) = delete;
+      };
+
       table_reader* m_reader = nullptr;
       std::size_t m_offset = 0;
       std::size_t m_columns = 0;
@@ -112,6 +132,7 @@ namespace tao::pq
       [[nodiscard]] auto get( const std::size_t column ) const -> T
       {
          const char* const value = get( column );
+         const conversion_guard operation( *m_reader );
          if( value == nullptr ) {
             if constexpr( requires { result_traits< T >::null(); } ) {
                return result_traits< T >::null();
@@ -126,6 +147,7 @@ namespace tao::pq
       template< result_type_composite T >
       [[nodiscard]] auto get( const std::size_t column ) const -> T
       {
+         const conversion_guard operation( *m_reader );
          return result_traits< T >::from( slice( column, result_traits_size< T > ) );
       }
 

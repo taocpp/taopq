@@ -7,11 +7,17 @@
 #include <cstddef>
 #include <format>
 #include <stdexcept>
+#include <utility>
 
 #include <tao/pq/table_reader.hpp>
 
 namespace tao::pq
 {
+   table_row::conversion_guard::conversion_guard( table_reader& reader ) noexcept
+      : m_busy( reader.m_busy ),
+        m_previous( std::exchange( m_busy, true ) )
+   {}
+
    void table_row::ensure_column( const std::size_t column ) const
    {
       if( column >= m_columns ) {

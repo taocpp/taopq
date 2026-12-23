@@ -155,6 +155,7 @@ Failed access does not advance the reader or change the buffered data.
 ### Recovering from read errors
 
 COPY is forward-only. If `vector()` or another container conversion throws, it destroys the container it was building. Rows already consumed cannot be replayed. A subsequent container conversion starts at the next unread row.
+If constructing the container throws, collection has consumed no rows. If converting or inserting an element throws, the parsed row remains available through `row()`.
 If you process rows in a loop, any work you completed before the exception remains your responsibility.
 
 When you catch an exception while the reader is still alive, the next step depends on where the error occurred.
@@ -171,9 +172,16 @@ After a successful drain you can continue using the same transaction. A later se
 
 ### Reader callbacks
 
-While a reader is reading, parsing, cancelling or draining COPY, callbacks must leave that reader alive and let the operation finish.
+While a reader is reading, parsing, converting, collecting, cancelling or draining COPY, keep that reader alive and let the operation finish.
 Recursive calls to `get_raw_data()`, `parse_row()`, `get_row()` or `cancel()` on the same reader throw `std::logic_error` before changing its state.
-This includes reads triggered by `begin()`, iterator advancement and container conversion.
+The same applies to `begin()`, `cbegin()`, advancing a reader iterator and starting another container conversion.
+The guard covers the entire collection, including container construction, insertion and cleanup during exception handling.
+
+Row and field conversions may inspect the current row and perform nested conversions, including conversions of other columns.
+For example, a custom `from_taopq()` can read another field through an alias of the reader, but calling `reader.get_row()` would throw before replacing the buffer.
+If the exception escapes a conversion, you can inspect the same row, retry the conversion, advance or cancel once the outer operation has unwound.
+Borrowed values still expire on the next read, cancellation or destruction of the reader.
+
 You can still inspect `columns()`, `has_row()` and `fields()`. A row being read becomes available only after parsing succeeds.
 
 The [logging mechanism](Connection.md#logging) suppresses uncaught exceptions from logging callbacks, so the outer operation continues.

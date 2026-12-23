@@ -21,6 +21,7 @@
 
 #include <libpq-fe.h>
 
+#include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/internal/statement.hpp>
 #include <tao/pq/internal/view_iterator.hpp>
 #include <tao/pq/parameter.hpp>
@@ -47,6 +48,7 @@ namespace tao::pq
 
       void check_result( internal::deadline end );
       void check_text_format() const;
+      [[nodiscard]] auto get_row_impl() -> bool;
       [[nodiscard]] auto read_data() -> std::string_view;
       void parse_buffer();
 
@@ -182,9 +184,10 @@ namespace tao::pq
          requires self_contained_result_type< typename T::value_type >
       [[nodiscard]] auto as_container() -> T
       {
+         const internal::recursion_guard operation( m_busy, "recursive COPY reader operation" );
          T nrv;
-         for( const auto& row : *this ) {
-            nrv.insert( nrv.end(), row.as< typename T::value_type >() );
+         while( get_row_impl() ) {
+            nrv.insert( nrv.end(), row().as< typename T::value_type >() );
          }
          return nrv;
       }

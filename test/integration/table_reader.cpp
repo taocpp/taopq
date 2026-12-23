@@ -10,6 +10,7 @@
 #include <concepts>
 #include <cstddef>
 #include <exception>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -25,6 +26,66 @@
 
 namespace
 {
+   // Result traits and container operations can reach the reader through an alias.
+   thread_local std::function< void() > callback;
+
+   struct converted_text
+   {
+      std::string text;
+   };
+
+   struct converted_pair
+   {
+      int sum;
+
+      static auto from_taopq( const int first, const int second ) -> converted_pair
+      {
+         callback();
+         return { first + second };
+      }
+   };
+
+   struct collecting_rows
+   {
+      using value_type = int;
+
+      collecting_rows()
+      {
+         callback();
+      }
+
+      [[nodiscard]] auto end() const noexcept -> int
+      {
+         return 0;
+      }
+
+      void insert( int, int )
+      {
+         callback();
+      }
+   };
+}  // namespace
+
+template<>
+struct tao::pq::result_traits< converted_text >
+{
+   static constexpr bool self_contained = true;
+
+   static auto from( const char* value ) -> converted_text
+   {
+      callback();
+      return { value };
+   }
+
+   static auto null() -> converted_text
+   {
+      callback();
+      return { "null" };
+   }
+};
+
+namespace
+{
    template< typename Exception >
    void expect_exception( const auto& operation )
    {
@@ -37,14 +98,75 @@ namespace
       }
    }
 
-   void check_nested_operations( tao::pq::table_reader& reader )
+   void check_nested_operations( tao::pq::table_reader& reader, const std::size_t columns = 1 )
    {
-      TEST_ASSERT( reader.columns() == 1 );
+      TEST_ASSERT( reader.columns() == columns );
       expect_exception< std::logic_error >( [ & ] { reader.cancel(); } );
       expect_exception< std::logic_error >( [ & ] { std::ignore = reader.get_raw_data(); } );
       expect_exception< std::logic_error >( [ & ] { std::ignore = reader.parse_row(); } );
       expect_exception< std::logic_error >( [ & ] { std::ignore = reader.get_row(); } );
       expect_exception< std::logic_error >( [ & ] { std::ignore = reader.begin(); } );
+      expect_exception< std::logic_error >( [ & ] { std::ignore = reader.vector< int >(); } );
+   }
+
+   void check_conversion_callbacks( tao::pq::connection& connection )
+   {
+      tao::pq::table_reader reader( connection.direct(), "COPY (VALUES (1, 2), (3, NULL), (4, 5)) TO STDOUT" );
+      auto it = reader.begin();
+      unsigned calls = 0;
+      callback = [ & ] {
+         ++calls;
+         TEST_ASSERT( reader.has_row() );
+         TEST_ASSERT( reader.fields().size() == 2 );
+         TEST_ASSERT( reader.row().get< int >( 0 ) == 1 );
+         expect_exception< tao::pq::conversion_error >( [ & ] { std::ignore = reader.row().get< bool >( 1 ); } );
+         check_nested_operations( reader, 2 );
+         expect_exception< std::logic_error >( [ & ] { ++it; } );
+      };
+      TEST_ASSERT( ( *it )[ 0 ].as< converted_text >().text == "1" );
+      TEST_ASSERT( it->as< converted_pair >().sum == 3 );
+      TEST_ASSERT( calls == 2 );
+
+      ++it;
+      callback = [ & ] { reader.cancel(); };
+      expect_exception< std::logic_error >( [ & ] { std::ignore = it->get< converted_text >( 1 ); } );
+      TEST_ASSERT( it->is_null( 1 ) );
+      TEST_ASSERT( it->get< int >( 0 ) == 3 );
+      callback = [ & ] { std::ignore = reader.get_row(); };
+      expect_exception< std::logic_error >( [ & ] { std::ignore = it->get< converted_text >( 0 ); } );
+      TEST_ASSERT( it->get< int >( 0 ) == 3 );
+      ++it;
+      expect_exception< std::logic_error >( [ & ] { std::ignore = it->as< converted_pair >(); } );
+      TEST_ASSERT( it->pair< int, int >() == std::pair( 4, 5 ) );
+      callback = {};
+      ++it;
+      TEST_ASSERT( it == reader.end() );
+   }
+
+   void check_collection_callbacks( tao::pq::connection& connection )
+   {
+      tao::pq::table_reader reader( connection.direct(), "COPY (VALUES (1), (2), (3)) TO STDOUT" );
+      // Reentry from the container constructor must fail before reading the first row.
+      callback = [ & ] { std::ignore = reader.get_row(); };
+      expect_exception< std::logic_error >( [ & ] { std::ignore = reader.as_container< collecting_rows >(); } );
+      TEST_ASSERT( !reader.has_row() );
+
+      unsigned calls = 0;
+      callback = [ & ] {
+         ++calls;
+         check_nested_operations( reader );
+         if( reader.has_row() && reader.row().as< int >() == 2 ) {
+            reader.cancel();
+         }
+      };
+      expect_exception< std::logic_error >( [ & ] { std::ignore = reader.as_container< collecting_rows >(); } );
+      TEST_ASSERT( calls == 3 );
+      TEST_ASSERT( reader.row().as< int >() == 2 );
+      const auto remaining = reader.vector< converted_text >();
+      TEST_ASSERT( calls == 4 );
+      TEST_ASSERT( remaining.size() == 1 && remaining.front().text == "3" );
+      callback = {};
+      TEST_ASSERT( !reader.has_row() );
    }
 
    void check_read_callbacks( tao::pq::connection& connection )
@@ -312,6 +434,8 @@ namespace
    void run()
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+      check_conversion_callbacks( *connection );
+      check_collection_callbacks( *connection );
       check_read_callbacks( *connection );
       check_cleanup_callbacks( *connection );
       check_poll_reentry( *connection );
