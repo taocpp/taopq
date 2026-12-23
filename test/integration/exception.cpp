@@ -126,14 +126,6 @@ namespace
       check_error( "unexpected COPY TO statement", [ & ] { connection->execute( "COPY (SELECT 1) TO STDOUT" ); } );
       TEST_ASSERT( connection->execute( "SELECT 42" ).as< int >() == 42 );
 
-      {
-         const auto pipeline = connection->pipeline();
-         check_error( "unable to obtain result", [ & ] { pipeline->consume_sync(); } );
-         pipeline->sync();
-         pipeline->consume_sync();
-         pipeline->finish();
-      }
-
       // A server-reported 08000 must remain distinguishable from a local connection failure.
       try {
          connection->execute( "DO $$ BEGIN RAISE EXCEPTION 'test' USING ERRCODE = '08000'; END $$" );

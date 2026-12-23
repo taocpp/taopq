@@ -232,6 +232,8 @@ namespace tao::pq
       auto retry_transaction( F&& f, transaction_retry_options options = {} );
 
       auto pipeline() -> std::shared_ptr< pq::pipeline >;
+      void enter_pipeline_mode();
+      void exit_pipeline_mode();
       void send_flush_request();
       void pipeline_sync();
       auto flush() -> bool;
@@ -790,6 +792,7 @@ Choose the check that answers your question. These calls use local libpq state. 
 * `unknown` means libpq cannot establish the state, for example after taoPQ closes the connection.
 
 In [pipeline mode](Transaction.md#pipeline-mode), `pipeline_status::on` means the pipeline is active. After a command fails, `aborted` indicates that PostgreSQL skips subsequent commands up to the synchronization point. Consume the remaining results and sync marker to return to `on`. Exiting pipeline mode returns the status to `off`.
+Both `on` and `aborted` require the same [pipeline owner](Transaction.md#pipeline-ownership) to finish the pipeline.
 
 An idle connection can still retain single-row or chunked mode from a query outside a pipeline.
 In that state, `pipeline()` and `enter_pipeline_mode()` throw `std::logic_error` before invoking the native pipeline-entry logging callbacks. [Finish a regular query](Transaction.md#opening-a-pipeline-after-streaming) on the same connection before retrying.
@@ -1629,6 +1632,7 @@ The following `.before` callbacks on `log->connection` run just before the corre
 Public `cancel_handle::cancel()` does not invoke the connection's cancellation callbacks from the dispatching thread.
 
 A successful `send_flush_request.result` means libpq queued a [server flush request](Transaction.md#pipeline-flush-requests). There is no corresponding result or synchronization marker.
+Repeated manual entry or exit that has no effect, conflicting ownership changes and premature [sync consumption](Transaction.md#consuming-synchronization-markers) produce no native-operation log events.
 
 When a pending response prevents query submission, prepared statement management or pipeline entry, taoPQ rejects the operation before invoking the corresponding libpq logging callbacks.
 
@@ -1768,6 +1772,7 @@ auto tao::pq::connection::underlying_raw_ptr() const noexcept -> const PGconn*;
 ```
 
 The pointer is borrowed. Keep the connection alive and open while using it, and never call `PQfinish()` on it.
+Use taoPQ throughout a [pipeline](Transaction.md#pipeline-mode). Changing mode, submitting commands or syncs, or reading results directly through libpq bypasses taoPQ's tracking and can leave the two out of sync.
 taoPQ enables libpq's nonblocking mode on every connection and relies on it even for synchronous operations.
 If native code disables it, restore it with `PQsetnonblocking(ptr, 1)` and check for a zero return value before resuming taoPQ operations.
 If restoration fails, close the connection. In blocking mode, libpq can wait for output without invoking taoPQ's polling callback.

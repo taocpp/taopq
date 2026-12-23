@@ -155,6 +155,13 @@ namespace tao::pq
 
          // A sync marker has no trailing empty result.
          case PGRES_PIPELINE_SYNC:
+            if( !m_connection->m_pipeline || m_connection->m_pipeline->groups.empty() || m_connection->m_pipeline->groups.front() != 0 ) {
+               m_connection->invalidate();
+               throw pq::connection_error( "unexpected pipeline synchronization marker" );
+            }
+            m_connection->m_pipeline->groups.pop_front();
+            return result;
+
          case PGRES_SINGLE_TUPLE:
          case PGRES_TUPLES_CHUNK:
             return result;
@@ -167,6 +174,13 @@ namespace tao::pq
       }
 
       // Construction can throw a SQL error even though the entire response was read.
+      if( auto& pipeline = m_connection->m_pipeline ) {
+         auto& pending = pipeline->groups.empty() ? pipeline->pending : pipeline->groups.front();
+         // A deferred error at Sync has no corresponding command. The marker is still pending.
+         if( pending != 0 ) {
+            --pending;
+         }
+      }
       m_pending_result = false;
       return result;
    }
@@ -174,22 +188,21 @@ namespace tao::pq
    void transaction_base::consume_pipeline_sync( const std::chrono::steady_clock::time_point start )
    {
       const auto keep_alive = shared_from_this();
-      check_current_transaction();
+      check_order();
+      m_connection->check_pipeline();
+      const auto& groups = m_connection->m_pipeline->groups;
+      if( groups.empty() ) {
+         throw std::logic_error( "no pipeline synchronization marker pending" );
+      }
+      if( groups.front() != 0 || m_connection->m_partial_result ) {
+         throw std::logic_error( "cannot consume synchronization marker with pending command results" );
+      }
+
       const auto end = m_connection->operation_deadline( start );
-      if( m_connection->m_partial_result ) {
-         throw std::logic_error( "cannot consume synchronization marker during a partial response" );
-      }
-
       m_connection->check_deadline( end );
-      auto result = m_connection->get_result( end );
-      if( !result ) {
-         throw pq::error( "unable to obtain result" );
-      }
-
+      const auto result = read_result( { nullptr, &PQclear }, &end );
       const auto status = PQresultStatus( result.get() );
       if( status == PGRES_FATAL_ERROR ) {
-         // Drain the error's separator, leaving the synchronization marker for the caller.
-         m_connection->finish_response( result, end );
          internal::throw_sqlstate( result.get() );
       }
       if( status != PGRES_PIPELINE_SYNC ) {

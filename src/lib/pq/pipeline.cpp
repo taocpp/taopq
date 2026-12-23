@@ -16,7 +16,7 @@ namespace tao::pq
       : transaction_base( connection ),
         m_previous( current_transaction()->shared_from_this() )
    {
-      connection->enter_pipeline_mode();
+      connection->enter_pipeline_mode_impl( true );
       current_transaction() = this;
    }
 
@@ -66,7 +66,7 @@ namespace tao::pq
    {
       if( m_previous ) {
          check_current_transaction();
-         connection()->exit_pipeline_mode();
+         connection()->exit_pipeline_mode_impl( true );
          current_transaction() = m_previous.get();
          m_previous.reset();
          m_connection.reset();

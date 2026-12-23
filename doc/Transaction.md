@@ -38,6 +38,7 @@ namespace tao::pq
       // asynchronous result retrieval
       auto try_get_result() -> std::optional< result >;
       auto get_result( std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now() ) -> result;
+      void consume_pipeline_sync( std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now() );
 
       void set_single_row_mode();
       void set_chunk_mode( int rows );
@@ -457,6 +458,56 @@ pipeline->consume_sync();
 pipeline->finish();
 ```
 
+#### Pipeline ownership
+
+Choose one way to enter and leave pipeline mode on a connection.
+
+| Ownership | Enter | Leave |
+|---|---|---|
+| Managed | `connection->pipeline()` or `tr->pipeline()` | `pipeline->finish()` |
+| Manual | `connection->enter_pipeline_mode()` | `connection->exit_pipeline_mode()` |
+
+A managed pipeline keeps its parent transaction alive and temporarily takes its place for sending and reading commands.
+While it is active, manual entry and exit throw `std::logic_error`. Opening another managed pipeline while either kind of pipeline is active also throws `std::logic_error`.
+Repeated manual entry leaves the current manual pipeline unchanged. Manual exit when mode is already off has no effect.
+These rules also apply while recovering from a failed command.
+
+In manual mode the connection owns the queue. Use the current transaction to submit commands and read results.
+Here is the same query sequence with manual ownership.
+
+```c++
+const auto tr = connection->direct();
+connection->enter_pipeline_mode();
+tr->send( "SELECT $1::integer", 42 );
+tr->send( "SELECT $1::integer", 43 );
+connection->pipeline_sync();
+
+const auto first = tr->get_result().as< int >();
+const auto second = tr->get_result().as< int >();
+tr->consume_pipeline_sync();
+connection->exit_pipeline_mode();
+tr->commit();
+```
+
+`connection->pipeline_sync()` and `connection->send_flush_request()` work with either owner.
+Outside pipeline mode both throw `std::logic_error`. Pipeline operations on a closed connection throw `tao::pq::connection_error`.
+
+#### Consuming synchronization markers
+
+Each successful `sync()` or `pipeline_sync()` queues one marker, even for an empty group.
+Read every command result before consuming its marker, including the final empty result of a successful single-row or chunked query.
+You can mix `get_result()` and [`try_get_result()`](#nonblocking-result-retrieval) to read commands and markers in order.
+Reading a `result_status::pipeline_sync` result consumes that marker.
+
+`consume_sync()` and `consume_pipeline_sync()` wait for the next marker only when it is due.
+Calling them outside pipeline mode, with no marker queued, or with an unread command before the marker throws `std::logic_error`.
+The check happens before reading input, polling or applying a deadline. Even with an expired deadline, the rejection leaves the connection and pending results intact.
+Read the outstanding results or send the missing sync before retrying. Normal [deadlines](Connection.md#timeouts) apply to the next valid blocking read.
+
+taoPQ tracks one command count per outstanding marker and one for the open group.
+If allocating a marker fails, `std::bad_alloc` propagates before submission. The group remains open and you can retry the sync.
+If libpq fails while sending the sync, taoPQ closes the connection and throws `tao::pq::connection_error` because it cannot confirm the marker's position.
+
 If a statement fails, its `get_result()` call throws. Later commands skipped before the next synchronization point return `result_status::pipeline_aborted`. Consume those results and the synchronization result as well. Call `finish()` only after consuming all queued results and synchronization points. For a pipeline opened within an explicit transaction, finish the pipeline before committing or rolling back the transaction. See [PostgreSQL's pipeline documentation➚](https://www.postgresql.org/docs/14/libpq-pipeline-mode.html).
 
 An implicit transaction can fail at synchronization even if every statement returned a successful result.
@@ -464,7 +515,7 @@ For example, a deferred unique constraint can cause `consume_sync()` or `get_res
 **The synchronization marker remains pending.** Call `consume_sync()` again or read the marker with `get_result()` before processing the next group.
 The same rule applies to `consume_pipeline_sync()` when managing pipeline mode manually.
 
-If `finish()` fails because results are pending, the pipeline remains active. Consume the remaining results and synchronization points, then retry `finish()`. Once it succeeds, further calls to `finish()` have no effect.
+If results or markers are pending, `finish()` or manual `exit_pipeline_mode()` throws `tao::pq::connection_error` and leaves the pipeline active. Consume the remaining results and synchronization points, then retry. Once `finish()` succeeds, further calls to it have no effect.
 
 The pipeline destructor attempts to exit pipeline mode without sending a synchronization point. If it cannot exit, it closes the connection.
 Keep an explicit database transaction alive until after `finish()`. With `connection->transaction()->pipeline()`, the pipeline owns the only reference to its parent, so finishing or destroying it [closes the connection](#transaction-destruction) to avoid waiting for rollback.

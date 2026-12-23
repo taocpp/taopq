@@ -17,6 +17,7 @@
 
 #include <tao/pq/connection_pool.hpp>
 #include <tao/pq/parameter.hpp>
+#include <tao/pq/pipeline.hpp>
 #include <tao/pq/transaction.hpp>
 
 namespace
@@ -207,6 +208,38 @@ namespace
       }
    }
 
+   void check_pipeline_allocation( tao::pq::connection& c )
+   {
+      const auto pl = c.pipeline();
+      pl->send( "SELECT 1" );
+      pl->sync();
+      pl->send( "SELECT 2" );
+
+      const auto log = std::make_shared< tao::pq::log >();
+      log->connection.pipeline_sync.before = []( const auto& ) { TEST_FAILED; };
+      c.set_log_handler( log );
+      allocations_before_failure = 0;
+      try {
+         pl->sync();
+         TEST_FAILED;
+      }
+      catch( const std::bad_alloc& ) {
+         TEST_ASSERT( allocations_before_failure == -1 );
+      }
+      c.reset_log_handler();
+
+      // The first marker is intact and the second group can still grow.
+      pl->send( "SELECT 3" );
+      pl->sync();
+      TEST_ASSERT( pl->get_result().as< int >() == 1 );
+      pl->consume_sync();
+      TEST_ASSERT( pl->get_result().as< int >() == 2 );
+      TEST_ASSERT( pl->get_result().as< int >() == 3 );
+      pl->consume_sync();
+      pl->finish();
+      TEST_ASSERT( c.is_idle() );
+   }
+
    void check_transaction_allocation( tao::pq::connection& c )
    {
       // Fail each allocation up to the send, including preparation of cleanup SQL.
@@ -358,6 +391,7 @@ auto main() -> int
    TEST_ASSERT( pool->snapshot().idle_created_at.size() == 1 );
    check_notice_allocation( *pool->connection() );
    check_parameter_allocation( *pool->connection() );
+   check_pipeline_allocation( *pool->connection() );
    check_transaction_allocation( *pool->connection() );
    return 0;
 }

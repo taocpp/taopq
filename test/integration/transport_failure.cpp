@@ -25,6 +25,7 @@ namespace
       none,
       flush,
       input,
+      pipeline_sync,
       separator
    };
 
@@ -38,6 +39,18 @@ extern "C" auto taopq_test_flush( PGconn* c ) -> int
       return -1;
    }
    return PQflush( c );
+}
+
+extern "C" auto taopq_test_pipeline_sync( PGconn* c ) -> int
+{
+   const auto result = PQpipelineSync( c );
+   if( inject == fault::pipeline_sync ) {
+      // Simulate failure after libpq has queued the synchronization point.
+      TEST_ASSERT( result == 1 );
+      inject = fault::none;
+      return 0;
+   }
+   return result;
 }
 
 extern "C" auto taopq_test_consume( PGconn* c ) -> int
@@ -281,6 +294,14 @@ namespace
       check_failure( *pool->connection(), []( connection& c ) {
          inject = fault::input;
          expect< connection_error >( [ & ] { c.get_notifications(); } );
+      } );
+      check_failure( *pool->connection(), []( connection& c ) {
+         const auto pl = c.pipeline();
+         pl->send( "SELECT 42" );
+         inject = fault::pipeline_sync;
+         expect< connection_error >( [ & ] { pl->sync(); } );
+         TEST_ASSERT( !c.is_open() );
+         expect< connection_error >( [ & ] { pl->consume_sync(); } );
       } );
       check_failure( *pool->connection(), []( connection& c ) {
          auto attempt = c.prepare_start( "transport", "SELECT 1" );

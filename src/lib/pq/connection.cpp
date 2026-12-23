@@ -414,7 +414,10 @@ namespace tao::pq
       const auto sent = [ this ]( const int status ) {
          if( status != 0 ) {
             m_streaming_mode = false;
-            m_pipeline_needs_sync = pipeline_status() != pq::pipeline_status::off;
+            if( m_pipeline ) {
+               ++m_pipeline->pending;
+               m_pipeline->needs_sync = true;
+            }
          }
          return status;
       };
@@ -515,6 +518,7 @@ namespace tao::pq
    {
       if( m_pgconn ) {
          m_partial_result.reset();
+         m_pipeline.reset();
          m_pgconn.reset();
          internal::connection_log( m_log ).invoke( &events::invalidated, *this );
       }
@@ -1167,17 +1171,37 @@ namespace tao::pq
 
    void connection::enter_pipeline_mode()
    {
+      enter_pipeline_mode_impl( false );
+   }
+
+   void connection::enter_pipeline_mode_impl( const bool managed )
+   {
       check_not_dispatching();
-      if( pipeline_status() == pq::pipeline_status::off ) {
-         if( effective_transaction_status() == pq::transaction_status::active ) {
-            throw pq::connection_error( "cannot enter pipeline mode with pending results" );
+      if( !is_open() ) {
+         throw pq::connection_error( "cannot enter pipeline mode on a closed connection" );
+      }
+      if( m_pipeline || pipeline_status() != pq::pipeline_status::off ) {
+         if( !managed && m_pipeline && !m_pipeline->managed ) {
+            return;
          }
-         if( m_streaming_mode ) {
-            throw std::logic_error( "cannot enter pipeline mode after a streamed query; execute a regular query first" );
-         }
+         throw std::logic_error( "pipeline mode already active" );
+      }
+      if( effective_transaction_status() == pq::transaction_status::active ) {
+         throw pq::connection_error( "cannot enter pipeline mode with pending results" );
+      }
+      if( m_streaming_mode ) {
+         throw std::logic_error( "cannot enter pipeline mode after a streamed query; execute a regular query first" );
       }
       const auto keep_alive = weak_from_this().lock();
-      const auto result = internal::connection_log( m_log ).call( &events::enter_pipeline_mode, *this, [ & ] { return PQenterPipelineMode( m_pgconn.get() ); } );
+      auto state = std::make_unique< pipeline_state >();
+      state->managed = managed;
+      const auto result = internal::connection_log( m_log ).call( &events::enter_pipeline_mode, *this, [ & ] {
+         const auto entered = PQenterPipelineMode( m_pgconn.get() );
+         if( entered != 0 ) {
+            m_pipeline = std::move( state );
+         }
+         return entered;
+      } );
       if( result == 0 ) {
          throw pq::connection_error( "unable to enter pipeline mode" );
       }
@@ -1185,27 +1209,51 @@ namespace tao::pq
 
    void connection::exit_pipeline_mode()
    {
+      exit_pipeline_mode_impl( false );
+   }
+
+   void connection::exit_pipeline_mode_impl( const bool managed )
+   {
       check_not_dispatching();
-      const auto keep_alive = weak_from_this().lock();
-      if( m_pipeline_needs_sync ) {
+      if( !is_open() ) {
+         throw pq::connection_error( "cannot exit pipeline mode on a closed connection" );
+      }
+      if( !m_pipeline && pipeline_status() == pq::pipeline_status::off && !managed ) {
+         return;
+      }
+      if( !m_pipeline || m_pipeline->managed != managed ) {
+         throw std::logic_error( "cannot exit pipeline mode owned by another caller" );
+      }
+      if( m_pipeline->needs_sync ) {
          throw pq::connection_error( "cannot exit pipeline mode before synchronization" );
       }
+      if( !m_pipeline->groups.empty() ) {
+         throw pq::connection_error( "cannot exit pipeline mode with pending results" );
+      }
+      const auto keep_alive = weak_from_this().lock();
       const auto result = internal::connection_log( m_log ).call( &events::exit_pipeline_mode, *this, [ & ] { return PQexitPipelineMode( m_pgconn.get() ); } );
       if( result == 0 ) {
          throw pq::connection_error( error_message() );
+      }
+      m_pipeline.reset();
+   }
+
+   void connection::check_pipeline() const
+   {
+      check_not_dispatching();
+      if( !is_open() ) {
+         throw pq::connection_error( "pipeline operation on a closed connection" );
+      }
+      if( !m_pipeline || pipeline_status() == pq::pipeline_status::off ) {
+         throw std::logic_error( "operation requires pipeline mode" );
       }
    }
 
    void connection::send_flush_request()
    {
-      check_not_dispatching();
-      if( !is_open() ) {
-         throw pq::connection_error( "cannot request a flush on a closed connection" );
-      }
-      if( pipeline_status() == pq::pipeline_status::off ) {
-         throw std::logic_error( "flush request requires pipeline mode" );
-      }
+      check_pipeline();
       const auto keep_alive = shared_from_this();
+      const auto owner = m_pipeline->managed ? m_current_transaction->shared_from_this() : nullptr;
       const auto result = internal::connection_log( m_log ).call( &events::send_flush_request, *this, [ this ] { return PQsendFlushRequest( m_pgconn.get() ); } );
       if( result == 0 ) {
          throw pq::connection_error( error_message() );
@@ -1214,16 +1262,25 @@ namespace tao::pq
 
    void connection::pipeline_sync()
    {
-      check_not_dispatching();
+      check_pipeline();
       const auto keep_alive = weak_from_this().lock();
+      const auto owner = m_pipeline->managed ? m_current_transaction->shared_from_this() : nullptr;
+      // Allocate before submission so a failed allocation leaves the group open for retry.
+      m_pipeline->groups.push_back( m_pipeline->pending );
       const auto result = internal::connection_log( m_log ).call( &events::pipeline_sync, *this, [ this ] {
+         if( !m_pgconn ) {
+            throw pq::connection_error( "connection closed before pipeline sync" );
+         }
          const auto sent = PQpipelineSync( m_pgconn.get() );
          if( sent != 0 ) {
-            m_pipeline_needs_sync = false;
+            m_pipeline->pending = 0;
+            m_pipeline->needs_sync = false;
          }
          return sent;
       } );
       if( result == 0 ) {
+         // A failed flush can leave it unclear whether the Sync was queued.
+         invalidate();
          throw pq::connection_error( "unable to sync pipeline" );
       }
    }

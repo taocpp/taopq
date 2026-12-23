@@ -11,6 +11,7 @@
 #include <exception>
 #include <functional>
 #include <initializer_list>
+#include <list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -107,8 +108,16 @@ namespace tao::pq
       std::uint64_t m_savepoint_id = 0;
       // libpq can retain a non-pipelined query's result mode until the next regular send.
       bool m_streaming_mode = false;
-      // After a flush libpq can report idle before the server has processed a Sync.
-      bool m_pipeline_needs_sync = false;
+      struct pipeline_state
+      {
+         bool managed = false;
+         // Even after a flush returns every command result, the group still needs a Sync.
+         bool needs_sync = false;
+         std::size_t pending = 0;
+         std::list< std::size_t > groups;  // Unread commands before each queued Sync.
+      };
+
+      std::unique_ptr< pipeline_state > m_pipeline;
       mutable bool m_dispatching = false;
       bool m_polling = false;
       bool m_nonblocking_read = false;
@@ -246,6 +255,10 @@ namespace tao::pq
       {
          return m_partial_result ? pq::transaction_status::active : transaction_status();
       }
+
+      void enter_pipeline_mode_impl( bool managed );
+      void exit_pipeline_mode_impl( bool managed );
+      void check_pipeline() const;
 
       void send_params( const internal::statement statement,
                         const int n_params,

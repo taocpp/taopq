@@ -7,12 +7,132 @@
 #include "utils/run.hpp"
 
 #include <chrono>
+#include <memory>
 #include <stdexcept>
 
 #include <tao/pq.hpp>
 
 namespace
 {
+   template< typename E = std::logic_error >
+   void reject( const auto& operation )
+   {
+      try {
+         (void)operation();
+      }
+      catch( const E& ) {
+         return;
+      }
+      TEST_FAILED;
+   }
+
+   void check_ownership( tao::pq::connection& c )
+   {
+      const auto log = std::make_shared< tao::pq::log >();
+      const auto fail = []( const auto&... ) { TEST_FAILED; };
+      log->connection.enter_pipeline_mode.before = fail;
+      log->connection.exit_pipeline_mode.before = fail;
+      log->connection.pipeline_sync.before = fail;
+      log->connection.get_result.before = fail;
+      log->connection.wait = fail;
+      log->connection.timeout = fail;
+
+      const auto tr = c.direct();
+      tr->send( "SELECT 42" );
+      c.set_log_handler( log );
+      c.set_deadline( std::chrono::steady_clock::now() );
+      c.exit_pipeline_mode();
+      reject( [ & ] { c.pipeline_sync(); } );
+      reject( [ & ] { tr->consume_pipeline_sync(); } );
+      c.reset_deadline();
+      c.reset_log_handler();
+      TEST_ASSERT( tr->get_result().as< int >() == 42 );
+
+      c.enter_pipeline_mode();
+      tr->send( "SELECT 43" );
+      c.pipeline_sync();
+      c.set_log_handler( log );
+      c.enter_pipeline_mode();
+      reject( [ & ] { return tr->pipeline(); } );
+      reject( [ & ] { tr->consume_pipeline_sync(); } );
+      c.reset_log_handler();
+      TEST_ASSERT( tr->get_result().as< int >() == 43 );
+      tr->consume_pipeline_sync();
+      c.exit_pipeline_mode();
+      tr->commit();
+
+      c.enter_pipeline_mode();
+      reject( [ & ] { return c.pipeline(); } );
+      TEST_ASSERT( c.pipeline_status() == tao::pq::pipeline_status::on );
+      c.exit_pipeline_mode();
+
+      const auto parent = c.transaction();
+      const auto pl = parent->pipeline();
+      c.set_log_handler( log );
+      reject( [ & ] { c.enter_pipeline_mode(); } );
+      reject( [ & ] { c.exit_pipeline_mode(); } );
+      reject( [ & ] { return parent->pipeline(); } );
+      reject( [ & ] { return c.pipeline(); } );
+      reject( [ & ] { pl->consume_sync(); } );
+      c.reset_log_handler();
+      pl->send( "SELECT 44" );
+      c.send_flush_request();
+      c.pipeline_sync();
+      c.set_deadline( std::chrono::steady_clock::now() );
+      reject( [ & ] { pl->consume_sync(); } );
+      reject( [ & ] { c.exit_pipeline_mode(); } );
+      c.reset_deadline();
+      TEST_ASSERT( pl->get_result().as< int >() == 44 );
+      pl->consume_sync();
+      pl->finish();
+      parent->commit();
+      TEST_ASSERT( c.is_idle() );
+   }
+
+   void check_groups( tao::pq::connection& c )
+   {
+      const auto id = c.prepare( "pipeline_series", "SELECT generate_series(1, 3)" );
+      for( const bool single : { false, true } ) {
+         const auto pl = c.pipeline();
+         pl->send( id );
+         reject( [ & ] { pl->consume_sync(); } );
+         pl->sync();
+         pl->sync();
+         pl->send( "SELECT 1 / 0" );
+         pl->send( "SELECT 0" );
+         pl->sync();
+         pl->send( "SELECT 42" );
+         if( single ) {
+            pl->set_single_row_mode();
+         }
+         else {
+            pl->set_chunk_mode( 2 );
+         }
+         reject( [ & ] { pl->consume_sync(); } );
+         TEST_ASSERT( pl->get_result().size() == ( single ? 1U : 2U ) );
+         if( single ) {
+            TEST_ASSERT( pl->get_result().as< int >() == 2 );
+         }
+         TEST_ASSERT( pl->get_result().as< int >() == 3 );
+         reject( [ & ] { pl->consume_sync(); } );
+         TEST_ASSERT( pl->get_result().empty() );
+         pl->consume_sync();
+         TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::pipeline_sync );
+         reject( [ & ] { pl->consume_sync(); } );
+         reject< tao::pq::division_by_zero >( [ & ] { return pl->get_result(); } );
+         reject( [ & ] { pl->consume_sync(); } );
+         TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::pipeline_aborted );
+         pl->consume_sync();
+         reject( [ & ] { pl->consume_sync(); } );
+         pl->sync();
+         TEST_ASSERT( pl->get_result().as< int >() == 42 );
+         pl->consume_sync();
+         reject( [ & ] { pl->consume_sync(); } );
+         pl->finish();
+      }
+      c.deallocate( id );
+   }
+
    void check_flush_request( tao::pq::connection& conn )
    {
       using namespace std::chrono_literals;
@@ -31,6 +151,7 @@ namespace
       pl->send_flush_request();
       TEST_ASSERT( pl->get_result().as< int >() == 1 );
       TEST_ASSERT( pl->get_result().as< int >() == 2 );
+      reject( [ & ] { pl->consume_sync(); } );
       try {
          pl->finish();
          TEST_FAILED;
@@ -104,7 +225,8 @@ namespace
       const auto connection = tao::pq::connection::create( connection_string );
       TEST_ASSERT( connection->pipeline_status() == tao::pq::pipeline_status::off );
 
-      TEST_THROWS( connection->pipeline_sync() );
+      check_ownership( *connection );
+      check_groups( *connection );
       check_flush_request( *connection );
       check_streaming_mode( *connection, []( auto& tr ) { tr.set_single_row_mode(); } );
       check_streaming_mode( *connection, []( auto& tr ) { tr.set_chunk_mode( 2 ); } );
@@ -203,9 +325,22 @@ namespace
          const auto pool = tao::pq::connection_pool::create( connection_string );
          {
             const auto c = pool->connection();
+            const auto pl = c->pipeline();
+            pl->send( "SELECT 42" );
+            pl->sync();
+            reject( [ & ] { c->exit_pipeline_mode(); } );
+            reject( [ & ] { pl->consume_sync(); } );
+            TEST_ASSERT( pl->get_result().as< int >() == 42 );
+            pl->consume_sync();
+         }
+         TEST_ASSERT( pool->size() == 1 );
+         {
+            const auto c = pool->connection();
             {
                const auto pl = c->pipeline();
                pl->send( "SELECT 42" );
+               reject( [ & ] { c->exit_pipeline_mode(); } );
+               reject( [ & ] { pl->consume_sync(); } );
             }
             TEST_ASSERT( !c->is_open() );
          }
@@ -225,6 +360,16 @@ namespace
          TEST_ASSERT( pool->empty() );
          pool->connection()->enter_pipeline_mode();
          TEST_ASSERT( pool->empty() );
+      }
+
+      {
+         const auto closed = tao::pq::connection::create( connection_string );
+         const auto tr = closed->direct();
+         closed->close();
+         reject< tao::pq::connection_error >( [ & ] { closed->enter_pipeline_mode(); } );
+         reject< tao::pq::connection_error >( [ & ] { closed->exit_pipeline_mode(); } );
+         reject< tao::pq::connection_error >( [ & ] { closed->pipeline_sync(); } );
+         reject< tao::pq::connection_error >( [ & ] { tr->consume_pipeline_sync(); } );
       }
 
       connection->exit_pipeline_mode();

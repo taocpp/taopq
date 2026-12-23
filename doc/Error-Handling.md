@@ -70,6 +70,9 @@ taoPQ uses standard exceptions for errors it detects in arguments and API usage.
 | `std::out_of_range` | Invalid index passed to `at()`, unknown column name or slice outside the row |
 | `std::logic_error` | Using a moved-from, consumed or expired [cancellation handle](Connection.md#query-cancellation), recursive mutation of a [dynamic parameter list](Statement.md#dynamic-parameters), incorrect transaction order, invalid [transaction start state](Transaction.md#construction-and-failure-guarantees), committing with pending results or an aborted savepoint, starting COPY in pipeline mode, recursively advancing or cancelling a [COPY reader](Bulk-Transfer.md#reader-callbacks), accessing a [COPY row](Bulk-Transfer.md#row-access-and-bounds) when none is available, inserting into a finished writer or using typed inserts during binary COPY |
 
+Conflicting [pipeline ownership](Transaction.md#pipeline-ownership) and attempts to consume a synchronization marker before it is due throw `std::logic_error`.
+This includes calling `consume_sync()` without queuing a marker, which previously threw `tao::pq::error`. Pending results remain available.
+
 Allocation failures such as `std::bad_alloc` normally propagate unchanged. Cleanup paths that cannot throw handle failures locally. For example, a pool discards a returned connection if it cannot allocate storage for it.
 
 ## Application exceptions
@@ -96,7 +99,7 @@ These rules apply to the operation in which the exception occurs. For example, a
 
 Catch `tao::pq::error` after any more specific handlers. taoPQ throws this base type directly for the following operational failures.
 
-* An empty query or a missing or unexpected result, including a missing pipeline synchronization marker.
+* An empty query or a missing or unexpected result.
 * Failure to enable single-row or chunked mode.
 * A statement that returns ordinary rows when a COPY operation was expected, or an unexpected `COPY TO STDOUT`.
 * [Large object](Large-Object.md) operation failures, oversized transfers and short writes.

@@ -268,7 +268,7 @@ namespace
          }
       }
       TEST_ASSERT( pool.empty() );
-      {
+      for( const bool via_connection : { false, true } ) {
          const auto c = pool.connection();
          auto pl = c->pipeline();
          const std::weak_ptr weak = pl;
@@ -278,7 +278,12 @@ namespace
             TEST_ASSERT( !weak.expired() );
          };
          c->set_log_handler( logger );
-         pl->sync();
+         if( via_connection ) {
+            c->pipeline_sync();
+         }
+         else {
+            pl->sync();
+         }
          // The last owner released a pipeline with an unread synchronization marker.
          TEST_ASSERT( weak.expired() && !c->is_open() );
       }

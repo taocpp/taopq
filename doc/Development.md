@@ -73,6 +73,8 @@ It also covers streaming, pipelines, COPY rejection, callback lifetimes and expl
 Its portable event-loop test models one-shot registration with fresh `PQsocketPoll()` waits and a ten-second deadline per operation. It reads a 2 MiB result, single rows, chunks, a pipeline and over 4 MiB of COPY data.
 A budget of one result or COPY row forces continuations independently of packet boundaries. The test checks registration cleanup on success and SQL failure. It does not exercise a platform-specific edge-triggered backend.
 The `pipeline_mode` and `nonblocking` tests check that a completed single-row or chunked stream prevents pipeline entry until a regular query clears the mode. They verify that the first pipelined query then returns all rows in one result.
+They also check pipeline ownership, premature sync consumption, consecutive markers, streaming, skipped commands and interleaved blocking and nonblocking reads.
+The `pool_allocation` test fails marker allocation with another synchronization point already queued. It verifies that no native sync was attempted and that both groups can still be completed in order.
 
 The [multiplexed example](../example/multiplexed/main.cpp) and the `multiplexed_queries` integration test share a [multi-socket polling helper](../example/multiplexed/poll.hpp).
 Run all three related targets with `ctest --preset dev -R '^multiplexed' -V`.
@@ -83,7 +85,8 @@ An 8 MiB COPY insertion exercises backpressure alongside a chunked query and a s
 It checks transaction recovery, connection reuse and pool capacity without sleep-based timing assertions.
 
 The `transport_failure` test terminates its own idle and busy test backends using another connection with the same role.
-For deterministic failures, only this test target compiles a separate copy of `connection.cpp` with `PQflush`, `PQconsumeInput` and `PQisBusy` redirected to forwarding functions. The library itself always calls libpq directly.
+For deterministic failures, only this test target compiles a separate copy of `connection.cpp` with `PQflush`, `PQconsumeInput`, `PQisBusy` and `PQpipelineSync` redirected to forwarding functions. The library itself always calls libpq directly.
+It reports a failed sync after libpq has queued a real marker and checks that taoPQ closes the session.
 The test can delay the response separator after receiving a real PostgreSQL result, then fail the next read. It checks diagnostic lifetime, typed server errors, commit outcomes, logging order, attempt cleanup and pool capacity.
 
 The [checkout deadline test](../test/integration/checkout_deadline.cpp) drives timed establishment against PostgreSQL. Only its copy of `connection_attempt.cpp` redirects `poll_connect` to inject interrupted waits, capped intervals and timeouts.
