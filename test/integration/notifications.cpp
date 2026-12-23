@@ -578,6 +578,7 @@ namespace
          expect_logic_error( [ & ] { (void)c.transaction(); } );
          expect_logic_error( [ & ] { (void)c.pipeline(); } );
          expect_logic_error( [ & ] { c.prepare( "forbidden", "SELECT 1" ); } );
+         expect_logic_error( [ & ] { (void)c.quote_identifier( "name" ); } );
          expect_logic_error( [ & ] { c.deallocate( prepared ); } );
          expect_logic_error( [ & ] { c.enter_pipeline_mode(); } );
          expect_logic_error( [ & ] { c.exit_pipeline_mode(); } );

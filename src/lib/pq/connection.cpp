@@ -14,6 +14,7 @@
 #include <initializer_list>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -186,11 +187,26 @@ namespace tao::pq
    auto connection::escape_identifier( const std::string_view identifier ) const -> std::unique_ptr< char, decltype( &PQfreemem ) >
    {
       check_not_dispatching();
+      if( !is_open() ) {
+         throw connection_error( "cannot quote identifier on a closed connection" );
+      }
       std::unique_ptr< char, decltype( &PQfreemem ) > buffer( PQescapeIdentifier( m_pgconn.get(), identifier.data(), identifier.size() ), &PQfreemem );
       if( !buffer ) {
          throw pq::error( error_message() );
       }
       return buffer;
+   }
+
+   auto connection::quote_identifier_impl( const std::span< const std::string_view > identifiers ) const -> std::string
+   {
+      std::string result;
+      for( const auto identifier : identifiers ) {
+         if( !result.empty() ) {
+            result += '.';
+         }
+         result += escape_identifier( identifier ).get();
+      }
+      return result;
    }
 
    auto connection::attempt_rollback() const noexcept -> bool

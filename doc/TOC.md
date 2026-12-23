@@ -30,6 +30,7 @@
     * [Creating a "Direct" Transaction](Connection.md#creating-a-direct-transaction)
     * [Creating a Database Transaction](Connection.md#creating-a-database-transaction)
   * [Executing Statements](Connection.md#executing-statements)
+  * [Quoting Identifiers](Connection.md#quoting-identifiers)
   * [Prepared Statements](Connection.md#prepared-statements)
     * [Manually Prepared Statements](Connection.md#manually-prepared-statements)
   * [Checking Status](Connection.md#checking-status)

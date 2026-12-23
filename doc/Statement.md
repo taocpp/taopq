@@ -136,7 +136,8 @@ auto find_user( tao::pq::connection& connection, const std::string& name )
 }
 ```
 
-Placeholders work where SQL expects a value. To vary a table name, column name, or sort direction, select a statement with the desired SQL syntax.
+Placeholders work where SQL expects a value. For dynamic table or column names, use [`connection::quote_identifier()`](Connection.md#quoting-identifiers).
+For SQL keywords such as `ASC` and `DESC`, select from fixed SQL fragments.
 
 PostgreSQL infers the type of [string parameters](Parameter-Type-Conversion.md#string-parameters) from the SQL, including when you use `std::string` or `std::string_view`.
 Use an explicit cast such as `$1::text` if the context does not determine the type.

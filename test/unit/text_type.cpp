@@ -14,15 +14,25 @@
 #include <utility>
 
 #include <tao/pq.hpp>
+#include <tao/pq/internal/identifier.hpp>
 
 namespace
 {
    using namespace tao::pq;
 
+   template< typename... Ts >
+   concept quotable = requires( const connection& c, Ts&&... ts ) {
+      { c.quote_identifier( std::forward< Ts >( ts )... ) } -> std::same_as< std::string >;
+   };
+
+   static_assert( !quotable<> );
+
    template< typename T, bool Expected >
    consteval void check_text_type()
    {
       static_assert( text_type< T > == Expected );
+      static_assert( quotable< T > == Expected );
+      static_assert( quotable< std::string_view, T > == Expected );
       static_assert( requires( connection& c, T&& t ) { c.prepare( std::forward< T >( t ), "SELECT 1" ); } == Expected );
       static_assert( std::constructible_from< prepared, T > == (Expected || std::same_as< T, prepared >));
       static_assert( requires( connection& c, T&& t ) { c.deallocate( std::forward< T >( t ) ); } == (Expected || std::same_as< T, prepared >));
@@ -64,6 +74,13 @@ namespace
 
    void check_storage()
    {
+      static_assert( internal::checked_identifier( "a.b" ) == "a.b" );
+      const auto limit = std::string( 61, 'x' ) + "\xc3\xa9";
+      TEST_ASSERT( internal::checked_identifier( limit ).data() == limit.data() );
+      const auto longer = limit + "x";
+      TEST_THROWS( internal::checked_identifier( longer ) );
+      TEST_THROWS( internal::checked_identifier( "" ) );
+
       const std::string_view empty;
       TEST_ASSERT( internal::checked_text( empty ).empty() );
       char data[] = { 'a', 'b', 'c' };

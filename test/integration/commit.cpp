@@ -125,6 +125,12 @@ namespace
       }
       TEST_ASSERT( !conn->is_open() );
       try {
+         (void)conn->quote_identifier( "name" );
+         TEST_FAILED;
+      }
+      catch( const connection_error& ) {
+      }
+      try {
          tr->commit();
          TEST_FAILED;
       }

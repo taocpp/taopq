@@ -102,6 +102,9 @@ namespace tao::pq
       void set_timeout( const std::chrono::milliseconds timeout ) noexcept;
       void reset_timeout() noexcept;
 
+      template< text_type T, text_type... Ts >
+      [[nodiscard]] auto quote_identifier( T&& first, Ts&&... rest ) const -> std::string;
+
       // prepared statements
       template< text_type N, text_type T >
       auto prepare( N&& name, T&& statement ) -> prepared;
@@ -277,6 +280,39 @@ When `tao::pq::isolation_level::default_isolation_level` or `tao::pq::access_mod
 ## Executing Statements
 
 You can [execute statements](Statement.md) on a connection object directly, which is equivalent to creating a temporary direct transaction (as if calling the `direct()`-method) and executing the statement on that [transaction](Transaction.md).
+
+## Quoting Identifiers
+
+Use `quote_identifier()` for a table, column or other SQL name that is only known at runtime.
+Pass each part of a qualified name separately. Continue to bind [values as parameters](Statement.md#positional-parameters).
+
+```c++
+const auto table = connection->quote_identifier( schema_name, table_name );
+const auto column = connection->quote_identifier( column_name );
+const auto result = connection->execute(
+   std::format( "SELECT {} FROM {} WHERE id = $1", column, table ), id );
+```
+
+Each argument is one original name. taoPQ preserves case, doubles embedded double quotes, surrounds each name with double quotes and joins the parts with dots.
+
+| Call | SQL text returned |
+|---|---|
+| `quote_identifier( "select" )` | `"select"` |
+| `quote_identifier( "public", "My Table" )` | `"public"."My Table"` |
+| `quote_identifier( "public.My Table" )` | `"public.My Table"` |
+| `quote_identifier( R"(Some "Name")" )` | `"Some ""Name"""` |
+| `quote_identifier( "t", "*" )` | `"t"."*"` |
+
+For a wildcard, write `std::format( "{}.*", connection->quote_identifier( alias ) )`.
+If callers may access only certain objects, check the names against the permitted set before quoting.
+
+Supply at least one [text argument](Statement.md#text-arguments). Each component must contain **1 to 63 UTF-8 bytes** before quoting.
+The limit matches PostgreSQL's [default identifier limit](https://www.postgresql.org/docs/current/sql-syntax-lexical.html#SQL-SYNTAX-IDENTIFIERS). On custom builds, stay within both this limit and the server's `max_identifier_length`.
+taoPQ checks all text arguments and lengths before quoting. Invalid arguments, including embedded NULs in string views, throw `std::invalid_argument` without including the supplied names in the message.
+
+The method borrows each input until it returns, including rvalue strings. The returned `std::string` owns its contents and survives the connection.
+Quoting uses libpq locally, requires no transaction and sends no SQL. A closed connection raises `tao::pq::connection_error`, and a failure of `PQescapeIdentifier()` raises `tao::pq::error`.
+If quoting fails, taoPQ releases all intermediate buffers and leaves the inputs unchanged.
 
 ## Prepared Statements
 
@@ -539,6 +575,7 @@ This restriction also covers the input step of `get_notifications()` and applies
 * You cannot execute, prepare or deallocate statements, start or finish transactions, send commands or retrieve results.
 * You cannot change result or pipeline modes, synchronize a pipeline, perform COPY transfers or operate on large objects.
 * `listen()`, `unlisten()` and `notify()` are commands.
+* `quote_identifier()` is also restricted during delivery on the same connection.
 * `consume_input()`, `flush()` and `is_busy()` are also restricted. Because libpq can process buffered input when checking readiness, `is_busy()` is no longer `noexcept`.
 
 You can inspect connection status, change notification handlers and retrieve a saved handler exception.

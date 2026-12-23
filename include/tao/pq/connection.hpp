@@ -13,6 +13,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -22,6 +23,7 @@
 #include <tao/pq/access_mode.hpp>
 #include <tao/pq/connection_status.hpp>
 #include <tao/pq/internal/channel_name.hpp>
+#include <tao/pq/internal/identifier.hpp>
 #include <tao/pq/internal/poll.hpp>
 #include <tao/pq/internal/statement.hpp>
 #include <tao/pq/isolation_level.hpp>
@@ -90,6 +92,7 @@ namespace tao::pq
       static void validate_connection_info( std::string_view connection_info );
 
       [[nodiscard]] auto escape_identifier( const std::string_view identifier ) const -> std::unique_ptr< char, decltype( &PQfreemem ) >;
+      [[nodiscard]] auto quote_identifier_impl( std::span< const std::string_view > identifiers ) const -> std::string;
 
       [[nodiscard]] auto attempt_rollback() const noexcept -> bool;
 
@@ -284,6 +287,13 @@ namespace tao::pq
       [[nodiscard]] auto transaction( const isolation_level il, const access_mode am = access_mode::default_access_mode ) -> std::shared_ptr< pq::transaction >;
 
       [[nodiscard]] auto pipeline() -> std::shared_ptr< pq::pipeline >;
+
+      template< text_type T, text_type... Ts >
+      [[nodiscard]] auto quote_identifier( T&& first, Ts&&... rest ) const -> std::string
+      {
+         const std::string_view identifiers[] = { internal::checked_identifier( first ), internal::checked_identifier( rest )... };
+         return quote_identifier_impl( identifiers );
+      }
 
       template< text_type N, text_type T >
       auto prepare( N&& name, T&& statement ) -> prepared

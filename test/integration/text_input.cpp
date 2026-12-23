@@ -6,6 +6,7 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <format>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -87,6 +88,47 @@ namespace
       const char* pointer = "SELECT 43\0ignored";
       TEST_ASSERT( conn.execute( pointer ).as< int >() == 43 );
       TEST_ASSERT( conn.execute( std::string( "SELECT 44" ) ).as< int >() == 44 );
+   }
+
+   void check_identifiers( connection& conn )
+   {
+      const char* missing = nullptr;
+      const char data[] = { 'a', '.', 'b' };
+      check_invalid( [ & ] { (void)conn.quote_identifier( missing ); } );
+      check_invalid( [ & ] { (void)conn.quote_identifier( data ); } );
+      check_invalid( [ & ] { (void)conn.quote_identifier( "" ); } );
+      check_invalid( [ & ] { (void)conn.quote_identifier( "secret", "", "column" ); } );
+      check_invalid( [ & ] { (void)conn.quote_identifier( "secret\0ignored" ); } );
+      check_invalid( [ & ] { (void)conn.quote_identifier( "schema", "secret\0ignored"sv ); } );
+      check_invalid( [ & ] { (void)conn.quote_identifier( "schema", std::string( 62, 'x' ) + "\xc3\xa9" ); } );
+      try {
+         (void)conn.quote_identifier( "schema", "\xc3" );  // Incomplete UTF-8 sequence.
+         TEST_FAILED;
+      }
+      catch( const error& ) {
+      }
+
+      char buffer[ 16 ] = "select";
+      TEST_ASSERT( conn.quote_identifier( buffer ) == R"("select")" );
+      TEST_ASSERT( conn.quote_identifier( std::string_view( data, sizeof( data ) ) ) == R"("a.b")" );
+      TEST_ASSERT( conn.quote_identifier( "a", "b", "*" ) == R"("a"."b"."*")" );
+      TEST_ASSERT( conn.quote_identifier( R"("users")" ) == R"("""users""")" );
+      const auto limit = std::string( 61, 'x' ) + "\xc3\xa9";
+      TEST_ASSERT( conn.quote_identifier( limit, limit ) == '"' + limit + "\".\"" + limit + '"' );
+      TEST_ASSERT( conn.quote_identifier( std::string( 63, '"' ) ) == std::string( 128, '"' ) );
+
+      std::string name = "Mixed Case";
+      const auto quoted = conn.quote_identifier( name, std::string_view( name ), std::move( name ) );
+      TEST_ASSERT( name == "Mixed Case" );
+      TEST_ASSERT( quoted == R"("Mixed Case"."Mixed Case"."Mixed Case")" );
+
+      const auto tr = conn.transaction();
+      tr->execute( R"(CREATE TEMP TABLE "a.b" ("Some ""Name""" integer))" );
+      const auto table = conn.quote_identifier( "pg_temp", "a.b" );
+      const auto column = conn.quote_identifier( R"(Some "Name")" );
+      tr->execute( std::format( "INSERT INTO {} ({}) VALUES ($1)", table, column ), 42 );
+      TEST_ASSERT( tr->execute( std::format( "SELECT {} FROM {}", column, table ) ).as< int >() == 42 );
+      tr->rollback();
    }
 
    void check_views( connection& conn )
@@ -424,6 +466,7 @@ namespace
 
       const auto conn = connection::create( info );
       check_sql( *conn );
+      check_identifiers( *conn );
       check_views( *conn );
       check_copy_views( *conn );
       check_forwarding( *conn );
