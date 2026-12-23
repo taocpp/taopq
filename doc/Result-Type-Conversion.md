@@ -57,6 +57,7 @@ For example, converting `é` to `char` throws `tao::pq::conversion_error`. Use `
 ## Floating-point results
 
 Conversions to `float`, `double` and `long double` use a decimal point regardless of the application's locale.
+The precision and range guarantees assume the default rounding mode (round to nearest). taoPQ leaves the rounding mode unchanged.
 Only a minus sign may precede the value. The exponent accepts either sign. Examples include `-1.25`, `.5`, `1.`, `1e+2` and `1e-2`.
 The parser preserves negative zero. It accepts `inf`, `-inf`, `infinity`, `-infinity`, `nan` and `-nan` case-insensitively.
 NaN payload syntax such as `nan()` or `nan(123)` throws `tao::pq::conversion_error`. Earlier versions could accept these forms depending on the platform.

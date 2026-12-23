@@ -57,6 +57,8 @@ The `ubsan` preset enables `TAOPQ_TEST_UBSAN` to verify that sanitizer errors te
 taoPQ uses the same decimal representation for `float`, `double` and `long double` in every locale.
 This applies to scalar and dynamic parameters, result conversions, array elements and typed COPY.
 Neither the [formatter](Parameter-Type-Conversion.md#floating-point-parameters) nor the [parser](Result-Type-Conversion.md#floating-point-results) changes the application's locale.
+The precision and range guarantees assume the default floating-point environment with rounding to nearest.
+taoPQ leaves the rounding mode unchanged. Other rounding modes can affect the last digit or whether a very small value rounds to zero.
 
 * Format finite values with general format and `std::numeric_limits<T>::max_digits10` significant digits of precision.
   Use a decimal point, omit grouping and preserve negative zero. Emit `INF`, `-INF` and `NAN` for non-finite values.
@@ -107,7 +109,12 @@ Run the [floating-point unit test](../test/unit/floating_point.cpp) under each t
 ctest --preset dev -R '^floating_point$' -V
 ```
 
-The test checks taoPQ's conversions in the initial C locale. It also reports native `std::to_chars` and `std::from_chars` support separately for each type.
+The test checks conversions in the initial C locale and then installs a custom global C++ locale without changing `LC_NUMERIC`.
+An ordinary output stream must write `1.234,5` while taoPQ must write and parse `1234.5` and reject `1.234,5`.
+This exercises decimal separators and digit grouping without requiring an installed decimal-comma locale.
+The test checks that conversions preserve the application's locale and restores the original C++ locale afterwards.
+
+The test also reports native `std::to_chars` and `std::from_chars` support separately for each type.
 It reads standard-library output with taoPQ and parses taoPQ output with the standard library.
 Missing or inaccurate standard-library operations indicate a need for a fallback. Only failures of taoPQ's contract fail the test.
 The report does not configure the library or require running target binaries during a cross-build.

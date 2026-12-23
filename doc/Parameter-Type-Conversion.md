@@ -62,6 +62,7 @@ For a multibyte character, pass its complete UTF-8 representation as a string or
 
 taoPQ formats finite `float`, `double` and `long double` values as text using the type's `max_digits10` precision.
 Formatting uses a decimal point and no digit grouping, regardless of the application's locale.
+The precision guarantee assumes the default rounding mode (round to nearest). taoPQ leaves the rounding mode unchanged.
 This applies to individual parameters, dynamic bindings, arrays and typed COPY.
 For example, `std::vector<double>{ 1.5, 2.5 }` produces `{1.5,2.5}` even in a decimal-comma locale.
 It preserves the sign of zero and writes infinities and NaNs as `INF`, `-INF` and `NAN`.

@@ -6,12 +6,16 @@
 #include "utils/run.hpp"
 
 #include <charconv>
+#include <clocale>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
 #include <iostream>
 #include <limits>
+#include <locale>
+#include <sstream>
+#include <string>
 #include <string_view>
 #include <system_error>
 
@@ -152,6 +156,53 @@ namespace
       }
    }
 
+   struct decimal_comma final : std::numpunct< char >
+   {
+      [[nodiscard]] auto do_decimal_point() const -> char override
+      {
+         return ',';
+      }
+
+      [[nodiscard]] auto do_thousands_sep() const -> char override
+      {
+         return '.';
+      }
+
+      [[nodiscard]] auto do_grouping() const -> std::string override
+      {
+         return "\3";
+      }
+   };
+
+   template< typename T >
+   void check_conversions( const std::locale& expected )
+   {
+      const tao::pq::parameter_traits< T > parameter( T( 1234.5 ) );
+      TEST_ASSERT( std::string_view( parameter.template value< 0 >() ) == "1234.5" );
+      TEST_ASSERT( std::locale() == expected );
+      TEST_ASSERT( tao::pq::result_traits< T >::from( "1234.5" ) == T( 1234.5 ) );
+      TEST_ASSERT( std::locale() == expected );
+      TEST_THROWS( tao::pq::result_traits< T >::from( "1.234,5" ) );
+      TEST_ASSERT( std::locale() == expected );
+   }
+
+   void check_cpp_locale()
+   {
+      // An unnamed locale changes the defaults for new streams independently of LC_NUMERIC.
+      const std::string numeric = std::setlocale( LC_NUMERIC, nullptr );
+      const std::locale custom( std::locale::classic(), new decimal_comma );
+      const auto previous = std::locale::global( custom );
+      std::ostringstream stream;
+      stream << 1234.5;
+      TEST_ASSERT( stream.str() == "1.234,5" );
+      TEST_ASSERT( numeric == std::setlocale( LC_NUMERIC, nullptr ) );
+      check_conversions< float >( custom );
+      check_conversions< double >( custom );
+      check_conversions< long double >( custom );
+      TEST_ASSERT( numeric == std::setlocale( LC_NUMERIC, nullptr ) );
+      std::locale::global( previous );
+   }
+
    void check_at_exit()
    {
       if( tao::pq::result_traits< float >::from( "1.25" ) != 1.25F || tao::pq::result_traits< double >::from( "1.25" ) != 1.25 || tao::pq::result_traits< long double >::from( "1.25" ) != 1.25L ) {
@@ -167,6 +218,7 @@ namespace
       check< float >( "float" );
       check< double >( "double" );
       check< long double >( "long double" );
+      check_cpp_locale();
 
       // Keep max_digits10 precision even when a shorter string would round trip.
       TEST_ASSERT( std::string_view( tao::pq::parameter_traits< double >( 0.1 ).value< 0 >() ) == "0.10000000000000001" );
