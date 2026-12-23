@@ -26,6 +26,7 @@
 * [Connection](Connection.md)
   * [Synopsis](Connection.md#synopsis)
   * [Creating a Connection](Connection.md#creating-a-connection)
+    * [Structured connection parameters](Connection.md#structured-connection-parameters)
   * [Creating Transactions](Connection.md#creating-transactions)
     * [Creating a "Direct" Transaction](Connection.md#creating-a-direct-transaction)
     * [Creating a Database Transaction](Connection.md#creating-a-database-transaction)

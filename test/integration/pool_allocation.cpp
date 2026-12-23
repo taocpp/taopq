@@ -2,6 +2,7 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include "utils/connection_parameters.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 
@@ -28,6 +29,58 @@ namespace
       }
       if( allocations_before_failure > 0 ) {
          --allocations_before_failure;
+      }
+   }
+
+   void check_connection_parameters( const std::string& info )
+   {
+      auto params = tao::pq::internal::test_parameters( info );
+      params.add( "application_name", "original" );
+      const auto count = params.size();
+      const std::string replacement( 40, 'x' );
+      for( int i = 0;; ++i ) {
+         allocations_before_failure = i;
+         try {
+            params.add( "application_name", replacement );
+            allocations_before_failure = -1;
+            break;
+         }
+         catch( const std::bad_alloc& ) {
+            TEST_ASSERT( allocations_before_failure == -1 );
+            TEST_ASSERT( params.size() == count );
+            TEST_ASSERT( tao::pq::connection::create( params )->execute( "SHOW application_name" ).as< std::string >() == "original" );
+         }
+      }
+
+      auto assigned = tao::pq::internal::test_parameters( info );
+      assigned.add( "application_name", "unchanged" );
+      for( int i = 0;; ++i ) {
+         allocations_before_failure = i;
+         try {
+            assigned = params;
+            allocations_before_failure = -1;
+            break;
+         }
+         catch( const std::bad_alloc& ) {
+            TEST_ASSERT( allocations_before_failure == -1 );
+            TEST_ASSERT( assigned.size() == count );
+            TEST_ASSERT( tao::pq::connection::create( assigned )->execute( "SHOW application_name" ).as< std::string >() == "unchanged" );
+         }
+      }
+
+      const auto pool = tao::pq::connection_pool::create( assigned, { .max_connections = 1 } );
+      for( int i = 0;; ++i ) {
+         allocations_before_failure = i;
+         try {
+            const auto c = pool->connection();
+            allocations_before_failure = -1;
+            TEST_ASSERT( c->execute( "SHOW application_name" ).as< std::string >() == replacement );
+            break;
+         }
+         catch( const std::bad_alloc& ) {
+            TEST_ASSERT( allocations_before_failure == -1 );
+            TEST_ASSERT( pool->statistics().total() == 0 );
+         }
       }
    }
 
@@ -126,6 +179,7 @@ void operator delete( void* p, std::size_t ) noexcept
 auto main() -> int
 {
    const auto info = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+   check_connection_parameters( info );
    auto pool = tao::pq::connection_pool::create( info, { .max_connections = 1 } );
    int discarded = 0;
    const auto log = std::make_shared< tao::pq::log >();

@@ -55,12 +55,36 @@ namespace tao::pq
    class pipeline;
    class transaction;
 
+   class connection_parameters final
+   {
+   public:
+      class entry final
+      {
+      public:
+         template< text_type K, text_type V >
+         entry( K&& keyword, V&& value );
+      };
+
+      connection_parameters() = default;
+      connection_parameters( std::initializer_list< entry > entries );
+
+      template< text_type K, text_type V >
+      void add( K&& keyword, V&& value );
+
+      bool empty() const noexcept;
+      auto size() const noexcept -> std::size_t;
+   };
+
    class connection final
       : public std::enable_shared_from_this< connection >
    {
    public:
       // create a new connection
       static auto create( const std::string& connection_info )
+         -> std::shared_ptr< connection >;
+      static auto create( const connection_parameters& parameters )
+         -> std::shared_ptr< connection >;
+      static auto create( std::initializer_list< connection_parameters::entry > entries )
          -> std::shared_ptr< connection >;
 
       auto created_at() const noexcept -> std::chrono::steady_clock::time_point;
@@ -184,14 +208,14 @@ Omitting the algorithm selects `"scram-sha-256"`. Password argument validation e
 
 ## Creating a Connection
 
-A connection is created by calling `tao::pq::connection`'s static `create()`-method.
+Call `tao::pq::connection::create()` with a connection string, URI or [structured connection parameters](#structured-connection-parameters).
 
 ```c++
 auto tao::pq::connection::create( const std::string& connection_info )
     -> std::shared_ptr< tao::pq::connection >;
 ```
 
-It takes a mandatory parameter, the [connection string➚](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING), that is passed to the underlying `libpq` for opening the database connection.
+The string overload passes the [connection string➚](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING) to libpq.
 The connection string contains parameters and options, such as the server address or database name.
 An empty string uses libpq defaults. If the string contains a NUL character, `create()` throws `std::invalid_argument` before attempting a connection. The exception message omits the connection string.
 Connection parameters that are not specified in the connection string can also be set via [environment variables➚](https://www.postgresql.org/docs/current/libpq-envars.html).
@@ -215,13 +239,53 @@ When the last reference to a connection is deleted, i.e. the last shared pointer
 The shared pointer may also be stored internally by other taoPQ objects, e.g. a transaction.
 This ensures that the connection is kept alive as long as dependent objects exist, as described below.
 
+### Structured connection parameters
+
+Pass one pair per connection option. Supply the original values, including any spaces, quotes or backslashes. libpq receives each value separately through [`PQconnectdbParams()`](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-PQCONNECTDBPARAMS).
+
+```c++
+const auto connection = tao::pq::connection::create( {
+   { "host", host },
+   { "port", "5432" },
+   { "dbname", database },
+   { "user", user },
+   { "password", password }
+} );
+```
+
+For conditional settings or reuse, build a `tao::pq::connection_parameters` object. Include `<tao/pq/connection_parameters.hpp>` or `<tao/pq.hpp>`.
+
+```c++
+tao::pq::connection_parameters params = {
+   { "dbname", database },
+   { "application_name", "report worker" }
+};
+if( require_ssl ) {
+   params.add( "sslmode", "require" );
+}
+const auto connection = tao::pq::connection::create( params );
+```
+
+* Keywords and values follow the [text argument rules](Statement.md#text-arguments). Use text even for numbers. Each entry copies both arguments, including rvalue strings. A view contributes exactly its supplied range.
+* An empty keyword or invalid text throws `std::invalid_argument`. Validation messages omit the supplied text. If `add()` throws, all previous entries remain unchanged.
+* `add()` appends a pair. `size()` counts every pair, including duplicates and empty values. `empty()` tests whether there are any pairs.
+* libpq processes pairs in order and ignores empty values. The last nonempty value for a keyword wins. An empty value cannot clear an earlier setting or suppress a default. Both `create( {} )` and `create( "" )` use libpq defaults, including applicable environment variables.
+* `dbname` is always a literal database name, even if it contains `=` or starts with `postgresql://`. To supply a URI or connection string, pass it directly to the string overload.
+* libpq checks option names and settings when opening a connection. A rejected option raises `tao::pq::connection_error`. Diagnostics from libpq may include configuration details.
+
+Configurations can be copied and moved. Copies are independent. If copy assignment fails, the destination keeps its original settings.
+`connection::create()` borrows the configuration for the call. After it returns, you may change or destroy the configuration.
+A [connection pool](Connection-Pool.md#creating-connection-pools) stores its own copy. Both configurations and pools can retain credentials in ordinary strings with no guarantee of secure erasure.
+
+The factory functions are now overloaded. Code taking the address of `create` needs a target function pointer type or a lambda selecting the desired overload.
+
 ### Connection age
 
 ```c++
 auto tao::pq::connection::created_at() const noexcept -> std::chrono::steady_clock::time_point;
 ```
 
-The connection records this timestamp immediately before calling `PQconnectdb()`.
+The connection records this timestamp before opening the connection with `PQconnectdb()` or `PQconnectdbParams()`.
 Its age includes connection establishment and all time spent idle or borrowed. Returning it to a pool leaves the timestamp unchanged.
 Use `std::chrono::steady_clock::now() - conn->created_at()` to measure elapsed time.
 See [custom pool validation](Connection-Pool.md#custom-validation) for a connection lifetime example.

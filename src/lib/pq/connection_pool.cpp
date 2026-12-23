@@ -5,16 +5,20 @@
 #include <tao/pq/connection_pool.hpp>
 
 #include <functional>
+#include <initializer_list>
 #include <list>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 
 #include <libpq-fe.h>
 
 #include <tao/pq/connection.hpp>
+#include <tao/pq/connection_parameters.hpp>
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/poll.hpp>
@@ -87,8 +91,8 @@ namespace tao::pq
       }
    };
 
-   connection_pool::connection_pool( const private_key /*unused*/, const std::string_view connection_info, connection_pool_options options )
-      : m_connection_info( connection_info ),
+   connection_pool::connection_pool( const private_key /*unused*/, configuration connection_info, connection_pool_options options )
+      : m_connection_info( std::move( connection_info ) ),
         m_options( std::move( options ) ),
         m_poll( internal::poll )
    {
@@ -103,7 +107,17 @@ namespace tao::pq
    auto connection_pool::create( const std::string_view connection_info, connection_pool_options options ) -> std::shared_ptr< connection_pool >
    {
       pq::connection::validate_connection_info( connection_info );
-      return std::make_shared< connection_pool >( private_key(), connection_info, std::move( options ) );
+      return std::make_shared< connection_pool >( private_key(), std::string( connection_info ), std::move( options ) );
+   }
+
+   auto connection_pool::create( const connection_parameters& parameters, connection_pool_options options ) -> std::shared_ptr< connection_pool >
+   {
+      return std::make_shared< connection_pool >( private_key(), parameters, std::move( options ) );
+   }
+
+   auto connection_pool::create( const std::initializer_list< connection_parameters::entry > entries, connection_pool_options options ) -> std::shared_ptr< connection_pool >
+   {
+      return std::make_shared< connection_pool >( private_key(), connection_parameters( entries ), std::move( options ) );
    }
 
    auto connection_pool::statistics_unlocked() const noexcept -> connection_pool_statistics
@@ -220,7 +234,10 @@ namespace tao::pq
    auto connection_pool::create_connection( const std::shared_ptr< const pq::log >& snapshot ) const -> std::shared_ptr< pq::connection >
    {
       // Initialization needs shared ownership. Enable return to the pool only on checkout.
-      const std::shared_ptr< pq::connection > c( new pq::connection( pq::connection::private_key(), m_connection_info ), deleter{} );
+      const auto c = std::visit( []( const auto& info ) {
+         return std::shared_ptr< pq::connection >( new pq::connection( pq::connection::private_key(), info ), deleter{} );
+      },
+                                 m_connection_info );
       try {
          configure( *c, m_poll, snapshot );
          if( m_options.initialize ) {

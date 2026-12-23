@@ -49,6 +49,7 @@ ctest --test-dir build/unit -C Debug --parallel 4 --output-on-failure --no-tests
 ```
 
 The `pool_allocation` integration test injects allocation failures while opening, returning and inspecting real pooled connections. It uses the same dedicated database as the other integration tests.
+It checks that failed additions and copy assignments preserve existing connection parameters and that failed structured connection attempts release pool reservations.
 It also fails allocations during transaction and savepoint construction up to the send callback. The connection must remain idle or the parent transaction must remain usable.
 For dynamic parameters it fails successive allocations in `bind()` and `reset()` and executes the original bindings after each failure.
 The `parameter` test changes input lists during conversion and logging and checks the values received by PostgreSQL.

@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <exception>
 #include <functional>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -21,6 +22,7 @@
 #include <libpq-fe.h>
 
 #include <tao/pq/access_mode.hpp>
+#include <tao/pq/connection_parameters.hpp>
 #include <tao/pq/connection_status.hpp>
 #include <tao/pq/internal/channel_name.hpp>
 #include <tao/pq/internal/identifier.hpp>
@@ -88,6 +90,9 @@ namespace tao::pq
       std::exception_ptr m_notification_exception;
       std::map< std::string, std::shared_ptr< const channel_handler >, std::less<> > m_notification_handlers;
       std::shared_ptr< const log > m_log;
+
+      [[nodiscard]] static auto connect( const connection_parameters& parameters ) -> PGconn*;
+      void initialize();
 
       static void validate_connection_info( std::string_view connection_info );
 
@@ -170,6 +175,7 @@ namespace tao::pq
 
    public:
       connection( const private_key /*unused*/, const std::string& connection_info );
+      connection( const private_key /*unused*/, const connection_parameters& parameters );
 
       connection( const connection& ) = delete;
       connection( connection&& ) = delete;
@@ -177,6 +183,8 @@ namespace tao::pq
       void operator=( connection&& ) = delete;
 
       [[nodiscard]] static auto create( const std::string& connection_info ) -> std::shared_ptr< connection >;
+      [[nodiscard]] static auto create( const connection_parameters& parameters ) -> std::shared_ptr< connection >;
+      [[nodiscard]] static auto create( std::initializer_list< connection_parameters::entry > entries ) -> std::shared_ptr< connection >;
 
       [[nodiscard]] auto created_at() const noexcept -> std::chrono::steady_clock::time_point
       {

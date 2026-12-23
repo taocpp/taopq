@@ -45,7 +45,8 @@ namespace
    static_assert( !can_get< pool_type > );
    static_assert( std::is_same_v< decltype( std::declval< pool_type& >().shared_from_this() ), std::shared_ptr< pool_type > > );
    static_assert( std::is_same_v< decltype( std::declval< pool_type& >().weak_from_this() ), std::weak_ptr< pool_type > > );
-   static_assert( std::is_same_v< decltype( &pool_type::create ), std::shared_ptr< pool_type > ( * )( std::string_view, tao::pq::connection_pool_options ) > );
+   using string_factory = std::shared_ptr< pool_type > ( * )( std::string_view, tao::pq::connection_pool_options );
+   static_assert( requires { static_cast< string_factory >( &pool_type::create ); } );
 
    // libpq rejects this option before attempting a network connection.
    constexpr auto invalid_info = "taopq_unknown_option=1";

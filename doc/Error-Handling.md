@@ -263,6 +263,7 @@ Release an existing checkout, use a connection you already hold, or use [`try_bo
 ## Connection Errors
 
 A failed [connection attempt](Connection.md) throws `tao::pq::connection_error` when libpq provides only an error message.
+For [structured connection parameters](Connection.md#structured-connection-parameters), invalid text and empty keywords throw `std::invalid_argument` when the entry is constructed. libpq rejects unknown options when opening a connection, which can happen after pool creation.
 The same exception reports a missing or unsupported [database or client encoding](Connection.md#creating-a-connection) during connection creation.
 This type derives directly from `tao::pq::error`. Use `what()` for the message.
 

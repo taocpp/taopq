@@ -19,10 +19,12 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <libpq-fe.h>
 
 #include <tao/pq/access_mode.hpp>
+#include <tao/pq/connection_parameters.hpp>
 #include <tao/pq/connection_status.hpp>
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/log.hpp>
@@ -537,13 +539,39 @@ namespace tao::pq
       }
    }
 
+   auto connection::connect( const connection_parameters& parameters ) -> PGconn*
+   {
+      std::vector< const char* > keywords;
+      std::vector< const char* > values;
+      keywords.reserve( parameters.size() + 1 );
+      values.reserve( parameters.size() + 1 );
+      for( const auto& entry : parameters.m_entries ) {
+         keywords.push_back( entry.m_keyword.c_str() );
+         values.push_back( entry.m_value.c_str() );
+      }
+      keywords.push_back( nullptr );
+      values.push_back( nullptr );
+      // A dbname is always a literal database name, even if it looks like conninfo.
+      return PQconnectdbParams( keywords.data(), values.data(), 0 );
+   }
+
    connection::connection( const private_key /*unused*/, const std::string& connection_info )
       : m_pgconn( PQconnectdb( connection_info.c_str() ), &PQfinish ),
         m_poll( internal::poll )
    {
+      initialize();
+   }
+
+   connection::connection( const private_key /*unused*/, const connection_parameters& parameters )
+      : m_pgconn( connect( parameters ), &PQfinish ),
+        m_poll( internal::poll )
+   {
+      initialize();
+   }
+
+   void connection::initialize()
+   {
       if( !is_open() ) {
-         // note that we can not access the sqlstate after PQconnectdb(),
-         // see https://stackoverflow.com/q/23349086/2073257
          throw pq::connection_error( error_message() );
       }
 
@@ -570,6 +598,16 @@ namespace tao::pq
    {
       validate_connection_info( connection_info );
       return std::make_shared< connection >( private_key(), connection_info );
+   }
+
+   auto connection::create( const connection_parameters& parameters ) -> std::shared_ptr< connection >
+   {
+      return std::make_shared< connection >( private_key(), parameters );
+   }
+
+   auto connection::create( const std::initializer_list< connection_parameters::entry > entries ) -> std::shared_ptr< connection >
+   {
+      return create( connection_parameters( entries ) );
    }
 
    auto connection::error_message() const -> const char*

@@ -63,6 +63,10 @@ namespace tao::pq
    public:
       static auto create( std::string_view connection_info, connection_pool_options options = {} )
          -> std::shared_ptr< connection_pool >;
+      static auto create( const connection_parameters& parameters, connection_pool_options options = {} )
+         -> std::shared_ptr< connection_pool >;
+      static auto create( std::initializer_list< connection_parameters::entry > entries, connection_pool_options options = {} )
+         -> std::shared_ptr< connection_pool >;
 
       // non-copyable, non-movable
       connection_pool( const connection_pool& ) = delete;
@@ -138,8 +142,19 @@ auto tao::pq::connection_pool::create( std::string_view connection_info,
     -> std::shared_ptr< tao::pq::connection_pool >;
 ```
 
-It takes a mandatory parameter, the [connection string➚](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING), that is used when new connections are opened by the pool.
+The pool copies the [connection string➚](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING), URI or [structured connection parameters](Connection.md#structured-connection-parameters) for every new connection it opens.
 An empty string uses libpq defaults. As with [direct connections](Connection.md), a NUL character in the string causes `create()` to throw `std::invalid_argument` immediately, even though the pool opens connections lazily. The exception message omits the connection string.
+
+```c++
+const auto pool = tao::pq::connection_pool::create( {
+   { "dbname", database },
+   { "application_name", "report worker" }
+}, { .max_connections = 4 } );
+```
+
+You can also pass a `tao::pq::connection_parameters` object. Changing or destroying the original leaves the pool's settings unchanged.
+The pool retains its copy, including credentials, for its lifetime. Creating a pool opens no connections.
+Invalid text and empty keywords fail during parameter construction. An unknown option with a nonempty value raises `tao::pq::connection_error` when checkout or `add_connection()` attempts to connect. The pool releases the reserved capacity and skips initialization.
 
 To configure the default polling function, call [`set_poll_callback()`](#customizable-poll-callback) on the pool.
 

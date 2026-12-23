@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstddef>
 #include <functional>
+#include <initializer_list>
 #include <list>
 #include <memory>
 #include <mutex>
@@ -15,9 +16,11 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <tao/pq/connection.hpp>
+#include <tao/pq/connection_parameters.hpp>
 #include <tao/pq/internal/poll.hpp>
 #include <tao/pq/internal/statement.hpp>
 #include <tao/pq/log.hpp>
@@ -60,7 +63,9 @@ namespace tao::pq
       : public std::enable_shared_from_this< connection_pool >
    {
    private:
-      const std::string m_connection_info;
+      using configuration = std::variant< std::string, connection_parameters >;
+
+      const configuration m_connection_info;
       const connection_pool_options m_options;
       std::optional< std::chrono::milliseconds > m_timeout;
       std::function< poll::callback > m_poll;
@@ -106,7 +111,7 @@ namespace tao::pq
       };
 
    public:
-      connection_pool( const private_key /*unused*/, std::string_view connection_info, connection_pool_options options = {} );
+      connection_pool( const private_key /*unused*/, configuration connection_info, connection_pool_options options = {} );
 
       connection_pool( const connection_pool& ) = delete;
       connection_pool( connection_pool&& ) = delete;
@@ -114,6 +119,8 @@ namespace tao::pq
       void operator=( connection_pool&& ) = delete;
 
       [[nodiscard]] static auto create( std::string_view connection_info, connection_pool_options options = {} ) -> std::shared_ptr< connection_pool >;
+      [[nodiscard]] static auto create( const connection_parameters& parameters, connection_pool_options options = {} ) -> std::shared_ptr< connection_pool >;
+      [[nodiscard]] static auto create( std::initializer_list< connection_parameters::entry > entries, connection_pool_options options = {} ) -> std::shared_ptr< connection_pool >;
 
       [[nodiscard]] auto timeout() const noexcept -> decltype( auto )
       {
