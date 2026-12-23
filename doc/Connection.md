@@ -1326,6 +1326,21 @@ Queued callbacks can outlive a registration. Use a weak reference to the operati
 
 #### Buffered data and fairness
 
+**Nonblocking operations avoid waiting for socket readiness. They have no fixed work or execution-time bound.**
+One call can process a large amount of data when the socket stays ready or libpq has buffered input. Allocations, conversions and application callbacks run on the calling thread.
+
+| Operation | Work in one call | How to limit the work |
+|---|---|---|
+| `send()` | Convert and submit all parameters | Bound parameter sizes |
+| `try_get_result()` | Process a large result and deliver notifications | [Stream rows or chunks](Transaction.md#streaming-query-results) and limit the number processed per turn |
+| COPY `insert()`, `insert_raw()` and writer `poll()` | Serialize or copy an insertion and send multiple chunks | [Bound row and buffer sizes](Bulk-Transfer.md#writing-without-waiting) and pause the producer during backpressure |
+| COPY `try_drain()` | Discard all available COPY data | [Discard raw chunks incrementally](Bulk-Transfer.md#reading-in-batches) |
+| Rollback attempt `poll()` | Drain buffered results before sending rollback SQL | When practical, consume pending results in batches before starting [rollback](Transaction.md#nonblocking-transaction-control) |
+| Notification delivery | Invoke handlers for all available notifications | Keep handlers short and queue expensive work separately |
+| [Pool checkout](Connection-Pool.md#nonblocking-checkout) | Inspect and discard multiple idle connections | Limit the idle pool size and keep validation cheap |
+
+An application budget controls when to yield **between calls**. It cannot interrupt a single large conversion, a rollback poll or a batch of callbacks inside taoPQ.
+
 Socket readiness only describes the operating system's buffers. libpq may already hold more rows, pipeline results, COPY data or notifications even when the socket is quiet.
 After processing an item, try the next expected item before waiting. Respect [per-query streaming mode selection](Transaction.md#pipeline-mode) before parsing the next pipeline response.
 For example, a callback can process up to 64 rows. If it reaches that budget, post a continuation to the event loop so other work gets a turn. If the consumer pauses, post it when the consumer is ready again.

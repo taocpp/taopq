@@ -387,6 +387,32 @@ To stop the server too, obtain a [cancellation handle](Connection.md#nonblocking
 Drive `cancel_start()` on its own socket while continuing the drain on the original connection.
 Draining raises `query_canceled` if cancellation takes effect and can succeed if COPY finishes first. Settle both operations before reusing the connection.
 
+#### Reading in batches
+
+To share the event loop with other work, limit how many rows a callback processes. The [runnable example](../example/nonblocking_copy/main.cpp) reads up to 64 rows per batch.
+In this pseudocode, the application retains the reader across callbacks and schedules the same callback again on readiness or after yielding.
+
+```text
+read_batch():
+    repeat up to 64 times:
+        status = reader.try_get_row()
+        if status == pending:
+            watch_once(reader.interest(), read_batch)
+            return
+        if status == done:
+            finish()
+            return
+        process(reader.row())
+    post(read_batch)
+```
+
+Only a pending read requires socket readiness. Posting the next batch lets other callbacks run while preserving progress on [buffered input](Connection.md#buffered-data-and-fairness).
+If the consumer cannot accept more data, pause and post the continuation when it has capacity again. Copy any borrowed values needed after the next read.
+
+One `try_drain()` call can discard all available data. To limit work per callback, choose incremental discarding **before** starting a drain.
+Use the same loop with `try_get_raw_data()` and ignore each nonempty chunk. On `std::nullopt`, wait for the requested readiness. An engaged empty view signals completion.
+Keep reading through the final response so that late server errors propagate. Discarding data does not cancel the query.
+
 ### Writing without waiting
 
 ```c++
@@ -412,8 +438,12 @@ The same [format and width checks](#writing-rows) apply. Conversion or serializa
 Both calls attempt immediate transmission. You can release the input when the call returns.
 
 The writer retains at most one logical insertion and resumes at the first unsent byte.
-Choose a bounded raw buffer size to limit memory use. Large writes are sent in chunks of at most 1 MiB.
+Large writes are sent to libpq in chunks of at most 1 MiB. A single insertion or `poll()` can send many such chunks if the socket stays writable.
+To limit copying and submission work, feed `insert_raw()` bounded buffers, for example 64 KiB at a time. Buffer boundaries can fall inside fields or rows. Preserve the exact byte sequence of the COPY stream.
+For typed `insert()`, the unit of work is a complete row, so consider the size of individual fields too.
+
 Call `poll()` until it returns true before submitting another insertion. Inserting while a write is pending throws `std::logic_error`.
+Pause the producer while an insertion is pending. If several insertions complete immediately, yield after a batch and post a continuation to submit the next buffer.
 Readiness means the writer can accept the next insertion. Small writes may remain buffered in libpq and PostgreSQL can still reject the data.
 
 * `try_commit()` resumes any pending insertion, queues the end marker once, flushes output and checks the complete response. An empty optional means pending. An engaged optional contains the validated row count, including zero for an empty transfer. Commit any enclosing transaction separately.

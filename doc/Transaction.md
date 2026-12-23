@@ -150,6 +150,7 @@ Once accepted, a finish attempt consumes the transaction on success or failure. 
 On a direct transaction with no pending results, either finish operation completes locally on the first poll.
 
 * Rollback drains pending results, including errors, single rows and chunks, before submitting SQL. It does not cancel the query. A savepoint rollback sends `ROLLBACK TO`, then `RELEASE` after the first command succeeds.
+  One `poll()` can drain many buffered results. If other callbacks need frequent turns, consider [processing results in batches](Connection.md#buffered-data-and-fairness) before calling `rollback_start()`. Once rollback starts, advance only the finish attempt.
 * A failed start, rollback or savepoint command after submission closes the connection and propagates the original error. Failure while draining, including an active COPY, also closes the connection.
 * A top-level commit follows the [same outcome rules as synchronous commit](#committing-a-transaction). A closed connection before submission raises `connection_error`. Losing confirmation after attempting submission raises `transaction_outcome_unknown` with the original exception nested. The first definitive response fixes the outcome across polls. Cleanup failure closes the connection and preserves success, `commit_rolled_back` or the server's SQL exception.
 * At a hard deadline, call `c->close()` and then `poll()` once more to report the outcome. Never assume that closing the connection rolled back a submitted commit.

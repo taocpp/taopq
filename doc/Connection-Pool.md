@@ -348,6 +348,7 @@ The attempt copies the pool timeout and polling callback and shares the current 
 Establishment uses neither the polling callback nor the pool timeout. Set your own deadline and abandon the attempt on expiry.
 The [libpq limitations](Connection.md#nonblocking-connection-establishment) apply, including DNS lookups and ignored `connect_timeout`.
 Initialization, validation, logging and maintenance callbacks still run synchronously on the calling thread.
+One `connection_start()` call can inspect and discard every idle entry before starting a new connection. To [limit work per event-loop turn](Connection.md#buffered-data-and-fairness), set `max_idle_connections` and keep validation inexpensive.
 In particular, SQL in an initializer can block the event loop. For slow initialization, consider [creating idle connections on a worker](#application-managed-creation).
 
 Connection errors can surface from `connection_start()` or `poll()`. Initialization and validation follow the [same error rules](#initializing-new-connections) as synchronous checkout.

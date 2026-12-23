@@ -234,6 +234,86 @@ namespace
       TEST_ASSERT( commit( zero ) == 0 && c.is_idle() );
    }
 
+   void check_bounded_writes( connection& c )
+   {
+      c.execute( "CREATE TEMP TABLE nb_batches (id integer PRIMARY KEY, payload text)" );
+      forbid_wait( c );
+      const auto tr = c.direct();
+      auto writer = table_writer::start( tr, "COPY nb_batches FROM STDIN" );
+      ready( writer );
+
+      // Each payload spans a buffer boundary. Later buffers also cross row boundaries.
+      constexpr std::size_t limit = 64 * 1024;
+      std::string input;
+      for( int i = 0; i < 32; ++i ) {
+         input += std::to_string( i ) + '\t' + std::string( limit, static_cast< char >( 'A' + i % 26 ) ) + '\n';
+      }
+      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+      std::string_view remaining = input;
+      while( !remaining.empty() ) {
+         const auto part = remaining.substr( 0, limit );
+         writer.insert_raw( part );
+         remaining.remove_prefix( part.size() );
+         while( !writer.poll() ) {
+            wait_ready( writer, deadline );
+         }
+      }
+      TEST_ASSERT( commit( writer ) == 32 );
+
+      auto reader = table_reader::start( tr, "COPY (SELECT * FROM nb_batches ORDER BY id) TO STDOUT" );
+      ready( reader );
+      remaining = input;
+      for( auto bytes = raw( reader ); !bytes.empty(); bytes = raw( reader ) ) {
+         TEST_ASSERT( remaining.starts_with( bytes ) );
+         remaining.remove_prefix( bytes.size() );
+      }
+      TEST_ASSERT( remaining.empty() && c.is_idle() );
+   }
+
+   void check_incremental_discard( connection& c, const bool fail )
+   {
+      forbid_wait( c );
+      const auto tr = c.direct();
+      constexpr auto success = "COPY (SELECT repeat('x', 1024), i FROM generate_series(1, 4096) i) TO STDOUT";
+      constexpr auto late_error = "COPY (SELECT repeat('x', 1024), 1 / (4096 - i) FROM generate_series(1, 4096) i) TO STDOUT";
+      auto reader = table_reader::start( tr, fail ? late_error : success );
+      ready( reader );
+      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+      int chunks = 0;
+      const auto discard_batch = [ & ] {
+         for( int i = 0; i < 8; ++i ) {
+            const auto data = reader.try_get_raw_data();
+            if( !data ) {
+               wait_ready( reader, deadline );
+               return false;
+            }
+            if( data->empty() ) {
+               return true;
+            }
+            ++chunks;
+         }
+         // Yield with no socket wait. The next batch may already be buffered.
+         return false;
+      };
+      try {
+         while( !discard_batch() ) {
+            if( PQgetCurrentTimeUSec() >= deadline ) {
+               TEST_FAILED;
+            }
+         }
+         TEST_ASSERT( !fail && chunks == 4096 );
+      }
+      catch( const division_by_zero& ) {
+         TEST_ASSERT( fail && chunks > 8 );
+      }
+      inactive( reader );
+      TEST_ASSERT( c.is_idle() );
+      auto check = table_reader::start( tr, "COPY (SELECT 42) TO STDOUT" );
+      ready( check );
+      TEST_ASSERT( next( check ) && check.row().as< int >() == 42 );
+      TEST_ASSERT( !next( check ) );
+   }
+
    void check_binary( connection& c )
    {
       c.execute( "CREATE TEMP TABLE nb_bin (n integer)" );
@@ -547,6 +627,7 @@ namespace
       const auto info = internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       check_start_failure( *connection::create( info ) );
       check_roundtrip( *connection::create( info ) );
+      check_bounded_writes( *connection::create( info ) );
       check_binary( *connection::create( info ) );
       check_errors( *connection::create( info ) );
       check_abandon( *connection_pool::create( info ) );
@@ -556,6 +637,7 @@ namespace
       const auto other = connection::create( info );
       check_cancellation( *connection::create( info ), *other );
       for( const bool flag : { false, true } ) {
+         check_incremental_discard( *connection::create( info ), flag );
          check_closed( *connection::create( info ), flag );
          check_direction( *connection::create( info ), flag );
          check_backpressure( *connection::create( info ), *other, flag );
