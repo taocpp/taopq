@@ -581,6 +581,8 @@ auto tao::pq::connection::transaction( const tao::pq::access_mode am,
 You may specify two optional parameters, the [isolation level➚](https://www.postgresql.org/docs/current/transaction-iso.html) and the [access mode➚](https://www.postgresql.org/docs/current/sql-set-transaction.html).
 
 When `tao::pq::isolation_level::default_isolation_level` or `tao::pq::access_mode::default_access_mode` are used the transaction inherits its isolation level or access mode from the session, as described in the [PostgreSQL documentation➚](https://www.postgresql.org/docs/current/sql-set-transaction.html).
+On an idle connection, `transaction()` and `transaction_start()` reject an unknown isolation level or access mode with `std::invalid_argument` before sending `START TRANSACTION`.
+The connection remains usable.
 
 Use [`retry_transaction()`](Transaction.md#retrying-transactions) to run a callable in a new transaction and retry serialization failures or deadlocks on this same connection.
 An optional [retry deadline](Transaction.md#one-deadline-across-attempts) can temporarily shorten the connection deadline for all attempts, including rollback and backoff.
@@ -1729,6 +1731,8 @@ taoPQ rounds positive remaining durations up to whole milliseconds and caps each
 If a capped interval returns `poll::status::timeout` while time remains, taoPQ polls again. Each attempt produces its own `poll.before` and `poll.result` events.
 Otherwise, returning `poll::status::timeout` ends the wait, including when a custom callback reports a timeout during an unlimited wait.
 Return `poll::status::again` to retry an interrupted poll.
+If the callback returns an unknown `poll::status`, taoPQ throws `std::invalid_argument` and skips the `poll.result` log event.
+The same recovery rules apply as when the callback throws. For example, after an interrupted `get_result()` on a manually sent query, you can reset the callback and call `get_result()` again on the same transaction.
 
 `poll_callback()` returns a const reference to the polling callback. Copy it if you need to keep the current callback after replacement, reset, or destruction of the connection.
 

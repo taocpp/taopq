@@ -216,6 +216,7 @@ namespace tao::pq
 ```
 
 * `max_attempts` includes the first attempt. One gives automatic transaction management without replay. Zero throws `std::invalid_argument` before checkout or transaction creation.
+* An unknown `isolation` or `access` value throws `std::invalid_argument` when starting the transaction, before sending `START TRANSACTION` or calling the transaction body. A pool checkout can already have taken place.
 * Each attempt uses the specified [isolation and access modes](Connection.md#creating-a-database-transaction). The defaults inherit the session settings.
 * The optional [retry deadline](#one-deadline-across-attempts) limits all attempts together. By default the helper applies no additional time limit.
 * Options are passed by value. Passing an lvalue copies the options and its callback. Changing the original options during execution leaves the active call unchanged.

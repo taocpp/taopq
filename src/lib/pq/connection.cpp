@@ -147,7 +147,7 @@ namespace tao::pq
                case isolation_level::read_uncommitted:
                   return " ISOLATION LEVEL READ UNCOMMITTED";
             }
-            std::unreachable();  // LCOV_EXCL_LINE
+            throw std::invalid_argument( "invalid transaction isolation level" );
          }
 
          [[nodiscard]] inline auto access_mode_extension( const access_mode am ) -> const char*
@@ -160,7 +160,7 @@ namespace tao::pq
                case access_mode::read_only:
                   return " READ ONLY";
             }
-            std::unreachable();  // LCOV_EXCL_LINE
+            throw std::invalid_argument( "invalid transaction access mode" );
          }
 
       }  // namespace
@@ -475,6 +475,9 @@ namespace tao::pq
             const internal::recursion_guard polling( m_polling, "recursive polling" );
             return m_poll( so, wait_for_write, interval.milliseconds );
          }();
+         if( status > poll::status::again ) {
+            throw std::invalid_argument( "invalid poll callback status" );
+         }
          logger.result( &events::poll, *this, so, status );
          switch( status ) {
             case poll::status::timeout:
@@ -494,9 +497,6 @@ namespace tao::pq
 
             case poll::status::again:
                break;
-
-            default:
-               std::unreachable();
                // LCOV_EXCL_STOP
          }
       }

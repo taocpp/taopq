@@ -8,7 +8,9 @@
 
 #include <chrono>
 #include <concepts>
+#include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -278,6 +280,27 @@ namespace
       }
 
       connection->reset_timeout();
+      {
+         const auto tr = connection->direct();
+         tr->send( "SELECT 42" );
+         const auto log = std::make_shared< tao::pq::log >();
+         log->connection.poll.result = []( const auto&, int, auto ) { TEST_FAILED; };
+         connection->set_log_handler( log );
+         connection->set_poll_callback( []( int, bool, int ) { return static_cast< tao::pq::poll::status >( 255 ); } );
+         try {
+            std::ignore = tr->get_result();
+            TEST_FAILED;
+         }
+         catch( const std::invalid_argument& ) {
+            TEST_ASSERT( connection->is_open() );
+            TEST_ASSERT( !connection->is_idle() );
+         }
+         connection->reset_poll_callback();
+         connection->reset_log_handler();
+         TEST_ASSERT( tr->get_result().as< int >() == 42 );
+         tr->commit();
+      }
+
       TEST_EXECUTE( connection->execute( "SELECT pg_sleep( 0.2 )" ) );
 
       connection->set_timeout( 100ms );

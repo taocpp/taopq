@@ -256,6 +256,32 @@ namespace
       TEST_ASSERT( c.execute( "SELECT n FROM saved_changes" ).as< int >() == 1 );
    }
 
+   void check_invalid_options( tao::pq::connection& c )
+   {
+      const auto log = std::make_shared< tao::pq::log >();
+      log->connection.send_query.before = []( const auto&... ) { TEST_FAILED; };
+      c.set_log_handler( log );
+      const auto reject = [ & ]( const auto& start ) {
+         try {
+            start();
+            TEST_FAILED;
+         }
+         catch( const std::invalid_argument& ) {
+            TEST_ASSERT( c.is_idle() );
+            TEST_ASSERT( c.transaction_status() == tao::pq::transaction_status::idle );
+         }
+      };
+      constexpr auto isolation = static_cast< tao::pq::isolation_level >( 255 );
+      constexpr auto access = static_cast< tao::pq::access_mode >( 255 );
+      reject( [ & ] { std::ignore = c.transaction( isolation ); } );
+      reject( [ & ] { std::ignore = c.transaction( access ); } );
+      reject( [ & ] { std::ignore = c.transaction_start( isolation ); } );
+      reject( [ & ] { std::ignore = c.transaction_start( access ); } );
+      reject( [ & ] { c.retry_transaction( []( const auto& ) { TEST_FAILED; }, { .access = access } ); } );
+      c.reset_log_handler();
+      c.transaction()->commit();
+   }
+
    void check_control_failures( const std::string& info )
    {
       const auto pool = tao::pq::connection_pool::create( info );
@@ -484,6 +510,7 @@ namespace
       check_savepoint_lifetime( connection );
       check_savepoint_failures( connection_string );
       check_control_preconditions( *connection );
+      check_invalid_options( *connection );
       check_control_failures( connection_string );
       check_control_response( connection_string );
       check_abandoned_stream( connection, []( const auto& tr ) { tr->set_single_row_mode(); } );
