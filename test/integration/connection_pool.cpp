@@ -23,6 +23,8 @@
 #include <utility>
 #include <vector>
 
+#include <libpq-fe.h>
+
 #include <tao/pq.hpp>
 
 namespace
@@ -326,6 +328,48 @@ namespace
       TEST_ASSERT( !pool->try_borrow() );
       TEST_ASSERT( pool->execute( "SHOW client_encoding" ).as< std::string >() == "UTF8" );
       TEST_ASSERT( pool->size() == 1 );
+   }
+
+   void check_nonblocking_mode( const std::string& info )
+   {
+      bool disable = true;
+      tao::pq::connection_pool_options options;
+      options.max_connections = 1;
+      options.initialize = [ & ]( tao::pq::connection& c ) {
+         TEST_ASSERT( PQisnonblocking( c.underlying_raw_ptr() ) == 1 );
+         if( disable ) {
+            TEST_ASSERT( PQsetnonblocking( c.underlying_raw_ptr(), 0 ) == 0 );
+         }
+      };
+      options.validate = []( const tao::pq::connection& c ) {
+         TEST_ASSERT( PQisnonblocking( c.underlying_raw_ptr() ) == 1 );
+         return true;
+      };
+      const auto pool = pool_type::create( info, options );
+      try {
+         std::ignore = pool->add_connection();
+         TEST_FAILED;
+      }
+      catch( const tao::pq::error& ) {
+         TEST_ASSERT( pool->statistics().total() == 0 );
+      }
+
+      disable = false;
+      auto c = pool->connection();
+      const auto pid = c->backend_pid();
+      TEST_ASSERT( PQsetnonblocking( c->underlying_raw_ptr(), 0 ) == 0 );
+      c.reset();
+      TEST_ASSERT( pool->statistics().total() == 0 );
+      TEST_ASSERT( !pool->try_borrow() );
+
+      c = pool->connection();
+      const auto replacement = c->backend_pid();
+      TEST_ASSERT( replacement != pid && PQisnonblocking( c->underlying_raw_ptr() ) == 1 );
+      TEST_ASSERT( PQsetnonblocking( c->underlying_raw_ptr(), 0 ) == 0 );
+      TEST_ASSERT( PQsetnonblocking( c->underlying_raw_ptr(), 1 ) == 0 );
+      c.reset();
+      c = pool->try_borrow();
+      TEST_ASSERT( c && c->backend_pid() == replacement );
    }
 
    void check_validation( const std::string& info )
@@ -1180,6 +1224,7 @@ namespace
       check_initialization( connection_string );
       check_initialization_failures( connection_string );
       check_client_encoding( connection_string );
+      check_nonblocking_mode( connection_string );
       check_validation( connection_string );
       check_validation_failures( connection_string );
       check_callback_getters( tao::pq::connection_pool::create( connection_string ) );

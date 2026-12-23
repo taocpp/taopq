@@ -1605,6 +1605,13 @@ auto tao::pq::connection::underlying_raw_ptr() noexcept -> PGconn*;
 auto tao::pq::connection::underlying_raw_ptr() const noexcept -> const PGconn*;
 ```
 
+The pointer is borrowed. Keep the connection alive and open while using it, and never call `PQfinish()` on it.
+taoPQ enables libpq's nonblocking mode on every connection and relies on it even for synchronous operations.
+If native code disables it, restore it with `PQsetnonblocking(ptr, 1)` and check for a zero return value before resuming taoPQ operations.
+If restoration fails, close the connection. In blocking mode, libpq can wait for output without invoking taoPQ's polling callback.
+
+taoPQ does not check the mode before each operation. The [connection pool](Connection-Pool.md#reuse-checks) discards connections left in blocking mode on return.
+
 ### Native protocol tracing
 
 For low-level protocol debugging, call [libpq's tracing functions](https://www.postgresql.org/docs/17/libpq-control.html#LIBPQ-PQTRACE) directly.

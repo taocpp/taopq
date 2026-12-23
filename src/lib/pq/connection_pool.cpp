@@ -146,6 +146,9 @@ namespace tao::pq
       if( c.m_discard_on_return || c.m_streaming_mode || c.m_pipeline_needs_sync || c.effective_transaction_status() != transaction_status::idle || c.pipeline_status() != pipeline_status::off ) {
          return false;
       }
+      if( PQisnonblocking( c.underlying_raw_ptr() ) != 1 ) {
+         return false;
+      }
       const auto* encoding = PQparameterStatus( c.underlying_raw_ptr(), "client_encoding" );
       if( !encoding || std::string_view( encoding ) != "UTF8" ) {
          return false;

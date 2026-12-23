@@ -201,6 +201,30 @@ namespace
       pool->reset_log_handler();
    }
 
+   void check_nonblocking_mode( const std::string& info )
+   {
+      bool disable = true;
+      connection_pool_options options;
+      options.max_connections = 1;
+      options.initialize = [ & ]( connection& c ) {
+         if( disable ) {
+            TEST_ASSERT( PQsetnonblocking( c.underlying_raw_ptr(), 0 ) == 0 );
+         }
+      };
+      const auto pool = connection_pool::create( info, options );
+      check_failure( pool, true );
+      disable = false;
+      auto c = internal::complete_attempt( pool->connection_start() );
+      const auto pid = c->backend_pid();
+      TEST_ASSERT( PQsetnonblocking( c->underlying_raw_ptr(), 0 ) == 0 );
+      c.reset();
+      TEST_ASSERT( pool->statistics().total() == 0 );
+      auto replacement = pool->connection_start();
+      TEST_ASSERT( pool->statistics().creating == 1 );
+      c = internal::complete_attempt( replacement );
+      TEST_ASSERT( c->backend_pid() != pid && PQisnonblocking( c->underlying_raw_ptr() ) == 1 );
+   }
+
    void check_errors( const std::string& info )
    {
       const auto bad = connection_pool::create( "taopq_unknown_option=1", { .max_connections = 1 } );
@@ -268,6 +292,7 @@ namespace
       check_capacity( info );
       check_defaults( info );
       check_validation( info );
+      check_nonblocking_mode( info );
       check_errors( info );
       check_lifetime( info );
    }

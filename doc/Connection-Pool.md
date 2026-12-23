@@ -249,7 +249,9 @@ The callback can execute SQL, use transactions and prepare statements. It runs s
 Capture configuration by value or ensure it remains valid and safe to read throughout the pool's lifetime.
 
 Finish all operations and release transactions and other owners before returning. Follow the [callback ownership rules](#callback-ownership) and do not borrow recursively from the same pool.
-The pool checks [validity](#reuse-checks) after initialization. An unsupported client encoding, an open transaction, an active pipeline, a retained shared owner or a call to `discard_on_return()` during initialization causes the new connection to be rejected with `tao::pq::error`.
+Leave [libpq's nonblocking mode](Connection.md#underlying-connection-pointer) enabled. The pool checks [validity](#reuse-checks) after initialization.
+If the initializer leaves the connection in blocking mode, the pool discards it and raises `tao::pq::error` before calling the custom validator.
+The same rejection applies to an unsupported client encoding, an open transaction, an active pipeline, a retained shared owner or a call to `discard_on_return()` during initialization.
 
 If initialization throws, the pool discards the connection and propagates the original exception without retrying.
 A failed candidate never enters the idle pool. Discarding a connection cannot undo changes already committed to the database.
@@ -552,6 +554,7 @@ It discards a connection if any of the following conditions hold.
 - libpq reports a transaction status other than idle. This includes an active command, an open or failed transaction, and an unknown status.
 - taoPQ still holds a [provisional result](Transaction.md#nonblocking-result-retrieval), even if libpq reports an idle connection.
 - Pipeline mode is still enabled.
+- libpq is in blocking mode. The pool checks `PQisnonblocking()` and discards the connection without attempting to restore the mode.
 - libpq reports a `client_encoding` other than `UTF8` or cannot report it. The pool discards the connection without attempting to restore the encoding.
 - The last query outside a pipeline left single-row or chunked mode set. Even after all results have been read, taoPQ [rejects pipeline entry](Transaction.md#opening-a-pipeline-after-streaming) on that connection. Finish a regular query on the same connection before returning it to make it eligible for reuse.
 
