@@ -327,7 +327,8 @@ The usual [parameter ownership rules](Parameter-Type-Conversion.md) apply. Start
 
 Call `poll()` immediately to read the initial server response. Once it returns true, `columns()` reports the number of columns and the transfer can begin.
 Whenever a step is pending, follow the [common polling protocol](Connection.md#polling-an-attempt). Use `interest()` to watch for reading and, when requested, writing. Repeat the same step on either event.
-Try the next step before sleeping, since libpq may already have the data.
+Follow the [readiness and rearming rules](Connection.md#readiness-and-event-triggering). After a row, try the next step before sleeping, since libpq may already have the data.
+If you yield after a batch, schedule a continuation to resume reading even if no new socket event arrives.
 The handles flush and consume input internally. They never wait for socket readiness, use a synchronous timeout or call the configured polling callback.
 Callbacks, serialization, parsing and memory allocation run on the calling thread.
 

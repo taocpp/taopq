@@ -14,7 +14,9 @@
 
 namespace
 {
-   // In a larger event loop, register these interests and a timer instead.
+   // PQsocketPoll checks current readiness on every wait. An incomplete
+   // operation may leave the socket ready. An edge-triggered adapter must
+   // recheck readiness when arming the new interests, even on the same socket.
    void wait_for_socket( const tao::pq::socket_interest interest, const pg_usec_time_t deadline )
    {
       const auto ready = PQsocketPoll( interest.socket, interest.read, interest.write, deadline );
@@ -37,6 +39,7 @@ namespace
                return std::move( value );
             }
          }
+         // Refresh both the descriptor and the flags after every incomplete poll.
          wait_for_socket( attempt.interest(), deadline );
       }
    }

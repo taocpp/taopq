@@ -179,6 +179,136 @@ namespace
       TEST_ASSERT( c.is_idle() );
    }
 
+   // Model a single one-shot registration. Returning false without arming
+   // the socket posts a continuation for the next turn of the loop.
+   struct test_loop
+   {
+      std::optional< socket_interest > registration;
+
+      auto run( const auto& advance ) -> int
+      {
+         const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+         int continuations = 0;
+         bool ready = false;
+         while( !advance( ready ) ) {
+            const auto interest = std::exchange( registration, std::nullopt );
+            if( PQgetCurrentTimeUSec() >= deadline ) {
+               throw std::runtime_error( "event loop timed out" );
+            }
+            ready = interest.has_value();
+            if( interest ) {
+               internal::wait_for_interest( *interest, deadline );
+            }
+            else {
+               ++continuations;
+            }
+         }
+         TEST_ASSERT( !registration );
+         return continuations;
+      }
+
+      auto results( transaction_base& tr, const auto& process ) -> int
+      {
+         auto& c = *tr.connection();
+         return run( [ & ]( const bool ready ) {
+            if( ready ) {
+               c.consume_input();
+            }
+            const bool write = c.flush();
+            // A budget of one forces a yield regardless of packet boundaries.
+            if( const auto r = tr.try_get_result() ) {
+               return process( *r );
+            }
+            registration = socket_interest{ c.socket(), true, write };
+            return false;
+         } );
+      }
+   };
+
+   void check_readiness( connection& c )
+   {
+      forbid_wait( c );
+      test_loop loop;
+      const auto tr = c.direct();
+      tr->send( "SELECT repeat('x', 2097152)" );
+      loop.results( *tr, []( const result& r ) {
+         TEST_ASSERT( r.as< std::string >() == std::string( 2097152, 'x' ) );
+         return true;
+      } );
+
+      for( const bool single : { false, true } ) {
+         tr->send( "SELECT generate_series(1, 8192)" );
+         if( single ) {
+            tr->set_single_row_mode();
+         }
+         else {
+            tr->set_chunk_mode( 31 );
+         }
+         int rows = 0;
+         const auto turns = loop.results( *tr, [ & ]( const result& r ) {
+            if( r.status() == result_status::tuples_ok ) {
+               return true;
+            }
+            if( r.status() != ( single ? result_status::single_tuple : result_status::tuples_chunk ) ) {
+               TEST_FAILED;
+            }
+            for( const auto& row : r ) {
+               if( row.as< int >() != ++rows ) {
+                  TEST_FAILED;
+               }
+            }
+            return false;
+         } );
+         TEST_ASSERT( rows == 8192 && turns >= 8192 / ( single ? 1 : 31 ) );
+      }
+
+      tr->send( "SELECT 1 / 0" );
+      expect< division_by_zero >( [ & ] { loop.results( *tr, []( const result& ) { return true; } ); } );
+      TEST_ASSERT( !loop.registration && c.is_idle() );
+      const auto pl = tr->pipeline();
+      for( int i = 0; i < 64; ++i ) {
+         pl->send( "SELECT $1::integer", i );
+      }
+      pl->sync();
+      int received = 0;
+      const auto turns = loop.results( *pl, [ & ]( const result& r ) {
+         if( r.status() == result_status::pipeline_sync ) {
+            return true;
+         }
+         TEST_ASSERT( r.as< int >() == received );
+         ++received;
+         return false;
+      } );
+      TEST_ASSERT( received == 64 && turns == received );
+      pl->finish();
+
+      auto reader = table_reader::start( tr, "COPY (SELECT i, repeat('x', 1024) FROM generate_series(1, 4096) i) TO STDOUT" );
+      loop.run( [ & ]( bool ) {
+         if( reader.poll() ) {
+            return true;
+         }
+         loop.registration = reader.interest();
+         return false;
+      } );
+      int rows = 0;
+      const auto copies = loop.run( [ & ]( bool ) {
+         switch( reader.try_get_row() ) {
+            case copy_read_status::pending:
+               loop.registration = reader.interest();
+               return false;
+            case copy_read_status::row:
+               if( reader.row().get< int >( 0 ) != ++rows || reader.row().get< std::string >( 1 ).size() != 1024 ) {
+                  TEST_FAILED;
+               }
+               return false;
+            case copy_read_status::done:
+               return true;
+         }
+         TEST_FAILED;
+      } );
+      TEST_ASSERT( copies == rows && rows == 4096 && c.is_idle() );
+   }
+
    enum class completion
    {
       success,
@@ -484,6 +614,7 @@ namespace
       check_queries( *connection::create( info ) );
       check_streams( *connection::create( info ) );
       check_pipeline( *connection::create( info ) );
+      check_readiness( *connection::create( info ) );
       check_notifications( *connection::create( info ) );
       check_resume( *connection::create( info ) );
       const auto pool = connection_pool::create( info );

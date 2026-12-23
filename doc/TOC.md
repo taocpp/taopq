@@ -54,6 +54,7 @@
     * [Asynchronous Notifications](Connection.md#asynchronous-notifications)
   * [Event Loop](Connection.md#event-loop)
     * [Polling an attempt](Connection.md#polling-an-attempt)
+    * [Readiness and event triggering](Connection.md#readiness-and-event-triggering)
     * [Driving a query](Connection.md#driving-a-query)
     * [Notifications and deadlines](Connection.md#notifications-and-deadlines)
   * [Timeouts](Connection.md#timeouts)

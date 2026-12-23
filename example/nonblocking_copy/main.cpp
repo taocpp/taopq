@@ -39,6 +39,7 @@ namespace
       for( int i = 1; i <= 100000; ++i ) {
          writer.insert( i, "sample " + std::to_string( i ) );
          // Resume the same insertion on backpressure. Never submit the row twice.
+         // A pending poll can change the requested events even for this one row.
          complete( writer, deadline );
       }
       while( true ) {
@@ -57,6 +58,7 @@ namespace
       while( true ) {
          switch( reader.try_get_row() ) {
             case tao::pq::copy_read_status::pending:
+               // Only a pending step needs a fresh readiness check.
                wait_for_socket( reader.interest(), deadline );
                break;
             case tao::pq::copy_read_status::row: {
@@ -65,6 +67,8 @@ namespace
                if( id != count || label != "sample " + std::to_string( id ) ) {
                   throw std::runtime_error( "unexpected sample" );
                }
+               // Try another buffered row immediately. If a callback reaches its
+               // row budget, post a continuation without waiting for a read event.
                break;
             }
             case tao::pq::copy_read_status::done:

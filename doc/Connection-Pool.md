@@ -318,6 +318,7 @@ Borrowing a second connection while holding the first can open another session, 
 
 Use `pool->connection_start()` when the application drives socket waits. Call `poll()` **immediately**.
 The [event-loop example](../example/event_loop/main.cpp) uses the [common polling protocol](Connection.md#polling-an-attempt) for both a new session and an idle checkout.
+If checkout needs I/O, follow the [readiness and rearming rules](Connection.md#readiness-and-event-triggering) for each fresh interest.
 
 ```c++
 auto checkout( tao::pq::connection_pool& pool, const pg_usec_time_t deadline )

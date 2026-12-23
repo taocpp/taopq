@@ -113,6 +113,7 @@ A child of a direct transaction starts a database transaction. A child of a data
 
 Call `poll()` immediately. A null transaction pointer or `false` means the operation needs more I/O.
 Follow the [common polling protocol](Connection.md#polling-an-attempt). Use `interest()` to watch for reading and, when requested, writing. Poll again on either event and update the registration after each incomplete poll.
+Use [level-triggered readiness or recheck current readiness](Connection.md#readiness-and-event-triggering) when rearming.
 Unlike connection establishment and cancellation, a transaction attempt can need both directions at once.
 
 ```c++

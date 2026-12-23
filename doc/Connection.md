@@ -430,6 +430,7 @@ It borrows the inputs only for the call. You can change or destroy them as soon 
 The returned `tao::pq::connection_attempt` owns the unfinished connection.
 [Call `poll()` immediately](#polling-an-attempt). The first call returns `nullptr` and requests a writable socket.
 After each incomplete poll, read `interest()` again. The descriptor can change and the direction can switch between writing and reading.
+Follow the [readiness and rearming rules](#readiness-and-event-triggering) even when the descriptor stays the same.
 The descriptor is borrowed. Never close it yourself or keep it registered after a polling step or abandonment.
 
 This example uses libpq's `PQsocketPoll()` to wait with a single five-second deadline.
@@ -666,7 +667,7 @@ As with other server errors, this can leave an explicit transaction in need of r
 
 For an [event loop](#event-loop), start an operation on the connection and drive the returned move-only attempt.
 The arguments follow the same text and identifier rules as the synchronous methods above.
-Each attempt follows the [common polling protocol](#polling-an-attempt). Include `<tao/pq.hpp>` for all three types.
+Each attempt follows the [common polling protocol](#polling-an-attempt) and [readiness rules](#readiness-and-event-triggering). Include `<tao/pq.hpp>` for all three types.
 
 | Start on the connection | Attempt | Return type of `poll()` |
 | --- | --- | --- |
@@ -897,6 +898,7 @@ For an active COPY transfer, use the reader's `cancel()` or the writer's `abort(
 Call `cancel_start()` on a fresh handle to start dispatch from an event loop.
 The returned `tao::pq::cancel_attempt` owns a separate cancellation socket. [Call `poll()` immediately](#polling-an-attempt). The first call returns `false` and requests a writable socket.
 After each incomplete poll, retrieve a fresh `interest()`. The descriptor can change and the direction can switch between writing and reading.
+Apply the [readiness and rearming rules](#readiness-and-event-triggering) independently to the cancellation socket and the original connection.
 The descriptor is borrowed. Never close it yourself, and remove any event registration before polling or abandoning the attempt.
 
 This example takes ownership of a handle and uses a blocking socket wait with a five-second deadline.
@@ -1254,7 +1256,7 @@ namespace tao::pq
 1. Call `poll()` **immediately** after starting. A nonempty pointer, an engaged optional or `true` means success.
 2. On an incomplete result, call `interest()`. This returns a snapshot by value without advancing the operation or performing network I/O.
 3. Register the borrowed socket for the requested events. At least one flag is set. When both are set, **either event** is enough to resume.
-4. Remove the registration before polling again. Retrieve a fresh interest after every incomplete step. Both the descriptor and the flags can change.
+4. Remove or disable the registration before polling again. Retrieve a fresh interest after every incomplete step. Both the descriptor and the flags can change. [Recheck readiness](#readiness-and-event-triggering) even when neither changes.
 
 | Operation | Requested events |
 | --- | --- |
@@ -1285,6 +1287,50 @@ See each operation's documentation for abandonment and recovery, especially [com
 **Migration.** Replace attempt-level `socket()` and `wait_for_write()` with `interest()`. For connection and cancellation attempts, move the first `poll()` ahead of the first wait.
 Manual queries and pipelines still use `connection::socket()`, `flush()`, `consume_input()` and `try_get_result()`.
 
+### Readiness and event triggering
+
+**Prefer level-triggered readiness.** After an incomplete step, your adapter must resume the operation if any requested event is already ready or becomes ready later.
+An incomplete `poll()` does not guarantee that the socket reached `EAGAIN`. For example, [libpq can return from an input read](https://github.com/postgres/postgres/blob/REL_17_STABLE/src/interfaces/libpq/fe-misc.c#L675-L695) while more bytes remain readable. A persistent edge-triggered watch may then see no further transition.
+
+| Mechanism | After an incomplete step |
+|---|---|
+| `select()`, `poll()`, `PQsocketPoll()` or level-triggered `epoll` | Wait again with the current descriptor and flags. The wait checks existing readiness. |
+| One-shot registration | Rearm after each delivery, even for unchanged interests. |
+| Edge-triggered registration | Use a registration that reevaluates current readiness, or arm first and then recheck readiness. If ready, queue a continuation and coalesce duplicate notifications. |
+
+One-shot controls how many notifications a registration delivers. Edge triggering controls when it delivers them. If both apply, satisfy both rules.
+On Linux, [`epoll`](https://man7.org/linux/man-pages/man7/epoll.7.html) reevaluates readiness when you rearm an existing `EPOLLONESHOT` watch with `EPOLL_CTL_MOD`. Register a replacement socket separately.
+Never read the borrowed socket directly. [`PQconsumeInput()`](https://www.postgresql.org/docs/17/libpq-async.html#LIBPQ-PQCONSUMEINPUT) reports success or failure, so looping until it returns zero would wait for an error.
+
+#### One-shot adapter
+
+This pseudocode assumes a one-shot watch that checks current readiness and queues callbacks for later dispatch. Call `advance()` once immediately. Keep the attempt and a deadline timer in the operation's state.
+
+```text
+advance():
+    disable_previous_watch()
+    try:
+        value = attempt.poll()
+        if complete(value):
+            finish(value)
+            return
+        interest = attempt.interest()
+        watch_once(interest.socket, interest.read, interest.write, advance)
+    catch error:
+        fail(error)
+```
+
+Resume on either requested event. On hangup or socket error, let the operation observe the connection state.
+Serialize callbacks for each operation. On completion, failure or abandonment, cancel the watch and timer before releasing the attempt.
+Queued callbacks can outlive a registration. Use a weak reference to the operation and a registration generation number to ignore stale callbacks, including after descriptor reuse.
+
+#### Buffered data and fairness
+
+Socket readiness only describes the operating system's buffers. libpq may already hold more rows, pipeline results, COPY data or notifications even when the socket is quiet.
+After processing an item, try the next expected item before waiting. Respect [per-query streaming mode selection](Transaction.md#pipeline-mode) before parsing the next pipeline response.
+For example, a callback can process up to 64 rows. If it reaches that budget, post a continuation to the event loop so other work gets a turn. If the consumer pauses, post it when the consumer is ready again.
+The continuation should try buffered work immediately. Register socket interest only when the step needs I/O. Repeatedly polling an incomplete operation without checking readiness can spin.
+
 ### Driving a query
 
 1. Obtain a connection, optionally through [nonblocking connection establishment](#nonblocking-connection-establishment). Keep the connection and transaction alive for the entire query.
@@ -1312,9 +1358,7 @@ auto advance( tao::pq::transaction& tr, bool readable, bool& watch_write )
 }
 ```
 
-A [stream](Transaction.md#streaming-query-results) or [pipeline](Transaction.md#pipeline-mode) may already have several results buffered.
-If you pause processing for backpressure or fairness, schedule another attempt when ready to resume. Waiting solely for a new read event can miss the buffered work.
-Apply per-command streaming modes before parsing the next pipeline response.
+For a [stream](Transaction.md#streaming-query-results) or [pipeline](Transaction.md#pipeline-mode), follow the [buffered data and fairness rules](#buffered-data-and-fairness) after each result.
 
 ### Notifications and deadlines
 

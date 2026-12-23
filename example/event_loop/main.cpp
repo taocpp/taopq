@@ -23,10 +23,11 @@ namespace
       tr.send( id, 19, 23 );
       while( true ) {
          const bool write = c.flush();
+         // Check libpq's buffered input before waiting, including on the first turn.
          if( auto result = tr.try_get_result() ) {
             return result->as< int >();
          }
-         // Always watch for input, even while the output buffer is full.
+         // Resume on either event. A persistent edge alone can miss unread data.
          wait_for_socket( { c.socket(), true, write }, deadline );
          // PQsocketPoll does not identify which direction was ready.
          // consume_input() is safe even if only writing was possible.
