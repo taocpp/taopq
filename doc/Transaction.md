@@ -376,6 +376,64 @@ while( true ) {
 
 The mode applies to one query. A query can still fail after returning some rows, so wait for successful completion before treating the stream as complete. See [PostgreSQL's guide to retrieving results in chunks➚](https://www.postgresql.org/docs/17/libpq-single-row-mode.html).
 
+### PostgreSQL cursors
+
+Use [chunked results](#streaming-query-results) for a sequential scan. One query produces all the chunks.
+Choose a PostgreSQL cursor when you want to run other statements on the same connection between batches,
+change the batch size as you go, or stop early without reading the remaining rows.
+Each `FETCH` is a separate SQL command and adds a round trip when executed synchronously.
+
+Open a database transaction with `transaction()`. The default cursor lasts only for that transaction,
+so `direct()` cannot keep it open between statements. Use `NO SCROLL` for forward-only reading.
+
+```c++
+auto tr = connection->transaction();
+tr->execute( "DECLARE active_users NO SCROLL CURSOR FOR "
+             "SELECT id, name FROM users WHERE active = $1 ORDER BY id", true );
+
+while( true ) {
+   const auto batch = tr->execute( "FETCH FORWARD 100 FROM active_users" );
+   if( batch.empty() ) {
+      break;
+   }
+   for( const auto& [ id, name ] : batch.iter< int, std::string >() ) {
+      process_user( id, name );
+   }
+   // Other statements on tr can run here before the next FETCH.
+}
+
+tr->execute( "CLOSE active_users" );
+tr->commit();
+```
+
+Bind values in the query following [`DECLARE`](https://www.postgresql.org/docs/17/sql-declare.html) as usual.
+For a dynamic cursor name, use [`connection->quote_identifier(name)`](Connection.md#quoting-identifiers)
+and use the same quoted identifier in every command. Choose a name unique among open cursors in the session.
+
+Each [`FETCH`](https://www.postgresql.org/docs/17/sql-fetch.html) returns an independent result that owns its rows.
+A final batch can contain fewer than 100 rows. The next forward fetch returns an empty result.
+To stop early, break out of the loop and [`CLOSE`](https://www.postgresql.org/docs/17/sql-close.html) the cursor.
+This releases its resources while the transaction continues. Commit or rollback closes any remaining ordinary cursors.
+Keep the transaction short, since it can retain a snapshot and locks while your application processes a batch.
+
+**Positioning and savepoints.** [`MOVE FORWARD 10 FROM active_users`](https://www.postgresql.org/docs/17/sql-move.html)
+advances past up to ten rows without returning them. Declare a cursor with `SCROLL` if you need `FETCH PRIOR`
+or absolute positioning. Scrolling can add work, and re-reading rows can re-evaluate volatile functions.
+[Rolling back to a savepoint](https://www.postgresql.org/docs/17/sql-rollback-to.html) closes cursors opened
+after that savepoint. It neither rewinds earlier cursors nor reopens cursors closed since the savepoint.
+
+**Holding a cursor across commit.** `DECLARE active_users NO SCROLL CURSOR WITH HOLD FOR ...` keeps the cursor
+available in the same session after a successful commit. PostgreSQL can store the rows in memory or temporary files.
+Rolling back the creating transaction still closes the cursor. Keep the same connection and explicitly close a held
+cursor before returning that connection to a pool. The default [pool policy](Connection-Pool.md#resetting-sessions-on-checkout)
+preserves session state, so a later borrower could otherwise fetch those rows.
+
+**Nonblocking execution.** Use [nonblocking transaction control](#nonblocking-transaction-control) for transaction boundaries.
+Submit each cursor command with `tr->send()` and drive [`try_get_result()`](#nonblocking-result-retrieval)
+to completion before sending the next command, including after `DECLARE` and `CLOSE`.
+For a forward fetch with a positive count, `std::nullopt` means the response is pending.
+An engaged result with zero rows means you have reached the end.
+
 ### Pipeline Mode
 
 See the [pipeline recovery example](Error-Handling.md#recovery-examples) for a failed command followed by a skipped command.

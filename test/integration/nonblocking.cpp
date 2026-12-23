@@ -66,6 +66,25 @@ namespace
       }
    }
 
+   void check_cursor( connection& c )
+   {
+      forbid_wait( c );
+      const auto tr = internal::complete_attempt( c.transaction_start() );
+      tr->send( "DECLARE numbers NO SCROLL CURSOR FOR SELECT generate_series(1, $1::integer)", 3 );
+      TEST_ASSERT( next( *tr ).status() == result_status::command_ok );
+      tr->send( "FETCH FORWARD 2 FROM numbers" );
+      TEST_ASSERT( next( *tr ).size() == 2 );
+      tr->send( "SELECT 42" );
+      TEST_ASSERT( next( *tr ).as< int >() == 42 );
+      tr->send( "FETCH NEXT FROM numbers" );
+      TEST_ASSERT( next( *tr ).as< int >() == 3 );
+      tr->send( "FETCH NEXT FROM numbers" );
+      TEST_ASSERT( next( *tr ).empty() );
+      tr->send( "CLOSE numbers" );
+      TEST_ASSERT( next( *tr ).status() == result_status::command_ok );
+      TEST_ASSERT( internal::complete_attempt( tr->commit_start() ) );
+   }
+
    void check_queries( connection& c )
    {
       const auto id = c.prepare( "sum_int", "SELECT $1::integer + $2::integer" );
@@ -612,6 +631,7 @@ namespace
    {
       const auto info = internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       check_queries( *connection::create( info ) );
+      check_cursor( *connection::create( info ) );
       check_streams( *connection::create( info ) );
       check_pipeline( *connection::create( info ) );
       check_readiness( *connection::create( info ) );

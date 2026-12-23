@@ -115,6 +115,9 @@ It exercises the event-loop example's deadline helpers with already expired dead
 A second session holds an advisory lock to keep a substituted response pending after commit confirmation. The test then closes the connection or abandons the attempt.
 The `pool_allocation` test also checks allocation failures before nonblocking start, savepoint creation, rollback and commit.
 
+The `cursor` test exercises [PostgreSQL cursors](Transaction.md#postgresql-cursors) with bound parameters, interleaved queries, early close, transaction cleanup, savepoint rollback and `WITH HOLD`.
+The `nonblocking` test also drives cursor commands through `send()` and `try_get_result()` with blocking waits disabled.
+
 The `transaction` test injects polling failures and alters libpq responses to check that failed transaction commands close the connection.
 The `sqlstate` test checks C++ source locations for manually constructed exceptions, SQLSTATE dispatch and fallback errors.
 The `exception`, `sql_diagnostics` and `commit` tests check the reported origins of query, COPY and nested commit failures.
