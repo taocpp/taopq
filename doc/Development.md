@@ -61,7 +61,7 @@ Neither the [formatter](Parameter-Type-Conversion.md#floating-point-parameters) 
 * Format finite values with general format and `std::numeric_limits<T>::max_digits10` significant digits of precision.
   Use a decimal point, omit grouping and preserve negative zero. Emit `INF`, `-INF` and `NAN` for non-finite values.
 * Parse decimal numbers with an optional leading minus and an optional signed decimal exponent.
-  Allow `.5`, `1.`, `-1.25` and `1e+2`. Accept `inf`, `infinity` and `nan` case-insensitively.
+  Allow `.5`, `1.`, `-1.25` and `1e+2`. Accept `inf`, `infinity` and `nan` case-insensitively with an optional leading minus. Reject NaN payloads.
   Require complete input. Reject whitespace, decimal commas, hexadecimal input and malformed signs.
 * Preserve the target type's precision and range. Accept nonzero subnormals and reject overflow or underflow to zero.
   Report invalid results with `tao::pq::conversion_error`. Never truncate formatted text.
@@ -72,7 +72,8 @@ The formatter uses `std::to_chars` with general format and explicit precision wh
 On targets where libc++ narrows an extended `long double` to `double`, or when the overload is missing, it uses an output stream with `std::locale::classic()`.
 The stream has its own locale.
 
-The parser selects `std::from_chars` independently of the formatter. Both parsing paths reject a leading `+` and require complete consumption.
+taoPQ handles infinities and NaNs directly because native parsers differ in the NaN payloads they accept.
+For decimal numbers, the parser selects `std::from_chars` independently of the formatter. Both parsing paths reject a leading `+` and require complete consumption.
 When `long double` and `double` have the same precision and exponent range, the parser can use the `double` overload for both.
 On systems with missing overloads, the POSIX fallback uses `strtof_l`, `strtod_l` or `strtold_l` with a private C locale.
 The choice is made at compile time. Failed conversions are never retried with a different parser.

@@ -58,7 +58,8 @@ For example, converting `é` to `char` throws `tao::pq::conversion_error`. Use `
 
 Conversions to `float`, `double` and `long double` use a decimal point regardless of the application's locale.
 Only a minus sign may precede the value. The exponent accepts either sign. Examples include `-1.25`, `.5`, `1.`, `1e+2` and `1e-2`.
-The parser preserves negative zero and accepts `inf`, `infinity` and `nan` case-insensitively.
+The parser preserves negative zero. It accepts `inf`, `-inf`, `infinity`, `-infinity`, `nan` and `-nan` case-insensitively.
+NaN payload syntax such as `nan()` or `nan(123)` throws `tao::pq::conversion_error`. Earlier versions could accept these forms depending on the platform.
 The same rules apply to individual fields, array elements and typed COPY rows.
 
 The conversion must consume the entire value. Whitespace, decimal commas, hexadecimal input and trailing characters cause a `tao::pq::conversion_error`.

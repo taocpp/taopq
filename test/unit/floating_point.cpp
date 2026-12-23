@@ -102,9 +102,45 @@ namespace
       TEST_ASSERT( result::from( "1e+2" ) == T( 100 ) );
       TEST_ASSERT( result::from( "25E-1" ) == T( 2.5 ) );
       TEST_ASSERT( result::from( "iNf" ) == limits::infinity() );
+      TEST_ASSERT( result::from( "-INF" ) == -limits::infinity() );
+      TEST_ASSERT( result::from( "InFiNiTy" ) == limits::infinity() );
       TEST_ASSERT( result::from( "-Infinity" ) == -limits::infinity() );
       TEST_ASSERT( std::isnan( result::from( "NaN" ) ) );
-      for( const auto* input : { "", "+", "-", " 1", "\t1", "1 ", "+ 1", "+0", "+1.25", "+.5", "+25E-1", "+iNf", "+Infinity", "+NaN", "1,5", "1e", "1.5x", "+-1", "++1", "-+1", "0x1.8p+1", "+0X1", "-0x1p0", "1e10000", "1e-10000" } ) {
+      TEST_ASSERT( std::isnan( result::from( "-nAn" ) ) );
+
+      const std::initializer_list< const char* > invalid = {
+         "", "+", "-", " 1", "\t1", "1 ", "+ 1", "+0", "+1.25", "+.5", "+25E-1",
+         // Special values must match the entire input.
+         "+iNf",
+         "+Infinity",
+         "+NaN",
+         "in",
+         "-infi",
+         "Infinityx",
+         "inf ",
+         "NaNx",
+         "--NaN",
+         // Native parsers disagree on which payloads are valid.
+         "nan()",
+         "NaN(123)",
+         "-nan(payload)",
+         "nan(a b)",
+         "nan(1,2)",
+         "nan(@)",
+         // Invalid decimal syntax and range errors.
+         "1,5",
+         "1e",
+         "1.5x",
+         "+-1",
+         "++1",
+         "-+1",
+         "0x1.8p+1",
+         "+0X1",
+         "-0x1p0",
+         "1e10000",
+         "1e-10000"
+      };
+      for( const auto* input : invalid ) {
          try {
             (void)result::from( input );
             TEST_FAILED;

@@ -2,6 +2,7 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include <algorithm>
 #include <cassert>
 #include <cerrno>
 #include <cfloat>
@@ -90,14 +91,33 @@ namespace tao::pq::internal
          }
       }
 
+      [[nodiscard]] auto matches_keyword( const std::string_view text, const std::string_view lowercase ) -> bool
+      {
+         // Match ASCII letters independently of the application's locale.
+         return std::ranges::equal( text, lowercase, []( const char c, const char lower ) {
+            return c == lower || c == lower - 'a' + 'A';
+         } );
+      }
+
       template< typename T >
       [[nodiscard]] auto str_to_floating_point( const char* input ) -> T
       {
          assert( input );
          const std::string_view text( input );
-         // The C fallback would otherwise accept a leading plus, whitespace or hexadecimal input.
-         const auto magnitude = text.substr( text.starts_with( '-' ) ? 1 : 0 );
-         if( magnitude.empty() || !std::string_view( "0123456789.iInN" ).contains( magnitude.front() ) || magnitude.starts_with( "0x" ) || magnitude.starts_with( "0X" ) ) {
+         const bool negative = text.starts_with( '-' );
+         const auto magnitude = text.substr( negative ? 1 : 0 );
+         // The native and fallback parsers accept different NaN payloads.
+         if( magnitude.empty() || !std::string_view( "0123456789." ).contains( magnitude.front() ) ) {
+            if( matches_keyword( magnitude, "nan" ) ) {
+               return negative ? -std::numeric_limits< T >::quiet_NaN() : std::numeric_limits< T >::quiet_NaN();
+            }
+            if( matches_keyword( magnitude, "inf" ) || matches_keyword( magnitude, "infinity" ) ) {
+               return negative ? -std::numeric_limits< T >::infinity() : std::numeric_limits< T >::infinity();
+            }
+            throw conversion_error( failure_message< T >( input ) );
+         }
+         // The C fallback also accepts hexadecimal input.
+         if( magnitude.starts_with( "0x" ) || magnitude.starts_with( "0X" ) ) {
             throw conversion_error( failure_message< T >( input ) );
          }
 #if LDBL_MANT_DIG == DBL_MANT_DIG && LDBL_MAX_EXP == DBL_MAX_EXP && LDBL_MIN_EXP == DBL_MIN_EXP
