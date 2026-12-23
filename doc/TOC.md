@@ -17,6 +17,7 @@
 * [Connection Pool](Connection-Pool.md)
   * [Synopsis](Connection-Pool.md#synopsis)
   * [Creating Connection Pools](Connection-Pool.md#creating-connection-pools)
+    * [Resetting sessions on checkout](Connection-Pool.md#resetting-sessions-on-checkout)
   * [Borrowing Connections](Connection-Pool.md#borrowing-connections)
     * [Nonblocking checkout](Connection-Pool.md#nonblocking-checkout)
     * [Session State](Connection-Pool.md#session-state)

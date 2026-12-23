@@ -119,7 +119,7 @@ Choose the scope of a setting before applying it to a [pool](Connection-Pool.md#
 | Server defaults for new sessions | Role or database defaults, libpq connection options or [pool initialization](Connection-Pool.md#initializing-new-connections) |
 | One database transaction | `SET LOCAL` or `set_config(..., true)` inside that transaction |
 
-The pool reapplies its client settings at checkout. It preserves PostgreSQL session state between borrowers.
+The pool reapplies its client settings at checkout. It preserves PostgreSQL session state between borrowers unless [reset on checkout](Connection-Pool.md#resetting-sessions-on-checkout) is enabled.
 A committed session-level `SET statement_timeout = '2s'` can affect the next borrower of that session. Consecutive calls to `pool->execute()` can also use different sessions.
 Borrow once and use a database transaction for related work. An idle session timeout can close a pooled connection while no borrower is using it.
 

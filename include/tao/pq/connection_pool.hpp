@@ -52,6 +52,12 @@ namespace tao::pq
       std::vector< std::chrono::steady_clock::time_point > idle_created_at;
    };
 
+   enum class session_reset
+   {
+      preserve,
+      discard_all
+   };
+
    struct connection_pool_options
    {
       std::function< bool( const pq::connection& ) > validate = {};
@@ -59,6 +65,7 @@ namespace tao::pq
       std::optional< std::size_t > max_connections = std::nullopt;
       std::optional< std::size_t > max_idle_connections = std::nullopt;
       std::function< void() > on_change = {};
+      session_reset reset = session_reset::preserve;
    };
 
    class connection_pool final
@@ -97,6 +104,7 @@ namespace tao::pq
       [[nodiscard]] auto statistics_unlocked() const noexcept -> connection_pool_statistics;
       [[nodiscard]] auto idle_space_unlocked() const noexcept -> bool;
       [[nodiscard]] auto capacity_available_unlocked() const noexcept -> bool;
+      [[nodiscard]] static auto reusable( const pq::connection& c ) noexcept -> bool;
       [[nodiscard]] auto is_valid( const pq::connection& c ) const noexcept -> bool;
       void notify_change() const noexcept;
       void log_discard( const pq::connection& c ) const noexcept;
@@ -104,6 +112,7 @@ namespace tao::pq
       [[nodiscard]] auto open_connection() const -> std::shared_ptr< pq::connection >;
 
       static void reset_checkout_state( pq::connection& c ) noexcept;
+      void initialize_session( const std::shared_ptr< pq::connection >& c ) const;
       void initialize_connection( const std::shared_ptr< pq::connection >& c, std::optional< std::chrono::milliseconds > timeout, const std::function< poll::callback >& poll, const std::shared_ptr< const pq::log >& snapshot ) const;
       static void configure( pq::connection& c, std::optional< std::chrono::milliseconds > timeout, std::function< poll::callback > poll, const std::shared_ptr< const pq::log >& snapshot );
       [[nodiscard]] auto borrow( checkout mode ) -> std::shared_ptr< pq::connection >;

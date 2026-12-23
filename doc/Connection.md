@@ -1261,7 +1261,7 @@ namespace tao::pq
 
 | Operation | Requested events |
 | --- | --- |
-| [Connection](#nonblocking-connection-establishment), [pool checkout](Connection-Pool.md#nonblocking-checkout), [cancellation](#nonblocking-query-cancellation) | Write initially, then read or write. An idle checkout completes immediately. |
+| [Connection](#nonblocking-connection-establishment), [pool checkout](Connection-Pool.md#nonblocking-checkout), [cancellation](#nonblocking-query-cancellation) | Write initially, then read or write for establishment and cancellation. An idle checkout completes immediately unless [reset](Connection-Pool.md#resetting-sessions-on-checkout) is required. Reset requests read, plus write while output needs flushing. |
 | [Transaction control](Transaction.md#nonblocking-transaction-control), [prepared statements](#nonblocking-prepared-statement-management), [COPY](Bulk-Transfer.md#nonblocking-copy) | Read, plus write while output needs flushing. |
 
 This helper borrows an ordinary attempt and returns its original completion type. The [runnable version](../example/attempt.hpp) defines `check_deadline()` and `wait_for_socket()` and also unwraps the optional values returned by prepared statement operations.

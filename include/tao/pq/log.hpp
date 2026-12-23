@@ -84,6 +84,10 @@ namespace tao::pq
          create_t on_change_failed;             // inspect std::current_exception()
          create_t create_abandoned;
 
+         operation< connection_event_t, connection_event_t > reset;
+         create_t reset_failed;  // inspect std::current_exception()
+         create_t reset_abandoned;
+
       } connection_pool;
 
       struct connection_t

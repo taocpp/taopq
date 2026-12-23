@@ -23,12 +23,14 @@
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/poll.hpp>
+#include <tao/pq/internal/recursion_guard.hpp>
 
 namespace tao::pq
 {
    struct connection_pool::deleter final
    {
       std::weak_ptr< connection_pool > m_pool;
+      bool needs_reset = false;
 
       void operator()( pq::connection* item ) const noexcept
       {
@@ -102,6 +104,9 @@ namespace tao::pq
         m_options( std::move( options ) ),
         m_poll( internal::poll )
    {
+      if( m_options.reset != session_reset::preserve && m_options.reset != session_reset::discard_all ) {
+         throw std::invalid_argument( "invalid pool session reset policy" );
+      }
       if( m_options.max_connections == 0 ) {
          throw std::invalid_argument( "max_connections must be positive" );
       }
@@ -141,7 +146,7 @@ namespace tao::pq
       return !m_options.max_connections || statistics_unlocked().total() < *m_options.max_connections;
    }
 
-   auto connection_pool::is_valid( const pq::connection& c ) const noexcept -> bool
+   auto connection_pool::reusable( const pq::connection& c ) noexcept -> bool
    {
       if( c.m_discard_on_return || c.m_streaming_mode || c.m_pipeline_needs_sync || c.effective_transaction_status() != transaction_status::idle || c.pipeline_status() != pipeline_status::off ) {
          return false;
@@ -150,7 +155,12 @@ namespace tao::pq
          return false;
       }
       const auto* encoding = PQparameterStatus( c.underlying_raw_ptr(), "client_encoding" );
-      if( !encoding || std::string_view( encoding ) != "UTF8" ) {
+      return encoding && std::string_view( encoding ) == "UTF8";
+   }
+
+   auto connection_pool::is_valid( const pq::connection& c ) const noexcept -> bool
+   {
+      if( !reusable( c ) ) {
          return false;
       }
       try {
@@ -207,6 +217,9 @@ namespace tao::pq
 
    auto connection_pool::try_borrow() -> std::shared_ptr< pq::connection >
    {
+      if( m_options.reset == session_reset::discard_all ) {
+         throw std::logic_error( "try_borrow() cannot reset a PostgreSQL session" );
+      }
       // Avoid copying the polling callback when there is nothing to borrow.
       if( empty() ) {
          return {};
@@ -228,6 +241,7 @@ namespace tao::pq
          // A fresh control block keeps weak pointers from a previous checkout expired.
          // Keep ownership if allocating the list node or control block fails.
          std::unique_ptr< pq::connection, deleter > item( up.release() );
+         item.get_deleter().needs_reset = m_options.reset == session_reset::discard_all;
          try {
             const std::lock_guard lock( m_mutex );
             if( idle_space_unlocked() ) {
@@ -254,21 +268,25 @@ namespace tao::pq
                          m_connection_info );
    }
 
+   void connection_pool::initialize_session( const std::shared_ptr< pq::connection >& c ) const
+   {
+      if( m_options.initialize ) {
+         m_options.initialize( *c );
+      }
+      if( c.use_count() != 1 || !is_valid( *c ) ) {
+         throw pq::error( "initialized connection failed pool validation" );
+      }
+   }
+
    void connection_pool::initialize_connection( const std::shared_ptr< pq::connection >& c, const std::optional< std::chrono::milliseconds > timeout, const std::function< poll::callback >& poll, const std::shared_ptr< const pq::log >& snapshot ) const
    {
       try {
          configure( *c, timeout, poll, snapshot );
-         if( m_options.initialize ) {
-            m_options.initialize( *c );
-         }
+         initialize_session( c );
       }
       catch( ... ) {
          log_discard( *c );
          throw;
-      }
-      if( c.use_count() != 1 || !is_valid( *c ) ) {
-         log_discard( *c );
-         throw pq::error( "new connection failed pool validation" );
       }
    }
 
@@ -294,6 +312,10 @@ namespace tao::pq
          const internal::log_dispatch logger( m_snapshot, &log::connection_pool );
          if( created ) {
             logger.result( &log::connection_pool_t::create, *m_owner, *c );
+            reset_checkout_state( *c );
+         }
+         else if( needs_reset( c ) ) {
+            logger.result( &log::connection_pool_t::reset, *m_owner, *c );
             reset_checkout_state( *c );
          }
          configure( *c, m_timeout, std::move( m_poll ), m_snapshot );
@@ -339,7 +361,11 @@ namespace tao::pq
             }
             if( m_owner->is_valid( *c ) ) {
                notification.changed = false;
-               attach( c, false );
+               // Keep the candidate detached and counted in processing until
+               // DISCARD ALL and initialization have both succeeded.
+               if( !needs_reset( c ) ) {
+                  attach( c, false );
+               }
                return c;
             }
             m_owner->log_discard( *c );
@@ -347,6 +373,37 @@ namespace tao::pq
             m_slot.cancel();
             notification.changed = true;
          }
+      }
+
+      static auto needs_reset( const std::shared_ptr< pq::connection >& c ) noexcept -> bool
+      {
+         return std::get_deleter< deleter >( c )->needs_reset;
+      }
+
+      void begin_reset( const std::shared_ptr< pq::connection >& c )
+      {
+         internal::log_dispatch( m_snapshot, &log::connection_pool ).before( &log::connection_pool_t::reset, *m_owner, *c );
+         configure( *c, m_timeout, m_poll, m_snapshot );
+      }
+
+      void finish_reset( const std::shared_ptr< pq::connection >& c, const result& response )
+      {
+         if( response.status() != result_status::command_ok || response.command_tag() != "DISCARD ALL" ) {
+            throw result_error( "unexpected DISCARD ALL response" );
+         }
+         if( c.use_count() != 1 || !reusable( *c ) ) {
+            throw pq::error( "invalid connection after DISCARD ALL" );
+         }
+         m_owner->initialize_session( c );
+         attach( c, false );
+      }
+
+      void cancel_reset( std::shared_ptr< pq::connection >& c, log::connection_pool_t::create_t log::connection_pool_t::* event ) noexcept
+      {
+         m_owner->log_discard( *c );
+         c->invalidate();
+         c.reset();
+         cancel( event );
       }
 
       auto complete( std::shared_ptr< pq::connection > c ) -> std::shared_ptr< pq::connection >
@@ -376,6 +433,17 @@ namespace tao::pq
    {
       checkout_state request( shared_from_this() );
       if( auto c = request.acquire( mode ); c || mode == checkout::idle_only ) {
+         if( c && checkout_state::needs_reset( c ) ) {
+            try {
+               request.begin_reset( c );
+               const auto response = c->execute( "DISCARD ALL" );
+               request.finish_reset( c, response );
+            }
+            catch( ... ) {
+               request.cancel_reset( c, &log::connection_pool_t::reset_failed );
+               throw;
+            }
+         }
          return c;
       }
       try {
@@ -389,13 +457,14 @@ namespace tao::pq
 
    struct connection_pool_attempt::state
    {
-      connection_pool::checkout_state request;
+      std::optional< connection_pool::checkout_state > request;
       std::shared_ptr< connection > ready;
       std::optional< connection_attempt > pending;
+      std::shared_ptr< transaction > reset_query;
+      bool write = true;
+      bool polling = false;
 
-      explicit state( std::shared_ptr< connection_pool > pool )
-         : request( std::move( pool ) )
-      {}
+      state() = default;
 
       state( const state& ) = delete;
       state( state&& ) = delete;
@@ -404,23 +473,44 @@ namespace tao::pq
 
       ~state()
       {
+         if( !request ) {
+            return;
+         }
+         if( reset_query ) {
+            reset_query.reset();
+            request->cancel_reset( ready, &log::connection_pool_t::reset_abandoned );
+         }
          if( pending ) {
             pending.reset();
-            request.cancel( &log::connection_pool_t::create_abandoned );
+            request->cancel( &log::connection_pool_t::create_abandoned );
          }
       }
    };
 
    auto connection_pool::connection_start() -> connection_pool_attempt
    {
-      auto s = std::make_unique< connection_pool_attempt::state >( shared_from_this() );
-      s->ready = s->request.acquire( checkout::allow_creation );
+      auto s = std::make_shared< connection_pool_attempt::state >();
+      auto& request = s->request.emplace( shared_from_this() );
+      s->ready = request.acquire( checkout::allow_creation );
       if( !s->ready ) {
          try {
             s->pending.emplace( std::visit( []( const auto& info ) { return pq::connection::connect_start( info ); }, m_connection_info ) );
          }
          catch( ... ) {
-            s->request.cancel( &log::connection_pool_t::create_failed );
+            request.cancel( &log::connection_pool_t::create_failed );
+            throw;
+         }
+         notify_change();
+      }
+      else if( checkout_state::needs_reset( s->ready ) ) {
+         try {
+            request.begin_reset( s->ready );
+            s->reset_query = s->ready->direct();
+            s->reset_query->send( "DISCARD ALL" );
+         }
+         catch( ... ) {
+            s->reset_query.reset();
+            request.cancel_reset( s->ready, &log::connection_pool_t::reset_failed );
             throw;
          }
          notify_change();
@@ -428,7 +518,7 @@ namespace tao::pq
       return connection_pool_attempt( std::move( s ) );
    }
 
-   connection_pool_attempt::connection_pool_attempt( std::unique_ptr< state > s ) noexcept
+   connection_pool_attempt::connection_pool_attempt( std::shared_ptr< state > s ) noexcept
       : m_state( std::move( s ) )
    {}
 
@@ -438,7 +528,13 @@ namespace tao::pq
 
    auto connection_pool_attempt::interest() const -> socket_interest
    {
-      if( !m_state || !m_state->pending ) {
+      if( !m_state || m_state->polling || !m_state->request ) {
+         throw std::logic_error( "inactive connection pool attempt" );
+      }
+      if( m_state->reset_query ) {
+         return { m_state->ready->socket(), true, m_state->write };
+      }
+      if( !m_state->pending ) {
          throw std::logic_error( "pool checkout has no pending connection" );
       }
       return m_state->pending->interest();
@@ -446,27 +542,50 @@ namespace tao::pq
 
    auto connection_pool_attempt::poll() -> std::shared_ptr< connection >
    {
-      if( !m_state ) {
+      // Reset I/O callbacks can move or destroy the handle even on a pending poll.
+      const auto s = m_state;
+      if( !s || !s->request ) {
          throw std::logic_error( "inactive connection pool attempt" );
       }
-      // Consume before callbacks can re-enter poll() or destroy the attempt.
-      auto s = std::move( m_state );
-      if( !s->pending ) {
-         return std::move( s->ready );
-      }
-      try {
-         if( auto c = connection_pool::checkout_state::poll_connection( *s->pending ) ) {
-            s->pending.reset();
-            return s->request.complete( std::move( c ) );
+      const internal::recursion_guard guard( s->polling, "recursive pool checkout poll" );
+      if( s->reset_query ) {
+         try {
+            if( s->write ) {
+               s->write = s->ready->flush();
+            }
+            s->ready->consume_input();
+            const auto response = s->reset_query->try_get_result();
+            if( !response ) {
+               return {};
+            }
+            s->reset_query.reset();
+            s->request->finish_reset( s->ready, *response );
          }
-         m_state = std::move( s );
-         return {};
+         catch( ... ) {
+            s->reset_query.reset();
+            s->request->cancel_reset( s->ready, &log::connection_pool_t::reset_failed );
+            s->request.reset();
+            throw;
+         }
       }
-      catch( ... ) {
-         s->pending.reset();
-         s->request.cancel( &log::connection_pool_t::create_failed );
-         throw;
+      else if( s->pending ) {
+         try {
+            auto c = connection_pool::checkout_state::poll_connection( *s->pending );
+            if( !c ) {
+               return {};
+            }
+            s->pending.reset();
+            s->ready = s->request->complete( std::move( c ) );
+         }
+         catch( ... ) {
+            s->pending.reset();
+            s->request->cancel( &log::connection_pool_t::create_failed );
+            s->request.reset();
+            throw;
+         }
       }
+      s->request.reset();
+      return std::move( s->ready );
    }
 
    auto connection_pool::add_connection() -> bool

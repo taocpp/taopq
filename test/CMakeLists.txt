@@ -82,6 +82,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     result
     retry_transaction
     row
+    session_reset
     single_row_mode
     sql_diagnostics
     table_reader

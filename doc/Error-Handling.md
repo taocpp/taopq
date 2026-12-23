@@ -45,8 +45,9 @@ A failure while binding parameters occurs before the statement is sent. A result
 
 | Callback or operation | If it throws |
 |---|---|
+| [Pool session reset](Connection-Pool.md#resetting-sessions-on-checkout) | The pool discards the session and propagates the failure without retrying. With `discard_all`, `try_borrow()` throws `std::logic_error`. |
 | [Pool initialization](Connection-Pool.md#initializing-new-connections) | The pool discards the candidate and rethrows the original exception. |
-| [Pool validation](Connection-Pool.md#custom-validation) | The pool rejects the connection. A rejected new connection causes `tao::pq::error`. |
+| [Pool validation](Connection-Pool.md#custom-validation) | The pool rejects the connection. A rejected new or reinitialized connection causes `tao::pq::error`. |
 | [Pool maintenance notification](Connection-Pool.md#maintenance-notifications) | The pool reports the failure through logging and preserves the operation's outcome. |
 | [Logging](Connection.md#logging) | taoPQ suppresses the callback exception and continues the operation. |
 | [Server notice capture or handler](Connection.md#server-notices-and-warnings) | The connection saves the first failure for `take_notice_exception()`. A warning alone does not throw a SQL exception. |
@@ -429,7 +430,7 @@ Bound the number of attempts and the total waiting time. Database rollback canno
 
 When a [bounded connection pool](Connection-Pool.md#connection-limits) has no reusable connection and cannot reserve another slot, `connection()`, [`connection_start()`](Connection-Pool.md#nonblocking-checkout) and `execute()` throw `tao::pq::pool_exhausted`.
 This exception derives directly from `tao::pq::error` and has no SQLSTATE. The pool has not sent the requested statement.
-Release an existing checkout, use a connection you already hold, or use [`try_borrow()`](Connection-Pool.md#application-managed-creation) for an idle-only checkout that returns an empty pointer when none is available.
+Release an existing checkout, use a connection you already hold, or, with the default `preserve` policy, use [`try_borrow()`](Connection-Pool.md#application-managed-creation) for an idle-only checkout that returns an empty pointer when none is available.
 
 ## Connection Errors
 

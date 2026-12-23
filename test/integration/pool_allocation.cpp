@@ -132,6 +132,34 @@ namespace
       }
    }
 
+   void check_reset_allocation( const std::string& info )
+   {
+      for( const bool async : { false, true } ) {
+         const auto pool = tao::pq::connection_pool::create( info, { .max_connections = 1, .reset = tao::pq::session_reset::discard_all } );
+         const auto logger = std::make_shared< tao::pq::log >();
+         logger->connection_pool.reset.before = []( const auto&, const auto& ) {
+            // Fail the allocation of the direct transaction for DISCARD ALL.
+            allocations_before_failure = 0;
+         };
+         pool->set_log_handler( logger );
+         pool->connection().reset();
+         try {
+            if( async ) {
+               (void)pool->connection_start();
+            }
+            else {
+               (void)pool->connection();
+            }
+            TEST_FAILED;
+         }
+         catch( const std::bad_alloc& ) {
+            TEST_ASSERT( allocations_before_failure == -1 );
+            TEST_ASSERT( pool->statistics().total() == 0 );
+         }
+         TEST_ASSERT( pool->connection()->is_idle() );
+      }
+   }
+
    void check_parameter_allocation( tao::pq::connection& c )
    {
       const std::string text( 4096, 'x' );
@@ -240,6 +268,7 @@ auto main() -> int
 {
    const auto info = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
    check_connection_parameters( info );
+   check_reset_allocation( info );
    auto pool = tao::pq::connection_pool::create( info, { .max_connections = 1 } );
    int discarded = 0;
    const auto log = std::make_shared< tao::pq::log >();
