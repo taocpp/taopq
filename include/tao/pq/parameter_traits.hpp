@@ -31,6 +31,8 @@ namespace tao::pq
 
    namespace internal
    {
+      [[nodiscard]] auto encode_bytea( binary_view bytes ) -> std::string;
+
       // helper for arrays
       void array_append( std::string& buffer, std::string_view data );
 
@@ -288,15 +290,15 @@ namespace tao::pq
    struct parameter_traits< std::span< const std::byte, Extent > >
    {
    private:
-      const std::span< const std::byte, Extent > m_v;
+      std::string m_v;
 
    public:
-      explicit parameter_traits( const std::span< const std::byte, Extent > v ) noexcept
-         : m_v( v )
+      explicit parameter_traits( const std::span< const std::byte, Extent > v )
+         : m_v( internal::encode_bytea( v ) )
       {}
 
       static constexpr std::size_t columns = 1;
-      static constexpr bool self_contained = false;
+      static constexpr bool self_contained = true;
 
       template< std::size_t I >
       [[nodiscard]] static constexpr auto type() noexcept -> oid
@@ -305,40 +307,29 @@ namespace tao::pq
       }
 
       template< std::size_t I >
-      [[nodiscard]] constexpr auto value() const noexcept -> const char*
+      [[nodiscard]] auto value() const noexcept -> const char*
       {
-         return m_v.empty() ? "" : reinterpret_cast< const char* >( m_v.data() );
+         return m_v.c_str();
       }
 
       template< std::size_t I >
-      [[nodiscard]] constexpr auto length() const -> int
+      [[nodiscard]] static constexpr auto length() noexcept -> int
       {
-         return internal::checked_parameter_length( m_v.size() );
+         return 0;
       }
 
       template< std::size_t I >
       [[nodiscard]] static constexpr auto format() noexcept -> int
       {
-         return 1;
+         return 0;
       }
 
       template< std::size_t I >
       void element( std::string& data ) const
       {
-         // generate bytea hex format
-         constexpr char hex[] = "0123456789abcdef";
-         auto pos = data.size();
-         data.resize_and_overwrite( pos + 3 + ( 2 * m_v.size() ), [ & ]( char* buf, std::size_t buf_size ) noexcept {
-            buf[ pos++ ] = '\\';
-            buf[ pos++ ] = '\\';
-            buf[ pos++ ] = 'x';
-            for( const auto c : m_v ) {
-               const auto byte = std::to_integer< unsigned char >( c );
-               buf[ pos++ ] = hex[ byte >> 4 ];
-               buf[ pos++ ] = hex[ byte & 15 ];
-            }
-            return buf_size;
-         } );
+         // Array and COPY input each consume one level of backslash escaping.
+         data += '\\';
+         data += m_v;
       }
 
       template< std::size_t I >
@@ -404,7 +395,7 @@ namespace tao::pq
       using typename internal::parameter_holder< T >::result_t;
 
       // Storing a conversion result by value does not extend the lifetime of a view.
-      static constexpr bool self_contained = parameter_traits< result_t >::self_contained || std::same_as< result_t, std::string > || std::same_as< result_t, binary >;
+      static constexpr bool self_contained = parameter_traits< result_t >::self_contained || std::same_as< result_t, std::string >;
 
       explicit parameter_traits( const T& t ) noexcept( noexcept( internal::parameter_holder< T >( t ),
                                                                   parameter_traits< result_t >( internal::parameter_holder< T >::result ) ) )

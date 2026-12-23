@@ -10,6 +10,7 @@
 #include <charconv>
 #include <cstddef>
 #include <iterator>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -26,6 +27,14 @@ namespace tao::pq::internal
          throw std::length_error( "parameter length exceeds integer range" );
       }
       return static_cast< int >( size );
+   }
+
+   [[nodiscard]] constexpr auto checked_bytea_length( const std::size_t size ) -> std::size_t
+   {
+      if( size > ( std::numeric_limits< int >::max() - 2 ) / 2 ) {
+         throw std::length_error( "encoded bytea parameter exceeds integer range" );
+      }
+      return 2 + 2 * size;
    }
 
    inline void validate_parameter_lengths( const std::size_t count, const char* const values[], const int lengths[], const int formats[] )

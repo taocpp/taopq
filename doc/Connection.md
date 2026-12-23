@@ -706,10 +706,11 @@ The `send_query.before` and `send_query_prepared.before` callbacks receive param
 
 For a non-null value, `formats[i] == 0` indicates a zero-terminated text string. Ignore `lengths[i]` in this case.
 This includes [string parameters](Parameter-Type-Conversion.md#string-parameters) supplied as character arrays, `char*`, `const char*`, `std::string` or `std::string_view`.
-Binary-format values use exactly `lengths[i]` bytes and may contain embedded zeros or lack a terminator.
+[Byte vectors and spans](Binary-Data.md#binary-parameters) also use text format. Their values contain the complete hexadecimal representation, including the `\x` prefix.
+Custom binary-format values use exactly `lengths[i]` bytes and may contain embedded zeros or lack a terminator.
 
 The [logging example](../test/integration/log.cpp) quotes text-format values and reports only byte counts for binary-format values.
-Loggers following this pattern now print the contents of C++ strings and views where they previously printed byte counts. Omit or redact sensitive values before writing application logs.
+Loggers following this pattern now print the contents of C++ strings, string views, byte vectors and byte spans where they previously printed byte counts. Omit or redact sensitive values before writing application logs.
 
 ### Received Notifications
 

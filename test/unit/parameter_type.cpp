@@ -26,6 +26,7 @@
 #include <tao/pq/internal/gen.hpp>
 #include <tao/pq/internal/parameter_traits_helper.hpp>
 
+using tao::pq::internal::checked_bytea_length;
 using tao::pq::internal::checked_parameter_length;
 using tao::pq::internal::is_valid_array_delimiter;
 
@@ -374,6 +375,12 @@ struct tao::pq::parameter_traits< invalid_length >
    {}
 
    template< std::size_t I >
+   [[nodiscard]] static constexpr auto format() noexcept -> int
+   {
+      return 1;
+   }
+
+   template< std::size_t I >
    [[nodiscard]] static constexpr auto length() noexcept -> int
    {
       return -1;
@@ -433,6 +440,17 @@ auto main() -> int
 
    {
       constexpr auto max_length = static_cast< std::size_t >( std::numeric_limits< int >::max() );
+      constexpr auto max_bytes = ( max_length - 2 ) / 2;
+      static_assert( checked_bytea_length( 0 ) == 2 );
+      static_assert( checked_bytea_length( max_bytes ) == max_length - 1 );
+      for( const auto size : { max_bytes + 1, std::numeric_limits< std::size_t >::max() } ) {
+         try {
+            std::ignore = checked_bytea_length( size );
+            TEST_FAILED;
+         }
+         catch( const std::length_error& ) {
+         }
+      }
       for( const auto size : { max_length + 1, std::numeric_limits< std::size_t >::max() } ) {
          try {
             std::ignore = checked_parameter_length( size );
@@ -474,7 +492,9 @@ auto main() -> int
          TEST_ASSERT( traits.template type< 0 >() == tao::pq::oid::bytea );
          TEST_ASSERT( traits.template value< 0 >() != nullptr );
          TEST_ASSERT( traits.template length< 0 >() == 0 );
-         TEST_ASSERT( traits.template format< 0 >() == 1 );
+         TEST_ASSERT( traits.template format< 0 >() == 0 );
+         TEST_ASSERT( std::string_view( traits.template value< 0 >() ) == "\\x" );
+         static_assert( parameter_traits< T >::self_contained );
       };
       check_empty( tao::pq::binary_view{} );
       check_empty( std::span< std::byte, 0 >{} );
@@ -482,6 +502,15 @@ auto main() -> int
       check_empty( bytes );
       bytes.reserve( 1 );
       check_empty( bytes );
+
+      std::byte source[] = { std::byte{ 0 }, std::byte{ 0xff } };
+      const parameter_traits< std::span< std::byte, 2 > > owned{ std::span( source ) };
+      source[ 0 ] = std::byte{ 1 };
+      TEST_ASSERT( std::string_view( owned.value< 0 >() ) == "\\x00ff" );
+      std::string encoded = "prefix";
+      owned.element< 0 >( encoded );
+      owned.copy_to< 0 >( encoded );
+      TEST_ASSERT( encoded == "prefix\\\\x00ff\\\\x00ff" );
    }
 
    {

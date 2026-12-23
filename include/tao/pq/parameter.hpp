@@ -16,7 +16,6 @@
 
 #include <libpq-fe.h>
 
-#include <tao/pq/binary.hpp>
 #include <tao/pq/internal/parameter_traits_helper.hpp>
 #include <tao/pq/parameter_traits.hpp>
 
@@ -135,7 +134,7 @@ namespace tao::pq
             fill( *traits, indices );
             m_params[ m_pos++ ] = std::move( traits );
          }
-         else if constexpr( std::same_as< A, std::string > || std::same_as< A, binary > ) {
+         else if constexpr( std::same_as< A, std::string > ) {
             auto storage = std::make_shared< D >( std::forward< A >( a ) );
             fill( traits_t( *storage ), indices );
             m_params[ m_pos++ ] = std::move( storage );

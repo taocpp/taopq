@@ -8,6 +8,7 @@
 #include <charconv>
 #include <cmath>
 #include <concepts>
+#include <cstddef>
 #include <limits>
 #include <locale>
 #include <span>
@@ -38,6 +39,23 @@ namespace tao::pq::internal
       }
 
    }  // namespace
+
+   auto encode_bytea( const binary_view bytes ) -> std::string
+   {
+      std::string result;
+      result.resize_and_overwrite( checked_bytea_length( bytes.size() ), [ bytes ]( char* buffer, std::size_t size ) noexcept {
+         constexpr char hex[] = "0123456789abcdef";
+         *buffer++ = '\\';
+         *buffer++ = 'x';
+         for( const auto c : bytes ) {
+            const auto byte = std::to_integer< unsigned char >( c );
+            *buffer++ = hex[ byte >> 4 ];
+            *buffer++ = hex[ byte & 15 ];
+         }
+         return size;
+      } );
+      return result;
+   }
 
    template< typename T >
    void format_floating_point( const std::span< char > buffer, const T value )

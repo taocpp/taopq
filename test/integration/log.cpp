@@ -904,9 +904,9 @@ namespace
          TEST_ASSERT( output.starts_with( prefix ) );
          TEST_ASSERT( output.ends_with( "  parameter[0]=NULL\n"
                                         "  parameter[1]=\"NULL\"\n"
-                                        "  parameter[2]=<binary, 3 bytes>\n"
+                                        "  parameter[2]=\"\\\\x610062\"\n"
                                         "  parameter[3]=\"xy\"\n"
-                                        "  parameter[4]=<binary, 0 bytes>\n"
+                                        "  parameter[4]=\"\\\\x\"\n"
                                         "  parameter[5]=NULL\n" ) );
       };
       check( sql, "send_query(" );

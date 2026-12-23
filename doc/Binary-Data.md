@@ -17,10 +17,31 @@ As no single C++ data type suits all cases for binary data, we support several o
 We mostly represent binary data with `tao::pq::binary` and `tao::pq::binary_view`.
 `tao::pq::binary` owns its bytes in a `std::vector<std::byte>`. `tao::pq::binary_view` is a read-only `std::span<const std::byte>`.
 
+## Binary parameters
+
+Pass a `tao::pq::binary` or `tao::pq::binary_view` to bind a PostgreSQL `bytea` value. Mutable and read-only byte spans of any extent are supported.
+An empty vector or span represents an empty value. Use `tao::pq::null` or a disengaged optional for SQL NULL.
+
+```c++
+const auto id = conn->prepare( "echo_bytes", "SELECT $1::bytea" );
+const std::string input( "a\0b", 3 );
+const auto result = conn->execute( id, tao::pq::to_binary_view( input ) ).as< tao::pq::binary >();
+```
+
+The parameter traits read the input during conversion and own a NUL-terminated hexadecimal string.
+The three bytes in this example become `\x610062`. Conversion can allocate and uses two characters per byte plus the two-character prefix.
+Keep the input valid and unchanged through conversion. [Dynamic parameters](Statement.md#dynamic-parameters) retain the encoded value at binding time.
+
+Ordinary SQL specifies the `bytea` type explicitly. For [prepared statements](Statement.md#prepared-statements), PostgreSQL uses the parameter type established during preparation. Use `$1::bytea` when the SQL context leaves the type unclear.
+Arrays and typed COPY escape the leading backslash for their respective input formats. [Raw COPY](Bulk-Transfer.md#writing-raw-data) sends the supplied bytes directly.
+
+**Migration** — Earlier versions sent byte vectors and spans using libpq's binary format. An incompatible prepared statement could interpret the bytes as a binary integer or boolean.
+The new text representation prevents that interpretation. PostgreSQL still accepts the hexadecimal string for a prepared `text` parameter, and types such as `integer` and `boolean` reject it as invalid input.
+Check the [encoded size limit](Parameter-Type-Conversion.md#parameter-lengths) and review any [parameter logging](Connection.md#logging-query-parameters).
+
 ## Passing Binary Data
 
-When you pass binary data to taoPQ, we only require a view to be passed.
-As a view is a non-owning data type, constructing an instance of it is cheap.
+Creating a view borrows the original storage. The view itself performs no encoding.
 
 If you need to pass other data types, you can create a binary view using
 

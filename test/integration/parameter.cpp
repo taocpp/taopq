@@ -19,23 +19,40 @@
 
 #include <tao/pq.hpp>
 
-struct invalid_binary_length
-{};
+struct custom_binary
+{
+   int length = -1;
+};
 
 template<>
-struct tao::pq::parameter_traits< invalid_binary_length >
+struct tao::pq::parameter_traits< custom_binary >
    : tao::pq::parameter_traits< tao::pq::binary_view >
 {
-   static constexpr bool self_contained = true;
+   // Exercise the length-based copy for custom binary bindings.
+   static constexpr bool self_contained = false;
+   int size;
 
-   explicit parameter_traits( invalid_binary_length /*unused*/ )
-      : tao::pq::parameter_traits< tao::pq::binary_view >( tao::pq::to_binary_view( "abc", 3 ) )
+   explicit parameter_traits( const custom_binary v )
+      : tao::pq::parameter_traits< tao::pq::binary_view >( tao::pq::to_binary_view( "a\0b", 3 ) ),
+        size( v.length )
    {}
 
    template< std::size_t I >
-   [[nodiscard]] static constexpr auto length() noexcept -> int
+   [[nodiscard]] static constexpr auto value() noexcept -> const char*
    {
-      return -1;
+      return "a\0b";
+   }
+
+   template< std::size_t I >
+   [[nodiscard]] static constexpr auto format() noexcept -> int
+   {
+      return 1;
+   }
+
+   template< std::size_t I >
+   [[nodiscard]] constexpr auto length() const noexcept -> int
+   {
+      return size;
    }
 };
 
@@ -85,12 +102,16 @@ namespace
       }
 
       {
+         const auto raw = conn->prepare( "custom_binary", "SELECT encode($1::bytea, 'hex')" );
+         TEST_ASSERT( conn->execute( raw, custom_binary{ 3 } ).as< std::string >() == "610062" );
+         TEST_ASSERT( conn->execute( raw, tao::pq::parameter( custom_binary{ 3 } ) ).as< std::string >() == "610062" );
+
          const auto sql = "SELECT $1::int, $2::text";
          const auto check_lengths = conn->prepare( "check_lengths", sql );
          const auto tr = conn->transaction();
          const auto check = [ & ]( const auto& statement ) {
             try {
-               tr->execute( statement, 1, invalid_binary_length{} );
+               tr->execute( statement, 1, custom_binary{} );
                TEST_FAILED;
             }
             catch( const std::length_error& ) {
@@ -100,8 +121,8 @@ namespace
          check( check_lengths );
 
          tao::pq::parameter< 3 > params( 42 );
-         TEST_THROWS( params.bind( 1, invalid_binary_length{} ) );
-         TEST_THROWS( params.reset( 2, invalid_binary_length{} ) );
+         TEST_THROWS( params.bind( 1, custom_binary{} ) );
+         TEST_THROWS( params.reset( 2, custom_binary{} ) );
          TEST_ASSERT( params.size() == 1 );
          TEST_ASSERT( tr->execute( "SELECT $1::int", params ).as< int >() == 42 );
          tr->commit();

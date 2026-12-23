@@ -6,6 +6,7 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <string>
@@ -106,12 +107,70 @@ namespace
       pipeline->finish();
    }
 
+   void check_binary_parameters( tao::pq::connection& conn )
+   {
+      tao::pq::binary bytes;
+      for( unsigned i = 0; i < 256; ++i ) {
+         bytes.push_back( static_cast< std::byte >( i ) );
+      }
+      const auto sql = "SELECT $1::bytea";
+      const auto id = conn.prepare( "parse_bytea", sql );
+      const tao::pq::binary_view view = bytes;
+      const tao::pq::parameter params( view );
+      const auto check = [ & ]( const auto& statement ) {
+         TEST_ASSERT( conn.execute( statement, bytes ).template as< tao::pq::binary >() == bytes );
+         TEST_ASSERT( conn.execute( statement, view ).template as< tao::pq::binary >() == bytes );
+         TEST_ASSERT( conn.execute( statement, params ).template as< tao::pq::binary >() == bytes );
+         using nullable = std::optional< tao::pq::binary >;
+         TEST_ASSERT( !conn.execute( statement, nullable{} ).template as< nullable >() );
+         TEST_ASSERT( conn.execute( statement, nullable( bytes ) ).template as< tao::pq::binary >() == bytes );
+         TEST_ASSERT( conn.execute( statement, tao::pq::binary_view{} ).template as< nullable >() == tao::pq::binary{} );
+      };
+      check( sql );
+      check( id );
+
+      const auto text = conn.prepare( "bytea_as_text", "SELECT $1::text" );
+      const auto digits = tao::pq::to_binary( "1234", 4 );
+      TEST_ASSERT( conn.execute( text, digits ).as< std::string >() == "\\x31323334" );
+      const auto reject = [ & ]( const auto& statement, const auto& value ) {
+         try {
+            conn.execute( statement, value );
+            TEST_FAILED;
+         }
+         catch( const tao::pq::invalid_text_representation& e ) {
+            TEST_ASSERT( e.sqlstate == "22P02" );
+         }
+      };
+      // Binary input used to silently produce true and 825373492 respectively.
+      reject( conn.prepare( "bytea_as_bool", "SELECT $1::boolean" ), tao::pq::to_binary_view( "0", 1 ) );
+      reject( conn.prepare( "bytea_as_int", "SELECT $1::integer" ), tao::pq::parameter( digits ) );
+
+      const auto pipeline = conn.pipeline();
+      pipeline->send( id, params );
+      pipeline->send( text, digits );
+      pipeline->sync();
+      TEST_ASSERT( pipeline->get_result().as< tao::pq::binary >() == bytes );
+      TEST_ASSERT( pipeline->get_result().as< std::string >() == "\\x31323334" );
+      pipeline->consume_sync();
+      pipeline->finish();
+
+      conn.execute( "CREATE TEMP TABLE binary_copy (value bytea, items bytea[])" );
+      const std::vector< tao::pq::binary > items{ bytes, {} };
+      tao::pq::table_writer writer( conn.direct(), "COPY binary_copy FROM STDIN" );
+      writer.insert( view, items );
+      TEST_ASSERT( writer.commit() == 1 );
+      const auto row = conn.execute( "SELECT value, items FROM binary_copy" ).tuple< tao::pq::binary, std::vector< tao::pq::binary > >();
+      TEST_ASSERT( std::get< 0 >( row ) == bytes );
+      TEST_ASSERT( std::get< 1 >( row ) == items );
+   }
+
    void run()
    {
       const auto info = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       const auto conn = tao::pq::connection::create( info );
       check_deallocate( *conn );
       check_text_parameters( *conn );
+      check_binary_parameters( *conn );
       const auto begin = conn->prepare( "BEGIN", "SELECT 42" );
       TEST_ASSERT( begin.name() == "BEGIN" );
 

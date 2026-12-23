@@ -209,7 +209,8 @@ params.reset( name );
 connection->execute( "SELECT $1", params );  // Sends Tom.
 ```
 
-Capturing a view copies its data. For large buffers, you can transfer ownership by moving a `std::string` or `tao::pq::binary` into the list.
+Capturing a view copies its data. You can transfer ownership of a large `std::string` by moving it into the list.
+[Binary parameters](Binary-Data.md#binary-parameters) always store an owned hexadecimal encoding, even when passed an rvalue byte vector.
 Dynamic parameters preserve the [SQL type and NULL behavior](Parameter-Type-Conversion.md#null) of the original conversion.
 
 ## Multi-Query Commands
