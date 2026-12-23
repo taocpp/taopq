@@ -80,8 +80,20 @@ The choice is made at compile time. Failed conversions are never retried with a 
 Run `ctest --preset dev -R '^floating_point_parameters$' -V` against the test database.
 This [integration test](../test/integration/floating_point_parameters.cpp) checks array cardinality and values, dynamic bindings and typed COPY using PostgreSQL comparisons.
 It also reads decimal results into all three floating-point types, rejects decimal commas and leading plus signs, and accepts positive exponent signs.
-It runs in a separate process with the C numeric locale and repeats with a decimal-comma locale when available.
-The verbose output identifies the selected locale or reports that only the C locale ran.
+It reads arrays back through ordinary results and typed COPY. Round trips through PostgreSQL `text` check signed zero and precision without rounding `long double` to `float8`.
+
+The test runs in a separate process with the C numeric locale and repeats with a decimal-comma locale when available.
+It checks that successful and failed conversions preserve `LC_NUMERIC`.
+On POSIX systems with a decimal-comma locale, two threads also format and parse values concurrently with different numeric locales.
+
+Verbose output identifies the selected locale or reports that only the C locale ran.
+Set `TAOPQ_TEST_NUMERIC_LOCALE` to require a specific installed decimal-comma locale.
+The test fails if the locale is unavailable or uses another decimal separator.
+Linux CI requires this check with both libstdc++ and libc++.
+
+```sh
+TAOPQ_TEST_NUMERIC_LOCALE=de_DE.UTF-8 ctest --preset dev -R '^floating_point_parameters$' -V
+```
 
 ### Checking standard library support
 

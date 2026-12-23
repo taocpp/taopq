@@ -84,4 +84,5 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
 
   find_package(Threads REQUIRED)
   target_link_libraries(taopq_test_connection_pool PRIVATE Threads::Threads)
+  target_link_libraries(taopq_test_floating_point_parameters PRIVATE Threads::Threads)
 endif()
