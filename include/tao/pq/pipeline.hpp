@@ -23,6 +23,8 @@ namespace tao::pq
 
       friend class transaction;
 
+      void finish_impl();
+
       // pass-key idiom
       class private_key final
       {

@@ -22,12 +22,12 @@ namespace tao::pq
    pipeline::~pipeline()
    {
       try {
-         finish();
+         finish_impl();
       }
       catch( ... ) {
          // Never send a sync implicitly. Queued work may have side effects.
          m_connection->invalidate();
-         internal::log_dispatch( m_connection->log_handler(), &log::pipeline ).invoke( &log::pipeline_t::destructor_finish_failed, *this );
+         internal::log_dispatch( m_connection->log_handler(), &log::pipeline ).cleanup( *m_connection, &log::pipeline_t::destructor_finish_failed, *this );
          current_transaction() = m_previous.get();
       }
    }
@@ -41,6 +41,7 @@ namespace tao::pq
 
    void pipeline::sync()
    {
+      const auto keep_alive = shared_from_this();
       check_current_transaction();
       connection()->pipeline_sync();
    }
@@ -51,6 +52,12 @@ namespace tao::pq
    }
 
    void pipeline::finish()
+   {
+      const auto keep_alive = shared_from_this();
+      finish_impl();
+   }
+
+   void pipeline::finish_impl()
    {
       if( m_previous ) {
          check_current_transaction();

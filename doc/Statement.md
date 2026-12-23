@@ -47,6 +47,10 @@ For example, a callback that captures a borrowed SQL string by reference must le
 When binding parameters, avoid moving from a string that also supplies borrowed SQL or another borrowed argument.
 Parameter binding may consume the string before taoPQ has finished reading the other argument.
 
+taoPQ checks the current transaction before converting parameters for submission.
+During conversion, including `to_taopq()`, [protocol operations on the same connection](Connection.md#callback-reentrancy) throw `std::logic_error`.
+If conversion throws, taoPQ propagates the exception without sending the statement. Building a standalone parameter list and converting a completed result do not establish this guard.
+
 Temporary statements are safe. You can reuse a buffer as soon as `send()` returns, even before pipeline synchronization or result retrieval.
 For COPY, the statement is needed only until the reader or writer constructor returns.
 

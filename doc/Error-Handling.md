@@ -51,6 +51,7 @@ A failure while binding parameters occurs before the statement is sent. A result
 | Custom polling | The exception normally propagates. During [commit](#taopqtransaction_outcome_unknown), an uncertain outcome nests the original exception. Cleanup after a confirmed outcome preserves that outcome. |
 | [Destructor cleanup](Connection.md#failure-and-cleanup-events) | Cleanup failures are suppressed and can be observed through the corresponding logging callbacks. |
 
+A [prohibited operation from a callback](Connection.md#callback-reentrancy), including replacement of an executing polling function, throws `std::logic_error` inside that callback.
 These rules apply to the operation in which the exception occurs. For example, a conversion failure inside pool initialization reaches the caller, while one inside a logging callback is suppressed.
 
 ## Operational failures

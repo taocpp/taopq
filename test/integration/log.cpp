@@ -118,7 +118,7 @@ namespace
          TEST_ASSERT( &c == &conn );
          TEST_ASSERT( events.empty() );
          events.emplace_back( "before" );
-         TEST_ASSERT( !c.is_busy() );
+         TEST_THROWS( c.is_busy() );
       };
       conn.set_log_handler( std::make_shared< const tao::pq::log >( config ) );
       TEST_ASSERT( !conn.is_busy() );
@@ -151,7 +151,7 @@ namespace
       config.connection.is_busy.result = [ & ]( const auto& c, int result ) {
          TEST_ASSERT( result == 0 );
          TEST_ASSERT( ++calls == 1 );
-         TEST_ASSERT( !c.is_busy() );
+         TEST_THROWS( c.is_busy() );
          throw std::runtime_error( "logging failed" );
       };
       first->set_log_handler( std::make_shared< const tao::pq::log >( config ) );
@@ -166,7 +166,12 @@ namespace
       config.connection.is_busy.result = [ & ]( const auto& c, int ) {
          observed.push_back( &c );
          TEST_ASSERT( observed.size() <= 2 );
-         TEST_ASSERT( !( &c == first.get() ? second : first )->is_busy() );
+         if( &c == first.get() ) {
+            TEST_ASSERT( !second->is_busy() );
+         }
+         else {
+            TEST_THROWS( first->is_busy() );
+         }
       };
       const auto shared = std::make_shared< const tao::pq::log >( config );
       first->set_log_handler( shared );
@@ -174,7 +179,7 @@ namespace
       TEST_ASSERT( !first->is_busy() );
       TEST_ASSERT( observed == std::vector< const tao::pq::connection* >{ first.get(), second.get() } );
 
-      // A failing nested callback must leave only the outer callback suppressed.
+      // A failed callback on the second connection leaves the first one guarded.
       observed.clear();
       config.connection.is_busy.result = [ & ]( const auto& c, int ) {
          observed.push_back( &c );
@@ -183,7 +188,7 @@ namespace
             throw std::runtime_error( "nested logging failed" );
          }
          TEST_ASSERT( !second->is_busy() );
-         TEST_ASSERT( !c.is_busy() );
+         TEST_THROWS( c.is_busy() );
          TEST_ASSERT( !second->is_busy() );
       };
       const auto nested = std::make_shared< const tao::pq::log >( config );
@@ -193,21 +198,18 @@ namespace
       TEST_ASSERT( !second->is_busy() );
       TEST_ASSERT( observed == std::vector< const tao::pq::connection* >{ first.get(), second.get(), second.get(), second.get() } );
 
-      // Suppress only the active phase. The nested flush still runs and logs its result.
+      // Recursive protocol operations are rejected before invoking another callback.
       std::vector< std::string > events;
       config.connection.flush.before = [ & ]( const auto& c ) {
          TEST_ASSERT( events.empty() );
          events.emplace_back( "before" );
-         TEST_ASSERT( !c.is_busy() );
-      };
-      config.connection.is_busy.result = [ & ]( const auto&, int ) {
-         events.emplace_back( "busy" );
-         TEST_ASSERT( !first->flush() );
+         TEST_THROWS( c.is_busy() );
+         TEST_THROWS( first->flush() );
       };
       config.connection.flush.result = [ & ]( const auto&, int ) { events.emplace_back( "result" ); };
       first->set_log_handler( std::make_shared< const tao::pq::log >( config ) );
       TEST_ASSERT( !first->flush() );
-      TEST_ASSERT( events == std::vector< std::string >{ "before", "busy", "result", "result" } );
+      TEST_ASSERT( events == std::vector< std::string >{ "before", "result" } );
 
       int borrows = 0;
       config.connection_pool.borrow = [ & ]( const auto&, const auto& ) {

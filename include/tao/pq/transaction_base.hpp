@@ -16,6 +16,7 @@
 
 #include <libpq-fe.h>
 
+#include <tao/pq/internal/callback_guard.hpp>
 #include <tao/pq/internal/gen.hpp>
 #include <tao/pq/internal/parameter_traits_helper.hpp>
 #include <tao/pq/internal/poll.hpp>
@@ -55,6 +56,22 @@ namespace tao::pq
       void check_current_transaction() const;
       [[nodiscard]] auto operation_deadline() const -> internal::deadline;
       [[nodiscard]] auto get_result_impl( internal::deadline end ) -> result;
+
+      template< parameter_type... As >
+      void send_impl( const internal::statement statement, As&&... as )
+      {
+         check_current_transaction();
+         if constexpr( sizeof...( As ) == 0 ) {
+            bind_and_send( statement );
+         }
+         else {
+            const internal::callback_guard guard( *m_connection );
+            bind_and_send( statement, std::forward< As >( as )... );
+         }
+      }
+
+   private:
+      void check_order() const;
 
       void send_params( const internal::statement statement,
                         const int n_params,
@@ -111,35 +128,35 @@ namespace tao::pq
 
 #endif
 
-      void send_impl( const internal::statement statement )
+      void bind_and_send( const internal::statement statement )
       {
          send_params( statement, 0, nullptr, nullptr, nullptr, nullptr );
       }
 
       template< parameter_type_direct... As >
          requires internal::valid_parameter_count< As... >
-      void send_impl( const internal::statement statement, As&&... as )
+      void bind_and_send( const internal::statement statement, As&&... as )
       {
          send_traits( statement, parameter_traits< std::decay_t< As > >( std::forward< As >( as ) )... );
       }
 
       template< parameter_type... As >
          requires( parameter_type_dynamic< As > || ... )
-      void send_impl( const internal::statement statement, As&&... as )
+      void bind_and_send( const internal::statement statement, As&&... as )
       {
          const parameter< PQ_QUERY_PARAM_MAX_LIMIT > p( std::forward< As >( as )... );
-         send_impl( statement, p );
+         bind_and_send( statement, p );
       }
 
       template< parameter_type_dynamic A >
-      void send_impl( const internal::statement statement, A&& p )
+      void bind_and_send( const internal::statement statement, A&& p )
       {
          // Logging callbacks may reset or replace the caller's list before libpq reads it.
          if( const auto storage = p.m_storage ) {
             send_params( statement, static_cast< int >( storage->size() ), storage->types.data(), storage->values.data(), storage->lengths.data(), storage->formats.data() );
          }
          else {
-            send_impl( statement );
+            bind_and_send( statement );
          }
       }
 
@@ -153,6 +170,7 @@ namespace tao::pq
          requires internal::valid_parameter_count< As... >
       void send( S&& statement, As&&... as )
       {
+         const auto keep_alive = shared_from_this();
          const internal::checked_statement checked( statement );
          send_impl( checked.get(), std::forward< As >( as )... );
       }

@@ -49,6 +49,8 @@
     * [Per Channel Handlers](Connection.md#per-channel-handlers)
     * [Asynchronous Notifications](Connection.md#asynchronous-notifications)
     * [Event Loop](Connection.md#event-loop)
+  * [Callback reentrancy](Connection.md#callback-reentrancy)
+  * [Logging](Connection.md#logging)
   * [Customizable `poll()`-callback](Connection.md#customizable-poll-callback)
   * [Underlying Connection Pointer](Connection.md#underlying-connection-pointer)
     * [Native protocol tracing](Connection.md#native-protocol-tracing)

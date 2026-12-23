@@ -29,11 +29,16 @@ namespace tao::pq
       return m_connection->m_current_transaction;
    }
 
-   void transaction_base::check_current_transaction() const
+   void transaction_base::check_order() const
    {
       if( !m_connection || this != current_transaction() ) {
          throw std::logic_error( "invalid transaction order" );
       }
+   }
+
+   void transaction_base::check_current_transaction() const
+   {
+      check_order();
       m_connection->check_not_dispatching();
    }
 
@@ -44,12 +49,14 @@ namespace tao::pq
                                        const int lengths[],
                                        const int formats[] )
    {
-      check_current_transaction();
+      // Binding may run user code. Recheck ownership while the conversion guard is active.
+      check_order();
       m_connection->send_params( statement, n_params, types, values, lengths, formats );
    }
 
    void transaction_base::set_single_row_mode()
    {
+      const auto keep_alive = shared_from_this();
       check_current_transaction();
       const auto set_mode = [ & ] { return PQsetSingleRowMode( m_connection->underlying_raw_ptr() ); };
       const auto result = internal::connection_log( m_connection->log_handler() ).call( &log::connection_t::set_single_row_mode, *m_connection, set_mode );
@@ -61,6 +68,7 @@ namespace tao::pq
 
    void transaction_base::set_chunk_mode( const int rows )
    {
+      const auto keep_alive = shared_from_this();
       check_current_transaction();
       const auto set_mode = [ & ] { return PQsetChunkedRowsMode( m_connection->underlying_raw_ptr(), rows ); };
       const auto result = internal::connection_log( m_connection->log_handler() ).call( &log::connection_t::set_chunk_mode, *m_connection, set_mode, rows );
@@ -72,6 +80,7 @@ namespace tao::pq
 
    auto transaction_base::get_result( const std::chrono::steady_clock::time_point start ) -> result
    {
+      const auto keep_alive = shared_from_this();
       check_current_transaction();
       return get_result_impl( m_connection->operation_deadline( start ) );
    }
@@ -84,7 +93,6 @@ namespace tao::pq
 
    auto transaction_base::get_result_impl( const internal::deadline end ) -> result
    {
-      const auto keep_alive = shared_from_this();
       check_current_transaction();
       auto result = m_connection->get_result( end );
       if( !result ) {

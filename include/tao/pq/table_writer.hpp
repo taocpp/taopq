@@ -16,6 +16,7 @@
 #include <utility>
 
 #include <tao/pq/binary.hpp>
+#include <tao/pq/internal/callback_guard.hpp>
 #include <tao/pq/internal/gen.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/internal/statement.hpp>
@@ -49,7 +50,6 @@ namespace tao::pq
          ( ( std::get< Os >( tuple ).template copy_to< Is >( m_buffer ), m_buffer += '\t' ), ... );
 #endif
          m_buffer.back() = '\n';
-         write_data( m_buffer );
       }
 
       template< typename... Ts >
@@ -116,7 +116,11 @@ namespace tao::pq
       {
          const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
          check_insert( ( parameter_traits< std::decay_t< As > >::columns + ... ) );
-         insert_traits( parameter_traits< std::decay_t< As > >( std::forward< As >( as ) )... );
+         {
+            const internal::callback_guard guard( *m_transaction->connection() );
+            insert_traits( parameter_traits< std::decay_t< As > >( std::forward< As >( as ) )... );
+         }
+         write_data( m_buffer );
       }
 
       auto commit() -> std::size_t;

@@ -31,6 +31,7 @@
 #include <tao/pq/error_context_visibility.hpp>
 #include <tao/pq/error_verbosity.hpp>
 #include <tao/pq/exception.hpp>
+#include <tao/pq/internal/callback_guard.hpp>
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/poll.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
@@ -46,6 +47,11 @@ namespace tao::pq
 {
    namespace internal
    {
+      callback_guard::callback_guard( const connection& c ) noexcept
+         : m_active( c.m_dispatching ),
+           m_previous( std::exchange( m_active, true ) )
+      {}
+
       class transaction_base
          : public transaction
       {
@@ -275,7 +281,7 @@ namespace tao::pq
    void connection::dispatch_notices( const std::span< const pq::notice > notices ) const noexcept
    {
       // Explicit notification reads already hold the same guard.
-      const bool previous = std::exchange( m_dispatching, true );
+      const internal::callback_guard guard( *this );
       for( const auto& n : notices ) {
          if( !m_pgconn ) {
             break;
@@ -299,7 +305,6 @@ namespace tao::pq
             }
          }
       }
-      m_dispatching = previous;
    }
 
    void connection::set_notice_handler( notice_callback handler )
@@ -408,7 +413,11 @@ namespace tao::pq
             logger.before( &events::poll, *this, so, wait_for_write, remaining().milliseconds );
          }
          const auto interval = remaining();
-         const auto status = m_poll( so, wait_for_write, interval.milliseconds );
+         const auto status = [ & ] {
+            const internal::callback_guard guard( *this );
+            const internal::recursion_guard polling( m_polling, "recursive polling" );
+            return m_poll( so, wait_for_write, interval.milliseconds );
+         }();
          logger.result( &events::poll, *this, so, status );
          switch( status ) {
             case poll::status::timeout:
@@ -976,6 +985,7 @@ namespace tao::pq
    void connection::enter_pipeline_mode()
    {
       check_not_dispatching();
+      const auto keep_alive = weak_from_this().lock();
       const auto result = internal::connection_log( m_log ).call( &events::enter_pipeline_mode, *this, [ & ] { return PQenterPipelineMode( m_pgconn.get() ); } );
       if( result == 0 ) {
          throw pq::connection_error( "unable to enter pipeline mode" );
@@ -985,6 +995,7 @@ namespace tao::pq
    void connection::exit_pipeline_mode()
    {
       check_not_dispatching();
+      const auto keep_alive = weak_from_this().lock();
       if( m_pipeline_needs_sync ) {
          throw pq::connection_error( "cannot exit pipeline mode before synchronization" );
       }
@@ -1013,6 +1024,7 @@ namespace tao::pq
    void connection::pipeline_sync()
    {
       check_not_dispatching();
+      const auto keep_alive = weak_from_this().lock();
       const auto result = internal::connection_log( m_log ).call( &events::pipeline_sync, *this, [ this ] {
          const auto sent = PQpipelineSync( m_pgconn.get() );
          if( sent != 0 ) {
@@ -1038,6 +1050,7 @@ namespace tao::pq
    auto connection::flush() -> bool
    {
       check_not_dispatching();
+      const auto keep_alive = weak_from_this().lock();
       const auto result = internal::connection_log( m_log ).call( &events::flush, *this, [ & ] { return PQflush( m_pgconn.get() ); } );
       switch( result ) {
          case 0:
@@ -1181,7 +1194,7 @@ namespace tao::pq
    void connection::check_not_dispatching() const
    {
       if( m_dispatching ) {
-         throw std::logic_error( "connection operation during notice or notification delivery" );
+         throw std::logic_error( "connection operation during callback" );
       }
    }
 
@@ -1231,11 +1244,13 @@ namespace tao::pq
 
    void connection::handle_notifications()
    {
+      check_not_dispatching();
       shared_from_this()->dispatch_notifications( notification_delivery::buffered );
    }
 
    void connection::get_notifications()
    {
+      check_not_dispatching();
       shared_from_this()->dispatch_notifications( notification_delivery::read_input );
    }
 

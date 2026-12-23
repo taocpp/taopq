@@ -283,7 +283,7 @@ namespace tao::pq
       auto poll_callback() const noexcept
          -> const std::function< tao::pq::poll::callback >&;
 
-      void set_poll_callback( std::function< tao::pq::poll::callback > poll_cb ) noexcept;
+      void set_poll_callback( std::function< tao::pq::poll::callback > poll_cb );
       void reset_poll_callback();
 
       auto log_handler() const noexcept -> std::shared_ptr< const tao::pq::log >;
@@ -1094,6 +1094,28 @@ Zero and negative durations request a nonblocking check. An operation can still 
 Finite waits use a fixed `std::chrono::steady_clock` deadline. Deadlines beyond the clock's range saturate at `time_point::max()`.
 If polling times out on the final interval, taoPQ closes the connection and throws `tao::pq::timeout_reached`.
 
+## Callback reentrancy
+
+While taoPQ invokes a logging, polling, notice or notification callback, a protocol operation on the **same connection** throws `std::logic_error`.
+This also applies during parameter conversion for a statement or COPY write and to the connection supplied to a pool lifecycle logger.
+The restriction follows the connection through its transactions, pipelines, COPY transfers and large objects.
+
+* You can inspect status, metadata and the socket, change timeouts, replace log or message handlers, retrieve saved exceptions and mark a checkout for discard.
+* You cannot send commands, retrieve results, finish or start a transaction, change result or pipeline modes, perform COPY or large object transfers, or process input or notifications.
+  This includes `is_busy()`, `flush()`, `quote_identifier()` and `make_cancel_handle()`. You can still dispatch a previously created [cancellation handle](#query-cancellation).
+* Use another connection for independent database work. The guard applies even when a callback on that second connection calls back into the first.
+  Pool initialization can still run SQL on the new connection. Follow the [pool callback ownership rules](Connection-Pool.md#callback-ownership).
+
+A rejected operation sends no command. The [callback's exception policy](Error-Handling.md) still applies.
+For example, calling `tr->rollback()` inside `send_query.before` throws before rollback can run. If the logger lets the exception escape, taoPQ suppresses it and submits the statement in the original transaction.
+
+taoPQ retains the active shared connection, transaction or pipeline across callbacks during its operation.
+Releasing the last external owner can cause cleanup as soon as the operation finishes, including during exception unwinding.
+Do not release the last owner of a separate active object on the same connection. If its destructor would have to roll back, exit pipeline mode or finish COPY inside a callback, taoPQ closes the connection.
+Keep COPY readers, writers, large objects and [borrowed statement data](Statement.md#statement-types) alive throughout the call.
+
+These checks do not synchronize threads. Direct calls through [the native pointer](#underlying-connection-pointer) bypass them.
+
 ## Logging
 
 Install a shared `tao::pq::log` with `set_log_handler()` or use the [pool-wide logger](Connection-Pool.md#pool-wide-logging). The connection calls each configured callback synchronously. Call `reset_log_handler()` to disable logging on that connection.
@@ -1120,9 +1142,9 @@ Each operation keeps a shared pointer to the logger it started with. Replacing o
 
 taoPQ catches and discards any exception thrown by an individual logging callback. The database operation continues, later callbacks still run, and database errors reach the caller as usual. This also applies during destructor cleanup. If your application needs to report logging failures, handle them inside the callback.
 
-While a logging callback is running, taoPQ skips recursive calls to that same callback on the same object and thread. For example, calling `c.is_busy()` inside `is_busy.result` still checks the connection without invoking the callback again. Other callbacks, including the other phase of an operation, can still run. A logger shared across connections can also observe the same event on a different connection. For pool lifecycle callbacks the observed object is the pool.
-
-Keep callbacks brief and avoid issuing commands on the connection from a callback. Exceptions from the polling function installed with `set_poll_callback()` and from notification handlers are outside this logging policy.
+**Migration.** Recursive `is_busy()` and `flush()` calls on the observed connection now throw `std::logic_error` under the [callback reentrancy rules](#callback-reentrancy).
+Use the result supplied to `is_busy.result` or `flush.result` instead.
+A shared logger can still observe the same event on a different connection. taoPQ skips recursive invocation of the same logging callback on the same object and thread. For pool lifecycle callbacks the observed object is the pool.
 
 ### Avoiding ownership cycles
 
@@ -1276,7 +1298,7 @@ auto poll_callback() const noexcept
 Setting the `poll()`-callback is done by calling the `set_poll_callback()`-method.
 
 ```c++
-void set_poll_callback( std::function< tao::pq::poll::callback > poll_cb ) noexcept;
+void set_poll_callback( std::function< tao::pq::poll::callback > poll_cb );
 ```
 
 You can revert the current `poll()`-callback to the default by calling the `reset_poll_callback()`-method.
@@ -1284,6 +1306,11 @@ You can revert the current `poll()`-callback to the default by calling the `rese
 ```c++
 void reset_poll_callback();
 ```
+
+The connection stores the supplied function by value and calls the same object on each poll, preserving mutable state.
+While taoPQ is calling it, both `set_poll_callback()` and `reset_poll_callback()` on that connection throw `std::logic_error` without changing the registration.
+Replacement is allowed again after the callback returns or throws. The connection setter is therefore no longer `noexcept`. The [pool setter](Connection-Pool.md#customizable-poll-callback) is unchanged.
+Calling a function borrowed from `poll_callback()` yourself bypasses taoPQ's invocation guards. Keep the registration unchanged during that call or invoke a copy.
 
 ## Underlying Connection Pointer
 

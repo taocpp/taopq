@@ -90,6 +90,7 @@ Recursive calls to `insert()`, `insert_raw()`, `commit()` or `abort()` on the sa
 This applies during parameter conversion, serialization, transmission, commit and both explicit and automatic abort.
 `insert()` rejects recursive calls and calls on a finished writer before constructing parameter traits or invoking `to_taopq()`.
 
+During typed insertion, the [connection callback restrictions](Connection.md#callback-reentrancy) cover both parameter conversion and serialization into the COPY buffer.
 Keep the writer alive throughout each operation. The recursion check provides no synchronization between threads.
 The [logging mechanism](Connection.md#logging) suppresses exceptions from logging callbacks. Catch the exception inside the callback if you need to observe it.
 

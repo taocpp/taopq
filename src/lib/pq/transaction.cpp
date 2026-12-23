@@ -219,13 +219,13 @@ namespace tao::pq
       std::unique_ptr< PGresult, decltype( &PQclear ) > result( nullptr, &PQclear );
       commit_outcome outcome;
       try {
-         send( "COMMIT TRANSACTION" );
+         send_impl( { "COMMIT TRANSACTION" } );
          result = m_connection->get_result( end );
          outcome = classify_commit( result.get() );
       }
       catch( ... ) {
          m_connection->invalidate();
-         internal::log_dispatch( m_connection->log_handler(), &log::transaction ).invoke( &log::transaction_t::commit_outcome_unknown, *this );
+         internal::log_dispatch( m_connection->log_handler(), &log::transaction ).cleanup( *m_connection, &log::transaction_t::commit_outcome_unknown, *this );
          std::throw_with_nested( pq::transaction_outcome_unknown( "transaction outcome unknown after COMMIT" ) );
       }
 
@@ -238,13 +238,13 @@ namespace tao::pq
       }
       catch( ... ) {
          m_connection->invalidate();
-         internal::log_dispatch( m_connection->log_handler(), &log::transaction ).invoke( &log::transaction_t::commit_cleanup_failed, *this );
+         internal::log_dispatch( m_connection->log_handler(), &log::transaction ).cleanup( *m_connection, &log::transaction_t::commit_cleanup_failed, *this );
       }
       if( outcome == commit_outcome::rejected ) {
          internal::throw_sqlstate( result.get() );
       }
       if( outcome == commit_outcome::rolled_back ) {
-         internal::log_dispatch( m_connection->log_handler(), &log::transaction ).invoke( &log::transaction_t::commit_rolled_back, *this );
+         internal::log_dispatch( m_connection->log_handler(), &log::transaction ).cleanup( *m_connection, &log::transaction_t::commit_rolled_back, *this );
          throw pq::commit_rolled_back( "COMMIT rolled back an aborted transaction" );
       }
    }
@@ -302,7 +302,7 @@ namespace tao::pq
          if( !m_connection->is_open() ) {
             throw pq::connection_error( "connection closed before transaction command" );
          }
-         send( statement );
+         send_impl( { statement } );
          const auto result = m_connection->get_result( end );
          if( !result ) {
             throw pq::error( "missing transaction command response" );
@@ -369,7 +369,7 @@ namespace tao::pq
       catch( ... ) {
          // Never expose a transaction or savepoint whose rollback was skipped.
          m_connection->invalidate();
-         internal::log_dispatch( m_connection->log_handler(), &log::transaction ).invoke( &log::transaction_t::destructor_rollback_failed, *this );
+         internal::log_dispatch( m_connection->log_handler(), &log::transaction ).cleanup( *m_connection, &log::transaction_t::destructor_rollback_failed, *this );
       }
       v_reset();
    }

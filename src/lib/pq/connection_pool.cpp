@@ -161,7 +161,8 @@ namespace tao::pq
       c.m_notification_handlers.clear();
       c.m_notification_exception = nullptr;
       c.reset_log_handler();
-      c.reset_poll_callback();
+      // The last checkout owner has released the connection, so no poll is active.
+      c.m_poll = internal::poll;
       c.reset_error_verbosity();
       c.reset_error_context_visibility();
    }

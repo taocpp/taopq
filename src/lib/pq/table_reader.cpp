@@ -31,7 +31,7 @@ namespace tao::pq
             std::ignore = internal::check_copy_result( result.get() );
          }
          catch( ... ) {
-            internal::log_dispatch( c->log_handler(), &log::table_reader ).invoke( &log::table_reader_t::destructor_cleanup_failed, *this );
+            internal::log_dispatch( c->log_handler(), &log::table_reader ).cleanup( *c, &log::table_reader_t::destructor_cleanup_failed, *this );
          }
       }
    }

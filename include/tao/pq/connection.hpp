@@ -15,6 +15,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -29,6 +30,7 @@
 #include <tao/pq/connection_status.hpp>
 #include <tao/pq/error_context_visibility.hpp>
 #include <tao/pq/error_verbosity.hpp>
+#include <tao/pq/internal/callback_guard.hpp>
 #include <tao/pq/internal/channel_name.hpp>
 #include <tao/pq/internal/identifier.hpp>
 #include <tao/pq/internal/poll.hpp>
@@ -76,6 +78,7 @@ namespace tao::pq
       friend class transaction;
       friend class transaction_base;
 
+      friend class internal::callback_guard;
       friend class internal::top_level_transaction;
       friend class internal::top_level_subtransaction;
       friend class internal::nested_subtransaction;
@@ -95,6 +98,7 @@ namespace tao::pq
       // After a flush libpq can report idle before the server has processed a Sync.
       bool m_pipeline_needs_sync = false;
       mutable bool m_dispatching = false;
+      bool m_polling = false;
       PQnoticeReceiver m_default_receiver = nullptr;
       std::shared_ptr< const notice_callback > m_notice_handler;
       mutable std::exception_ptr m_notice_exception;
@@ -247,14 +251,17 @@ namespace tao::pq
          return m_poll;
       }
 
-      void set_poll_callback( std::function< poll::callback > poll_cb ) noexcept
+      void set_poll_callback( std::function< poll::callback > poll_cb )
       {
+         if( m_polling ) {
+            throw std::logic_error( "cannot replace an executing polling callback" );
+         }
          m_poll = std::move( poll_cb );
       }
 
       void reset_poll_callback()
       {
-         m_poll = internal::poll;
+         set_poll_callback( internal::poll );
       }
 
       [[nodiscard]] auto notice_handler() const noexcept -> std::shared_ptr< const std::function< void( const pq::notice& ) > >

@@ -49,6 +49,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     aggregate
     array
     basic_datatypes
+    callback_reentrancy
     cancel_handle
     chrono_types
     chunk_mode

@@ -102,6 +102,7 @@ namespace tao::pq
    auto large_object::create( const std::shared_ptr< transaction >& transaction, const oid desired_id ) -> oid
    {
       auto& conn = checked_connection( transaction );
+      const auto keep_alive = transaction->shared_from_this();
       const oid id = logged_call< &events::create >( conn, []( PGconn* c, oid requested ) { return static_cast< oid >( lo_create( c, std::to_underlying( requested ) ) ); }, desired_id );
       if( id == oid::invalid ) {
          throw pq::error( std::format( "tao::pq::large_object::create() failed: {}", conn.error_message() ) );
@@ -112,6 +113,7 @@ namespace tao::pq
    void large_object::remove( const std::shared_ptr< transaction >& transaction, const oid id )
    {
       auto& conn = checked_connection( transaction );
+      const auto keep_alive = transaction->shared_from_this();
       const auto result = logged_call< &events::remove >( conn, []( PGconn* c, oid target ) { return lo_unlink( c, std::to_underlying( target ) ); }, id );
       if( result == -1 ) {
          throw pq::error( std::format( "tao::pq::large_object::remove() failed: {}", conn.error_message() ) );
@@ -121,6 +123,7 @@ namespace tao::pq
    auto large_object::import_file( const std::shared_ptr< transaction >& transaction, const char* filename, const oid desired_id ) -> oid
    {
       auto& conn = checked_connection( transaction );
+      const auto keep_alive = transaction->shared_from_this();
       if( !filename ) {
          throw std::invalid_argument( "null large object filename" );
       }
@@ -134,6 +137,7 @@ namespace tao::pq
    void large_object::export_file( const std::shared_ptr< transaction >& transaction, const oid id, const char* filename )
    {
       auto& conn = checked_connection( transaction );
+      const auto keep_alive = transaction->shared_from_this();
       if( !filename ) {
          throw std::invalid_argument( "null large object filename" );
       }
@@ -160,7 +164,7 @@ namespace tao::pq
       }
       catch( ... ) {
          if( m_transaction && m_transaction->connection() ) {
-            internal::log_dispatch( m_transaction->connection()->log_handler(), &log::large_object ).invoke( &log::large_object_t::destructor_close_failed, *this );
+            internal::log_dispatch( m_transaction->connection()->log_handler(), &log::large_object ).cleanup( *m_transaction->connection(), &log::large_object_t::destructor_close_failed, *this );
          }
       }
    }

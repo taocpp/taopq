@@ -5,9 +5,11 @@
 #ifndef TAO_PQ_INTERNAL_LOG_HPP
 #define TAO_PQ_INTERNAL_LOG_HPP
 
+#include <concepts>
 #include <memory>
 #include <utility>
 
+#include <tao/pq/internal/callback_guard.hpp>
 #include <tao/pq/log.hpp>
 
 namespace tao::pq::internal
@@ -51,7 +53,18 @@ namespace tao::pq::internal
       }
       const log_frame frame( std::addressof( callback ), std::addressof( object ) );
       try {
-         callback( object, std::forward< As >( args )... );
+         if constexpr( std::same_as< O, connection > ) {
+            const callback_guard guard( object );
+            callback( object, std::forward< As >( args )... );
+         }
+         else if constexpr( std::same_as< C, log::connection_pool_t::connection_event_t > ) {
+            // Pool lifecycle events can also expose an individual connection.
+            const callback_guard guard( args... );
+            callback( object, std::forward< As >( args )... );
+         }
+         else {
+            callback( object, std::forward< As >( args )... );
+         }
       }
       catch( ... ) {
          // A logging failure must not change the outcome of an operation.
@@ -75,6 +88,16 @@ namespace tao::pq::internal
       {
          if( m_events ) {
             invoke_log( m_events.get()->*event, std::forward< As >( args )... );
+         }
+      }
+
+      // Cleanup callbacks receive the transaction, pipeline or transfer as their object.
+      template< typename E, typename O >
+      void cleanup( const connection& c, E G::* event, const O& object ) const noexcept
+      {
+         if( m_events && m_events.get()->*event ) {
+            const callback_guard guard( c );
+            invoke_log( m_events.get()->*event, object );
          }
       }
 
