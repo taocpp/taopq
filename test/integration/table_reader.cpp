@@ -347,6 +347,8 @@ namespace
       expect_exception< std::logic_error >( [ & ] { std::ignore = row.at( 0 ); } );
       expect_exception< std::logic_error >( [ & ] { std::ignore = slice.slice( 0, 1 ); } );
       expect_exception< std::logic_error >( [ & ] { std::ignore = field.get(); } );
+      expect_exception< std::logic_error >( [ & ] { std::ignore = field.size(); } );
+      expect_exception< std::logic_error >( [ & ] { std::ignore = field.view(); } );
       expect_exception< std::logic_error >( [ & ] { std::ignore = field.is_null(); } );
       expect_exception< std::logic_error >( [ & ] { std::ignore = field.as< int >(); } );
       TEST_ASSERT( reader.parse_row() );

@@ -543,7 +543,7 @@ auto tao::pq::result::index( T&& name ) const -> std::size_t;
 ```
 
 Direct access to the data is provided by the `is_null()`- and `get()`-methods.
-The latter returns the raw string as returned by `libpq`; it is a low-level access method that is rarely used directly.
+`get()` borrows the zero-terminated text from the result and throws `tao::pq::conversion_error` for SQL NULL.
 
 ```c++
 bool tao::pq::result::is_null( std::size_t row, std::size_t column ) const;
@@ -675,7 +675,7 @@ auto tao::pq::row::index( T&& name ) const -> std::size_t;
 ```
 
 Direct access to the data is provided by the `is_null()`- and `get()`-methods.
-The latter returns the raw string as returned by `libpq`; it is a low-level access method that is rarely used directly.
+`get()` returns a non-null pointer into the result or throws `tao::pq::conversion_error` for SQL NULL, just like [COPY row access](Bulk-Transfer.md#sql-null-and-field-text).
 
 ```c++
 bool tao::pq::row::is_null( std::size_t column ) const;

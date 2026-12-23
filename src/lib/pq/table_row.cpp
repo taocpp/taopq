@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include <tao/pq/exception.hpp>
 #include <tao/pq/internal/copy_reader_buffer.hpp>
 
 namespace tao::pq
@@ -41,13 +42,21 @@ namespace tao::pq
 
    auto table_row::is_null( const std::size_t column ) const -> bool
    {
-      return get( column ) == nullptr;
+      return get_nullable( column ) == nullptr;
+   }
+
+   auto table_row::get_nullable( const std::size_t column ) const -> const char*
+   {
+      ensure_column( column );
+      return m_reader->m_fields[ m_offset + column ];
    }
 
    auto table_row::get( const std::size_t column ) const -> const char*
    {
-      ensure_column( column );
-      return m_reader->m_fields[ m_offset + column ];
+      if( const auto* value = get_nullable( column ) ) {
+         return value;
+      }
+      throw conversion_error( std::format( "unexpected NULL value in COPY column {}", m_offset + column ) );
    }
 
    auto table_row::at( const std::size_t column ) const -> table_field

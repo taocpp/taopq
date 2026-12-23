@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <string_view>
 
 #include <tao/pq/null.hpp>
 #include <tao/pq/result_traits.hpp>
@@ -38,6 +39,8 @@ namespace tao::pq
       [[nodiscard]] auto index() const noexcept -> std::size_t;
 
       [[nodiscard]] auto is_null() const -> bool;
+      [[nodiscard]] auto size() const -> std::size_t;
+      [[nodiscard]] auto view() const -> std::string_view;
       [[nodiscard]] auto get() const -> const char*;
 
       template< internal::result_type_for< table_row > T >

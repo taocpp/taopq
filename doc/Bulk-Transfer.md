@@ -193,6 +193,25 @@ Column indices start at zero and are relative to the current row or slice. Use `
 `slice(offset, count)` throws `std::invalid_argument` for a zero count and `std::out_of_range` if the requested columns exceed the current view.
 Failed access does not advance the reader or change the buffered data.
 
+### SQL NULL and field text
+
+Blocking and nonblocking text COPY readers follow the same rules as [ordinary result fields](Result.md#fields).
+`row.get(column)` and `field.get()` return a non-null pointer to the decoded, zero-terminated text or throw `tao::pq::conversion_error` for SQL NULL.
+The error reports the zero-based column in the full COPY row, even when you access it through a slice.
+
+| Field | `is_null()` | `size()` | `view()` |
+|---|---|---|---|
+| SQL NULL | `true` | 0 | Throws `conversion_error` |
+| Empty text | `false` | 0 | Empty `std::string_view` |
+| `ä` in UTF-8 | `false` | 2 | View of `ä` |
+
+`table_field::size()` counts decoded bytes excluding the terminator. For example, an escaped tab occupies one decoded byte.
+Both `size()` and `view()` scan the field in linear time without allocating or copying. If you need both the text and its length, call `view()` once and use the returned view's `size()`.
+The pointer and view borrow the current row. Copy any text you need to keep before the next read, cancellation or destruction of the reader.
+
+Use `row.optional<T>(column)` or `field.optional<T>()` to receive an empty optional for SQL NULL.
+Typed conversions still honor a custom `result_traits<T>::null()`. The low-level [`reader.fields()`](#accessing-copy-fields-directly) span still represents SQL NULL as `nullptr`.
+
 ### Recovering from read errors
 
 See [Recovery](Error-Handling.md#recovery) for transaction and connection handling after COPY ends or fails.
@@ -483,6 +502,18 @@ After completion, use the transaction or connection for further work. Polling, r
 
 ## Migrating earlier COPY reader code
 
+**Behavior change for SQL NULL.** Earlier versions returned `nullptr` from `table_row::get(column)` and `table_field::get()` for SQL NULL. Both now throw `tao::pq::conversion_error`.
+Replace checks such as `if( const auto* text = row.get( 0 ) )` with an explicit nullable conversion.
+
+```c++
+if( const auto text = row.optional< std::string_view >( 0 ) ) {
+   std::cout << *text << '\n';  // Includes empty text.
+}
+
+// For an API that expects a nullable C string.
+const char* value = row.optional< const char* >( 0 ).value_or( nullptr );
+```
+
 The low-level reader methods are part of the supported public API. The following renames have no compatibility aliases.
 
 | Previous name | Current name | Purpose |
@@ -712,6 +743,8 @@ namespace tao::pq
       auto index() const noexcept -> std::size_t;
 
       bool is_null() const;
+      auto size() const -> std::size_t;
+      auto view() const -> std::string_view;
       auto get() const -> const char*;
 
       template< result_type T >

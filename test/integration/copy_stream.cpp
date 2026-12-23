@@ -8,7 +8,9 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <array>
 #include <chrono>
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -42,6 +44,11 @@ struct tao::pq::result_traits< converted_text >
       conversion_reader.reset();
       // The input remains pinned through conversion even after the handle is gone.
       return { value };
+   }
+
+   static auto null() -> converted_text
+   {
+      return { "missing" };
    }
 };
 
@@ -149,6 +156,78 @@ namespace
          }
          wait_ready( reader, deadline );
       }
+   }
+
+   void check_fields( const auto& source, const std::string_view message )
+   {
+      const auto slice = source.slice( 1, source.columns() - 1 );
+      const auto missing = slice.at( 0 );
+      static_assert( std::is_same_v< decltype( missing.size() ), std::size_t > );
+      static_assert( std::is_same_v< decltype( missing.view() ), std::string_view > );
+      TEST_ASSERT( slice.is_null( 0 ) && missing.is_null() && missing == null );
+      TEST_ASSERT( missing.size() == 0 );
+      TEST_ASSERT( !slice.template optional< const char* >( 0 ) );
+      TEST_ASSERT( !missing.template optional< std::string_view >() );
+      TEST_ASSERT( missing.template as< converted_text >().text == "missing" );
+
+      const auto reject = [ & ]( const auto& operation ) {
+         try {
+            (void)operation();
+         }
+         catch( const conversion_error& e ) {
+            TEST_ASSERT( std::string_view( e.what() ) == message );
+            return;
+         }
+         TEST_FAILED;
+      };
+      reject( [ & ] { return source.get( 1 ); } );
+      reject( [ & ] { return slice.get( 0 ); } );
+      reject( [ & ] { return slice.template get< const char* >( 0 ); } );
+      reject( [ & ] { return missing.get(); } );
+      reject( [ & ] { return missing.view(); } );
+      reject( [ & ] { return missing.template as< std::string >(); } );
+
+      constexpr std::array< std::string_view, 6 > expected{ "", "Hello", "\xc3\xa4", "a\tb", "a\nb", "\\N" };
+      for( std::size_t i = 0; i < expected.size(); ++i ) {
+         const auto f = slice.at( i + 1 );
+         TEST_ASSERT( !f.is_null() && f.get() != nullptr );
+         TEST_ASSERT( f.size() == expected[ i ].size() && f.view() == expected[ i ] );
+         TEST_ASSERT( f.view().data() == slice.get( i + 1 ) );
+         TEST_ASSERT( f.template optional< std::string_view >() == expected[ i ] );
+      }
+      expect< std::out_of_range >( [ & ] { return slice.get( slice.columns() ); } );
+      expect< std::out_of_range >( [ & ] { return slice[ slice.columns() ].size(); } );
+      expect< std::out_of_range >( [ & ] { return slice[ slice.columns() ].view(); } );
+   }
+
+   void check_copy_fields( auto& reader )
+   {
+      check_fields( reader.row(), "unexpected NULL value in COPY column 1" );
+      TEST_ASSERT( reader.fields()[ 1 ] == nullptr );
+      TEST_ASSERT( reader.fields()[ 2 ] == reader.row()[ 2 ].view().data() );
+   }
+
+   void check_null_access( connection& c )
+   {
+      const std::string sql = "SELECT i, NULL::text AS missing, '', 'Hello', chr(228), E'a\\tb', E'a\\nb', chr(92) || 'N' FROM generate_series(1, 2) i ORDER BY i";
+      const auto result = c.execute( sql );
+      check_fields( result[ 0 ], "unexpected NULL value in row 0 column 1/'missing'" );
+
+      const auto copy = "COPY (" + sql + ") TO STDOUT";
+      {
+         table_reader reader( c.direct(), copy );
+         TEST_ASSERT( reader.get_row() );
+         check_copy_fields( reader );
+         TEST_ASSERT( reader.get_row() && reader.row().get< int >( 0 ) == 2 );
+         TEST_ASSERT( !reader.get_row() );
+      }
+      forbid_wait( c );
+      auto reader = table_reader::start( c.direct(), copy );
+      ready( reader );
+      TEST_ASSERT( next( reader ) );
+      check_copy_fields( reader );
+      TEST_ASSERT( next( reader ) && reader.row().get< int >( 0 ) == 2 );
+      TEST_ASSERT( !next( reader ) );
    }
 
    struct bad_value
@@ -755,6 +834,7 @@ namespace
    {
       const auto info = internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       check_start_failure( *connection::create( info ) );
+      check_null_access( *connection::create( info ) );
       check_roundtrip( *connection::create( info ) );
       check_batch_deadline( *connection::create( info ) );
       check_bounded_writes( *connection::create( info ) );

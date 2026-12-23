@@ -5,6 +5,7 @@
 #include <tao/pq/table_field.hpp>
 
 #include <cstddef>
+#include <string_view>
 
 #include <tao/pq/table_row.hpp>
 
@@ -18,6 +19,19 @@ namespace tao::pq
    auto table_field::is_null() const -> bool
    {
       return row_view().is_null( m_column );
+   }
+
+   auto table_field::size() const -> std::size_t
+   {
+      if( const auto* value = row_view().get_nullable( m_column ) ) {
+         return std::char_traits< char >::length( value );
+      }
+      return 0;
+   }
+
+   auto table_field::view() const -> std::string_view
+   {
+      return get();
    }
 
    auto table_field::get() const -> const char*

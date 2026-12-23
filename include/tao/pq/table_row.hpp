@@ -12,7 +12,6 @@
 #include <tuple>
 #include <utility>
 
-#include <tao/pq/exception.hpp>
 #include <tao/pq/internal/check_columns.hpp>
 #include <tao/pq/internal/view_iterator.hpp>
 #include <tao/pq/result_traits.hpp>
@@ -63,6 +62,7 @@ namespace tao::pq
       {}
 
       void ensure_column( const std::size_t column ) const;
+      [[nodiscard]] auto get_nullable( std::size_t column ) const -> const char*;
 
    public:
       [[nodiscard]] auto slice( const std::size_t offset, const std::size_t in_columns ) const -> table_row;
@@ -133,17 +133,16 @@ namespace tao::pq
       template< result_type_direct T >
       [[nodiscard]] auto get( const std::size_t column ) const -> T
       {
-         const char* const value = get( column );
          const conversion_guard operation( *m_reader );
-         if( value == nullptr ) {
-            if constexpr( requires { result_traits< T >::null(); } ) {
-               return result_traits< T >::null();
+         if constexpr( requires { result_traits< T >::null(); } ) {
+            if( const auto* value = get_nullable( column ) ) {
+               return result_traits< T >::from( value );
             }
-            else {
-               throw conversion_error( "unexpected NULL value" );
-            }
+            return result_traits< T >::null();
          }
-         return result_traits< T >::from( value );
+         else {
+            return result_traits< T >::from( get( column ) );
+         }
       }
 
       template< result_type_composite T >
