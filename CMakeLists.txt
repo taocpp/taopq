@@ -26,6 +26,7 @@ add_library(taopq STATIC
   src/lib/pq/cancel_handle.cpp
   src/lib/pq/chrono.cpp
   src/lib/pq/connection.cpp
+  src/lib/pq/connection_attempt.cpp
   src/lib/pq/connection_pool.cpp
   src/lib/pq/exception.cpp
   src/lib/pq/field.cpp

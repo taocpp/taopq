@@ -109,6 +109,21 @@ namespace tao::pq
       void cancel();
    };
 
+   class connection;
+
+   class connection_attempt final
+   {
+   public:
+      connection_attempt( const connection_attempt& ) = delete;
+      connection_attempt( connection_attempt&& ) noexcept;
+      auto operator=( const connection_attempt& ) -> connection_attempt& = delete;
+      auto operator=( connection_attempt&& ) noexcept -> connection_attempt&;
+
+      auto socket() const -> int;
+      auto wait_for_write() const -> bool;
+      auto poll() -> std::shared_ptr< connection >;
+   };
+
    class connection final
       : public std::enable_shared_from_this< connection >
    {
@@ -120,6 +135,13 @@ namespace tao::pq
          -> std::shared_ptr< connection >;
       static auto create( std::initializer_list< connection_parameters::entry > entries )
          -> std::shared_ptr< connection >;
+
+      static auto connect_start( const std::string& connection_info )
+         -> connection_attempt;
+      static auto connect_start( const connection_parameters& parameters )
+         -> connection_attempt;
+      static auto connect_start( std::initializer_list< connection_parameters::entry > entries )
+         -> connection_attempt;
 
       auto created_at() const noexcept -> std::chrono::steady_clock::time_point;
       void discard_on_return() noexcept;
@@ -353,13 +375,61 @@ A [connection pool](Connection-Pool.md#creating-connection-pools) stores its own
 
 The factory functions are now overloaded. Code taking the address of `create` needs a target function pointer type or a lambda selecting the desired overload.
 
+### Nonblocking connection establishment
+
+Use `connection::connect_start()` to drive connection setup from an event loop.
+It accepts the same connection strings, URIs and structured parameters as `create()`, including the same NUL checks and literal treatment of a structured `dbname`.
+It borrows the inputs only for the call. You can change or destroy them as soon as it returns.
+
+The returned `tao::pq::connection_attempt` owns the unfinished connection.
+Wait for the socket to become writable initially. Each time it is ready, call `poll()` once.
+If it returns `nullptr`, read **both** `socket()` and `wait_for_write()` again before waiting.
+The descriptor can change and the direction can switch between writing (`true`) and reading (`false`).
+The descriptor is borrowed. Never close it yourself or keep it registered after a polling step or abandonment.
+
+This example uses libpq's `PQsocketPoll()` to wait with a single five-second deadline.
+In an event loop, replace that blocking wait with your readiness and timer callbacks.
+
+```c++
+auto open_connection( const std::string& info ) -> std::shared_ptr< tao::pq::connection >
+{
+   const auto deadline = PQgetCurrentTimeUSec() + 5'000'000;
+   auto attempt = tao::pq::connection::connect_start( info );
+   while( true ) {
+      const bool write = attempt.wait_for_write();
+      const auto ready = PQsocketPoll( attempt.socket(), !write, write, deadline );
+      if( ready < 0 ) {
+         throw std::runtime_error( "socket wait failed" );
+      }
+      if( ready == 0 || PQgetCurrentTimeUSec() >= deadline ) {
+         throw std::runtime_error( "connection timed out" );
+      }
+      if( auto connection = attempt.poll() ) {
+         return connection;
+      }
+   }
+}
+```
+
+On success, `poll()` returns a fully initialized connection after the same UTF-8 checks as `create()`.
+Connection failures throw `tao::pq::connection_error` either immediately from `connect_start()` or later from `poll()`.
+If libpq has no valid socket, `socket()` throws `tao::pq::connection_error`.
+
+* A successful or throwing `poll()` consumes the attempt. An exception during initialization releases the native connection.
+* Moving an attempt transfers ownership. Destroying it or assigning another attempt over it abandons any pending connection.
+* Calling `socket()`, `wait_for_write()` or `poll()` on a consumed or moved-from attempt throws `std::logic_error`. Serialize access to each attempt.
+
+[libpq's asynchronous connection functions➚](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-PQCONNECTSTART) ignore `connect_timeout`. Manage the deadline yourself.
+DNS lookups can still block. Supply `hostaddr` to avoid resolving a server name and retain `host` when needed for authentication or certificate verification.
+A deadline cannot interrupt blocking work inside libpq. Synchronous `create()` and connection pool acquisition retain their usual behaviour.
+
 ### Connection age
 
 ```c++
 auto tao::pq::connection::created_at() const noexcept -> std::chrono::steady_clock::time_point;
 ```
 
-The connection records this timestamp before opening the connection with `PQconnectdb()` or `PQconnectdbParams()`.
+Both `create()` and `connect_start()` record this timestamp before asking libpq to open the connection.
 Its age includes connection establishment and all time spent idle or borrowed. Returning it to a pool leaves the timestamp unchanged.
 Use `std::chrono::steady_clock::now() - conn->created_at()` to measure elapsed time.
 See [custom pool validation](Connection-Pool.md#custom-validation) for a connection lifetime example.

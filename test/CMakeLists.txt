@@ -54,6 +54,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     chunk_mode
     commit
     connection
+    connection_attempt
     connection_parameters
     connection_pool
     example

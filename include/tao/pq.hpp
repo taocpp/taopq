@@ -15,6 +15,7 @@
 #include <tao/pq/cancel_handle.hpp>
 #include <tao/pq/chrono.hpp>
 #include <tao/pq/connection.hpp>
+#include <tao/pq/connection_attempt.hpp>
 #include <tao/pq/connection_parameters.hpp>
 #include <tao/pq/connection_pool.hpp>
 #include <tao/pq/pipeline.hpp>

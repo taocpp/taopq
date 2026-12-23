@@ -25,6 +25,7 @@
 #include <libpq-fe.h>
 
 #include <tao/pq/access_mode.hpp>
+#include <tao/pq/connection_attempt.hpp>
 #include <tao/pq/connection_parameters.hpp>
 #include <tao/pq/connection_status.hpp>
 #include <tao/pq/error_context_visibility.hpp>
@@ -660,7 +661,7 @@ namespace tao::pq
       }
    }
 
-   auto connection::connect( const connection_parameters& parameters ) -> PGconn*
+   auto connection::connect( const connection_parameters& parameters, decltype( &PQconnectdbParams ) open_connection ) -> PGconn*
    {
       std::vector< const char* > keywords;
       std::vector< const char* > values;
@@ -673,7 +674,7 @@ namespace tao::pq
       keywords.push_back( nullptr );
       values.push_back( nullptr );
       // A dbname is always a literal database name, even if it looks like conninfo.
-      return PQconnectdbParams( keywords.data(), values.data(), 0 );
+      return open_connection( keywords.data(), values.data(), 0 );
    }
 
    connection::connection( const private_key /*unused*/, const std::string& connection_info )
@@ -684,7 +685,15 @@ namespace tao::pq
    }
 
    connection::connection( const private_key /*unused*/, const connection_parameters& parameters )
-      : m_pgconn( connect( parameters ), &PQfinish ),
+      : m_pgconn( connect( parameters, &PQconnectdbParams ), &PQfinish ),
+        m_poll( internal::poll )
+   {
+      initialize();
+   }
+
+   connection::connection( const private_key /*unused*/, std::unique_ptr< PGconn, decltype( &PQfinish ) > pgconn, const std::chrono::steady_clock::time_point created_at )
+      : m_created_at( created_at ),
+        m_pgconn( std::move( pgconn ) ),
         m_poll( internal::poll )
    {
       initialize();
@@ -730,6 +739,24 @@ namespace tao::pq
    auto connection::create( const std::initializer_list< connection_parameters::entry > entries ) -> std::shared_ptr< connection >
    {
       return create( connection_parameters( entries ) );
+   }
+
+   auto connection::connect_start( const std::string& connection_info ) -> connection_attempt
+   {
+      validate_connection_info( connection_info );
+      const auto start = std::chrono::steady_clock::now();
+      return connection_attempt( PQconnectStart( connection_info.c_str() ), start );
+   }
+
+   auto connection::connect_start( const connection_parameters& parameters ) -> connection_attempt
+   {
+      const auto start = std::chrono::steady_clock::now();
+      return connection_attempt( connect( parameters, &PQconnectStartParams ), start );
+   }
+
+   auto connection::connect_start( const std::initializer_list< connection_parameters::entry > entries ) -> connection_attempt
+   {
+      return connect_start( connection_parameters( entries ) );
    }
 
    auto connection::error_message() const -> const char*

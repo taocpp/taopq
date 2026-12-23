@@ -24,6 +24,7 @@
 
 #include <tao/pq/access_mode.hpp>
 #include <tao/pq/cancel_handle.hpp>
+#include <tao/pq/connection_attempt.hpp>
 #include <tao/pq/connection_parameters.hpp>
 #include <tao/pq/connection_status.hpp>
 #include <tao/pq/error_context_visibility.hpp>
@@ -67,6 +68,7 @@ namespace tao::pq
       : public std::enable_shared_from_this< connection >
    {
    private:
+      friend class connection_attempt;
       friend class connection_pool;
       friend class pipeline;
       friend class table_reader;
@@ -104,7 +106,7 @@ namespace tao::pq
       std::map< std::string, std::shared_ptr< const channel_handler >, std::less<> > m_notification_handlers;
       std::shared_ptr< const log > m_log;
 
-      [[nodiscard]] static auto connect( const connection_parameters& parameters ) -> PGconn*;
+      [[nodiscard]] static auto connect( const connection_parameters& parameters, decltype( &PQconnectdbParams ) open_connection ) -> PGconn*;
       void initialize();
 
       static void validate_connection_info( std::string_view connection_info );
@@ -189,12 +191,14 @@ namespace tao::pq
       {
          private_key() = default;
          friend class connection;
+         friend class connection_attempt;
          friend class connection_pool;
       };
 
    public:
       connection( const private_key /*unused*/, const std::string& connection_info );
       connection( const private_key /*unused*/, const connection_parameters& parameters );
+      connection( const private_key /*unused*/, std::unique_ptr< PGconn, decltype( &PQfinish ) > pgconn, std::chrono::steady_clock::time_point created_at );
 
       connection( const connection& ) = delete;
       connection( connection&& ) = delete;
@@ -204,6 +208,10 @@ namespace tao::pq
       [[nodiscard]] static auto create( const std::string& connection_info ) -> std::shared_ptr< connection >;
       [[nodiscard]] static auto create( const connection_parameters& parameters ) -> std::shared_ptr< connection >;
       [[nodiscard]] static auto create( std::initializer_list< connection_parameters::entry > entries ) -> std::shared_ptr< connection >;
+
+      [[nodiscard]] static auto connect_start( const std::string& connection_info ) -> connection_attempt;
+      [[nodiscard]] static auto connect_start( const connection_parameters& parameters ) -> connection_attempt;
+      [[nodiscard]] static auto connect_start( std::initializer_list< connection_parameters::entry > entries ) -> connection_attempt;
 
       [[nodiscard]] auto created_at() const noexcept -> std::chrono::steady_clock::time_point
       {
