@@ -55,6 +55,12 @@ namespace example
       int value;
    };
 
+   struct named_value
+   {
+      std::string name;
+      int value;
+   };
+
    template< typename T >
    struct entry
    {
@@ -94,6 +100,17 @@ struct tao::pq::bind< example::bound_score >
 };
 
 template<>
+struct tao::pq::result_traits< example::named_value >
+{
+   static constexpr bool self_contained = true;
+
+   static auto from( const row& input ) -> example::named_value
+   {
+      return { input.name( 0 ), input.as< int >() };
+   }
+};
+
+template<>
 struct tao::pq::result_traits< example::row_value >
 {
    static constexpr bool self_contained = true;
@@ -116,6 +133,41 @@ namespace
 {
    using details = std::pair< example::user_id, std::optional< int > >;
    using record = std::tuple< int, std::optional< details >, int >;
+
+   // A custom collection needs neither reserve() nor a range interface.
+   struct totals
+   {
+      using value_type = std::pair< example::row_value, std::optional< example::row_value > >;
+
+      int sum = 0;
+
+      [[nodiscard]] auto end() const noexcept -> int
+      {
+         return sum;
+      }
+
+      void insert( const int position, const value_type& item )
+      {
+         TEST_ASSERT( position == sum );
+         sum += item.first.value;
+         if( item.second ) {
+            sum += item.second->value;
+         }
+      }
+   };
+
+   void check_collections( tao::pq::connection& connection )
+   {
+      const std::string sql = "SELECT * FROM (VALUES (1, NULL::int), (2, 39)) AS t(id, extra) ORDER BY id";
+      const auto result = connection.execute( sql );
+      const auto names = result.vector< std::pair< int, std::optional< example::named_value > > >();
+      TEST_ASSERT( names.size() == 2 && !names.front().second );
+      const auto& extra = names.back().second;
+      TEST_ASSERT( extra && extra->name == "extra" && extra->value == 39 );
+      TEST_ASSERT( result.as_container< totals >().sum == 42 );
+      tao::pq::table_reader reader( connection.direct(), "COPY (" + sql + ") TO STDOUT" );
+      TEST_ASSERT( reader.as_container< totals >().sum == 42 );
+   }
 
    void check_row( const auto& row )
    {
@@ -184,6 +236,7 @@ namespace
    void run()
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+      check_collections( *connection );
       check_composites( *connection );
 
       {

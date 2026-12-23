@@ -34,6 +34,7 @@ namespace tao::pq
          }
 
          template< result_row Row >
+            requires( result_type_for< Ts, Row > && ... )
          [[nodiscard]] static auto from( const Row& row ) -> T
          {
             return aggregate_result::from( row, exclusive_scan_t< std::index_sequence< result_traits_size< Ts >... > >() );

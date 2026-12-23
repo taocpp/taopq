@@ -372,7 +372,7 @@ Declare a positive `static constexpr std::size_t size` in the specialization to 
 
 * `result_type_direct<T>` accepts a one-column conversion from `const char*`. This takes precedence when both forms are available.
 * `result_type_composite<T>` accepts a conversion from a row slice of one or more columns when there is no direct conversion.
-* `result_type<T>` accepts either form. Fields accept either form when the width is one. SQL array elements require a self-contained direct conversion.
+* `result_type<T>` accepts either form for ordinary query results. Fields accept either form when the width is one. SQL array elements require a self-contained direct conversion.
 
 For a row conversion, implement `from( const tao::pq::row& )` and add a `tao::pq::table_row` overload for COPY.
 Alternatively, constrain a shared template to the two row types. An unconstrained template can accidentally accept `const char*` during direct conversion detection.
@@ -399,6 +399,31 @@ struct tao::pq::result_traits< user_id >
 
 The slice starts at column zero relative to the conversion and borrows the result or current COPY row.
 The example copies the integer. A conversion retaining a view into the input must follow the [borrowing rules](Result.md#temporary-results-and-borrowing).
+
+### Checking conversion support
+
+Direct conversions work with both ordinary results and COPY. A conversion that uses query metadata such as `row.name( 0 )` can accept only `const tao::pq::row&`.
+It still satisfies `tao::pq::result_type<T>`. COPY requires the conversion to also accept `const tao::pq::table_row&`.
+Providing only a COPY overload does not register a result type.
+
+Check the operation you intend to use in a `requires` expression.
+
+```c++
+template< typename T >
+concept readable_from_copy = requires( const tao::pq::table_row& r ) {
+   r.as< T >();
+};
+
+static_assert( readable_from_copy< std::optional< user_id > > );
+static_assert( readable_from_copy< std::string_view > );  // Borrows the current row.
+```
+
+The check includes the components of optionals, pairs, tuples, registered aggregates and arguments of both forms of `from_taopq()`.
+For example, wrapping a query-only conversion in `std::optional` still limits it to ordinary results.
+[Collecting COPY rows](Bulk-Transfer.md#reading-rows) additionally requires self-contained values.
+
+Constraints check declarations and the expressions used by taoPQ. They cannot verify arbitrary function bodies.
+If a custom conversion needs operations available only on ordinary rows, restrict its signature accordingly.
 
 ---
 

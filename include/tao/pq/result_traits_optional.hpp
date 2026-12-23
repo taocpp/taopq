@@ -30,7 +30,7 @@ struct tao::pq::result_traits< std::optional< T > >
    }
 
    template< internal::result_row Row >
-      requires result_type_composite< T >
+      requires( result_type_composite< T > && internal::result_type_for< T, Row > )
    [[nodiscard]] static auto from( const Row& row ) -> std::optional< T >
    {
       for( std::size_t column = 0; column < row.columns(); ++column ) {

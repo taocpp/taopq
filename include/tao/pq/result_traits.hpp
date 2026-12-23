@@ -154,6 +154,23 @@ namespace tao::pq
       template< typename T >
       concept result_row = std::same_as< T, row > || std::same_as< T, table_row >;
 
+      // Direct conversions are shared. A row conversion may only support ordinary results.
+      // clang-format off
+      template< typename T, typename Row >
+      concept result_type_for = result_type_direct< T > ||
+                                ( result_type_composite< T > && requires( const Row& r ) {
+                                   { result_traits< T >::from( r ) } -> std::same_as< T >;
+                                } );
+
+      template< typename C, typename Row >
+      concept result_container = result_type_for< typename C::value_type, Row > &&
+                                 ( !std::same_as< Row, table_row > || result_traits_self_contained< typename C::value_type > ) &&
+                                 std::default_initializable< C > && std::move_constructible< C > &&
+                                 requires( C& c, const Row& r ) {
+                                    c.insert( c.end(), r.template as< typename C::value_type >() );
+                                 };
+      // clang-format on
+
       // Converted elements are temporaries. Only strip top-level cv-qualifiers
       // (e.g. a map's const key), never a reference to the temporary.
       template< typename T >
@@ -200,6 +217,7 @@ namespace tao::pq
          }
 
          template< result_row Row >
+            requires( result_type_for< std::decay_t< As >, Row > && ... )
          [[nodiscard]] static auto from( const Row& row ) -> R
          {
             return from_taopq::from( row, exclusive_scan_t< std::index_sequence< result_traits_size< std::decay_t< As > >... > >() );

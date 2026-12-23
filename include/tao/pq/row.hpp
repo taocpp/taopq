@@ -150,6 +150,7 @@ namespace tao::pq
       }
 
       template< result_type T >
+         requires result_type< std::optional< T > >
       [[nodiscard]] auto optional( const std::size_t column ) const
       {
          return get< std::optional< T > >( column );
@@ -170,18 +171,21 @@ namespace tao::pq
       }
 
       template< result_type T >
+         requires result_type< std::optional< T > >
       [[nodiscard]] auto optional() const
       {
          return as< std::optional< T > >();
       }
 
       template< result_type T, result_type U >
+         requires result_type< std::pair< T, U > >
       [[nodiscard]] auto pair() const
       {
          return as< std::pair< T, U > >();
       }
 
       template< result_type... Ts >
+         requires result_type< std::tuple< Ts... > >
       [[nodiscard]] auto tuple() const
       {
          return as< std::tuple< Ts... > >();

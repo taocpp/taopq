@@ -7,6 +7,8 @@
 #include <array>
 #include <concepts>
 #include <cstddef>
+#include <deque>
+#include <forward_list>
 #include <list>
 #include <optional>
 #include <set>
@@ -182,6 +184,29 @@ namespace example
    struct both_conversions
    {};
 
+   struct query_only
+   {};
+
+   struct query_argument
+   {
+      static auto from_taopq( int, const query_only& ) -> query_argument;
+   };
+
+   struct query_binding
+   {};
+
+   struct copy_only
+   {};
+
+   struct no_default
+   {
+      using value_type = int;
+
+      explicit no_default( int );
+      auto end() -> int;
+      void insert( int, int );
+   };
+
    struct zero_columns
    {};
 
@@ -249,6 +274,25 @@ template<>
 struct tao::pq::bind< example::invalid_binding >
 {
    static auto from_taopq( int, int& ) noexcept -> example::invalid_binding;
+};
+
+template<>
+struct tao::pq::result_traits< example::query_only >
+{
+   static constexpr bool self_contained = true;
+   static auto from( const row& ) -> example::query_only;
+};
+
+template<>
+struct tao::pq::bind< example::query_binding >
+{
+   static auto from_taopq( example::query_only ) noexcept -> example::query_binding;
+};
+
+template<>
+struct tao::pq::result_traits< example::copy_only >
+{
+   static auto from( const table_row& ) -> example::copy_only;
 };
 
 template<>
@@ -341,6 +385,8 @@ static_assert( check_rejected_result< example::no_arguments >() );
 static_assert( check_rejected_result< example::mutable_argument >() );
 static_assert( check_rejected_result< example::invalid_binding >() );
 static_assert( check_rejected_result< example::wrong_return >() );
+static_assert( check_rejected_result< example::copy_only >() );
+static_assert( check_rejected_result< tao::pq::binary_view >() );
 static_assert( check_rejected_result< example::recursive_conversion >() );
 static_assert( check_rejected_result< example::zero_columns >() );
 static_assert( check_rejected_result< std::optional< example::immovable > >() );
@@ -500,6 +546,98 @@ static_assert( !can_vector< tao::pq::table_reader, example::label_view > );
 static_assert( can_copy_map< int, std::string > );
 static_assert( !can_copy_map< std::string_view, int > );
 static_assert( !can_copy_map< int, std::optional< const char* > > );
+
+template< typename T >
+consteval auto check_query_only() -> bool
+{
+   using namespace tao::pq;
+   static_assert( self_contained_result_type< T > );
+   static_assert( requires( const row& r ) { r.as< T >(); } );
+   static_assert( !requires( const table_row& r ) { r.as< T >(); } );
+   static_assert( !requires( const table_row& r ) { r.get< T >( 0 ); } );
+   static_assert( !requires( const table_row& r ) { r.optional< T >(); } );
+   static_assert( !requires( const table_row& r ) { r.optional< T >( 0 ); } );
+   static_assert( !requires( const table_row& r ) { r.pair< int, T >(); } );
+   static_assert( !requires( const table_row& r ) { r.tuple< T >(); } );
+   static_assert( can_collect< result, T > && can_vector< result, T > );
+   static_assert( !can_collect< table_reader, T > && !can_vector< table_reader, T > );
+   static_assert( !can_copy_map< int, T > );
+   if constexpr( result_traits_size< T > == 1 ) {
+      static_assert( field_result< field, T > && !field_result< table_field, T > );
+      static_assert( !requires( const table_field& f ) { f.optional< T >(); } );
+   }
+   return true;
+}
+
+static_assert( check_query_only< example::query_only >() );
+static_assert( check_query_only< std::optional< example::query_only > >() );
+static_assert( check_query_only< std::pair< example::query_only, int > >() );
+static_assert( check_query_only< std::tuple< example::query_only > >() );
+static_assert( check_query_only< example::record< std::tuple< int, example::query_only > > >() );
+static_assert( check_query_only< example::query_argument >() );
+static_assert( check_query_only< example::query_binding >() );
+static_assert( field_result< tao::pq::table_field, example::both_conversions > );
+
+template< typename R >
+consteval auto check_convenience() -> bool
+{
+   using value = example::immovable;
+   static_assert( requires( const R& r ) { r.template as< value >(); } );
+   static_assert( !requires( const R& r ) { r.template optional< value >(); } );
+   static_assert( !requires( const R& r ) { r.template pair< value, int >(); } );
+   static_assert( !requires( const R& r ) { r.template tuple< value >(); } );
+   static_assert( !requires( const R& r ) { r.template tuple<>(); } );
+   return true;
+}
+
+static_assert( check_convenience< tao::pq::result >() );
+static_assert( check_convenience< tao::pq::row >() );
+static_assert( check_convenience< tao::pq::table_row >() );
+
+template< typename T >
+consteval auto check_immovable() -> bool
+{
+   using namespace tao::pq;
+   static_assert( requires( const result& r ) { r.iter< T >(); } );
+   static_assert( !requires( const result& r ) { r.iter< int, T >(); } );
+   static_assert( !requires( const field& f ) { f.optional< T >(); } );
+   static_assert( !requires( const table_field& f ) { f.optional< T >(); } );
+   static_assert( !requires( const row& r ) { r.optional< T >( 0 ); } );
+   static_assert( !requires( const table_row& r ) { r.optional< T >( 0 ); } );
+   return true;
+}
+
+static_assert( check_immovable< example::immovable >() );
+
+template< typename Reader, typename C >
+concept accepts_container = requires( Reader& reader ) { reader.template as_container< C >(); };
+
+template< typename Reader >
+consteval auto check_containers() -> bool
+{
+   static_assert( accepts_container< Reader, std::deque< int > > );
+   static_assert( !accepts_container< Reader, std::array< int, 3 > > );
+   static_assert( !accepts_container< Reader, std::forward_list< int > > );
+   static_assert( !accepts_container< Reader, std::span< int > > );
+   static_assert( !accepts_container< Reader, example::no_default > );
+   static_assert( !accepts_container< Reader, int > );
+   return true;
+}
+
+static_assert( check_containers< tao::pq::result >() );
+static_assert( check_containers< tao::pq::table_reader >() );
+
+template< std::size_t... Is >
+consteval auto check_wide_tuple( std::index_sequence< Is... > ) -> bool
+{
+   using wide = std::tuple< std::conditional_t< Is % 2 == 0, int, single >... >;
+   static_assert( tao::pq::result_traits_size< wide > == sizeof...( Is ) );
+   static_assert( requires( const tao::pq::table_row& r ) { r.as< wide >(); } );
+   static_assert( !requires( const tao::pq::table_row& r ) { r.as< std::tuple< wide, example::query_only > >(); } );
+   return true;
+}
+
+static_assert( check_wide_tuple( std::make_index_sequence< 128 >() ) );
 
 static_assert( std::derived_from< tao::pq::result_error, tao::pq::error > );
 static_assert( std::derived_from< tao::pq::conversion_error, tao::pq::result_error > );

@@ -54,6 +54,7 @@ struct tao::pq::result_traits< std::tuple< Ts... > >
    }
 
    template< internal::result_row Row >
+      requires( internal::result_type_for< std::remove_cv_t< Ts >, Row > && ... )
    [[nodiscard]] static auto from( const Row& row ) -> std::tuple< Ts... >
    {
       return result_traits::from( row, internal::exclusive_scan_t< std::index_sequence< result_traits_size< std::remove_cv_t< Ts > >... > >() );

@@ -138,7 +138,8 @@ for( const auto row : reader ) {
 The reader is single-pass. Iterator copies share the same stream. Postfix increment returns `void` because the previous row's storage is reused.
 Read the current row with `*it` or `it->member` before advancing. To retain data across reads, convert it to owning values such as `std::string`.
 
-The reader's `as_container<T>()` and convenience methods such as `vector()` and `map()` require a [self-contained](Result-Type-Conversion.md#self-contained-and-borrowed-results) container element type.
+Both blocking and nonblocking readers use `table_row` and `table_field`. Each [row conversion](Result-Type-Conversion.md#checking-conversion-support) must support `table_row`, including conversions nested inside other types.
+The blocking reader's `as_container<T>()` and convenience methods such as `vector()` and `map()` use the same [container requirements](Result.md#container-conversions) as ordinary results and additionally require a [self-contained](Result-Type-Conversion.md#self-contained-and-borrowed-results) element type.
 For example, use `reader.vector< std::string >()` to collect a single text column.
 The compiler rejects `reader.vector< std::string_view >()` because advancing the reader would invalidate the stored views.
 To avoid copies, use `row.as< std::string_view >()` inside the loop and finish using the view before the next read.

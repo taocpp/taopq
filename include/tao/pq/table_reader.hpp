@@ -178,7 +178,7 @@ namespace tao::pq
       }
 
       template< typename T >
-         requires self_contained_result_type< typename T::value_type >
+         requires internal::result_container< T, table_row >
       [[nodiscard]] auto as_container() -> T
       {
          const internal::recursion_guard operation( m_busy, "recursive COPY reader operation" );
@@ -192,70 +192,70 @@ namespace tao::pq
       }
 
       template< typename... Ts >
-         requires self_contained_result_type< typename std::vector< Ts... >::value_type >
+         requires internal::result_container< std::vector< Ts... >, table_row >
       [[nodiscard]] auto vector()
       {
          return as_container< std::vector< Ts... > >();
       }
 
       template< typename... Ts >
-         requires self_contained_result_type< typename std::list< Ts... >::value_type >
+         requires internal::result_container< std::list< Ts... >, table_row >
       [[nodiscard]] auto list()
       {
          return as_container< std::list< Ts... > >();
       }
 
       template< typename... Ts >
-         requires self_contained_result_type< typename std::set< Ts... >::value_type >
+         requires internal::result_container< std::set< Ts... >, table_row >
       [[nodiscard]] auto set()
       {
          return as_container< std::set< Ts... > >();
       }
 
       template< typename... Ts >
-         requires self_contained_result_type< typename std::multiset< Ts... >::value_type >
+         requires internal::result_container< std::multiset< Ts... >, table_row >
       [[nodiscard]] auto multiset()
       {
          return as_container< std::multiset< Ts... > >();
       }
 
       template< typename... Ts >
-         requires self_contained_result_type< typename std::unordered_set< Ts... >::value_type >
+         requires internal::result_container< std::unordered_set< Ts... >, table_row >
       [[nodiscard]] auto unordered_set()
       {
          return as_container< std::unordered_set< Ts... > >();
       }
 
       template< typename... Ts >
-         requires self_contained_result_type< typename std::unordered_multiset< Ts... >::value_type >
+         requires internal::result_container< std::unordered_multiset< Ts... >, table_row >
       [[nodiscard]] auto unordered_multiset()
       {
          return as_container< std::unordered_multiset< Ts... > >();
       }
 
       template< typename... Ts >
-         requires self_contained_result_type< typename std::map< Ts... >::value_type >
+         requires internal::result_container< std::map< Ts... >, table_row >
       [[nodiscard]] auto map()
       {
          return as_container< std::map< Ts... > >();
       }
 
       template< typename... Ts >
-         requires self_contained_result_type< typename std::multimap< Ts... >::value_type >
+         requires internal::result_container< std::multimap< Ts... >, table_row >
       [[nodiscard]] auto multimap()
       {
          return as_container< std::multimap< Ts... > >();
       }
 
       template< typename... Ts >
-         requires self_contained_result_type< typename std::unordered_map< Ts... >::value_type >
+         requires internal::result_container< std::unordered_map< Ts... >, table_row >
       [[nodiscard]] auto unordered_map()
       {
          return as_container< std::unordered_map< Ts... > >();
       }
 
       template< typename... Ts >
-         requires self_contained_result_type< typename std::unordered_multimap< Ts... >::value_type >
+         requires internal::result_container< std::unordered_multimap< Ts... >, table_row >
       [[nodiscard]] auto unordered_multimap()
       {
          return as_container< std::unordered_multimap< Ts... > >();

@@ -797,7 +797,38 @@ auto tao::pq::field::optional() const
 
 ## Row Data Conversion
 
-**TODO** Finish this up for rows and results...
+`row.as<T>()` converts the entire row or slice. `row.get<T>(column)` starts at the given column and reads as many columns as `T` consumes.
+The [conversion traits](Result-Type-Conversion.md#checking-conversion-support) determine which types you can read.
+
+`row.optional<T>()`, `row.pair<T, U>()` and `row.tuple<Ts...>()` require the corresponding optional, pair or tuple to be a valid result type.
+The same applies to field optionals, result pairs and tuples, and the tuple produced by [multi-argument iteration](#typed-iteration).
+An empty tuple is unsupported. A value that cannot be copied or moved may still work with `as<T>()` even when it cannot be stored in a wrapper.
+
+`result.optional<T>()` handles [zero or one row](#expected-rows-and-columns). It requires the converted `T` to be implicitly convertible to `std::optional<T>`.
+
+## Container conversions
+
+`result.as_container<C>()` converts each row to `C::value_type` and inserts it into a new container. Convenience methods such as `vector<T>()` and `map<K, V>()` use the same requirements.
+
+```c++
+#include <array>
+#include <deque>
+
+template< typename C >
+concept query_container = requires( const tao::pq::result& rows ) {
+   rows.as_container< C >();
+};
+
+static_assert( query_container< std::deque< int > > );
+static_assert( !query_container< std::array< int, 3 > > );
+```
+
+The container must be default-initializable and move-constructible, and must support `c.insert( c.end(), value )` with a freshly converted value.
+The return value of `insert()` is ignored. For ordinary results, taoPQ calls `reserve()` when available.
+`std::array` has no insertion operation and `std::forward_list` uses `insert_after()`, so neither is supported.
+Your container and element types must also meet any requirements inside the implementation of those operations, such as comparison or hashing.
+
+The caller owns the returned container. Borrowed elements still refer to the original result, so keep it alive and follow the [rules for temporary results](#temporary-results-and-borrowing).
 
 ---
 

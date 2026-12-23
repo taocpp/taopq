@@ -51,7 +51,7 @@ namespace tao::pq
       [[nodiscard]] auto as() const -> T;  // implemented in row.hpp
 
       template< result_type T >
-         requires( result_traits_size< T > == 1 )
+         requires( result_traits_size< T > == 1 && result_type< std::optional< T > > )
       [[nodiscard]] auto optional() const
       {
          return as< std::optional< T > >();

@@ -147,6 +147,7 @@ namespace tao::pq
       }
 
       template< result_type_composite T >
+         requires internal::result_type_for< T, table_row >
       [[nodiscard]] auto get( const std::size_t column ) const -> T
       {
          const conversion_guard operation( *m_reader );
@@ -154,12 +155,13 @@ namespace tao::pq
       }
 
       template< result_type T >
+         requires internal::result_type_for< std::optional< T >, table_row >
       [[nodiscard]] auto optional( const std::size_t column ) const
       {
          return get< std::optional< T > >( column );
       }
 
-      template< result_type T >
+      template< internal::result_type_for< table_row > T >
       [[nodiscard]] auto as() const -> T
       {
          internal::check_columns< T >( m_columns, "table_row/slice" );
@@ -167,18 +169,21 @@ namespace tao::pq
       }
 
       template< result_type T >
+         requires internal::result_type_for< std::optional< T >, table_row >
       [[nodiscard]] auto optional() const
       {
          return as< std::optional< T > >();
       }
 
       template< result_type T, result_type U >
+         requires internal::result_type_for< std::pair< T, U >, table_row >
       [[nodiscard]] auto pair() const
       {
          return as< std::pair< T, U > >();
       }
 
       template< result_type... Ts >
+         requires internal::result_type_for< std::tuple< Ts... >, table_row >
       [[nodiscard]] auto tuple() const
       {
          return as< std::tuple< Ts... > >();
@@ -204,7 +209,7 @@ namespace tao::pq
       return { *m_reader, m_offset, m_columns };
    }
 
-   template< result_type T >
+   template< internal::result_type_for< table_row > T >
       requires( result_traits_size< T > == 1 )
    auto table_field::as() const -> T
    {

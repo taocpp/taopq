@@ -5,6 +5,7 @@
 #ifndef TAO_PQ_RESULT_HPP
 #define TAO_PQ_RESULT_HPP
 
+#include <concepts>
 #include <cstddef>
 #include <format>
 #include <list>
@@ -163,6 +164,7 @@ namespace tao::pq
       auto crend() const&& -> const_reverse_iterator = delete;
 
       template< result_type T, result_type... Ts >
+         requires( sizeof...( Ts ) == 0 || result_type< std::tuple< T, Ts... > > )
       [[nodiscard]] auto iter() const&
       {
          if constexpr( sizeof...( Ts ) == 0 ) {
@@ -211,6 +213,7 @@ namespace tao::pq
       auto as() const&& = delete;
 
       template< result_type T >
+         requires std::convertible_to< T, std::optional< T > >
       [[nodiscard]] auto optional() const& -> std::optional< T >
       {
          switch( size() ) {
@@ -231,6 +234,7 @@ namespace tao::pq
       auto optional() const&& = delete;
 
       template< result_type T, result_type U >
+         requires result_type< std::pair< T, U > >
       [[nodiscard]] auto pair() const&
       {
          return as< std::pair< T, U > >();
@@ -241,6 +245,7 @@ namespace tao::pq
       auto pair() const&& = delete;
 
       template< result_type... Ts >
+         requires result_type< std::tuple< Ts... > >
       [[nodiscard]] auto tuple() const&
       {
          return as< std::tuple< Ts... > >();
@@ -251,7 +256,7 @@ namespace tao::pq
       auto tuple() const&& = delete;
 
       template< typename T >
-         requires result_type< typename T::value_type >
+         requires internal::result_container< T, row >
       [[nodiscard]] auto as_container() const& -> T
       {
          internal::check_columns< typename T::value_type >( m_columns, "result" );
@@ -270,7 +275,7 @@ namespace tao::pq
       auto as_container() const&& = delete;
 
       template< typename... Ts >
-         requires result_type< typename std::vector< Ts... >::value_type >
+         requires internal::result_container< std::vector< Ts... >, row >
       [[nodiscard]] auto vector() const&
       {
          return as_container< std::vector< Ts... > >();
@@ -281,7 +286,7 @@ namespace tao::pq
       auto vector() const&& = delete;
 
       template< typename... Ts >
-         requires result_type< typename std::list< Ts... >::value_type >
+         requires internal::result_container< std::list< Ts... >, row >
       [[nodiscard]] auto list() const&
       {
          return as_container< std::list< Ts... > >();
@@ -292,7 +297,7 @@ namespace tao::pq
       auto list() const&& = delete;
 
       template< typename... Ts >
-         requires result_type< typename std::set< Ts... >::value_type >
+         requires internal::result_container< std::set< Ts... >, row >
       [[nodiscard]] auto set() const&
       {
          return as_container< std::set< Ts... > >();
@@ -303,7 +308,7 @@ namespace tao::pq
       auto set() const&& = delete;
 
       template< typename... Ts >
-         requires result_type< typename std::multiset< Ts... >::value_type >
+         requires internal::result_container< std::multiset< Ts... >, row >
       [[nodiscard]] auto multiset() const&
       {
          return as_container< std::multiset< Ts... > >();
@@ -314,7 +319,7 @@ namespace tao::pq
       auto multiset() const&& = delete;
 
       template< typename... Ts >
-         requires result_type< typename std::unordered_set< Ts... >::value_type >
+         requires internal::result_container< std::unordered_set< Ts... >, row >
       [[nodiscard]] auto unordered_set() const&
       {
          return as_container< std::unordered_set< Ts... > >();
@@ -325,7 +330,7 @@ namespace tao::pq
       auto unordered_set() const&& = delete;
 
       template< typename... Ts >
-         requires result_type< typename std::unordered_multiset< Ts... >::value_type >
+         requires internal::result_container< std::unordered_multiset< Ts... >, row >
       [[nodiscard]] auto unordered_multiset() const&
       {
          return as_container< std::unordered_multiset< Ts... > >();
@@ -336,7 +341,7 @@ namespace tao::pq
       auto unordered_multiset() const&& = delete;
 
       template< typename... Ts >
-         requires result_type< typename std::map< Ts... >::value_type >
+         requires internal::result_container< std::map< Ts... >, row >
       [[nodiscard]] auto map() const&
       {
          return as_container< std::map< Ts... > >();
@@ -347,7 +352,7 @@ namespace tao::pq
       auto map() const&& = delete;
 
       template< typename... Ts >
-         requires result_type< typename std::multimap< Ts... >::value_type >
+         requires internal::result_container< std::multimap< Ts... >, row >
       [[nodiscard]] auto multimap() const&
       {
          return as_container< std::multimap< Ts... > >();
@@ -358,7 +363,7 @@ namespace tao::pq
       auto multimap() const&& = delete;
 
       template< typename... Ts >
-         requires result_type< typename std::unordered_map< Ts... >::value_type >
+         requires internal::result_container< std::unordered_map< Ts... >, row >
       [[nodiscard]] auto unordered_map() const&
       {
          return as_container< std::unordered_map< Ts... > >();
@@ -369,7 +374,7 @@ namespace tao::pq
       auto unordered_map() const&& = delete;
 
       template< typename... Ts >
-         requires result_type< typename std::unordered_multimap< Ts... >::value_type >
+         requires internal::result_container< std::unordered_multimap< Ts... >, row >
       [[nodiscard]] auto unordered_multimap() const&
       {
          return as_container< std::unordered_multimap< Ts... > >();
