@@ -2,6 +2,7 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include <chrono>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -36,12 +37,87 @@ namespace
    struct copy_format_failure
    {};
 
+   struct zero_columns
+   {};
+
+   struct unexpected_conversion
+   {
+      [[nodiscard]] auto to_taopq() const -> int
+      {
+         TEST_FAILED;
+      }
+   };
+
+   void expect_logic_error( const auto& operation )
+   {
+      try {
+         operation();
+         TEST_FAILED;
+      }
+      catch( const std::logic_error& ) {
+      }
+   }
+
+   void check_blocked( tao::pq::table_writer& writer )
+   {
+      expect_logic_error( [ & ] { writer.insert( unexpected_conversion{} ); } );
+      expect_logic_error( [ & ] { writer.insert_raw( "nested\n" ); } );
+      expect_logic_error( [ & ] { std::ignore = writer.commit(); } );
+   }
+
+   struct recursive_conversion
+   {
+      tao::pq::table_writer& writer;
+
+      [[nodiscard]] auto to_taopq() const -> int
+      {
+         writer.insert_raw( "nested\n" );
+         TEST_FAILED;
+      }
+   };
+
+   struct recursive_serialization
+   {
+      tao::pq::table_writer& writer;
+   };
+
    struct buffer_probe
    {
       std::size_t& capacity;
    };
 
 }  // namespace
+
+template<>
+struct tao::pq::parameter_traits< zero_columns >
+   : tao::pq::parameter_traits< int >
+{
+   static constexpr std::size_t columns = 0;
+};
+
+static_assert( !tao::pq::parameter_type_direct< zero_columns > );
+static_assert( !can_insert< zero_columns > );
+static_assert( !can_insert< int, zero_columns > );
+
+template<>
+struct tao::pq::parameter_traits< recursive_serialization >
+   : tao::pq::parameter_traits< int >
+{
+   tao::pq::table_writer& writer;
+
+   explicit parameter_traits( const recursive_serialization& input )
+      : tao::pq::parameter_traits< int >( 42 ),
+        writer( input.writer )
+   {}
+
+   template< std::size_t I >
+   void copy_to( std::string& data ) const
+   {
+      data += "first";
+      check_blocked( writer );
+      data += "second";
+   }
+};
 
 template<>
 struct tao::pq::parameter_traits< buffer_probe >
@@ -70,10 +146,12 @@ namespace
    void test_copy_chunks( const std::shared_ptr< tao::pq::connection >& connection )
    {
       connection->execute( "CREATE TEMP TABLE copy_chunks ( value TEXT )" );
+      tao::pq::table_writer writer( connection->direct(), "COPY copy_chunks FROM STDIN" );
       std::vector< std::size_t > accepted;
       std::size_t requested = 0;
       const auto log = std::make_shared< tao::pq::log >();
       log->connection.put_copy_data.before = [ & ]( auto&, const std::size_t size ) {
+         check_blocked( writer );
          TEST_ASSERT( size > 0 && size <= chunk_size );
          requested = size;
       };
@@ -87,7 +165,6 @@ namespace
       const std::string exact( chunk_size - 1, 'a' );
       const std::string split( chunk_size, 'b' );
       const std::string large = std::string( chunk_size - 1, 'c' ) + '\t' + std::string( chunk_size, 'd' );
-      tao::pq::table_writer writer( connection->direct(), "COPY copy_chunks FROM STDIN" );
       writer.insert_raw( {} );
       writer.insert_raw( "\n" );
       writer.insert_raw( exact + '\n' );
@@ -104,10 +181,83 @@ namespace
       TEST_ASSERT( rows[ 3 ].as< std::string_view >() == large );
    }
 
+   void test_writer_callbacks( tao::pq::connection& c )
+   {
+      c.execute( "CREATE TEMP TABLE writer_callbacks (value text)" );
+      const auto sql = "COPY writer_callbacks FROM STDIN";
+      for( const bool commit : { true, false } ) {
+         bool ended = false;
+         bool polled = false;
+         {
+            tao::pq::table_writer writer( c.direct(), sql );
+            expect_logic_error( [ & ] { writer.insert( recursive_conversion{ writer } ); } );
+            writer.insert( recursive_serialization{ writer } );
+            const auto log = std::make_shared< tao::pq::log >();
+            log->connection.put_copy_end.before = [ & ]( const auto&, bool abort ) {
+               TEST_ASSERT( abort != commit );
+               check_blocked( writer );
+               ended = true;
+            };
+            c.set_log_handler( log );
+            c.set_poll_callback( [ &, poll = c.poll_callback() ]( int socket, bool write, int timeout ) {
+               check_blocked( writer );
+               polled = true;
+               return poll( socket, write, timeout );
+            } );
+            if( commit ) {
+               TEST_ASSERT( writer.commit() == 1 );
+               check_blocked( writer );
+            }
+         }
+         c.reset_log_handler();
+         c.reset_poll_callback();
+         TEST_ASSERT( ended && polled );
+      }
+      TEST_ASSERT( c.execute( "SELECT value FROM writer_callbacks" ).as< std::string >() == "firstsecond" );
+   }
+
+   void test_abort_deadline( tao::pq::connection& c )
+   {
+      c.execute( "CREATE TEMP TABLE writer_deadline (value text)" );
+      const auto sql = "COPY writer_deadline FROM STDIN";
+      tao::pq::table_writer writer( c.direct(), sql );
+      const auto log = std::make_shared< tao::pq::log >();
+      // Force a failed write, then restore COPY mode so the abort can reach get_result().
+      log->connection.put_copy_data.before = [ & ]( const auto&, std::size_t ) {
+         c.reset_timeout();
+         PQclear( PQexec( c.underlying_raw_ptr(), "SELECT 1" ) );
+      };
+      log->connection.put_copy_data.result = [ & ]( const auto&, int result ) {
+         TEST_ASSERT( result == -1 );
+         PQclear( PQexec( c.underlying_raw_ptr(), sql ) );
+      };
+      int results = 0;
+      log->connection.get_result.before = [ & ]( const auto&, auto end ) {
+         TEST_ASSERT( end == std::chrono::steady_clock::time_point::max() );
+         check_blocked( writer );
+         ++results;
+      };
+      c.set_log_handler( log );
+      c.set_timeout( std::chrono::milliseconds::max() );
+      try {
+         writer.insert( 42 );
+         TEST_FAILED;
+      }
+      catch( const tao::pq::error& e ) {
+         TEST_ASSERT( std::string_view( e.what() ).contains( "PQputCopyData" ) );
+      }
+      c.reset_log_handler();
+      TEST_ASSERT( !c.timeout() && results == 2 );
+      check_blocked( writer );
+      TEST_ASSERT( c.execute( "SELECT value FROM writer_deadline" ).empty() );
+   }
+
    void run()
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
       test_copy_chunks( connection );
+      test_writer_callbacks( *connection );
+      test_abort_deadline( *connection );
       connection->execute( "DROP TABLE IF EXISTS tao_table_writer_test" );
       connection->execute( "CREATE TABLE tao_table_writer_test ( a INTEGER NOT NULL, b DOUBLE PRECISION, c TEXT )" );
 

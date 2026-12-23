@@ -16,6 +16,7 @@
 #include <utility>
 
 #include <tao/pq/internal/gen.hpp>
+#include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/internal/statement.hpp>
 #include <tao/pq/parameter.hpp>
 #include <tao/pq/parameter_traits.hpp>
@@ -26,16 +27,16 @@ namespace tao::pq
 {
    class table_writer final
    {
-   protected:
+   private:
       std::shared_ptr< transaction > m_transaction;
       std::string m_buffer;
+      bool m_busy = false;
 
       template< std::size_t... Os, std::size_t... Is >
       void insert_indexed( std::index_sequence< Os... > /*unused*/,
                            std::index_sequence< Is... > /*unused*/,
                            const auto&... ts )
       {
-         check_active();
          m_buffer.clear();
 #if defined( __cpp_pack_indexing ) && ( __cplusplus >= 202603L )
          ( ( ts...[ Os ].template copy_to< Is >( m_buffer ), m_buffer += '\t' ), ... );
@@ -55,9 +56,7 @@ namespace tao::pq
       }
 
       void check_result( internal::deadline end );
-      void abort_copy() noexcept;
-
-   private:
+      void abort_copy( internal::deadline end ) noexcept;
       void check_active() const;
       void write_data( std::string_view data );
 
@@ -65,6 +64,7 @@ namespace tao::pq
       table_writer( const std::shared_ptr< transaction >& transaction, const internal::checked_statement< S >& checked, As&&... as )
          : m_transaction( pq::transaction::acquire_guard( transaction ) )
       {
+         const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
          const auto end = m_transaction->operation_deadline();
          m_transaction->send_impl( checked.get(), std::forward< As >( as )... );
          check_result( end );
@@ -90,7 +90,9 @@ namespace tao::pq
          requires( sizeof...( As ) >= 1 )
       void insert( As&&... as )
       {
-         return insert_traits( parameter_traits< std::decay_t< As > >( std::forward< As >( as ) )... );
+         const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
+         check_active();
+         insert_traits( parameter_traits< std::decay_t< As > >( std::forward< As >( as ) )... );
       }
 
       auto commit() -> std::size_t;

@@ -733,7 +733,9 @@ The COPY `.before` callbacks on `log->connection` receive the connection and the
 
 Each chunk and each retry produces a pair of callbacks. A large write can produce several pairs, while an empty `insert_raw()` produces none. Count bytes written only when `put_copy_data.result` reports `1`. Read counts include rows drained during cleanup. The server's final COPY status is available through `get_result.result`, even when libpq accepted the end marker successfully.
 
-During a [COPY reader callback](Bulk-Transfer.md#reader-callbacks), trying to read, parse or cancel the same reader recursively throws `std::logic_error`. Catch it inside the callback if you need to observe it.
+During a [COPY reader callback](Bulk-Transfer.md#reader-callbacks), trying to read, parse or cancel the same reader recursively throws `std::logic_error`.
+The same applies to inserting or committing recursively during a [COPY writer callback](Bulk-Transfer.md#writer-callbacks).
+Catch the exception inside the callback if you need to observe it.
 
 ### Failure and Cleanup Events
 

@@ -146,13 +146,16 @@ ctest --preset dev -R '^connection$'
 ## Testing callback reentrancy
 
 The [recursion guard unit test](../test/unit/recursion_guard.cpp) checks that rejecting a nested call leaves the outer guard active and that returning or throwing clears the flag.
-The guard borrows a flag from the connection or COPY reader for the duration of the operation. It provides no synchronization between threads.
+The guard borrows a flag from the connection, COPY reader or COPY writer for the duration of the operation. It provides no synchronization between threads.
 
-Run the unit test and both PostgreSQL integration tests together with
+Run the unit test and the PostgreSQL integration tests together with
 
 ```sh
-ctest --preset dev -R '^(recursion_guard|notifications|table_reader)$'
+ctest --preset dev -R '^(recursion_guard|notifications|table_reader|table_writer)$'
 ```
+
+The [writer tests](../test/integration/table_writer.cpp) exercise recursive calls during conversion, serialization, chunked writes and cleanup.
+`test_abort_deadline()` deliberately changes libpq's COPY state and the connection timeout during a write to verify that automatic abort uses the original deadline without relying on elapsed time.
 
 In the [notification tests](../test/integration/notifications.cpp), use `receive_until()` to process buffered notifications before waiting for socket input.
 The completion check runs each time `get_notifications()` returns normally. If a handler can release the last owner of the connection, check the owning pointer and signal completion before the helper accesses the connection again.

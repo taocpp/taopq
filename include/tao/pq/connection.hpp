@@ -152,7 +152,7 @@ namespace tao::pq
 
       [[nodiscard]] auto get_copy_data( copy_buffer& buffer, const internal::deadline end ) -> std::size_t;
 
-      void put_copy_data( std::string_view data );
+      void put_copy_data( std::string_view data, internal::deadline end );
       void put_copy_end( internal::deadline end, const char* error_message = nullptr );
 
       void clear_copy_data( const internal::deadline end );

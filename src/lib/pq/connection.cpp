@@ -461,11 +461,10 @@ namespace tao::pq
       }
    }
 
-   void connection::put_copy_data( std::string_view data )
+   void connection::put_copy_data( std::string_view data, const internal::deadline end )
    {
       constexpr std::size_t chunk_size = 1024 * 1024;
       static_assert( std::in_range< int >( chunk_size ) );
-      const auto end = operation_deadline();
       while( !data.empty() ) {
          const auto size = std::min( data.size(), chunk_size );
          const auto write_data = [ & ] { return PQputCopyData( m_pgconn.get(), data.data(), static_cast< int >( size ) ); };

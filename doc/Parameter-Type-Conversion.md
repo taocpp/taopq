@@ -321,6 +321,9 @@ taoPQ recursively expands the result into parameters.
 ### `tao::pq::parameter_traits< T >`
 
 If the above custom data type registration via `to_taopq()` is somehow not sufficient, you can specialize the `tao::pq::parameter_traits` class template.
+Declare `columns` as a positive `static constexpr std::size_t`. A specialization with zero columns fails the `parameter_type_direct` constraint at compile time, including for typed COPY inserts.
+For COPY, `copy_to<I>()` must append the encoded field to the writer's string. The function borrows the string only for the duration of the call and must not retain references to its storage.
+
 For dynamic parameters, set `static constexpr bool self_contained` according to the lifetime of the encoded columns.
 
 * Set it to `true` if retaining the traits object alone keeps all values valid and unchanged, for example when it contains its own formatting buffer.

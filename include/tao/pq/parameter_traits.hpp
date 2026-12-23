@@ -57,6 +57,7 @@ namespace tao::pq
    template< typename T >
    concept parameter_type_direct = ( !internal::character_pointer< std::decay_t< T > > || text_type< T > ) && requires( const parameter_traits< std::decay_t< T > >& t, std::string& s ) {
       { parameter_traits< std::decay_t< T > >::columns } -> std::same_as< const std::size_t& >;
+      requires( parameter_traits< std::decay_t< T > >::columns > 0 );
       { parameter_traits< std::decay_t< T > >::self_contained } -> std::same_as< const bool& >;
       { t.template type< 0 >() } -> std::same_as< oid >;
       { t.template value< 0 >() } -> std::same_as< const char* >;

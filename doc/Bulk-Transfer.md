@@ -36,15 +36,27 @@ tr->commit();
 An empty `insert_raw()` call on an active writer sends nothing. To write a row containing one empty text field in the default format, use `writer.insert( "" )` or `writer.insert_raw( "\n" )`.
 
 taoPQ sends large buffers in chunks of at most 1 MiB. You can pass a buffer larger than `INT_MAX` bytes to `insert_raw()` without splitting it yourself.
-Chunks can span rows or split a field or escape sequence. All chunks and retries for one call share a single timeout deadline.
-The writer reads directly from the supplied buffer during `insert_raw()`. The typed `insert()` API first serializes the whole row into the writer's buffer.
+Chunks can span rows or split a field or escape sequence.
+`insert_raw()` borrows the supplied buffer. Keep it alive and unchanged until the call returns, including during callbacks.
+`insert()` first serializes the whole row into the writer's reusable buffer.
 
-If serialization throws, the writer remains usable because it has sent no part of the row.
+If parameter conversion or serialization throws, the writer remains usable because it has sent no part of the row.
+The timeout deadline is set when transmission begins. All chunks, retries and any automatic abort after a write failure share that deadline.
 If sending data throws, the writer attempts to abort COPY, releases its transaction guard and rethrows the original exception.
 Further writes and `commit()` on that writer fail with `std::logic_error`. This prevents committing a partially sent buffer.
 
-Destroying a writer without calling `commit()` aborts the COPY operation. If PostgreSQL rejects the data, `commit()` throws and releases the writer's transaction guard. Roll back the enclosing transaction after a failed or aborted COPY before continuing.
+Destroying an active writer aborts COPY with a fresh deadline. If automatic abort fails, taoPQ reports it through [`table_writer.destructor_cleanup_failed`](Connection.md#failure-and-cleanup-events).
+If PostgreSQL rejects the data, `commit()` throws and releases the writer's transaction guard. Roll back the enclosing transaction after a failed or aborted COPY before continuing.
 A [SQLSTATE exception](Error-Handling.md#structured-diagnostics) from `commit()` can identify the violated constraint in `e.diagnostics.constraint_name` and provide COPY-specific information in `e.diagnostics.context`. Both fields are optional.
+
+### Writer callbacks
+
+Recursive calls to `insert()`, `insert_raw()` or `commit()` on the same writer throw `std::logic_error`.
+This applies during parameter conversion, serialization, transmission, commit and automatic abort.
+`insert()` rejects recursive calls and calls on a finished writer before constructing parameter traits or invoking `to_taopq()`.
+
+Keep the writer alive throughout each operation. The recursion check provides no synchronization between threads.
+The [logging mechanism](Connection.md#logging) suppresses exceptions from logging callbacks. Catch the exception inside the callback if you need to observe it.
 
 ## Reading Rows
 

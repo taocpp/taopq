@@ -127,7 +127,6 @@ namespace tao::pq
          using D = std::decay_t< A&& >;
 
          constexpr auto columns = parameter_traits< D >::columns;
-         static_assert( columns > 0 );
 
          using traits_t = parameter_traits< D >;
          constexpr auto indices = std::make_index_sequence< columns >();

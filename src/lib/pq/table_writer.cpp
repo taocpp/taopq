@@ -16,25 +16,28 @@
 #include <tao/pq/connection.hpp>
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/log.hpp>
+#include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/result.hpp>
 
 namespace tao::pq
 {
    table_writer::~table_writer()
    {
-      abort_copy();
+      m_busy = true;
+      if( m_transaction ) {
+         abort_copy( m_transaction->connection()->operation_deadline() );
+      }
    }
 
-   void table_writer::abort_copy() noexcept
+   void table_writer::abort_copy( const internal::deadline end ) noexcept
    {
-      if( const auto guard = std::move( m_transaction ) ) {
-         const auto& c = guard->connection();
-         try {
-            std::ignore = c->finish_copy( connection::copy_end::abort, c->operation_deadline() );
-         }
-         catch( ... ) {
-            internal::log_dispatch( c->log_handler(), &log::table_writer ).invoke( &log::table_writer_t::destructor_cleanup_failed, *this );
-         }
+      const auto guard = std::move( m_transaction );
+      const auto& c = guard->connection();
+      try {
+         std::ignore = c->finish_copy( connection::copy_end::abort, end );
+      }
+      catch( ... ) {
+         internal::log_dispatch( c->log_handler(), &log::table_writer ).invoke( &log::table_writer_t::destructor_cleanup_failed, *this );
       }
    }
 
@@ -53,24 +56,28 @@ namespace tao::pq
 
    void table_writer::insert_raw( const std::string_view data )
    {
+      const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
       check_active();
       write_data( data );
    }
 
    void table_writer::write_data( const std::string_view data )
    {
+      const auto& c = m_transaction->connection();
+      const auto end = c->operation_deadline();
       try {
-         m_transaction->connection()->put_copy_data( data );
+         c->put_copy_data( data, end );
       }
       catch( ... ) {
          // Earlier chunks may already have been accepted. Never commit a partial write.
-         abort_copy();
+         abort_copy( end );
          throw;
       }
    }
 
    auto table_writer::commit() -> std::size_t
    {
+      const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
       check_active();
       const auto guard = std::move( m_transaction );
       const auto& c = guard->connection();
