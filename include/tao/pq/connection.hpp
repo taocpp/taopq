@@ -30,6 +30,7 @@
 #include <tao/pq/internal/statement.hpp>
 #include <tao/pq/isolation_level.hpp>
 #include <tao/pq/log.hpp>
+#include <tao/pq/notice.hpp>
 #include <tao/pq/notification.hpp>
 #include <tao/pq/parameter.hpp>
 #include <tao/pq/pipeline_status.hpp>
@@ -73,6 +74,7 @@ namespace tao::pq
       friend class internal::top_level_subtransaction;
       friend class internal::nested_subtransaction;
 
+      using notice_callback = std::function< void( const pq::notice& ) >;
       using global_handler = std::function< void( const notification& ) >;
       using channel_handler = std::function< void( const char* ) >;
 
@@ -82,7 +84,10 @@ namespace tao::pq
       std::uint64_t m_savepoint_id = 0;
       // libpq can retain a non-pipelined query's result mode until the next regular send.
       bool m_streaming_mode = false;
-      bool m_dispatching_notifications = false;
+      mutable bool m_dispatching = false;
+      PQnoticeReceiver m_default_receiver = nullptr;
+      std::shared_ptr< const notice_callback > m_notice_handler;
+      mutable std::exception_ptr m_notice_exception;
       bool m_discard_on_return = false;
       std::optional< std::chrono::milliseconds > m_timeout;
       std::function< poll::callback > m_poll;
@@ -132,6 +137,9 @@ namespace tao::pq
       void unlisten_impl( std::string_view channel );
       void notify_impl( std::string_view channel, std::string_view payload );
 
+      template< typename F >
+      auto receive( F read ) const;
+      void dispatch_notices( std::span< const pq::notice > notices ) const noexcept;
       void check_not_dispatching() const;
       void consume_input_impl();
       void dispatch_notifications( notification_delivery mode );
@@ -211,6 +219,23 @@ namespace tao::pq
       void reset_poll_callback()
       {
          m_poll = internal::poll;
+      }
+
+      [[nodiscard]] auto notice_handler() const noexcept -> std::shared_ptr< const std::function< void( const pq::notice& ) > >
+      {
+         return m_notice_handler;
+      }
+
+      void set_notice_handler( std::function< void( const pq::notice& ) > handler );
+
+      void reset_notice_handler() noexcept
+      {
+         m_notice_handler.reset();
+      }
+
+      [[nodiscard]] auto take_notice_exception() noexcept -> std::exception_ptr
+      {
+         return std::exchange( m_notice_exception, nullptr );
       }
 
       [[nodiscard]] auto notification_handler() const noexcept -> std::shared_ptr< const std::function< void( const notification& ) > >

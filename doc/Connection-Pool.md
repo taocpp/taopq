@@ -225,7 +225,7 @@ Creating the pool opens no connections. When checkout or `add_connection()` open
 Each new connection must pass the [UTF-8 checks](Connection.md#creating-a-connection) before initialization.
 If a check fails, the operation that opened the connection throws `tao::pq::connection_error`, releases the reserved slot and skips `initialize`.
 Set `client_encoding=UTF8` in the connection string if needed. The initializer runs too late to correct an unsupported encoding.
-The initializer can temporarily override these defaults. Before the first checkout, the pool clears notification handlers and any stored notification exception and applies the checkout defaults. This applies equally to on-demand creation, including `pool->execute()`, and to connections opened with `add_connection()`.
+The initializer can temporarily override these defaults. Before the first checkout, the pool clears notice and notification handlers and their saved exceptions and applies the checkout defaults. This applies equally to on-demand creation, including `pool->execute()`, and to connections opened with `add_connection()`.
 PostgreSQL session state, including prepared statements, survives this reset.
 
 The callback can execute SQL, use transactions and prepare statements. It runs synchronously outside the pool mutex and may run concurrently for different connections.
@@ -499,7 +499,8 @@ If the pool cannot allocate storage for a returned connection, it discards it.
 
 Each checkout applies the pool's current operation timeout, copies its polling callback and shares its log handler. These defaults also apply to statements executed through `pool->execute()`.
 
-You can override these defaults on a borrowed connection. A transaction that holds the connection keeps its callbacks active. On return, the connection releases its log handler, polling callback and all notification handlers. It also clears any stored notification exception. Install notification handlers each time you borrow a connection.
+You can override these defaults on a borrowed connection. A transaction that holds the connection keeps its callbacks active. On return, the connection releases its log handler, polling callback and all notice and notification handlers. It also clears their saved exceptions. Install application handlers each time you borrow a connection.
+Use the pool's `log->connection.notice` callback for [server notices and warnings](Connection.md#server-notices-and-warnings) across checkouts, including `pool->execute()`. Retrieve any saved notice exception before returning a borrowed connection.
 If a handler releases the last external owner during explicit notification delivery, the connection stays checked out until delivery finishes or unwinds.
 An exception from that handler still propagates to the caller. The next borrower inherits neither the handlers nor any saved exception, even when reusing the same PostgreSQL session.
 The session's [`LISTEN` subscriptions](#session-state) can still be active.

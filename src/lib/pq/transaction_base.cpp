@@ -84,6 +84,7 @@ namespace tao::pq
 
    auto transaction_base::get_result_impl( const internal::deadline end ) -> result
    {
+      const auto keep_alive = shared_from_this();
       check_current_transaction();
       auto result = m_connection->get_result( end );
       if( !result ) {
@@ -113,6 +114,7 @@ namespace tao::pq
 
    void transaction_base::consume_pipeline_sync( const std::chrono::steady_clock::time_point start )
    {
+      const auto keep_alive = shared_from_this();
       check_current_transaction();
       const auto end = m_connection->operation_deadline( start );
 

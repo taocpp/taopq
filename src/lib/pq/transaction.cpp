@@ -274,6 +274,7 @@ namespace tao::pq
 
    void transaction::commit()
    {
+      const auto keep_alive = shared_from_this();
       check_finish();
       if( !v_is_direct() ) {
          const auto status = m_connection->transaction_status();
@@ -346,6 +347,7 @@ namespace tao::pq
 
    void transaction::rollback()
    {
+      const auto keep_alive = shared_from_this();
       check_finish();
       try {
          rollback_impl();

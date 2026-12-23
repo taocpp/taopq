@@ -21,6 +21,7 @@ namespace tao::pq
    class connection;
    class connection_pool;
    class large_object;
+   struct notice;
    class notification;
    class pipeline;
    class table_reader;
@@ -114,6 +115,7 @@ namespace tao::pq
          connection_callback< void() > timeout;
          connection_callback< void() > invalidated;
          connection_callback< void( const pq::notification& notification ) > notification;
+         connection_callback< void( const pq::notice& ) > notice;
 
       } connection;
 

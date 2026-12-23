@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <exception>
 #include <format>
@@ -31,6 +32,7 @@
 #include <tao/pq/internal/poll.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/isolation_level.hpp>
+#include <tao/pq/notice.hpp>
 #include <tao/pq/notification.hpp>
 #include <tao/pq/oid.hpp>
 #include <tao/pq/poll.hpp>
@@ -184,7 +186,128 @@ namespace tao::pq
    namespace
    {
       using events = log::connection_t;
+
+      // PGresults inherit libpq's callback and argument, even when copied or
+      // retained past a pool checkout. Never put a borrowed pointer in either.
+      // Only the synchronous libpq call has access to this thread's buffer.
+      class notice_capture final
+      {
+         static inline thread_local notice_capture* active = nullptr;
+
+         PGconn* const m_conn;
+         const PQnoticeReceiver m_previous;
+         notice_capture* const m_outer;
+         std::vector< notice >& m_pending;
+         std::exception_ptr& m_failure;
+
+         static void capture( void*, const PGresult* result ) noexcept
+         {
+            if( !active ) {
+               // A native result operation outside the original libpq call.
+               std::fputs( PQresultErrorMessage( result ), stderr );
+               return;
+            }
+            try {
+               notice n;
+               n.message = PQresultErrorMessage( result );
+               if( const auto* state = PQresultErrorField( result, PG_DIAG_SQLSTATE ) ) {
+                  n.sqlstate = state;
+               }
+               n.diagnostics = internal::extract_diagnostics( result );
+               active->m_pending.push_back( std::move( n ) );
+            }
+            catch( ... ) {
+               if( !active->m_failure ) {
+                  active->m_failure = std::current_exception();
+               }
+            }
+         }
+
+      public:
+         notice_capture( PGconn* conn, std::vector< notice >& pending, std::exception_ptr& failure ) noexcept
+            : m_conn( conn ),
+              m_previous( PQsetNoticeReceiver( conn, capture, nullptr ) ),
+              m_outer( std::exchange( active, this ) ),
+              m_pending( pending ),
+              m_failure( failure )
+         {}
+
+         ~notice_capture()
+         {
+            active = m_outer;
+            PQsetNoticeReceiver( m_conn, m_previous, nullptr );
+         }
+
+         notice_capture( const notice_capture& ) = delete;
+         notice_capture( notice_capture&& ) = delete;
+         void operator=( const notice_capture& ) = delete;
+         void operator=( notice_capture&& ) = delete;
+      };
    }  // namespace
+
+   template< typename F >
+   auto connection::receive( F read ) const
+   {
+      if( !m_pgconn || ( !m_notice_handler && !( m_log && m_log->connection.notice ) ) ) {
+         return read();
+      }
+      // A raw receiver has its own opaque argument which libpq cannot return.
+      if( PQsetNoticeReceiver( m_pgconn.get(), nullptr, nullptr ) != m_default_receiver ) {
+         return read();
+      }
+      std::vector< notice > pending;
+      auto result = [ & ] {
+         const notice_capture capture( m_pgconn.get(), pending, m_notice_exception );
+         return read();
+      }();
+      if( !pending.empty() ) {
+         dispatch_notices( pending );
+         if( !m_pgconn ) {
+            throw pq::connection_error( "connection closed during notice delivery" );
+         }
+      }
+      return result;
+   }
+
+   void connection::dispatch_notices( const std::span< const pq::notice > notices ) const noexcept
+   {
+      // Explicit notification reads already hold the same guard.
+      const bool previous = std::exchange( m_dispatching, true );
+      for( const auto& n : notices ) {
+         if( !m_pgconn ) {
+            break;
+         }
+         const auto handler = notice_handler();
+         if( m_log && m_log->connection.notice ) {
+            internal::connection_log( m_log ).invoke( &events::notice, *this, n );
+         }
+         else if( !handler ) {
+            // A preceding callback reset the last listener for this batch.
+            std::fputs( n.message.c_str(), stderr );
+         }
+         if( handler && m_pgconn ) {
+            try {
+               ( *handler )( n );
+            }
+            catch( ... ) {
+               if( !m_notice_exception ) {
+                  m_notice_exception = std::current_exception();
+               }
+            }
+         }
+      }
+      m_dispatching = previous;
+   }
+
+   void connection::set_notice_handler( notice_callback handler )
+   {
+      if( handler ) {
+         m_notice_handler = std::make_shared< const notice_callback >( std::move( handler ) );
+      }
+      else {
+         reset_notice_handler();
+      }
+   }
 
    auto connection::escape_identifier( const std::string_view identifier ) const -> std::unique_ptr< char, decltype( &PQfreemem ) >
    {
@@ -344,7 +467,9 @@ namespace tao::pq
       if( pipelined ) {
          dispatch_notifications( notification_delivery::automatic );
       }
-      std::unique_ptr< PGresult, decltype( &PQclear ) > result( PQgetResult( m_pgconn.get() ), &PQclear );
+      auto result = receive( [ this ] {
+         return std::unique_ptr< PGresult, decltype( &PQclear ) >( PQgetResult( m_pgconn.get() ), &PQclear );
+      } );
       logger.result( &events::get_result, *this, result.get() );
       if( !pipelined ) {
          dispatch_notifications( notification_delivery::automatic );
@@ -456,7 +581,7 @@ namespace tao::pq
             return size;
 #endif
          };
-         const auto result = internal::connection_log( m_log ).call( &events::get_copy_data, *this, read_data );
+         const auto result = internal::connection_log( m_log ).call( &events::get_copy_data, *this, [ & ] { return receive( read_data ); } );
          if( result > 0 ) {
             return static_cast< std::size_t >( result );
          }
@@ -486,7 +611,7 @@ namespace tao::pq
       while( !data.empty() ) {
          const auto size = std::min( data.size(), chunk_size );
          const auto write_data = [ & ] { return PQputCopyData( m_pgconn.get(), data.data(), static_cast< int >( size ) ); };
-         const auto result = internal::connection_log( m_log ).call( &events::put_copy_data, *this, write_data, size );
+         const auto result = internal::connection_log( m_log ).call( &events::put_copy_data, *this, [ & ] { return receive( write_data ); }, size );
          switch( result ) {
             case 1:
                data.remove_prefix( size );
@@ -511,7 +636,7 @@ namespace tao::pq
    {
       while( true ) {
          const auto end_copy = [ & ] { return PQputCopyEnd( m_pgconn.get(), error_message ); };
-         const auto result = internal::connection_log( m_log ).call( &events::put_copy_end, *this, end_copy, error_message != nullptr );
+         const auto result = internal::connection_log( m_log ).call( &events::put_copy_end, *this, [ & ] { return receive( end_copy ); }, error_message != nullptr );
          switch( result ) {
             case 1:
                return;
@@ -582,6 +707,7 @@ namespace tao::pq
          }
       }
 
+      m_default_receiver = PQsetNoticeReceiver( m_pgconn.get(), nullptr, nullptr );
       if( PQsetnonblocking( m_pgconn.get(), 1 ) != 0 ) {
          throw pq::connection_error( error_message() );  // LCOV_EXCL_LINE
       }
@@ -698,7 +824,10 @@ namespace tao::pq
    auto connection::is_busy() const -> bool
    {
       check_not_dispatching();
-      const auto result = internal::connection_log( m_log ).call( &events::is_busy, *this, [ this ] { return PQisBusy( m_pgconn.get() ); } );
+      const auto keep_alive = weak_from_this().lock();
+      const auto result = internal::connection_log( m_log ).call( &events::is_busy, *this, [ this ] {
+         return receive( [ this ] { return PQisBusy( m_pgconn.get() ); } );
+      } );
       return result != 0;
    }
 
@@ -721,6 +850,7 @@ namespace tao::pq
    void connection::consume_input()
    {
       check_not_dispatching();
+      const auto keep_alive = weak_from_this().lock();
       consume_input_impl();
    }
 
@@ -730,7 +860,7 @@ namespace tao::pq
          if( !m_pgconn ) {
             throw pq::connection_error( "connection closed before consuming input" );
          }
-         return PQconsumeInput( m_pgconn.get() );
+         return receive( [ this ] { return PQconsumeInput( m_pgconn.get() ); } );
       } );
       if( result == 0 ) {
          throw pq::connection_error( error_message() );
@@ -829,14 +959,14 @@ namespace tao::pq
 
    void connection::check_not_dispatching() const
    {
-      if( m_dispatching_notifications ) {
-         throw std::logic_error( "connection operation during notification delivery" );
+      if( m_dispatching ) {
+         throw std::logic_error( "connection operation during notice or notification delivery" );
       }
    }
 
    void connection::dispatch_notifications( const notification_delivery mode )
    {
-      const internal::recursion_guard guard( m_dispatching_notifications, "recursive notification delivery" );
+      const internal::recursion_guard guard( m_dispatching, "recursive notification delivery" );
       if( mode == notification_delivery::read_input ) {
          consume_input_impl();
       }
@@ -857,11 +987,13 @@ namespace tao::pq
       };
       // Releasing an active transaction, pipeline or COPY object can close the connection.
       while( m_pgconn ) {
-         auto* pgnotify = PQnotifies( m_pgconn.get() );
+         auto pgnotify = receive( [ this ] {
+            return std::unique_ptr< PGnotify, decltype( &PQfreemem ) >( PQnotifies( m_pgconn.get() ), &PQfreemem );
+         } );
          if( !pgnotify ) {
             return;
          }
-         const notification notify( pgnotify );
+         const notification notify( pgnotify.release() );
          // Select both handlers before any callback can change the registrations.
          const auto global = notification_handler();
          const auto channel = notification_handler( notify.channel() );

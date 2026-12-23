@@ -8,6 +8,7 @@
 #include <tao/pq/version.hpp>
 
 #include <tao/pq/binary.hpp>
+#include <tao/pq/notice.hpp>
 #include <tao/pq/null.hpp>
 #include <tao/pq/oid.hpp>
 

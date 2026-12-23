@@ -35,6 +35,7 @@
   * [Prepared Statements](Connection.md#prepared-statements)
     * [Manually Prepared Statements](Connection.md#manually-prepared-statements)
   * [Checking Status](Connection.md#checking-status)
+  * [Server Notices and Warnings](Connection.md#server-notices-and-warnings)
   * [Notification Framework](Connection.md#notification-framework)
     * [Sending Messages](Connection.md#sending-messages)
     * [Receiving Messages](Connection.md#receiving-messages)

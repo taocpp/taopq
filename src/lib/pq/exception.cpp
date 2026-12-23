@@ -55,37 +55,37 @@ namespace tao::pq::internal
       return std::nullopt;
    }
 
+   [[nodiscard]] auto extract_diagnostics( const PGresult* result ) -> sql_diagnostics
+   {
+      const auto text = [ result ]( const int field ) -> std::optional< std::string > {
+         if( const auto* value = PQresultErrorField( result, field ) ) {
+            return value;
+         }
+         return std::nullopt;
+      };
+      return {
+         .severity = text( PG_DIAG_SEVERITY_NONLOCALIZED ),
+         .severity_localized = text( PG_DIAG_SEVERITY ),
+         .message_primary = text( PG_DIAG_MESSAGE_PRIMARY ),
+         .detail = text( PG_DIAG_MESSAGE_DETAIL ),
+         .hint = text( PG_DIAG_MESSAGE_HINT ),
+         .statement_position = diagnostic_number( PQresultErrorField( result, PG_DIAG_STATEMENT_POSITION ) ),
+         .internal_position = diagnostic_number( PQresultErrorField( result, PG_DIAG_INTERNAL_POSITION ) ),
+         .internal_query = text( PG_DIAG_INTERNAL_QUERY ),
+         .context = text( PG_DIAG_CONTEXT ),
+         .schema_name = text( PG_DIAG_SCHEMA_NAME ),
+         .table_name = text( PG_DIAG_TABLE_NAME ),
+         .column_name = text( PG_DIAG_COLUMN_NAME ),
+         .datatype_name = text( PG_DIAG_DATATYPE_NAME ),
+         .constraint_name = text( PG_DIAG_CONSTRAINT_NAME ),
+         .source_file = text( PG_DIAG_SOURCE_FILE ),
+         .source_line = diagnostic_number( PQresultErrorField( result, PG_DIAG_SOURCE_LINE ) ),
+         .source_function = text( PG_DIAG_SOURCE_FUNCTION )
+      };
+   }
+
    namespace
    {
-      [[nodiscard]] auto extract_diagnostics( const PGresult* result ) -> sql_diagnostics
-      {
-         const auto text = [ result ]( const int field ) -> std::optional< std::string > {
-            if( const auto* value = PQresultErrorField( result, field ) ) {
-               return value;
-            }
-            return std::nullopt;
-         };
-         return {
-            .severity = text( PG_DIAG_SEVERITY_NONLOCALIZED ),
-            .severity_localized = text( PG_DIAG_SEVERITY ),
-            .message_primary = text( PG_DIAG_MESSAGE_PRIMARY ),
-            .detail = text( PG_DIAG_MESSAGE_DETAIL ),
-            .hint = text( PG_DIAG_MESSAGE_HINT ),
-            .statement_position = diagnostic_number( PQresultErrorField( result, PG_DIAG_STATEMENT_POSITION ) ),
-            .internal_position = diagnostic_number( PQresultErrorField( result, PG_DIAG_INTERNAL_POSITION ) ),
-            .internal_query = text( PG_DIAG_INTERNAL_QUERY ),
-            .context = text( PG_DIAG_CONTEXT ),
-            .schema_name = text( PG_DIAG_SCHEMA_NAME ),
-            .table_name = text( PG_DIAG_TABLE_NAME ),
-            .column_name = text( PG_DIAG_COLUMN_NAME ),
-            .datatype_name = text( PG_DIAG_DATATYPE_NAME ),
-            .constraint_name = text( PG_DIAG_CONSTRAINT_NAME ),
-            .source_file = text( PG_DIAG_SOURCE_FILE ),
-            .source_line = diagnostic_number( PQresultErrorField( result, PG_DIAG_SOURCE_LINE ) ),
-            .source_function = text( PG_DIAG_SOURCE_FUNCTION )
-         };
-      }
-
       [[noreturn]] void dispatch_sqlstate( const char* error_message, const std::string_view sql_state, sql_diagnostics&& diagnostics )
       {
          // LCOV_EXCL_START

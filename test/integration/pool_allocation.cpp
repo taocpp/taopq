@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <cstdlib>
+#include <exception>
 #include <memory>
 #include <new>
 #include <string>
@@ -30,6 +31,37 @@ namespace
       if( allocations_before_failure > 0 ) {
          --allocations_before_failure;
       }
+   }
+
+   void check_notice_allocation( tao::pq::connection& c )
+   {
+      c.execute( "SET client_min_messages = notice" );
+      const auto tr = c.direct();
+      int calls = 0;
+      c.set_notice_handler( [ & ]( const tao::pq::notice& ) {
+         allocations_before_failure = -1;
+         ++calls;
+      } );
+      // Fail each allocation while copying the transient libpq diagnostics.
+      for( int i = 0;; ++i ) {
+         tr->send( "DO $$ BEGIN RAISE NOTICE 'notice with a long primary message'; END $$" );
+         allocations_before_failure = i;
+         const auto result = tr->get_result();
+         allocations_before_failure = -1;
+         TEST_ASSERT( result.command_tag() == "DO" );
+         const auto failure = c.take_notice_exception();
+         if( !failure ) {
+            TEST_ASSERT( i > 0 && calls == 1 );
+            break;
+         }
+         TEST_ASSERT( calls == 0 );
+         try {
+            std::rethrow_exception( failure );
+         }
+         catch( const std::bad_alloc& ) {
+         }
+      }
+      c.reset_notice_handler();
    }
 
    void check_connection_parameters( const std::string& info )
@@ -248,6 +280,7 @@ auto main() -> int
    }
    TEST_ASSERT( pool->size() == 1 );
    TEST_ASSERT( pool->snapshot().idle_created_at.size() == 1 );
+   check_notice_allocation( *pool->connection() );
    check_parameter_allocation( *pool->connection() );
    check_transaction_allocation( *pool->connection() );
    return 0;

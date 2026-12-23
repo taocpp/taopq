@@ -1697,6 +1697,7 @@ namespace tao::pq
    namespace internal
    {
       [[nodiscard]] auto is_valid_sqlstate( std::string_view state ) noexcept -> bool;
+      [[nodiscard]] auto extract_diagnostics( const PGresult* result ) -> sql_diagnostics;
       [[nodiscard]] auto diagnostic_number( const char* value ) noexcept -> std::optional< std::size_t >;
 
       [[noreturn]] void throw_sqlstate( const PGresult* pgresult );

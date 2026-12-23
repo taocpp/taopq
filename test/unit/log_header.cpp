@@ -36,6 +36,7 @@ namespace
    static_assert( std::is_same_v< decltype( connection_events::timeout ), std::function< void( connection_ref ) > > );
    static_assert( std::is_same_v< decltype( connection_events::invalidated ), std::function< void( connection_ref ) > > );
    static_assert( std::is_same_v< decltype( connection_events::notification ), std::function< void( connection_ref, const tao::pq::notification& ) > > );
+   static_assert( std::is_same_v< decltype( connection_events::notice ), std::function< void( connection_ref, const tao::pq::notice& ) > > );
    static_assert( std::is_same_v< decltype( connection_events::wait ), std::function< void( connection_ref, bool, std::chrono::steady_clock::time_point ) > > );
    static_assert( std::is_same_v< decltype( connection_events::poll.before ), std::function< void( connection_ref, int, bool, int ) > > );
    static_assert( std::is_same_v< decltype( connection_events::poll.result ), std::function< void( connection_ref, int, tao::pq::poll::status ) > > );
@@ -57,6 +58,7 @@ namespace
    static_assert( std::is_invocable_v< decltype( log_types::connection.flush.result ), const tao::pq::connection&, int > );
    static_assert( std::is_invocable_v< decltype( log_types::connection.get_result.result ), const tao::pq::connection&, const PGresult* > );
    static_assert( std::is_invocable_v< decltype( log_types::connection.notification ), const tao::pq::connection&, const tao::pq::notification& > );
+   static_assert( std::is_invocable_v< decltype( log_types::connection.notice ), const tao::pq::connection&, const tao::pq::notice& > );
    static_assert( std::is_invocable_v< decltype( log_types::transaction.commit_rolled_back ), const tao::pq::transaction& > );
    static_assert( std::is_invocable_v< decltype( log_types::transaction.commit_outcome_unknown ), const tao::pq::transaction& > );
    static_assert( std::is_invocable_v< decltype( log_types::transaction.commit_cleanup_failed ), const tao::pq::transaction& > );

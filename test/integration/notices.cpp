@@ -1,0 +1,287 @@
+// Copyright (c) 2026 Daniel Frey and Dr. Colin Hirsch
+// Distributed under the Boost Software License, Version 1.0.
+// (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
+
+#include "utils/getenv.hpp"
+#include "utils/macros.hpp"
+#include "utils/run.hpp"
+
+#include <concepts>
+#include <exception>
+#include <functional>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include <libpq-fe.h>
+
+#include <tao/pq.hpp>
+
+namespace
+{
+   using namespace tao::pq;
+
+   constexpr auto emit = "DO $$ BEGIN RAISE NOTICE 'first'; END $$";
+   constexpr auto pair_sql = "DO $$ BEGIN RAISE NOTICE 'first'; RAISE WARNING 'second'; END $$";
+
+   void expect_logic_error( const auto& operation )
+   {
+      try {
+         operation();
+         TEST_FAILED;
+      }
+      catch( const std::logic_error& ) {
+      }
+   }
+
+   void check_diagnostics( const std::string& info )
+   {
+      std::vector< notice > received;
+      {
+         const auto c = connection::create( info );
+         c->execute( "SET client_min_messages = notice" );
+         TEST_ASSERT( !c->notice_handler() );
+         c->set_notice_handler( [ & ]( const notice& n ) { received.push_back( n ); } );
+         c->execute( "DO $$ BEGIN RAISE NOTICE 'caf\xc3\xa9'; RAISE WARNING 'warning' "
+                     "USING ERRCODE = '01000', DETAIL = 'more', HINT = 'help', TABLE = 'items'; END $$" );
+         c->execute( "DROP TABLE IF EXISTS pg_temp.taopq_missing_notice_table" );
+         TEST_ASSERT( !c->take_notice_exception() );
+      }
+      TEST_ASSERT( received.size() == 3 );
+      TEST_ASSERT( received[ 0 ].diagnostics.severity == "NOTICE" );
+      TEST_ASSERT( received[ 0 ].diagnostics.message_primary == "caf\xc3\xa9" );
+      TEST_ASSERT( !received[ 0 ].diagnostics.detail );
+      const auto& warning = received[ 1 ];
+      TEST_ASSERT( warning.message.contains( "warning" ) );
+      TEST_ASSERT( warning.sqlstate == "01000" );
+      TEST_ASSERT( warning.diagnostics.severity == "WARNING" );
+      TEST_ASSERT( warning.diagnostics.message_primary == "warning" );
+      TEST_ASSERT( warning.diagnostics.detail == "more" );
+      TEST_ASSERT( warning.diagnostics.hint == "help" );
+      TEST_ASSERT( warning.diagnostics.context );
+      TEST_ASSERT( warning.diagnostics.table_name == "items" );
+      TEST_ASSERT( received[ 2 ].diagnostics.severity == "NOTICE" );
+   }
+
+   void check_handlers( const std::string& info )
+   {
+      unsigned defaults = 0;
+      const auto owner = connection::create( info );
+      auto& c = *owner;
+      c.execute( "SET client_min_messages = notice" );
+      using handler = std::function< void( const notice& ) >;
+      static_assert( std::copyable< notice > );
+      static_assert( std::same_as< decltype( c.notice_handler() ), std::shared_ptr< const handler > > );
+      static_assert( noexcept( c.notice_handler() ) );
+      static_assert( noexcept( c.reset_notice_handler() ) );
+      static_assert( noexcept( c.take_notice_exception() ) );
+
+      PQsetNoticeProcessor( c.underlying_raw_ptr(), []( void* p, const char* ) { ++*static_cast< unsigned* >( p ); }, &defaults );
+      c.execute( emit );
+      TEST_ASSERT( defaults == 1 );
+      const auto previous = PQsetNoticeReceiver( c.underlying_raw_ptr(), nullptr, nullptr );
+      std::vector< std::string > events;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.notice = [ & ]( const connection& source, const notice& n ) {
+         TEST_ASSERT( &source == &c );
+         TEST_ASSERT( PQsetNoticeReceiver( c.underlying_raw_ptr(), nullptr, nullptr ) == previous );
+         events.push_back( *n.diagnostics.message_primary );
+         expect_logic_error( [ & ] { (void)c.is_busy(); } );
+         throw 42;
+      };
+      c.set_log_handler( logger );
+      c.set_notice_handler( [ & ]( const notice& ) {
+         events.emplace_back( "old" );
+         c.set_notice_handler( [ & ]( const notice& ) {
+            events.emplace_back( "new" );
+            c.reset_notice_handler();
+         } );
+      } );
+      c.execute( pair_sql );
+      TEST_ASSERT( events == std::vector< std::string >{ "first", "old", "second", "new" } );
+      TEST_ASSERT( !c.notice_handler() && !c.take_notice_exception() );
+      c.execute( emit );
+      TEST_ASSERT( events.size() == 5 && defaults == 1 );
+      c.reset_log_handler();
+      unsigned calls = 0;
+      c.set_notice_handler( [ &, count = 0U ]( const notice& ) mutable { calls = ++count; } );
+      const auto snapshot = c.notice_handler();
+      c.execute( pair_sql );
+      TEST_ASSERT( calls == 2 );
+      c.set_notice_handler( {} );
+      ( *snapshot )( notice{} );
+      TEST_ASSERT( calls == 3 );
+      c.execute( emit );
+      TEST_ASSERT( defaults == 2 );
+
+      PQsetNoticeReceiver( c.underlying_raw_ptr(), []( void* p, const PGresult* ) { ++*static_cast< unsigned* >( p ); }, &defaults );
+      c.set_notice_handler( []( const notice& ) { TEST_FAILED; } );
+      c.execute( emit );
+      TEST_ASSERT( defaults == 3 );
+   }
+
+   void check_exceptions( connection& c )
+   {
+      int calls = 0;
+      c.set_notice_handler( [ & ]( const notice& ) { throw ++calls; } );
+      c.execute( pair_sql );
+      TEST_ASSERT( calls == 2 && !c.take_notification_exception() );
+      c.reset_notice_handler();
+      const auto failure = c.take_notice_exception();
+      TEST_ASSERT( failure && !c.take_notice_exception() );
+      try {
+         std::rethrow_exception( failure );
+      }
+      catch( int i ) {
+         TEST_ASSERT( i == 1 );
+      }
+      c.set_notice_handler( []( const notice& ) { throw 7; } );
+      try {
+         c.execute( "DO $$ BEGIN RAISE WARNING 'before'; PERFORM 1/0; END $$" );
+         TEST_FAILED;
+      }
+      catch( const division_by_zero& ) {
+         TEST_ASSERT( c.take_notice_exception() );
+      }
+
+      c.execute( "CREATE TEMP TABLE notice_test (id integer)" );
+      c.execute( "CREATE FUNCTION pg_temp.notice_commit() RETURNS trigger LANGUAGE plpgsql AS $$ "
+                 "BEGIN RAISE NOTICE 'committing'; RETURN NEW; END $$" );
+      c.execute( "CREATE CONSTRAINT TRIGGER notice_commit AFTER INSERT ON notice_test DEFERRABLE INITIALLY DEFERRED "
+                 "FOR EACH ROW EXECUTE PROCEDURE pg_temp.notice_commit()" );
+      auto tr = c.transaction();
+      c.set_notice_handler( [ & ]( const notice& ) {
+         tr.reset();
+         throw 7;
+      } );
+      tr->execute( "INSERT INTO notice_test VALUES (1)" );
+      TEST_ASSERT( !c.take_notice_exception() );
+      tr->commit();
+      TEST_ASSERT( !tr && c.take_notice_exception() );
+      TEST_ASSERT( c.execute( "SELECT id FROM notice_test" ).as< int >() == 1 );
+      c.reset_notice_handler();
+   }
+
+   void check_operations( connection& c )
+   {
+      c.execute( "CREATE FUNCTION pg_temp.emit_notice(i integer) RETURNS integer LANGUAGE plpgsql AS $$ "
+                 "BEGIN RAISE NOTICE 'row %', i; RETURN i; END $$" );
+      const auto prepared = c.prepare( "emit_notice", "SELECT pg_temp.emit_notice(i) FROM generate_series(1,3) i" );
+      int calls = 0;
+      c.set_notice_handler( [ & ]( const notice& ) {
+         ++calls;
+         expect_logic_error( [ & ] { c.execute( "SELECT 1" ); } );
+         expect_logic_error( [ & ] { c.get_notifications(); } );
+         expect_logic_error( [ & ] { c.consume_input(); } );
+         expect_logic_error( [ & ] { (void)c.quote_identifier( "test" ); } );
+      } );
+      auto tr = c.transaction();
+      const auto child = tr->subtransaction();
+      TEST_ASSERT( child->execute( prepared ).size() == 3 && calls == 3 );
+      child->commit();
+      for( const bool chunk : { false, true } ) {
+         calls = 0;
+         tr->send( prepared );
+         if( chunk ) {
+            tr->set_chunk_mode( 2 );
+         }
+         else {
+            tr->set_single_row_mode();
+         }
+         while( !tr->get_result().empty() ) {
+         }
+         TEST_ASSERT( calls == 3 );
+      }
+      calls = 0;
+      {
+         table_reader reader( tr, "COPY (SELECT pg_temp.emit_notice(i) FROM generate_series(1,3) i) TO STDOUT" );
+         TEST_ASSERT( reader.vector< int >() == std::vector< int >{ 1, 2, 3 } );
+         TEST_ASSERT( calls == 3 );
+      }
+      {
+         tr->execute( "CREATE TEMP TABLE notice_copy (id integer DEFAULT pg_temp.emit_notice(4), value integer)" );
+         table_writer writer( tr, "COPY notice_copy (value) FROM STDIN" );
+         writer.insert( 42 );
+         TEST_ASSERT( writer.commit() == 1 );
+         TEST_ASSERT( calls == 4 );
+      }
+      {
+         const auto pl = tr->pipeline();
+         pl->send( prepared );
+         pl->send( emit );
+         pl->sync();
+         TEST_ASSERT( pl->get_result().size() == 3 );
+         (void)pl->get_result();
+         pl->consume_sync();
+         pl->finish();
+         TEST_ASSERT( calls == 8 );
+      }
+      TEST_ASSERT( !c.take_notice_exception() );
+      c.set_notice_handler( [ & ]( const notice& ) { tr.reset(); } );
+      TEST_ASSERT( tr->execute( prepared ).size() == 3 );
+      TEST_ASSERT( !tr && c.is_idle() );
+      c.reset_notice_handler();
+   }
+
+   void check_retained_result( const std::string& info )
+   {
+      const auto retained = [ & ] {
+         const auto c = connection::create( info );
+         c->set_notice_handler( []( const notice& ) { TEST_FAILED; } );
+         return c->execute( "SELECT 42" );
+      }();
+      // An invalid native row index invokes the result's inherited notice receiver.
+      TEST_ASSERT( PQgetvalue( retained.underlying_raw_ptr(), 1, 0 ) == nullptr );
+      TEST_ASSERT( retained.as< int >() == 42 );
+   }
+
+   void check_pool( const std::string& info )
+   {
+      const auto pool = connection_pool::create( info, { .initialize = []( connection& c ) {
+                                                           c.execute( "SET client_min_messages = notice" );
+                                                           c.set_notice_handler( []( const notice& ) { throw 1; } );
+                                                           c.execute( emit );
+                                                        },
+                                                         .max_connections = 1 } );
+      unsigned logs = 0;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.notice = [ & ]( const auto&, const notice& ) { ++logs; };
+      pool->set_log_handler( logger );
+      auto c = pool->connection();
+      TEST_ASSERT( logs == 1 && !c->notice_handler() && !c->take_notice_exception() );
+      auto* raw = c->underlying_raw_ptr();
+      c->set_notice_handler( []( const notice& ) { throw 2; } );
+      c->execute( emit );
+      const auto old = c->execute( "SELECT 1" );
+      c.reset();
+      TEST_ASSERT( pool->size() == 1 );
+      c = pool->connection();
+      TEST_ASSERT( c->underlying_raw_ptr() == raw );
+      TEST_ASSERT( !c->notice_handler() && !c->take_notice_exception() );
+      c->set_notice_handler( []( const notice& ) { TEST_FAILED; } );
+      TEST_ASSERT( PQgetvalue( old.underlying_raw_ptr(), 1, 0 ) == nullptr );
+      TEST_ASSERT( logs == 2 );
+      c.reset();
+      pool->execute( emit );
+      TEST_ASSERT( logs == 3 && old.as< int >() == 1 );
+   }
+
+   void run()
+   {
+      const auto info = internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+      check_diagnostics( info );
+      check_handlers( info );
+      const auto c = connection::create( info );
+      c->execute( "SET client_min_messages = notice" );
+      check_exceptions( *c );
+      check_operations( *c );
+      check_retained_result( info );
+      check_pool( info );
+   }
+}  // namespace
+
+auto main() -> int
+{
+   return tao::pq::internal::run_test( run );
+}

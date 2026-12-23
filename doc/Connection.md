@@ -41,6 +41,13 @@ namespace tao::pq
       read_only
    };
 
+   struct notice
+   {
+      std::string message;
+      std::optional< std::string > sqlstate;
+      sql_diagnostics diagnostics;
+   };
+
    class notification final
    {
    public:
@@ -154,6 +161,12 @@ namespace tao::pq
 
       template< text_type C, text_type P >
       void notify( C&& channel, P&& payload );
+
+      auto notice_handler() const noexcept
+         -> std::shared_ptr< const std::function< void( const notice& ) > >;
+      void set_notice_handler( std::function< void( const notice& ) > handler );
+      void reset_notice_handler() noexcept;
+      auto take_notice_exception() noexcept -> std::exception_ptr;
 
       auto notification_handler() const noexcept
          -> std::shared_ptr< const std::function< void( const notification& ) > >;
@@ -455,6 +468,56 @@ For further details, check the documentation for the underlying [`PQstatus()`➚
 
 The second method returns `true` when the connection is open and is in the idle state, and `false` otherwise.
 For further details, check the documentation for the underlying [`PQtransactionStatus()`➚](https://www.postgresql.org/docs/current/libpq-status.html)-function provided by `libpq`.
+
+## Server Notices and Warnings
+
+PostgreSQL can send informational messages and warnings even when a command succeeds.
+For example, `DROP TABLE IF EXISTS` can report that it skipped a missing table.
+Use a connection's notice handler to collect these messages independently of query results and `LISTEN`/`NOTIFY` channels.
+
+```c++
+std::vector< tao::pq::notice > messages;
+connection->set_notice_handler( [&]( const tao::pq::notice& n ) {
+   messages.push_back( n );
+} );
+connection->execute( "DO $$ BEGIN RAISE WARNING 'check input' USING HINT = 'verify units'; END $$" );
+connection->reset_notice_handler();
+if( auto failure = connection->take_notice_exception() ) {
+   std::rethrow_exception( failure );
+}
+```
+
+The callback borrows the notice for the duration of the call. A copy owns all its data and survives connection destruction or pool reuse.
+
+* `message` contains libpq's formatted message, including any trailing newline.
+* `sqlstate` contains the SQLSTATE when supplied.
+* `diagnostics` uses the same [diagnostic fields](Error-Handling.md) as `sql_error`. Use `severity` for the nonlocalized level, `message_primary` for the main text and `detail` and `hint` for additional information. Individual fields can be absent.
+
+The connection takes the handler by value. If registration fails, the previous handler remains installed.
+`notice_handler()` returns a shared snapshot of the callable, or an empty pointer. A snapshot shares mutable captures and survives replacement.
+`reset_notice_handler()` and `set_notice_handler( {} )` remove the registration. Keep referenced captures alive through the last invocation.
+Avoid ownership cycles through callbacks or saved exceptions that hold the connection.
+
+With no handler or notice logger, [libpq processes notices normally](https://www.postgresql.org/docs/current/libpq-notice-processing.html), writing to standard error by default.
+Either registration replaces that output during taoPQ input processing. PostgreSQL's `client_min_messages` setting still applies.
+taoPQ copies each notice while libpq processes input and delivers the batch in order as soon as the native call returns.
+This can happen during polling, result retrieval, COPY, pipeline processing or commit. There is no separate queue to drain or guaranteed association with a particular result.
+
+For each notice taoPQ selects the handler, calls `log->connection.notice` if installed, then calls the selected handler.
+Registration changes affect the next notice. If both listeners are removed, remaining notices already captured in that batch go to standard error.
+The [same connection restrictions](#using-a-connection-during-notification-delivery) as for notification handlers apply.
+Keep active objects and borrowed buffers alive and unchanged through the operation. Use another connection for SQL in a callback.
+
+If copying a notice fails, taoPQ skips that notice. If a handler throws, delivery continues with subsequent notices.
+The connection saves the first such exception until `take_notice_exception()` returns it and clears the slot.
+An empty pointer means no failure is pending. Resetting the handler leaves this slot intact.
+Logger exceptions are ignored. These failures do not change the command or commit outcome, mask a SQL error or affect `take_notification_exception()`.
+
+Capture covers taoPQ's SQL and COPY input processing after connection establishment.
+Startup messages, direct libpq calls and native large object operations use libpq's own processing.
+A custom receiver installed through `PQsetNoticeReceiver` takes precedence over taoPQ.
+Native results can inherit the temporary receiver without retaining a connection or handler. A diagnostic generated later by accessing such a result through libpq goes to standard error.
+Avoid reentering libpq from native hooks while it is processing input.
 
 ## Notification Framework
 
@@ -813,6 +876,15 @@ Custom binary-format values use exactly `lengths[i]` bytes and may contain embed
 
 The [logging example](../test/integration/log.cpp) quotes text-format values and reports only byte counts for binary-format values.
 Loggers following this pattern now print the contents of C++ strings, string views, byte vectors and byte spans where they previously printed byte counts. Omit or redact sensitive values before writing application logs.
+
+### Server Notice Logging
+
+Set `log->connection.notice` to observe [server notices and warnings](#server-notices-and-warnings) on one connection or across a pool.
+The logger borrows both arguments and runs before the notice handler.
+
+```c++
+void( const tao::pq::connection&, const tao::pq::notice& )
+```
 
 ### Received Notifications
 

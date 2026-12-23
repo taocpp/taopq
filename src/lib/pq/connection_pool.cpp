@@ -155,6 +155,8 @@ namespace tao::pq
 
    void connection_pool::clear_callbacks( pq::connection& c ) noexcept
    {
+      c.reset_notice_handler();
+      c.m_notice_exception = nullptr;
       c.reset_notification_handler();
       c.m_notification_handlers.clear();
       c.m_notification_exception = nullptr;

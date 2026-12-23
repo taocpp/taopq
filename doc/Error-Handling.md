@@ -44,6 +44,7 @@ A failure while binding parameters occurs before the statement is sent. A result
 | [Pool validation](Connection-Pool.md#custom-validation) | The pool rejects the connection. A rejected new connection causes `tao::pq::error`. |
 | [Pool maintenance notification](Connection-Pool.md#maintenance-notifications) | The pool reports the failure through logging and preserves the operation's outcome. |
 | [Logging](Connection.md#logging) | taoPQ suppresses the callback exception and continues the operation. |
+| [Server notice capture or handler](Connection.md#server-notices-and-warnings) | The connection saves the first failure for `take_notice_exception()`. A warning alone does not throw a SQL exception. |
 | [Notification handler](Connection.md#notification-framework) | Explicit delivery propagates immediately. Automatic delivery saves the first failure for `take_notification_exception()`. |
 | Custom polling | The exception normally propagates. During [commit](#taopqtransaction_outcome_unknown), an uncertain outcome nests the original exception. Cleanup after a confirmed outcome preserves that outcome. |
 | [Destructor cleanup](Connection.md#failure-and-cleanup-events) | Cleanup failures are suppressed and can be observed through the corresponding logging callbacks. |
