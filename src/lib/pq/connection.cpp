@@ -1056,8 +1056,13 @@ namespace tao::pq
    void connection::enter_pipeline_mode()
    {
       check_not_dispatching();
-      if( pipeline_status() == pq::pipeline_status::off && effective_transaction_status() == pq::transaction_status::active ) {
-         throw pq::connection_error( "cannot enter pipeline mode with pending results" );
+      if( pipeline_status() == pq::pipeline_status::off ) {
+         if( effective_transaction_status() == pq::transaction_status::active ) {
+            throw pq::connection_error( "cannot enter pipeline mode with pending results" );
+         }
+         if( m_streaming_mode ) {
+            throw std::logic_error( "cannot enter pipeline mode after a streamed query; execute a regular query first" );
+         }
       }
       const auto keep_alive = weak_from_this().lock();
       const auto result = internal::connection_log( m_log ).call( &events::enter_pipeline_mode, *this, [ & ] { return PQenterPipelineMode( m_pgconn.get() ); } );

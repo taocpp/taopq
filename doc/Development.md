@@ -69,6 +69,7 @@ This separates the initial result from the end of its response without sleeps. O
 The test calls `is_busy()` to parse the end of a response before retrieving the saved result and verifies that competing commands leave it intact.
 For explicit transactions it substitutes a native response to force the split, then checks synchronous and nonblocking rollback, savepoint recovery and reuse of the same pooled session.
 It also covers streaming, pipelines, COPY rejection, callback lifetimes and explicit closure.
+The `pipeline_mode` and `nonblocking` tests check that a completed single-row or chunked stream prevents pipeline entry until a regular query clears the mode. They verify that the first pipelined query then returns all rows in one result.
 
 The `recovery` test interrupts synchronous queries and prepared statement operations, resumes asynchronous reads and checks direct transaction ownership.
 It also distinguishes buffered results from idle sessions and checks transaction and pipeline states before and after recovery.

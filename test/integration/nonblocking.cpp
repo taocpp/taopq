@@ -108,6 +108,7 @@ namespace
             else {
                tr->set_chunk_mode( 2 );
             }
+            expect< connection_error >( [ & ] { c.enter_pipeline_mode(); } );
             const auto first = next( *tr );
             TEST_ASSERT( first.status() == ( single ? result_status::single_tuple : result_status::tuples_chunk ) );
             TEST_ASSERT( first.size() == ( single ? 1 : 2 ) );
@@ -126,6 +127,24 @@ namespace
                TEST_ASSERT( last.empty() && last.status() == result_status::tuples_ok );
             }
             TEST_ASSERT( c.is_idle() );
+            const auto logger = std::make_shared< tao::pq::log >();
+            logger->connection.enter_pipeline_mode.before = []( const auto& ) { TEST_FAILED; };
+            logger->connection.send_query.before = []( const auto&... ) { TEST_FAILED; };
+            c.set_log_handler( logger );
+            expect< std::logic_error >( [ & ] { c.enter_pipeline_mode(); } );
+            expect< std::logic_error >( [ & ] { return tr->pipeline(); } );
+            TEST_ASSERT( c.is_idle() && c.pipeline_status() == pipeline_status::off );
+            c.reset_log_handler();
+
+            tr->send( "SELECT 42" );
+            TEST_ASSERT( next( *tr ).as< int >() == 42 );
+            const auto pl = tr->pipeline();
+            pl->send( "SELECT generate_series(1, 3)" );
+            pl->sync();
+            const auto rows = next( *pl );
+            TEST_ASSERT( rows.status() == result_status::tuples_ok && rows.size() == 3 );
+            TEST_ASSERT( next( *pl ).status() == result_status::pipeline_sync );
+            pl->finish();
          }
       }
    }

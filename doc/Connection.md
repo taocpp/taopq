@@ -753,6 +753,9 @@ Choose the check that answers your question. These calls use local libpq state. 
 
 In [pipeline mode](Transaction.md#pipeline-mode), `pipeline_status::on` means the pipeline is active. After a command fails, `aborted` indicates that PostgreSQL skips subsequent commands up to the synchronization point. Consume the remaining results and sync marker to return to `on`. Exiting pipeline mode returns the status to `off`.
 
+An idle connection can still retain single-row or chunked mode from a query outside a pipeline.
+In that state, `pipeline()` and `enter_pipeline_mode()` throw `std::logic_error` before invoking the native pipeline-entry logging callbacks. [Finish a regular query](Transaction.md#opening-a-pipeline-after-streaming) on the same connection before retrying.
+
 | Example | `is_open()` | `is_idle()` | `is_busy()` | Next step |
 |---|---|---|---|---|
 | Fresh connection | true | true | false | Start work |

@@ -553,7 +553,7 @@ It discards a connection if any of the following conditions hold.
 - taoPQ still holds a [provisional result](Transaction.md#nonblocking-result-retrieval), even if libpq reports an idle connection.
 - Pipeline mode is still enabled.
 - libpq reports a `client_encoding` other than `UTF8` or cannot report it. The pool discards the connection without attempting to restore the encoding.
-- The last query outside a pipeline left single-row or chunked mode set. Even after all results have been read, libpq can carry that mode into the next borrower's first pipelined query. Running a regular query on the same connection before returning it clears the setting.
+- The last query outside a pipeline left single-row or chunked mode set. Even after all results have been read, taoPQ [rejects pipeline entry](Transaction.md#opening-a-pipeline-after-streaming) on that connection. Finish a regular query on the same connection before returning it to make it eligible for reuse.
 
 For example, `pool->execute( "BEGIN" )` leaves a transaction open when the temporary connection is released, so the pool discards it.
 Use a [transaction](Transaction.md) to keep related statements on one connection.

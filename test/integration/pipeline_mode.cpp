@@ -68,6 +68,33 @@ namespace
       conn.reset_timeout();
    }
 
+   void check_streaming_mode( tao::pq::connection& conn, const auto& set_mode )
+   {
+      {
+         const auto tr = conn.direct();
+         TEST_THROWS( set_mode( *tr ) );
+         tr->pipeline()->finish();
+         tr->send( "SELECT 1" );
+         set_mode( *tr );
+         TEST_ASSERT( tr->get_result().as< int >() == 1 );
+         TEST_ASSERT( tr->get_result().empty() );
+      }
+      try {
+         (void)conn.pipeline();
+         TEST_FAILED;
+      }
+      catch( const std::logic_error& ) {
+         TEST_ASSERT( conn.is_idle() && conn.pipeline_status() == tao::pq::pipeline_status::off );
+      }
+      TEST_ASSERT( conn.execute( "SELECT 42" ).as< int >() == 42 );
+      const auto pl = conn.pipeline();
+      pl->send( "SELECT generate_series(1, 3)" );
+      pl->sync();
+      TEST_ASSERT( pl->get_result().size() == 3 );
+      pl->consume_sync();
+      pl->finish();
+   }
+
    void run()
    {
       // overwrite the default with an environment variable if needed
@@ -79,6 +106,8 @@ namespace
 
       TEST_THROWS( connection->pipeline_sync() );
       check_flush_request( *connection );
+      check_streaming_mode( *connection, []( auto& tr ) { tr.set_single_row_mode(); } );
+      check_streaming_mode( *connection, []( auto& tr ) { tr.set_chunk_mode( 2 ); } );
 
       const auto check_pooled_mode = [ & ]( const auto& set_mode ) {
          const auto pool = tao::pq::connection_pool::create( connection_string );
