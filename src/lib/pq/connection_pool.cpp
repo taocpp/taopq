@@ -4,11 +4,13 @@
 
 #include <tao/pq/connection_pool.hpp>
 
+#include <chrono>
 #include <functional>
 #include <initializer_list>
 #include <list>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -27,6 +29,16 @@
 
 namespace tao::pq
 {
+   namespace
+   {
+      void check_checkout_deadline( const std::optional< std::chrono::steady_clock::time_point > deadline )
+      {
+         if( deadline && std::chrono::steady_clock::now() >= *deadline ) {
+            throw timeout_reached( "connection pool checkout deadline expired" );
+         }
+      }
+   }  // namespace
+
    struct connection_pool::deleter final
    {
       std::weak_ptr< connection_pool > m_pool;
@@ -217,6 +229,12 @@ namespace tao::pq
       return borrow( checkout::allow_creation );
    }
 
+   auto connection_pool::connection( const std::chrono::steady_clock::time_point deadline ) -> std::shared_ptr< pq::connection >
+   {
+      check_checkout_deadline( deadline );
+      return borrow( checkout::allow_creation, deadline );
+   }
+
    auto connection_pool::try_borrow() -> std::shared_ptr< pq::connection >
    {
       if( m_options.reset == session_reset::discard_all ) {
@@ -261,9 +279,14 @@ namespace tao::pq
       up.reset();
    }
 
-   auto connection_pool::open_connection() const -> std::shared_ptr< pq::connection >
+   auto connection_pool::open_connection( const std::optional< std::chrono::steady_clock::time_point > deadline ) const -> std::shared_ptr< pq::connection >
    {
       // Initialization needs shared ownership. Enable return to the pool only on checkout.
+      if( deadline ) {
+         check_checkout_deadline( deadline );
+         auto attempt = std::visit( []( const auto& info ) { return pq::connection::connect_start( info ); }, m_connection_info );
+         return std::shared_ptr< pq::connection >( new pq::connection( pq::connection::private_key(), attempt.finish_native( *deadline ), attempt.m_created_at ), deleter{} );
+      }
       return std::visit( []( const auto& info ) {
          return std::shared_ptr< pq::connection >( new pq::connection( pq::connection::private_key(), info ), deleter{} );
       },
@@ -272,12 +295,15 @@ namespace tao::pq
 
    void connection_pool::initialize_session( const std::shared_ptr< pq::connection >& c ) const
    {
+      check_checkout_deadline( c->m_checkout_deadline );
       if( m_options.initialize ) {
          m_options.initialize( *c );
+         check_checkout_deadline( c->m_checkout_deadline );
       }
       if( c.use_count() != 1 || !is_valid( *c ) ) {
          throw pq::error( "initialized connection failed pool validation" );
       }
+      check_checkout_deadline( c->m_checkout_deadline );
    }
 
    void connection_pool::initialize_connection( const std::shared_ptr< pq::connection >& c, const std::optional< std::chrono::milliseconds > timeout, const std::function< poll::callback >& poll, const std::shared_ptr< const pq::log >& snapshot ) const
@@ -298,6 +324,7 @@ namespace tao::pq
    {
       const std::shared_ptr< connection_pool > m_owner;
       reservation m_slot;
+      const std::optional< std::chrono::steady_clock::time_point > m_deadline;
       const std::optional< std::chrono::milliseconds > m_timeout;
       std::function< poll::callback > m_poll;
       const std::shared_ptr< const pq::log > m_snapshot;
@@ -320,14 +347,17 @@ namespace tao::pq
             logger.result( &log::connection_pool_t::reset, *m_owner, *c );
             reset_checkout_state( *c );
          }
+         c->m_checkout_deadline.reset();
          configure( *c, m_timeout, std::move( m_poll ), m_snapshot );
+         c->m_deadline = m_deadline;
          logger.invoke( &log::connection_pool_t::borrow, *m_owner, *c );
       }
 
    public:
-      explicit checkout_state( std::shared_ptr< connection_pool > pool )
+      explicit checkout_state( std::shared_ptr< connection_pool > pool, const std::optional< std::chrono::steady_clock::time_point > deadline = std::nullopt )
          : m_owner( std::move( pool ) ),
            m_slot( *m_owner ),
+           m_deadline( deadline ),
            m_timeout( m_owner->m_timeout ),
            m_poll( m_owner->m_poll ),
            m_snapshot( m_owner->log_handler() )
@@ -341,6 +371,7 @@ namespace tao::pq
             std::shared_ptr< pq::connection > c;
             {
                const std::lock_guard lock( m_owner->m_mutex );
+               check_checkout_deadline( m_deadline );
                if( m_owner->m_idle.empty() ) {
                   if( mode == checkout::idle_only ) {
                      return {};
@@ -385,6 +416,8 @@ namespace tao::pq
       void begin_reset( const std::shared_ptr< pq::connection >& c )
       {
          internal::log_dispatch( m_snapshot, &log::connection_pool ).before( &log::connection_pool_t::reset, *m_owner, *c );
+         check_checkout_deadline( m_deadline );
+         c->m_checkout_deadline = m_deadline;
          configure( *c, m_timeout, m_poll, m_snapshot );
       }
 
@@ -410,6 +443,7 @@ namespace tao::pq
 
       auto complete( std::shared_ptr< pq::connection > c ) -> std::shared_ptr< pq::connection >
       {
+         c->m_checkout_deadline = m_deadline;
          m_owner->initialize_connection( c, m_timeout, m_poll, m_snapshot );
          attach( c, true );
          return c;
@@ -431,10 +465,11 @@ namespace tao::pq
       }
    };
 
-   auto connection_pool::borrow( const checkout mode ) -> std::shared_ptr< pq::connection >
+   auto connection_pool::borrow( const checkout mode, const std::optional< std::chrono::steady_clock::time_point > deadline ) -> std::shared_ptr< pq::connection >
    {
-      checkout_state request( shared_from_this() );
-      if( auto c = request.acquire( mode ); c || mode == checkout::idle_only ) {
+      checkout_state request( shared_from_this(), deadline );
+      auto c = request.acquire( mode );
+      if( c || mode == checkout::idle_only ) {
          if( c && checkout_state::needs_reset( c ) ) {
             try {
                request.begin_reset( c );
@@ -446,15 +481,20 @@ namespace tao::pq
                throw;
             }
          }
-         return c;
       }
-      try {
-         return request.complete( open_connection() );
+      else {
+         try {
+            c = request.complete( open_connection( deadline ) );
+         }
+         catch( ... ) {
+            request.cancel( &log::connection_pool_t::create_failed );
+            throw;
+         }
       }
-      catch( ... ) {
-         request.cancel( &log::connection_pool_t::create_failed );
-         throw;
-      }
+      // Attachment callbacks can consume the remaining budget. From here the
+      // ordinary checkout deleter safely returns a healthy session on expiry.
+      check_checkout_deadline( deadline );
+      return c;
    }
 
    struct connection_pool_attempt::state

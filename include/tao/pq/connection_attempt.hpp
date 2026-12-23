@@ -28,6 +28,7 @@ namespace tao::pq
 
       connection_attempt( PGconn* pgconn, std::chrono::steady_clock::time_point created_at );
       void check_active() const;
+      [[nodiscard]] auto finish_native( std::chrono::steady_clock::time_point deadline ) -> std::unique_ptr< PGconn, decltype( &PQfinish ) >;
       [[nodiscard]] auto poll_native() -> std::unique_ptr< PGconn, decltype( &PQfinish ) >;
 
    public:

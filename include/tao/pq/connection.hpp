@@ -122,6 +122,8 @@ namespace tao::pq
       bool m_discard_on_return = false;
       std::optional< std::chrono::milliseconds > m_timeout;
       std::optional< std::chrono::steady_clock::time_point > m_deadline;
+      // A pool initializer may shorten its budget but cannot extend checkout.
+      std::optional< std::chrono::steady_clock::time_point > m_checkout_deadline;
       std::function< poll::callback > m_poll;
       std::shared_ptr< const global_handler > m_notification_handler;
       std::exception_ptr m_notification_exception;
@@ -307,6 +309,8 @@ namespace tao::pq
 
       void clear_copy_data( const internal::deadline end );
 
+      [[nodiscard]] static auto finish_connect( connection_attempt attempt, std::chrono::steady_clock::time_point deadline ) -> std::shared_ptr< connection >;
+
       // pass-key idiom
       class private_key final
       {
@@ -329,6 +333,10 @@ namespace tao::pq
       [[nodiscard]] static auto create( const std::string& connection_info ) -> std::shared_ptr< connection >;
       [[nodiscard]] static auto create( const connection_parameters& parameters ) -> std::shared_ptr< connection >;
       [[nodiscard]] static auto create( std::initializer_list< connection_parameters::entry > entries ) -> std::shared_ptr< connection >;
+
+      [[nodiscard]] static auto create( const std::string& connection_info, std::chrono::steady_clock::time_point deadline ) -> std::shared_ptr< connection >;
+      [[nodiscard]] static auto create( const connection_parameters& parameters, std::chrono::steady_clock::time_point deadline ) -> std::shared_ptr< connection >;
+      [[nodiscard]] static auto create( std::initializer_list< connection_parameters::entry > entries, std::chrono::steady_clock::time_point deadline ) -> std::shared_ptr< connection >;
 
       [[nodiscard]] static auto connect_start( const std::string& connection_info ) -> connection_attempt;
       [[nodiscard]] static auto connect_start( const connection_parameters& parameters ) -> connection_attempt;
@@ -638,12 +646,12 @@ namespace tao::pq
 
       void set_deadline( const std::chrono::steady_clock::time_point deadline ) noexcept
       {
-         m_deadline = deadline;
+         m_deadline = m_checkout_deadline && deadline > *m_checkout_deadline ? *m_checkout_deadline : deadline;
       }
 
       void reset_deadline() noexcept
       {
-         m_deadline.reset();
+         m_deadline = m_checkout_deadline;
       }
 
       [[nodiscard]] auto timeout() const noexcept -> decltype( auto )

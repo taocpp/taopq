@@ -85,6 +85,9 @@ The `transport_failure` test terminates its own idle and busy test backends usin
 For deterministic failures, only this test target compiles a separate copy of `connection.cpp` with `PQflush`, `PQconsumeInput` and `PQisBusy` redirected to forwarding functions. The library itself always calls libpq directly.
 The test can delay the response separator after receiving a real PostgreSQL result, then fail the next read. It checks diagnostic lifetime, typed server errors, commit outcomes, logging order, attempt cleanup and pool capacity.
 
+The [checkout deadline test](../test/integration/checkout_deadline.cpp) drives timed establishment against PostgreSQL. Only its copy of `connection_attempt.cpp` redirects `poll_connect` to inject interrupted waits, capped intervals and timeouts.
+It checks deadline retention, reset, initializer limits, immediate exhaustion and capacity recovery. The initializer and borrow logger can wait until the supplied limit to check expiry after callbacks.
+
 The [deadline test](../test/integration/deadline.cpp) checks absolute limits across submissions, transaction control, streaming, COPY and pool reuse.
 A second session holds an advisory lock while a blocking read expires. The test waits until the configured deadline during conversion and send logging, with no assertion on elapsed time. It injects polling timeouts before and after commit confirmation and verifies nonblocking operations with an expired deadline.
 

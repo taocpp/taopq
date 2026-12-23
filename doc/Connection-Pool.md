@@ -118,6 +118,9 @@ namespace tao::pq
       auto connection()
          -> std::shared_ptr< pq::connection >;
 
+      auto connection( std::chrono::steady_clock::time_point deadline )
+         -> std::shared_ptr< pq::connection >;
+
       auto connection_start() -> connection_pool_attempt;
 
       // borrow only an existing idle connection
@@ -350,12 +353,14 @@ Choose how much work the caller should perform.
 | Method | Uses idle connections | Can open a session | When capacity is unavailable |
 | --- | --- | --- | --- |
 | `connection()` | Yes | Yes, if needed | Throws `pool_exhausted` |
+| [`connection(deadline)`](#checkout-with-a-deadline) | Yes | Yes, within the shared budget | Throws `pool_exhausted` while time remains |
 | [`connection_start()`](#nonblocking-checkout) | Yes | Yes, with caller-managed socket waits | Throws `pool_exhausted` |
 | `try_borrow()` | Yes, with `preserve` only | No | Returns an empty `shared_ptr` |
 | `add_connection()` | No | Yes, exactly one per successful call | Returns `false` |
 
 ```c++
 auto tao::pq::connection_pool::connection() -> std::shared_ptr< tao::pq::connection >;
+auto tao::pq::connection_pool::connection( std::chrono::steady_clock::time_point deadline ) -> std::shared_ptr< tao::pq::connection >;
 auto tao::pq::connection_pool::connection_start() -> tao::pq::connection_pool_attempt;
 auto tao::pq::connection_pool::try_borrow() -> std::shared_ptr< tao::pq::connection >;
 auto tao::pq::connection_pool::add_connection() -> bool;
@@ -363,6 +368,31 @@ auto tao::pq::connection_pool::add_connection() -> bool;
 
 `connection()` checks idle connections for reuse and opens a new connection if none is suitable.
 Borrowing a second connection while holding the first can open another session, subject to the [connection limits](#connection-limits).
+
+### Checkout with a deadline
+
+```c++
+using namespace std::chrono_literals;
+
+const auto deadline = std::chrono::steady_clock::now() + 5s;
+const auto c = pool->connection( deadline );
+```
+
+The pool copies the absolute limit for this checkout. It covers idle selection, [establishment](Connection.md#connection-establishment-with-a-deadline), any `DISCARD ALL`, initialization, validation and handoff.
+The returned connection keeps the same deadline for [subsequent work](Timeouts.md#one-deadline-for-a-request). Call `c->reset_deadline()` to end the limit after checkout.
+A valid idle connection under `preserve` still requires no database round trip. A full pool without a reusable connection still throws `pool_exhausted` immediately.
+
+* Timed establishment uses internal socket waits. It ignores libpq's `connect_timeout`, the pool timeout and the pool polling callback.
+* Reset and synchronous SQL in `initialize` use the usual polling callback and the earlier of the operation timeout and the checkout deadline.
+  During initialization, `deadline()` initially returns the checkout deadline. The initializer can shorten it. Setting a later deadline or calling `reset_deadline()` restores at most the checkout deadline.
+  The original checkout deadline and pool defaults apply to the borrower.
+* An already expired deadline throws `tao::pq::timeout_reached` before removing an idle entry or reserving a slot.
+  Expiry during creation or reset discards the unfinished session, releases capacity and triggers the usual `create_failed` or `reset_failed` event.
+  If a final callback consumes the remaining time after attachment, checkout throws and releases the healthy connection through the normal return path.
+* A deadline cannot interrupt blocking work in libpq or application callbacks. The pool checks the time again after initialization and before returning.
+
+Use [nonblocking checkout](#nonblocking-checkout) for caller-managed socket waits. The no-argument `connection()`, `try_borrow()` and `add_connection()` retain their existing behaviour.
+Code taking the address of the overloaded `connection` member needs a target member function pointer type or a lambda.
 
 ### Nonblocking checkout
 
@@ -631,10 +661,10 @@ If the pool cannot allocate storage for a returned connection, it discards it.
 The pool restores the default [error verbosity and context visibility](Connection.md#error-verbosity-and-context) after initialization and when a borrower returns a connection.
 Native [protocol tracing](Connection.md#native-protocol-tracing) is outside this cleanup. Disable it before releasing a borrowed connection.
 
-The pool clears the [connection deadline](Connection.md#timeouts) on return and after initialization under both session reset policies.
-Set an absolute deadline on the borrowed connection for the duration of your work. This adds no database round trip.
+The pool clears the [connection deadline](Connection.md#timeouts) on return under both session reset policies.
+Each borrower starts with the deadline supplied at checkout, or none by default. Deadlines set by the initializer do not carry over.
 Each checkout applies the pool's current operation timeout, copies its polling callback and shares its log handler. These defaults also apply to statements executed through `pool->execute()`.
-To include checkout and connection establishment in [one request deadline](Timeouts.md#one-deadline-for-a-request), drive a [nonblocking checkout](#nonblocking-checkout).
+To include checkout in [one request deadline](Timeouts.md#one-deadline-for-a-request), pass it to [`connection(deadline)`](#checkout-with-a-deadline) or drive a [nonblocking checkout](#nonblocking-checkout).
 
 You can override these defaults on a borrowed connection. A transaction that holds the connection keeps its callbacks active. On return, the connection releases its log handler, polling callback and all notice and notification handlers. It also clears their saved exceptions. Install application handlers each time you borrow a connection.
 Use the pool's `log->connection.notice` callback for [server notices and warnings](Connection.md#server-notices-and-warnings) across checkouts, including `pool->execute()`. Retrieve any saved notice exception before returning a borrowed connection.

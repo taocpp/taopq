@@ -11,6 +11,7 @@
 #include <optional>
 
 #include <tao/pq/poll.hpp>
+#include <tao/pq/socket_interest.hpp>
 
 namespace tao::pq::internal
 {
@@ -65,6 +66,9 @@ namespace tao::pq::internal
       }
       return { static_cast< int >( ceil< milliseconds >( end - now ).count() ), false };
    }
+
+   void check_connect_deadline( std::chrono::steady_clock::time_point deadline );
+   [[nodiscard]] auto poll_connect( socket_interest interest, int timeout_ms ) -> pq::poll::status;
 
    [[nodiscard]] auto poll( const int socket, const bool wait_for_write, const int timeout_ms ) -> pq::poll::status;
 

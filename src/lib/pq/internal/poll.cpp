@@ -9,7 +9,6 @@
 #include <cstring>
 #include <format>
 #include <string>
-#include <utility>
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -53,68 +52,54 @@ namespace tao::pq::internal
       }
       // LCOV_EXCL_STOP
 
-   }  // namespace
-
-   auto poll( const int socket, const bool wait_for_write, const int timeout_ms ) -> pq::poll::status
-   {
+      auto poll_socket( const socket_interest interest, const int timeout_ms, const bool connecting ) -> pq::poll::status
+      {
+         const short events = ( interest.read ? POLLIN : 0 ) | ( interest.write ? POLLOUT : 0 );
 #ifdef _WIN32
-
-      const short events = POLLIN | ( wait_for_write ? POLLOUT : 0 );
-      WSAPOLLFD pfd = { static_cast< SOCKET >( socket ), events, 0 };
-      const auto result = WSAPoll( &pfd, 1, timeout_ms );
-      switch( result ) {
-         case 0:
-            return pq::poll::status::timeout;
-
-         case 1:
-            if( ( pfd.revents & events ) == 0 ) {
-               throw network_error( std::format( "WSAPoll() failed, events {}, revents {}", events, pfd.revents ) );
-            }
-            return ( ( pfd.revents & POLLIN ) != 0 ) ? pq::poll::status::readable : pq::poll::status::writable;
-
-         case SOCKET_ERROR: {
+         WSAPOLLFD pfd = { static_cast< SOCKET >( interest.socket ), events, 0 };
+         constexpr auto name = "WSAPoll";
+         const auto result = WSAPoll( &pfd, 1, timeout_ms );
+         if( result == SOCKET_ERROR ) {
             const int e = WSAGetLastError();
+            if( e == WSAEINTR && connecting ) {
+               return pq::poll::status::again;
+            }
             throw network_error( std::format( "WSAPoll() failed: {}", errno_to_string( e ) ) );
          }
-
-         default:
-            std::unreachable();
-      }
-
 #else
-
-      const short events = POLLIN | ( wait_for_write ? POLLOUT : 0 );
-      pollfd pfd = {
-         .fd = socket,
-         .events = events,
-         .revents = 0
-      };
-      errno = 0;
-      const auto result = ::poll( &pfd, 1, timeout_ms );
-      switch( result ) {
-         case 0:
-            return pq::poll::status::timeout;
-
-         case 1:
-            if( ( pfd.revents & events ) == 0 ) {
-               throw network_error( std::format( "poll() failed, events {}, revents {}", events, pfd.revents ) );  // LCOV_EXCL_LINE
-            }
-            return ( ( pfd.revents & POLLIN ) != 0 ) ? pq::poll::status::readable : pq::poll::status::writable;
-
-            // LCOV_EXCL_START
-         case -1: {
+         pollfd pfd = { .fd = interest.socket, .events = events, .revents = 0 };
+         constexpr auto name = "poll";
+         const auto result = ::poll( &pfd, 1, timeout_ms );
+         if( result == -1 ) {
             const int e = errno;
             if( ( e != EINTR ) && ( e != EAGAIN ) ) {
                throw network_error( std::format( "poll() failed: {}", errno_to_string( e ) ) );
             }
             return pq::poll::status::again;
          }
-
-         default:
-            std::unreachable();
-      }
-         // LCOV_EXCL_STOP
 #endif
+         if( result == 0 ) {
+            return pq::poll::status::timeout;
+         }
+         // Let PQconnectPoll diagnose failures and try alternative addresses.
+         if( connecting && ( pfd.revents & ( POLLERR | POLLHUP ) ) != 0 ) {
+            return interest.write ? pq::poll::status::writable : pq::poll::status::readable;
+         }
+         if( ( pfd.revents & events ) == 0 ) {
+            throw network_error( std::format( "{}() failed, events {}, revents {}", name, events, pfd.revents ) );
+         }
+         return ( ( pfd.revents & POLLIN ) != 0 ) ? pq::poll::status::readable : pq::poll::status::writable;
+      }
+
+   }  // namespace
+
+   auto poll_connect( const socket_interest interest, const int timeout_ms ) -> pq::poll::status
+   {
+      return poll_socket( interest, timeout_ms, true );
    }
 
+   auto poll( const int socket, const bool wait_for_write, const int timeout_ms ) -> pq::poll::status
+   {
+      return poll_socket( { socket, true, wait_for_write }, timeout_ms, false );
+   }
 }  // namespace tao::pq::internal

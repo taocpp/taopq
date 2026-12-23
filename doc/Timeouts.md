@@ -8,7 +8,8 @@ For a limit covering several operations, use a [shared deadline](#one-deadline-f
 
 | Mechanism | What it limits | What happens on expiry |
 |---|---|---|
-| libpq `connect_timeout` | Synchronous connection establishment per host or address | libpq can try the next address or host |
+| libpq `connect_timeout` | Establishment without a taoPQ deadline, per host or address | libpq can try the next address or host |
+| `connection::create(info, deadline)` or `pool->connection(deadline)` | Establishment or checkout and subsequent synchronous work | Acquisition throws `timeout_reached` on expiry |
 | `connection::set_timeout()` | Socket waits within one synchronous operation | A final polling timeout closes the connection |
 | `connection::set_deadline()` | Synchronous operations on one connection until changed or cleared | Reject a new submission or close a connection with unfinished work |
 | `connection_pool::set_timeout()` | Default operation timeout on borrowed connections | Same behavior as the connection setting |
@@ -24,9 +25,10 @@ For example, `transaction_timeout` requires PostgreSQL 17 or newer. The [libpq v
 
 ## Client-side waits
 
-Use libpq's [`connect_timeout`➚](https://www.postgresql.org/docs/17/libpq-connect.html) for synchronous connection establishment.
+Use libpq's [`connect_timeout`➚](https://www.postgresql.org/docs/17/libpq-connect.html) for synchronous connection establishment without a taoPQ deadline.
 The value is in seconds. With multiple hosts or addresses the total wait can exceed that value.
-For [nonblocking establishment](Connection.md#nonblocking-connection-establishment), libpq ignores `connect_timeout`. Supply your own deadline.
+With [`create(info, deadline)`](Connection.md#connection-establishment-with-a-deadline), taoPQ uses one absolute limit across hosts and addresses. libpq ignores `connect_timeout` on this path.
+For [nonblocking establishment](Connection.md#nonblocking-connection-establishment), the application manages the deadline itself.
 
 Once connected, taoPQ waits indefinitely for socket readiness by default. To change the limit on an existing connection, pass a duration in milliseconds or a duration that converts to milliseconds.
 
@@ -126,20 +128,19 @@ The pool reapplies its client settings at checkout. It preserves PostgreSQL sess
 A committed session-level `SET statement_timeout = '2s'` can affect the next borrower of that session. Consecutive calls to `pool->execute()` can also use different sessions.
 Borrow once and use a database transaction for related work. An idle session timeout can close a pooled connection while no borrower is using it.
 
-The pool timeout covers neither the entire checkout nor synchronous libpq connection establishment.
-Use [nonblocking checkout](Connection-Pool.md#nonblocking-checkout) to include checkout in an application deadline.
+The relative pool timeout applies to individual operations. To cover the whole checkout, use [`pool->connection(deadline)`](Connection-Pool.md#checkout-with-a-deadline).
 
 ## One deadline for a request
 
 A five-second limit on each statement can allow a sequence of statements to run for much longer than five seconds.
-For synchronous work on one checkout, set a `steady_clock` deadline once. Here each operation gets up to two seconds of socket waits, subject to the same five-second limit.
+Pass a `steady_clock` deadline to checkout. Here checkout and the transaction share five seconds. Each subsequent transaction operation also has a two-second socket wait limit.
 
 ```c++
 using namespace std::chrono_literals;
 
-const auto c = pool->connection();
+const auto deadline = std::chrono::steady_clock::now() + 5s;
+const auto c = pool->connection( deadline );
 c->set_timeout( 2s );
-c->set_deadline( std::chrono::steady_clock::now() + 5s );
 const auto tr = c->transaction();
 tr->execute( "UPDATE accounts SET balance = balance - $1 WHERE id = $2", amount, from_id );
 tr->execute( "UPDATE accounts SET balance = balance + $1 WHERE id = $2", amount, to_id );
@@ -147,7 +148,7 @@ tr->commit();
 c->reset_deadline();
 ```
 
-The example starts the budget after checkout. The pool clears the deadline on return, including during exception unwinding.
+To start the budget after checkout instead, call `pool->connection()` and then `c->set_deadline()` with a fresh time point. The pool clears the deadline on return, including during exception unwinding.
 On a retained connection, clear or replace the deadline on every path where you want subsequent work to have a fresh budget.
 Time spent between calls counts. Expiry by itself runs no timer, sends no cancellation and leaves an idle connection open.
 
@@ -158,7 +159,7 @@ Native libpq access, large object calls and cancellation dispatch have their own
 An operation can finish processing a ready response. If it needs another wait after expiry, taoPQ closes the connection.
 Blocking retrieval also checks between streamed results, and synchronous COPY checks between rows and chunks even when data is buffered.
 
-For one budget covering checkout too, calculate an absolute deadline once and pass it through the whole sequence.
+For event loops, calculate an absolute deadline once and pass it through the whole sequence.
 The [event-loop example](../example/event_loop/main.cpp) does this for one request. The [multiplexed example](../example/multiplexed/main.cpp) checks deadlines across several sockets.
 
 Nonblocking attempts and `try_get_result()` leave timing to the application. Check the deadline before submitting work, around each wait and between batches of buffered results.

@@ -109,13 +109,13 @@ namespace tao::pq
       void notify_change() const noexcept;
       void log_discard( const pq::connection& c ) const noexcept;
       void return_connection( std::unique_ptr< pq::connection > c ) noexcept;
-      [[nodiscard]] auto open_connection() const -> std::shared_ptr< pq::connection >;
+      [[nodiscard]] auto open_connection( std::optional< std::chrono::steady_clock::time_point > deadline = std::nullopt ) const -> std::shared_ptr< pq::connection >;
 
       static void reset_checkout_state( pq::connection& c ) noexcept;
       void initialize_session( const std::shared_ptr< pq::connection >& c ) const;
       void initialize_connection( const std::shared_ptr< pq::connection >& c, std::optional< std::chrono::milliseconds > timeout, const std::function< poll::callback >& poll, const std::shared_ptr< const pq::log >& snapshot ) const;
       static void configure( pq::connection& c, std::optional< std::chrono::milliseconds > timeout, std::function< poll::callback > poll, const std::shared_ptr< const pq::log >& snapshot );
-      [[nodiscard]] auto borrow( checkout mode ) -> std::shared_ptr< pq::connection >;
+      [[nodiscard]] auto borrow( checkout mode, std::optional< std::chrono::steady_clock::time_point > deadline = std::nullopt ) -> std::shared_ptr< pq::connection >;
 
       // pass-key idiom
       class private_key final
@@ -184,6 +184,7 @@ namespace tao::pq
       }
 
       [[nodiscard]] auto connection() -> std::shared_ptr< pq::connection >;
+      [[nodiscard]] auto connection( std::chrono::steady_clock::time_point deadline ) -> std::shared_ptr< pq::connection >;
       [[nodiscard]] auto connection_start() -> connection_pool_attempt;
       [[nodiscard]] auto try_borrow() -> std::shared_ptr< pq::connection >;
       [[nodiscard]] auto add_connection() -> bool;

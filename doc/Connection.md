@@ -155,6 +155,13 @@ namespace tao::pq
       static auto create( std::initializer_list< connection_parameters::entry > entries )
          -> std::shared_ptr< connection >;
 
+      static auto create( const std::string& connection_info, std::chrono::steady_clock::time_point deadline )
+         -> std::shared_ptr< connection >;
+      static auto create( const connection_parameters& parameters, std::chrono::steady_clock::time_point deadline )
+         -> std::shared_ptr< connection >;
+      static auto create( std::initializer_list< connection_parameters::entry > entries, std::chrono::steady_clock::time_point deadline )
+         -> std::shared_ptr< connection >;
+
       static auto connect_start( const std::string& connection_info )
          -> connection_attempt;
       static auto connect_start( const connection_parameters& parameters )
@@ -388,7 +395,7 @@ This ensures that the connection is kept alive as long as dependent objects exis
 
 ### Structured connection parameters
 
-Pass one pair per connection option. Supply the original values, including any spaces, quotes or backslashes. libpq receives each value separately through [`PQconnectdbParams()`](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-PQCONNECTDBPARAMS).
+Pass one pair per connection option. Supply the original values, including any spaces, quotes or backslashes. libpq receives each value separately through [`PQconnectdbParams()` or `PQconnectStartParams()`](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-PQCONNECTDBPARAMS).
 
 ```c++
 const auto connection = tao::pq::connection::create( {
@@ -425,6 +432,28 @@ Configurations can be copied and moved. Copies are independent. If copy assignme
 A [connection pool](Connection-Pool.md#creating-connection-pools) stores its own copy. Both configurations and pools can retain credentials in ordinary strings with no guarantee of secure erasure.
 
 The factory functions are now overloaded. Code taking the address of `create` needs a target function pointer type or a lambda selecting the desired overload.
+
+### Connection establishment with a deadline
+
+Pass a `std::chrono::steady_clock::time_point` as the second argument to any `create()` overload.
+The call borrows the connection settings and copies the deadline. The returned connection retains that [absolute deadline](#timeouts).
+
+```c++
+using namespace std::chrono_literals;
+
+const auto deadline = std::chrono::steady_clock::now() + 5s;
+const auto c = tao::pq::connection::create( connection_info, deadline );
+c->execute( "SELECT 42" );
+```
+
+For a limit on establishment alone, call `c->reset_deadline()` after creation.
+An expired deadline throws `tao::pq::timeout_reached` before connecting. Expiry during establishment releases the unfinished connection and throws the same exception.
+Connection and encoding errors still raise `tao::pq::connection_error`.
+
+This synchronous overload drives [nonblocking establishment](#nonblocking-connection-establishment) internally.
+One budget covers every host, address and socket wait. libpq ignores `connect_timeout` on this path. Calling `create()` without a deadline keeps libpq's usual synchronous behaviour.
+Checks are cooperative. DNS resolution and other blocking work in libpq can delay the return beyond the deadline. Consider supplying `hostaddr` alongside `host` to avoid a DNS lookup.
+For pooled connections use [checkout with a deadline](Connection-Pool.md#checkout-with-a-deadline).
 
 ### Nonblocking connection establishment
 
@@ -1468,6 +1497,7 @@ connection->reset_timeout();
 `set_deadline()` copies a `std::chrono::steady_clock::time_point`. The setting persists across statements and transaction boundaries, even after expiry.
 `deadline()` returns a copy of the configured limit or `std::nullopt` by default. It excludes the relative timeout.
 `reset_deadline()` clears only the absolute limit. `reset_timeout()` clears only the relative limit. These accessors and setters never throw.
+During [pool initialization with a deadline](Connection-Pool.md#checkout-with-a-deadline), the checkout deadline limits what the initializer can set or reset.
 
 Each synchronous operation snapshots both settings. All socket waits and retries for that operation use the earlier of the absolute deadline and the operation start plus the timeout.
 A change from a logger, conversion, notification handler or polling callback is immediately visible through the getters and applies to subsequent operations.

@@ -53,6 +53,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     callback_reentrancy
     cancel_handle
     chrono_types
+    checkout_deadline
     chunk_mode
     commit
     connection
@@ -94,6 +95,11 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     transaction_attempt
     transport_failure
   )
+
+  # Inject interrupted waits and timeouts only into this test's connection attempt.
+  target_sources(taopq_test_checkout_deadline PRIVATE ../src/lib/pq/connection_attempt.cpp)
+  set_source_files_properties(../src/lib/pq/connection_attempt.cpp PROPERTIES COMPILE_DEFINITIONS
+    "poll_connect=taopq_test_poll_connect")
 
   # Redirect only this executable's copy of connection.cpp. The static library
   # and the test's forwarding functions continue to use unmodified libpq.

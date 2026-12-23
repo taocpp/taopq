@@ -927,6 +927,32 @@ namespace tao::pq
       return create( connection_parameters( entries ) );
    }
 
+   auto connection::finish_connect( connection_attempt attempt, const std::chrono::steady_clock::time_point deadline ) -> std::shared_ptr< connection >
+   {
+      auto c = std::make_shared< connection >( private_key(), attempt.finish_native( deadline ), attempt.m_created_at );
+      c->set_deadline( deadline );
+      internal::check_connect_deadline( deadline );
+      return c;
+   }
+
+   auto connection::create( const std::string& connection_info, const std::chrono::steady_clock::time_point deadline ) -> std::shared_ptr< connection >
+   {
+      internal::check_connect_deadline( deadline );
+      return finish_connect( connect_start( connection_info ), deadline );
+   }
+
+   auto connection::create( const connection_parameters& parameters, const std::chrono::steady_clock::time_point deadline ) -> std::shared_ptr< connection >
+   {
+      internal::check_connect_deadline( deadline );
+      return finish_connect( connect_start( parameters ), deadline );
+   }
+
+   auto connection::create( const std::initializer_list< connection_parameters::entry > entries, const std::chrono::steady_clock::time_point deadline ) -> std::shared_ptr< connection >
+   {
+      internal::check_connect_deadline( deadline );
+      return finish_connect( connect_start( entries ), deadline );
+   }
+
    auto connection::connect_start( const std::string& connection_info ) -> connection_attempt
    {
       validate_connection_info( connection_info );

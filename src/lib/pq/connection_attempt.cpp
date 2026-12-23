@@ -13,6 +13,7 @@
 
 #include <tao/pq/connection.hpp>
 #include <tao/pq/exception.hpp>
+#include <tao/pq/internal/poll.hpp>
 
 namespace tao::pq
 {
@@ -66,6 +67,38 @@ namespace tao::pq
       }
       m_pgconn = std::move( pgconn );
       return { nullptr, &PQfinish };
+   }
+
+   void internal::check_connect_deadline( const std::chrono::steady_clock::time_point deadline )
+   {
+      if( std::chrono::steady_clock::now() >= deadline ) {
+         throw timeout_reached( "connection establishment deadline expired" );
+      }
+   }
+
+   auto connection_attempt::finish_native( const std::chrono::steady_clock::time_point deadline ) -> std::unique_ptr< PGconn, decltype( &PQfinish ) >
+   {
+      while( true ) {
+         internal::check_connect_deadline( deadline );
+         if( auto pgconn = poll_native() ) {
+            internal::check_connect_deadline( deadline );
+            return pgconn;
+         }
+         const auto events = interest();
+         while( true ) {
+            const auto interval = internal::remaining_poll_interval( std::chrono::steady_clock::now(), deadline );
+            if( interval.milliseconds == 0 ) {
+               throw timeout_reached( "connection establishment deadline expired" );
+            }
+            const auto status = internal::poll_connect( events, interval.milliseconds );
+            if( status == poll::status::timeout && !interval.capped ) {
+               throw timeout_reached( "connection establishment deadline expired" );
+            }
+            if( status == poll::status::readable || status == poll::status::writable ) {
+               break;
+            }
+         }
+      }
    }
 
    auto connection_attempt::poll() -> std::shared_ptr< connection >
