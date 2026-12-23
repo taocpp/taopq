@@ -133,7 +133,9 @@ namespace tao::pq
          top_level_transaction( const std::shared_ptr< pq::connection >& connection, const isolation_level il, const access_mode am )
             : transaction_base( connection )
          {
-            this->execute( std::format( "START TRANSACTION{}{}", isolation_level_extension( il ), access_mode_extension( am ) ) );
+            check_start( transaction_status::idle );
+            const auto statement = std::format( "START TRANSACTION{}{}", isolation_level_extension( il ), access_mode_extension( am ) );
+            execute_control( statement.c_str(), operation_deadline(), transaction_status::in_transaction );
          }
 
          ~top_level_transaction() override
@@ -161,7 +163,7 @@ namespace tao::pq
 
          void v_rollback( const internal::deadline end ) override
          {
-            execute_rollback( "ROLLBACK TRANSACTION", end );
+            execute_control( "ROLLBACK TRANSACTION", end, transaction_status::idle );
          }
       };
 

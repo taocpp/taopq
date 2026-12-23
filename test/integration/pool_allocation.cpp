@@ -12,6 +12,7 @@
 #include <utility>
 
 #include <tao/pq/connection_pool.hpp>
+#include <tao/pq/transaction.hpp>
 
 namespace
 {
@@ -26,6 +27,32 @@ namespace
       if( allocations_before_failure > 0 ) {
          --allocations_before_failure;
       }
+   }
+
+   void check_transaction_allocation( tao::pq::connection& c )
+   {
+      // Fail each allocation up to the send, including preparation of cleanup SQL.
+      const auto log = std::make_shared< tao::pq::log >();
+      log->connection.send_query.before = []( const auto&... ) { allocations_before_failure = -1; };
+      c.set_log_handler( log );
+      const auto construct = [ & ]( const auto& create, const auto expected ) {
+         for( int i = 0;; ++i ) {
+            allocations_before_failure = i;
+            try {
+               return create();
+            }
+            catch( const std::bad_alloc& ) {
+               TEST_ASSERT( allocations_before_failure == -1 );
+               TEST_ASSERT( c.transaction_status() == expected );
+            }
+         }
+      };
+      const auto parent = construct( [ & ] { return c.transaction( tao::pq::isolation_level::serializable ); }, tao::pq::transaction_status::idle );
+      const auto child = construct( [ & ] { return parent->subtransaction(); }, tao::pq::transaction_status::in_transaction );
+      child->rollback();
+      parent->rollback();
+      c.reset_log_handler();
+      TEST_ASSERT( c.is_idle() );
    }
 
 }  // namespace
@@ -137,5 +164,6 @@ auto main() -> int
    }
    TEST_ASSERT( pool->size() == 1 );
    TEST_ASSERT( pool->snapshot().idle_created_at.size() == 1 );
+   check_transaction_allocation( *pool->connection() );
    return 0;
 }

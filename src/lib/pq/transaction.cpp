@@ -33,7 +33,8 @@ namespace tao::pq
          explicit top_level_subtransaction( const std::shared_ptr< pq::connection >& connection )
             : subtransaction_base( connection )
          {
-            execute( "START TRANSACTION" );
+            check_start( transaction_status::idle );
+            execute_control( "START TRANSACTION", operation_deadline(), transaction_status::in_transaction );
          }
 
          ~top_level_subtransaction() override
@@ -56,7 +57,7 @@ namespace tao::pq
 
          void v_rollback( const internal::deadline end ) override
          {
-            execute_rollback( "ROLLBACK TRANSACTION", end );
+            execute_control( "ROLLBACK TRANSACTION", end, transaction_status::idle );
          }
       };
 
@@ -71,6 +72,7 @@ namespace tao::pq
          explicit nested_subtransaction( const std::shared_ptr< pq::connection >& connection )
             : subtransaction_base( connection )
          {
+            check_start( transaction_status::in_transaction );
             if( connection->m_savepoint_id == std::numeric_limits< std::uint64_t >::max() ) {
                throw pq::error( "savepoint identifiers exhausted" );
             }
@@ -78,7 +80,7 @@ namespace tao::pq
             const auto savepoint = std::format( "SAVEPOINT \"TAOPQ_{}\"", ++connection->m_savepoint_id );
             m_release = "RELEASE " + savepoint;
             m_rollback = "ROLLBACK TO " + savepoint;
-            execute( savepoint );
+            execute_control( savepoint.c_str(), operation_deadline(), transaction_status::in_transaction );
          }
 
          ~nested_subtransaction() override
@@ -94,22 +96,21 @@ namespace tao::pq
          void operator=( nested_subtransaction&& ) = delete;
 
       private:
+         [[nodiscard]] auto v_is_savepoint() const noexcept -> bool override
+         {
+            return true;
+         }
+
          void v_commit() override
          {
-            execute( m_release );
+            execute_control( m_release.c_str(), operation_deadline(), transaction_status::in_transaction );
          }
 
          void v_rollback( const internal::deadline end ) override
          {
-            try {
-               execute_rollback( m_rollback.c_str(), end );
-               // PostgreSQL keeps the target savepoint active after ROLLBACK TO.
-               execute_rollback( m_release.c_str(), end );
-            }
-            catch( ... ) {
-               m_connection->invalidate();
-               throw;
-            }
+            execute_control( m_rollback.c_str(), end, transaction_status::in_transaction );
+            // PostgreSQL keeps the target savepoint active after ROLLBACK TO.
+            execute_control( m_release.c_str(), end, transaction_status::in_transaction );
          }
       };
 
@@ -239,11 +240,40 @@ namespace tao::pq
       }
    }
 
-   void transaction::commit()
+   void transaction::check_start( const transaction_status expected ) const
+   {
+      if( !m_connection->is_open() ) {
+         throw pq::connection_error( "connection closed before starting transaction" );
+      }
+      if( m_connection->pipeline_status() != pipeline_status::off || m_connection->transaction_status() != expected ) {
+         throw std::logic_error( "invalid connection state for starting transaction" );
+      }
+   }
+
+   void transaction::check_finish() const
    {
       check_current_transaction();
-      if( !v_is_direct() && m_connection->transaction_status() == transaction_status::active ) {
-         throw std::logic_error( "cannot commit with pending results" );
+      if( !v_is_direct() && m_connection->is_open() ) {
+         if( m_connection->pipeline_status() != pipeline_status::off ) {
+            throw std::logic_error( "cannot finish transaction in pipeline mode" );
+         }
+         if( m_connection->is_idle() ) {
+            throw std::logic_error( "no active database transaction" );
+         }
+      }
+   }
+
+   void transaction::commit()
+   {
+      check_finish();
+      if( !v_is_direct() ) {
+         const auto status = m_connection->transaction_status();
+         if( status == transaction_status::active ) {
+            throw std::logic_error( "cannot commit with pending results" );
+         }
+         if( status == transaction_status::error && v_is_savepoint() ) {
+            throw std::logic_error( "cannot release an aborted savepoint" );
+         }
       }
       try {
          v_commit();
@@ -255,23 +285,40 @@ namespace tao::pq
       v_reset();
    }
 
-   void transaction::execute_rollback( const char* statement, const internal::deadline end )
+   void transaction::execute_control( const char* statement, const internal::deadline end, const transaction_status expected )
    {
-      send( statement );
-      static_cast< void >( get_result_impl( end ) );
+      // A failed constructor cannot rely on its derived destructor to clean up.
+      try {
+         if( !m_connection->is_open() ) {
+            throw pq::connection_error( "connection closed before transaction command" );
+         }
+         send( statement );
+         const auto result = m_connection->get_result( end );
+         if( !result ) {
+            throw pq::error( "missing transaction command response" );
+         }
+         const auto status = PQresultStatus( result.get() );
+         if( status == PGRES_FATAL_ERROR ) {
+            internal::throw_sqlstate( result.get() );
+         }
+         if( status != PGRES_COMMAND_OK ) {
+            throw pq::error( std::format( "unexpected transaction command result: {}", PQresStatus( status ) ) );
+         }
+         m_connection->consume_empty_result( end );
+         if( m_connection->transaction_status() != expected ) {
+            throw pq::error( "unexpected transaction state after transaction command" );
+         }
+      }
+      catch( ... ) {
+         m_connection->invalidate();
+         throw;
+      }
    }
 
    void transaction::rollback_impl()
    {
       const auto end = m_connection->operation_deadline();
-      if( v_is_direct() || m_connection->transaction_status() != transaction_status::active ) {
-         v_rollback( end );
-         return;
-      }
-      try {
-         if( m_connection->pipeline_status() != pipeline_status::off ) {
-            throw std::logic_error( "cannot drain an active pipeline during rollback" );
-         }
+      if( !v_is_direct() && m_connection->transaction_status() == transaction_status::active ) {
          // Consume the entire response, including the final null separator.
          // A server error also needs draining before ROLLBACK can be sent.
          while( const auto result = m_connection->get_result( end ) ) {
@@ -284,33 +331,28 @@ namespace tao::pq
                   break;
             }
          }
-         v_rollback( end );
       }
-      catch( ... ) {
-         m_connection->invalidate();
-         throw;
-      }
+      v_rollback( end );
    }
 
    void transaction::rollback()
    {
-      check_current_transaction();
+      check_finish();
       try {
          rollback_impl();
       }
-      // LCOV_EXCL_START
       catch( ... ) {
+         m_connection->invalidate();
          v_reset();
          throw;
       }
-      // LCOV_EXCL_STOP
       v_reset();
    }
 
    void transaction::rollback_in_dtor() noexcept
    {
       try {
-         check_current_transaction();
+         check_finish();
          rollback_impl();
       }
       catch( ... ) {

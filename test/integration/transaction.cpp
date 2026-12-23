@@ -198,6 +198,196 @@ namespace
       }
    }
 
+   void expect_logic_error( const auto& operation )
+   {
+      try {
+         operation();
+         TEST_FAILED;
+      }
+      catch( const std::logic_error& ) {
+      }
+   }
+
+   void check_control_preconditions( tao::pq::connection& c )
+   {
+      c.execute( "BEGIN" );
+      expect_logic_error( [ & ] { std::ignore = c.transaction(); } );
+      const auto direct = c.direct();
+      expect_logic_error( [ & ] { std::ignore = direct->subtransaction(); } );
+      TEST_ASSERT( c.transaction_status() == tao::pq::transaction_status::in_transaction );
+      direct->execute( "ROLLBACK" );
+      direct->send( "SELECT 42" );
+      expect_logic_error( [ & ] { std::ignore = direct->subtransaction(); } );
+      TEST_ASSERT( direct->get_result().as< int >() == 42 );
+      direct->commit();
+
+      c.enter_pipeline_mode();
+      expect_logic_error( [ & ] { std::ignore = c.transaction(); } );
+      c.exit_pipeline_mode();
+      const auto parent = c.transaction();
+      c.enter_pipeline_mode();
+      expect_logic_error( [ & ] { std::ignore = parent->subtransaction(); } );
+      expect_logic_error( [ & ] { parent->commit(); } );
+      expect_logic_error( [ & ] { parent->rollback(); } );
+      c.exit_pipeline_mode();
+
+      parent->send( "SELECT 42" );
+      expect_logic_error( [ & ] { std::ignore = parent->subtransaction(); } );
+      TEST_ASSERT( parent->get_result().as< int >() == 42 );
+      parent->execute( "CREATE TEMP TABLE saved_changes (n integer)" );
+      parent->execute( "INSERT INTO saved_changes VALUES (1)" );
+      for( const bool explicit_rollback : { true, false } ) {
+         const auto child = parent->subtransaction();
+         child->execute( "INSERT INTO saved_changes VALUES (2)" );
+         TEST_THROWS( child->execute( "SELECT 1 / 0" ) );
+         const auto log = std::make_shared< tao::pq::log >();
+         log->connection.send_query.before = []( const auto&... ) { TEST_FAILED; };
+         c.set_log_handler( log );
+         expect_logic_error( [ & ] { std::ignore = child->subtransaction(); } );
+         expect_logic_error( [ & ] { child->commit(); } );
+         expect_logic_error( [ & ] { parent->commit(); } );
+         c.reset_log_handler();
+         TEST_ASSERT( child->connection() && c.transaction_status() == tao::pq::transaction_status::error );
+         if( explicit_rollback ) {
+            child->rollback();
+         }
+      }
+      parent->commit();
+      TEST_ASSERT( c.execute( "SELECT n FROM saved_changes" ).as< int >() == 1 );
+   }
+
+   void check_control_failures( const std::string& info )
+   {
+      const auto pool = tao::pq::connection_pool::create( info );
+      struct poll_failure
+      {};
+      const auto fail = []( const auto& c, const auto& operation ) {
+         c->set_poll_callback( []( int, bool, int ) -> tao::pq::poll::status { throw poll_failure{}; } );
+         try {
+            operation();
+            TEST_FAILED;
+         }
+         catch( const poll_failure& ) {
+         }
+         TEST_ASSERT( !c->is_open() );
+      };
+      {
+         const auto c = pool->connection();
+         fail( c, [ & ] { std::ignore = c->transaction(); } );
+      }
+      TEST_ASSERT( pool->empty() );
+      {
+         const auto c = pool->connection();
+         const auto tr = c->transaction();
+         tr->send( "SELECT 42" );
+         fail( c, [ & ] { tr->rollback(); } );
+         TEST_ASSERT( !tr->connection() );
+      }
+      TEST_ASSERT( pool->empty() );
+      for( const bool direct : { false, true } ) {
+         {
+            const auto c = pool->connection();
+            const auto parent = direct ? c->direct() : c->transaction();
+            fail( c, [ & ] { std::ignore = parent->subtransaction(); } );
+            TEST_ASSERT( parent->connection() == c );
+            // The parent is current again, but the closed connection cannot be reused.
+            try {
+               std::ignore = parent->subtransaction();
+               TEST_FAILED;
+            }
+            catch( const tao::pq::connection_error& ) {
+            }
+         }
+         TEST_ASSERT( pool->empty() );
+         {
+            const auto c = pool->connection();
+            const auto tr = direct ? c->direct()->subtransaction() : c->transaction();
+            fail( c, [ & ] { tr->rollback(); } );
+            TEST_ASSERT( !tr->connection() );
+         }
+         TEST_ASSERT( pool->empty() );
+      }
+      {
+         const auto c = pool->connection();
+         const auto parent = c->transaction();
+         const auto child = parent->subtransaction();
+         fail( c, [ & ] { child->commit(); } );
+         TEST_ASSERT( !child->connection() );
+         TEST_THROWS( parent->commit() );
+      }
+      TEST_ASSERT( pool->empty() );
+      {
+         const auto c = pool->connection();
+         const auto parent = c->transaction();
+         const auto child = parent->subtransaction();
+         // Replace the server transaction so RELEASE receives a real SQL error.
+         child->execute( "ROLLBACK" );
+         child->execute( "BEGIN" );
+         try {
+            child->commit();
+            TEST_FAILED;
+         }
+         catch( const tao::pq::invalid_savepoint_specification& e ) {
+            TEST_ASSERT( e.sqlstate == "3B001" );
+         }
+         TEST_ASSERT( !child->connection() && !c->is_open() );
+      }
+      TEST_ASSERT( pool->empty() );
+   }
+
+   void check_control_response( const std::string& info )
+   {
+      enum class fault
+      {
+         missing,
+         tuples,
+         extra,
+         wrong_state
+      };
+      for( const auto failure : { fault::missing, fault::tuples, fault::extra, fault::wrong_state } ) {
+         const auto c = tao::pq::connection::create( info );
+         const auto log = std::make_shared< tao::pq::log >();
+         bool injected = false;
+         if( failure == fault::missing || failure == fault::tuples ) {
+            log->connection.send_query.result = [ & ]( const auto&, int sent ) {
+               TEST_ASSERT( sent == 1 );
+               auto* raw = c->underlying_raw_ptr();
+               PQclear( PQgetResult( raw ) );
+               TEST_ASSERT( PQgetResult( raw ) == nullptr );
+               if( failure == fault::tuples ) {
+                  TEST_ASSERT( PQsendQuery( raw, "SELECT 1" ) == 1 );
+               }
+               injected = true;
+            };
+         }
+         else {
+            log->connection.get_result.result = [ & ]( const auto&, const PGresult* result ) {
+               if( !injected && result ) {
+                  TEST_ASSERT( PQresultStatus( result ) == PGRES_COMMAND_OK );
+                  auto* raw = c->underlying_raw_ptr();
+                  TEST_ASSERT( PQgetResult( raw ) == nullptr );
+                  if( failure == fault::extra ) {
+                     TEST_ASSERT( PQsendQuery( raw, "SELECT 1" ) == 1 );
+                  }
+                  else {
+                     PQclear( PQexec( raw, "ROLLBACK" ) );
+                     TEST_ASSERT( c->is_idle() );
+                  }
+                  injected = true;
+               }
+            };
+         }
+         c->set_log_handler( log );
+         try {
+            std::ignore = c->transaction();
+            TEST_FAILED;
+         }
+         catch( const tao::pq::error& ) {
+         }
+         TEST_ASSERT( injected && !c->is_open() );
+      }
+   }
+
    void check_aborted_commit( const std::shared_ptr< tao::pq::transaction >& tr )
    {
       tr->execute( "INSERT INTO tao_transaction_test VALUES ( 3 )" );
@@ -293,6 +483,9 @@ namespace
       check_savepoint_names( connection_string );
       check_savepoint_lifetime( connection );
       check_savepoint_failures( connection_string );
+      check_control_preconditions( *connection );
+      check_control_failures( connection_string );
+      check_control_response( connection_string );
       check_abandoned_stream( connection, []( const auto& tr ) { tr->set_single_row_mode(); } );
       check_abandoned_stream( connection, []( const auto& tr ) { tr->set_chunk_mode( 2 ); } );
       {

@@ -78,7 +78,18 @@ Each connection has its own sequence, which continues across transactions and wh
 If this sequence is exhausted, creating a nested subtransaction throws `tao::pq::error` before sending the savepoint command.
 Different connections can use the same name. The names are internal and applications should not rely on their exact values.
 
-All transactions then offer the above, unified interface.
+### Construction and failure guarantees
+
+`connection->transaction()` and `direct->subtransaction()` start a database transaction and require an idle connection.
+They reject an existing transaction opened with manual `BEGIN`. Creating a savepoint requires a parent in a valid, uncommitted database transaction.
+Finish reading any pending results and exit pipeline mode before starting either kind of transaction.
+
+An invalid state on an open connection throws `std::logic_error` before sending SQL. A closed connection raises `tao::pq::connection_error`.
+If a precondition fails or local preparation throws (for example, while allocating savepoint commands), the previous transaction remains current and any pending results remain available.
+
+Once taoPQ attempts to send `START TRANSACTION` or `SAVEPOINT`, it requires a successful command result, the end of the response and the expected transaction state.
+If any step fails, taoPQ closes the connection and propagates the original exception. No transaction object is returned.
+An existing parent then refers to a closed connection. The pool discards the connection on return.
 
 ## Statement Execution
 
@@ -152,6 +163,10 @@ void tao::pq::transaction::commit();
 
 Committing a top-level database transaction makes its changes available to other transactions under PostgreSQL's visibility rules. Committing a nested subtransaction releases its savepoint. Its changes become permanent when the top-level transaction commits, subject to the server's durability settings.
 
+If an SQL error aborts a nested subtransaction, `child->commit()` throws `std::logic_error` without attempting `RELEASE SAVEPOINT`.
+The child remains current. Call `child->rollback()` or release its last owner to recover the parent.
+If taoPQ attempts the release and it fails, the child is finished, the connection is closed and the original exception propagates.
+
 PostgreSQL can check deferred constraints during `commit()`. If the server rejects the commit, the SQLSTATE exception retains its [structured diagnostics](Error-Handling.md#structured-diagnostics).
 For example, a deferred unique constraint violation throws `tao::pq::unique_violation`. Inspect `e.diagnostics.constraint_name` in the commit handler even if the insert itself succeeded.
 
@@ -196,7 +211,8 @@ Both explicit rollback and automatic rollback during destruction issue [`ROLLBAC
 PostgreSQL keeps the target savepoint active after the first command. The second round trip releases it so repeated rollbacks do not accumulate savepoints.
 After both commands succeed, you can continue using the parent transaction, even if an SQL error caused the child to abort.
 
-If either command fails, taoPQ closes the connection. It skips the release if the rollback itself failed.
+If a top-level `ROLLBACK` or either savepoint command fails, taoPQ closes the connection and finishes the transaction object.
+This applies even when there were no pending results. It skips the release if the rollback itself failed.
 An explicit `rollback()` propagates the original exception. Automatic rollback reports the failure through [`transaction.destructor_rollback_failed`](Connection.md#logging) and preserves any exception already being unwound.
 
 If automatic rollback fails or cannot start, taoPQ closes the connection before reporting the cleanup failure.
@@ -213,9 +229,11 @@ At any given time, a connection can have only a single active transaction.
 Commit or roll back the innermost subtransaction before using its parent again.
 If you attempt to use a transaction in the wrong order, taoPQ will detect this and throw an appropriate `std::logic_error` exception.
 An out-of-order call to `commit()` or `rollback()` leaves the active transaction and its parents unchanged.
+For a database transaction or savepoint, both calls also throw `std::logic_error` before sending SQL if pipeline mode is still active or a manual command has already ended the database transaction.
 
 :point_up: Note that the correct order depends on the *logical* lifetime of transactions.
-The logical lifetime of a transaction ends when you explicitly call either the `commit()`- or `rollback()`-method, or if the object's lifetime ends.
+The logical lifetime ends when the object is destroyed or an explicit commit or rollback proceeds past its precondition checks.
+Rejecting an operation at a precondition check leaves the transaction registered.
 The destructor automatically calls `rollback()` if the logical lifetime was not ended explicitly, which is convenient when exceptions are thrown and the stack is unwound.
 
 ## Direct Transactions

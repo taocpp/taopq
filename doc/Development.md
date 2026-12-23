@@ -49,6 +49,8 @@ ctest --test-dir build/unit -C Debug --parallel 4 --output-on-failure --no-tests
 ```
 
 The `pool_allocation` integration test injects allocation failures while opening, returning and inspecting real pooled connections. It uses the same dedicated database as the other integration tests.
+It also fails allocations during transaction and savepoint construction up to the send callback. The connection must remain idle or the parent transaction must remain usable.
+The `transaction` test injects polling failures and alters libpq responses to check that failed transaction commands close the connection.
 
 The `ubsan` preset enables `TAOPQ_TEST_UBSAN` to verify that sanitizer errors terminate the test process.
 

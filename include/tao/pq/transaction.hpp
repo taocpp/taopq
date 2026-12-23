@@ -15,6 +15,7 @@
 #include <tao/pq/result.hpp>
 #include <tao/pq/statement_type.hpp>
 #include <tao/pq/transaction_base.hpp>
+#include <tao/pq/transaction_status.hpp>
 
 namespace tao::pq
 {
@@ -31,6 +32,7 @@ namespace tao::pq
       friend class table_writer;
 
       [[nodiscard]] static auto acquire_guard( const std::shared_ptr< transaction >& parent ) -> std::shared_ptr< transaction >;
+      void check_finish() const;
       void rollback_impl();
 
       template< parameter_type... As >
@@ -46,12 +48,18 @@ namespace tao::pq
 
       [[nodiscard]] virtual auto v_is_direct() const noexcept -> bool = 0;
 
+      [[nodiscard]] virtual auto v_is_savepoint() const noexcept -> bool
+      {
+         return false;
+      }
+
       virtual void v_commit() = 0;
       virtual void v_rollback( internal::deadline end ) = 0;
 
       virtual void v_reset() noexcept = 0;
 
-      void execute_rollback( const char* statement, internal::deadline end );
+      void check_start( transaction_status expected ) const;
+      void execute_control( const char* statement, internal::deadline end, transaction_status expected );
       void commit_top_level();
       void rollback_in_dtor() noexcept;
 
