@@ -87,6 +87,27 @@ namespace tao::pq
       return internal::from_chars< std::size_t >( str );
    }
 
+   void result::expect_rows( const std::size_t expected ) const
+   {
+      if( size() != expected ) {
+         throw result_error( std::format( "unexpected number of rows: expected {}, got {}", expected, size() ) );
+      }
+   }
+
+   void result::expect_columns( const std::size_t expected ) const
+   {
+      if( columns() != expected ) {
+         throw result_error( std::format( "unexpected number of columns: expected {}, got {}", expected, columns() ) );
+      }
+   }
+
+   void result::expect_rows_affected( const std::size_t expected ) const
+   {
+      if( const auto actual = rows_affected(); actual != expected ) {
+         throw result_error( std::format( "unexpected number of affected rows: expected {}, got {}", expected, actual ) );
+      }
+   }
+
    auto result::parameters() const noexcept -> std::size_t
    {
       return static_cast< std::size_t >( PQnparams( m_pgresult.get() ) );

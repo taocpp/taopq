@@ -29,6 +29,52 @@ Commands without a result set have zero columns, so `optional<int>()` and `vecto
 An empty result and a row containing SQL NULL are different. For example, `result::optional<int>()` throws `tao::pq::conversion_error` for one row containing NULL.
 Use `result::as<std::optional<int>>()` for exactly one row with a nullable integer.
 
+## Explicit result assertions
+
+Use these checks when processing rows manually or verifying how many rows a statement affected.
+They run in all builds, take the expected count by value and return `void`. You can call them on const or temporary results.
+
+| Assertion | Exact count checked |
+|---|---|
+| `expect_rows(n)` | `size()`, the number of rows in this result |
+| `expect_columns(n)` | `columns()`, even for empty results and prepared statement descriptions |
+| `expect_rows_affected(n)` | `rows_affected()`, the count reported by PostgreSQL |
+
+An unexpected count throws [`tao::pq::result_error`](Error-Handling.md#result-errors) with the expected and actual counts.
+If PostgreSQL supplies no affected row count, as for `CREATE TABLE`, `expect_rows_affected()` throws `std::logic_error` even when you expect zero.
+An `UPDATE` that matches no rows reports zero, so `expect_rows_affected( 0 )` succeeds.
+
+```c++
+const auto rows = connection->execute( "SELECT id, name FROM users WHERE id = $1", id );
+rows.expect_rows( 1 );
+rows.expect_columns( 2 );
+const auto name = rows[ 0 ].get< std::string >( 1 );
+```
+
+An update affecting three rows returns zero rows and zero columns unless it has a `RETURNING` clause.
+With `RETURNING id`, the same update returns three rows and one column. Both results satisfy `expect_rows_affected( 3 )`.
+
+The checks inspect only the current result. They perform no database I/O and leave the result, connection and transaction unchanged, even on failure.
+During [streaming](Transaction.md#streaming-query-results), `expect_rows()` checks each individual result, including the final empty result.
+Only use `expect_rows_affected()` where the [command completion tag](#non-query-results) supplies a count. Continue consuming the stream after a failed check or follow the usual recovery procedure.
+
+**A failed assertion cannot undo an autocommitted statement.** To make the change conditional on the count, check it before committing an explicit transaction.
+For example, an optimistic update can require exactly one matching document version.
+
+```c++
+const auto tr = connection->transaction();
+try {
+   tr->execute( "UPDATE documents SET content = $1, version = version + 1 "
+                "WHERE id = $2 AND version = $3",
+                content, id, version ).expect_rows_affected( 1 );
+}
+catch( const tao::pq::result_error& ) {
+   tr->rollback();
+   throw;
+}
+tr->commit();
+```
+
 ## Temporary results and borrowing
 
 You can inspect a temporary result or convert it directly to a [self-contained value](Result-Type-Conversion.md#self-contained-and-borrowed-results).
@@ -97,6 +143,11 @@ namespace tao::pq
       auto command_tag() const -> std::string;
       bool has_rows_affected() const noexcept;
       auto rows_affected() const -> std::size_t;
+
+      // explicit result assertions
+      void expect_rows( std::size_t expected ) const;
+      void expect_columns( std::size_t expected ) const;
+      void expect_rows_affected( std::size_t expected ) const;
 
       // prepared statement parameters
       auto parameters() const noexcept -> std::size_t;

@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <type_traits>
 #include <typeinfo>
 #include <utility>
 #include <vector>
@@ -38,15 +39,22 @@ struct tao::pq::result_traits< example::rejected >
 
 namespace
 {
+   static_assert( std::is_void_v< decltype( std::declval< const tao::pq::result& >().expect_rows( 0 ) ) > );
+   static_assert( std::is_void_v< decltype( std::declval< const tao::pq::result& >().expect_columns( 0 ) ) > );
+   static_assert( std::is_void_v< decltype( std::declval< const tao::pq::result& >().expect_rows_affected( 0 ) ) > );
+
    template< typename Exception >
-   void check_exception( const auto& operation )
+   void check_exception( const auto& operation, const std::string_view message = {} )
    {
       try {
-         std::ignore = operation();
+         (void)operation();
          TEST_FAILED;
       }
       catch( const Exception& e ) {
          TEST_ASSERT( typeid( e ) == typeid( Exception ) );
+         if( !message.empty() ) {
+            TEST_ASSERT( e.what() == message );
+         }
       }
    }
 
@@ -77,6 +85,65 @@ namespace
 
       const auto command = connection.execute( "RESET application_name" );
       check_exception< tao::pq::result_error >( [ & ] { return command.optional< int >(); } );
+   }
+
+   void check_assertions( tao::pq::connection& connection )
+   {
+      using tao::pq::result_error;
+      const auto empty = connection.execute( "SELECT 1, 2 WHERE FALSE" );
+      empty.expect_rows( 0 );
+      empty.expect_columns( 2 );
+      empty.expect_rows_affected( 0 );
+      check_exception< result_error >( [ & ] { empty.expect_rows( 1 ); }, "unexpected number of rows: expected 1, got 0" );
+      check_exception< result_error >( [ & ] { empty.expect_columns( 3 ); }, "unexpected number of columns: expected 3, got 2" );
+
+      const auto no_fields = connection.execute( "SELECT FROM generate_series(1,3)" );
+      no_fields.expect_rows( 3 );
+      no_fields.expect_columns( 0 );
+      const auto id = connection.prepare( "assert_shape", "SELECT 1, 2" );
+      connection.describe( id ).expect_columns( 2 );
+
+      const auto ddl = connection.execute( "CREATE TEMP TABLE assertion_test (n integer)" );
+      ddl.expect_rows( 0 );
+      ddl.expect_columns( 0 );
+      check_exception< std::logic_error >( [ & ] { ddl.expect_rows_affected( 0 ); } );
+      connection.execute( "INSERT INTO assertion_test VALUES (1), (2)" ).expect_rows_affected( 2 );
+      connection.execute( "DELETE FROM assertion_test WHERE FALSE" ).expect_rows_affected( 0 );
+
+      const auto tr = connection.transaction();
+      const auto update = tr->execute( "UPDATE assertion_test SET n = n + 1" );
+      update.expect_rows( 0 );
+      update.expect_columns( 0 );
+      check_exception< result_error >( [ & ] { update.expect_rows_affected( 1 ); }, "unexpected number of affected rows: expected 1, got 2" );
+      update.expect_rows_affected( 2 );
+      const auto returned = tr->execute( "DELETE FROM assertion_test RETURNING n" );
+      returned.expect_rows( 2 );
+      returned.expect_columns( 1 );
+      returned.expect_rows_affected( 2 );
+      check_exception< result_error >( [ & ] { returned.expect_rows( 0 ); } );
+      TEST_ASSERT( returned[ 0 ].as< int >() + returned[ 1 ].as< int >() == 5 );
+      tr->execute( "SELECT * FROM assertion_test" ).expect_rows( 0 );
+      tr->rollback();
+      TEST_ASSERT( connection.execute( "SELECT sum(n) FROM assertion_test" ).as< int >() == 3 );
+   }
+
+   void check_stream_assertions( tao::pq::connection& connection )
+   {
+      const auto tr = connection.direct();
+      tr->send( "SELECT generate_series(1,2)" );
+      tr->set_single_row_mode();
+      const auto first = tr->get_result();
+      first.expect_rows( 1 );
+      first.expect_columns( 1 );
+      check_exception< tao::pq::result_error >( [ & ] { first.expect_rows( 2 ); } );
+      tr->get_result().expect_rows( 1 );
+      tr->get_result().expect_rows( 0 );
+
+      tr->send( "SELECT generate_series(1,3)" );
+      tr->set_chunk_mode( 2 );
+      tr->get_result().expect_rows( 2 );
+      tr->get_result().expect_rows( 1 );
+      tr->get_result().expect_rows( 0 );
    }
 
    void check_metadata_bounds( const auto& source, const std::size_t column )
@@ -149,6 +216,8 @@ namespace
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
       check_empty_results( *connection );
+      check_assertions( *connection );
+      check_stream_assertions( *connection );
       check_metadata( *connection );
       check_field_views( *connection );
 

@@ -13,7 +13,7 @@ Choose a more specific handler when your application can respond to that failure
 | PostgreSQL reports [query cancellation](Connection.md#query-cancellation) (SQLSTATE `57014`) | `tao::pq::query_canceled` on the thread processing the result, except during [COPY writer abort](Bulk-Transfer.md#aborting-copy-and-handling-errors), which accepts any `57014` |
 | Native cancellation request fails | `tao::pq::error` on the thread sending the request |
 | Any SQLSTATE exception, including class `08` | `tao::pq::sql_error` |
-| Unexpected row count or column count during conversion | [`tao::pq::result_error`](#result-errors) |
+| Unexpected row or column count during conversion or a count mismatch in an [explicit result assertion](Result.md#explicit-result-assertions) | [`tao::pq::result_error`](#result-errors) |
 | Invalid field value or unexpected SQL NULL | [`tao::pq::conversion_error`](#result-errors) |
 | The default polling function reports a network failure | `tao::pq::network_error` |
 | The operation reaches its polling deadline | `tao::pq::timeout_reached` |
@@ -75,6 +75,8 @@ Exhausting the connection's internal savepoint identifiers also throws `tao::pq:
 ## Result errors
 
 `tao::pq::result_error` derives from `tao::pq::error`. It covers a mismatch between the returned rows or columns and the requested C++ type.
+The [explicit result assertions](Result.md#explicit-result-assertions) throw the same exception when the returned row count, column count or affected row count differs from the expected count.
+If the statement reports no affected row count, `expect_rows_affected()` throws `std::logic_error` just like `rows_affected()`.
 It also reports malformed [text COPY rows](Bulk-Transfer.md#reading-rows), including invalid escape sequences and unexpected field counts.
 Attempting to decode [binary COPY data](Bulk-Transfer.md#reading-binary-copy-data) as typed rows throws the same exception without consuming the bytes.
 An unexpected command tag or invalid row count on [COPY completion](Bulk-Transfer.md#finishing-a-transfer) raises `result_error` in `table_writer::commit()`, the final read or `table_reader::cancel()` when COPY completed before cancellation.
