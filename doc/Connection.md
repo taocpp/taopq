@@ -350,7 +350,7 @@ namespace tao::pq
       auto socket() const -> int;
 
       // error message
-      auto error_message() const -> const char*;
+      auto error_message() const -> std::string;
       auto error_verbosity() const noexcept -> pq::error_verbosity;
       void set_error_verbosity( pq::error_verbosity value );
       void reset_error_verbosity() noexcept;
@@ -1818,14 +1818,19 @@ void trace_example( const std::string& info )
 
 ## Error Messages
 
-You can retrieve the last error message (if applicable) by calling the `error_message()`-method.
+`error_message()` copies the current libpq diagnostic, preserving its formatting and any trailing newline.
 
 ```c++
-auto tao::pq::connection::error_message() const -> const char*;
+auto tao::pq::connection::error_message() const -> std::string;
 ```
 
-The pointer borrows libpq storage. Copy the message before another connection operation, invalidation, pool return or connection destruction.
+The returned string remains valid across further commands, pool return and connection destruction. Copying can throw an allocation exception.
+An existing native connection can still supply a diagnostic when `is_open()` is false. If no diagnostic is available or taoPQ has released the native connection, the result is empty.
 After a transport failure, use the exception's `what()` message. The exception owns its diagnostic independently of the closed connection.
+
+**Migration.** Rebuild dependent code for the new return type. Replace a saved `const char*` with `const auto message = connection->error_message();`.
+Use `message.c_str()` while that string is alive when passing the text to a C API. A pointer or view into a temporary string expires at the end of the expression.
+For direct access to libpq's borrowed buffer, use `PQerrorMessage()` with a valid `underlying_raw_ptr()` and copy the text before any further connection operation.
 
 ### Error verbosity and context
 

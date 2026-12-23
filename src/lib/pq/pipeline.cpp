@@ -39,7 +39,7 @@ namespace tao::pq
       const internal::nonblocking_guard cleanup( m_connection );
       const auto keep_alive = shared_from_this();
       check_current_transaction();
-      connection()->send_flush_request();
+      m_connection->send_flush_request();
    }
 
    void pipeline::sync()
@@ -47,7 +47,7 @@ namespace tao::pq
       const internal::nonblocking_guard cleanup( m_connection );
       const auto keep_alive = shared_from_this();
       check_current_transaction();
-      connection()->pipeline_sync();
+      m_connection->pipeline_sync();
    }
 
    void pipeline::consume_sync( const std::chrono::steady_clock::time_point start )
@@ -66,7 +66,7 @@ namespace tao::pq
    {
       if( m_previous ) {
          check_current_transaction();
-         connection()->exit_pipeline_mode_impl( true );
+         m_connection->exit_pipeline_mode_impl( true );
          current_transaction() = m_previous.get();
          m_previous.reset();
          m_connection.reset();

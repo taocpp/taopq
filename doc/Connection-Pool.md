@@ -547,6 +547,7 @@ tr->execute( "SET LOCAL search_path TO pg_catalog" );
 tr->commit();
 ```
 
+Saving the result of [`tr->connection()`](Transaction.md#accessing-the-connection) or `pipeline->connection()` retains the checkout even after commit, rollback or pipeline completion.
 The connection returns to the pool when the last shared owner releases it.
 A `std::weak_ptr` from that checkout expires at this point, even if a later borrower reuses the same connection.
 A [cancellation handle](Connection.md#query-cancellation) created by a borrower also expires at this point. An unused handle does not keep the connection checked out.

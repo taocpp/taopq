@@ -173,7 +173,7 @@ namespace tao::pq
       }
 
    public:
-      [[nodiscard]] auto connection() const noexcept -> const std::shared_ptr< pq::connection >&
+      [[nodiscard]] auto connection() const noexcept -> std::shared_ptr< pq::connection >
       {
          return m_connection;
       }

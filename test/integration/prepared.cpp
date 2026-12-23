@@ -6,6 +6,7 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <concepts>
 #include <cstddef>
 #include <limits>
 #include <memory>
@@ -22,6 +23,31 @@
 namespace
 {
    using namespace tao::pq::literals;
+
+   void check_name_ownership( tao::pq::connection& conn )
+   {
+      using tao::pq::prepared;
+      static_assert( std::same_as< decltype( std::declval< prepared& >().name() ), const std::string& > );
+      static_assert( std::same_as< decltype( std::declval< const prepared& >().name() ), const std::string& > );
+      static_assert( std::same_as< decltype( std::declval< prepared&& >().name() ), std::string > );
+      static_assert( std::same_as< decltype( std::declval< const prepared&& >().name() ), std::string > );
+      static_assert( noexcept( std::declval< prepared& >().name() ) );
+      static_assert( noexcept( std::declval< const prepared& >().name() ) );
+      static_assert( noexcept( std::declval< prepared&& >().name() ) );
+      static_assert( !noexcept( std::declval< const prepared&& >().name() ) );
+
+      const auto& name = conn.prepare( "prepared_name_from_temporary", "SELECT 42" ).name();
+      TEST_ASSERT( name == "prepared_name_from_temporary" );
+      prepared id( name );
+      const auto& borrowed = id.name();
+      TEST_ASSERT( &borrowed == &std::as_const( id ).name() );
+      const auto& copied = std::move( std::as_const( id ) ).name();
+      TEST_ASSERT( copied == name && &copied != &borrowed );
+      TEST_ASSERT( conn.execute( id ).as< int >() == 42 );
+      const auto moved = std::move( id ).name();
+      TEST_ASSERT( moved == name && copied == name );
+      conn.deallocate( moved );
+   }
 
    void check_missing( const auto& operation )
    {
@@ -272,6 +298,7 @@ namespace
    {
       const auto info = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       const auto conn = tao::pq::connection::create( info );
+      check_name_ownership( *conn );
       check_description( *conn );
       check_description_lifetime( info );
       check_description_timeout( info );

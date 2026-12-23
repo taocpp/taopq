@@ -280,6 +280,7 @@ namespace tao::pq
       void check_deadline( internal::deadline end );
       void wait( const bool wait_for_write, const internal::deadline end );
       void invalidate() noexcept;
+      [[nodiscard]] auto error_message_raw() const noexcept -> const char*;
       [[noreturn]] void throw_connection_error( std::string_view operation, const PGresult* result );
       void cancel();
 
@@ -423,7 +424,7 @@ namespace tao::pq
          m_discard_on_return = true;
       }
 
-      [[nodiscard]] auto error_message() const -> const char*;
+      [[nodiscard]] auto error_message() const -> std::string;
 
       [[nodiscard]] auto error_verbosity() const noexcept -> pq::error_verbosity
       {

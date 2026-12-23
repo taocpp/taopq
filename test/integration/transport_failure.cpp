@@ -111,7 +111,7 @@ namespace
       c->set_log_handler( logger );
       // Seed a real, localized libpq error without sending SQL.
       TEST_ASSERT( PQsendQuery( c->underlying_raw_ptr(), nullptr ) == 0 );
-      const std::string native = c->error_message();
+      const auto native = c->error_message();
       TEST_ASSERT( !native.empty() );
       inject = failure;
       try {
@@ -142,7 +142,14 @@ namespace
    void check_disconnect( connection& c, connection& other )
    {
       int invalidations = 0;
+      std::string diagnostic;
       const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.consume_input.result = [ & ]( const connection& source, const int result ) {
+         if( result == 0 ) {
+            diagnostic = source.error_message();
+            TEST_ASSERT( !diagnostic.empty() && diagnostic == PQerrorMessage( source.underlying_raw_ptr() ) );
+         }
+      };
       logger->connection.invalidated = [ & ]( const auto& ) { ++invalidations; };
       c.set_log_handler( logger );
       TEST_ASSERT( other.execute( "SELECT pg_terminate_backend($1)", c.backend_pid() ).as< bool >() );
@@ -155,8 +162,10 @@ namespace
       }
       catch( const connection_error& e ) {
          TEST_ASSERT( std::string_view( e.what() ).contains( "PQconsumeInput" ) );
+         TEST_ASSERT( !diagnostic.empty() && std::string_view( e.what() ).contains( diagnostic ) );
       }
       TEST_ASSERT( invalidations == 1 && !c.underlying_raw_ptr() );
+      TEST_ASSERT( c.error_message().empty() );
    }
 
    void check_query_disconnect( connection& c, connection& other )

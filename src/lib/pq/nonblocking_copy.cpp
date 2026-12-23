@@ -34,6 +34,7 @@ namespace tao::pq
          };
 
          std::shared_ptr< transaction > m_guard;
+         std::shared_ptr< connection > m_connection;
          const bool m_reader;
          phase m_phase = phase::initial;
          bool m_write = true;
@@ -44,25 +45,21 @@ namespace tao::pq
          std::string_view m_pending;
          std::size_t m_queued = 0;
 
-         auto source() const noexcept -> connection&
-         {
-            return *m_guard->connection();
-         }
-
          void release() noexcept
          {
-            const nonblocking_guard cleanup( m_guard->connection() );
-            source().m_operation_active = false;
+            const nonblocking_guard cleanup( m_connection );
+            m_connection->m_operation_active = false;
             m_phase = phase::finished;
             m_result.reset();
             m_pending = {};
             std::string().swap( output );
             m_guard.reset();
+            m_connection.reset();
          }
 
          void check_active() const
          {
-            if( !m_guard || source().m_dispatching || row.m_busy ) {
+            if( !m_guard || m_connection->m_dispatching || row.m_busy ) {
                throw std::logic_error( "inactive or recursive COPY operation" );
             }
          }
@@ -72,14 +69,14 @@ namespace tao::pq
          {
             const recursion_guard busy( row.m_busy, "recursive COPY operation" );
             try {
-               if( !source().is_open() ) {
+               if( !m_connection->is_open() ) {
                   throw connection_error( "connection closed during COPY" );
                }
                return action();
             }
             catch( ... ) {
                if( m_guard ) {
-                  source().invalidate();
+                  m_connection->invalidate();
                   release();
                }
                throw;
@@ -88,14 +85,14 @@ namespace tao::pq
 
          void consume()
          {
-            source().consume_input_impl( m_result.get() );
-            source().dispatch_notifications( connection::notification_delivery::automatic );
+            m_connection->consume_input_impl( m_result.get() );
+            m_connection->dispatch_notifications( connection::notification_delivery::automatic );
          }
 
          // Return false only after checking buffered input and attempting one socket read.
          auto response( const bool starting ) -> bool
          {
-            auto& c = source();
+            auto& c = *m_connection;
             bool consumed = false;
             while( true ) {
                if( !m_result && c.read_result( m_result, nullptr ) ) {
@@ -124,7 +121,7 @@ namespace tao::pq
          auto startup() -> bool
          {
             if( m_write ) {
-               m_write = source().flush_impl( m_result.get() );
+               m_write = m_connection->flush_impl( m_result.get() );
             }
             if( !response( true ) ) {
                return false;
@@ -170,7 +167,7 @@ namespace tao::pq
             while( !m_pending.empty() ) {
                const auto chunk = m_pending.substr( 0, limit - m_queued );
                const auto size = chunk.size();
-               if( !source().try_put_copy_data( chunk ) ) {
+               if( !m_connection->try_put_copy_data( chunk ) ) {
                   m_write = true;
                   return false;
                }
@@ -178,7 +175,7 @@ namespace tao::pq
                m_queued += size;
                if( m_queued == limit ) {
                   m_queued = 0;
-                  m_write = source().flush_impl();
+                  m_write = m_connection->flush_impl();
                   if( m_write ) {
                      return false;
                   }
@@ -191,7 +188,7 @@ namespace tao::pq
          {
             if( m_write ) {
                consume();
-               m_write = source().flush_impl();
+               m_write = m_connection->flush_impl();
                if( m_write ) {
                   return false;
                }
@@ -206,6 +203,7 @@ namespace tao::pq
 
          copy_operation( const std::shared_ptr< transaction >& guard, const bool reader ) noexcept
             : m_guard( guard ),
+              m_connection( guard->connection() ),
               m_reader( reader )
          {
             row.m_busy = false;
@@ -215,7 +213,7 @@ namespace tao::pq
          {
             if( m_guard ) {
                if( m_phase != phase::initial ) {
-                  source().invalidate();
+                  m_connection->invalidate();
                }
                release();
             }
@@ -233,7 +231,7 @@ namespace tao::pq
 
          void activate() noexcept
          {
-            source().m_operation_active = true;
+            m_connection->m_operation_active = true;
             m_phase = phase::starting;
          }
 
@@ -248,7 +246,7 @@ namespace tao::pq
          auto interest() const -> socket_interest
          {
             check_active();
-            return { source().socket(), true, m_write };
+            return { m_connection->socket(), true, m_write };
          }
 
          auto columns() const -> std::size_t
@@ -287,7 +285,7 @@ namespace tao::pq
             return transfer( [ this ]() -> std::optional< std::string_view > {
                bool consumed = false;
                while( m_phase == phase::ready ) {
-                  const auto size = source().try_get_copy_data( row.m_buffer );
+                  const auto size = m_connection->try_get_copy_data( row.m_buffer );
                   if( !size ) {
                      if( consumed ) {
                         return std::nullopt;
@@ -340,7 +338,7 @@ namespace tao::pq
                   throw std::invalid_argument( std::format( "COPY expected {} columns, got {}", row.m_columns, *columns ) );
                }
             }
-            return source();
+            return *m_connection;
          }
 
          void submit()
@@ -367,12 +365,12 @@ namespace tao::pq
                   return std::nullopt;
                }
                if( !m_end_sent ) {
-                  if( !source().try_put_copy_end( abort ? "COPY FROM aborted" : nullptr ) ) {
+                  if( !m_connection->try_put_copy_end( abort ? "COPY FROM aborted" : nullptr ) ) {
                      m_write = true;
                      return std::nullopt;
                   }
                   m_end_sent = true;
-                  m_write = source().flush_impl();
+                  m_write = m_connection->flush_impl();
                   if( m_write ) {
                      return std::nullopt;
                   }

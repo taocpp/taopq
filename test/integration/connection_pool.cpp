@@ -670,6 +670,17 @@ namespace
       TEST_ASSERT( pool->attached() == 0 );
       TEST_ASSERT( pool->size() == 1 );
 
+      {
+         auto transaction = pool->connection()->transaction();
+         const auto& saved = transaction->connection();
+         transaction->rollback();
+         TEST_ASSERT( !transaction->connection() );
+         transaction.reset();
+         TEST_ASSERT( pool->attached() == 1 && pool->empty() );
+         TEST_ASSERT( saved->execute( "SELECT 42" ).as< int >() == 42 );
+      }
+      TEST_ASSERT( pool->attached() == 0 && pool->size() == 1 );
+
       const auto tr = pool->connection()->transaction();
       TEST_ASSERT( borrowing.expired() );
       TEST_ASSERT( pool->attached() == 1 );

@@ -349,7 +349,7 @@ namespace tao::pq
       }
       std::unique_ptr< char, decltype( &PQfreemem ) > buffer( PQescapeIdentifier( m_pgconn.get(), identifier.data(), identifier.size() ), &PQfreemem );
       if( !buffer ) {
-         throw pq::error( error_message() );
+         throw pq::error( error_message_raw() );
       }
       return buffer;
    }
@@ -437,7 +437,7 @@ namespace tao::pq
          result = logger.call( &events::send_query, *this, send, statement.value, n_params, types, values, lengths, formats );
       }
       if( result == 0 ) {
-         throw pq::connection_error( error_message() );  // LCOV_EXCL_LINE
+         throw pq::connection_error( error_message_raw() );  // LCOV_EXCL_LINE
       }
    }
 
@@ -543,7 +543,7 @@ namespace tao::pq
    {
       try {
          throw_server_error( result ? result : m_partial_result.get() );
-         const auto* message = m_pgconn ? error_message() : "connection closed";
+         const auto* message = m_pgconn ? error_message_raw() : "connection closed";
          throw pq::connection_error( std::format( "{} failed: {}", operation, message && *message ? message : "no diagnostic available" ) );
       }
       catch( ... ) {
@@ -773,7 +773,7 @@ namespace tao::pq
 
             // LCOV_EXCL_START
          case -2:
-            throw pq::error( std::format( "PQgetCopyData() failed: {}", error_message() ) );
+            throw pq::error( std::format( "PQgetCopyData() failed: {}", error_message_raw() ) );
 
          default:
             std::unreachable();
@@ -802,7 +802,7 @@ namespace tao::pq
          }
          return receive( write_data ); }, data.size() );
       if( result < 0 ) {
-         throw pq::error( std::format( "PQputCopyData() failed: {}", error_message() ) );
+         throw pq::error( std::format( "PQputCopyData() failed: {}", error_message_raw() ) );
       }
       return result == 1;
    }
@@ -831,7 +831,7 @@ namespace tao::pq
          }
          return receive( end_copy ); }, error_message != nullptr );
       if( result < 0 ) {
-         throw pq::error( std::format( "PQputCopyEnd() failed: {}", connection::error_message() ) );
+         throw pq::error( std::format( "PQputCopyEnd() failed: {}", connection::error_message_raw() ) );
       }
       return result == 1;
    }
@@ -892,7 +892,7 @@ namespace tao::pq
    void connection::initialize()
    {
       if( !is_open() ) {
-         throw pq::connection_error( error_message() );
+         throw pq::connection_error( error_message_raw() );
       }
 
       for( const auto* name : { "server_encoding", "client_encoding" } ) {
@@ -904,7 +904,7 @@ namespace tao::pq
 
       m_default_receiver = PQsetNoticeReceiver( m_pgconn.get(), nullptr, nullptr );
       if( PQsetnonblocking( m_pgconn.get(), 1 ) != 0 ) {
-         throw pq::connection_error( error_message() );  // LCOV_EXCL_LINE
+         throw pq::connection_error( error_message_raw() );  // LCOV_EXCL_LINE
       }
    }
 
@@ -955,9 +955,15 @@ namespace tao::pq
       return connect_start( connection_parameters( entries ) );
    }
 
-   auto connection::error_message() const -> const char*
+   auto connection::error_message_raw() const noexcept -> const char*
    {
-      return PQerrorMessage( m_pgconn.get() );
+      // A failed PGconn can still carry the diagnostic for the failure.
+      return m_pgconn ? PQerrorMessage( m_pgconn.get() ) : "";
+   }
+
+   auto connection::error_message() const -> std::string
+   {
+      return error_message_raw();
    }
 
    void connection::set_notification_handler( std::function< void( const notification& ) > handler )
@@ -1213,7 +1219,7 @@ namespace tao::pq
       const auto keep_alive = weak_from_this().lock();
       const auto result = internal::connection_log( m_log ).call( &events::exit_pipeline_mode, *this, [ & ] { return PQexitPipelineMode( m_pgconn.get() ); } );
       if( result == 0 ) {
-         throw pq::connection_error( error_message() );
+         throw pq::connection_error( error_message_raw() );
       }
       m_pipeline.reset();
    }
@@ -1236,7 +1242,7 @@ namespace tao::pq
       const auto owner = m_pipeline->managed ? m_current_transaction->shared_from_this() : nullptr;
       const auto result = internal::connection_log( m_log ).call( &events::send_flush_request, *this, [ this ] { return PQsendFlushRequest( m_pgconn.get() ); } );
       if( result == 0 ) {
-         throw pq::connection_error( error_message() );
+         throw pq::connection_error( error_message_raw() );
       }
    }
 
@@ -1414,7 +1420,7 @@ namespace tao::pq
 
    auto connection::cleanup_attempt( const std::shared_ptr< pq::transaction >& tr ) -> bool
    {
-      if( !tr->connection() ) {
+      if( !tr->m_connection ) {
          // Only the helper can finish the transaction. A typed rejection from
          // COMMIT has already ended it, even if response cleanup failed.
          return true;
@@ -1480,7 +1486,7 @@ namespace tao::pq
             break;
       }
       if( sent == 0 ) {
-         throw pq::connection_error( error_message() );
+         throw pq::connection_error( error_message_raw() );
       }
       m_streaming_mode = false;
    }
@@ -1593,7 +1599,7 @@ namespace tao::pq
    {
       const std::unique_ptr< char, decltype( &PQfreemem ) > buffer( PQencryptPasswordConn( m_pgconn.get(), passwd, user, algorithm ), &PQfreemem );
       if( !buffer ) {
-         throw pq::error( error_message() );
+         throw pq::error( error_message_raw() );
       }
       return buffer.get();
    }

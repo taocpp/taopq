@@ -34,6 +34,7 @@ namespace tao::pq
 
       [[nodiscard]] static auto checked_connection( const std::shared_ptr< transaction >& tr ) -> connection&;
       [[nodiscard]] auto checked_connection() const -> connection&;
+      static void check_read_result( const connection& conn, int result );
 
       [[nodiscard]] static auto import_file_impl( const std::shared_ptr< transaction >& transaction, const char* filename, const oid desired_id ) -> oid;
       static void export_file_impl( const std::shared_ptr< transaction >& transaction, const oid id, const char* filename );

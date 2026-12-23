@@ -21,6 +21,36 @@ namespace
    static_assert( std::derived_from< tao::pq::commit_rolled_back, tao::pq::error > );
    static_assert( !std::derived_from< tao::pq::commit_rolled_back, tao::pq::sql_error > );
 
+   template< typename T >
+   concept returns_connection_owner = requires( const T& owner ) {
+      { owner.connection() } noexcept -> std::same_as< std::shared_ptr< tao::pq::connection > >;
+   };
+
+   static_assert( returns_connection_owner< tao::pq::transaction_base > );
+   static_assert( returns_connection_owner< tao::pq::transaction > );
+   static_assert( returns_connection_owner< tao::pq::pipeline > );
+
+   void check_connection_ownership( const std::shared_ptr< tao::pq::connection >& c )
+   {
+      const auto& direct = c->direct()->connection();
+      TEST_ASSERT( direct == c && direct->is_idle() );
+
+      const auto tr = c->transaction();
+      const auto& saved = tr->connection();
+      const auto child = tr->subtransaction();
+      const auto& nested = child->connection();
+      child->rollback();
+      TEST_ASSERT( !child->connection() && nested == c );
+
+      const auto pl = tr->pipeline();
+      const auto& pipelined = pl->connection();
+      pl->finish();
+      TEST_ASSERT( !pl->connection() && pipelined == c );
+      tr->commit();
+      TEST_ASSERT( !tr->connection() && saved == c );
+      TEST_ASSERT( saved->execute( "SELECT 42" ).as< int >() == 42 );
+   }
+
    template< typename Connection, typename Transaction >
    void check_nested( const std::shared_ptr< Connection >& connection, const std::shared_ptr< Transaction >& tr )
    {
@@ -482,6 +512,7 @@ namespace
    {
       const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       const auto connection = tao::pq::connection::create( connection_string );
+      check_connection_ownership( connection );
 
       {
          const auto child = connection->direct()->subtransaction();

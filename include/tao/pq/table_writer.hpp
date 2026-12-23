@@ -106,7 +106,7 @@ namespace tao::pq
          check_insert( ( parameter_traits< std::decay_t< As > >::columns + ... ) );
          const auto end = m_transaction->operation_deadline();
          {
-            const internal::callback_guard guard( *m_transaction->connection() );
+            const internal::callback_guard guard( *m_transaction->m_connection );
             internal::serialize_copy_row( m_buffer, parameter_traits< std::decay_t< As > >( std::forward< As >( as ) )... );
          }
          write_data( m_buffer, end );

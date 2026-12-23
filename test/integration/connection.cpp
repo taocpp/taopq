@@ -133,9 +133,28 @@ namespace
       TEST_ASSERT( snapshot == "taopq metadata" );
    }
 
+   void check_error_message( const std::string& info )
+   {
+      auto c = tao::pq::connection::create( info );
+      static_assert( std::same_as< decltype( std::as_const( *c ).error_message() ), std::string > );
+      static_assert( !noexcept( std::declval< const tao::pq::connection& >().error_message() ) );
+      TEST_ASSERT( c->error_message().empty() );
+
+      // Produce a localized libpq diagnostic without sending a command.
+      TEST_ASSERT( PQsendQuery( c->underlying_raw_ptr(), nullptr ) == 0 );
+      const std::string expected = PQerrorMessage( c->underlying_raw_ptr() );
+      const auto& saved = c->error_message();
+      TEST_ASSERT( !expected.empty() && saved == expected );
+      TEST_ASSERT( c->execute( "SELECT 42" ).as< int >() == 42 );
+      TEST_ASSERT( c->error_message().empty() && saved == expected );
+      c.reset();
+      TEST_ASSERT( saved == expected );
+   }
+
    void check_closed_metadata( const tao::pq::connection& c )
    {
       TEST_ASSERT( !c.is_open() );
+      TEST_ASSERT( c.error_message().empty() );
       TEST_ASSERT( c.backend_pid() == 0 );
       TEST_ASSERT( c.server_version() == 0 );
       TEST_ASSERT( c.protocol_version() == 0 );
@@ -167,8 +186,7 @@ namespace
       check_metadata( *connection );
       connection->set_timeout( 1s );
 
-      // open a second, independent connection (and discard it immediately)
-      std::ignore = tao::pq::connection::create( connection_string );
+      check_error_message( connection_string );
 
       // execute an SQL statement
       connection->execute( "DROP TABLE IF EXISTS tao_connection_test" );

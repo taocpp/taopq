@@ -241,7 +241,8 @@ namespace tao::pq
             internal::throw_sqlstate( result );
          }
          if( outcome == commit_outcome::rolled_back ) {
-            internal::log_dispatch( tr.connection()->log_handler(), &log::transaction ).cleanup( *tr.connection(), &log::transaction_t::commit_rolled_back, tr );
+            const auto c = tr.connection();
+            internal::log_dispatch( c->log_handler(), &log::transaction ).cleanup( *c, &log::transaction_t::commit_rolled_back, tr );
             throw pq::commit_rolled_back( "COMMIT rolled back an aborted transaction" );
          }
       }
@@ -495,7 +496,7 @@ namespace tao::pq
          {
             m_phase = phase::command;
             m_write = true;
-            m_tr->connection()->send_params( { sql }, 0, nullptr, nullptr, nullptr, nullptr );
+            m_tr->m_connection->send_params( { sql }, 0, nullptr, nullptr, nullptr, nullptr );
          }
 
          void rollback()
@@ -507,7 +508,7 @@ namespace tao::pq
 
          void invalidate() const noexcept
          {
-            auto& c = *m_tr->connection();
+            auto& c = *m_tr->m_connection;
             c.invalidate();
             if( m_commit ) {
                log_dispatch( c.log_handler(), &log::transaction ).cleanup( c, m_outcome ? &log::transaction_t::commit_cleanup_failed : &log::transaction_t::commit_outcome_unknown, *m_tr );
@@ -516,9 +517,9 @@ namespace tao::pq
 
          void reset() noexcept
          {
-            const nonblocking_guard cleanup( m_tr->connection() );
+            const nonblocking_guard cleanup( m_tr->m_connection );
             const auto tr = std::move( m_tr );
-            tr->connection()->m_operation_active = false;
+            tr->m_connection->m_operation_active = false;
             tr->v_reset();
          }
 
@@ -590,7 +591,7 @@ namespace tao::pq
          explicit transaction_operation( const std::shared_ptr< transaction >& tr ) noexcept
             : m_tr( tr )
          {
-            tr->connection()->m_operation_active = true;
+            tr->m_connection->m_operation_active = true;
          }
 
          ~transaction_operation()
@@ -617,7 +618,7 @@ namespace tao::pq
             if( m_tr->v_is_direct() ) {
                return;
             }
-            auto& c = *m_tr->connection();
+            auto& c = *m_tr->m_connection;
             if( !c.is_open() ) {
                throw connection_error( "connection closed before transaction command" );
             }
@@ -651,12 +652,12 @@ namespace tao::pq
 
          [[nodiscard]] auto interest() const -> socket_interest
          {
-            return { m_tr->connection()->socket(), true, m_write };
+            return { m_tr->m_connection->socket(), true, m_write };
          }
 
          auto poll() -> std::shared_ptr< transaction >
          {
-            const auto c = m_tr->connection();
+            const auto c = m_tr->m_connection;
             if( c->m_dispatching ) {
                throw std::logic_error( "transaction poll during callback" );
             }

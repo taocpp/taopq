@@ -26,7 +26,7 @@ namespace tao::pq
    {
       m_busy = true;
       if( m_transaction ) {
-         abort_noexcept( m_transaction->connection()->operation_deadline() );
+         abort_noexcept( m_transaction->m_connection->operation_deadline() );
       }
    }
 
@@ -35,14 +35,14 @@ namespace tao::pq
       const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
       if( m_transaction ) {
          m_transaction->check_current_transaction();
-         abort_copy( m_transaction->connection()->operation_deadline() );
+         abort_copy( m_transaction->m_connection->operation_deadline() );
       }
    }
 
    void table_writer::abort_copy( const internal::deadline end )
    {
       const auto guard = std::move( m_transaction );
-      const auto result = guard->connection()->finish_copy( connection::copy_end::abort, end );
+      const auto result = guard->m_connection->finish_copy( connection::copy_end::abort, end );
       internal::check_copy_abort( result.get() );
    }
 
@@ -67,13 +67,14 @@ namespace tao::pq
          abort_copy( end );
       }
       catch( ... ) {
-         internal::log_dispatch( guard->connection()->log_handler(), &log::table_writer ).cleanup( *guard->connection(), &log::table_writer_t::destructor_cleanup_failed, *this );
+         const auto& c = *guard->m_connection;
+         internal::log_dispatch( c.log_handler(), &log::table_writer ).cleanup( c, &log::table_writer_t::destructor_cleanup_failed, *this );
       }
    }
 
    void table_writer::check_result( const internal::deadline end )
    {
-      const auto result = m_transaction->connection()->start_copy( result_status::copy_in, end );
+      const auto result = m_transaction->m_connection->start_copy( result_status::copy_in, end );
       m_columns = PQnfields( result.get() );
       m_binary = PQbinaryTuples( result.get() ) != 0;
    }
@@ -104,7 +105,7 @@ namespace tao::pq
 
    void table_writer::write_data( const std::string_view data, const internal::deadline end )
    {
-      const auto& c = m_transaction->connection();
+      const auto& c = m_transaction->m_connection;
       try {
          c->put_copy_data( data, end );
       }
@@ -120,7 +121,7 @@ namespace tao::pq
       const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
       check_active();
       const auto guard = std::move( m_transaction );
-      const auto& c = guard->connection();
+      const auto& c = guard->m_connection;
       const auto result = c->finish_copy( connection::copy_end::commit, c->operation_deadline() );
       return internal::check_copy_result( result.get() );
    }

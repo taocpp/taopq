@@ -59,14 +59,14 @@ namespace tao::pq
          return logged_call< &events::read >( conn, [ data ]( PGconn* c, int descriptor, std::size_t bytes ) { return lo_read( c, descriptor, data, bytes ); }, fd, size );
       }
 
-      void check_read_result( const connection& conn, const int result )
-      {
-         if( result == -1 ) {
-            throw pq::error( std::format( "tao::pq::large_object::read() failed: {}", conn.error_message() ) );
-         }
-      }
-
    }  // namespace
+
+   void large_object::check_read_result( const connection& conn, const int result )
+   {
+      if( result == -1 ) {
+         throw pq::error( std::format( "tao::pq::large_object::read() failed: {}", conn.error_message_raw() ) );
+      }
+   }
 
    auto large_object::checked_connection() const -> connection&
    {
@@ -85,7 +85,7 @@ namespace tao::pq
       if( tr->v_is_direct() ) {
          throw std::logic_error( "large objects require a database transaction" );
       }
-      auto& conn = *tr->connection();
+      auto& conn = *tr->m_connection;
       const auto status = conn.effective_transaction_status();
       if( status == transaction_status::unknown ) {
          throw pq::connection_error( "large object connection is unavailable" );
@@ -105,7 +105,7 @@ namespace tao::pq
       const auto keep_alive = transaction->shared_from_this();
       const oid id = logged_call< &events::create >( conn, []( PGconn* c, oid requested ) { return static_cast< oid >( lo_create( c, std::to_underlying( requested ) ) ); }, desired_id );
       if( id == oid::invalid ) {
-         throw pq::error( std::format( "tao::pq::large_object::create() failed: {}", conn.error_message() ) );
+         throw pq::error( std::format( "tao::pq::large_object::create() failed: {}", conn.error_message_raw() ) );
       }
       return id;
    }
@@ -116,7 +116,7 @@ namespace tao::pq
       const auto keep_alive = transaction->shared_from_this();
       const auto result = logged_call< &events::remove >( conn, []( PGconn* c, oid target ) { return lo_unlink( c, std::to_underlying( target ) ); }, id );
       if( result == -1 ) {
-         throw pq::error( std::format( "tao::pq::large_object::remove() failed: {}", conn.error_message() ) );
+         throw pq::error( std::format( "tao::pq::large_object::remove() failed: {}", conn.error_message_raw() ) );
       }
    }
 
@@ -126,7 +126,7 @@ namespace tao::pq
       const auto keep_alive = transaction->shared_from_this();
       const oid id = logged_call< &events::import_file >( conn, [ filename ]( PGconn* c, oid requested ) { return static_cast< oid >( lo_import_with_oid( c, filename, std::to_underlying( requested ) ) ); }, desired_id );
       if( id == oid::invalid ) {
-         throw pq::error( std::format( "tao::pq::large_object::import_file() failed: {}", conn.error_message() ) );
+         throw pq::error( std::format( "tao::pq::large_object::import_file() failed: {}", conn.error_message_raw() ) );
       }
       return id;
    }
@@ -137,7 +137,7 @@ namespace tao::pq
       const auto keep_alive = transaction->shared_from_this();
       const auto result = logged_call< &events::export_file >( conn, [ filename ]( PGconn* c, oid target ) { return lo_export( c, std::to_underlying( target ), filename ); }, id );
       if( result == -1 ) {
-         throw pq::error( std::format( "tao::pq::large_object::export_file() failed: {}", conn.error_message() ) );
+         throw pq::error( std::format( "tao::pq::large_object::export_file() failed: {}", conn.error_message_raw() ) );
       }
    }
 
@@ -147,7 +147,7 @@ namespace tao::pq
       auto& conn = checked_connection( m_transaction );
       m_fd = logged_call< &events::open >( conn, []( PGconn* c, oid target, std::ios_base::openmode mode ) { return lo_open( c, std::to_underlying( target ), to_mode( mode ) ); }, id, m );
       if( m_fd == -1 ) {
-         throw pq::error( std::format( "tao::pq::large_object::open() failed: {}", conn.error_message() ) );
+         throw pq::error( std::format( "tao::pq::large_object::open() failed: {}", conn.error_message_raw() ) );
       }
    }
 
@@ -157,8 +157,9 @@ namespace tao::pq
          close();
       }
       catch( ... ) {
-         if( m_transaction && m_transaction->connection() ) {
-            internal::log_dispatch( m_transaction->connection()->log_handler(), &log::large_object ).cleanup( *m_transaction->connection(), &log::large_object_t::destructor_close_failed, *this );
+         if( m_transaction && m_transaction->m_connection ) {
+            const auto& c = *m_transaction->m_connection;
+            internal::log_dispatch( c.log_handler(), &log::large_object ).cleanup( c, &log::large_object_t::destructor_close_failed, *this );
          }
       }
    }
@@ -180,11 +181,11 @@ namespace tao::pq
       }
 
       // A descriptor must never be closed in a later transaction on the same connection.
-      if( const auto& c = m_transaction->connection(); c && c->is_open() && !c->is_idle() ) {
+      if( const auto& c = m_transaction->m_connection; c && c->is_open() && !c->is_idle() ) {
          auto& conn = checked_connection( m_transaction );
          const auto result = logged_call< &events::close >( conn, lo_close, m_fd );
          if( result == -1 ) {
-            throw pq::error( std::format( "tao::pq::large_object::close() failed: {}", conn.error_message() ) );
+            throw pq::error( std::format( "tao::pq::large_object::close() failed: {}", conn.error_message_raw() ) );
          }
       }
       m_transaction.reset();
@@ -217,7 +218,7 @@ namespace tao::pq
       }
       const auto result = logged_call< &events::write >( conn, [ data ]( PGconn* c, int fd, std::size_t bytes ) { return lo_write( c, fd, data, bytes ); }, m_fd, size );
       if( result == -1 ) {
-         throw pq::error( std::format( "tao::pq::large_object::write() failed: {}", conn.error_message() ) );
+         throw pq::error( std::format( "tao::pq::large_object::write() failed: {}", conn.error_message_raw() ) );
       }
       if( !std::cmp_equal( result, size ) ) {
          throw pq::error( std::format( "tao::pq::large_object::write() wrote {} of {} bytes", result, size ) );
@@ -229,7 +230,7 @@ namespace tao::pq
       auto& conn = checked_connection();
       const auto result = logged_call< &events::resize >( conn, lo_truncate64, m_fd, size );
       if( result == -1 ) {
-         throw pq::error( std::format( "tao::pq::large_object::resize() failed: {}", conn.error_message() ) );
+         throw pq::error( std::format( "tao::pq::large_object::resize() failed: {}", conn.error_message_raw() ) );
       }
    }
 
@@ -242,7 +243,7 @@ namespace tao::pq
       auto& conn = checked_connection();
       const auto result = logged_call< &events::seek >( conn, lo_lseek64, m_fd, offset, whence );
       if( result == -1 ) {
-         throw pq::error( std::format( "tao::pq::large_object::seek() failed: {}", conn.error_message() ) );
+         throw pq::error( std::format( "tao::pq::large_object::seek() failed: {}", conn.error_message_raw() ) );
       }
       return result;
    }
@@ -252,7 +253,7 @@ namespace tao::pq
       auto& conn = checked_connection();
       const auto pos = logged_call< &events::tell >( conn, lo_tell64, m_fd );
       if( pos == -1 ) {
-         throw pq::error( std::format( "tao::pq::large_object::tell() failed: {}", conn.error_message() ) );
+         throw pq::error( std::format( "tao::pq::large_object::tell() failed: {}", conn.error_message_raw() ) );
       }
       return pos;
    }

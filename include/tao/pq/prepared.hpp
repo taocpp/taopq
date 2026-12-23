@@ -45,7 +45,17 @@ namespace tao::pq
          : m_name( validated_name( std::forward< T >( name ) ) )
       {}
 
-      [[nodiscard]] auto name() const noexcept -> const std::string&
+      [[nodiscard]] auto name() const& noexcept -> const std::string&
+      {
+         return m_name;
+      }
+
+      [[nodiscard]] auto name() && noexcept -> std::string
+      {
+         return std::move( m_name );
+      }
+
+      [[nodiscard]] auto name() const&& -> std::string
       {
          return m_name;
       }

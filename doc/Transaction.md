@@ -55,7 +55,7 @@ namespace tao::pq
 
       // access connection
       auto connection() const noexcept
-         -> const std::shared_ptr< pq::connection >&;
+         -> std::shared_ptr< pq::connection >;
    };
 }
 ```
@@ -752,14 +752,29 @@ We recommend using the methods offered by taoPQ instead.
 
 ## Accessing the Connection
 
-If you need to access the connection that a transaction is bound to, you can call the `connection()`-method.
+Transactions and pipelines inherit `connection()` from `transaction_base`. Each call copies the current shared pointer.
 
 ```c++
-auto tao::pq::transaction::connection() const noexcept
-   -> const std::shared_ptr< tao::pq::connection >&;
+auto tao::pq::transaction_base::connection() const noexcept
+   -> std::shared_ptr< tao::pq::connection >;
 ```
 
-:point_up: Note that the shared pointer will be empty once the logical lifetime of the transaction has ended.
+For example, you can retain the connection to run another statement after commit.
+
+```c++
+const auto tr = connection->transaction();
+const auto saved = tr->connection();
+tr->commit();
+// tr->connection() is now empty. saved still owns the connection.
+saved->execute( "SELECT 42" );
+```
+
+After the transaction ends or the pipeline finishes, subsequent calls return an empty pointer.
+A saved pointer keeps the connection object alive independently of the transaction. It neither extends the transaction nor prevents connection closure. Check `is_open()` for connection status.
+
+**Migration.** Previously, `const auto& saved = tr->connection();` referred to the transaction's internal pointer.
+It now retains a separate owner, even when obtained from a temporary such as `connection->direct()->connection()`.
+For a [pooled connection](Connection-Pool.md#ownership-and-return), release that owner when you are ready to return the checkout.
 
 ---
 

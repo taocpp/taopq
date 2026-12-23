@@ -25,7 +25,7 @@ namespace tao::pq
    {
       m_busy = true;
       if( const auto guard = std::move( m_transaction ) ) {
-         const auto& c = guard->connection();
+         const auto& c = guard->m_connection;
          try {
             const auto result = c->finish_copy( connection::copy_end::drain, c->operation_deadline() );
             std::ignore = internal::check_copy_result( result.get() );
@@ -46,7 +46,7 @@ namespace tao::pq
          m_has_row = false;
          m_buffer_size = 0;
          m_buffer.reset();
-         const auto& c = guard->connection();
+         const auto& c = guard->m_connection;
          const auto result = c->finish_copy( connection::copy_end::cancel, c->operation_deadline() );
          try {
             std::ignore = internal::check_copy_result( result.get() );
@@ -60,7 +60,7 @@ namespace tao::pq
 
    void table_reader::check_result( const internal::deadline end )
    {
-      const auto& c = m_transaction->connection();
+      const auto& c = m_transaction->m_connection;
       const auto result = c->start_copy( result_status::copy_out, end );
       m_columns = PQnfields( result.get() );
       m_binary = PQbinaryTuples( result.get() ) != 0;
@@ -117,14 +117,14 @@ namespace tao::pq
          m_buffer.reset();
          return {};
       }
-      const auto end = m_transaction->connection()->operation_deadline();
-      m_buffer_size = m_transaction->connection()->get_copy_data( m_buffer, end );
+      const auto& c = m_transaction->m_connection;
+      const auto end = c->operation_deadline();
+      m_buffer_size = c->get_copy_data( m_buffer, end );
       if( m_buffer_size > 0 ) {
          return { m_buffer.get(), m_buffer_size };
       }
 
       const auto guard = std::move( m_transaction );
-      const auto& c = guard->connection();
       const auto result = c->finish_copy( connection::copy_end::read, end );
       std::ignore = internal::check_copy_result( result.get() );
       return {};

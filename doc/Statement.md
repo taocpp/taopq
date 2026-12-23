@@ -337,9 +337,25 @@ connection->execute( insert_user, "Tom", 41 );
 connection->execute( insert_user, "Jerry", 29 );
 ```
 
-A `tao::pq::prepared` owns its case-sensitive name. It is copyable and movable. Its `name()` accessor returns a reference to the stored string.
+A `tao::pq::prepared` owns its case-sensitive name. It is copyable and movable.
+The return type of `name()` depends on the identifier.
+
+| Identifier | Return type | Ownership |
+|---|---|---|
+| Lvalue, including a const lvalue | `const std::string&` | Borrows the stored name. The accessor is `noexcept`. |
+| Non-const rvalue | `std::string` | Moves the name out of the identifier. The accessor is `noexcept`. |
+| Const rvalue | `std::string` | Copies the name. Allocation can throw. |
+
+```c++
+const auto& borrowed = insert_user.name();
+const auto copy = insert_user.name();
+const auto name = connection->prepare( "lookup", "SELECT 42" ).name();
+```
+
+Keep the identifier alive and unchanged while relying on a borrowed name. Calling `std::move(id).name()` now consumes the name.
+When calling `name()` on a temporary, keep the returned string. Saving only a `std::string_view` or `const char*` into it leaves a dangling view or pointer at the end of the expression.
+
 Execution borrows the validated name directly from the identifier. If a move leaves the name empty, executing that identifier throws `std::invalid_argument` before sending a command.
-Use `auto name = insert_user.name();` to keep a copy independent of the identifier.
 The identifier holds no connection or SQL text. Destroying it leaves the server-side statement intact.
 Execution resolves the name on the current connection, so the same identifier can refer to different statements in different sessions.
 After deallocation and preparation under the same name, an existing identifier refers to the new statement.
