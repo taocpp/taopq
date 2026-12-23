@@ -4,6 +4,7 @@
 
 #include "../attempt.hpp"
 #include "../connection_info.hpp"
+#include "transaction.hpp"
 
 #include <cstdlib>
 #include <exception>
@@ -20,8 +21,10 @@ namespace
    auto query( tao::pq::transaction& tr, const tao::pq::prepared& id, const pg_usec_time_t deadline ) -> int
    {
       auto& c = *tr.connection();
+      check_deadline( deadline );
       tr.send( id, 19, 23 );
       while( true ) {
+         check_deadline( deadline );
          const bool write = c.flush();
          // Check libpq's buffered input before waiting, including on the first turn.
          if( auto result = tr.try_get_result() ) {
@@ -35,39 +38,17 @@ namespace
       }
    }
 
-   void finish( tao::pq::connection& c, tao::pq::transaction_finish_attempt attempt, const pg_usec_time_t deadline )
-   {
-      while( !attempt.poll() ) {
-         try {
-            wait_for_socket( attempt.interest(), deadline );
-         }
-         catch( ... ) {
-            // Give the attempt a chance to report a confirmed or uncertain COMMIT.
-            c.close();
-            (void)attempt.poll();
-            return;
-         }
-      }
-   }
-
    auto run_query( tao::pq::connection& c, const tao::pq::prepared& id, const pg_usec_time_t deadline ) -> int
    {
+      check_deadline( deadline );
       const auto tr = complete( c.transaction_start(), deadline );
       try {
          const auto answer = query( *tr, id, deadline );
-         finish( c, tr->commit_start(), deadline );
+         commit( *tr, deadline );
          return answer;
       }
       catch( ... ) {
-         // A completed commit attempt has already released the transaction.
-         if( tr->connection() && c.is_open() ) {
-            try {
-               finish( c, tr->rollback_start(), deadline );
-            }
-            catch( ... ) {
-               c.close();  // Discard the session and preserve the original error.
-            }
-         }
+         rollback_after_error( *tr, deadline );
          throw;
       }
    }
@@ -79,18 +60,22 @@ auto main() -> int
       const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
       const auto pool = tao::pq::connection_pool::create( connection_info(), { .max_connections = 1 } );
       // Release the first checkout at the end of the expression, then reuse it.
+      check_deadline( deadline );
       const auto pid = complete( pool->connection_start(), deadline )->backend_pid();
+      check_deadline( deadline );
       const auto connection = complete( pool->connection_start(), deadline );
       if( connection->backend_pid() != pid ) {
          throw std::runtime_error( "expected an idle connection" );
       }
+      check_deadline( deadline );
       const auto id = complete( connection->prepare_start( "sum_int", "SELECT $1::integer + $2::integer" ), deadline );
+      check_deadline( deadline );
       const auto description = complete( connection->describe_start( id ), deadline );
       if( description.parameters() != 2 || description.columns() != 1 || description.type( 0 ) != tao::pq::oid::int4 ) {
          throw std::runtime_error( "unexpected prepared statement metadata" );
       }
       const auto answer = run_query( *connection, id, deadline );
-      complete( connection->deallocate_start( id ), deadline );
+      deallocate_after_commit( *connection, id, deadline );
       std::cout << answer << '\n';
       return answer == 42 ? EXIT_SUCCESS : EXIT_FAILURE;
    }

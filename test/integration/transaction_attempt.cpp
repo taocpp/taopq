@@ -2,6 +2,7 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include "../../example/event_loop/transaction.hpp"
 #include "utils/attempt.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
@@ -273,11 +274,62 @@ namespace
       c.reset_log_handler();
    }
 
-   void check_confirmation( connection& c, connection& other, const bool abandon )
+   void check_deadlines( connection& c )
+   {
+      const auto now = PQgetCurrentTimeUSec();
+      TEST_ASSERT( expired( now ) );
+      expect< std::runtime_error >( [ & ] { check_deadline( now ); } );
+      auto local = c.direct()->commit_start();
+      expect< std::runtime_error >( [ & ] { return complete( local, now ); } );
+      TEST_ASSERT( local.poll() );  // The expired helper never consumed this ready attempt.
+
+      const auto tr = c.transaction();
+      forbid_wait( c );
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.send_query.before = []( const auto&... ) { TEST_FAILED; };
+      c.set_log_handler( logger );
+      try {
+         commit( *tr, now );
+         TEST_FAILED;
+      }
+      catch( const std::runtime_error& e ) {
+         rollback_after_error( *tr, now );
+         TEST_ASSERT( std::string( e.what() ) == "deadline expired" );
+      }
+      TEST_ASSERT( !c.is_open() );
+   }
+
+   void check_cleanup_deadline( connection& c )
+   {
+      const auto id = c.prepare( "cleanup", "SELECT 1" );
+      const auto tr = c.transaction();
+      forbid_wait( c );
+      commit( *tr, PQgetCurrentTimeUSec() + 10'000'000 );
+      TEST_ASSERT( c.is_idle() );
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.send_close_prepared.before = []( const auto&... ) { TEST_FAILED; };
+      c.set_log_handler( logger );
+      deallocate_after_commit( c, id, PQgetCurrentTimeUSec() );
+      TEST_ASSERT( !c.is_open() );
+      deallocate_after_commit( c, id, PQgetCurrentTimeUSec() + 10'000'000 );
+   }
+
+   enum class confirmation
+   {
+      abandon,
+      success,
+      rejection
+   };
+
+   void check_confirmation( connection& c, connection& other, const confirmation outcome )
    {
       const auto blocker = other.transaction();
       blocker->execute( "SELECT pg_advisory_xact_lock(794212, 1)" );
       const auto tr = c.transaction();
+      if( outcome == confirmation::rejection ) {
+         tr->execute( "CREATE TEMP TABLE rejected (id integer UNIQUE DEFERRABLE INITIALLY DEFERRED)" );
+         tr->execute( "INSERT INTO rejected VALUES (1), (1)" );
+      }
       forbid_wait( c );
       bool confirmed = false;
       bool cleanup = false;
@@ -304,9 +356,11 @@ namespace
             }
          }
          TEST_ASSERT( attempt.interest().read && !attempt.interest().write );
-         if( !abandon ) {
-            c.close();
-            TEST_ASSERT( attempt.poll() );
+         if( outcome == confirmation::rejection ) {
+            expect< unique_violation >( [ & ] { finish( c, std::move( attempt ), PQgetCurrentTimeUSec() ); } );
+         }
+         else if( outcome == confirmation::success ) {
+            finish( c, std::move( attempt ), PQgetCurrentTimeUSec() );
          }
       }
       TEST_ASSERT( cleanup && !tr->connection() && !c.is_open() );
@@ -443,6 +497,16 @@ namespace
       }
       check_start_failure( *connection::create( info ) );
       check_failure( *connection::create( info ) );
+      check_deadlines( *connection::create( info ) );
+      check_cleanup_deadline( *connection::create( info ) );
+      {
+         const auto c = connection::create( info );
+         const auto tr = c->transaction();
+         forbid_wait( *c );
+         auto attempt = tr->commit_start();
+         expect< transaction_outcome_unknown >( [ & ] { finish( *c, std::move( attempt ), PQgetCurrentTimeUSec() ); } );
+         TEST_ASSERT( !c->is_open() && !tr->connection() );
+      }
       check_abandonment( info );
       check_explicit_finish( *connection::create( info ) );
       check_child_abandonment( *connection::create( info ), false );
@@ -450,8 +514,8 @@ namespace
       check_parent_release( *connection::create( info ), false );
       check_parent_release( *connection::create( info ), true );
       check_savepoint_failure( *connection::create( info ) );
-      for( const bool abandon : { false, true } ) {
-         check_confirmation( *connection::create( info ), *connection::create( info ), abandon );
+      for( const auto outcome : { confirmation::abandon, confirmation::success, confirmation::rejection } ) {
+         check_confirmation( *connection::create( info ), *connection::create( info ), outcome );
       }
       check_lifetime( *connection_pool::create( info ) );
       check_callback( *connection::create( info ) );

@@ -321,6 +321,9 @@ With no buffered data, `parse_row()` still returns `false`. You can continue rea
 Use `table_reader::start()` and `table_writer::start()` for an [event loop](Connection.md#event-loop).
 They return move-only `nonblocking_table_reader` and `nonblocking_table_writer` handles. The [runnable example](../example/nonblocking_copy/main.cpp) creates a temporary table and writes and reads 100,000 rows under one deadline.
 
+The example checks its [absolute deadline](Connection.md#notifications-and-deadlines) before each insertion, each attempt to finish writing and each [batch of up to 64 rows](../example/nonblocking_copy/read_batch.hpp), even when all data is buffered.
+On expiry, destroying an unfinished transfer closes the connection without a cleanup grace period. In a direct transaction, losing the connection after sending the COPY end marker but before receiving confirmation can leave the write outcome unknown. Check the database before retrying.
+
 Both factories take the same current transaction, [statement and parameters](Statement.md#statement-types) as the corresponding constructor.
 The transaction is retained. Statement text, prepared identifiers and borrowed parameter data need to stay valid and unchanged only until `start()` returns, including during conversion and logging callbacks.
 The usual [parameter ownership rules](Parameter-Type-Conversion.md) apply. Startup submits the command immediately.

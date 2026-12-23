@@ -14,16 +14,29 @@
 
 namespace
 {
+   [[nodiscard]] auto expired( const pg_usec_time_t deadline ) noexcept -> bool
+   {
+      return PQgetCurrentTimeUSec() >= deadline;
+   }
+
+   void check_deadline( const pg_usec_time_t deadline )
+   {
+      if( expired( deadline ) ) {
+         throw std::runtime_error( "deadline expired" );
+      }
+   }
+
    // PQsocketPoll checks current readiness on every wait. An incomplete
    // operation may leave the socket ready. An edge-triggered adapter must
    // recheck readiness when arming the new interests, even on the same socket.
    void wait_for_socket( const tao::pq::socket_interest interest, const pg_usec_time_t deadline )
    {
+      check_deadline( deadline );
       const auto ready = PQsocketPoll( interest.socket, interest.read, interest.write, deadline );
       if( ready < 0 ) {
          throw std::runtime_error( "socket wait failed" );
       }
-      if( ready == 0 || PQgetCurrentTimeUSec() >= deadline ) {
+      if( ready == 0 || expired( deadline ) ) {
          throw std::runtime_error( "deadline expired" );
       }
    }
@@ -31,6 +44,7 @@ namespace
    auto complete( auto&& attempt, const pg_usec_time_t deadline )
    {
       while( true ) {
+         check_deadline( deadline );
          if( auto&& value = attempt.poll() ) {
             if constexpr( requires { value.has_value(); } ) {
                return std::move( *value );

@@ -2,6 +2,7 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include "../../example/nonblocking_copy/read_batch.hpp"
 #include "utils/attempt.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
@@ -232,6 +233,26 @@ namespace
       ready( zero );
       zero.insert_raw( "" );
       TEST_ASSERT( commit( zero ) == 0 && c.is_idle() );
+   }
+
+   void check_batch_deadline( connection& c )
+   {
+      forbid_wait( c );
+      auto reader = table_reader::start( c.direct(), "COPY (SELECT i, 'sample ' || i FROM generate_series(1, 128) i) TO STDOUT" );
+      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+      complete( reader, deadline );
+      std::size_t count = 0;
+      while( count < 64 ) {
+         const auto status = read_batch( reader, count, deadline );
+         TEST_ASSERT( status != copy_read_status::done );
+         if( status == copy_read_status::pending ) {
+            wait_for_socket( reader.interest(), deadline );
+         }
+      }
+      const auto before = count;
+      expect< std::runtime_error >( [ & ] { return read_batch( reader, count, PQgetCurrentTimeUSec() ); } );
+      TEST_ASSERT( count == before );
+      drain( reader );
    }
 
    void check_bounded_writes( connection& c )
@@ -627,6 +648,7 @@ namespace
       const auto info = internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       check_start_failure( *connection::create( info ) );
       check_roundtrip( *connection::create( info ) );
+      check_batch_deadline( *connection::create( info ) );
       check_bounded_writes( *connection::create( info ) );
       check_binary( *connection::create( info ) );
       check_errors( *connection::create( info ) );

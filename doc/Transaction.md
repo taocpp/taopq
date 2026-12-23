@@ -117,21 +117,19 @@ Use [level-triggered readiness or recheck current readiness](Connection.md#readi
 Unlike connection establishment and cancellation, a transaction attempt can need both directions at once.
 
 ```c++
-auto attempt = c->transaction_start( tao::pq::access_mode::read_only );
-std::shared_ptr< tao::pq::transaction > tr;
-while( !( tr = attempt.poll() ) ) {
-   wait_for_socket( attempt.interest(), deadline );
+check_deadline( deadline );
+const auto tr = complete( c->transaction_start( tao::pq::access_mode::read_only ), deadline );
+try {
+   // Use send() and try_get_result() here.
+   commit( *tr, deadline );
 }
-
-// Use send() and try_get_result() here.
-
-auto finish = tr->commit_start();
-while( !finish.poll() ) {
-   wait_for_socket( finish.interest(), deadline );
+catch( ... ) {
+   rollback_after_error( *tr, deadline );
+   throw;
 }
 ```
 
-The [complete example](../example/event_loop/main.cpp) uses the [shared wait helper](../example/attempt.hpp) and handles failures and deadlines.
+The [complete example](../example/event_loop/main.cpp) uses the [shared wait helper](../example/attempt.hpp) and [transaction helpers](../example/event_loop/transaction.hpp) to handle failures and deadlines.
 The attempt sends the command as soon as possible. It flushes output, consumes input and processes buffered results internally.
 It never waits for socket readiness, uses the connection timeout or invokes the polling callback. Logging, notice and notification callbacks still run synchronously.
 The event loop owns the deadline. Remove registrations before releasing the attempt or closing the connection.
@@ -154,6 +152,10 @@ On a direct transaction with no pending results, either finish operation complet
 * A failed start, rollback or savepoint command after submission closes the connection and propagates the original error. Failure while draining, including an active COPY, also closes the connection.
 * A top-level commit follows the [same outcome rules as synchronous commit](#committing-a-transaction). A closed connection before submission raises `connection_error`. Losing confirmation after attempting submission raises `transaction_outcome_unknown` with the original exception nested. The first definitive response fixes the outcome across polls. Cleanup failure closes the connection and preserves success, `commit_rolled_back` or the server's SQL exception.
 * At a hard deadline, call `c->close()` and then `poll()` once more to report the outcome. Never assume that closing the connection rolled back a submitted commit.
+
+The example checks its [submission deadline](Connection.md#notifications-and-deadlines) before `commit_start()`. If the query fails, it attempts rollback only while time remains. Otherwise it closes the connection and propagates the original error.
+Once a commit is in flight, the final poll preserves a success or rejection already recorded by the attempt. Without confirmation it throws `tao::pq::transaction_outcome_unknown`.
+After a successful commit, the example skips deallocation on a closed connection. If time runs out or deallocation fails, it discards the session and keeps the confirmed success.
 
 Destroying or overwriting an unfinished attempt closes its connection without waiting for a response, cancelling the query or issuing rollback.
 An abandoned top-level commit logs `commit_outcome_unknown` before confirmation or `commit_cleanup_failed` after confirmation. Destruction cannot return an outcome.

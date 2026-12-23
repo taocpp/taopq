@@ -1228,7 +1228,7 @@ If the exception owns the connection, the pool must still wait until all copies 
 
 ## Event Loop
 
-The [runnable example](../example/event_loop/main.cpp) opens and reuses a pooled connection, prepares and describes a statement, executes it in a transaction, commits and deallocates the statement under one deadline. It attempts rollback if the query fails.
+The [runnable example](../example/event_loop/main.cpp) opens and reuses a pooled connection, prepares and describes a statement, then executes it in a transaction. It uses [one deadline](#notifications-and-deadlines) for the entire sequence, including commit, rollback on failure and optional statement deallocation.
 It uses `PQsocketPoll()` as the external wait. In an application, register the socket interests and timer with your event loop instead.
 The socket is borrowed. Never close it yourself. Remove registrations before closing or releasing the connection.
 
@@ -1263,12 +1263,14 @@ namespace tao::pq
 | [Connection](#nonblocking-connection-establishment), [pool checkout](Connection-Pool.md#nonblocking-checkout), [cancellation](#nonblocking-query-cancellation) | Write initially, then read or write. An idle checkout completes immediately. |
 | [Transaction control](Transaction.md#nonblocking-transaction-control), [prepared statements](#nonblocking-prepared-statement-management), [COPY](Bulk-Transfer.md#nonblocking-copy) | Read, plus write while output needs flushing. |
 
-This helper borrows the attempt and returns its original completion type. The [runnable version](../example/attempt.hpp) also unwraps the optional values returned by prepared statement operations.
+This helper borrows an ordinary attempt and returns its original completion type. The [runnable version](../example/attempt.hpp) defines `check_deadline()` and `wait_for_socket()` and also unwraps the optional values returned by prepared statement operations.
+Use [separate handling for an in-flight commit](Transaction.md#ownership-and-recovery) to preserve its outcome.
 
 ```c++
 auto complete( auto&& attempt, const pg_usec_time_t deadline )
 {
    while( true ) {
+      check_deadline( deadline );
       if( auto value = attempt.poll() ) {
          return value;
       }
@@ -1383,6 +1385,24 @@ These explicit delivery calls propagate handler exceptions. During queries, `try
 Callbacks, including logging and notice handlers, run synchronously. Keep them short and avoid blocking I/O.
 
 Use your own timer. A zero [connection timeout](#timeouts) can still close the connection on a blocking operation.
+Decide what expiry means for your application. The [event-loop example](../example/event_loop/main.cpp) and [COPY example](../example/nonblocking_copy/main.cpp) use one absolute deadline for all three decisions, with no extra time for cleanup.
+
+| Policy | What the examples do |
+|---|---|
+| Wait deadline | Check the time before and after each socket wait. Pass the original deadline to every wait. |
+| Submission deadline | Check before starting each operation, including `commit_start()`. Skip optional cleanup when time has run out. |
+| Hard deadline | Stop advancing ordinary work, abandon unfinished attempts and close the connection when needed. For a submitted commit, close and poll once more to report the outcome. |
+
+Check **before** calling a start function. C++ evaluates the arguments to `complete()` before entering it, so the command may already be on its way to PostgreSQL by the time the helper checks the clock.
+
+```c++
+check_deadline( deadline );
+const auto tr = complete( connection->transaction_start(), deadline );
+```
+
+Check the deadline during [buffered processing](#buffered-data-and-fairness) too. A series of immediately successful calls can run without a single socket wait.
+These checks are cooperative. They cannot interrupt a libpq call, conversion or callback already executing.
+
 For graceful cancellation, drive a [nonblocking cancellation attempt](#nonblocking-query-cancellation) on its own socket while continuing to read the original response.
 For a hard deadline, [close the connection](#closing-a-connection). Closing it cannot establish whether a write took effect.
 

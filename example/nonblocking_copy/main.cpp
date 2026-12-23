@@ -4,6 +4,7 @@
 
 #include "../attempt.hpp"
 #include "../connection_info.hpp"
+#include "read_batch.hpp"
 
 #include <cstdlib>
 #include <exception>
@@ -20,9 +21,11 @@ namespace
 {
    void create_table( tao::pq::transaction& tr, const pg_usec_time_t deadline )
    {
+      check_deadline( deadline );
       tr.send( "CREATE TEMP TABLE samples (id integer, label text)" );
       auto& c = *tr.connection();
       while( true ) {
+         check_deadline( deadline );
          const bool write = c.flush();
          if( tr.try_get_result() ) {
             return;
@@ -34,11 +37,13 @@ namespace
 
    auto write_rows( const std::shared_ptr< tao::pq::transaction >& tr, const pg_usec_time_t deadline ) -> std::size_t
    {
+      check_deadline( deadline );
       auto writer = tao::pq::table_writer::start( tr, "COPY samples FROM STDIN" );
       complete( writer, deadline );
       // Produce one small row at a time. For insert_raw(), use bounded input
       // buffers too. Each call copies the entire buffer before it returns.
       for( int i = 1; i <= 100000; ++i ) {
+         check_deadline( deadline );
          writer.insert( i, "sample " + std::to_string( i ) );
          // Resume the same insertion on backpressure. Never submit the row twice.
          // Pause the producer until this insertion completes. In a shared loop,
@@ -46,6 +51,7 @@ namespace
          complete( writer, deadline );
       }
       while( true ) {
+         check_deadline( deadline );
          if( const auto count = writer.try_commit() ) {
             return *count;
          }
@@ -53,30 +59,14 @@ namespace
       }
    }
 
-   auto read_batch( tao::pq::nonblocking_table_reader& reader, std::size_t& count ) -> tao::pq::copy_read_status
-   {
-      constexpr std::size_t row_budget = 64;
-      for( std::size_t i = 0; i < row_budget; ++i ) {
-         const auto status = reader.try_get_row();
-         if( status != tao::pq::copy_read_status::row ) {
-            return status;
-         }
-         const auto [ id, label ] = reader.row().pair< std::size_t, std::string >();
-         ++count;
-         if( id != count || label != "sample " + std::to_string( id ) ) {
-            throw std::runtime_error( "unexpected sample" );
-         }
-      }
-      return tao::pq::copy_read_status::row;
-   }
-
    auto read_rows( const std::shared_ptr< tao::pq::transaction >& tr, const pg_usec_time_t deadline ) -> std::size_t
    {
+      check_deadline( deadline );
       auto reader = tao::pq::table_reader::start( tr, "COPY (SELECT id, label FROM samples ORDER BY id) TO STDOUT" );
       complete( reader, deadline );
       std::size_t count = 0;
       while( true ) {
-         switch( read_batch( reader, count ) ) {
+         switch( read_batch( reader, count, deadline ) ) {
             case tao::pq::copy_read_status::pending:
                // Only a pending step needs a fresh readiness check.
                wait_for_socket( reader.interest(), deadline );
@@ -96,7 +86,11 @@ auto main() -> int
 {
    try {
       const auto deadline = PQgetCurrentTimeUSec() + 30'000'000;
-      const auto tr = complete( tao::pq::connection::connect_start( connection_info() ), deadline )->direct();
+      const auto info = connection_info();
+      check_deadline( deadline );
+      const auto connection = complete( tao::pq::connection::connect_start( info ), deadline );
+      check_deadline( deadline );
+      const auto tr = connection->direct();
       create_table( *tr, deadline );
       const auto written = write_rows( tr, deadline );
       const auto read = read_rows( tr, deadline );
