@@ -144,6 +144,7 @@
       * [Intrusive Placement](Result-Type-Conversion.md#intrusive-placement)
       * [Non-Intrusive Placement](Result-Type-Conversion.md#non-intrusive-placement)
     * [`tao::pq::result_traits< T >`](Result-Type-Conversion.md#taopqresult_traits-t-)
+    * [Direct and row conversions](Result-Type-Conversion.md#direct-and-row-conversions)
 * [Aggregate Support](Aggregate-Support.md)
   * [Requirements](Aggregate-Support.md#requirements)
   * [Registration](Aggregate-Support.md#registration)

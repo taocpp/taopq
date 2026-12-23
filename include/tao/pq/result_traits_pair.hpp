@@ -11,7 +11,7 @@
 
 #include <tao/pq/result_traits.hpp>
 
-template< tao::pq::internal::result_element T, tao::pq::internal::result_element U >
+template< tao::pq::internal::storable_result_element T, tao::pq::internal::storable_result_element U >
 struct tao::pq::result_traits< std::pair< T, U > >
 {
    using DT = std::remove_cv_t< T >;
@@ -20,8 +20,8 @@ struct tao::pq::result_traits< std::pair< T, U > >
    static constexpr std::size_t size = result_traits_size< DT > + result_traits_size< DU >;
    static constexpr bool self_contained = result_traits_self_contained< DT > && result_traits_self_contained< DU >;
 
-   template< typename Row >
-   [[nodiscard]] static auto from( const Row& row )
+   template< internal::result_row Row >
+   [[nodiscard]] static auto from( const Row& row ) -> std::pair< T, U >
    {
       return std::pair< T, U >( row.template get< DT >( 0 ), row.template get< DU >( result_traits_size< DT > ) );
    }

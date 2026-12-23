@@ -5,6 +5,7 @@
 #ifndef TAO_PQ_RESULT_TRAITS_HPP
 #define TAO_PQ_RESULT_TRAITS_HPP
 
+#include <concepts>
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -16,7 +17,6 @@
 #include <tao/pq/internal/exclusive_scan.hpp>
 #include <tao/pq/internal/from_chars.hpp>
 #include <tao/pq/internal/integer_type.hpp>
-#include <tao/pq/is_aggregate.hpp>
 
 namespace tao::pq
 {
@@ -31,14 +31,15 @@ namespace tao::pq
    inline constexpr std::size_t result_traits_size< T > = result_traits< T >::size;
 
    template< typename T >
-   concept result_type_direct = ( ( result_traits_size< T > == 1 ) && !is_aggregate_result< T > ) && requires( const char* s ) {
+   concept result_type_direct = ( result_traits_size< T > == 1 ) && requires( const char* s ) {
       { result_traits< T >::from( s ) } -> std::same_as< T >;
    };
 
    class row;
+   class table_row;
 
    template< typename T >
-   concept result_type_composite = ( ( result_traits_size< T > != 1 ) || is_aggregate_result< T > ) && requires( const row& r ) {
+   concept result_type_composite = ( result_traits_size< T > > 0 ) && !result_type_direct< T > && requires( const row& r ) {
       { result_traits< T >::from( r ) } -> std::same_as< T >;
    };
 
@@ -149,22 +150,45 @@ namespace tao::pq
 
    namespace internal
    {
+      // Row overloads must not also match a const char* when probing direct conversions.
+      template< typename T >
+      concept result_row = std::same_as< T, row > || std::same_as< T, table_row >;
+
       // Converted elements are temporaries. Only strip top-level cv-qualifiers
       // (e.g. a map's const key), never a reference to the temporary.
       template< typename T >
       concept result_element = !std::is_reference_v< T > && result_type< std::remove_cv_t< T > >;
 
-      template< typename, typename, typename >
-      struct from_taopq;
+      // Unlike aggregate initialization, wrapper constructors must transfer the converted value.
+      template< typename T >
+      concept storable_result_element = result_element< T > && std::is_constructible_v< T, std::remove_cv_t< T > >;
 
-      template< typename T, typename R, typename... As >
+      template< typename T, typename R >
+      concept result_argument = !std::same_as< std::decay_t< T >, R > && result_type< std::decay_t< T > > && ( !std::is_reference_v< T > || std::is_convertible_v< std::decay_t< T >, T > );
+
+      template< typename, typename, typename >
+      struct from_taopq
+      {};
+
+      template< typename T, typename R, result_argument< R >... As >
+         requires( sizeof...( As ) > 0 )
       struct from_taopq< T, R, R( As... ) >
       {
+      private:
+         static constexpr bool direct = sizeof...( As ) == 1 && ( result_type_direct< std::decay_t< As > > && ... );
+
+      public:
          static constexpr std::size_t size = ( 0 + ... + result_traits_size< std::decay_t< As > > );
          static constexpr bool self_contained = ( result_traits_self_contained< std::decay_t< As > > && ... );
 
+         [[nodiscard]] static auto null() -> R
+            requires( direct && requires { T::from_taopq( result_traits< std::decay_t< As > >::null()... ); } )
+         {
+            return T::from_taopq( result_traits< std::decay_t< As > >::null()... );
+         }
+
          [[nodiscard]] static auto from( const char* value ) -> R
-            requires( sizeof...( As ) == 1 && ( result_type_direct< std::decay_t< As > > && ... ) )
+            requires direct
          {
             return T::from_taopq( result_traits< std::decay_t< As > >::from( value )... );
          }
@@ -175,8 +199,7 @@ namespace tao::pq
             return T::from_taopq( row.template get< std::decay_t< As > >( Ns )... );
          }
 
-         template< typename Row >
-            requires( result_type< std::decay_t< As > > && ... )
+         template< result_row Row >
          [[nodiscard]] static auto from( const Row& row ) -> R
          {
             return from_taopq::from( row, exclusive_scan_t< std::index_sequence< result_traits_size< std::decay_t< As > >... > >() );

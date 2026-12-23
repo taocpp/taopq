@@ -14,7 +14,7 @@
 #include <tao/pq/oid.hpp>
 #include <tao/pq/parameter_traits.hpp>
 
-template< typename T, typename U >
+template< tao::pq::parameter_type_direct T, tao::pq::parameter_type_direct U >
 struct tao::pq::parameter_traits< std::pair< T, U > >
 {
 private:

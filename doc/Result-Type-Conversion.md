@@ -10,7 +10,7 @@ Built-in conversions throw [`tao::pq::conversion_error`](Error-Handling.md#resul
 This includes invalid boolean and character values, invalid numeric input, integer range errors, floating-point overflow or underflow to zero, malformed hexadecimal BYTEA values and invalid arrays.
 A nonzero floating-point result rounded to a subnormal value or the smallest normal value remains valid.
 
-The same rules apply to ordinary query results and COPY rows. Reading SQL NULL into a type without a `result_traits<T>::null()` function throws `conversion_error`.
+The same rules apply to ordinary query results and COPY rows. Reading SQL NULL through a direct conversion without a `result_traits<T>::null()` function throws `conversion_error`.
 Use `std::optional<T>` for nullable values. A malformed non-null value still throws.
 
 Exceptions raised by your own `result_traits<T>` propagate unchanged, including when converting array elements.
@@ -167,10 +167,34 @@ These rules apply to reading results. You can still pass a pair or tuple of refe
 
 ## `std::optional< T >`
 
-Represents a [nullable➚](https://en.wikipedia.org/wiki/Nullable_type) type.
+An optional consumes the same columns as `T`. It is empty when **all** of those columns are SQL NULL.
+Otherwise taoPQ converts the entire group to `T`. A NULL in a required field still throws `conversion_error`.
+Only the columns belonging to the optional participate in this check.
 
-If the result field is NULL, an empty optional is returned.
-If the result field is not NULL, the value is converted to `T` and stored in the `std::optional`.
+For example, a left join can return a user with no matching address.
+
+```c++
+using address = std::pair< std::string, std::optional< std::string > >;
+using entry = std::pair< int, std::optional< address > >;
+
+const auto entries = connection->execute(
+   "SELECT u.id, a.street, a.city FROM users u "
+   "LEFT JOIN addresses a ON a.user_id = u.id"
+).vector< entry >();
+```
+
+| Street | City | Address |
+|---|---|---|
+| Main Street | London | Both values present |
+| Main Street | NULL | Street present and city empty |
+| NULL | London | Throws `conversion_error` |
+| NULL | NULL | Empty address optional |
+
+If every field of a matching address can be NULL, the all-NULL case is indistinguishable from a missing address.
+Include a non-nullable key in the group when you need to distinguish them.
+
+[`result.optional<T>()`](Result.md#expected-rows-and-columns) checks whether a **row** exists. A single row is converted to `T` even when all its columns are NULL.
+Use `result.as< std::optional< T > >()` to require one row and check its **value** for NULL.
 
 ## `std::pair< T, U >`
 
@@ -180,6 +204,9 @@ It can read more than two fields when `T` or `U` themselves read more than one f
 ## `std::tuple< Ts... >`
 
 As a generalisation of pairs, tuples read all fields for their individual elements, in order.
+A one-element tuple preserves its element's conversion mechanism and column count.
+For example, `rows.tuple< std::pair< int, int > >()` reads two columns and returns a tuple containing one pair.
+An empty tuple is not a result type. Pairs, tuples and optionals must be able to construct their elements from the converted values.
 
 ## Aggregates
 
@@ -231,7 +258,32 @@ public:
 ```
 
 taoPQ will find the class' method, analyze the method's parameters, and convert the result's row accordingly.
-The method must have at least one parameter; each parameter will read the required number of fields.
+The method must return the registered type and take at least one argument.
+Each argument consumes the columns of its result type, including a single argument that itself uses a row conversion.
+Converted arguments are temporaries. You can receive them by value, by const reference or by rvalue reference.
+A mutable lvalue reference such as `int&` cannot bind to a converted integer.
+
+**Change in NULL handling.** A single direct argument now receives its type's `null()` value for SQL NULL, just as a nullable argument in a multi-column conversion does.
+Previously the single-argument conversion threw before calling `from_taopq()`.
+
+```c++
+struct score
+{
+   int value;
+
+   static auto from_taopq( std::optional< int > input ) -> score
+   {
+      return { input.value_or( -1 ) };
+   }
+};
+
+const auto rows = connection->execute( "SELECT NULL::int" );
+const auto fallback = rows.as< score >();                    // score{ -1 }
+const auto absent = rows.as< std::optional< score > >();     // std::nullopt
+```
+
+With an outer optional, the NULL check precedes the conversion to `score`.
+If the argument is a required `int`, SQL NULL still throws `conversion_error`.
 
 #### Non-Intrusive Placement
 
@@ -312,6 +364,41 @@ struct tao::pq::result_traits< label >
    }
 };
 ```
+
+### Direct and row conversions
+
+`tao::pq::result_traits_size<T>` is the number of columns consumed by `T`. It defaults to one.
+Declare a positive `static constexpr std::size_t size` in the specialization to consume a different number.
+
+* `result_type_direct<T>` accepts a one-column conversion from `const char*`. This takes precedence when both forms are available.
+* `result_type_composite<T>` accepts a conversion from a row slice of one or more columns when there is no direct conversion.
+* `result_type<T>` accepts either form. Fields accept either form when the width is one. SQL array elements require a self-contained direct conversion.
+
+For a row conversion, implement `from( const tao::pq::row& )` and add a `tao::pq::table_row` overload for COPY.
+Alternatively, constrain a shared template to the two row types. An unconstrained template can accidentally accept `const char*` during direct conversion detection.
+
+```c++
+struct user_id
+{
+   int value;
+};
+
+template<>
+struct tao::pq::result_traits< user_id >
+{
+   static constexpr bool self_contained = true;
+
+   template< typename Row >
+      requires( std::same_as< Row, tao::pq::row > || std::same_as< Row, tao::pq::table_row > )
+   static auto from( const Row& input ) -> user_id
+   {
+      return { input.template as< int >() };
+   }
+};
+```
+
+The slice starts at column zero relative to the conversion and borrows the result or current COPY row.
+The example copies the integer. A conversion retaining a view into the input must follow the [borrowing rules](Result.md#temporary-results-and-borrowing).
 
 ---
 

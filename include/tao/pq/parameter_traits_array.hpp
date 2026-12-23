@@ -24,7 +24,7 @@ namespace tao::pq
       inline constexpr char array_parameter_delimiter< T > = array_parameter_delimiter< typename T::value_type >;
 
       template< typename T >
-      concept array_parameter_type = pq::is_array_parameter< T > && ( pq::is_array_parameter< typename T::value_type > || ( parameter_traits< typename T::value_type >::columns == 1 ) );
+      concept array_parameter_type = pq::is_array_parameter< T > && parameter_type_direct< typename T::value_type > && ( parameter_traits< typename T::value_type >::columns == 1 );
 
       template< typename T >
       void to_array( std::string& data, const T& v )

@@ -11,9 +11,14 @@ An aggregate data type `T` suitable for taoPQ support must meet the following re
 * [`std::is_union_v< T >`➚](https://en.cppreference.com/w/cpp/types/is_union) must yield `false`.
 * `T` must not have any base classes.
 * `T` must not have more than 99 member variables. (this limit can be raised, open an [issue](https://github.com/taocpp/taopq/issues) if necessary)
+* For parameter conversion, every member must be a supported fixed-width parameter. Members can be references.
 * For result conversion, each member must be a supported result value. Members such as `const int` are fine.
   Reference members (`T&`, `const T&` and `T&&`) are rejected, including those inside nested aggregates, pairs and tuples.
   See [References in result types](Result-Type-Conversion.md#references-in-result-types) for alternatives.
+
+A one-member aggregate consumes exactly the columns of its member. For example, a registered `struct user_id { int value; };` reads one column through a row conversion.
+You can use it with `field.as< user_id >()`, `field.optional< user_id >()` or as the element of a tuple.
+The same rules apply to COPY fields. SQL array results require [direct conversions](Result-Type-Conversion.md#direct-and-row-conversions) for their elements.
 
 ## Registration
 

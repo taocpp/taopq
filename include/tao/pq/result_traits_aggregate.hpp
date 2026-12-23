@@ -33,8 +33,8 @@ namespace tao::pq
             return T{ row.template get< Ts >( Ns )... };
          }
 
-         template< typename Row >
-         [[nodiscard]] static auto from( const Row& row )
+         template< result_row Row >
+         [[nodiscard]] static auto from( const Row& row ) -> T
          {
             return aggregate_result::from( row, exclusive_scan_t< std::index_sequence< result_traits_size< Ts >... > >() );
          }

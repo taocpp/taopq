@@ -373,6 +373,10 @@ namespace tao::pq
 
    namespace internal
    {
+      // The adapter stores the conversion result and inherits its exact traits.
+      template< typename R, typename T >
+      concept parameter_conversion_result = !std::same_as< R, T > && std::same_as< R, std::decay_t< R > > && parameter_type_direct< R >;
+
       template< typename T >
       struct parameter_holder
       {
@@ -387,7 +391,9 @@ namespace tao::pq
    }  // namespace internal
 
    template< typename T >
-      requires requires( const T& t ) { to_taopq( t ); }
+      requires requires( const T& t ) {
+         { to_taopq( t ) } -> internal::parameter_conversion_result< T >;
+      }
    struct parameter_traits< T >
       : private internal::parameter_holder< T >,
         public parameter_traits< typename internal::parameter_holder< T >::result_t >

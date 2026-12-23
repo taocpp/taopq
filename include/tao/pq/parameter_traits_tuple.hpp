@@ -15,7 +15,7 @@
 #include <tao/pq/oid.hpp>
 #include <tao/pq/parameter_traits.hpp>
 
-template< typename... Ts >
+template< tao::pq::parameter_type_direct... Ts >
    requires( sizeof...( Ts ) != 0 )
 struct tao::pq::parameter_traits< std::tuple< Ts... > >
 {
@@ -26,12 +26,13 @@ private:
    using gen = internal::gen< parameter_traits< std::decay_t< Ts > >::columns... >;
 
 public:
-   explicit parameter_traits( const std::tuple< Ts... >& tuple ) noexcept( noexcept( tuple_t( tuple ) ) )
-      : m_tuple( tuple )
+   // Unpack explicitly so a single element's traits never receive the entire tuple.
+   explicit parameter_traits( const std::tuple< Ts... >& tuple ) noexcept( noexcept( std::make_from_tuple< tuple_t >( tuple ) ) )
+      : m_tuple( std::make_from_tuple< tuple_t >( tuple ) )
    {}
 
-   explicit parameter_traits( std::tuple< Ts... >&& tuple ) noexcept( noexcept( tuple_t( std::move( tuple ) ) ) )
-      : m_tuple( std::move( tuple ) )
+   explicit parameter_traits( std::tuple< Ts... >&& tuple ) noexcept( noexcept( std::make_from_tuple< tuple_t >( std::move( tuple ) ) ) )
+      : m_tuple( std::make_from_tuple< tuple_t >( std::move( tuple ) ) )
    {}
 
    static constexpr std::size_t columns = ( 0 + ... + parameter_traits< std::decay_t< Ts > >::columns );

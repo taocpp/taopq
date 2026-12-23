@@ -2,6 +2,11 @@
 
 When [executing statements](Statement.md), you can pass any number of parameters after the statement itself to the `execute()`-method.
 Each parameter is converted through the parameter traits mechanism into one or more positional parameters for the SQL statement.
+Use `tao::pq::parameter_type<T>` to check a parameter type at compile time.
+Optionals, pairs, nonempty tuples and registered aggregates require every component to satisfy `parameter_type_direct`.
+An unsupported component makes the whole type fail the check, including inside nested arrays.
+Dynamic parameter lists can be passed as separate arguments. They cannot be nested inside a fixed-width parameter.
+
 By default, the following C++ types are available for use as parameters.
 
 ## NULL
@@ -202,6 +207,8 @@ Pairs can be nested, e.g. `std::pair<std::pair<int,int>,int>` would generate thr
 ## `std::tuple< Ts... >`
 
 As a generalisation of pairs, tuples generate all parameters for their individual elements, in order.
+A one-element tuple generates exactly the parameters of its element, even when that element spans multiple columns.
+Tuples of references such as `std::tie( id, name )` borrow the referenced objects. Keep them alive and unchanged during conversion.
 
 ## Aggregates
 
@@ -323,8 +330,8 @@ When you bind a custom value to a [dynamic parameter list](Statement.md#dynamic-
 You can return a view into the input object or a tuple of references to its members.
 The referenced data must remain valid until binding finishes. Never return a view into a local variable destroyed when `to_taopq()` returns.
 
-:point_up: Note that any returned value in the above examples can itself be a registered custom type;
-taoPQ recursively expands the result into parameters.
+The conversion can return another registered custom type. Its result must eventually expand into supported fixed-width parameters.
+Return a value from a free `to_taopq()` function. That value can be a tuple of references as shown above.
 
 ### `tao::pq::parameter_traits< T >`
 

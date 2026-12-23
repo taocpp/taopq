@@ -19,7 +19,7 @@ struct tao::pq::result_traits< std::tuple<> >
    static constexpr std::size_t size = 0;
 };
 
-template< tao::pq::internal::result_element T >
+template< tao::pq::internal::storable_result_element T >
    requires tao::pq::result_type_direct< std::remove_cv_t< T > >
 struct tao::pq::result_traits< std::tuple< T > >
 {
@@ -34,14 +34,14 @@ struct tao::pq::result_traits< std::tuple< T > >
       return std::tuple< T >( result_traits< DT >::null() );
    }
 
-   [[nodiscard]] static auto from( const char* value )
+   [[nodiscard]] static auto from( const char* value ) -> std::tuple< T >
    {
       return std::tuple< T >( result_traits< DT >::from( value ) );
    }
 };
 
-template< tao::pq::internal::result_element... Ts >
-   requires( sizeof...( Ts ) >= 2 )
+template< tao::pq::internal::storable_result_element... Ts >
+   requires( sizeof...( Ts ) >= 2 || ( tao::pq::result_type_composite< std::remove_cv_t< Ts > > || ... ) )
 struct tao::pq::result_traits< std::tuple< Ts... > >
 {
    static constexpr std::size_t size = ( 0 + ... + result_traits_size< std::remove_cv_t< Ts > > );
@@ -53,8 +53,8 @@ struct tao::pq::result_traits< std::tuple< Ts... > >
       return std::tuple< Ts... >( row.template get< std::remove_cv_t< Ts > >( Ns )... );
    }
 
-   template< typename Row >
-   [[nodiscard]] static auto from( const Row& row )
+   template< internal::result_row Row >
+   [[nodiscard]] static auto from( const Row& row ) -> std::tuple< Ts... >
    {
       return result_traits::from( row, internal::exclusive_scan_t< std::index_sequence< result_traits_size< std::remove_cv_t< Ts > >... > >() );
    }

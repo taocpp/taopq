@@ -156,6 +156,40 @@ namespace example
       static auto from_taopq( int, const mixed& ) -> invalid_conversion;
    };
 
+   struct no_arguments
+   {
+      static auto from_taopq() noexcept -> no_arguments;
+   };
+
+   struct mutable_argument
+   {
+      static auto from_taopq( int& ) -> mutable_argument;
+   };
+
+   struct invalid_binding
+   {};
+
+   struct wrong_return
+   {
+      static auto from_taopq( int ) -> int;
+   };
+
+   struct recursive_conversion
+   {
+      static auto from_taopq( const recursive_conversion& ) -> recursive_conversion;
+   };
+
+   struct both_conversions
+   {};
+
+   struct zero_columns
+   {};
+
+   struct nullable
+   {
+      static auto from_taopq( std::optional< int >&& ) -> nullable;
+   };
+
    struct immovable
    {
       immovable() = default;
@@ -210,6 +244,26 @@ inline constexpr bool tao::pq::is_aggregate< example::record< T > > = true;
 
 template<>
 inline constexpr bool tao::pq::is_aggregate_result< example::mixed > = true;
+
+template<>
+struct tao::pq::bind< example::invalid_binding >
+{
+   static auto from_taopq( int, int& ) noexcept -> example::invalid_binding;
+};
+
+template<>
+struct tao::pq::result_traits< example::both_conversions >
+{
+   static auto from( const char* ) -> example::both_conversions;
+   static auto from( const row& ) -> example::both_conversions;
+};
+
+template<>
+struct tao::pq::result_traits< example::zero_columns >
+{
+   static constexpr std::size_t size = 0;
+   static auto from( const row& ) -> example::zero_columns;
+};
 
 template<>
 inline constexpr char tao::pq::array_delimiter< example::label > = '|';
@@ -283,6 +337,15 @@ static_assert( check_rejected_result< example::record< int& > >() );
 static_assert( check_rejected_result< example::record< const std::string& > >() );
 static_assert( check_rejected_result< example::record< int&& > >() );
 static_assert( check_rejected_result< example::mixed >() );
+static_assert( check_rejected_result< example::no_arguments >() );
+static_assert( check_rejected_result< example::mutable_argument >() );
+static_assert( check_rejected_result< example::invalid_binding >() );
+static_assert( check_rejected_result< example::wrong_return >() );
+static_assert( check_rejected_result< example::recursive_conversion >() );
+static_assert( check_rejected_result< example::zero_columns >() );
+static_assert( check_rejected_result< std::optional< example::immovable > >() );
+static_assert( check_rejected_result< std::tuple< example::immovable > >() );
+static_assert( check_rejected_result< std::pair< int, example::immovable > >() );
 static_assert( !std::is_convertible_v< const tao::pq::row&, example::mixed > );
 static_assert( !tao::pq::result_type< example::invalid_conversion > );
 static_assert( !tao::pq::result_type< example::record< std::tuple< int&& > > > );
@@ -299,6 +362,36 @@ static_assert( self_contained_result_type< std::tuple< const int > > );
 static_assert( self_contained_result_type< std::tuple< const int, const std::string > > );
 static_assert( tao::pq::result_type< example::record< const char* > > );
 static_assert( !self_contained_result_type< example::record< const char* > > );
+
+using single = example::record< int >;
+using nested = std::tuple< std::pair< single, int > >;
+static_assert( tao::pq::result_type_direct< example::both_conversions > );
+static_assert( !tao::pq::result_type_composite< example::both_conversions > );
+static_assert( tao::pq::result_type_direct< example::nullable > );
+static_assert( nullable_result< example::nullable > );
+static_assert( !nullable_result< example::immovable > );
+static_assert( tao::pq::result_type_composite< single > );
+static_assert( tao::pq::result_type_composite< std::optional< single > > );
+static_assert( tao::pq::result_type_composite< std::tuple< single > > );
+static_assert( tao::pq::result_type_composite< nested > );
+static_assert( tao::pq::result_traits_size< std::tuple< single > > == 1 );
+static_assert( tao::pq::result_traits_size< nested > == 2 );
+static_assert( self_contained_result_type< std::optional< nested > > );
+static_assert( !tao::pq::result_type< std::vector< std::optional< single > > > );
+static_assert( !tao::pq::result_type< std::vector< std::tuple< single > > > );
+static_assert( tao::pq::result_type< std::vector< example::nullable > > );
+
+template< typename Field, typename T >
+concept field_result = requires( const Field& f ) { f.template as< T >(); };
+
+static_assert( field_result< tao::pq::field, std::optional< single > > );
+static_assert( field_result< tao::pq::table_field, std::tuple< single > > );
+static_assert( !field_result< tao::pq::field, nested > );
+static_assert( !field_result< tao::pq::table_field, nested > );
+
+using borrowed_single = std::tuple< std::optional< example::record< std::string_view > > >;
+static_assert( tao::pq::result_type_composite< borrowed_single > );
+static_assert( !self_contained_result_type< borrowed_single > );
 
 template< typename R >
 consteval auto check_result_lifetime() -> bool
@@ -328,6 +421,7 @@ consteval auto check_result_lifetime() -> bool
    static_assert( requires { std::declval< R >().template as< const char* >(); } == lvalue );
    static_assert( requires { std::declval< R >().template as< example::label_view >(); } == lvalue );
    static_assert( requires { std::declval< R >().template as< example::user_view >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template as< borrowed_single >(); } == lvalue );
    static_assert( requires { std::declval< R >().template optional< std::string_view >(); } == lvalue );
    static_assert( requires { std::declval< R >().template pair< int, const char* >(); } == lvalue );
    static_assert( requires { std::declval< R >().template tuple< int, std::optional< std::string_view > >(); } == lvalue );
@@ -401,6 +495,7 @@ static_assert( can_collect< tao::pq::table_reader, example::user > );
 static_assert( !can_collect< tao::pq::table_reader, std::string_view > );
 static_assert( can_vector< tao::pq::table_reader, example::length > );
 static_assert( !can_vector< tao::pq::table_reader, example::user_view > );
+static_assert( !can_vector< tao::pq::table_reader, borrowed_single > );
 static_assert( !can_vector< tao::pq::table_reader, example::label_view > );
 static_assert( can_copy_map< int, std::string > );
 static_assert( !can_copy_map< std::string_view, int > );

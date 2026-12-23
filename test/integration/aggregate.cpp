@@ -6,14 +6,55 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <concepts>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
+#include <vector>
 
 #include <tao/pq.hpp>
 
 namespace example
 {
+   struct user_id
+   {
+      int value;
+
+      auto operator==( const user_id& ) const -> bool = default;
+   };
+
+   struct account
+   {
+      int id;
+
+      static auto from_taopq( const user_id& input ) -> account
+      {
+         return { input.value };
+      }
+   };
+
+   struct score
+   {
+      int value;
+
+      static auto from_taopq( std::optional< int > input ) noexcept -> score
+      {
+         return { input.value_or( -1 ) };
+      }
+   };
+
+   struct bound_score
+   {
+      int value;
+   };
+
+   struct row_value
+   {
+      int value;
+   };
+
    template< typename T >
    struct entry
    {
@@ -41,6 +82,31 @@ namespace example
 }  // namespace example
 
 template<>
+inline constexpr bool tao::pq::is_aggregate< example::user_id > = true;
+
+template<>
+struct tao::pq::bind< example::bound_score >
+{
+   static auto from_taopq( const std::optional< int >& input ) -> example::bound_score
+   {
+      return { input.value_or( -2 ) };
+   }
+};
+
+template<>
+struct tao::pq::result_traits< example::row_value >
+{
+   static constexpr bool self_contained = true;
+
+   template< typename Row >
+      requires( std::same_as< Row, row > || std::same_as< Row, table_row > )
+   static auto from( const Row& input ) -> example::row_value
+   {
+      return { input.template as< int >() };
+   }
+};
+
+template<>
 inline constexpr bool tao::pq::is_aggregate< example::user > = true;
 
 template< typename T >
@@ -48,9 +114,77 @@ inline constexpr bool tao::pq::is_aggregate< example::entry< T > > = true;
 
 namespace
 {
+   using details = std::pair< example::user_id, std::optional< int > >;
+   using record = std::tuple< int, std::optional< details >, int >;
+
+   void check_row( const auto& row )
+   {
+      // Only the two middle columns belong to the optional.
+      const auto [ first, data, last ] = row.template as< record >();
+      TEST_ASSERT( last == 99 );
+      TEST_ASSERT( data.has_value() == ( first != 1 ) );
+      TEST_ASSERT( row.template optional< details >( 1 ).has_value() == data.has_value() );
+      TEST_ASSERT( row[ 1 ].template optional< example::user_id >().has_value() == data.has_value() );
+      TEST_ASSERT( row[ 1 ].template optional< example::row_value >().has_value() == data.has_value() );
+      TEST_ASSERT( row[ 1 ].template as< example::score >().value == ( data ? 42 : -1 ) );
+      TEST_ASSERT( row[ 1 ].template as< example::bound_score >().value == ( data ? 42 : -2 ) );
+      if( data ) {
+         TEST_ASSERT( data->first.value == 42 );
+         TEST_ASSERT( data->second == ( first == 2 ? std::nullopt : std::optional( 7 ) ) );
+         TEST_ASSERT( row[ 1 ].template as< example::account >().id == 42 );
+         TEST_ASSERT( row[ 1 ].template as< example::row_value >().value == 42 );
+         TEST_ASSERT( std::get< 0 >( row[ 1 ].template as< std::tuple< example::user_id > >() ).value == 42 );
+         const auto [ wrapped ] = row.slice( 1, 2 ).template tuple< details >();
+         TEST_ASSERT( wrapped.first.value == 42 && wrapped.second == data->second );
+      }
+   }
+
+   void check_composites( tao::pq::connection& connection )
+   {
+      const std::string sql = "SELECT * FROM (VALUES (1, NULL, NULL, 99), (2, 42, NULL, 99), (3, 42, 7, 99)) AS t ORDER BY 1";
+      const auto result = connection.execute( sql );
+      for( const auto& row : result ) {
+         check_row( row );
+      }
+      const auto values = result.iter< int, std::optional< details >, int >();
+      TEST_ASSERT( values.size() == 3 );
+      TEST_ASSERT( !std::get< 1 >( values[ 0 ] ) );
+      TEST_ASSERT( std::get< 1 >( values[ 1 ] ) == details{ { 42 }, std::nullopt } );
+      TEST_ASSERT( std::get< 1 >( values[ 2 ] ) == details{ { 42 }, 7 } );
+
+      tao::pq::table_reader reader( connection.direct(), "COPY (" + sql + ") TO STDOUT" );
+      for( const auto& row : reader ) {
+         check_row( row );
+      }
+      const auto rows = tao::pq::table_reader( connection.direct(), "COPY (" + sql + ") TO STDOUT" ).vector< record >();
+      TEST_ASSERT( rows.size() == 3 && !std::get< 1 >( rows.front() ) );
+      TEST_ASSERT( std::get< 1 >( rows.back() ) == details{ { 42 }, 7 } );
+
+      const auto missing = connection.execute( "SELECT NULL::int" );
+      TEST_ASSERT( !missing.as< std::optional< example::user_id > >() );
+      const auto score = missing.optional< example::score >();
+      TEST_ASSERT( score && score->value == -1 );
+      TEST_ASSERT( !missing.as< std::optional< example::score > >() );
+      TEST_ASSERT( !connection.execute( "SELECT 1 WHERE FALSE" ).optional< example::score >() );
+      const auto scores = connection.execute( "SELECT ARRAY[NULL, 4]" ).as< std::vector< example::score > >();
+      TEST_ASSERT( scores.size() == 2 && scores[ 0 ].value == -1 && scores[ 1 ].value == 4 );
+
+      const auto pair = connection.execute( "SELECT $1::int, $2::int", std::tuple< details >{ details{ { 42 }, 7 } } );
+      TEST_ASSERT( std::get< 0 >( pair.tuple< details >() ).first.value == 42 );
+      TEST_ASSERT( connection.execute( "SELECT $1::int", std::tuple{ 42 } ).as< example::account >().id == 42 );
+      try {
+         std::ignore = connection.execute( "SELECT NULL::int, 7" ).as< std::optional< details > >();
+      }
+      catch( const tao::pq::conversion_error& ) {
+         return;
+      }
+      TEST_FAILED;
+   }
+
    void run()
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+      check_composites( *connection );
 
       {
          const int id = 42;

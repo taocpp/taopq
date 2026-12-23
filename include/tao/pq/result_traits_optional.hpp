@@ -12,7 +12,7 @@
 #include <tao/pq/result_traits.hpp>
 
 template< tao::pq::result_type T >
-   requires( !std::is_reference_v< T > )
+   requires( !std::is_reference_v< T > && std::is_constructible_v< T, T > )
 struct tao::pq::result_traits< std::optional< T > >
 {
    static constexpr std::size_t size = result_traits_size< T >;
@@ -24,11 +24,13 @@ struct tao::pq::result_traits< std::optional< T > >
    }
 
    [[nodiscard]] static auto from( const char* value ) -> std::optional< T >
+      requires result_type_direct< T >
    {
       return result_traits< T >::from( value );
    }
 
-   template< typename Row >
+   template< internal::result_row Row >
+      requires result_type_composite< T >
    [[nodiscard]] static auto from( const Row& row ) -> std::optional< T >
    {
       for( std::size_t column = 0; column < row.columns(); ++column ) {

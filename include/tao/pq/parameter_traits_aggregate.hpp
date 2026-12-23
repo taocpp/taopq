@@ -27,7 +27,7 @@ namespace tao::pq
    }  // namespace internal
 
    template< typename T >
-      requires is_aggregate_parameter< T >
+      requires( is_aggregate_parameter< T > && parameter_type_direct< typename internal::parameter_tie_aggregate< T >::result_t > )
    struct parameter_traits< T >
       : private internal::parameter_tie_aggregate< T >,
         public parameter_traits< typename internal::parameter_tie_aggregate< T >::result_t >

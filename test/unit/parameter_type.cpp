@@ -216,6 +216,30 @@ namespace example
       std::string planet;
    };
 
+   struct invalid_aggregate
+   {
+      int id;
+      user2 value;
+   };
+
+   struct invalid_conversion
+   {
+      auto to_taopq() const -> std::tuple< int, user2 >;
+   };
+
+   struct invalid_binding
+   {};
+
+   struct invalid_free
+   {};
+
+   auto to_taopq( const invalid_free& ) -> user2;
+
+   struct recursive_conversion
+   {
+      auto to_taopq() const -> recursive_conversion;
+   };
+
 }  // namespace example
 
 template<>
@@ -224,10 +248,32 @@ inline constexpr bool tao::pq::is_aggregate< example::user > = true;
 template<>
 inline constexpr bool tao::pq::is_aggregate< example::references > = true;
 
+template<>
+inline constexpr bool tao::pq::is_aggregate_parameter< example::invalid_aggregate > = true;
+
+template<>
+struct tao::pq::bind< example::invalid_binding >
+{
+   static auto to_taopq( const example::invalid_binding& ) -> example::user2;
+};
+
 static_assert( tao::pq::parameter_type< example::references > );
 static_assert( !tao::pq::result_type< example::references > );
 static_assert( tao::pq::parameter_type< example::user > );
 static_assert( !tao::pq::parameter_type< example::user2 > );  // not registered
+static_assert( !tao::pq::parameter_type< std::optional< example::user2 > > );
+static_assert( !tao::pq::parameter_type< std::pair< int, example::user2 > > );
+static_assert( !tao::pq::parameter_type< std::tuple< example::user2 > > );
+static_assert( !tao::pq::parameter_type< std::tuple< int, std::optional< example::user2 > > > );
+static_assert( !tao::pq::parameter_type< std::vector< std::vector< example::user2 > > > );
+static_assert( !tao::pq::parameter_type< std::vector< std::vector< std::pair< int, int > > > > );
+static_assert( !tao::pq::parameter_type< std::pair< int, wide_parameter< 0 > > > );
+static_assert( !tao::pq::parameter_type< std::optional< tao::pq::parameter<> > > );
+static_assert( !tao::pq::parameter_type< example::invalid_aggregate > );
+static_assert( !tao::pq::parameter_type< example::invalid_conversion > );
+static_assert( !tao::pq::parameter_type< example::invalid_binding > );
+static_assert( !tao::pq::parameter_type< example::invalid_free > );
+static_assert( !tao::pq::parameter_type< example::recursive_conversion > );
 
 namespace
 {
