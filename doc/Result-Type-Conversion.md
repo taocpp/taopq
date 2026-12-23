@@ -56,12 +56,14 @@ For example, converting `é` to `char` throws `tao::pq::conversion_error`. Use `
 
 ## Floating-point results
 
-Use decimal text with a period as the decimal separator. A leading sign and a signed exponent are allowed, for example `+1.25` and `1e-2`.
-The conversion consumes the entire value. Leading or trailing whitespace causes a `tao::pq::conversion_error`.
-PostgreSQL's `Infinity`, `-Infinity` and `NaN` are supported.
+Conversions to `float`, `double` and `long double` use a decimal point regardless of the application's locale.
+Only a minus sign may precede the value. The exponent accepts either sign. Examples include `-1.25`, `.5`, `1.`, `1e+2` and `1e-2`.
+The parser preserves negative zero and accepts `inf`, `infinity` and `nan` case-insensitively.
+The same rules apply to individual fields, array elements and typed COPY rows.
 
-**Current limitation:** Parsing depends on the C numeric locale. [Parameter formatting](Parameter-Type-Conversion.md#floating-point-parameters) is locale-independent.
-Use the C numeric locale. The current C parser can also accept hexadecimal floating-point input. Avoid relying on that extension.
+The conversion must consume the entire value. Whitespace, decimal commas, hexadecimal input and trailing characters cause a `tao::pq::conversion_error`.
+Earlier versions accepted a leading `+`. Reading text such as `+1.25`, `+Infinity` or `+NaN` now throws `tao::pq::conversion_error`.
+Remove the leading `+` from such text before conversion. Earlier versions could also accept hexadecimal floating-point text or locale-specific decimal separators.
 
 ## Array delimiters
 

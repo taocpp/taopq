@@ -54,26 +54,32 @@ The `ubsan` preset enables `TAOPQ_TEST_UBSAN` to verify that sanitizer errors te
 
 ## Floating-point conversion contract
 
-The target for `float`, `double` and `long double` is the same decimal representation in every locale.
+taoPQ uses the same decimal representation for `float`, `double` and `long double` in every locale.
 This applies to scalar and dynamic parameters, result conversions, array elements and typed COPY.
-The [formatter](Parameter-Type-Conversion.md#floating-point-parameters) is locale-independent. The [parser](Result-Type-Conversion.md#floating-point-results) still depends on the C numeric locale.
+Neither the [formatter](Parameter-Type-Conversion.md#floating-point-parameters) nor the [parser](Result-Type-Conversion.md#floating-point-results) changes the application's locale.
 
 * Format finite values with general format and `std::numeric_limits<T>::max_digits10` significant digits of precision.
   Use a decimal point, omit grouping and preserve negative zero. Emit `INF`, `-INF` and `NAN` for non-finite values.
-* Parse decimal numbers with an optional leading sign and optional signed decimal exponent.
-  Allow `.5`, `1.`, `+1.25` and `1e+2`. Accept `inf`, `infinity` and `nan` case-insensitively.
+* Parse decimal numbers with an optional leading minus and an optional signed decimal exponent.
+  Allow `.5`, `1.`, `-1.25` and `1e+2`. Accept `inf`, `infinity` and `nan` case-insensitively.
   Require complete input. Reject whitespace, decimal commas, hexadecimal input and malformed signs.
 * Preserve the target type's precision and range. Accept nonzero subnormals and reject overflow or underflow to zero.
   Report invalid results with `tao::pq::conversion_error`. Never truncate formatted text.
 
-### Testing parameter formatting
+### Testing formatting and parsing
 
 The formatter uses `std::to_chars` with general format and explicit precision when available.
 On targets where libc++ narrows an extended `long double` to `double`, or when the overload is missing, it uses an output stream with `std::locale::classic()`.
-The stream has its own locale. Neither path changes the application's locale.
+The stream has its own locale.
+
+The parser selects `std::from_chars` independently of the formatter. Both parsing paths reject a leading `+` and require complete consumption.
+When `long double` and `double` have the same precision and exponent range, the parser can use the `double` overload for both.
+On systems with missing overloads, the POSIX fallback uses `strtof_l`, `strtod_l` or `strtold_l` with a private C locale.
+The choice is made at compile time. Failed conversions are never retried with a different parser.
 
 Run `ctest --preset dev -R '^floating_point_parameters$' -V` against the test database.
 This [integration test](../test/integration/floating_point_parameters.cpp) checks array cardinality and values, dynamic bindings and typed COPY using PostgreSQL comparisons.
+It also reads decimal results into all three floating-point types, rejects decimal commas and leading plus signs, and accepts positive exponent signs.
 It runs in a separate process with the C numeric locale and repeats with a decimal-comma locale when available.
 The verbose output identifies the selected locale or reports that only the C locale ran.
 

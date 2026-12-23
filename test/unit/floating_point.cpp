@@ -95,11 +95,16 @@ namespace
       TEST_ASSERT( std::string_view( parameter( limits::infinity() ).template value< 0 >() ) == "INF" );
       TEST_ASSERT( std::string_view( parameter( -limits::infinity() ).template value< 0 >() ) == "-INF" );
       TEST_ASSERT( std::string_view( parameter( limits::quiet_NaN() ).template value< 0 >() ) == "NAN" );
-      TEST_ASSERT( result::from( "+1.25" ) == T( 1.25 ) );
+      TEST_ASSERT( result::from( "-1.25" ) == T( -1.25 ) );
+      TEST_ASSERT( result::from( ".5" ) == T( 0.5 ) );
+      TEST_ASSERT( result::from( "1." ) == T( 1 ) );
+      TEST_ASSERT( same_value( result::from( "-0.0" ), -T( 0 ) ) );
       TEST_ASSERT( result::from( "1e+2" ) == T( 100 ) );
+      TEST_ASSERT( result::from( "25E-1" ) == T( 2.5 ) );
+      TEST_ASSERT( result::from( "iNf" ) == limits::infinity() );
       TEST_ASSERT( result::from( "-Infinity" ) == -limits::infinity() );
       TEST_ASSERT( std::isnan( result::from( "NaN" ) ) );
-      for( const auto* input : { " 1", "1 ", "1,5", "1e", "1.5x", "+-1", "++1", "1e10000", "1e-10000" } ) {
+      for( const auto* input : { "", "+", "-", " 1", "\t1", "1 ", "+ 1", "+0", "+1.25", "+.5", "+25E-1", "+iNf", "+Infinity", "+NaN", "1,5", "1e", "1.5x", "+-1", "++1", "-+1", "0x1.8p+1", "+0X1", "-0x1p0", "1e10000", "1e-10000" } ) {
          try {
             (void)result::from( input );
             TEST_FAILED;

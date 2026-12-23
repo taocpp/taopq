@@ -69,7 +69,7 @@ The PostgreSQL destination type can impose its own precision and range limits.
 
 Floating-point parameter traits own the formatted text. Their constructors are no longer `noexcept`.
 If formatting fails or the text cannot fit in the buffer, taoPQ throws `tao::pq::error` before sending the parameter or COPY row.
-[Reading floating-point results](Result-Type-Conversion.md#floating-point-results) still depends on the C numeric locale.
+[Reading floating-point results](Result-Type-Conversion.md#floating-point-results) also uses a decimal point regardless of locale.
 
 ## Parameter lengths
 

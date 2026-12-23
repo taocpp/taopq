@@ -35,16 +35,36 @@ namespace
       tr->rollback();
    }
 
+   void check_results( tao::pq::connection& c )
+   {
+      const auto result = c.execute( "SELECT 1.5::real, -2.5::float8, 3.125::numeric, '1,5'::text, '+1.25'::text, '1e+2'::text" );
+      TEST_ASSERT( result[ 0 ][ 0 ].as< float >() == 1.5F );
+      TEST_ASSERT( result[ 0 ][ 1 ].as< double >() == -2.5 );
+      TEST_ASSERT( result[ 0 ][ 2 ].as< long double >() == 3.125L );
+      TEST_ASSERT( result[ 0 ][ 5 ].as< double >() == 100.0 );
+      for( const auto column : { 3U, 4U } ) {
+         try {
+            (void)result[ 0 ][ column ].as< double >();
+            TEST_FAILED;
+         }
+         catch( const tao::pq::conversion_error& ) {
+            continue;
+         }
+      }
+   }
+
    void run()
    {
       const auto c = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
       check_parameters( *c );
+      check_results( *c );
 
       // This executable runs in its own process. Only the test changes LC_NUMERIC.
       for( const auto* name : { "de_DE.UTF-8", "fr_FR.UTF-8", "German_Germany.1252" } ) {
          if( std::setlocale( LC_NUMERIC, name ) && std::string_view( std::localeconv()->decimal_point ) == "," ) {
             std::cout << "Testing LC_NUMERIC=" << name << '\n';
             check_parameters( *c );
+            check_results( *c );
             TEST_ASSERT( std::string_view( std::localeconv()->decimal_point ) == "," );
             return;
          }

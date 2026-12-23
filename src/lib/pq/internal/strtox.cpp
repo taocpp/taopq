@@ -3,12 +3,25 @@
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
 #include <cassert>
-#include <cctype>
 #include <cerrno>
+#include <cfloat>
+#include <charconv>
 #include <cmath>
+#include <concepts>
 #include <cstdlib>
 #include <limits>
 #include <string>
+#include <string_view>
+#include <system_error>
+#include <type_traits>
+
+#ifndef _WIN32
+#include <locale.h>
+#include <memory>
+#ifdef __APPLE__
+#include <xlocale.h>
+#endif
+#endif
 
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/strtox.hpp>
@@ -32,43 +45,72 @@ namespace tao::pq::internal
          return std::string( message< T > ) + input;
       }
 
+#ifndef _WIN32
       template< typename T >
-      [[nodiscard]] auto call_floating_point( const char* nptr, char** endptr ) -> T;
-
-      template<>
-      [[nodiscard]] auto call_floating_point< float >( const char* nptr, char** endptr ) -> float
+      [[nodiscard]] auto parse_with_c_locale( const char* input, T& value ) -> bool
       {
-         return std::strtof( nptr, endptr );
+         // Older libc++ lacks floating-point from_chars. Use a private locale
+         // without changing the application's process or thread locale.
+         constexpr auto release = []( locale_t loc ) { freelocale( loc ); };
+         static const std::unique_ptr< std::remove_pointer_t< locale_t >, decltype( release ) > locale( newlocale( LC_ALL_MASK, "C", nullptr ), release );
+         if( !locale ) {
+            throw error( "unable to create C locale for floating-point conversion" );
+         }
+         char* end;
+         errno = 0;
+         if constexpr( std::same_as< T, float > ) {
+            value = strtof_l( input, &end, locale.get() );
+         }
+         else if constexpr( std::same_as< T, double > ) {
+            value = strtod_l( input, &end, locale.get() );
+         }
+         else {
+            value = strtold_l( input, &end, locale.get() );
+         }
+         // Underflow can round to a subnormal or even the smallest normal value.
+         const bool rounded = errno == ERANGE && value != 0 && std::abs( value ) <= std::numeric_limits< T >::min();
+         return ( errno == 0 || rounded ) && end != input && *end == '\0';
       }
+#endif
 
-      template<>
-      [[nodiscard]] auto call_floating_point< double >( const char* nptr, char** endptr ) -> double
+      template< typename T >
+      [[nodiscard]] auto parse_number( const std::string_view text, T& value ) -> bool
       {
-         return std::strtod( nptr, endptr );
-      }
-
-      template<>
-      [[nodiscard]] auto call_floating_point< long double >( const char* nptr, char** endptr ) -> long double
-      {
-         return std::strtold( nptr, endptr );
+         const auto* const first = text.data();
+         const auto* const last = first + text.size();
+#ifndef _WIN32
+         if constexpr( !requires { std::from_chars( first, last, value, std::chars_format::general ); } ) {
+            return parse_with_c_locale( first, value );
+         }
+         else
+#endif
+         {
+            const auto [ ptr, ec ] = std::from_chars( first, last, value, std::chars_format::general );
+            return ec == std::errc() && ptr == last;
+         }
       }
 
       template< typename T >
       [[nodiscard]] auto str_to_floating_point( const char* input ) -> T
       {
          assert( input );
-         if( *input == '\0' || std::isspace( static_cast< unsigned char >( *input ) ) ) {
+         const std::string_view text( input );
+         // The C fallback would otherwise accept a leading plus, whitespace or hexadecimal input.
+         const auto magnitude = text.substr( text.starts_with( '-' ) ? 1 : 0 );
+         if( magnitude.empty() || !std::string_view( "0123456789.iInN" ).contains( magnitude.front() ) || magnitude.starts_with( "0x" ) || magnitude.starts_with( "0X" ) ) {
             throw conversion_error( failure_message< T >( input ) );
          }
-         char* end;
-         errno = 0;
-         const T result = call_floating_point< T >( input, &end );
-         // Underflow can round to a subnormal or even the smallest normal value.
-         const bool rounded = errno == ERANGE && result != 0 && std::abs( result ) <= std::numeric_limits< T >::min();
-         if( ( errno != 0 && !rounded ) || *end != '\0' ) {
+#if LDBL_MANT_DIG == DBL_MANT_DIG && LDBL_MAX_EXP == DBL_MAX_EXP && LDBL_MIN_EXP == DBL_MIN_EXP
+         // Some libraries only provide the double overload on these targets.
+         using parse_type = std::conditional_t< std::same_as< T, long double >, double, T >;
+#else
+         using parse_type = T;
+#endif
+         parse_type value;
+         if( !parse_number( text, value ) ) {
             throw conversion_error( failure_message< T >( input ) );
          }
-         return result;
+         return value;
       }
 
    }  // namespace
