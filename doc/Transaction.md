@@ -155,6 +155,7 @@ On a direct transaction with no pending results, either finish operation complet
 
 The example checks its [submission deadline](Connection.md#notifications-and-deadlines) before `commit_start()`. If the query fails, it attempts rollback only while time remains. Otherwise it closes the connection and propagates the original error.
 Once a commit is in flight, the final poll preserves a success or rejection already recorded by the attempt. Without confirmation it throws `tao::pq::transaction_outcome_unknown`.
+The same rule applies to [transport failures](Error-Handling.md#transport-failures). A failed flush or read before confirmation leaves the connection error nested in `transaction_outcome_unknown`. After confirmation, cleanup can invalidate the connection and report `transaction.commit_cleanup_failed` without changing the outcome.
 After a successful commit, the example skips deallocation on a closed connection. If time runs out or deallocation fails, it discards the session and keeps the confirmed success.
 
 Destroying or overwriting an unfinished attempt closes its connection without waiting for a response, cancelling the query or issuing rollback.

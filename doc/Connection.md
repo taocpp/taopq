@@ -1359,6 +1359,9 @@ The continuation should try buffered work immediately. Register socket interest 
 PostgreSQL may need to send data before it can read the rest of a query. Watching exclusively for writing can stall both ends.
 Remove write interest once the output buffer is empty to avoid a busy loop. See [libpq's asynchronous command interface](https://www.postgresql.org/docs/17/libpq-async.html).
 
+If libpq reports a [transport failure](Error-Handling.md#transport-failures) during `flush()` or `consume_input()`, taoPQ invalidates the connection before the exception reaches you.
+Remove socket registrations and release the failed connection. Its `underlying_raw_ptr()` is now null. Calling either method on a closed connection throws `tao::pq::connection_error` without invoking libpq.
+
 For an ordinary, non-streaming query, a readiness callback can use a function like this. Pass `readable = false` for the initial call and for write-only events.
 The caller registers the next interests only when the function returns `std::nullopt`.
 
@@ -1553,6 +1556,8 @@ A successful `send_flush_request.result` means libpq queued a [server flush requ
 
 When a pending response prevents query submission, prepared statement management or pipeline entry, taoPQ rejects the operation before invoking the corresponding libpq logging callbacks.
 
+On a native I/O failure, `flush.result` receives `-1` or `consume_input.result` receives `0` before `connection.invalidated` runs. Repeated cleanup does not emit another invalidation.
+
 A successful `send_prepare.result`, `send_describe_prepared.result`, `send_close_prepared.result` or `cancel.result` means libpq sent the request. The server's response arrives separately through `get_result.result`. Executing a prepared statement triggers `send_query_prepared`.
 
 The SQL text and prepared names passed to `.before` callbacks are borrowed. Copy them into a `std::string` to retain them.
@@ -1613,7 +1618,7 @@ Each callback receives a const reference to the object named by its group. For e
 | Callback | When it runs |
 | --- | --- |
 | `connection.timeout` | The wait times out, just before taoPQ closes the connection. |
-| `connection.invalidated` | taoPQ has closed the connection after an explicit `close()`, timeout, interrupted synchronous command, abandoned direct query or database transaction, unfinished attempt or abandoned nonblocking COPY transfer, unexpected nonblocking COPY response, uncertain commit or failed cleanup. |
+| `connection.invalidated` | taoPQ has closed the connection after an explicit `close()`, transport failure, timeout, interrupted synchronous command, abandoned direct query or database transaction, unfinished attempt or abandoned nonblocking COPY transfer, unexpected nonblocking COPY response, uncertain commit or failed cleanup. |
 | `transaction.commit_rolled_back` | PostgreSQL returns a `ROLLBACK` command tag for `COMMIT`, before `commit()` throws `tao::pq::commit_rolled_back`. |
 | `transaction.commit_outcome_unknown` | taoPQ cannot determine the outcome of `COMMIT`, including when an unfinished commit attempt is abandoned before confirmation. |
 | `transaction.commit_cleanup_failed` | The outcome is known, but draining the response failed or the connection did not return to idle. |
@@ -1726,7 +1731,8 @@ You can retrieve the last error message (if applicable) by calling the `error_me
 auto tao::pq::connection::error_message() const -> const char*;
 ```
 
-The pointer borrows libpq storage. Copy the message before another connection operation, pool return or connection destruction.
+The pointer borrows libpq storage. Copy the message before another connection operation, invalidation, pool return or connection destruction.
+After a transport failure, use the exception's `what()` message. The exception owns its diagnostic independently of the closed connection.
 
 ### Error verbosity and context
 

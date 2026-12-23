@@ -88,7 +88,7 @@ namespace tao::pq
 
          void consume()
          {
-            source().consume_input_impl();
+            source().consume_input_impl( m_result.get() );
             source().dispatch_notifications( connection::notification_delivery::automatic );
          }
 
@@ -111,9 +111,6 @@ namespace tao::pq
                   }
                }
                if( m_result && c.advance_response( m_result, nullptr ) ) {
-                  if( !c.is_open() ) {
-                     throw connection_error( "connection lost during COPY" );
-                  }
                   return true;
                }
                if( consumed ) {
@@ -127,7 +124,7 @@ namespace tao::pq
          auto startup() -> bool
          {
             if( m_write ) {
-               m_write = source().flush_impl();
+               m_write = source().flush_impl( m_result.get() );
             }
             if( !response( true ) ) {
                return false;

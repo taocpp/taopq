@@ -73,6 +73,10 @@ Its portable event-loop test models one-shot registration with fresh `PQsocketPo
 A budget of one result or COPY row forces continuations independently of packet boundaries. The test checks registration cleanup on success and SQL failure. It does not exercise a platform-specific edge-triggered backend.
 The `pipeline_mode` and `nonblocking` tests check that a completed single-row or chunked stream prevents pipeline entry until a regular query clears the mode. They verify that the first pipelined query then returns all rows in one result.
 
+The `transport_failure` test terminates its own idle and busy test backends using another connection with the same role.
+For deterministic failures, only this test target compiles a separate copy of `connection.cpp` with `PQflush`, `PQconsumeInput` and `PQisBusy` redirected to forwarding functions. The library itself always calls libpq directly.
+The test can delay the response separator after receiving a real PostgreSQL result, then fail the next read. It checks diagnostic lifetime, typed server errors, commit outcomes, logging order, attempt cleanup and pool capacity.
+
 The `recovery` test interrupts synchronous queries and prepared statement operations, resumes asynchronous reads and checks direct transaction ownership.
 It also distinguishes buffered results from idle sessions and checks transaction and pipeline states before and after recovery.
 It covers abandoned row and chunk streams, pool eviction, manual pipelines and the order of invalidation relative to exception propagation.

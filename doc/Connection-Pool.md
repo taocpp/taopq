@@ -550,6 +550,8 @@ Allow room under both limits for old and replacement connections to coexist.
 See [Recovery](Error-Handling.md#recovery) for when to discard a checkout and how to assess the outcome of an interrupted command.
 
 The pool checks new connections before lending them. It checks existing connections on return, before reuse and during [cleanup](#cleanup).
+After a [transport failure](Error-Handling.md#transport-failures), the native connection is already closed. The checkout still occupies a slot until its last owner releases it, including any transaction or attempt that retains it. The pool then discards it.
+
 It discards a connection if any of the following conditions hold.
 
 - The connection was marked with [`discard_on_return()`](#discard-on-return).

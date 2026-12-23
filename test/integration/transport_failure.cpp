@@ -1,0 +1,343 @@
+// Copyright (c) 2026 Daniel Frey and Dr. Colin Hirsch
+// Distributed under the Boost Software License, Version 1.0.
+// (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
+
+#include "utils/attempt.hpp"
+#include "utils/getenv.hpp"
+#include "utils/macros.hpp"
+#include "utils/run.hpp"
+
+#include <exception>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include <libpq-fe.h>
+
+#include <tao/pq.hpp>
+
+namespace
+{
+   enum class fault
+   {
+      none,
+      flush,
+      input,
+      separator
+   };
+
+   fault inject = fault::none;
+}  // namespace
+
+extern "C" auto taopq_test_flush( PGconn* c ) -> int
+{
+   if( inject == fault::flush ) {
+      inject = fault::none;
+      return -1;
+   }
+   return PQflush( c );
+}
+
+extern "C" auto taopq_test_consume( PGconn* c ) -> int
+{
+   if( inject == fault::input || inject == fault::separator ) {
+      inject = fault::none;
+      return 0;
+   }
+   return PQconsumeInput( c );
+}
+
+extern "C" auto taopq_test_busy( PGconn* c ) -> int
+{
+   // Make an already received result and its separator arrive separately.
+   if( inject == fault::separator ) {
+      return 1;
+   }
+   return PQisBusy( c );
+}
+
+namespace
+{
+   using namespace tao::pq;
+
+   template< typename E >
+   void expect( const auto& operation )
+   {
+      try {
+         (void)operation();
+      }
+      catch( const E& ) {
+         return;
+      }
+      TEST_FAILED;
+   }
+
+   void check_manual( connection_pool& pool, const fault failure )
+   {
+      auto c = pool.connection();
+      const auto pid = c->backend_pid();
+      const bool write = failure == fault::flush;
+      std::string events;
+      const auto logger = std::make_shared< tao::pq::log >();
+      auto& io = write ? logger->connection.flush : logger->connection.consume_input;
+      io.before = [ & ]( const auto& ) {
+         events += 'B';
+         expect< std::logic_error >( [ & ] { c->consume_input(); } );
+         TEST_ASSERT( c->is_open() );
+      };
+      io.result = [ & ]( const auto&, const int result ) {
+         TEST_ASSERT( result == ( write ? -1 : 0 ) );
+         events += 'R';
+      };
+      logger->connection.invalidated = [ & ]( const auto& source ) {
+         TEST_ASSERT( !source.underlying_raw_ptr() );
+         events += 'I';
+      };
+      c->set_log_handler( logger );
+      // Seed a real, localized libpq error without sending SQL.
+      TEST_ASSERT( PQsendQuery( c->underlying_raw_ptr(), nullptr ) == 0 );
+      const std::string native = c->error_message();
+      TEST_ASSERT( !native.empty() );
+      inject = failure;
+      try {
+         if( write ) {
+            (void)c->flush();
+         }
+         else {
+            c->consume_input();
+         }
+         TEST_FAILED;
+      }
+      catch( const connection_error& e ) {
+         const std::string_view message = e.what();
+         TEST_ASSERT( message.contains( write ? "PQflush" : "PQconsumeInput" ) );
+         TEST_ASSERT( message.contains( native ) );
+      }
+      TEST_ASSERT( inject == fault::none && events == "BRI" );
+      TEST_ASSERT( !c->is_open() && !c->underlying_raw_ptr() );
+      expect< connection_error >( [ & ] { return c->flush(); } );
+      expect< connection_error >( [ & ] { c->consume_input(); } );
+      c->close();
+      TEST_ASSERT( events == "BRI" );
+      c.reset();
+      TEST_ASSERT( pool.statistics().total() == 0 );
+      TEST_ASSERT( pool.connection()->backend_pid() != pid );
+   }
+
+   void check_disconnect( connection& c, connection& other )
+   {
+      int invalidations = 0;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.invalidated = [ & ]( const auto& ) { ++invalidations; };
+      c.set_log_handler( logger );
+      TEST_ASSERT( other.execute( "SELECT pg_terminate_backend($1)", c.backend_pid() ).as< bool >() );
+      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+      try {
+         while( true ) {
+            internal::wait_for_interest( { c.socket(), true, false }, deadline );
+            c.consume_input();
+         }
+      }
+      catch( const connection_error& e ) {
+         TEST_ASSERT( std::string_view( e.what() ).contains( "PQconsumeInput" ) );
+      }
+      TEST_ASSERT( invalidations == 1 && !c.underlying_raw_ptr() );
+   }
+
+   void check_query_disconnect( connection& c, connection& other )
+   {
+      const auto blocker = other.transaction();
+      blocker->execute( "SELECT pg_advisory_xact_lock(17424, $1::integer)", c.backend_pid() );
+      bool received = false;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.get_result.result = [ & ]( const auto&, const PGresult* r ) {
+         if( r && PQresultErrorField( r, PG_DIAG_SQLSTATE ) ) {
+            received = true;
+         }
+      };
+      c.set_log_handler( logger );
+      c.set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
+      const auto tr = c.direct();
+      tr->send( "SELECT pg_advisory_xact_lock(17424, pg_backend_pid())" );
+      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+      while( c.flush() ) {
+         internal::wait_for_interest( { c.socket(), true, true }, deadline );
+         c.consume_input();
+      }
+      TEST_ASSERT( blocker->execute( "SELECT pg_terminate_backend($1)", c.backend_pid() ).as< bool >() );
+      try {
+         while( !tr->try_get_result() ) {
+            internal::wait_for_interest( { c.socket(), true, false }, deadline );
+            c.consume_input();
+         }
+         TEST_FAILED;
+      }
+      catch( const admin_shutdown& e ) {
+         TEST_ASSERT( received && e.sqlstate == "57P01" && e.diagnostics.message_primary );
+      }
+      catch( const connection_error& ) {
+         // The transport can close before libpq delivers the server error.
+         TEST_ASSERT( !received );
+      }
+      TEST_ASSERT( !c.underlying_raw_ptr() );
+      blocker->rollback();
+   }
+
+   void check_failure( connection& c, const auto& operation )
+   {
+      int invalidations = 0;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.invalidated = [ & ]( const auto& ) { ++invalidations; };
+      c.set_log_handler( logger );
+      c.set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
+      operation( c );
+      TEST_ASSERT( inject == fault::none && invalidations == 1 && !c.underlying_raw_ptr() );
+   }
+
+   void advance( auto& attempt )
+   {
+      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+      while( !attempt.poll() ) {
+         if( inject != fault::separator ) {
+            internal::wait_for_interest( attempt.interest(), deadline );
+         }
+         TEST_ASSERT( PQgetCurrentTimeUSec() < deadline );
+      }
+   }
+
+   template< typename E >
+   void check_sql_error( connection& c, const std::string_view state, const auto& operation )
+   {
+      const auto logger = std::make_shared< tao::pq::log >();
+      bool received = false;
+      logger->connection.get_result.result = [ & ]( const auto&, const PGresult* r ) {
+         if( r && PQresultStatus( r ) == PGRES_FATAL_ERROR ) {
+            received = true;
+            inject = fault::separator;
+         }
+      };
+      c.set_log_handler( logger );
+      c.set_poll_callback( [ poll = c.poll_callback() ]( int fd, bool write, int timeout ) {
+         return inject == fault::separator ? poll::status::readable : poll( fd, write, timeout );
+      } );
+      try {
+         operation( c );
+         TEST_FAILED;
+      }
+      catch( const E& e ) {
+         TEST_ASSERT( e.sqlstate == state && e.diagnostics.message_primary );
+      }
+      TEST_ASSERT( received && inject == fault::none && !c.underlying_raw_ptr() );
+   }
+
+   void check_confirmed_commit( connection& c, const bool rejection )
+   {
+      const auto tr = c.transaction();
+      if( rejection ) {
+         tr->execute( "CREATE TEMP TABLE rejected (id integer UNIQUE DEFERRABLE INITIALLY DEFERRED)" );
+         tr->execute( "INSERT INTO rejected VALUES (1), (1)" );
+      }
+      std::string events;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.get_result.result = []( const auto&, const PGresult* r ) {
+         if( r ) {
+            inject = fault::separator;
+         }
+      };
+      logger->connection.invalidated = [ & ]( const auto& ) { events += 'I'; };
+      logger->transaction.commit_cleanup_failed = [ & ]( const auto& ) { events += 'C'; };
+      logger->transaction.commit_outcome_unknown = []( const auto& ) { TEST_FAILED; };
+      c.set_log_handler( logger );
+      auto attempt = tr->commit_start();
+      if( rejection ) {
+         expect< unique_violation >( [ & ] { advance( attempt ); } );
+      }
+      else {
+         advance( attempt );
+      }
+      TEST_ASSERT( events == "IC" && inject == fault::none && !tr->connection() && !c.underlying_raw_ptr() );
+   }
+
+   void run()
+   {
+      const auto info = internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+      const auto pool = connection_pool::create( info, { .max_connections = 1 } );
+      check_manual( *pool, fault::flush );
+      check_manual( *pool, fault::input );
+      check_disconnect( *pool->connection(), *connection::create( info ) );
+      check_query_disconnect( *pool->connection(), *connection::create( info ) );
+      check_confirmed_commit( *pool->connection(), false );
+      check_confirmed_commit( *pool->connection(), true );
+
+      check_failure( *pool->connection(), []( connection& c ) {
+         const auto tr = c.direct();
+         tr->send( "SELECT 1" );
+         inject = fault::flush;
+         expect< connection_error >( [ & ] { return c.flush(); } );
+         expect< connection_error >( [ & ] { return tr->try_get_result(); } );
+      } );
+      check_failure( *pool->connection(), []( connection& c ) {
+         inject = fault::input;
+         expect< connection_error >( [ & ] { c.get_notifications(); } );
+      } );
+      check_failure( *pool->connection(), []( connection& c ) {
+         auto attempt = c.prepare_start( "transport", "SELECT 1" );
+         inject = fault::flush;
+         expect< connection_error >( [ & ] { return attempt.poll(); } );
+         expect< std::logic_error >( [ & ] { return attempt.interest(); } );
+      } );
+      check_failure( *pool->connection(), []( connection& c ) {
+         auto reader = table_reader::start( c.direct(), "COPY (SELECT 1) TO STDOUT" );
+         inject = fault::input;
+         expect< connection_error >( [ & ] { return reader.poll(); } );
+         expect< std::logic_error >( [ & ] { return reader.interest(); } );
+      } );
+      check_failure( *pool->connection(), []( connection& c ) {
+         const auto tr = internal::complete_attempt( c.transaction_start() );
+         auto attempt = tr->commit_start();
+         inject = fault::flush;
+         try {
+            (void)attempt.poll();
+            TEST_FAILED;
+         }
+         catch( const transaction_outcome_unknown& e ) {
+            expect< connection_error >( [ & ] { std::rethrow_if_nested( e ); } );
+         }
+      } );
+
+      check_sql_error< division_by_zero >( *pool->connection(), "22012", []( connection& c ) { c.execute( "SELECT 1 / 0" ); } );
+      check_sql_error< undefined_table >( *pool->connection(), "42P01", []( connection& c ) {
+         auto attempt = c.prepare_start( "transport", "SELECT * FROM pg_catalog.taopq_missing_relation" );
+         advance( attempt );
+      } );
+      check_sql_error< division_by_zero >( *pool->connection(), "22012", []( connection& c ) {
+         const auto tr = c.direct();
+         tr->send( "SELECT 1 / 0" );
+         const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+         while( !tr->try_get_result() ) {
+            if( inject == fault::none ) {
+               internal::wait_for_interest( { c.socket(), true, c.flush() }, deadline );
+            }
+            c.consume_input();
+         }
+      } );
+      check_sql_error< division_by_zero >( *pool->connection(), "22012", []( connection& c ) {
+         auto reader = table_reader::start( c.direct(), "COPY (SELECT 1 / 0) TO STDOUT" );
+         advance( reader );
+         const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+         while( !reader.try_drain() ) {
+            if( inject != fault::separator ) {
+               internal::wait_for_interest( reader.interest(), deadline );
+            }
+            TEST_ASSERT( PQgetCurrentTimeUSec() < deadline );
+         }
+      } );
+   }
+}  // namespace
+
+auto main() -> int
+{
+   return tao::pq::internal::run_test( run );
+}

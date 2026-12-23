@@ -221,6 +221,7 @@ namespace tao::pq
 
       void wait( const bool wait_for_write, const internal::deadline end );
       void invalidate() noexcept;
+      [[noreturn]] void throw_connection_error( std::string_view operation, const PGresult* result );
       void cancel();
 
       enum class notification_delivery
@@ -243,8 +244,8 @@ namespace tao::pq
       void dispatch_notices( std::span< const pq::notice > notices ) const noexcept;
       void check_not_dispatching() const;
       [[nodiscard]] auto is_busy_impl() const -> bool;
-      [[nodiscard]] auto flush_impl() -> bool;
-      void consume_input_impl();
+      [[nodiscard]] auto flush_impl( const PGresult* pending = nullptr ) -> bool;
+      void consume_input_impl( const PGresult* pending = nullptr );
       void dispatch_notifications( notification_delivery mode );
 
       // Without a deadline pointer, return false instead of waiting. A null result on success is a separator.

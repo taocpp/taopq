@@ -8,6 +8,7 @@ Choose a more specific handler when your application can respond to that failure
 | Failure | Exception to catch |
 |---|---|
 | Connection establishment fails without a SQLSTATE | `tao::pq::connection_error` |
+| libpq reports a failed flush or input read without a retained server error | [`tao::pq::connection_error`](#transport-failures) |
 | PostgreSQL reports SQLSTATE class `08` | `tao::pq::connection_exception` |
 | PostgreSQL reports [query cancellation](Connection.md#query-cancellation) (SQLSTATE `57014`) | `tao::pq::query_canceled` on the thread processing the result |
 | Native cancellation request fails | `tao::pq::error` on the thread sending the request |
@@ -437,6 +438,18 @@ This type derives directly from `tao::pq::error`. Use `what()` for the message.
 
 PostgreSQL errors in SQLSTATE class `08` derive from `tao::pq::connection_exception`, which derives from `tao::pq::sql_error`.
 For example, SQLSTATE `08006` throws `tao::pq::connection_failure`. A reported `08000` throws `tao::pq::connection_exception` itself.
+
+### Transport failures
+
+When `PQflush()` returns `-1` or `PQconsumeInput()` returns `0`, taoPQ closes the connection and throws `tao::pq::connection_error` with the failing operation and any available libpq message.
+This includes manual event-loop I/O, notification reads and the same I/O inside synchronous operations and nonblocking attempts.
+Previously a failed flush threw the less specific `tao::pq::error`, and manual I/O could leave the native handle attached.
+
+If taoPQ has already received a server error with a valid SQLSTATE for the response it is finishing, it preserves the typed exception and structured diagnostics when further I/O fails. The connection is still closed.
+libpq can defer a write error to receive a more informative server response. Continue reading results after a successful flush. taoPQ does not issue extra reads to search for diagnostics after an explicit I/O failure.
+
+Check `is_open()` before attempting recovery. A complete SQL error response can leave the connection usable, and a rejected operation such as sending a second command with pending results can throw `connection_error` without closing it.
+Failures from the default operating-system polling function still raise `network_error`. Application polling exceptions and [commit outcomes](#taopqtransaction_outcome_unknown) retain their existing handling.
 
 ### Migrating connection error handlers
 

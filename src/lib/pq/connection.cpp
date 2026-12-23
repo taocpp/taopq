@@ -492,6 +492,35 @@ namespace tao::pq
       }
    }
 
+   namespace
+   {
+      // A server error may arrive before the end of its response. A subsequent
+      // transport failure must not replace its SQLSTATE with a local error.
+      void throw_server_error( const PGresult* result )
+      {
+         if( result && PQresultStatus( result ) == PGRES_FATAL_ERROR ) {
+            const auto* state = PQresultErrorField( result, PG_DIAG_SQLSTATE );
+            if( state && internal::is_valid_sqlstate( state ) ) {
+               internal::throw_sqlstate( result );
+            }
+         }
+      }
+   }  // namespace
+
+   [[noreturn]] void connection::throw_connection_error( const std::string_view operation, const PGresult* result )
+   {
+      try {
+         throw_server_error( result ? result : m_partial_result.get() );
+         const auto* message = m_pgconn ? error_message() : "connection closed";
+         throw pq::connection_error( std::format( "{} failed: {}", operation, message && *message ? message : "no diagnostic available" ) );
+      }
+      catch( ... ) {
+         // Even failure to allocate the diagnostic must close the session.
+         invalidate();
+         throw;
+      }
+   }
+
    auto connection::get_result( const internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >
    {
       std::unique_ptr< PGresult, decltype( &PQclear ) > result( nullptr, &PQclear );
@@ -642,6 +671,10 @@ namespace tao::pq
       try {
          std::unique_ptr< PGresult, decltype( &PQclear ) > extra( nullptr, &PQclear );
          while( read_result( extra, end ) ) {
+            if( !is_open() ) {
+               throw_server_error( result.get() );
+               throw_connection_error( "PQgetResult()", extra.get() );
+            }
             if( !extra ) {
                return true;
             }
@@ -654,6 +687,14 @@ namespace tao::pq
             result = std::move( extra );
          }
          return false;
+      }
+      catch( const pq::connection_error& ) {
+         // During a synchronous wait the caller owns the provisional result.
+         if( !m_pgconn ) {
+            throw_server_error( result.get() );
+         }
+         invalidate();
+         throw;
       }
       catch( ... ) {
          invalidate();
@@ -1138,9 +1179,17 @@ namespace tao::pq
       return flush_impl();
    }
 
-   auto connection::flush_impl() -> bool
+   auto connection::flush_impl( const PGresult* pending ) -> bool
    {
-      const auto result = internal::connection_log( m_log ).call( &events::flush, *this, [ & ] { return PQflush( m_pgconn.get() ); } );
+      if( !m_pgconn ) {
+         throw_connection_error( "PQflush()", pending );
+      }
+      const auto result = internal::connection_log( m_log ).call( &events::flush, *this, [ & ] {
+         if( !m_pgconn ) {
+            throw_connection_error( "PQflush()", pending );
+         }
+         return PQflush( m_pgconn.get() );
+      } );
       switch( result ) {
          case 0:
             return false;
@@ -1149,7 +1198,7 @@ namespace tao::pq
             return true;
 
          default:
-            throw pq::error( std::format( "PQflush() failed: {}", error_message() ) );
+            throw_connection_error( "PQflush()", pending );
       }
    }
 
@@ -1160,17 +1209,20 @@ namespace tao::pq
       consume_input_impl();
    }
 
-   void connection::consume_input_impl()
+   void connection::consume_input_impl( const PGresult* pending )
    {
+      if( !m_pgconn ) {
+         throw_connection_error( "PQconsumeInput()", pending );
+      }
       try {
-         const auto result = internal::connection_log( m_log ).call( &events::consume_input, *this, [ this ] {
+         const auto result = internal::connection_log( m_log ).call( &events::consume_input, *this, [ this, pending ] {
             if( !m_pgconn ) {
-               throw pq::connection_error( "connection closed before consuming input" );
+               throw_connection_error( "PQconsumeInput()", pending );
             }
             return receive( [ this ] { return PQconsumeInput( m_pgconn.get() ); } );
          } );
          if( result == 0 ) {
-            throw pq::connection_error( error_message() );
+            throw_connection_error( "PQconsumeInput()", pending );
          }
       }
       catch( ... ) {

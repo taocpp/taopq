@@ -110,20 +110,13 @@ namespace tao::pq
                   throw connection_error( "connection closed during prepared statement command" );
                }
                if( m_write ) {
-                  m_write = c->flush_impl();
+                  m_write = c->flush_impl( m_result.get() );
                }
                if( !advance() ) {
-                  c->consume_input_impl();
+                  c->consume_input_impl( m_result.get() );
                   if( !advance() ) {
                      return { nullptr, &PQclear };
                   }
-               }
-               // libpq can report a failed connection through a fatal result.
-               if( !c->is_open() ) {
-                  if( PQresultStatus( m_result.get() ) == PGRES_FATAL_ERROR ) {
-                     throw_sqlstate( m_result.get() );
-                  }
-                  throw connection_error( "connection lost during prepared statement command" );
                }
             }
             catch( ... ) {
