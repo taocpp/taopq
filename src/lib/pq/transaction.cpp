@@ -472,7 +472,7 @@ namespace tao::pq
          void reset() noexcept
          {
             const auto tr = std::move( m_tr );
-            tr->connection()->m_transaction_control = false;
+            tr->connection()->m_operation_active = false;
             tr->v_reset();
          }
 
@@ -544,7 +544,7 @@ namespace tao::pq
          explicit transaction_operation( const std::shared_ptr< transaction >& tr ) noexcept
             : m_tr( tr )
          {
-            tr->connection()->m_transaction_control = true;
+            tr->connection()->m_operation_active = true;
          }
 
          ~transaction_operation()
@@ -633,7 +633,7 @@ namespace tao::pq
                invalidate();
             }
             if( m_start ) {
-               c->m_transaction_control = false;
+               c->m_operation_active = false;
                return std::move( m_tr );
             }
             const auto tr = m_tr;

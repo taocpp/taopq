@@ -44,6 +44,7 @@
 #include <tao/pq/pipeline_status.hpp>
 #include <tao/pq/poll.hpp>
 #include <tao/pq/prepared.hpp>
+#include <tao/pq/prepared_attempt.hpp>
 #include <tao/pq/result.hpp>
 #include <tao/pq/result_status.hpp>
 #include <tao/pq/statement_type.hpp>
@@ -81,6 +82,7 @@ namespace tao::pq
       friend class transaction;
       friend class transaction_base;
 
+      friend class internal::prepared_operation;
       friend class internal::transaction_operation;
       friend class internal::callback_guard;
       friend class internal::autocommit_transaction;
@@ -105,7 +107,7 @@ namespace tao::pq
       mutable bool m_dispatching = false;
       bool m_polling = false;
       bool m_nonblocking_read = false;
-      bool m_transaction_control = false;
+      bool m_operation_active = false;
       // The command result can precede a late error and the response separator.
       std::unique_ptr< PGresult, decltype( &PQclear ) > m_partial_result{ nullptr, &PQclear };
       PQnoticeReceiver m_default_receiver = nullptr;
@@ -237,13 +239,22 @@ namespace tao::pq
       [[nodiscard]] auto advance_response( std::unique_ptr< PGresult, decltype( &PQclear ) >& result, const internal::deadline* end ) -> bool;
       [[nodiscard]] auto get_result( const internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
       [[nodiscard]] auto get_synchronous_result( internal::deadline end, const char* missing ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
-      auto prepare_impl( prepared id, const char* statement ) -> prepared;
-      [[nodiscard]] auto describe_impl( prepared id ) -> result;
-      void deallocate_impl( prepared id );
+
+      enum class prepared_command
+      {
+         prepare,
+         describe,
+         deallocate
+      };
+
+      void check_prepared_command( const prepared& id ) const;
+      void send_prepared_command( prepared_command command, const prepared& id, const char* statement = nullptr );
+      [[nodiscard]] auto start_prepared_command( prepared_command command, prepared id, const char* statement = nullptr ) -> std::shared_ptr< internal::prepared_operation >;
+      auto execute_prepared_command( prepared_command command, const prepared& id, const char* statement = nullptr ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
+
       [[nodiscard]] auto ssl_attribute_impl( const char* name ) const -> std::optional< std::string >;
       [[nodiscard]] auto parameter_status_impl( const char* name ) const -> std::optional< std::string >;
       [[nodiscard]] auto password_impl( const char* passwd, const char* user, const char* algorithm ) -> std::string;
-      auto finish_prepared_command( int sent, internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
       void finish_response( std::unique_ptr< PGresult, decltype( &PQclear ) >& result, internal::deadline end );
       void consume_empty_result( const internal::deadline end );
 
@@ -494,29 +505,61 @@ namespace tao::pq
       {
          const auto sql = internal::checked_text( statement );
          // Moving from the name could invalidate SQL borrowed from the same string.
-         return prepare_impl( prepared( name ), sql.c_str() );
+         prepared id( name );
+         execute_prepared_command( prepared_command::prepare, id, sql.c_str() );
+         return id;
       }
 
       template< text_type T >
       [[nodiscard]] auto describe( T&& name ) -> result
       {
-         return describe_impl( prepared( name ) );
+         return pq::result( execute_prepared_command( prepared_command::describe, prepared( name ) ).release() );
       }
 
       [[nodiscard]] auto describe( const prepared& id ) -> result
       {
-         return describe_impl( id );
+         return pq::result( execute_prepared_command( prepared_command::describe, prepared( id ) ).release() );
       }
 
       template< text_type T >
       void deallocate( T&& name )
       {
-         deallocate_impl( prepared( name ) );
+         execute_prepared_command( prepared_command::deallocate, prepared( name ) );
       }
 
       void deallocate( const prepared& id )
       {
-         deallocate_impl( id );
+         execute_prepared_command( prepared_command::deallocate, prepared( id ) );
+      }
+
+      template< text_type N, text_type T >
+      [[nodiscard]] auto prepare_start( N&& name, T&& statement ) -> prepare_attempt
+      {
+         // A send callback may change the SQL or the storage it shares with the name.
+         const std::string sql( internal::checked_text_view( statement ) );
+         return prepare_attempt( start_prepared_command( prepared_command::prepare, prepared( name ), sql.c_str() ) );
+      }
+
+      template< text_type T >
+      [[nodiscard]] auto describe_start( T&& name ) -> describe_attempt
+      {
+         return describe_attempt( start_prepared_command( prepared_command::describe, prepared( name ) ) );
+      }
+
+      [[nodiscard]] auto describe_start( const prepared& id ) -> describe_attempt
+      {
+         return describe_attempt( start_prepared_command( prepared_command::describe, id ) );
+      }
+
+      template< text_type T >
+      [[nodiscard]] auto deallocate_start( T&& name ) -> deallocate_attempt
+      {
+         return deallocate_attempt( start_prepared_command( prepared_command::deallocate, prepared( name ) ) );
+      }
+
+      [[nodiscard]] auto deallocate_start( const prepared& id ) -> deallocate_attempt
+      {
+         return deallocate_attempt( start_prepared_command( prepared_command::deallocate, id ) );
       }
 
       template< statement_type S, parameter_type... As >

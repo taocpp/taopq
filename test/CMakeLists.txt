@@ -73,6 +73,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     pipeline_mode
     pool_allocation
     prepared
+    prepared_attempt
     recovery
     result
     retry_transaction

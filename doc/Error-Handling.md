@@ -193,7 +193,8 @@ PostgreSQL can report a failure after an operation has started or after some row
 
 | Operation | Where to catch the exception |
 |---|---|
-| Ordinary or prepared statements | `prepare()` for preparation errors, `execute()` for synchronous execution errors |
+| Ordinary or prepared statements | `prepare()` for synchronous preparation errors, `execute()` for synchronous execution errors |
+| [Nonblocking prepared statement management](Connection.md#nonblocking-prepared-statement-management) | The start method for validation or submission failures, `poll()` for server errors and failures reading the response |
 | [Separate sends, streaming and pipelines](Transaction.md#statement-execution) | `get_result()` for the failing statement, even after earlier rows or chunks succeeded |
 | [COPY](Bulk-Transfer.md) | The reader or writer constructor, a read through the end of the stream, `table_writer::commit()` or an earlier server error surfaced by [`table_writer::abort()`](Bulk-Transfer.md#aborting-copy-and-handling-errors) |
 | [Deferred constraints](Transaction.md#committing-a-transaction) | `transaction::commit()` for an explicit commit. In autocommit mode, `execute()`, the final `get_result()` or COPY completion can report the failure |

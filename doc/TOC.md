@@ -36,6 +36,7 @@
   * [Quoting Identifiers](Connection.md#quoting-identifiers)
   * [Prepared Statements](Connection.md#prepared-statements)
     * [Describing Prepared Statements](Connection.md#describing-prepared-statements)
+    * [Nonblocking Prepared Statement Management](Connection.md#nonblocking-prepared-statement-management)
     * [Manually Prepared Statements](Connection.md#manually-prepared-statements)
   * [Checking Status](Connection.md#checking-status)
   * [Thread Safety](Connection.md#thread-safety)

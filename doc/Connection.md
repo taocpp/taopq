@@ -250,6 +250,19 @@ namespace tao::pq
 
       void deallocate( const prepared& id );
 
+      template< text_type N, text_type T >
+      [[nodiscard]] auto prepare_start( N&& name, T&& statement ) -> prepare_attempt;
+
+      template< text_type T >
+      [[nodiscard]] auto describe_start( T&& name ) -> describe_attempt;
+
+      [[nodiscard]] auto describe_start( const prepared& id ) -> describe_attempt;
+
+      template< text_type T >
+      [[nodiscard]] auto deallocate_start( T&& name ) -> deallocate_attempt;
+
+      [[nodiscard]] auto deallocate_start( const prepared& id ) -> deallocate_attempt;
+
       // direct statement execution
       template< statement_type S, parameter_type... As >
       auto execute( S&& statement, As&&... as ) -> result;
@@ -644,6 +657,61 @@ Each call sends one [Describe request](https://www.postgresql.org/docs/17/libpq-
 taoPQ does not cache descriptions or issue implicit requests during preparation or execution.
 Finish any pending command before calling `describe()`. A missing statement raises `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`).
 As with other server errors, this can leave an explicit transaction in need of rollback.
+
+### Nonblocking Prepared Statement Management
+
+For an [event loop](#event-loop), start an operation on the connection and drive the returned move-only attempt.
+The arguments follow the same text and identifier rules as the synchronous methods above.
+Each attempt exposes `socket() const`, `wait_for_write() const` and `poll()`. Include `<tao/pq.hpp>` for all three types.
+
+| Start on the connection | Attempt | Return type of `poll()` |
+| --- | --- | --- |
+| `prepare_start(name, sql)` | `prepare_attempt` | `std::optional<tao::pq::prepared>` |
+| `describe_start(name_or_id)` | `describe_attempt` | `std::optional<tao::pq::result>` |
+| `deallocate_start(name_or_id)` | `deallocate_attempt` | `bool` |
+
+Call `poll()` immediately. An empty optional or `false` means the operation is incomplete.
+Watch the borrowed socket for reading and additionally for writing when `wait_for_write()` returns true. Poll again on either event.
+The attempt flushes output and consumes input internally. It waits for the complete response before returning the identifier, description or `true`.
+
+```c++
+auto attempt = connection->prepare_start( "lookup", "SELECT $1::integer AS id" );
+std::optional< tao::pq::prepared > id;
+while( !( id = attempt.poll() ) ) {
+   wait_for_socket( attempt.socket(), true, attempt.wait_for_write(), deadline );
+}
+
+// Execute on this session with tr->send( *id, 42 ) and tr->try_get_result().
+
+auto close = connection->deallocate_start( *id );
+while( !close.poll() ) {
+   wait_for_socket( close.socket(), true, close.wait_for_write(), deadline );
+}
+```
+
+The [runnable example](../example/event_loop/main.cpp) defines `wait_for_socket()`, checks the description and executes the statement in a transaction.
+The application supplies the deadline. The attempts never wait for socket readiness or use the connection timeout or polling callback.
+Logging, notice and notification callbacks still run synchronously.
+
+**Ownership.** The start methods copy the name, including from an rvalue or a `prepared` identifier.
+`prepare_start()` also copies the SQL for submission so a logging callback can change the caller's storage safely.
+No caller-supplied text is borrowed after the start method returns.
+The attempt keeps the connection, pool checkout and current transaction or savepoint alive until completion.
+Keep your own connection or transaction reference to execute the statement afterwards. The returned identifier owns only its name.
+The returned description owns an independent metadata snapshot.
+
+**Exclusive access.** These operations work inside transactions and savepoints. Finish pending results and exit pipeline mode first.
+While an attempt is active, other protocol operations on the same connection throw `std::logic_error`. This includes transaction control, manual I/O and explicit notification processing.
+You can inspect metadata, change handlers or timeouts, use an existing cancellation handle or call `close()` outside callbacks.
+Recursive polling from a callback throws `std::logic_error` and leaves the outer poll in progress. Native libpq access bypasses these checks.
+
+**Completion and failure.** Moving transfers ownership. Success and terminal exceptions consume the attempt.
+Using a moved-from or consumed attempt throws `std::logic_error`.
+
+* Invalid arguments, pipeline mode and local allocation failures before submission leave existing work untouched. A closed connection or pending query results raise `connection_error`. You can still read a pending query through its original owner.
+* A fully consumed server error raises the usual [SQLSTATE exception](Error-Handling.md). The connection remains usable, subject to rollback of an aborted transaction. Describing a missing statement fails and deallocating a missing statement succeeds.
+* A communication failure, missing result or malformed response closes the connection. Destroying or overwriting an unfinished attempt also closes it without waiting, even if the server may have completed the command.
+* If completion releases the last owner of a database transaction or savepoint, taoPQ closes the connection to avoid a blocking automatic rollback. Keep the transaction alive and [finish it explicitly](Transaction.md#nonblocking-transaction-control).
 
 ### Manually Prepared Statements
 
@@ -1149,7 +1217,7 @@ If the exception owns the connection, the pool must still wait until all copies 
 
 ## Event Loop
 
-The [runnable example](../example/event_loop/main.cpp) connects, starts a transaction, runs a parameterized query and commits under one deadline. It attempts rollback if the query fails.
+The [runnable example](../example/event_loop/main.cpp) connects, prepares and describes a statement, executes it in a transaction, commits and deallocates the statement under one deadline. It attempts rollback if the query fails.
 It uses `PQsocketPoll()` as the external wait. In an application, register the socket interests and timer with your event loop instead.
 The socket is borrowed. Never close it yourself. Remove registrations before closing or releasing the connection.
 
@@ -1196,8 +1264,9 @@ For graceful cancellation, drive a [nonblocking cancellation attempt](#nonblocki
 For a hard deadline, [close the connection](#closing-a-connection). Closing it cannot establish whether a write took effect.
 
 For [nonblocking transaction control](Transaction.md#nonblocking-transaction-control), use `transaction_start()`, `subtransaction_start()`, `commit_start()` and `rollback_start()`.
-These attempts handle socket I/O internally. Call their `poll()` immediately and on each readiness event.
-Pool checkout, synchronous transaction methods, prepared statement management, COPY and automatic database transaction rollback can still wait.
+For [nonblocking prepared statement management](#nonblocking-prepared-statement-management), use `prepare_start()`, `describe_start()` and `deallocate_start()`.
+Both groups of attempts handle socket I/O internally. Call their `poll()` immediately and on each readiness event.
+Pool checkout, synchronous transaction and prepared statement methods, COPY and automatic database transaction rollback can still wait.
 For an event-driven autocommit query, use a direct transaction and keep it alive until the response is complete.
 If a callback releases the last owner of a database transaction during `try_get_result()`, taoPQ closes the connection to avoid a blocking destructor rollback.
 
@@ -1397,7 +1466,7 @@ Each callback receives a const reference to the object named by its group. For e
 | Callback | When it runs |
 | --- | --- |
 | `connection.timeout` | The wait times out, just before taoPQ closes the connection. |
-| `connection.invalidated` | taoPQ has closed the connection after an explicit `close()`, timeout, interrupted synchronous command, abandoned direct query, unexpected nonblocking COPY response, uncertain commit or failed cleanup. |
+| `connection.invalidated` | taoPQ has closed the connection after an explicit `close()`, timeout, interrupted synchronous command, abandoned direct query or unfinished attempt, unexpected nonblocking COPY response, uncertain commit or failed cleanup. |
 | `transaction.commit_rolled_back` | PostgreSQL returns a `ROLLBACK` command tag for `COMMIT`, before `commit()` throws `tao::pq::commit_rolled_back`. |
 | `transaction.commit_outcome_unknown` | taoPQ cannot determine the outcome of `COMMIT`, including when an unfinished commit attempt is abandoned before confirmation. |
 | `transaction.commit_cleanup_failed` | The outcome is known, but draining the response failed or the connection did not return to idle. |

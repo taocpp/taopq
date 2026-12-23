@@ -9,6 +9,7 @@
 #include <iostream>
 #include <memory>
 #include <stdexcept>
+#include <utility>
 
 #include <libpq-fe.h>
 
@@ -40,10 +41,10 @@ namespace
       }
    }
 
-   auto query( tao::pq::transaction& tr, const pg_usec_time_t deadline ) -> int
+   auto query( tao::pq::transaction& tr, const tao::pq::prepared& id, const pg_usec_time_t deadline ) -> int
    {
       auto& c = *tr.connection();
-      tr.send( "SELECT $1::integer + $2::integer", 19, 23 );
+      tr.send( id, 19, 23 );
       while( true ) {
          const bool write = c.flush();
          if( auto result = tr.try_get_result() ) {
@@ -57,12 +58,11 @@ namespace
       }
    }
 
-   auto begin( tao::pq::connection& c, const pg_usec_time_t deadline ) -> std::shared_ptr< tao::pq::transaction >
+   auto read_prepared_response( auto attempt, const pg_usec_time_t deadline )
    {
-      auto attempt = c.transaction_start();
       while( true ) {
-         if( auto tr = attempt.poll() ) {
-            return tr;
+         if( auto value = attempt.poll() ) {
+            return std::move( *value );
          }
          wait_for_socket( attempt.socket(), true, attempt.wait_for_write(), deadline );
       }
@@ -83,11 +83,15 @@ namespace
       }
    }
 
-   auto run_query( tao::pq::connection& c, const pg_usec_time_t deadline ) -> int
+   auto run_query( tao::pq::connection& c, const tao::pq::prepared& id, const pg_usec_time_t deadline ) -> int
    {
-      const auto tr = begin( c, deadline );
+      auto start = c.transaction_start();
+      std::shared_ptr< tao::pq::transaction > tr;
+      while( !( tr = start.poll() ) ) {
+         wait_for_socket( start.socket(), true, start.wait_for_write(), deadline );
+      }
       try {
-         const auto answer = query( *tr, deadline );
+         const auto answer = query( *tr, id, deadline );
          finish( c, tr->commit_start(), deadline );
          return answer;
       }
@@ -111,7 +115,16 @@ auto main() -> int
    try {
       const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
       const auto connection = connect_to_database( deadline );
-      const auto answer = run_query( *connection, deadline );
+      const auto id = read_prepared_response( connection->prepare_start( "sum_int", "SELECT $1::integer + $2::integer" ), deadline );
+      const auto description = read_prepared_response( connection->describe_start( id ), deadline );
+      if( description.parameters() != 2 || description.columns() != 1 || description.type( 0 ) != tao::pq::oid::int4 ) {
+         throw std::runtime_error( "unexpected prepared statement metadata" );
+      }
+      const auto answer = run_query( *connection, id, deadline );
+      auto close = connection->deallocate_start( id );
+      while( !close.poll() ) {
+         wait_for_socket( close.socket(), true, close.wait_for_write(), deadline );
+      }
       std::cout << answer << '\n';
       return answer == 42 ? EXIT_SUCCESS : EXIT_FAILURE;
    }

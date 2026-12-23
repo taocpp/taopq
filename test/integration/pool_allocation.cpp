@@ -5,6 +5,7 @@
 #include "utils/connection_parameters.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
+#include "utils/prepared_attempt.hpp"
 #include "utils/transaction_attempt.hpp"
 
 #include <cstddef>
@@ -149,7 +150,11 @@ namespace
    {
       // Fail each allocation up to the send, including preparation of cleanup SQL.
       const auto log = std::make_shared< tao::pq::log >();
-      log->connection.send_query.before = []( const auto&... ) { allocations_before_failure = -1; };
+      const auto stop = []( const auto&... ) { allocations_before_failure = -1; };
+      log->connection.send_query.before = stop;
+      log->connection.send_prepare.before = stop;
+      log->connection.send_describe_prepared.before = stop;
+      log->connection.send_close_prepared.before = stop;
       c.set_log_handler( log );
       const auto construct = [ & ]( const auto& create, const auto expected ) {
          for( int i = 0;; ++i ) {
@@ -164,6 +169,10 @@ namespace
          }
       };
       const auto parent = construct( [ & ] { return c.transaction( tao::pq::isolation_level::serializable ); }, tao::pq::transaction_status::idle );
+      using tao::pq::internal::complete_prepared_attempt;
+      const auto id = complete_prepared_attempt( construct( [ & ] { return c.prepare_start( "a_long_prepared_statement_name", "SELECT $1::integer AS a_long_column_name" ); }, tao::pq::transaction_status::in_transaction ) );
+      TEST_ASSERT( complete_prepared_attempt( construct( [ & ] { return c.describe_start( id ); }, tao::pq::transaction_status::in_transaction ) ).parameters() == 1 );
+      complete_prepared_attempt( construct( [ & ] { return c.deallocate_start( id ); }, tao::pq::transaction_status::in_transaction ) );
       const auto child = construct( [ & ] { return parent->subtransaction(); }, tao::pq::transaction_status::in_transaction );
       child->rollback();
       using tao::pq::internal::complete_transaction_attempt;
