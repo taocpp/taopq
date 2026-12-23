@@ -22,6 +22,7 @@
 #include <tao/pq/internal/parameter_traits_helper.hpp>
 #include <tao/pq/null.hpp>
 #include <tao/pq/oid.hpp>
+#include <tao/pq/text_type.hpp>
 
 namespace tao::pq
 {
@@ -44,6 +45,9 @@ namespace tao::pq
       void format_floating_point( std::span< char > buffer, T value );
 
       template< typename T >
+      concept character_pointer = std::same_as< T, const char* > || std::same_as< T, char* >;
+
+      template< typename T >
       concept parameter_type_has_element = requires( const parameter_traits< std::decay_t< T > >& t, std::string& s ) {
          { t.template element< 0 >( s ) } -> std::same_as< void >;
       };
@@ -51,7 +55,7 @@ namespace tao::pq
    }  // namespace internal
 
    template< typename T >
-   concept parameter_type_direct = requires( const parameter_traits< std::decay_t< T > >& t, std::string& s ) {
+   concept parameter_type_direct = ( !internal::character_pointer< std::decay_t< T > > || text_type< T > ) && requires( const parameter_traits< std::decay_t< T > >& t, std::string& s ) {
       { parameter_traits< std::decay_t< T > >::columns } -> std::same_as< const std::size_t& >;
       { parameter_traits< std::decay_t< T > >::self_contained } -> std::same_as< const bool& >;
       { t.template type< 0 >() } -> std::same_as< oid >;
@@ -177,11 +181,22 @@ namespace tao::pq
       }
    };
 
-   template<>
-   struct parameter_traits< const char* >
+   template< internal::character_pointer P >
+   struct parameter_traits< P >
       : internal::char_pointer_helper
    {
-      using internal::char_pointer_helper::char_pointer_helper;
+      // Deduce the original argument before array-to-pointer conversion.
+      template< text_type T >
+         requires std::is_bounded_array_v< std::remove_reference_t< T > >
+      explicit parameter_traits( T&& buffer )
+         : internal::char_pointer_helper( internal::checked_c_str( buffer ) )
+      {}
+
+      template< text_type T >
+         requires std::is_pointer_v< std::remove_reference_t< T > >
+      explicit parameter_traits( T&& pointer ) noexcept
+         : internal::char_pointer_helper( pointer )
+      {}
 
       template< std::size_t I >
       void element( std::string& data ) const

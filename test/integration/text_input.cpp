@@ -167,6 +167,69 @@ namespace
       TEST_ASSERT( forward_query( conn.prepare( "forwarded", "SELECT 42" ) ).as< int >() == 42 );
    }
 
+   void check_character_parameters( connection& conn )
+   {
+      const auto sql = "SELECT $1::text";
+      const auto id = conn.prepare( "character_parameter", sql );
+      const char padded[ 8 ] = "abc";
+      const char unterminated[] = { 'a', 'b', 'c' };
+      char incomplete[] = { 'a', 'b', 'c' };
+      char buffer[ 16 ] = "abc";
+      char trailing[] = "abc\0ignored";
+      const char* pointer = "abc\0ignored";
+      char* missing = nullptr;
+
+      const auto tr = conn.transaction();
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.send_query.before = []( const auto&... ) { TEST_FAILED; };
+      logger->connection.send_query_prepared.before = []( const auto&... ) { TEST_FAILED; };
+      conn.set_log_handler( logger );
+      check_invalid( [ & ] { tr->execute( sql, "\0" ); } );
+      check_invalid( [ & ] { tr->execute( sql, "abc\0" ); } );
+      check_invalid( [ & ] { tr->execute( id, "abc\0secret" ); } );
+      check_invalid( [ & ] { tr->execute( id, padded ); } );
+      check_invalid( [ & ] { tr->execute( sql, unterminated ); } );
+      check_invalid( [ & ] { tr->send( id, incomplete ); } );
+      check_invalid( [ & ] { tr->execute( sql, std::as_const( buffer ) ); } );
+      check_invalid( [ & ] { tr->execute( sql, std::tie( padded ) ); } );
+      check_invalid( [ & ] { tr->execute( sql, std::pair< int, decltype( incomplete )& >( 1, incomplete ) ); } );
+      conn.reset_log_handler();
+
+      TEST_ASSERT( tr->execute( sql, pointer ).as< std::string >() == "abc" );
+      TEST_ASSERT( tr->execute( id, buffer ).as< std::string >() == "abc" );
+      TEST_ASSERT( tr->execute( sql, trailing ).as< std::string >() == "abc" );
+      TEST_ASSERT( tr->execute( sql, std::string_view( unterminated, 3 ) ).as< std::string >() == "abc" );
+      TEST_ASSERT( tr->execute( id, missing ).is_null( 0, 0 ) );
+      char empty[ 8 ] = {};
+      TEST_ASSERT( tr->execute( sql, empty ).as< std::string >().empty() );
+
+      parameter< 3 > params( buffer );
+      check_invalid( [ & ] { params.bind( incomplete ); } );
+      check_invalid( [ & ] { params.reset( buffer, "abc\0secret" ); } );
+      check_invalid( [ & ] { params.bind( std::tie( unterminated ) ); } );
+      TEST_ASSERT( tr->execute( "SELECT $1::text = $2::text", params, buffer ).as< bool >() );
+      params.bind( std::tie( buffer, missing ) );
+      buffer[ 0 ] = 'x';
+      TEST_ASSERT( tr->execute( "SELECT $1::text = 'abc' AND $2::text = 'abc' AND $3::text IS NULL", params ).as< bool >() );
+
+      const auto pipeline = tr->pipeline();
+      check_invalid( [ & ] { pipeline->send( id, "abc\0secret" ); } );
+      pipeline->send( id, buffer );
+      pipeline->sync();
+      TEST_ASSERT( pipeline->get_result().as< std::string >() == "xbc" );
+      pipeline->consume_sync();
+      pipeline->finish();
+
+      tr->execute( "CREATE TEMP TABLE character_copy (value text)" );
+      table_writer writer( tr, "COPY character_copy FROM STDIN" );
+      check_invalid( [ & ] { writer.insert( incomplete ); } );
+      check_invalid( [ & ] { writer.insert( "abc\0secret" ); } );
+      writer.insert( trailing );
+      TEST_ASSERT( writer.commit() == 1 );
+      TEST_ASSERT( tr->execute( "SELECT value FROM character_copy" ).as< std::string >() == "abc" );
+      tr->rollback();
+   }
+
    void check_prepared_names( connection& conn )
    {
       char buffer[ 16 ] = "prefix";
@@ -363,6 +426,7 @@ namespace
       check_views( *conn );
       check_copy_views( *conn );
       check_forwarding( *conn );
+      check_character_parameters( *conn );
       check_prepared_names( *conn );
       check_aliased_prepare( *conn );
       check_pipeline( *conn );

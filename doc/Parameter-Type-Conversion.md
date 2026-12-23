@@ -11,7 +11,7 @@ An engaged optional passes its contained value, even when that value is empty.
 
 * Empty strings and string views bind as empty text.
 * Empty byte vectors and byte spans bind as zero-length `BYTEA` values.
-* A null `const char*` binds as SQL `NULL`, `""` as empty text and `"NULL"` as the four characters `NULL`.
+* A null `char*` or `const char*` binds as SQL `NULL`, `""` as empty text and `"NULL"` as the four characters `NULL`.
 * An empty array binds as an array with no elements. An array containing a single SQL `NULL` has one element.
 
 These distinctions also apply to prepared statements, dynamic parameters, array elements and `COPY` via `table_writer::insert()`.
@@ -41,7 +41,7 @@ If you used `std::string_view{}` or `tao::pq::binary_view{}` to indicate a missi
   * `double`
   * `long double`
 * Strings
-  * `const char*`
+  * `char*`, `const char*` and bounded character arrays, including string literals
   * `std::string`
   * `std::string_view`
 * [Binary](Binary-Data.md) ([`BYTEA`➚](https://www.postgresql.org/docs/current/datatype-binary.html))
@@ -74,7 +74,7 @@ If formatting fails or the text cannot fit in the buffer, taoPQ throws `tao::pq:
 
 ## String parameters
 
-taoPQ sends `const char*`, `std::string` and `std::string_view` in text format with the parameter type left unspecified.
+taoPQ sends character arrays, `char*`, `const char*`, `std::string` and `std::string_view` in text format with the parameter type left unspecified.
 PostgreSQL infers the type from the SQL context. For a prepared statement, PostgreSQL reads the text using the type established at preparation time.
 The same rules apply to dynamic parameters and pipelines.
 
@@ -84,7 +84,7 @@ const auto n = conn->execute( id, std::string( "1234" ) ).as< int >();  // 1234
 const auto m = conn->execute( "SELECT $1 + 1", std::string_view( "41" ) ).as< int >();  // 42
 ```
 
-The parameter traits borrow C strings and `std::string` objects. Keep them alive and unchanged through the call, including during callbacks.
+The parameter traits borrow character arrays, C strings and `std::string` objects. Keep them alive and unchanged through the call, including during callbacks.
 The traits copy a `std::string_view` into a zero-terminated string, so a substring needs no trailing zero. This copy can allocate.
 [Dynamic parameter lists](Statement.md#dynamic-parameters) capture values at binding time and keep their own storage.
 
@@ -112,8 +112,20 @@ The check also applies to values inside optionals, tuples and arrays.
 Validation happens before sending the statement or the row passed to `table_writer::insert()`.
 If validation fails during `parameter::bind()` or `parameter::reset()`, the existing parameters remain unchanged.
 
-A C string ends at the first zero byte. This applies to string literals passed directly as parameters, too.
-Use a string or a view with an explicit length to check the entire input.
+Character arrays follow the same [bounded checks as SQL text](Statement.md#text-arguments). A missing terminator throws `std::invalid_argument` before taoPQ reads past the array.
+
+| Parameter | Interpretation |
+|---|---|
+| String literal or `const char[N]` | Exactly one NUL, at the end. Embedded NULs and zero-padded constant arrays are invalid. |
+| Mutable `char[N]` | The first NUL ends the text. Unused capacity after it is ignored. |
+| `char*` or `const char*` | A null pointer binds SQL NULL. Otherwise the caller must supply a valid NUL-terminated string. |
+
+Passing an array through a pointer loses its bound. Use forwarding references in wrappers to preserve the bound and mutability.
+A `const T&` wrapper makes a mutable buffer appear constant. A tuple made with `std::tie` preserves array references, while `std::make_tuple` converts arrays to pointers.
+Arrays of unknown bound, volatile character storage and a literal `nullptr` are rejected at compile time.
+
+**Migration** — Earlier versions silently truncated a parameter such as `"abc\0def"` to `"abc"`. Passing that literal directly now throws.
+For a buffer without a terminator or a padded constant array, pass a `std::string_view` covering just the intended text.
 For arbitrary bytes, use [binary data](Binary-Data.md).
 
 ```cpp

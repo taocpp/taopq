@@ -59,7 +59,7 @@ The `tao::pq::text_type` concept is available from `<tao/pq/text_type.hpp>` and 
 It constrains prepared statement names, the SQL argument of `prepare()`, column names, [notification channel names and payloads](Connection.md#channel-names) and each argument of `connection::password()`.
 Pass the original string, view, pointer or array directly. Temporary strings are valid for the duration of the call.
 A `tao::pq::prepared` identifier satisfies `statement_type` but cannot be used as text.
-Bound parameter values follow their own [conversion rules](Parameter-Type-Conversion.md).
+Bound [character array parameters](Parameter-Type-Conversion.md#zero-bytes-in-text) use the same array checks. A null character pointer used as a parameter binds SQL NULL.
 
 The same validation applies to ordinary SQL sent through `execute()`, `send()` and COPY.
 Invalid input throws `std::invalid_argument` before the operation starts, except that notification handler lookup and reset treat invalid channel names as absent. In particular, `connection_pool::execute()` checks SQL before borrowing a connection.

@@ -142,8 +142,10 @@ namespace tao::pq
             m_params[ m_pos++ ] = std::move( storage );
          }
          else {
-            // A view, or even a user-defined object, can borrow its backing data.
-            const traits_t traits( std::as_const( a ) );
+            // Adding const to a mutable character buffer changes its termination rules.
+            using input_t = std::remove_reference_t< A >;
+            std::conditional_t< std::same_as< D, char* >, input_t, const input_t >& input = a;
+            const traits_t traits( input );
             fill( traits, indices );
             capture_values< columns >();
          }

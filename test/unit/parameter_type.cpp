@@ -137,6 +137,15 @@ static_assert( tao::pq::parameter_type< double > );
 static_assert( tao::pq::parameter_type< long double > );
 
 static_assert( tao::pq::parameter_type< const char* > );
+static_assert( tao::pq::parameter_type< char* > );
+static_assert( tao::pq::parameter_type< char ( & )[ 8 ] > );
+static_assert( tao::pq::parameter_type< const char ( & )[ 8 ] > );
+static_assert( !tao::pq::parameter_type< char ( & )[] > );
+static_assert( !tao::pq::parameter_type< const char ( & )[] > );
+static_assert( !tao::pq::parameter_type< volatile char ( & )[ 8 ] > );
+static_assert( !tao::pq::parameter_type< volatile char* > );
+static_assert( !tao::pq::parameter_type< char* volatile& > );
+static_assert( !tao::pq::parameter_type< std::nullptr_t > );
 static_assert( tao::pq::parameter_type< std::string > );
 static_assert( tao::pq::parameter_type< std::string_view > );
 
@@ -476,7 +485,29 @@ auto main() -> int
    }
 
    {
-      const parameter_traits< const char* > missing( nullptr );
+      using mutable_traits = parameter_traits< char* >;
+      using const_traits = parameter_traits< const char* >;
+      static_assert( std::is_nothrow_constructible_v< mutable_traits, char* > );
+      static_assert( std::is_nothrow_constructible_v< const_traits, const char* > );
+      static_assert( !std::is_nothrow_constructible_v< const_traits, const char ( & )[ 4 ] > );
+      static_assert( !std::constructible_from< const_traits, const char ( & )[] > );
+
+      char buffer[ 8 ] = "abc";
+      const mutable_traits borrowed( buffer );
+      TEST_ASSERT( borrowed.value< 0 >() == buffer );
+      char* data = buffer;
+      TEST_ASSERT( mutable_traits( data ).value< 0 >() == data );
+      const char incomplete[] = { 'a', 'b' };
+      char unterminated[] = { 'x' };
+      TEST_THROWS( const_traits( incomplete ) );
+      TEST_THROWS( mutable_traits( unterminated ) );
+      TEST_THROWS( const_traits( "abc\0def" ) );
+      TEST_THROWS( const_traits( std::as_const( buffer ) ) );
+   }
+
+   {
+      const char* pointer = nullptr;
+      const parameter_traits< const char* > missing( pointer );
       TEST_ASSERT( missing.value< 0 >() == nullptr );
       std::string data;
       missing.element< 0 >( data );
