@@ -619,7 +619,7 @@ namespace
       catch( const std::runtime_error& e ) {
          TEST_ASSERT( std::string_view( e.what() ) == "poll failed" );
       }
-      TEST_ASSERT( events == std::vector< std::string >{ "get_result.before", "poll.before" } );
+      TEST_ASSERT( events == std::vector< std::string >{ "get_result.before", "poll.before", "invalidated" } );
    }
 
    void check_poll_budget( const std::shared_ptr< tao::pq::connection_pool >& pool )

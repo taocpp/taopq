@@ -38,6 +38,9 @@ namespace tao::pq
    protected:
       std::shared_ptr< pq::connection > m_connection;
 
+      // Only public send() outside pipeline mode transfers a response to this object.
+      bool m_pending_result = false;
+
       friend class table_reader;
       friend class table_writer;
 
@@ -55,7 +58,8 @@ namespace tao::pq
       [[nodiscard]] auto current_transaction() const noexcept -> transaction_base*&;
       void check_current_transaction() const;
       [[nodiscard]] auto operation_deadline() const -> internal::deadline;
-      [[nodiscard]] auto get_result_impl( internal::deadline end ) -> result;
+      [[nodiscard]] auto in_pipeline() const noexcept -> bool;
+      [[nodiscard]] auto finish_result( std::unique_ptr< PGresult, decltype( &PQclear ) > result, internal::deadline end ) -> pq::result;
 
       template< parameter_type... As >
       void send_impl( const internal::statement statement, As&&... as )
@@ -173,6 +177,7 @@ namespace tao::pq
          const auto keep_alive = shared_from_this();
          const internal::checked_statement checked( statement );
          send_impl( checked.get(), std::forward< As >( as )... );
+         m_pending_result = !in_pipeline();
       }
 
       void set_single_row_mode();

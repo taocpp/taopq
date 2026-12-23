@@ -6,6 +6,7 @@
 #define TAO_PQ_TRANSACTION_HPP
 
 #include <memory>
+#include <stdexcept>
 #include <utility>
 
 #include <libpq-fe.h>
@@ -33,14 +34,18 @@ namespace tao::pq
 
       [[nodiscard]] static auto acquire_guard( const std::shared_ptr< transaction >& parent ) -> std::shared_ptr< transaction >;
       void check_finish() const;
+      [[nodiscard]] auto get_execute_result( internal::deadline end ) -> result;
       void rollback_impl();
 
       template< parameter_type... As >
       auto execute_impl( const internal::statement statement, As&&... as ) -> result
       {
          const auto end = operation_deadline();
+         if( in_pipeline() ) {
+            throw std::logic_error( "cannot execute a synchronous statement in pipeline mode" );
+         }
          transaction_base::send_impl( statement, std::forward< As >( as )... );
-         return get_result_impl( end );
+         return get_execute_result( end );
       }
 
    protected:

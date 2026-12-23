@@ -1,0 +1,183 @@
+// Copyright (c) 2026 Daniel Frey and Dr. Colin Hirsch
+// Distributed under the Boost Software License, Version 1.0.
+// (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
+
+#include "utils/getenv.hpp"
+#include "utils/macros.hpp"
+#include "utils/run.hpp"
+
+#include <cstddef>
+#include <memory>
+#include <stdexcept>
+
+#include <tao/pq.hpp>
+
+namespace
+{
+   using namespace tao::pq;
+
+   struct interrupted
+   {};
+
+   auto interrupt( int, bool, int ) -> poll::status
+   {
+      throw interrupted{};
+   }
+
+   template< typename Exception >
+   void expect( const auto& operation )
+   {
+      try {
+         (void)operation();
+      }
+      catch( const Exception& ) {
+         return;
+      }
+      TEST_FAILED;
+   }
+
+   void check_synchronous( connection_pool& pool )
+   {
+      int invalidations = 0;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.invalidated = [ & ]( const connection& c ) {
+         TEST_ASSERT( !c.is_open() );
+         ++invalidations;
+      };
+      pool.set_log_handler( logger );
+      const auto check = [ & ]( const auto& setup ) {
+         invalidations = 0;
+         {
+            const auto c = pool.connection();
+            const auto operation = setup( *c );
+            c->set_poll_callback( interrupt );
+            expect< interrupted >( operation );
+            TEST_ASSERT( !c->is_open() );
+         }
+         TEST_ASSERT( pool.empty() && invalidations == 1 );
+      };
+
+      check( []( connection& c ) { return [ & ] { c.execute( "SELECT 42" ); }; } );
+      check( []( connection& c ) { return [ tr = c.direct() ] { tr->execute( "SELECT 42" ); }; } );
+      check( []( connection& c ) { return [ tr = c.transaction() ] { tr->execute( "SELECT 42" ); }; } );
+      check( []( connection& c ) { return [ tr = c.transaction()->subtransaction() ] { tr->execute( "SELECT 42" ); }; } );
+      check( []( connection& c ) { return [ & ] { c.prepare( "answer", "SELECT 42" ); }; } );
+      check( []( connection& c ) { return [ &, id = c.prepare( "answer", "SELECT 42" ) ] { return c.describe( id ); }; } );
+      check( []( connection& c ) { return [ &, id = c.prepare( "answer", "SELECT 42" ) ] { c.deallocate( id ); }; } );
+
+      invalidations = 0;
+      pool.set_poll_callback( interrupt );
+      expect< interrupted >( [ & ] { pool.execute( "SELECT 42" ); } );
+      TEST_ASSERT( pool.empty() && invalidations == 1 );
+      pool.reset_poll_callback();
+      pool.reset_log_handler();
+   }
+
+   void check_pending( transaction& tr )
+   {
+      expect< std::logic_error >( [ & ] { tr.commit(); } );
+      expect< std::logic_error >( [ & ] { tr.rollback(); } );
+   }
+
+   void check_direct( connection& c )
+   {
+      {
+         const auto tr = c.direct();
+         tr->send( "SELECT 42" );
+         c.set_poll_callback( interrupt );
+         expect< interrupted >( [ & ] { return tr->get_result(); } );
+         c.reset_poll_callback();
+         check_pending( *tr );
+         expect< connection_error >( [ & ] { tr->execute( "SELECT 0" ); } );
+         expect< connection_error >( [ & ] { c.prepare( "busy", "SELECT 0" ); } );
+         TEST_ASSERT( tr->get_result().as< int >() == 42 );
+         tr->commit();
+      }
+      {
+         const auto tr = c.direct();
+         tr->send( "SELECT 1/0" );
+         expect< division_by_zero >( [ & ] { return tr->get_result(); } );
+         tr->rollback();
+      }
+      expect< division_by_zero >( [ & ] { c.execute( "SELECT 1/0" ); } );
+      TEST_ASSERT( c.execute( "SELECT 42" ).as< int >() == 42 );
+
+      {
+         // The direct transaction does not own the connection's prepare response.
+         auto tr = c.direct();
+         c.set_poll_callback( [ &, poll = c.poll_callback() ]( int fd, bool write, int timeout ) {
+            tr.reset();
+            return poll( fd, write, timeout );
+         } );
+         const auto id = c.prepare( "independent", "SELECT 42" );
+         c.reset_poll_callback();
+         TEST_ASSERT( !tr && c.execute( id ).as< int >() == 42 );
+         c.deallocate( id );
+      }
+      c.execute( "BEGIN" );
+      expect< division_by_zero >( [ & ] { c.execute( "SELECT 1/0" ); } );
+      TEST_ASSERT( c.transaction_status() == transaction_status::error );
+      c.execute( "ROLLBACK" );
+      TEST_ASSERT( c.is_idle() );
+   }
+
+   void check_abandonment( connection_pool& pool )
+   {
+      for( const int rows : { 0, 1, 2 } ) {
+         const auto c = pool.connection();
+         {
+            const auto tr = c->direct();
+            tr->send( "SELECT generate_series(1, 4)" );
+            if( rows != 0 ) {
+               if( rows == 1 ) {
+                  tr->set_single_row_mode();
+               }
+               else {
+                  tr->set_chunk_mode( rows );
+               }
+               TEST_ASSERT( tr->get_result().size() == static_cast< std::size_t >( rows ) );
+            }
+            check_pending( *tr );
+            c->set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
+         }
+         TEST_ASSERT( !c->is_open() );
+      }
+      TEST_ASSERT( pool.empty() );
+      const auto c = pool.connection();
+      c->direct()->send( "SELECT 42" );
+      TEST_ASSERT( !c->is_open() );
+   }
+
+   void check_pipeline( connection& c )
+   {
+      c.enter_pipeline_mode();
+      expect< std::logic_error >( [ & ] { c.execute( "SELECT 0" ); } );
+      c.direct()->send( "SELECT 41" );  // The manual pipeline owns this response.
+      const auto tr = c.direct();
+      tr->send( "SELECT 42" );
+      c.pipeline_sync();
+      expect< std::logic_error >( [ & ] { tr->execute( "SELECT 0" ); } );
+      check_pending( *tr );
+      TEST_ASSERT( tr->get_result().as< int >() == 41 );
+      TEST_ASSERT( tr->get_result().as< int >() == 42 );
+      tr->consume_pipeline_sync();
+      check_pending( *tr );
+      c.exit_pipeline_mode();
+      tr->rollback();
+      TEST_ASSERT( c.is_idle() );
+   }
+
+   void run()
+   {
+      const auto pool = connection_pool::create( internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+      check_synchronous( *pool );
+      check_direct( *pool->connection() );
+      check_abandonment( *pool );
+      check_pipeline( *pool->connection() );
+   }
+}  // namespace
+
+auto main() -> int
+{
+   return tao::pq::internal::run_test( run );
+}

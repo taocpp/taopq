@@ -1094,6 +1094,19 @@ Zero and negative durations request a nonblocking check. An operation can still 
 Finite waits use a fixed `std::chrono::steady_clock` deadline. Deadlines beyond the clock's range saturate at `time_point::max()`.
 If polling times out on the final interval, taoPQ closes the connection and throws `tao::pq::timeout_reached`.
 
+## Interrupted synchronous operations
+
+After successfully submitting a command, `execute()`, `prepare()`, `describe()` and `deallocate()` take responsibility for reading its complete response.
+If the wait throws or the response cannot be fully consumed, taoPQ closes the connection and propagates the original exception.
+This applies to `execute()` through a pool, a connection, a transaction or a savepoint. Any surrounding transaction loses its connection and the pool discards the checkout.
+
+A failure before submission, such as a parameter conversion exception, leaves any earlier pending command alone.
+A fully consumed SQL error or a subsequent result conversion failure does not by itself close the connection.
+An SQL error in a database transaction can still require a rollback.
+
+Closing the connection cannot tell you whether an autocommit statement took effect. Avoid blindly retrying a write after an interrupted wait.
+For a wait you can resume after a polling callback throws, use [separate submission and retrieval](Transaction.md#statement-execution).
+
 ## Callback reentrancy
 
 While taoPQ invokes a logging, polling, notice or notification callback, a protocol operation on the **same connection** throws `std::logic_error`.
@@ -1166,7 +1179,7 @@ Keep the reference local to the callback. If you need another object that owns t
 
 Even when both callbacks are installed, `.before` does not guarantee a matching `.result`. The result callback reports a returned value, including an error code or a null result. If the operation throws before returning a value, taoPQ skips that result callback.
 
-For example, `get_result.before` runs before taoPQ waits for input. If the final polling interval times out, `poll.result` receives that status, then `connection.timeout` and `connection.invalidated` run. The wait throws `timeout_reached` without calling `get_result.result`. If the polling function itself throws, neither `poll.result` nor `get_result.result` runs.
+For example, `get_result.before` runs before taoPQ waits for input. If the final polling interval times out, `poll.result` receives that status, then `connection.timeout` and `connection.invalidated` run. The wait throws `timeout_reached` without calling `get_result.result`. If the polling function itself throws, neither `poll.result` nor `get_result.result` runs. An interrupted synchronous command then emits `connection.invalidated` before the exception reaches the caller.
 
 If you use these callbacks for tracing or counting outstanding operations, handle unfinished work when the enclosing call throws. A logging callback that throws does not interrupt the operation.
 
@@ -1256,7 +1269,7 @@ Each callback receives a const reference to the object named by its group. For e
 | Callback | When it runs |
 | --- | --- |
 | `connection.timeout` | The wait times out, just before taoPQ closes the connection. |
-| `connection.invalidated` | taoPQ has closed the connection after a timeout, uncertain commit or failed cleanup. |
+| `connection.invalidated` | taoPQ has closed the connection after a timeout, interrupted synchronous command, abandoned direct query, uncertain commit or failed cleanup. |
 | `transaction.commit_rolled_back` | PostgreSQL returns a `ROLLBACK` command tag for `COMMIT`, before `commit()` throws `tao::pq::commit_rolled_back`. |
 | `transaction.commit_outcome_unknown` | taoPQ cannot determine the outcome of `COMMIT`, before `commit()` throws `tao::pq::transaction_outcome_unknown`. |
 | `transaction.commit_cleanup_failed` | The outcome is known, but draining the response failed or the connection did not return to idle. |

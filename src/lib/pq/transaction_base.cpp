@@ -82,7 +82,12 @@ namespace tao::pq
    {
       const auto keep_alive = shared_from_this();
       check_current_transaction();
-      return get_result_impl( m_connection->operation_deadline( start ) );
+      const auto end = m_connection->operation_deadline( start );
+      auto result = m_connection->get_result( end );
+      if( !result ) {
+         throw pq::error( "unable to obtain result" );
+      }
+      return finish_result( std::move( result ), end );
    }
 
    auto transaction_base::operation_deadline() const -> internal::deadline
@@ -91,20 +96,21 @@ namespace tao::pq
       return m_connection->operation_deadline();
    }
 
-   auto transaction_base::get_result_impl( const internal::deadline end ) -> result
+   auto transaction_base::in_pipeline() const noexcept -> bool
    {
-      check_current_transaction();
-      auto result = m_connection->get_result( end );
-      if( !result ) {
-         throw pq::error( "unable to obtain result" );
-      }
+      return m_connection->pipeline_status() != pipeline_status::off;
+   }
 
+   auto transaction_base::finish_result( std::unique_ptr< PGresult, decltype( &PQclear ) > result, const internal::deadline end ) -> pq::result
+   {
       switch( PQresultStatus( result.get() ) ) {
          case PGRES_COPY_IN:
-            return pq::result( m_connection->finish_copy( pq::connection::copy_end::abort, end ).release() );
+            result = m_connection->finish_copy( pq::connection::copy_end::abort, end );
+            break;
 
          case PGRES_COPY_OUT:
             std::ignore = m_connection->finish_copy( pq::connection::copy_end::cancel, end );
+            m_pending_result = false;
             throw pq::error( "unexpected COPY TO statement" );
 
          // A sync marker has no trailing empty result.
@@ -113,10 +119,12 @@ namespace tao::pq
          case PGRES_TUPLES_CHUNK:
             return pq::result( result.release() );
 
-         default:;
+         default:
+            m_connection->finish_response( result, end );
       }
 
-      m_connection->finish_response( result, end );
+      // Construction can throw a SQL error even though the entire response was read.
+      m_pending_result = false;
       return pq::result( result.release() );
    }
 

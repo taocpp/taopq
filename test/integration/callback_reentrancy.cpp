@@ -110,7 +110,8 @@ namespace
          c.reset_poll_callback();
          TEST_FAILED;
       } );
-      rejected( [ & ] { tr->execute( "SELECT 1" ); } );
+      tr->send( "SELECT 1" );
+      rejected( [ & ] { return tr->get_result(); } );
       c.reset_poll_callback();
       tr->rollback();
       TEST_ASSERT( c.is_idle() );

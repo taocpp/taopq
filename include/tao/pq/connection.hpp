@@ -60,6 +60,7 @@ namespace tao::pq
 
    namespace internal
    {
+      class autocommit_transaction;
       class top_level_transaction;
       class top_level_subtransaction;
       class nested_subtransaction;
@@ -79,6 +80,7 @@ namespace tao::pq
       friend class transaction_base;
 
       friend class internal::callback_guard;
+      friend class internal::autocommit_transaction;
       friend class internal::top_level_transaction;
       friend class internal::top_level_subtransaction;
       friend class internal::nested_subtransaction;
@@ -159,6 +161,7 @@ namespace tao::pq
       void dispatch_notifications( notification_delivery mode );
 
       [[nodiscard]] auto get_result( const internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
+      [[nodiscard]] auto get_synchronous_result( internal::deadline end, const char* missing ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
       auto prepare_impl( prepared id, const char* statement ) -> prepared;
       [[nodiscard]] auto describe_impl( prepared id ) -> result;
       void deallocate_impl( prepared id );

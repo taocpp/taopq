@@ -103,6 +103,11 @@ You can reuse the [SQL buffer](Statement.md#statement-types) as soon as `send()`
 `execute()` takes its [timeout](Connection.md#timeouts) before sending the statement and keeps it through result processing.
 When using separate calls, each `get_result()` or `consume_sync()` uses the timeout configured at that call. Passing a start time supplies the reference point for calculating its deadline.
 
+If the polling callback throws while `get_result()` is waiting for the next result, the transaction still owns the pending query.
+When the connection remains open and no part of that result has been consumed, you can replace the callback and call `get_result()` again without resending the statement.
+Timeouts and failures while draining a response still close the connection.
+An [interrupted synchronous operation](Connection.md#interrupted-synchronous-operations) closes the connection even if the wait failed before the first result arrived.
+
 A [cancellation handle](Connection.md#query-cancellation) can be created on the connection before `execute()` or after `send()`.
 If PostgreSQL cancels a statement in an explicit transaction, roll back the transaction or the current savepoint before issuing more commands.
 
@@ -133,6 +138,8 @@ while( true ) {
 The mode applies to one query. A query can still fail after returning some rows, so wait for successful completion before treating the stream as complete. See [PostgreSQL's guide to retrieving results in chunks➚](https://www.postgresql.org/docs/17/libpq-single-row-mode.html).
 
 ### Pipeline Mode
+
+In pipeline mode, `execute()` throws `std::logic_error` before submitting a statement. Use `send()` to queue commands.
 
 Use `connection->pipeline()` to open a pipeline directly or `tr->pipeline()` to open one within an existing transaction. Queue commands with `send()`, then call `sync()` to send a synchronization point and flush the queued commands. Read each result in send order. At each synchronization point, either call `consume_sync()` or read the marker with `get_result()`, which returns a result with status `tao::pq::result_status::pipeline_sync`.
 
@@ -276,12 +283,13 @@ At any given time, a connection can have only a single active transaction.
 Commit or roll back the innermost subtransaction before using its parent again.
 If you attempt to use a transaction in the wrong order, taoPQ will detect this and throw an appropriate `std::logic_error` exception.
 An out-of-order call to `commit()` or `rollback()` leaves the active transaction and its parents unchanged.
-For a database transaction or savepoint, both calls also throw `std::logic_error` before sending SQL if pipeline mode is still active or a manual command has already ended the database transaction.
+Both calls throw `std::logic_error` while pipeline mode is active, including on direct transactions.
+For a database transaction or savepoint, they also reject an attempt to finish after a manual command has already ended the database transaction.
 
 :point_up: Note that the correct order depends on the *logical* lifetime of transactions.
 The logical lifetime ends when the object is destroyed or an explicit commit or rollback proceeds past its precondition checks.
 Rejecting an operation at a precondition check leaves the transaction registered.
-The destructor automatically calls `rollback()` if the logical lifetime was not ended explicitly, which is convenient when exceptions are thrown and the stack is unwound.
+The destructor of a database transaction or savepoint automatically attempts rollback if the logical lifetime was not ended explicitly, which is convenient when exceptions are thrown and the stack is unwound.
 
 ## Direct Transactions
 
@@ -289,16 +297,21 @@ Without an active transaction PostgreSQL works in ["autocommit"➚](https://www.
 This means that each statement is executed in its own internal transaction and a commit is implicitly performed at the end of the statement (if execution was successful, otherwise a rollback is done).
 A "direct transaction" represents this concept in taoPQ.
 
-A direct transaction is special in that the `commit()`- and `rollback()`-methods are available but normally not needed.
-Specifically, you do not need to call the `commit()`-method to make your changes permanent.
-However, calling the `commit()`-method ends the logical lifetime of the transaction, and the transaction deregisters itself from the connection.
-In generic code, you might receive a transaction from another part of your program and need to call the `commit()`-method regardless of whether the underlying transaction is a direct or a normal transaction.
+On a direct transaction, `commit()` and `rollback()` both release the transaction object’s claim on the connection without sending SQL.
+Neither can undo an autocommitted statement. You can usually let the object go out of scope instead.
 
-In case you need to know whether a given transaction object is a direct transaction or not, you can call the `is_direct()`-method.
+Outside pipeline mode, keep the direct transaction alive from `send()` until you have read the complete response, including the final result of a [stream](#streaming-query-results).
 
 ```c++
-bool tao::pq::transaction::is_direct() const noexcept;
+auto tr = connection->direct();
+tr->send( "SELECT 42" );
+const auto answer = tr->get_result().as< int >();
+tr->commit();  // Optional. Releases the connection for the next transaction.
 ```
+
+* With unread results, both `commit()` and `rollback()` throw `std::logic_error`. The transaction stays current so you can finish reading and try again.
+* Destroying the last owner with unread results closes the connection without waiting for completion or requesting cancellation. This includes `connection->direct()->send( ... )` when the temporary is the only owner.
+* In [manual pipeline mode](#pipeline-mode), the pipeline owns queued responses. Destroying a direct transaction leaves the pipeline active. Read the results and synchronization markers and exit pipeline mode before explicitly finishing the transaction.
 
 Opening a subtransaction from a direct transaction is possible and simply starts a normal transaction on the connection.
 

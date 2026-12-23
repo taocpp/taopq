@@ -259,14 +259,24 @@ namespace tao::pq
       }
    }
 
+   auto transaction::get_execute_result( const internal::deadline end ) -> result
+   {
+      return finish_result( m_connection->get_synchronous_result( end, "unable to obtain result" ), end );
+   }
+
    void transaction::check_finish() const
    {
       check_current_transaction();
-      if( !v_is_direct() && m_connection->is_open() ) {
-         if( m_connection->pipeline_status() != pipeline_status::off ) {
+      if( m_connection->is_open() ) {
+         if( in_pipeline() ) {
             throw std::logic_error( "cannot finish transaction in pipeline mode" );
          }
-         if( m_connection->is_idle() ) {
+         if( v_is_direct() ) {
+            if( m_pending_result ) {
+               throw std::logic_error( "cannot finish direct transaction with pending results" );
+            }
+         }
+         else if( m_connection->is_idle() ) {
             throw std::logic_error( "no active database transaction" );
          }
       }

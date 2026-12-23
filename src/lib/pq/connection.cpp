@@ -93,6 +93,18 @@ namespace tao::pq
             : transaction_base( connection )
          {}
 
+         ~autocommit_transaction() override
+         {
+            if( m_connection && m_pending_result ) {
+               m_connection->invalidate();
+            }
+         }
+
+         autocommit_transaction( const autocommit_transaction& ) = delete;
+         autocommit_transaction( autocommit_transaction&& ) = delete;
+         void operator=( const autocommit_transaction& ) = delete;
+         void operator=( autocommit_transaction&& ) = delete;
+
       private:
          [[nodiscard]] auto v_is_direct() const noexcept -> bool override
          {
@@ -481,6 +493,22 @@ namespace tao::pq
          dispatch_notifications( notification_delivery::automatic );
       }
       return result;
+   }
+
+   auto connection::get_synchronous_result( const internal::deadline end, const char* missing ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >
+   {
+      // A synchronous caller cannot resume an interrupted read.
+      try {
+         auto result = get_result( end );
+         if( !result ) {
+            throw pq::error( missing );
+         }
+         return result;
+      }
+      catch( ... ) {
+         invalidate();
+         throw;
+      }
    }
 
    auto connection::start_copy( const result_status expected, const internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >
@@ -1165,10 +1193,7 @@ namespace tao::pq
       }
       m_streaming_mode = false;
 
-      auto result = connection::get_result( end );
-      if( !result ) {
-         throw pq::error( "missing prepared statement response" );
-      }
+      auto result = get_synchronous_result( end, "missing prepared statement response" );
       finish_response( result, end );
       if( PQresultStatus( result.get() ) != PGRES_COMMAND_OK ) {
          internal::throw_sqlstate( result.get() );

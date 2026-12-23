@@ -72,6 +72,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     pipeline_mode
     pool_allocation
     prepared
+    recovery
     result
     row
     single_row_mode
