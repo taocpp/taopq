@@ -138,7 +138,16 @@ namespace tao::pq
          throw std::invalid_argument( "missing transaction" );
       }
       parent->check_current_transaction();
-      return std::make_shared< internal::transaction_guard >( parent->m_connection );
+      const auto& c = parent->m_connection;
+      if( !c->is_open() ) {
+         throw pq::connection_error( "connection closed before starting COPY" );
+      }
+      const auto status = c->transaction_status();
+      const bool ready = status == transaction_status::in_transaction || ( parent->v_is_direct() && status == transaction_status::idle );
+      if( !ready || c->pipeline_status() != pipeline_status::off ) {
+         throw std::logic_error( "invalid connection state for starting COPY" );
+      }
+      return std::make_shared< internal::transaction_guard >( c );
    }
 
    auto transaction::subtransaction() -> std::shared_ptr< transaction >

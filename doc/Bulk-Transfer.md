@@ -6,6 +6,10 @@ Both constructors accept [SQL text](Statement.md#statement-types) or [prepared i
 You can release the statement buffer as soon as the constructor returns, even if the transfer is still in progress.
 Passing a completed transaction or a parent with an active subtransaction throws `std::logic_error` before sending the COPY statement.
 
+Start COPY with pipeline mode off and all pending results consumed. A direct transaction can start COPY on an idle connection or inside a valid manual transaction. A database transaction or savepoint requires an active, uncommitted database transaction without errors.
+Both constructors reject an invalid transaction or pipeline state with `std::logic_error` and a closed connection with `tao::pq::connection_error`.
+These checks run before converting statement parameters or sending SQL. Pending results remain available to the caller.
+
 The [statement parameter limit](Statement.md#positional-parameters) applies to arguments bound to the COPY command. Rows transferred by COPY do not count toward this limit.
 
 ## COPY format and encoding
@@ -16,7 +20,7 @@ Omit the `ENCODING` option for typed transfers.
 
 taoPQ processes COPY escapes byte by byte. It does not validate UTF-8 or transcode field values.
 For other encodings or formats, use `get_raw_data()` or `insert_raw()` and handle the bytes in your application.
-The reader detects binary COPY, but CSV and custom text formats can produce bytes indistinguishable from default text rows.
+Both the reader and writer detect binary COPY from PostgreSQL's initial response. That response does not distinguish CSV or custom text options from the default text format.
 
 ## Writing Rows
 
@@ -31,7 +35,17 @@ const auto rows_written = writer.commit();
 tr->commit();
 ```
 
-`writer.commit()` finishes the COPY operation and returns the number of inserted rows. If you opened an explicit database transaction, commit it separately to keep the changes. `insert_raw()` sends data in the format specified by the COPY command. Use `insert()` to let taoPQ serialize and escape field values.
+`writer.columns()` returns the number of columns PostgreSQL expects for this COPY statement, even after the writer finishes.
+`insert()` counts the columns contributed by each argument. For example, `writer.insert( std::tuple( "Daniel", 42 ) )` supplies two columns.
+A width mismatch throws `std::invalid_argument`. During binary COPY, any typed insert throws `std::logic_error`.
+Both checks precede parameter conversion and serialization. They send no data and leave the writer usable.
+
+Use `insert_raw()` for data already encoded in the format specified by the COPY command. It sends bytes without checking row boundaries or column counts.
+For binary COPY, supply the complete stream, including its header and trailer, in one or more calls. You can forward chunks from a [binary COPY reader](#reading-binary-copy-data) on a separate connection.
+For a table with zero columns in default text format, use `writer.insert_raw( "\n" )` for each row.
+
+`writer.commit()` finishes COPY and returns the row count from PostgreSQL's `COPY count` command tag. If you opened an explicit database transaction, commit it separately to keep the changes.
+An unexpected command tag or a count that cannot be represented as `std::size_t` throws `tao::pq::result_error`. The writer is finished and the server may already have applied the rows. Check the outcome before retrying.
 
 An empty `insert_raw()` call on an active writer sends nothing. To write a row containing one empty text field in the default format, use `writer.insert( "" )` or `writer.insert_raw( "\n" )`.
 
@@ -260,6 +274,8 @@ namespace tao::pq
       table_writer( table_writer&& ) = delete;
       void operator=( const table_writer& ) = delete;
       void operator=( table_writer&& ) = delete;
+
+      auto columns() const noexcept -> std::size_t;
 
       void insert_raw( const std::string_view data );
 

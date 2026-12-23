@@ -338,6 +338,7 @@ namespace
             catch( const poll_failure& ) {
                TEST_ASSERT( !c->is_open() );
             }
+            expect_exception< tao::pq::connection_error >( [ & ] { start_copy( tr ); } );
          }
          TEST_ASSERT( pool->empty() );
          TEST_ASSERT( pool->execute( "SELECT 42" ).as< int >() == 42 );

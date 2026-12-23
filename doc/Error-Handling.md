@@ -26,10 +26,10 @@ taoPQ uses standard exceptions for errors it detects in arguments and API usage.
 
 | Exception | Examples |
 |---|---|
-| `std::invalid_argument` | Invalid [text argument](Statement.md#text-arguments), [notification channel name](Connection.md#channel-names) or prepared statement name, non-ASCII `char` parameter, unterminated character array, embedded NUL in a text parameter or connection string, invalid pool limits, zero-width slice |
+| `std::invalid_argument` | Invalid [text argument](Statement.md#text-arguments), [notification channel name](Connection.md#channel-names) or prepared statement name, non-ASCII `char` parameter, unterminated character array, embedded NUL in a text parameter or connection string, invalid pool limits, zero-width slice or wrong number of columns in a [typed COPY insert](Bulk-Transfer.md#writing-rows) |
 | `std::length_error` | Excessive parameter count, oversized parameter or negative binary parameter length |
 | `std::out_of_range` | Invalid index passed to `at()`, unknown column name or slice outside the row |
-| `std::logic_error` | Incorrect transaction order, invalid [transaction start state](Transaction.md#construction-and-failure-guarantees), committing with pending results or an aborted savepoint, accessing a [COPY row](Bulk-Transfer.md#row-access-and-bounds) when none is available or inserting into a finished COPY writer |
+| `std::logic_error` | Incorrect transaction order, invalid [transaction start state](Transaction.md#construction-and-failure-guarantees), committing with pending results or an aborted savepoint, starting COPY in pipeline mode, accessing a [COPY row](Bulk-Transfer.md#row-access-and-bounds) when none is available, inserting into a finished writer or using typed inserts during binary COPY |
 
 Allocation failures such as `std::bad_alloc` normally propagate unchanged. Cleanup paths that cannot throw handle failures locally. For example, a pool discards a returned connection if it cannot allocate storage for it.
 
@@ -70,6 +70,7 @@ Exhausting the connection's internal savepoint identifiers also throws `tao::pq:
 `tao::pq::result_error` derives from `tao::pq::error`. It covers a mismatch between the returned rows or columns and the requested C++ type.
 It also reports malformed [text COPY rows](Bulk-Transfer.md#reading-rows), including invalid escape sequences and unexpected field counts.
 Attempting to decode [binary COPY data](Bulk-Transfer.md#reading-binary-copy-data) as typed rows throws the same exception without consuming the bytes.
+[`table_writer::commit()`](Bulk-Transfer.md#writing-rows) also throws `result_error` if it receives an unexpected command tag or an invalid row count.
 Its subclass `tao::pq::conversion_error` covers failures to convert individual values, including array elements and COPY fields.
 For [COPY recovery](Bulk-Transfer.md#recovering-from-read-errors), a failed field conversion leaves the parsed row available for inspection. A malformed text row is discarded.
 Catch the subclass first if you handle these failures differently.

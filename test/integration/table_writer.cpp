@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -48,21 +49,23 @@ namespace
       }
    };
 
-   void expect_logic_error( const auto& operation )
+   template< typename Exception >
+   void expect_exception( const auto& operation )
    {
       try {
          operation();
          TEST_FAILED;
       }
-      catch( const std::logic_error& ) {
+      catch( const Exception& e ) {
+         TEST_ASSERT( typeid( e ) == typeid( Exception ) );
       }
    }
 
    void check_blocked( tao::pq::table_writer& writer )
    {
-      expect_logic_error( [ & ] { writer.insert( unexpected_conversion{} ); } );
-      expect_logic_error( [ & ] { writer.insert_raw( "nested\n" ); } );
-      expect_logic_error( [ & ] { std::ignore = writer.commit(); } );
+      expect_exception< std::logic_error >( [ & ] { writer.insert( unexpected_conversion{} ); } );
+      expect_exception< std::logic_error >( [ & ] { writer.insert_raw( "nested\n" ); } );
+      expect_exception< std::logic_error >( [ & ] { std::ignore = writer.commit(); } );
    }
 
    struct recursive_conversion
@@ -190,7 +193,7 @@ namespace
          bool polled = false;
          {
             tao::pq::table_writer writer( c.direct(), sql );
-            expect_logic_error( [ & ] { writer.insert( recursive_conversion{ writer } ); } );
+            expect_exception< std::logic_error >( [ & ] { writer.insert( recursive_conversion{ writer } ); } );
             writer.insert( recursive_serialization{ writer } );
             const auto log = std::make_shared< tao::pq::log >();
             log->connection.put_copy_end.before = [ & ]( const auto&, bool abort ) {
@@ -252,9 +255,105 @@ namespace
       TEST_ASSERT( c.execute( "SELECT value FROM writer_deadline" ).empty() );
    }
 
+   void test_copy_start( tao::pq::connection& c )
+   {
+      c.execute( "CREATE TEMP TABLE writer_start (value integer)" );
+      const auto reject = []( const auto& tr ) {
+         expect_exception< std::logic_error >( [ & ] { tao::pq::table_writer writer( tr, "COPY writer_start FROM STDIN", unexpected_conversion{} ); } );
+         expect_exception< std::logic_error >( [ & ] { tao::pq::table_reader reader( tr, "COPY writer_start TO STDOUT", unexpected_conversion{} ); } );
+      };
+      const auto direct = c.direct();
+      direct->send( "SELECT 42" );
+      reject( direct );
+      TEST_ASSERT( direct->get_result().as< int >() == 42 );
+      c.enter_pipeline_mode();
+      reject( direct );
+      c.exit_pipeline_mode();
+      direct->execute( "BEGIN" );
+      tao::pq::table_writer writer( direct, "COPY writer_start FROM STDIN" );
+      TEST_ASSERT( writer.commit() == 0 );
+      direct->execute( "ROLLBACK" );
+      direct->commit();
+
+      const auto tr = c.transaction();
+      TEST_THROWS( tr->execute( "SELECT 1 / 0" ) );
+      reject( tr );
+      tr->rollback();
+      const auto ended = c.transaction();
+      ended->execute( "ROLLBACK" );
+      reject( ended );
+      TEST_ASSERT( c.is_idle() );
+   }
+
+   void test_copy_columns( tao::pq::connection& c )
+   {
+      c.execute( "CREATE TEMP TABLE writer_columns (a integer, b text, omitted integer DEFAULT 7)" );
+      tao::pq::table_writer writer( c.direct(), "COPY writer_columns (a, b) FROM STDIN" );
+      TEST_ASSERT( writer.columns() == 2 );
+      expect_exception< std::invalid_argument >( [ & ] { writer.insert( unexpected_conversion{} ); } );
+      expect_exception< std::invalid_argument >( [ & ] { writer.insert( std::tuple( 1, "extra" ), unexpected_conversion{} ); } );
+      writer.insert( std::tuple( 42, "ok" ) );
+      TEST_ASSERT( writer.commit() == 1 );
+      TEST_ASSERT( writer.columns() == 2 );
+      check_blocked( writer );
+      TEST_ASSERT( c.execute( "SELECT a FROM writer_columns WHERE b = 'ok' AND omitted = 7" ).as< int >() == 42 );
+
+      c.execute( "CREATE TEMP TABLE writer_empty ()" );
+      tao::pq::table_writer empty( c.direct(), "COPY writer_empty FROM STDIN" );
+      TEST_ASSERT( empty.columns() == 0 );
+      expect_exception< std::invalid_argument >( [ & ] { empty.insert( 1 ); } );
+      empty.insert_raw( "\n" );
+      TEST_ASSERT( empty.commit() == 1 );
+   }
+
+   void test_binary_copy( tao::pq::connection& c )
+   {
+      tao::pq::table_reader reader( c.direct(), "COPY (SELECT 42) TO STDOUT WITH (FORMAT binary)" );
+      std::string bytes;
+      for( auto chunk = reader.get_raw_data(); !chunk.empty(); chunk = reader.get_raw_data() ) {
+         bytes.append( chunk );
+      }
+      c.execute( "CREATE TEMP TABLE writer_binary (value integer)" );
+      tao::pq::table_writer writer( c.direct(), "COPY writer_binary FROM STDIN WITH (FORMAT binary)" );
+      TEST_ASSERT( writer.columns() == 1 );
+      expect_exception< std::logic_error >( [ & ] { writer.insert( unexpected_conversion{} ); } );
+      writer.insert_raw( bytes );
+      TEST_ASSERT( writer.commit() == 1 );
+      TEST_ASSERT( c.execute( "SELECT value FROM writer_binary" ).as< int >() == 42 );
+   }
+
+   void test_commit_tag( tao::pq::connection& c )
+   {
+      c.execute( "CREATE TEMP TABLE writer_tag (value integer)" );
+      tao::pq::table_writer writer( c.direct(), "COPY writer_tag FROM STDIN" );
+      writer.insert( 42 );
+      bool injected = false;
+      const auto log = std::make_shared< tao::pq::log >();
+      log->connection.get_result.before = [ & ]( const auto&, auto ) {
+         if( !injected ) {
+            // Substitute a successful command with its own affected-row count.
+            auto* raw = c.underlying_raw_ptr();
+            PQclear( PQgetResult( raw ) );
+            TEST_ASSERT( PQgetResult( raw ) == nullptr );
+            TEST_ASSERT( PQsendQuery( raw, "DELETE FROM writer_tag WHERE false" ) == 1 );
+            injected = true;
+         }
+      };
+      c.set_log_handler( log );
+      expect_exception< tao::pq::result_error >( [ & ] { std::ignore = writer.commit(); } );
+      c.reset_log_handler();
+      TEST_ASSERT( injected );
+      check_blocked( writer );
+      TEST_ASSERT( c.execute( "SELECT value FROM writer_tag" ).as< int >() == 42 );
+   }
+
    void run()
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+      test_copy_start( *connection );
+      test_copy_columns( *connection );
+      test_binary_copy( *connection );
+      test_commit_tag( *connection );
       test_copy_chunks( connection );
       test_writer_callbacks( *connection );
       test_abort_deadline( *connection );

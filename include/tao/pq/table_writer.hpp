@@ -30,6 +30,8 @@ namespace tao::pq
    private:
       std::shared_ptr< transaction > m_transaction;
       std::string m_buffer;
+      std::size_t m_columns = 0;
+      bool m_binary = false;
       bool m_busy = false;
 
       template< std::size_t... Os, std::size_t... Is >
@@ -58,6 +60,7 @@ namespace tao::pq
       void check_result( internal::deadline end );
       void abort_copy( internal::deadline end ) noexcept;
       void check_active() const;
+      void check_insert( std::size_t columns ) const;
       void write_data( std::string_view data );
 
       template< statement_type S, parameter_type... As >
@@ -84,6 +87,11 @@ namespace tao::pq
       void operator=( const table_writer& ) = delete;
       void operator=( table_writer&& ) = delete;
 
+      [[nodiscard]] auto columns() const noexcept -> std::size_t
+      {
+         return m_columns;
+      }
+
       void insert_raw( const std::string_view data );
 
       template< parameter_type_direct... As >
@@ -91,7 +99,7 @@ namespace tao::pq
       void insert( As&&... as )
       {
          const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
-         check_active();
+         check_insert( ( parameter_traits< std::decay_t< As > >::columns + ... ) );
          insert_traits( parameter_traits< std::decay_t< As > >( std::forward< As >( as ) )... );
       }
 
