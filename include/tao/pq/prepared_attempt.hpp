@@ -12,6 +12,8 @@
 #include <tao/pq/prepared.hpp>
 #include <tao/pq/result.hpp>
 
+#include <tao/pq/socket_interest.hpp>
+
 namespace tao::pq
 {
    namespace internal
@@ -36,8 +38,7 @@ namespace tao::pq
       auto operator=( prepare_attempt&& ) noexcept -> prepare_attempt& = default;
       ~prepare_attempt() = default;
 
-      [[nodiscard]] auto socket() const -> int;
-      [[nodiscard]] auto wait_for_write() const -> bool;
+      [[nodiscard]] auto interest() const -> socket_interest;
       [[nodiscard]] auto poll() -> std::optional< prepared >;
    };
 
@@ -58,8 +59,7 @@ namespace tao::pq
       auto operator=( describe_attempt&& ) noexcept -> describe_attempt& = default;
       ~describe_attempt() = default;
 
-      [[nodiscard]] auto socket() const -> int;
-      [[nodiscard]] auto wait_for_write() const -> bool;
+      [[nodiscard]] auto interest() const -> socket_interest;
       [[nodiscard]] auto poll() -> std::optional< result >;
    };
 
@@ -80,8 +80,7 @@ namespace tao::pq
       auto operator=( deallocate_attempt&& ) noexcept -> deallocate_attempt& = default;
       ~deallocate_attempt() = default;
 
-      [[nodiscard]] auto socket() const -> int;
-      [[nodiscard]] auto wait_for_write() const -> bool;
+      [[nodiscard]] auto interest() const -> socket_interest;
       [[nodiscard]] auto poll() -> bool;
    };
 

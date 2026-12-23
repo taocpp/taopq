@@ -7,6 +7,8 @@
 
 #include <memory>
 
+#include <tao/pq/socket_interest.hpp>
+
 namespace tao::pq
 {
    class connection;
@@ -27,8 +29,7 @@ namespace tao::pq
       auto operator=( connection_pool_attempt&& ) noexcept -> connection_pool_attempt&;
       ~connection_pool_attempt();
 
-      [[nodiscard]] auto socket() const -> int;
-      [[nodiscard]] auto wait_for_write() const -> bool;
+      [[nodiscard]] auto interest() const -> socket_interest;
       [[nodiscard]] auto poll() -> std::shared_ptr< connection >;
    };
 

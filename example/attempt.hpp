@@ -1,0 +1,45 @@
+// Copyright (c) 2026 Daniel Frey and Dr. Colin Hirsch
+// Distributed under the Boost Software License, Version 1.0.
+// (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
+
+#ifndef TAOPQ_EXAMPLE_ATTEMPT_HPP
+#define TAOPQ_EXAMPLE_ATTEMPT_HPP
+
+#include <stdexcept>
+#include <utility>
+
+#include <libpq-fe.h>
+
+#include <tao/pq/socket_interest.hpp>
+
+namespace
+{
+   // In a larger event loop, register these interests and a timer instead.
+   void wait_for_socket( const tao::pq::socket_interest interest, const pg_usec_time_t deadline )
+   {
+      const auto ready = PQsocketPoll( interest.socket, interest.read, interest.write, deadline );
+      if( ready < 0 ) {
+         throw std::runtime_error( "socket wait failed" );
+      }
+      if( ready == 0 || PQgetCurrentTimeUSec() >= deadline ) {
+         throw std::runtime_error( "deadline expired" );
+      }
+   }
+
+   auto complete( auto&& attempt, const pg_usec_time_t deadline )
+   {
+      while( true ) {
+         if( auto&& value = attempt.poll() ) {
+            if constexpr( requires { value.has_value(); } ) {
+               return std::move( *value );
+            }
+            else {
+               return std::move( value );
+            }
+         }
+         wait_for_socket( attempt.interest(), deadline );
+      }
+   }
+}  // namespace
+
+#endif

@@ -112,25 +112,25 @@ A child of a direct transaction starts a database transaction. A child of a data
 ### Driving an attempt
 
 Call `poll()` immediately. A null transaction pointer or `false` means the operation needs more I/O.
-Watch the borrowed `socket()` for **reading** and additionally for **writing** when `wait_for_write()` returns true. Poll again on either event and update the registration after each incomplete poll.
+Follow the [common polling protocol](Connection.md#polling-an-attempt). Use `interest()` to watch for reading and, when requested, writing. Poll again on either event and update the registration after each incomplete poll.
 Unlike connection establishment and cancellation, a transaction attempt can need both directions at once.
 
 ```c++
 auto attempt = c->transaction_start( tao::pq::access_mode::read_only );
 std::shared_ptr< tao::pq::transaction > tr;
 while( !( tr = attempt.poll() ) ) {
-   wait_for_socket( attempt.socket(), true, attempt.wait_for_write(), deadline );
+   wait_for_socket( attempt.interest(), deadline );
 }
 
 // Use send() and try_get_result() here.
 
 auto finish = tr->commit_start();
 while( !finish.poll() ) {
-   wait_for_socket( finish.socket(), true, finish.wait_for_write(), deadline );
+   wait_for_socket( finish.interest(), deadline );
 }
 ```
 
-The [complete example](../example/event_loop/main.cpp) defines `wait_for_socket()` and handles failures and deadlines.
+The [complete example](../example/event_loop/main.cpp) uses the [shared wait helper](../example/attempt.hpp) and handles failures and deadlines.
 The attempt sends the command as soon as possible. It flushes output, consumes input and processes buffered results internally.
 It never waits for socket readiness, uses the connection timeout or invokes the polling callback. Logging, notice and notification callbacks still run synchronously.
 The event loop owns the deadline. Remove registrations before releasing the attempt or closing the connection.
@@ -140,7 +140,7 @@ The event loop owns the deadline. Remove registrations before releasing the atte
 An attempt retains the transaction, its parents and the connection, including any pool checkout.
 Until it finishes, the attempt has exclusive use of the connection protocol. Other commands, result reads, pipeline changes, explicit notification processing, `flush()`, `is_busy()` and `consume_input()` throw `std::logic_error`.
 You can inspect status, change handlers or timeouts, use an existing cancellation handle or call `close()` outside callbacks. Native libpq access bypasses these checks.
-Moving transfers ownership. A moved-from or completed attempt rejects `poll()`, `socket()` and `wait_for_write()` with `std::logic_error`.
+Moving transfers ownership. A moved-from or completed attempt rejects `poll()` and `interest()` with `std::logic_error`.
 Recursive polling from a callback also throws `std::logic_error` and leaves the outer operation in progress.
 
 The usual [construction](#construction-and-failure-guarantees) and [termination](#terminating-a-transaction) checks apply.

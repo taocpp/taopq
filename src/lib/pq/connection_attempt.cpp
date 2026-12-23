@@ -32,32 +32,30 @@ namespace tao::pq
       }
    }
 
-   auto connection_attempt::socket() const -> int
+   auto connection_attempt::interest() const -> socket_interest
    {
       check_active();
       const auto fd = PQsocket( m_pgconn.get() );
       if( fd < 0 ) {
          throw connection_error( "PQsocket(): unable to retrieve file descriptor" );
       }
-      return fd;
-   }
-
-   auto connection_attempt::wait_for_write() const -> bool
-   {
-      check_active();
-      return m_wait_for_write;
+      return { fd, !m_write, m_write };
    }
 
    auto connection_attempt::poll_native() -> std::unique_ptr< PGconn, decltype( &PQfinish ) >
    {
       check_active();
+      // libpq requires a writable socket before the first native poll.
+      if( std::exchange( m_first, false ) ) {
+         return { nullptr, &PQfinish };
+      }
       auto pgconn = std::move( m_pgconn );
       switch( PQconnectPoll( pgconn.get() ) ) {
          case PGRES_POLLING_READING:
-            m_wait_for_write = false;
+            m_write = false;
             break;
          case PGRES_POLLING_WRITING:
-            m_wait_for_write = true;
+            m_write = true;
             break;
          case PGRES_POLLING_OK:
             return pgconn;

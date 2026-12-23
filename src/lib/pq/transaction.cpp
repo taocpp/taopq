@@ -606,14 +606,9 @@ namespace tao::pq
             return *op;
          }
 
-         [[nodiscard]] auto socket() const -> int
+         [[nodiscard]] auto interest() const -> socket_interest
          {
-            return m_tr->connection()->socket();
-         }
-
-         [[nodiscard]] auto wait_for_write() const noexcept -> bool
-         {
-            return m_write;
+            return { m_tr->connection()->socket(), true, m_write };
          }
 
          auto poll() -> std::shared_ptr< transaction >
@@ -688,14 +683,9 @@ namespace tao::pq
       return { std::static_pointer_cast< transaction >( shared_from_this() ), false };
    }
 
-   auto transaction_attempt::socket() const -> int
+   auto transaction_attempt::interest() const -> socket_interest
    {
-      return internal::transaction_operation::active( m_operation ).socket();
-   }
-
-   auto transaction_attempt::wait_for_write() const -> bool
-   {
-      return internal::transaction_operation::active( m_operation ).wait_for_write();
+      return internal::transaction_operation::active( m_operation ).interest();
    }
 
    auto transaction_attempt::poll() -> std::shared_ptr< transaction >
@@ -705,14 +695,9 @@ namespace tao::pq
       return internal::transaction_operation::active( operation ).poll();
    }
 
-   auto transaction_finish_attempt::socket() const -> int
+   auto transaction_finish_attempt::interest() const -> socket_interest
    {
-      return internal::transaction_operation::active( m_operation ).socket();
-   }
-
-   auto transaction_finish_attempt::wait_for_write() const -> bool
-   {
-      return internal::transaction_operation::active( m_operation ).wait_for_write();
+      return internal::transaction_operation::active( m_operation ).interest();
    }
 
    auto transaction_finish_attempt::poll() -> bool

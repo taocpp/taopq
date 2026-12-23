@@ -23,7 +23,8 @@ namespace tao::pq
    {
       // Return the previous checkout only after replacing the entire attempt.
       m_cancel = std::move( other.m_cancel );
-      m_wait_for_write = other.m_wait_for_write;
+      m_first = other.m_first;
+      m_write = other.m_write;
       m_checkout = std::move( other.m_checkout );
       return *this;
    }
@@ -35,28 +36,26 @@ namespace tao::pq
       }
    }
 
-   auto cancel_attempt::socket() const -> int
+   auto cancel_attempt::interest() const -> socket_interest
    {
       check_active();
       const auto fd = PQcancelSocket( m_cancel.get() );
       if( fd < 0 ) {
          throw pq::error( "PQcancelSocket(): unable to retrieve file descriptor" );
       }
-      return fd;
-   }
-
-   auto cancel_attempt::wait_for_write() const -> bool
-   {
-      check_active();
-      return m_wait_for_write;
+      return { fd, !m_write, m_write };
    }
 
    auto cancel_attempt::poll() -> bool
    {
       check_active();
+      // libpq requires a writable socket before the first native poll.
+      if( std::exchange( m_first, false ) ) {
+         return false;
+      }
       const auto status = PQcancelPoll( m_cancel.get() );
       if( status == PGRES_POLLING_READING || status == PGRES_POLLING_WRITING ) {
-         m_wait_for_write = status == PGRES_POLLING_WRITING;
+         m_write = status == PGRES_POLLING_WRITING;
          return false;
       }
       const auto finished = std::move( *this );

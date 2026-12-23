@@ -97,6 +97,13 @@ namespace tao::pq
       auto size() const noexcept -> std::size_t;
    };
 
+   struct socket_interest
+   {
+      int socket;
+      bool read;
+      bool write;
+   };
+
    class cancel_attempt final
    {
    public:
@@ -105,8 +112,7 @@ namespace tao::pq
       auto operator=( const cancel_attempt& ) -> cancel_attempt& = delete;
       auto operator=( cancel_attempt&& ) noexcept -> cancel_attempt&;
 
-      auto socket() const -> int;
-      auto wait_for_write() const -> bool;
+      auto interest() const -> socket_interest;
       auto poll() -> bool;
    };
 
@@ -133,8 +139,7 @@ namespace tao::pq
       auto operator=( const connection_attempt& ) -> connection_attempt& = delete;
       auto operator=( connection_attempt&& ) noexcept -> connection_attempt&;
 
-      auto socket() const -> int;
-      auto wait_for_write() const -> bool;
+      auto interest() const -> socket_interest;
       auto poll() -> std::shared_ptr< connection >;
    };
 
@@ -423,9 +428,8 @@ It accepts the same connection strings, URIs and structured parameters as `creat
 It borrows the inputs only for the call. You can change or destroy them as soon as it returns.
 
 The returned `tao::pq::connection_attempt` owns the unfinished connection.
-Wait for the socket to become writable initially. Each time it is ready, call `poll()` once.
-If it returns `nullptr`, read **both** `socket()` and `wait_for_write()` again before waiting.
-The descriptor can change and the direction can switch between writing (`true`) and reading (`false`).
+[Call `poll()` immediately](#polling-an-attempt). The first call returns `nullptr` and requests a writable socket.
+After each incomplete poll, read `interest()` again. The descriptor can change and the direction can switch between writing and reading.
 The descriptor is borrowed. Never close it yourself or keep it registered after a polling step or abandonment.
 
 This example uses libpq's `PQsocketPoll()` to wait with a single five-second deadline.
@@ -437,16 +441,16 @@ auto open_connection( const std::string& info ) -> std::shared_ptr< tao::pq::con
    const auto deadline = PQgetCurrentTimeUSec() + 5'000'000;
    auto attempt = tao::pq::connection::connect_start( info );
    while( true ) {
-      const bool write = attempt.wait_for_write();
-      const auto ready = PQsocketPoll( attempt.socket(), !write, write, deadline );
+      if( auto connection = attempt.poll() ) {
+         return connection;
+      }
+      const auto [ socket, read, write ] = attempt.interest();
+      const auto ready = PQsocketPoll( socket, read, write, deadline );
       if( ready < 0 ) {
          throw std::runtime_error( "socket wait failed" );
       }
       if( ready == 0 || PQgetCurrentTimeUSec() >= deadline ) {
          throw std::runtime_error( "connection timed out" );
-      }
-      if( auto connection = attempt.poll() ) {
-         return connection;
       }
    }
 }
@@ -454,11 +458,11 @@ auto open_connection( const std::string& info ) -> std::shared_ptr< tao::pq::con
 
 On success, `poll()` returns a fully initialized connection after the same UTF-8 checks as `create()`.
 Connection failures throw `tao::pq::connection_error` either immediately from `connect_start()` or later from `poll()`.
-If libpq has no valid socket, `socket()` throws `tao::pq::connection_error`.
+If libpq has no valid socket, `interest()` throws `tao::pq::connection_error`.
 
 * A successful or throwing `poll()` consumes the attempt. An exception during initialization releases the native connection.
 * Moving an attempt transfers ownership. Destroying it or assigning another attempt over it abandons any pending connection.
-* Calling `socket()`, `wait_for_write()` or `poll()` on a consumed or moved-from attempt throws `std::logic_error`. Serialize access to each attempt.
+* Calling `interest()` or `poll()` on a consumed or moved-from attempt throws `std::logic_error`. Serialize access to each attempt.
 
 [libpq's asynchronous connection functions➚](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-PQCONNECTSTART) ignore `connect_timeout`. Manage the deadline yourself.
 DNS lookups can still block. Supply `hostaddr` to avoid resolving a server name and retain `host` when needed for authentication or certificate verification.
@@ -662,7 +666,7 @@ As with other server errors, this can leave an explicit transaction in need of r
 
 For an [event loop](#event-loop), start an operation on the connection and drive the returned move-only attempt.
 The arguments follow the same text and identifier rules as the synchronous methods above.
-Each attempt exposes `socket() const`, `wait_for_write() const` and `poll()`. Include `<tao/pq.hpp>` for all three types.
+Each attempt follows the [common polling protocol](#polling-an-attempt). Include `<tao/pq.hpp>` for all three types.
 
 | Start on the connection | Attempt | Return type of `poll()` |
 | --- | --- | --- |
@@ -671,25 +675,25 @@ Each attempt exposes `socket() const`, `wait_for_write() const` and `poll()`. In
 | `deallocate_start(name_or_id)` | `deallocate_attempt` | `bool` |
 
 Call `poll()` immediately. An empty optional or `false` means the operation is incomplete.
-Watch the borrowed socket for reading and additionally for writing when `wait_for_write()` returns true. Poll again on either event.
+Use `interest()` to watch for reading and, when requested, writing. Poll again on either event.
 The attempt flushes output and consumes input internally. It waits for the complete response before returning the identifier, description or `true`.
 
 ```c++
 auto attempt = connection->prepare_start( "lookup", "SELECT $1::integer AS id" );
 std::optional< tao::pq::prepared > id;
 while( !( id = attempt.poll() ) ) {
-   wait_for_socket( attempt.socket(), true, attempt.wait_for_write(), deadline );
+   wait_for_socket( attempt.interest(), deadline );
 }
 
 // Execute on this session with tr->send( *id, 42 ) and tr->try_get_result().
 
 auto close = connection->deallocate_start( *id );
 while( !close.poll() ) {
-   wait_for_socket( close.socket(), true, close.wait_for_write(), deadline );
+   wait_for_socket( close.interest(), deadline );
 }
 ```
 
-The [runnable example](../example/event_loop/main.cpp) defines `wait_for_socket()`, checks the description and executes the statement in a transaction.
+The [runnable example](../example/event_loop/main.cpp) uses the [shared wait helper](../example/attempt.hpp), checks the description and executes the statement in a transaction.
 The application supplies the deadline. The attempts never wait for socket readiness or use the connection timeout or polling callback.
 Logging, notice and notification callbacks still run synchronously.
 
@@ -885,9 +889,8 @@ For an active COPY transfer, use the reader's `cancel()` or the writer's `abort(
 ### Nonblocking query cancellation
 
 Call `cancel_start()` on a fresh handle to start dispatch from an event loop.
-The returned `tao::pq::cancel_attempt` owns a separate cancellation socket. Wait for writability first.
-When the socket is ready, call `poll()` once. If it returns `false`, retrieve both `socket()` and `wait_for_write()` again.
-The descriptor can change. A direction of `true` means wait for writing and `false` means wait for reading.
+The returned `tao::pq::cancel_attempt` owns a separate cancellation socket. [Call `poll()` immediately](#polling-an-attempt). The first call returns `false` and requests a writable socket.
+After each incomplete poll, retrieve a fresh `interest()`. The descriptor can change and the direction can switch between writing and reading.
 The descriptor is borrowed. Never close it yourself, and remove any event registration before polling or abandoning the attempt.
 
 This example takes ownership of a handle and uses a blocking socket wait with a five-second deadline.
@@ -898,16 +901,16 @@ void request_cancel( tao::pq::cancel_handle handle )
 {
    const auto deadline = PQgetCurrentTimeUSec() + 5'000'000;
    auto attempt = handle.cancel_start();
-   do {
-      const bool write = attempt.wait_for_write();
-      const auto ready = PQsocketPoll( attempt.socket(), !write, write, deadline );
+   while( !attempt.poll() ) {
+      const auto [ socket, read, write ] = attempt.interest();
+      const auto ready = PQsocketPoll( socket, read, write, deadline );
       if( ready < 0 ) {
          throw std::runtime_error( "cancellation socket wait failed" );
       }
       if( ready == 0 || PQgetCurrentTimeUSec() >= deadline ) {
          throw std::runtime_error( "cancellation dispatch timed out" );
       }
-   } while( !attempt.poll() );
+   }
 }
 ```
 
@@ -917,7 +920,7 @@ Coordinate any further use of that backend with the original query's completion.
 
 * The move-only attempt keeps the original connection or pool checkout alive while dispatch is pending. A successful or throwing `poll()` consumes the attempt and releases that reference immediately.
 * Moving transfers ownership. Destruction or move assignment over a pending attempt abandons it, closes the cancellation socket and releases the checkout reference.
-* Calling any of the three operations on a moved-from or consumed attempt throws `std::logic_error`. Native failures during startup, socket lookup or polling throw `tao::pq::error`.
+* Calling `poll()` or `interest()` on a moved-from or consumed attempt throws `std::logic_error`. Native failures during startup, socket lookup or polling throw `tao::pq::error`.
 * You can transfer the attempt to another thread. Serialize access to it. Dispatch uses the original encryption requirements and runs independently of the connection's logger, polling callback and operation timeout.
 * [libpq ignores `connect_timeout` during cancellation polling➚](https://www.postgresql.org/docs/17/libpq-cancel.html). The caller manages the deadline.
 
@@ -1220,6 +1223,57 @@ If the exception owns the connection, the pool must still wait until all copies 
 The [runnable example](../example/event_loop/main.cpp) opens and reuses a pooled connection, prepares and describes a statement, executes it in a transaction, commits and deallocates the statement under one deadline. It attempts rollback if the query fails.
 It uses `PQsocketPoll()` as the external wait. In an application, register the socket interests and timer with your event loop instead.
 The socket is borrowed. Never close it yourself. Remove registrations before closing or releasing the connection.
+
+### Polling an attempt
+
+Use the same protocol for every attempt and for COPY startup. Include `<tao/pq.hpp>` or the individual attempt header.
+The value returned by `interest() const` is defined in `<tao/pq/socket_interest.hpp>`.
+
+```c++
+namespace tao::pq
+{
+   struct socket_interest
+   {
+      int socket;
+      bool read;
+      bool write;
+   };
+}
+```
+
+1. Call `poll()` **immediately** after starting. A nonempty pointer, an engaged optional or `true` means success.
+2. On an incomplete result, call `interest()`. This returns a snapshot by value without advancing the operation or performing network I/O.
+3. Register the borrowed socket for the requested events. At least one flag is set. When both are set, **either event** is enough to resume.
+4. Remove the registration before polling again. Retrieve a fresh interest after every incomplete step. Both the descriptor and the flags can change.
+
+| Operation | Requested events |
+| --- | --- |
+| [Connection](#nonblocking-connection-establishment), [pool checkout](Connection-Pool.md#nonblocking-checkout), [cancellation](#nonblocking-query-cancellation) | Write initially, then read or write. An idle checkout completes immediately. |
+| [Transaction control](Transaction.md#nonblocking-transaction-control), [prepared statements](#nonblocking-prepared-statement-management), [COPY](Bulk-Transfer.md#nonblocking-copy) | Read, plus write while output needs flushing. |
+
+This helper borrows the attempt and returns its original completion type. The [runnable version](../example/attempt.hpp) also unwraps the optional values returned by prepared statement operations.
+
+```c++
+auto complete( auto&& attempt, const pg_usec_time_t deadline )
+{
+   while( true ) {
+      if( auto value = attempt.poll() ) {
+         return value;
+      }
+      wait_for_socket( attempt.interest(), deadline );
+   }
+}
+```
+
+Only the example's `wait_for_socket()` waits for readiness. In an event loop, retain the attempt and resume from a readiness callback. Manage your own deadline.
+Never close the borrowed descriptor yourself. Remove registrations before abandonment or closing the connection.
+Serialize access to each attempt. Moving transfers ownership. Success and terminal failures consume single-operation attempts.
+Calling `poll()` or `interest()` on a moved-from or consumed attempt throws `std::logic_error`.
+For COPY, successful startup leaves the handle ready for transfer. When a later step needs I/O, use `interest()` and repeat that step.
+See each operation's documentation for abandonment and recovery, especially [commit outcomes](Transaction.md#ownership-and-recovery).
+
+**Migration.** Replace attempt-level `socket()` and `wait_for_write()` with `interest()`. For connection and cancellation attempts, move the first `poll()` ahead of the first wait.
+Manual queries and pipelines still use `connection::socket()`, `flush()`, `consume_input()` and `try_get_result()`.
 
 ### Driving a query
 

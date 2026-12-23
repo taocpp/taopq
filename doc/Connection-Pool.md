@@ -32,14 +32,15 @@ namespace tao::pq
    class connection;
    struct log;
 
+   struct socket_interest;
+
    class connection_pool_attempt final
    {
    public:
       connection_pool_attempt( connection_pool_attempt&& ) noexcept;
       auto operator=( connection_pool_attempt&& ) noexcept -> connection_pool_attempt&;
 
-      auto socket() const -> int;
-      auto wait_for_write() const -> bool;
+      auto interest() const -> socket_interest;
       auto poll() -> std::shared_ptr< connection >;
    };
 
@@ -314,7 +315,7 @@ Borrowing a second connection while holding the first can open another session, 
 ### Nonblocking checkout
 
 Use `pool->connection_start()` when the application drives socket waits. Call `poll()` **immediately**.
-The [event-loop example](../example/event_loop/main.cpp) uses this helper for both a new session and an idle checkout.
+The [event-loop example](../example/event_loop/main.cpp) uses the [common polling protocol](Connection.md#polling-an-attempt) for both a new session and an idle checkout.
 
 ```c++
 auto checkout( tao::pq::connection_pool& pool, const pg_usec_time_t deadline )
@@ -325,15 +326,14 @@ auto checkout( tao::pq::connection_pool& pool, const pg_usec_time_t deadline )
       if( auto c = attempt.poll() ) {
          return c;
       }
-      const bool write = attempt.wait_for_write();
-      wait_for_socket( attempt.socket(), !write, write, deadline );
+      wait_for_socket( attempt.interest(), deadline );
    }
 }
 ```
 
 - **Idle connection.** `connection_start()` validates idle entries, most recently returned first, skipping rejected entries.
   It checks out the first suitable connection immediately. The connection already counts as `borrowed` and the first `poll()` transfers it to the caller.
-  There is no socket wait. Asking for a socket or direction on a ready checkout throws `std::logic_error`.
+  There is no socket wait. Calling `interest()` on a ready checkout throws `std::logic_error`.
 - **New connection.** `connection_start()` reserves one slot in `creating` and starts connecting.
   The first `poll()` returns an empty pointer requesting a writable socket.
   After each empty result, read the current socket and direction again. Wait for just that direction, then call `poll()` again.

@@ -326,7 +326,7 @@ The transaction is retained. Statement text, prepared identifiers and borrowed p
 The usual [parameter ownership rules](Parameter-Type-Conversion.md) apply. Startup submits the command immediately.
 
 Call `poll()` immediately to read the initial server response. Once it returns true, `columns()` reports the number of columns and the transfer can begin.
-Whenever a step is pending, watch the borrowed `socket()` for **reading** and additionally for **writing** if `wait_for_write()` returns true. Repeat the same step on either event.
+Whenever a step is pending, follow the [common polling protocol](Connection.md#polling-an-attempt). Use `interest()` to watch for reading and, when requested, writing. Repeat the same step on either event.
 Try the next step before sleeping, since libpq may already have the data.
 The handles flush and consume input internally. They never wait for socket readiness, use a synchronous timeout or call the configured polling callback.
 Callbacks, serialization, parsing and memory allocation run on the calling thread.
@@ -336,8 +336,9 @@ These examples use a small external wait. In an event loop register the same int
 ```c++
 void wait_for_copy( const auto& transfer, pg_usec_time_t deadline )
 {
+   const auto [ socket, read, write ] = transfer.interest();
    if( PQgetCurrentTimeUSec() >= deadline ||
-       PQsocketPoll( transfer.socket(), true, transfer.wait_for_write(), deadline ) != 1 ) {
+       PQsocketPoll( socket, read, write, deadline ) != 1 ) {
       throw std::runtime_error( "COPY wait failed or timed out" );
    }
 }

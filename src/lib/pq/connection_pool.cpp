@@ -389,7 +389,6 @@ namespace tao::pq
       connection_pool::checkout_state request;
       std::shared_ptr< connection > ready;
       std::optional< connection_attempt > pending;
-      bool first = true;
 
       explicit state( std::shared_ptr< connection_pool > pool )
          : request( std::move( pool ) )
@@ -434,20 +433,12 @@ namespace tao::pq
    auto connection_pool_attempt::operator=( connection_pool_attempt&& ) noexcept -> connection_pool_attempt& = default;
    connection_pool_attempt::~connection_pool_attempt() = default;
 
-   auto connection_pool_attempt::socket() const -> int
+   auto connection_pool_attempt::interest() const -> socket_interest
    {
       if( !m_state || !m_state->pending ) {
          throw std::logic_error( "pool checkout has no pending connection" );
       }
-      return m_state->pending->socket();
-   }
-
-   auto connection_pool_attempt::wait_for_write() const -> bool
-   {
-      if( !m_state || !m_state->pending ) {
-         throw std::logic_error( "pool checkout has no pending connection" );
-      }
-      return m_state->pending->wait_for_write();
+      return m_state->pending->interest();
    }
 
    auto connection_pool_attempt::poll() -> std::shared_ptr< connection >
@@ -461,12 +452,9 @@ namespace tao::pq
          return std::move( s->ready );
       }
       try {
-         // libpq requires a writable socket before the first PQconnectPoll.
-         if( !std::exchange( s->first, false ) ) {
-            if( auto c = connection_pool::checkout_state::poll_connection( *s->pending ) ) {
-               s->pending.reset();
-               return s->request.complete( std::move( c ) );
-            }
+         if( auto c = connection_pool::checkout_state::poll_connection( *s->pending ) ) {
+            s->pending.reset();
+            return s->request.complete( std::move( c ) );
          }
          m_state = std::move( s );
          return {};

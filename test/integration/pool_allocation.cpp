@@ -2,11 +2,10 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include "utils/attempt.hpp"
 #include "utils/connection_parameters.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
-#include "utils/prepared_attempt.hpp"
-#include "utils/transaction_attempt.hpp"
 
 #include <cstddef>
 #include <cstdlib>
@@ -15,8 +14,6 @@
 #include <new>
 #include <string>
 #include <utility>
-
-#include <libpq-fe.h>
 
 #include <tao/pq/connection_pool.hpp>
 #include <tao/pq/parameter.hpp>
@@ -110,15 +107,7 @@ namespace
       for( int i = 0;; ++i ) {
          allocations_before_failure = i;
          try {
-            auto attempt = pool->connection_start();
-            const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
-            std::shared_ptr< tao::pq::connection > c;
-            while( !( c = attempt.poll() ) ) {
-               const bool write = attempt.wait_for_write();
-               if( PQsocketPoll( attempt.socket(), !write, write, deadline ) != 1 ) {
-                  TEST_FAILED;
-               }
-            }
+            const auto c = tao::pq::internal::complete_attempt( pool->connection_start() );
             allocations_before_failure = -1;
             c->discard_on_return();
             break;
@@ -194,18 +183,17 @@ namespace
          }
       };
       const auto parent = construct( [ & ] { return c.transaction( tao::pq::isolation_level::serializable ); }, tao::pq::transaction_status::idle );
-      using tao::pq::internal::complete_prepared_attempt;
-      const auto id = complete_prepared_attempt( construct( [ & ] { return c.prepare_start( "a_long_prepared_statement_name", "SELECT $1::integer AS a_long_column_name" ); }, tao::pq::transaction_status::in_transaction ) );
-      TEST_ASSERT( complete_prepared_attempt( construct( [ & ] { return c.describe_start( id ); }, tao::pq::transaction_status::in_transaction ) ).parameters() == 1 );
-      complete_prepared_attempt( construct( [ & ] { return c.deallocate_start( id ); }, tao::pq::transaction_status::in_transaction ) );
+      using tao::pq::internal::complete_attempt;
+      const auto id = complete_attempt( construct( [ & ] { return c.prepare_start( "a_long_prepared_statement_name", "SELECT $1::integer AS a_long_column_name" ); }, tao::pq::transaction_status::in_transaction ) );
+      TEST_ASSERT( complete_attempt( construct( [ & ] { return c.describe_start( id ); }, tao::pq::transaction_status::in_transaction ) ).parameters() == 1 );
+      complete_attempt( construct( [ & ] { return c.deallocate_start( id ); }, tao::pq::transaction_status::in_transaction ) );
       const auto child = construct( [ & ] { return parent->subtransaction(); }, tao::pq::transaction_status::in_transaction );
       child->rollback();
-      using tao::pq::internal::complete_transaction_attempt;
-      const auto nested = complete_transaction_attempt( construct( [ & ] { return parent->subtransaction_start(); }, tao::pq::transaction_status::in_transaction ) );
-      TEST_ASSERT( complete_transaction_attempt( construct( [ & ] { return nested->rollback_start(); }, tao::pq::transaction_status::in_transaction ) ) );
+      const auto nested = complete_attempt( construct( [ & ] { return parent->subtransaction_start(); }, tao::pq::transaction_status::in_transaction ) );
+      TEST_ASSERT( complete_attempt( construct( [ & ] { return nested->rollback_start(); }, tao::pq::transaction_status::in_transaction ) ) );
       parent->rollback();
-      const auto tr = complete_transaction_attempt( construct( [ & ] { return c.transaction_start(); }, tao::pq::transaction_status::idle ) );
-      TEST_ASSERT( complete_transaction_attempt( construct( [ & ] { return tr->commit_start(); }, tao::pq::transaction_status::in_transaction ) ) );
+      const auto tr = complete_attempt( construct( [ & ] { return c.transaction_start(); }, tao::pq::transaction_status::idle ) );
+      TEST_ASSERT( complete_attempt( construct( [ & ] { return tr->commit_start(); }, tao::pq::transaction_status::in_transaction ) ) );
       c.reset_log_handler();
       TEST_ASSERT( c.is_idle() );
    }

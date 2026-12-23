@@ -53,6 +53,7 @@
     * [Per Channel Handlers](Connection.md#per-channel-handlers)
     * [Asynchronous Notifications](Connection.md#asynchronous-notifications)
   * [Event Loop](Connection.md#event-loop)
+    * [Polling an attempt](Connection.md#polling-an-attempt)
     * [Driving a query](Connection.md#driving-a-query)
     * [Notifications and deadlines](Connection.md#notifications-and-deadlines)
   * [Timeouts](Connection.md#timeouts)

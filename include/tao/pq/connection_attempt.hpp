@@ -10,6 +10,8 @@
 
 #include <libpq-fe.h>
 
+#include <tao/pq/socket_interest.hpp>
+
 namespace tao::pq
 {
    class connection;
@@ -21,7 +23,8 @@ namespace tao::pq
 
       std::unique_ptr< PGconn, decltype( &PQfinish ) > m_pgconn;
       std::chrono::steady_clock::time_point m_created_at;
-      bool m_wait_for_write = true;
+      bool m_first = true;
+      bool m_write = true;
 
       connection_attempt( PGconn* pgconn, std::chrono::steady_clock::time_point created_at );
       void check_active() const;
@@ -34,8 +37,7 @@ namespace tao::pq
       auto operator=( connection_attempt&& ) noexcept -> connection_attempt& = default;
       ~connection_attempt() = default;
 
-      [[nodiscard]] auto socket() const -> int;
-      [[nodiscard]] auto wait_for_write() const -> bool;
+      [[nodiscard]] auto interest() const -> socket_interest;
       [[nodiscard]] auto poll() -> std::shared_ptr< connection >;
    };
 

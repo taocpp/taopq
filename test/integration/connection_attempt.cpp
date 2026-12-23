@@ -2,6 +2,7 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include "utils/attempt.hpp"
 #include "utils/connection_parameters.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
@@ -45,26 +46,8 @@ namespace
 
    void check_inactive( connection_attempt& attempt )
    {
-      reject< std::logic_error >( [ & ] { return attempt.socket(); } );
-      reject< std::logic_error >( [ & ] { return attempt.wait_for_write(); } );
+      reject< std::logic_error >( [ & ] { return attempt.interest(); } );
       reject< std::logic_error >( [ & ] { return attempt.poll(); } );
-   }
-
-   auto finish( connection_attempt& attempt ) -> std::shared_ptr< connection >
-   {
-      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
-      while( true ) {
-         const auto fd = attempt.socket();
-         const bool write = attempt.wait_for_write();
-         TEST_ASSERT( fd >= 0 );
-         TEST_ASSERT( PQsocketPoll( fd, !write, write, deadline ) == 1 );
-         if( auto c = attempt.poll() ) {
-            check_inactive( attempt );
-            TEST_ASSERT( c->is_idle() );
-            TEST_ASSERT( PQisnonblocking( c->underlying_raw_ptr() ) == 1 );
-            return c;
-         }
-      }
    }
 
    void run()
@@ -73,15 +56,20 @@ namespace
       const auto before = std::chrono::steady_clock::now();
       auto first = connection::connect_start( std::string( info ) );
       const auto after = std::chrono::steady_clock::now();
-      TEST_ASSERT( first.wait_for_write() );
-      const auto socket = first.socket();
+      TEST_ASSERT( !first.poll() );
+      const auto [ socket, read, write ] = first.interest();
+      TEST_ASSERT( !read && write );
       auto second = std::move( first );
       check_inactive( first );
       auto attempt = connection::connect_start( info );
       attempt = std::move( second );
       check_inactive( second );
-      TEST_ASSERT( attempt.socket() == socket );
-      const auto c = finish( attempt );
+      TEST_ASSERT( attempt.interest().socket == socket );
+      internal::wait_for_interest( attempt.interest(), PQgetCurrentTimeUSec() + 10'000'000 );
+      const auto c = internal::complete_attempt( attempt );
+      check_inactive( attempt );
+      TEST_ASSERT( c->is_idle() );
+      TEST_ASSERT( PQisnonblocking( c->underlying_raw_ptr() ) == 1 );
       TEST_ASSERT( before <= c->created_at() && c->created_at() <= after );
       TEST_ASSERT( c->execute( "SELECT 42" ).as< int >() == 42 );
 
@@ -90,7 +78,7 @@ namespace
       params.add( "application_name", "async" );
       auto named = connection::connect_start( params );
       params.add( "application_name", "changed" );
-      TEST_ASSERT( finish( named )->execute( "SHOW application_name" ).as< std::string >() == "async" );
+      TEST_ASSERT( internal::complete_attempt( named )->execute( "SHOW application_name" ).as< std::string >() == "async" );
 
       reject< std::invalid_argument >( [ & ] { return connection::connect_start( info + '\0' ); } );
       reject< connection_error >( [] { return connection::connect_start( "taopq_unknown_option=1" ); } );
@@ -100,7 +88,7 @@ namespace
       for( const auto* encoding : { "taopq_invalid_encoding", "LATIN1" } ) {
          params.add( "client_encoding", encoding );
          auto failed = connection::connect_start( params );
-         reject< connection_error >( [ & ] { return finish( failed ); } );
+         reject< connection_error >( [ & ] { return internal::complete_attempt( failed ); } );
          check_inactive( failed );
       }
    }

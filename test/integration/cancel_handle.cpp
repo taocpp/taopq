@@ -4,6 +4,7 @@
 
 #include <tao/pq/cancel_handle.hpp>
 
+#include "utils/attempt.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
@@ -56,21 +57,17 @@ namespace
 
    void check_inactive( cancel_attempt& attempt )
    {
-      expect_exception< std::logic_error >( [ & ] { (void)attempt.socket(); } );
-      expect_exception< std::logic_error >( [ & ] { (void)attempt.wait_for_write(); } );
+      expect_exception< std::logic_error >( [ & ] { (void)attempt.interest(); } );
       expect_exception< std::logic_error >( [ & ] { (void)attempt.poll(); } );
    }
 
    void finish( cancel_attempt& attempt )
    {
-      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
-      do {
-         const auto fd = attempt.socket();
-         const bool write = attempt.wait_for_write();
-         TEST_ASSERT( fd >= 0 );
-         TEST_ASSERT( PQgetCurrentTimeUSec() < deadline );
-         TEST_ASSERT( PQsocketPoll( fd, !write, write, deadline ) == 1 );
-      } while( !attempt.poll() );
+      TEST_ASSERT( !attempt.poll() );
+      const auto interest = attempt.interest();
+      TEST_ASSERT( !interest.read && interest.write );
+      internal::wait_for_interest( interest, PQgetCurrentTimeUSec() + 10'000'000 );
+      TEST_ASSERT( internal::complete_attempt( attempt ) );
       check_inactive( attempt );
    }
 
@@ -79,11 +76,10 @@ namespace
       auto attempt = handle.cancel_start();
       expect_exception< std::logic_error >( [ & ] { handle.cancel(); } );
       expect_exception< std::logic_error >( [ & ] { (void)handle.cancel_start(); } );
-      TEST_ASSERT( attempt.wait_for_write() );
-      const auto fd = attempt.socket();
+      const auto fd = attempt.interest().socket;
       auto moved = std::move( attempt );
       check_inactive( attempt );
-      TEST_ASSERT( moved.socket() == fd );
+      TEST_ASSERT( moved.interest().socket == fd );
       finish( moved );
    }
 
@@ -146,20 +142,21 @@ namespace
       {
          auto first = pool->connection()->make_cancel_handle().cancel_start();
          TEST_ASSERT( pool->statistics().borrowed == 1 );
+         TEST_ASSERT( !first.poll() );
          auto second = pool->connection()->make_cancel_handle().cancel_start();
          TEST_ASSERT( pool->statistics().borrowed == 2 );
-         const auto fd = second.socket();
+         const auto fd = second.interest().socket;
          first = std::move( second );
          check_inactive( second );
-         TEST_ASSERT( first.socket() == fd );
+         TEST_ASSERT( first.interest().socket == fd );
          TEST_ASSERT( pool->statistics().borrowed == 1 );
          finish( first );
          TEST_ASSERT( pool->statistics().borrowed == 0 );
          TEST_ASSERT( pool->size() == 2 );
       }
       {
-         const auto abandoned = pool->connection()->make_cancel_handle().cancel_start();
-         TEST_ASSERT( abandoned.wait_for_write() );
+         auto abandoned = pool->connection()->make_cancel_handle().cancel_start();
+         TEST_ASSERT( !abandoned.poll() && abandoned.interest().write );
          TEST_ASSERT( pool->statistics().borrowed == 1 );
       }
       TEST_ASSERT( pool->statistics().borrowed == 0 );

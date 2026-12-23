@@ -9,6 +9,8 @@
 
 #include <libpq-fe.h>
 
+#include <tao/pq/socket_interest.hpp>
+
 namespace tao::pq
 {
    class connection;
@@ -20,7 +22,8 @@ namespace tao::pq
       // Release the native cancellation connection before returning the checkout.
       std::shared_ptr< connection > m_checkout;
       std::unique_ptr< PGcancelConn, decltype( &PQcancelFinish ) > m_cancel;
-      bool m_wait_for_write = true;
+      bool m_first = true;
+      bool m_write = true;
 
       cancel_attempt( std::shared_ptr< connection > checkout, std::unique_ptr< PGcancelConn, decltype( &PQcancelFinish ) > cancel ) noexcept;
       void check_active() const;
@@ -32,8 +35,7 @@ namespace tao::pq
       auto operator=( cancel_attempt&& other ) noexcept -> cancel_attempt&;
       ~cancel_attempt() = default;
 
-      [[nodiscard]] auto socket() const -> int;
-      [[nodiscard]] auto wait_for_write() const -> bool;
+      [[nodiscard]] auto interest() const -> socket_interest;
       [[nodiscard]] auto poll() -> bool;
    };
 

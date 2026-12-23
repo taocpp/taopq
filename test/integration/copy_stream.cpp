@@ -2,10 +2,10 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include "utils/attempt.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
-#include "utils/transaction_attempt.hpp"
 
 #include <chrono>
 #include <memory>
@@ -70,11 +70,10 @@ namespace
    void inactive( auto& attempt )
    {
       expect( [ & ] { return attempt.poll(); } );
-      expect( [ & ] { return attempt.socket(); } );
-      expect( [ & ] { return attempt.wait_for_write(); } );
+      expect( [ & ] { return attempt.interest(); } );
    }
 
-   using internal::complete_transaction_attempt;
+   using internal::complete_attempt;
 
    void forbid_wait( connection& c )
    {
@@ -91,17 +90,14 @@ namespace
 
    void wait_ready( const auto& op, const pg_usec_time_t deadline )
    {
-      if( PQgetCurrentTimeUSec() >= deadline || PQsocketPoll( op.socket(), true, op.wait_for_write(), deadline ) != 1 ) {
-         throw std::runtime_error( "COPY timed out" );
-      }
+      const auto interest = op.interest();
+      TEST_ASSERT( interest.read );
+      internal::wait_for_interest( interest, deadline );
    }
 
    void ready( auto& op )
    {
-      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
-      while( !op.poll() ) {
-         wait_ready( op, deadline );
-      }
+      internal::complete_attempt( op );
    }
 
    auto commit( nonblocking_table_writer& writer ) -> std::size_t
@@ -189,8 +185,8 @@ namespace
       const auto in = c.prepare( "input", "COPY nb_data FROM STDIN" );
       const auto out = c.prepare( "output", "COPY (SELECT * FROM nb_data ORDER BY id) TO STDOUT" );
       forbid_wait( c );
-      const auto tr = complete_transaction_attempt( c.transaction_start() );
-      const auto child = complete_transaction_attempt( tr->subtransaction_start() );
+      const auto tr = complete_attempt( c.transaction_start() );
+      const auto child = complete_attempt( tr->subtransaction_start() );
       auto start = table_writer::start( child, in );
       expect( [ & ] { return start.columns(); } );
       expect( [ & ] { start.insert( 1, "bad" ); } );
@@ -211,7 +207,7 @@ namespace
       TEST_ASSERT( commit( writer ) == 3 && writer.columns() == 2 );
       inactive( writer );
       expect( [ & ] { writer.insert_raw( "" ); } );
-      TEST_ASSERT( complete_transaction_attempt( child->commit_start() ) );
+      TEST_ASSERT( complete_attempt( child->commit_start() ) );
 
       auto reader = table_reader::start( tr, out );
       expect( [ & ] { return reader.try_get_row(); } );
@@ -228,7 +224,7 @@ namespace
       TEST_ASSERT( next( moved ) && moved.row().slice( 1, 1 ).as< std::string >() == "last" );
       TEST_ASSERT( !next( moved ) && moved.fields().empty() );
       inactive( moved );
-      TEST_ASSERT( complete_transaction_attempt( tr->commit_start() ) );
+      TEST_ASSERT( complete_attempt( tr->commit_start() ) );
       auto empty = table_reader::start( c.direct(), "COPY (SELECT 1 WHERE FALSE) TO STDOUT" );
       ready( empty );
       TEST_ASSERT( !next( empty ) );
@@ -377,7 +373,7 @@ namespace
       else {
          writer.insert( counted_value{ calls } );
       }
-      TEST_ASSERT( !writer.poll() && writer.wait_for_write() );
+      TEST_ASSERT( !writer.poll() && writer.interest().read && writer.interest().write );
       expect( [ & ] { writer.insert( counted_value{ calls } ); } );
       TEST_ASSERT( calls == ( abort ? 0 : 1 ) );
       auto moved = std::move( writer );
@@ -414,15 +410,11 @@ namespace
       TEST_ASSERT( next( reader ) );
       TEST_ASSERT( !reader.try_drain() );
       expect( [ & ] { return reader.try_get_row(); } );
-      auto cancel = handle.cancel_start();
-      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
-      do {
-         const bool write = cancel.wait_for_write();
-         TEST_ASSERT( PQsocketPoll( cancel.socket(), !write, write, deadline ) == 1 );
-      } while( !cancel.poll() );
+      TEST_ASSERT( reader.interest().read && !reader.interest().write );
+      TEST_ASSERT( internal::complete_attempt( handle.cancel_start() ) );
       expect< query_canceled >( [ & ] { drain( reader ); } );
       TEST_ASSERT( c.transaction_status() == transaction_status::error );
-      TEST_ASSERT( complete_transaction_attempt( tr->rollback_start() ) && c.is_idle() );
+      TEST_ASSERT( complete_attempt( tr->rollback_start() ) && c.is_idle() );
       blocker->rollback();
    }
 

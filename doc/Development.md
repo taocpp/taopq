@@ -36,7 +36,8 @@ ctest --preset dev --rerun-failed
 ```
 
 With `TAOPQ_BUILD_EXAMPLES=ON` (the default), the integration suite includes the `get_version`, [`event_loop`](../example/event_loop/main.cpp) and [`nonblocking_copy`](../example/nonblocking_copy/main.cpp) examples.
-Each reads `TAOPQ_TEST_DATABASE` first and falls back to `PGDATABASE`. Use `-V` to see its output.
+The event-loop and COPY examples share a [polling helper](../example/attempt.hpp). The [integration test helper](../test/utils/attempt.hpp) checks the `interest()` return type at compile time and validates the descriptor and requested events before waiting.
+Each example reads `TAOPQ_TEST_DATABASE` first and falls back to `PGDATABASE`. Use `-V` to see its output.
 
 With `BUILD_TESTING=ON` (the default), unit tests are always built.
 Set `TAOPQ_BUILD_INTEGRATION_TESTS=OFF` to build only unit tests or `BUILD_TESTING=OFF` to disable all tests.

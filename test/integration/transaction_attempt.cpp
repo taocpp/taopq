@@ -2,7 +2,7 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
-#include "utils/transaction_attempt.hpp"
+#include "utils/attempt.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
@@ -45,11 +45,10 @@ namespace
    void inactive( auto& attempt )
    {
       expect( [ & ] { return attempt.poll(); } );
-      expect( [ & ] { return attempt.socket(); } );
-      expect( [ & ] { return attempt.wait_for_write(); } );
+      expect( [ & ] { return attempt.interest(); } );
    }
 
-   using internal::complete_transaction_attempt;
+   using internal::complete_attempt;
 
    void forbid_wait( connection& c )
    {
@@ -71,7 +70,7 @@ namespace
       } );
 
       auto start = c.transaction_start( access_mode::read_only, isolation_level::serializable );
-      TEST_ASSERT( start.socket() == c.socket() );
+      TEST_ASSERT( start.interest().socket == c.socket() && start.interest().read );
       expect( [ & ] { return c.direct(); } );
       expect( [ & ] { return c.transaction_start(); } );
       expect( [ & ] { return c.flush(); } );
@@ -81,7 +80,7 @@ namespace
       expect( [ & ] { return c.prepare( "p", "SELECT 1" ); } );
       auto moved = std::move( start );
       inactive( start );
-      const auto tr = complete_transaction_attempt( moved );
+      const auto tr = complete_attempt( moved );
       inactive( moved );
       TEST_ASSERT( tr->execute( "SHOW transaction_isolation" ).as< std::string >() == "serializable" );
       TEST_ASSERT( tr->execute( "SHOW transaction_read_only" ).as< std::string >() == "on" );
@@ -92,7 +91,7 @@ namespace
 
       auto child_start = tr->subtransaction_start();
       expect( [ & ] { tr->rollback(); } );
-      const auto child = complete_transaction_attempt( child_start );
+      const auto child = complete_attempt( child_start );
       expect( [ & ] { return tr->commit_start(); } );
       auto release = child->commit_start();
       expect( [ & ] { child->send( "SELECT 1" ); } );
@@ -105,27 +104,27 @@ namespace
       expect( [ & ] { tr->execute( "SELECT 1" ); } );
       auto finish = std::move( release );
       inactive( release );
-      TEST_ASSERT( complete_transaction_attempt( finish ) );
+      TEST_ASSERT( complete_attempt( finish ) );
       inactive( finish );
       TEST_ASSERT( !child->connection() );
 
-      const auto aborted = complete_transaction_attempt( tr->subtransaction_start() );
+      const auto aborted = complete_attempt( tr->subtransaction_start() );
       expect< division_by_zero >( [ & ] { aborted->execute( "SELECT 1 / 0" ); } );
       expect( [ & ] { return aborted->commit_start(); } );
-      TEST_ASSERT( complete_transaction_attempt( aborted->rollback_start() ) );
+      TEST_ASSERT( complete_attempt( aborted->rollback_start() ) );
       TEST_ASSERT( tr->execute( "SELECT 42" ).as< int >() == 42 );
       forbid_wait( c );
-      TEST_ASSERT( complete_transaction_attempt( tr->commit_start() ) );
+      TEST_ASSERT( complete_attempt( tr->commit_start() ) );
       TEST_ASSERT( c.is_idle() );
       TEST_ASSERT( !tr->connection() );
-      const auto parent = complete_transaction_attempt( c.transaction_start( isolation_level::read_committed ) );
-      const auto nested = complete_transaction_attempt( parent->subtransaction_start() );
+      const auto parent = complete_attempt( c.transaction_start( isolation_level::read_committed ) );
+      const auto nested = complete_attempt( parent->subtransaction_start() );
       nested->send( "SELECT 1 / 0" );
-      TEST_ASSERT( complete_transaction_attempt( nested->rollback_start() ) );
+      TEST_ASSERT( complete_attempt( nested->rollback_start() ) );
       parent->send( "SELECT generate_series(1,1000)" );
       parent->set_chunk_mode( 10 );
       expect( [ & ] { return parent->commit_start(); } );
-      TEST_ASSERT( complete_transaction_attempt( parent->rollback_start() ) );
+      TEST_ASSERT( complete_attempt( parent->rollback_start() ) );
       TEST_ASSERT( c.is_idle() );
    }
 
@@ -137,23 +136,23 @@ namespace
       expect( [ & ] { return direct->commit_start(); } );
       TEST_ASSERT( direct->get_result().as< int >() == 1 );
       forbid_wait( c );
-      const auto tr = complete_transaction_attempt( direct->subtransaction_start() );
+      const auto tr = complete_attempt( direct->subtransaction_start() );
       TEST_ASSERT( c.transaction_status() == transaction_status::in_transaction );
-      TEST_ASSERT( complete_transaction_attempt( tr->commit_start() ) );
+      TEST_ASSERT( complete_attempt( tr->commit_start() ) );
       auto local = direct->rollback_start();
-      TEST_ASSERT( !local.wait_for_write() && local.poll() );
+      TEST_ASSERT( local.poll() );
       inactive( local );
       TEST_ASSERT( c.direct()->commit_start().poll() );
-      const auto copy = complete_transaction_attempt( c.transaction_start() );
+      const auto copy = complete_attempt( c.transaction_start() );
       copy->send( "COPY (SELECT 1) TO STDOUT" );
-      expect( [ & ] { complete_transaction_attempt( copy->rollback_start() ); } );
+      expect( [ & ] { complete_attempt( copy->rollback_start() ); } );
       TEST_ASSERT( !c.is_open() );
    }
 
    void check_commit( connection& c, const bool rejection, const bool extra )
    {
       c.execute( "CREATE TEMP TABLE deferred_test (id integer UNIQUE DEFERRABLE INITIALLY DEFERRED)" );
-      const auto tr = complete_transaction_attempt( c.transaction_start() );
+      const auto tr = complete_attempt( c.transaction_start() );
       if( rejection ) {
          tr->execute( "INSERT INTO deferred_test VALUES (1), (1)" );
       }
@@ -175,7 +174,7 @@ namespace
       forbid_wait( c );
       auto attempt = tr->commit_start();
       try {
-         TEST_ASSERT( complete_transaction_attempt( attempt ) && !rejection );
+         TEST_ASSERT( complete_attempt( attempt ) && !rejection );
       }
       catch( const unique_violation& e ) {
          TEST_ASSERT( rejection && e.sqlstate == "23505" && e.diagnostics.table_name == "deferred_test" );
@@ -198,7 +197,7 @@ namespace
       };
       c.set_log_handler( logger );
       auto attempt = c.transaction_start();
-      expect< division_by_zero >( [ & ] { complete_transaction_attempt( attempt ); } );
+      expect< division_by_zero >( [ & ] { complete_attempt( attempt ); } );
       inactive( attempt );
       TEST_ASSERT( !c.is_open() );
       c.reset_log_handler();
@@ -208,7 +207,7 @@ namespace
    {
       const auto tr = c.transaction();
       TEST_THROWS( tr->execute( "SELECT 1 / 0" ) );
-      expect< commit_rolled_back >( [ & ] { complete_transaction_attempt( tr->commit_start() ); } );
+      expect< commit_rolled_back >( [ & ] { complete_attempt( tr->commit_start() ); } );
       TEST_ASSERT( c.is_idle() );
       const auto next = c.transaction();
       auto attempt = next->commit_start();
@@ -229,11 +228,11 @@ namespace
    {
       auto attempt = pool.connection()->transaction_start();
       TEST_ASSERT( pool.size() == 0 );
-      auto tr = complete_transaction_attempt( attempt );
+      auto tr = complete_attempt( attempt );
       TEST_ASSERT( pool.size() == 0 );
       auto finish = tr->rollback_start();
       tr.reset();
-      TEST_ASSERT( complete_transaction_attempt( finish ) && pool.size() == 1 );
+      TEST_ASSERT( complete_attempt( finish ) && pool.size() == 1 );
       const auto c = pool.connection();
       {
          auto abandoned = c->transaction_start();
@@ -247,7 +246,7 @@ namespace
       logger->transaction.commit_outcome_unknown = [ & ]( const auto& ) { unknown = true; };
       other->set_log_handler( logger );
       forbid_wait( *other );
-      (void)complete_transaction_attempt( other->transaction_start() )->commit_start();
+      (void)complete_attempt( other->transaction_start() )->commit_start();
       TEST_ASSERT( unknown && !other->is_open() );
    }
 
@@ -266,7 +265,7 @@ namespace
       const auto tr = attempt->poll();
       TEST_ASSERT( !attempt );
       if( tr ) {
-         TEST_ASSERT( complete_transaction_attempt( tr->rollback_start() ) );
+         TEST_ASSERT( complete_attempt( tr->rollback_start() ) );
       }
       else {
          TEST_ASSERT( !c.is_open() );
@@ -301,9 +300,10 @@ namespace
          while( !confirmed ) {
             TEST_ASSERT( !attempt.poll() );
             if( !confirmed ) {
-               TEST_ASSERT( PQsocketPoll( attempt.socket(), true, attempt.wait_for_write(), deadline ) == 1 );
+               internal::wait_for_interest( attempt.interest(), deadline );
             }
          }
+         TEST_ASSERT( attempt.interest().read && !attempt.interest().write );
          if( !abandon ) {
             c.close();
             TEST_ASSERT( attempt.poll() );
@@ -330,7 +330,7 @@ namespace
       c.set_log_handler( logger );
       forbid_wait( c );
       auto attempt = child->rollback_start();
-      expect< sql_error >( [ & ] { complete_transaction_attempt( attempt ); } );
+      expect< sql_error >( [ & ] { complete_attempt( attempt ); } );
       inactive( attempt );
       TEST_ASSERT( released && !c.is_open() && !child->connection() && parent->connection() );
       c.reset_log_handler();
@@ -360,7 +360,7 @@ namespace
          logger->transaction.destructor_rollback_failed = []( const auto& ) { TEST_FAILED; };
          logger->connection.send_query.before = []( const auto&... ) { TEST_FAILED; };
          expect< std::domain_error >( [ & ] {
-            const auto tr = complete_transaction_attempt( c->transaction_start() );
+            const auto tr = complete_attempt( c->transaction_start() );
             if( pending ) {
                tr->send( "SELECT 42" );
             }
@@ -381,7 +381,7 @@ namespace
    {
       const auto parent = direct ? c.direct() : c.transaction();
       forbid_wait( c );
-      auto child = complete_transaction_attempt( parent->subtransaction_start() );
+      auto child = complete_attempt( parent->subtransaction_start() );
       const auto logger = std::make_shared< tao::pq::log >();
       int abandoned = 0;
       logger->transaction.abandoned = [ & ]( const auto& ) { ++abandoned; };
@@ -399,7 +399,7 @@ namespace
       c.set_log_handler( logger );
       c.transaction().reset();
       TEST_ASSERT( c.is_idle() );
-      const auto parent = complete_transaction_attempt( c.transaction_start() );
+      const auto parent = complete_attempt( c.transaction_start() );
       {
          const auto child = parent->subtransaction();
          expect< division_by_zero >( [ & ] { child->execute( "SELECT 1 / 0" ); } );
@@ -407,26 +407,26 @@ namespace
       // The synchronous savepoint rolled back despite its parent's policy.
       TEST_ASSERT( parent->execute( "SELECT 42" ).as< int >() == 42 );
       parent->commit();
-      complete_transaction_attempt( c.transaction_start() )->rollback();
+      complete_attempt( c.transaction_start() )->rollback();
       TEST_ASSERT( c.is_idle() );
       forbid_wait( c );
-      const auto next = complete_transaction_attempt( c.transaction_start() );
-      TEST_ASSERT( complete_transaction_attempt( next->commit_start() ) );
+      const auto next = complete_attempt( c.transaction_start() );
+      TEST_ASSERT( complete_attempt( next->commit_start() ) );
       TEST_ASSERT( c.is_idle() );
       c.reset_log_handler();
    }
 
    void check_parent_release( connection& c, const bool synchronous )
    {
-      auto parent = synchronous ? c.transaction() : complete_transaction_attempt( c.transaction_start() );
+      auto parent = synchronous ? c.transaction() : complete_attempt( c.transaction_start() );
       forbid_wait( c );
-      const auto child = complete_transaction_attempt( parent->subtransaction_start() );
+      const auto child = complete_attempt( parent->subtransaction_start() );
       const auto logger = std::make_shared< tao::pq::log >();
       int abandoned = 0;
       logger->transaction.abandoned = [ & ]( const auto& ) { ++abandoned; };
       c.set_log_handler( logger );
       parent.reset();
-      TEST_ASSERT( complete_transaction_attempt( child->rollback_start() ) );
+      TEST_ASSERT( complete_attempt( child->rollback_start() ) );
       TEST_ASSERT( abandoned == 1 && !c.is_open() );
       c.reset_log_handler();
    }

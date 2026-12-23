@@ -250,16 +250,10 @@ namespace tao::pq
             return *op;
          }
 
-         auto socket() const -> int
+         auto interest() const -> socket_interest
          {
             check_active();
-            return source().socket();
-         }
-
-         auto wait_for_write() const -> bool
-         {
-            check_active();
-            return m_write;
+            return { source().socket(), true, m_write };
          }
 
          auto columns() const -> std::size_t
@@ -410,14 +404,9 @@ namespace tao::pq
       m_operation->activate();
    }
 
-   auto nonblocking_table_reader::socket() const -> int
+   auto nonblocking_table_reader::interest() const -> socket_interest
    {
-      return internal::copy_operation::get( m_operation ).socket();
-   }
-
-   auto nonblocking_table_reader::wait_for_write() const -> bool
-   {
-      return internal::copy_operation::get( m_operation ).wait_for_write();
+      return internal::copy_operation::get( m_operation ).interest();
    }
 
    auto nonblocking_table_reader::columns() const -> std::size_t
@@ -446,14 +435,9 @@ namespace tao::pq
       m_operation->activate();
    }
 
-   auto nonblocking_table_writer::socket() const -> int
+   auto nonblocking_table_writer::interest() const -> socket_interest
    {
-      return internal::copy_operation::get( m_operation ).socket();
-   }
-
-   auto nonblocking_table_writer::wait_for_write() const -> bool
-   {
-      return internal::copy_operation::get( m_operation ).wait_for_write();
+      return internal::copy_operation::get( m_operation ).interest();
    }
 
    auto nonblocking_table_writer::columns() const -> std::size_t

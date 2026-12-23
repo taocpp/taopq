@@ -7,6 +7,8 @@
 
 #include <memory>
 
+#include <tao/pq/socket_interest.hpp>
+
 namespace tao::pq
 {
    class transaction;
@@ -32,8 +34,7 @@ namespace tao::pq
       auto operator=( transaction_attempt&& ) noexcept -> transaction_attempt& = default;
       ~transaction_attempt() = default;
 
-      [[nodiscard]] auto socket() const -> int;
-      [[nodiscard]] auto wait_for_write() const -> bool;
+      [[nodiscard]] auto interest() const -> socket_interest;
       [[nodiscard]] auto poll() -> std::shared_ptr< transaction >;
    };
 
@@ -52,8 +53,7 @@ namespace tao::pq
       auto operator=( transaction_finish_attempt&& ) noexcept -> transaction_finish_attempt& = default;
       ~transaction_finish_attempt() = default;
 
-      [[nodiscard]] auto socket() const -> int;
-      [[nodiscard]] auto wait_for_write() const -> bool;
+      [[nodiscard]] auto interest() const -> socket_interest;
       [[nodiscard]] auto poll() -> bool;
    };
 

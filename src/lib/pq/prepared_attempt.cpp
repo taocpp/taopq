@@ -84,14 +84,9 @@ namespace tao::pq
             return *op;
          }
 
-         [[nodiscard]] auto socket() const -> int
+         [[nodiscard]] auto interest() const -> socket_interest
          {
-            return m_connection->socket();
-         }
-
-         [[nodiscard]] auto wait_for_write() const noexcept -> bool
-         {
-            return m_write;
+            return { m_connection->socket(), true, m_write };
          }
 
          [[nodiscard]] auto id() noexcept -> prepared&
@@ -156,14 +151,9 @@ namespace tao::pq
       return op;
    }
 
-   auto prepare_attempt::socket() const -> int
+   auto prepare_attempt::interest() const -> socket_interest
    {
-      return internal::prepared_operation::active( m_operation ).socket();
-   }
-
-   auto prepare_attempt::wait_for_write() const -> bool
-   {
-      return internal::prepared_operation::active( m_operation ).wait_for_write();
+      return internal::prepared_operation::active( m_operation ).interest();
    }
 
    auto prepare_attempt::poll() -> std::optional< prepared >
@@ -176,14 +166,9 @@ namespace tao::pq
       return std::nullopt;
    }
 
-   auto describe_attempt::socket() const -> int
+   auto describe_attempt::interest() const -> socket_interest
    {
-      return internal::prepared_operation::active( m_operation ).socket();
-   }
-
-   auto describe_attempt::wait_for_write() const -> bool
-   {
-      return internal::prepared_operation::active( m_operation ).wait_for_write();
+      return internal::prepared_operation::active( m_operation ).interest();
    }
 
    auto describe_attempt::poll() -> std::optional< result >
@@ -195,14 +180,9 @@ namespace tao::pq
       return std::nullopt;
    }
 
-   auto deallocate_attempt::socket() const -> int
+   auto deallocate_attempt::interest() const -> socket_interest
    {
-      return internal::prepared_operation::active( m_operation ).socket();
-   }
-
-   auto deallocate_attempt::wait_for_write() const -> bool
-   {
-      return internal::prepared_operation::active( m_operation ).wait_for_write();
+      return internal::prepared_operation::active( m_operation ).interest();
    }
 
    auto deallocate_attempt::poll() -> bool

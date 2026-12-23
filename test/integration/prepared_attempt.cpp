@@ -2,11 +2,10 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
-#include "utils/prepared_attempt.hpp"
+#include "utils/attempt.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
-#include "utils/transaction_attempt.hpp"
 
 #include <chrono>
 #include <memory>
@@ -50,12 +49,10 @@ namespace
    void inactive( auto& attempt )
    {
       expect( [ & ] { return attempt.poll(); } );
-      expect( [ & ] { return attempt.socket(); } );
-      expect( [ & ] { return attempt.wait_for_write(); } );
+      expect( [ & ] { return attempt.interest(); } );
    }
 
-   using internal::complete_prepared_attempt;
-   using internal::complete_transaction_attempt;
+   using internal::complete_attempt;
 
    void forbid_wait( connection& c )
    {
@@ -68,41 +65,41 @@ namespace
       c.execute( "CREATE TEMP TABLE items (id integer)" );
       forbid_wait( c );
       auto start = c.prepare_start( std::string( "lookup" ), std::string( "SELECT $1::integer AS answer" ) );
-      TEST_ASSERT( start.socket() == c.socket() );
+      TEST_ASSERT( start.interest().socket == c.socket() && start.interest().read );
       auto moved = std::move( start );
       inactive( start );
-      const auto id = complete_prepared_attempt( moved );
+      const auto id = complete_attempt( moved );
       inactive( moved );
       TEST_ASSERT( id.name() == "lookup" );
       auto describe = c.describe_start( id );
       auto inspect = std::move( describe );
       inactive( describe );
-      const auto d = complete_prepared_attempt( inspect );
+      const auto d = complete_attempt( inspect );
       inactive( inspect );
       TEST_ASSERT( d.empty() && d.parameters() == 1 && d.parameter_type( 0 ) == oid::int4 );
       TEST_ASSERT( d.columns() == 1 && d.name( 0 ) == "answer" && d.type( 0 ) == oid::int4 );
-      TEST_ASSERT( complete_prepared_attempt( c.describe_start( std::string_view( "lookup_more", 6 ) ) ).columns() == 1 );
-      expect< duplicate_prepared_statement >( [ & ] { complete_prepared_attempt( c.prepare_start( "lookup", "SELECT 0" ) ); } );
+      TEST_ASSERT( complete_attempt( c.describe_start( std::string_view( "lookup_more", 6 ) ) ).columns() == 1 );
+      expect< duplicate_prepared_statement >( [ & ] { complete_attempt( c.prepare_start( "lookup", "SELECT 0" ) ); } );
       TEST_ASSERT( c.is_idle() );
       auto close = c.deallocate_start( id );
       auto remove = std::move( close );
       inactive( close );
-      complete_prepared_attempt( remove );
+      complete_attempt( remove );
       inactive( remove );
-      complete_prepared_attempt( c.deallocate_start( "lookup" ) );
+      complete_attempt( c.deallocate_start( "lookup" ) );
       auto missing = c.describe_start( id );
-      expect< invalid_sql_statement_name >( [ & ] { complete_prepared_attempt( missing ); } );
+      expect< invalid_sql_statement_name >( [ & ] { complete_attempt( missing ); } );
       inactive( missing );
       TEST_ASSERT( c.is_idle() );
       try {
-         complete_prepared_attempt( c.prepare_start( "broken", "SELECT FROM" ) );
+         complete_attempt( c.prepare_start( "broken", "SELECT FROM" ) );
          TEST_FAILED;
       }
       catch( const syntax_error& e ) {
          TEST_ASSERT( e.sqlstate == "42601" && e.diagnostics.message_primary.has_value() );
       }
-      const auto insert = complete_prepared_attempt( c.prepare_start( "lookup", "INSERT INTO items VALUES ($1)" ) );
-      TEST_ASSERT( complete_prepared_attempt( c.describe_start( insert ) ).columns() == 0 );
+      const auto insert = complete_attempt( c.prepare_start( "lookup", "INSERT INTO items VALUES ($1)" ) );
+      TEST_ASSERT( complete_attempt( c.describe_start( insert ) ).columns() == 0 );
       TEST_ASSERT( d.name( 0 ) == "answer" );
    }
 
@@ -125,7 +122,7 @@ namespace
       TEST_ASSERT( tr->get_result().as< int >() == 42 );
       auto child_start = tr->subtransaction_start();
       expect( [ & ] { return c.prepare_start( "p", "SELECT 1" ); } );
-      const auto child = complete_transaction_attempt( child_start );
+      const auto child = complete_attempt( child_start );
       auto attempt = c.prepare_start( "p", "SELECT 42" );
       expect( [ & ] { return c.prepare_start( "q", "SELECT 0" ); } );
       expect( [ & ] { return c.describe( "p" ); } );
@@ -139,13 +136,13 @@ namespace
       expect( [ & ] { c.consume_input(); } );
       expect( [ & ] { return c.is_busy(); } );
       expect( [ & ] { c.enter_pipeline_mode(); } );
-      const auto id = complete_prepared_attempt( attempt );
+      const auto id = complete_attempt( attempt );
       TEST_ASSERT( child->execute( id ).as< int >() == 42 );
-      expect< invalid_sql_statement_name >( [ & ] { complete_prepared_attempt( c.describe_start( "absent" ) ); } );
+      expect< invalid_sql_statement_name >( [ & ] { complete_attempt( c.describe_start( "absent" ) ); } );
       TEST_ASSERT( c.transaction_status() == transaction_status::error );
-      complete_transaction_attempt( child->rollback_start() );
-      TEST_ASSERT( complete_prepared_attempt( c.describe_start( id ) ).columns() == 1 );
-      complete_prepared_attempt( c.deallocate_start( id ) );
+      complete_attempt( child->rollback_start() );
+      TEST_ASSERT( complete_attempt( c.describe_start( id ) ).columns() == 1 );
+      complete_attempt( c.deallocate_start( id ) );
       tr->commit();
    }
 
@@ -160,19 +157,19 @@ namespace
          expect( [ & ] { c.close(); } );
       };
       c.set_log_handler( logger );
-      auto id = complete_prepared_attempt( c.prepare_start( std::move( text ), sql ) );
+      auto id = complete_attempt( c.prepare_start( std::move( text ), sql ) );
       TEST_ASSERT( id.name() == "prefix_SELECT" );
       logger->connection.send_describe_prepared.before = [ & ]( const auto&, const char* name ) {
          id = prepared( "other" );
          TEST_ASSERT( std::string_view( name ) == "prefix_SELECT" );
       };
-      TEST_ASSERT( complete_prepared_attempt( c.describe_start( id ) ).columns() == 0 );
+      TEST_ASSERT( complete_attempt( c.describe_start( id ) ).columns() == 0 );
       std::string name = "prefix_SELECT";
       logger->connection.send_close_prepared.before = [ & ]( const auto&, const char* sent ) {
          name.clear();
          TEST_ASSERT( std::string_view( sent ) == "prefix_SELECT" );
       };
-      complete_prepared_attempt( c.deallocate_start( std::move( name ) ) );
+      complete_attempt( c.deallocate_start( std::move( name ) ) );
       c.reset_log_handler();
       expect< invalid_sql_statement_name >( [ & ] { (void)c.describe( "prefix_SELECT" ); } );
    }
@@ -185,9 +182,9 @@ namespace
       c->set_log_handler( logger );
       auto attempt = c->prepare_start( "answer", "SELECT 42 AS value" );
       TEST_ASSERT( !c && pool.attached() == 1 );
-      const auto id = complete_prepared_attempt( attempt );
+      const auto id = complete_attempt( attempt );
       TEST_ASSERT( pool.size() == 1 );
-      const auto snapshot = complete_prepared_attempt( pool.connection()->describe_start( id ) );
+      const auto snapshot = complete_attempt( pool.connection()->describe_start( id ) );
       TEST_ASSERT( pool.size() == 1 );
       {
          auto abandoned = pool.connection()->deallocate_start( id );
@@ -208,7 +205,7 @@ namespace
       c.set_log_handler( logger );
       auto attempt = c.prepare_start( "p", "SELECT 1" );
       TEST_ASSERT( !weak.expired() && c.is_open() );
-      TEST_ASSERT( complete_prepared_attempt( attempt ).name() == "p" );
+      TEST_ASSERT( complete_attempt( attempt ).name() == "p" );
       TEST_ASSERT( weak.expired() && !c.is_open() );
    }
 
@@ -261,17 +258,18 @@ namespace
       while( !injected ) {
          TEST_ASSERT( !attempt.poll() );
          if( !injected ) {
-            TEST_ASSERT( PQsocketPoll( attempt.socket(), true, attempt.wait_for_write(), deadline ) == 1 );
+            internal::wait_for_interest( attempt.interest(), deadline );
          }
       }
       TEST_ASSERT( !attempt.poll() );
+      TEST_ASSERT( attempt.interest().read && !attempt.interest().write );
       if( disconnect ) {
          TEST_ASSERT( blocker->execute( "SELECT pg_terminate_backend($1)", c.backend_pid() ).as< bool >() );
       }
       else {
          blocker->rollback();
       }
-      expect< error >( [ & ] { complete_prepared_attempt( attempt ); } );
+      expect< error >( [ & ] { complete_attempt( attempt ); } );
       inactive( attempt );
       TEST_ASSERT( injected && !c.is_open() );
    }

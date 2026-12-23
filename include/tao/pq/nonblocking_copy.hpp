@@ -18,6 +18,7 @@
 #include <tao/pq/internal/callback_guard.hpp>
 #include <tao/pq/internal/copy_writer_buffer.hpp>
 #include <tao/pq/parameter_traits.hpp>
+#include <tao/pq/socket_interest.hpp>
 #include <tao/pq/table_row.hpp>
 #include <tao/pq/text_type.hpp>
 
@@ -54,8 +55,7 @@ namespace tao::pq
       auto operator=( nonblocking_table_reader&& ) noexcept -> nonblocking_table_reader& = default;
       ~nonblocking_table_reader() = default;
 
-      [[nodiscard]] auto socket() const -> int;
-      [[nodiscard]] auto wait_for_write() const -> bool;
+      [[nodiscard]] auto interest() const -> socket_interest;
       [[nodiscard]] auto poll() -> bool;
       [[nodiscard]] auto columns() const -> std::size_t;
 
@@ -91,8 +91,7 @@ namespace tao::pq
       auto operator=( nonblocking_table_writer&& ) noexcept -> nonblocking_table_writer& = default;
       ~nonblocking_table_writer() = default;
 
-      [[nodiscard]] auto socket() const -> int;
-      [[nodiscard]] auto wait_for_write() const -> bool;
+      [[nodiscard]] auto interest() const -> socket_interest;
       [[nodiscard]] auto poll() -> bool;
       [[nodiscard]] auto columns() const -> std::size_t;
 

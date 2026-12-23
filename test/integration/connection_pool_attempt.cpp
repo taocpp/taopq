@@ -2,6 +2,7 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include "utils/attempt.hpp"
 #include "utils/connection_parameters.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
@@ -47,21 +48,8 @@ namespace
 
    void check_inactive( connection_pool_attempt& attempt )
    {
-      reject< std::logic_error >( [ & ] { return attempt.socket(); } );
-      reject< std::logic_error >( [ & ] { return attempt.wait_for_write(); } );
+      reject< std::logic_error >( [ & ] { return attempt.interest(); } );
       reject< std::logic_error >( [ & ] { return attempt.poll(); } );
-   }
-
-   auto finish( connection_pool_attempt& attempt ) -> std::shared_ptr< connection >
-   {
-      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
-      while( true ) {
-         if( auto c = attempt.poll() ) {
-            return c;
-         }
-         const bool write = attempt.wait_for_write();
-         TEST_ASSERT( PQsocketPoll( attempt.socket(), !write, write, deadline ) == 1 );
-      }
    }
 
    void check_capacity( const std::string& info )
@@ -93,8 +81,8 @@ namespace
       auto first = pool->connection_start();
       const auto after = std::chrono::steady_clock::now();
       TEST_ASSERT( !first.poll() );
-      TEST_ASSERT( first.wait_for_write() );
-      const auto socket = first.socket();
+      const auto [ socket, read, write ] = first.interest();
+      TEST_ASSERT( !read && write );
       auto second = pool->connection_start();
       TEST_ASSERT( pool->snapshot().statistics.creating == 2 );
       reject< pool_exhausted >( [ & ] { return pool->connection_start(); } );
@@ -105,9 +93,10 @@ namespace
       check_inactive( first );
       second = std::move( moved );
       check_inactive( moved );
-      TEST_ASSERT( second.socket() == socket );
+      TEST_ASSERT( second.interest().socket == socket );
       TEST_ASSERT( events == "CNCNNA" );
-      auto c = finish( second );
+      internal::wait_for_interest( second.interest(), PQgetCurrentTimeUSec() + 10'000'000 );
+      auto c = internal::complete_attempt( second );
       check_inactive( second );
       TEST_ASSERT( events == "CNCNNANRB" );
       TEST_ASSERT( before <= c->created_at() && c->created_at() <= after );
@@ -120,8 +109,7 @@ namespace
       {
          auto ready = pool->connection_start();
          TEST_ASSERT( events == "NB" && pool->attached() == 1 );
-         reject< std::logic_error >( [ & ] { return ready.socket(); } );
-         reject< std::logic_error >( [ & ] { return ready.wait_for_write(); } );
+         reject< std::logic_error >( [ & ] { return ready.interest(); } );
       }
       TEST_ASSERT( events == "NBLN" && pool->size() == 1 );
       auto ready = pool->connection_start();
@@ -154,7 +142,7 @@ namespace
       pool->reset_timeout();
       pool->reset_log_handler();
       pool->reset_poll_callback();
-      auto c = finish( attempt );
+      auto c = internal::complete_attempt( attempt );
       TEST_ASSERT( c->timeout() == 5s && c->log_handler() == logger );
       TEST_ASSERT( c->poll_callback().target_type() == typeid( forbid_wait ) );
       c.reset();
@@ -187,7 +175,7 @@ namespace
       reject_pid = pid;
       auto replacement = pool->connection_start();
       TEST_ASSERT( pool->statistics().creating == 1 );
-      TEST_ASSERT( finish( replacement )->backend_pid() != pid );
+      TEST_ASSERT( internal::complete_attempt( replacement )->backend_pid() != pid );
    }
 
    void check_failure( const std::shared_ptr< connection_pool >& pool, const bool discard )
@@ -203,10 +191,10 @@ namespace
       pool->set_log_handler( logger );
       auto attempt = pool->connection_start();
       if( discard ) {
-         reject< error >( [ & ] { return finish( attempt ); } );
+         reject< error >( [ & ] { return internal::complete_attempt( attempt ); } );
       }
       else {
-         reject< connection_error >( [ & ] { return finish( attempt ); } );
+         reject< connection_error >( [ & ] { return internal::complete_attempt( attempt ); } );
       }
       check_inactive( attempt );
       TEST_ASSERT( events == ( discard ? "DF" : "F" ) );
@@ -231,7 +219,7 @@ namespace
       retained.reset();
       const auto pool = connection_pool::create( info, { .initialize = []( connection& ) { throw std::domain_error( "initialize" ); } } );
       auto attempt = pool->connection_start();
-      reject< std::domain_error >( [ & ] { return finish( attempt ); } );
+      reject< std::domain_error >( [ & ] { return internal::complete_attempt( attempt ); } );
       check_inactive( attempt );
       TEST_ASSERT( pool->statistics().total() == 0 );
    }
@@ -247,7 +235,7 @@ namespace
       attempt.emplace( pool->connection_start() );
       pool.reset();
       TEST_ASSERT( !weak.expired() );
-      const auto c = finish( *attempt );
+      const auto c = internal::complete_attempt( *attempt );
       TEST_ASSERT( weak.expired() && !attempt );
       TEST_ASSERT( c->execute( "SELECT 42" ).as< int >() == 42 );
 
@@ -270,7 +258,7 @@ namespace
       }
       TEST_ASSERT( pool->statistics().total() == 0 );
       auto next = pool->connection_start();
-      finish( next ).reset();
+      internal::complete_attempt( next ).reset();
       TEST_ASSERT( pool->statistics().total() == 0 );
    }
 
