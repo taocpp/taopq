@@ -9,6 +9,7 @@
 
 #include <libpq-fe.h>
 
+#include <tao/pq/cancel_attempt.hpp>
 #include <tao/pq/connection.hpp>
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/log.hpp>
@@ -28,28 +29,43 @@ namespace tao::pq
       }
    }
 
-   void cancel_handle::dispatch( const connection* log_source )
+   auto cancel_handle::consume() -> cancel_attempt
    {
       // Consume even on failure. Pin this checkout without accessing its PGconn.
-      const auto request = std::move( m_cancel );
+      auto request = std::move( m_cancel );
       if( !request ) {
          throw std::logic_error( "empty cancellation handle" );
       }
-      const auto checkout = m_connection.lock();
+      auto checkout = m_connection.lock();
       if( !checkout ) {
          throw std::logic_error( "expired cancellation handle" );
       }
-      const auto send = [ & ] { return PQcancelBlocking( request.get() ); };
+      return cancel_attempt( std::move( checkout ), std::move( request ) );
+   }
+
+   void cancel_handle::dispatch( const connection* log_source )
+   {
+      const auto request = consume();
+      const auto send = [ & ] { return PQcancelBlocking( request.m_cancel.get() ); };
       // Only synchronous COPY cleanup may access the connection's logger.
       const auto result = log_source ? internal::connection_log( log_source->log_handler() ).call( &log::connection_t::cancel, *log_source, send ) : send();
       if( result == 0 ) {
-         throw pq::error( PQcancelErrorMessage( request.get() ) );
+         throw pq::error( PQcancelErrorMessage( request.m_cancel.get() ) );
       }
    }
 
    void cancel_handle::cancel()
    {
       dispatch( nullptr );
+   }
+
+   auto cancel_handle::cancel_start() -> cancel_attempt
+   {
+      auto attempt = consume();
+      if( PQcancelStart( attempt.m_cancel.get() ) == 0 ) {
+         throw pq::error( PQcancelErrorMessage( attempt.m_cancel.get() ) );
+      }
+      return attempt;
    }
 
    auto connection::make_cancel_handle() -> cancel_handle

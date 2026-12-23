@@ -55,6 +55,7 @@ It fails successive notice capture allocations and checks that the command succe
 For dynamic parameters it fails successive allocations in `bind()` and `reset()` and executes the original bindings after each failure.
 The `parameter` test changes input lists during conversion and logging and checks the values received by PostgreSQL.
 The `cancel_handle` test uses a second connection with the same role to observe the target backend in `pg_stat_activity`.
+It exercises blocking and nonblocking dispatch, including checkout retention, abandonment and transaction and pipeline recovery.
 It waits for the `PgSleep` wait event before dispatching cancellation and requires the server's default `track_activities = on` setting.
 
 The `transaction` test injects polling failures and alters libpq responses to check that failed transaction commands close the connection.

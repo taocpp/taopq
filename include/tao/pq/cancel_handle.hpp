@@ -9,6 +9,8 @@
 
 #include <libpq-fe.h>
 
+#include <tao/pq/cancel_attempt.hpp>
+
 namespace tao::pq
 {
    class connection;
@@ -22,6 +24,7 @@ namespace tao::pq
       std::unique_ptr< PGcancelConn, decltype( &PQcancelFinish ) > m_cancel;
 
       explicit cancel_handle( connection& c );
+      [[nodiscard]] auto consume() -> cancel_attempt;
       void dispatch( const connection* log_source );
 
    public:
@@ -32,6 +35,7 @@ namespace tao::pq
       ~cancel_handle() = default;
 
       void cancel();
+      [[nodiscard]] auto cancel_start() -> cancel_attempt;
    };
 
 }  // namespace tao::pq

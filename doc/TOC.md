@@ -40,6 +40,7 @@
   * [Connection and Server Metadata](Connection.md#connection-and-server-metadata)
     * [SSL and TLS Attributes](Connection.md#ssl-and-tls-attributes)
   * [Query Cancellation](Connection.md#query-cancellation)
+    * [Nonblocking query cancellation](Connection.md#nonblocking-query-cancellation)
   * [Server Notices and Warnings](Connection.md#server-notices-and-warnings)
   * [Notification Framework](Connection.md#notification-framework)
     * [Sending Messages](Connection.md#sending-messages)
