@@ -27,6 +27,8 @@
 #include <tao/pq/access_mode.hpp>
 #include <tao/pq/connection_parameters.hpp>
 #include <tao/pq/connection_status.hpp>
+#include <tao/pq/error_context_visibility.hpp>
+#include <tao/pq/error_verbosity.hpp>
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/poll.hpp>
@@ -368,19 +370,25 @@ namespace tao::pq
                                  const int formats[] )
    {
       const auto logger = internal::connection_log( m_log );
+      const auto sent = [ this ]( const int status ) {
+         if( status != 0 ) {
+            m_streaming_mode = false;
+            m_pipeline_needs_sync = pipeline_status() != pq::pipeline_status::off;
+         }
+         return status;
+      };
       int result;
       if( statement.is_prepared ) {
-         const auto send = [ & ] { return PQsendQueryPrepared( m_pgconn.get(), statement.value, n_params, values, lengths, formats, 0 ); };
+         const auto send = [ & ] { return sent( PQsendQueryPrepared( m_pgconn.get(), statement.value, n_params, values, lengths, formats, 0 ) ); };
          result = logger.call( &events::send_query_prepared, *this, send, statement.value, n_params, values, lengths, formats );
       }
       else {
-         const auto send = [ & ] { return PQsendQueryParams( m_pgconn.get(), statement.value, n_params, types, values, lengths, formats, 0 ); };
+         const auto send = [ & ] { return sent( PQsendQueryParams( m_pgconn.get(), statement.value, n_params, types, values, lengths, formats, 0 ) ); };
          result = logger.call( &events::send_query, *this, send, statement.value, n_params, types, values, lengths, formats );
       }
       if( result == 0 ) {
          throw pq::connection_error( error_message() );  // LCOV_EXCL_LINE
       }
-      m_streaming_mode = false;
    }
 
    void connection::wait( const bool wait_for_write, const internal::deadline end )
@@ -767,6 +775,57 @@ namespace tao::pq
       }
    }
 
+   void connection::set_error_verbosity( const pq::error_verbosity value )
+   {
+      switch( value ) {
+         case pq::error_verbosity::terse:
+         case pq::error_verbosity::default_verbosity:
+         case pq::error_verbosity::verbose:
+         case pq::error_verbosity::sqlstate:
+            break;
+
+         default:
+            throw std::invalid_argument( "invalid error verbosity" );
+      }
+      if( m_pgconn ) {
+         PQsetErrorVerbosity( m_pgconn.get(), static_cast< PGVerbosity >( value ) );
+      }
+      m_error_verbosity = value;
+   }
+
+   void connection::reset_error_verbosity() noexcept
+   {
+      if( m_pgconn ) {
+         PQsetErrorVerbosity( m_pgconn.get(), PQERRORS_DEFAULT );
+      }
+      m_error_verbosity = pq::error_verbosity::default_verbosity;
+   }
+
+   void connection::set_error_context_visibility( const pq::error_context_visibility value )
+   {
+      switch( value ) {
+         case pq::error_context_visibility::never:
+         case pq::error_context_visibility::errors:
+         case pq::error_context_visibility::always:
+            break;
+
+         default:
+            throw std::invalid_argument( "invalid error context visibility" );
+      }
+      if( m_pgconn ) {
+         PQsetErrorContextVisibility( m_pgconn.get(), static_cast< PGContextVisibility >( value ) );
+      }
+      m_error_context_visibility = value;
+   }
+
+   void connection::reset_error_context_visibility() noexcept
+   {
+      if( m_pgconn ) {
+         PQsetErrorContextVisibility( m_pgconn.get(), PQSHOW_CONTEXT_ERRORS );
+      }
+      m_error_context_visibility = pq::error_context_visibility::errors;
+   }
+
    auto connection::status() const noexcept -> connection_status
    {
       return static_cast< connection_status >( PQstatus( m_pgconn.get() ) );
@@ -790,6 +849,27 @@ namespace tao::pq
    auto connection::ssl_in_use() const noexcept -> bool
    {
       return is_open() && PQsslInUse( m_pgconn.get() ) != 0;
+   }
+
+   auto connection::ssl_attribute_impl( const char* name ) const -> std::optional< std::string >
+   {
+      if( is_open() ) {
+         if( const auto* value = PQsslAttribute( m_pgconn.get(), name ) ) {
+            return value;
+         }
+      }
+      return std::nullopt;
+   }
+
+   auto connection::ssl_attribute_names() const -> std::vector< std::string >
+   {
+      std::vector< std::string > names;
+      if( is_open() ) {
+         for( auto p = PQsslAttributeNames( m_pgconn.get() ); p && *p; ++p ) {
+            names.emplace_back( *p );
+         }
+      }
+      return names;
    }
 
    namespace
@@ -858,7 +938,26 @@ namespace tao::pq
    void connection::exit_pipeline_mode()
    {
       check_not_dispatching();
+      if( m_pipeline_needs_sync ) {
+         throw pq::connection_error( "cannot exit pipeline mode before synchronization" );
+      }
       const auto result = internal::connection_log( m_log ).call( &events::exit_pipeline_mode, *this, [ & ] { return PQexitPipelineMode( m_pgconn.get() ); } );
+      if( result == 0 ) {
+         throw pq::connection_error( error_message() );
+      }
+   }
+
+   void connection::send_flush_request()
+   {
+      check_not_dispatching();
+      if( !is_open() ) {
+         throw pq::connection_error( "cannot request a flush on a closed connection" );
+      }
+      if( pipeline_status() == pq::pipeline_status::off ) {
+         throw std::logic_error( "flush request requires pipeline mode" );
+      }
+      const auto keep_alive = shared_from_this();
+      const auto result = internal::connection_log( m_log ).call( &events::send_flush_request, *this, [ this ] { return PQsendFlushRequest( m_pgconn.get() ); } );
       if( result == 0 ) {
          throw pq::connection_error( error_message() );
       }
@@ -867,7 +966,13 @@ namespace tao::pq
    void connection::pipeline_sync()
    {
       check_not_dispatching();
-      const auto result = internal::connection_log( m_log ).call( &events::pipeline_sync, *this, [ & ] { return PQpipelineSync( m_pgconn.get() ); } );
+      const auto result = internal::connection_log( m_log ).call( &events::pipeline_sync, *this, [ this ] {
+         const auto sent = PQpipelineSync( m_pgconn.get() );
+         if( sent != 0 ) {
+            m_pipeline_needs_sync = false;
+         }
+         return sent;
+      } );
       if( result == 0 ) {
          throw pq::connection_error( "unable to sync pipeline" );
       }

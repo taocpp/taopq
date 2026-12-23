@@ -499,6 +499,9 @@ If the pool cannot allocate storage for a returned connection, it discards it.
 
 ### Callback Ownership
 
+The pool restores the default [error verbosity and context visibility](Connection.md#error-verbosity-and-context) after initialization and when a borrower returns a connection.
+Native [protocol tracing](Connection.md#native-protocol-tracing) is outside this cleanup. Disable it before releasing a borrowed connection.
+
 Each checkout applies the pool's current operation timeout, copies its polling callback and shares its log handler. These defaults also apply to statements executed through `pool->execute()`.
 
 You can override these defaults on a borrowed connection. A transaction that holds the connection keeps its callbacks active. On return, the connection releases its log handler, polling callback and all notice and notification handlers. It also clears their saved exceptions. Install application handlers each time you borrow a connection.

@@ -14,6 +14,7 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include <libpq-fe.h>
 
@@ -72,6 +73,8 @@ namespace
    {
       const auto& c = std::as_const( conn );
       static_assert( noexcept( c.backend_pid() ) && noexcept( c.server_version() ) && noexcept( c.protocol_version() ) && noexcept( c.ssl_in_use() ) );
+      static_assert( std::same_as< decltype( c.ssl_attribute( "cipher" ) ), std::optional< std::string > > );
+      static_assert( std::same_as< decltype( c.ssl_attribute_names() ), std::vector< std::string > > );
       static_assert( std::same_as< decltype( c.database() ), std::string > );
       static_assert( std::same_as< decltype( c.user() ), std::string > );
       static_assert( std::same_as< decltype( c.host() ), std::string > );
@@ -91,6 +94,23 @@ namespace
       TEST_ASSERT( c.server_version() == version );
       TEST_ASSERT( c.protocol_version() == PQprotocolVersion( raw ) );
       TEST_ASSERT( c.ssl_in_use() == ( PQsslInUse( raw ) != 0 ) );
+      TEST_ASSERT( !c.ssl_attribute( "taopq_unknown_attribute" ) );
+      TEST_ASSERT( c.ssl_attribute( std::string_view( "cipher!", 6 ) ) == c.ssl_attribute( "cipher" ) );
+      const auto names = c.ssl_attribute_names();
+      const auto* native = PQsslAttributeNames( raw );
+      for( const auto& name : names ) {
+         TEST_ASSERT( native && *native && name == *native );
+         ++native;
+         const auto* value = PQsslAttribute( raw, name.c_str() );
+         const auto attribute = c.ssl_attribute( name );
+         TEST_ASSERT( value ? attribute == value : !attribute );
+      }
+      TEST_ASSERT( !native || !*native );
+      if( c.ssl_in_use() ) {
+         TEST_ASSERT( !names.empty() );
+         TEST_ASSERT( c.ssl_attribute( "protocol" ) );
+         TEST_ASSERT( c.ssl_attribute( "cipher" ) );
+      }
       TEST_ASSERT( c.database() == database );
       TEST_ASSERT( c.user() == PQuser( raw ) );
       TEST_ASSERT( c.host() == PQhost( raw ) );
@@ -118,6 +138,8 @@ namespace
       TEST_ASSERT( c.server_version() == 0 );
       TEST_ASSERT( c.protocol_version() == 0 );
       TEST_ASSERT( !c.ssl_in_use() );
+      TEST_ASSERT( c.ssl_attribute_names().empty() );
+      TEST_ASSERT( !c.ssl_attribute( "library" ) );
       TEST_ASSERT( c.database().empty() );
       TEST_ASSERT( c.user().empty() );
       TEST_ASSERT( c.host().empty() );

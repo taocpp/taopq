@@ -41,6 +41,21 @@ namespace tao::pq
       read_only
    };
 
+   enum class error_verbosity : std::uint8_t
+   {
+      terse = PQERRORS_TERSE,
+      default_verbosity = PQERRORS_DEFAULT,
+      verbose = PQERRORS_VERBOSE,
+      sqlstate = PQERRORS_SQLSTATE
+   };
+
+   enum class error_context_visibility : std::uint8_t
+   {
+      never = PQSHOW_CONTEXT_NEVER,
+      errors = PQSHOW_CONTEXT_ERRORS,
+      always = PQSHOW_CONTEXT_ALWAYS
+   };
+
    struct notice
    {
       std::string message;
@@ -126,6 +141,9 @@ namespace tao::pq
       auto server_version() const noexcept -> int;
       auto protocol_version() const noexcept -> int;
       auto ssl_in_use() const noexcept -> bool;
+      template< text_type T >
+      auto ssl_attribute( T&& name ) const -> std::optional< std::string >;
+      auto ssl_attribute_names() const -> std::vector< std::string >;
 
       auto database() const -> std::string;
       auto user() const -> std::string;
@@ -152,6 +170,9 @@ namespace tao::pq
          -> std::shared_ptr< pq::transaction >;
 
       auto pipeline() -> std::shared_ptr< pq::pipeline >;
+      void send_flush_request();
+      void pipeline_sync();
+      auto flush() -> bool;
 
       [[nodiscard]] auto make_cancel_handle() -> cancel_handle;
 
@@ -244,7 +265,13 @@ namespace tao::pq
       auto socket() const -> int;
 
       // error message
-      auto error_message() const -> std::string;
+      auto error_message() const -> const char*;
+      auto error_verbosity() const noexcept -> pq::error_verbosity;
+      void set_error_verbosity( pq::error_verbosity value );
+      void reset_error_verbosity() noexcept;
+      auto error_context_visibility() const noexcept -> pq::error_context_visibility;
+      void set_error_context_visibility( pq::error_context_visibility value );
+      void reset_error_context_visibility() noexcept;
    };
 }
 ```
@@ -565,6 +592,24 @@ An engaged optional containing an empty string represents a reported empty value
 All returned strings are owned copies. They remain valid after settings change, the connection closes or a pool checkout ends.
 Copying text can throw an allocation exception. If `is_open()` is false, integer accessors return zero, `ssl_in_use()` returns false, string accessors return empty strings and `parameter_status()` returns `std::nullopt` for a valid name.
 
+### SSL and TLS Attributes
+
+Use `ssl_in_use()` to check whether the connection uses TLS.
+Use `ssl_attribute(name)` for a single value or `ssl_attribute_names()` to discover the names libpq reports for this connection.
+
+```c++
+for( const auto& name : connection->ssl_attribute_names() ) {
+   if( const auto value = connection->ssl_attribute( name ) ) {
+      std::cout << name << " = " << *value << '\n';
+   }
+}
+```
+
+Names such as `protocol`, `cipher`, `key_bits` and `library` depend on the [SSL implementation and libpq version](https://www.postgresql.org/docs/17/libpq-status.html#LIBPQ-PQSSLATTRIBUTE).
+An unavailable attribute returns `std::nullopt`. The list preserves libpq's order. A closed connection returns an empty list and no values.
+The name follows the [text argument rules](Statement.md#text-arguments) and is borrowed only for the call. A string view is copied for NUL termination.
+The returned strings own their contents, even after pool return. Invalid text throws `std::invalid_argument` and copying can throw an allocation exception.
+
 ## Query Cancellation
 
 Use a `tao::pq::cancel_handle` to request cancellation while another thread waits for a query.
@@ -841,7 +886,7 @@ While taoPQ delivers notifications, operations that could interfere with the sam
 This restriction also covers the input step of `get_notifications()` and applies through existing transactions and pipelines.
 
 * You cannot execute, prepare, describe or deallocate statements, start or finish transactions, send commands or retrieve results.
-* You cannot change result or pipeline modes, synchronize a pipeline, perform COPY transfers or operate on large objects.
+* You cannot change result or pipeline modes, request a pipeline flush, synchronize a pipeline, perform COPY transfers or operate on large objects.
 * `listen()`, `unlisten()` and `notify()` are commands.
 * `quote_identifier()` is also restricted during delivery on the same connection.
 * `consume_input()`, `flush()` and `is_busy()` are also restricted. Because libpq can process buffered input when checking readiness, `is_busy()` is no longer `noexcept`.
@@ -997,11 +1042,14 @@ The following `.before` callbacks on `log->connection` run just before the corre
 | `send_describe_prepared` | `PQsendDescribePrepared` | Statement name as `const char*` |
 | `send_close_prepared` | `PQsendClosePrepared` | Statement name as `const char*` |
 | `cancel` | `PQcancelBlocking` during COPY cleanup | None |
+| `send_flush_request` | `PQsendFlushRequest` | None |
 | `enter_pipeline_mode` | `PQenterPipelineMode` | None |
 | `set_single_row_mode` | `PQsetSingleRowMode` | None |
 | `set_chunk_mode` | `PQsetChunkedRowsMode` | Requested row count as `int` |
 
 Public `cancel_handle::cancel()` does not invoke the connection's cancellation callbacks from the dispatching thread.
+
+A successful `send_flush_request.result` means libpq queued a [server flush request](Transaction.md#pipeline-flush-requests). There is no corresponding result or synchronization marker.
 
 A successful `send_prepare.result`, `send_describe_prepared.result`, `send_close_prepared.result` or `cancel.result` means libpq sent the request. The server's response arrives separately through `get_result.result`. Executing a prepared statement triggers `send_query_prepared`.
 
@@ -1123,15 +1171,69 @@ auto tao::pq::connection::underlying_raw_ptr() noexcept -> PGconn*;
 auto tao::pq::connection::underlying_raw_ptr() const noexcept -> const PGconn*;
 ```
 
+### Native protocol tracing
+
+For low-level protocol debugging, call [libpq's tracing functions](https://www.postgresql.org/docs/17/libpq-control.html#LIBPQ-PQTRACE) directly.
+This example uses a dedicated connection and a stream that outlives it. If execution throws, unwinding destroys the connection while the stream is still valid.
+
+```c++
+#include <cstdio>
+#include <string>
+
+#include <tao/pq.hpp>
+
+void trace_example( const std::string& info )
+{
+   const auto conn = tao::pq::connection::create( info );
+   PQtrace( conn->underlying_raw_ptr(), stderr );
+   PQsetTraceFlags( conn->underlying_raw_ptr(), PQTRACE_SUPPRESS_TIMESTAMPS );
+   conn->execute( "SELECT 42" );
+   PQuntrace( conn->underlying_raw_ptr() );
+}
+```
+
+* libpq borrows the `FILE*`. Keep it open until tracing stops or the native connection is destroyed. Reacquire the native pointer after any operation that could close the connection and check for null before calling `PQuntrace()` on cleanup.
+* Prefer a dedicated connection. Native tracing can persist across pool checkouts. If tracing a borrowed connection, disable it before returning the checkout on every exit path, including exceptions.
+* Set flags after `PQtrace()`. `PQTRACE_REGRESS_MODE` hides some variable fields for test comparisons. Traces can still include SQL, parameters and returned data. Limit access and retention.
+* Trace output can block even when the connection uses nonblocking I/O. Use [taoPQ logging](#logging) for application-level events.
+* **Windows** — libpq and the application must use compatible C runtimes and build flags, including debug/release, threading and static/dynamic linkage. Passing an incompatible `FILE*` can crash the process. Avoid native tracing if compatibility is uncertain.
+
 ## Error Messages
 
 You can retrieve the last error message (if applicable) by calling the `error_message()`-method.
 
 ```c++
-auto tao::pq::connection::error_message() const -> std::string;
+auto tao::pq::connection::error_message() const -> const char*;
 ```
 
-When taoPQ throws an exception this is usually done internally and the message is part of the exception's `what()` message.
+The pointer borrows libpq storage. Copy the message before another connection operation, pool return or connection destruction.
+
+### Error verbosity and context
+
+Configure how libpq formats future SQL errors and [server notices](#server-notices-and-warnings) on this connection.
+
+```c++
+connection->set_error_verbosity( tao::pq::error_verbosity::verbose );
+connection->set_error_context_visibility( tao::pq::error_context_visibility::always );
+```
+
+| `error_verbosity` | Formatted message |
+|---|---|
+| `terse` | Severity, primary text and position when available |
+| `default_verbosity` (default) | Also includes available detail, hint and visible context |
+| `verbose` | Includes additional diagnostics such as SQLSTATE and source location |
+| `sqlstate` | Severity and SQLSTATE, falling back to terse output if no code is available |
+
+`error_context_visibility::errors` (default) shows available context for errors. Use `always` to include notices and warnings, or `never` to omit context.
+Both `terse` and `sqlstate` omit context regardless of this setting.
+
+The settings affect formatted messages such as `sql_error::what()` and `notice::message`. SQLSTATE mapping and structured diagnostics are independent of these settings.
+Existing exceptions and notices keep their messages. An invalid enum value throws `std::invalid_argument` and leaves the previous setting intact.
+
+`error_verbosity()` and `error_context_visibility()` report the settings tracked by taoPQ, including after the connection closes.
+Calling native libpq setters directly bypasses this tracking.
+Use `reset_error_verbosity()` and `reset_error_context_visibility()` to restore the defaults independently.
+The [connection pool](Connection-Pool.md#callback-ownership) restores both defaults before the first checkout and on return.
 
 ---
 

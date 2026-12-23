@@ -152,6 +152,39 @@ If `finish()` fails because results are pending, the pipeline remains active. Co
 
 The pipeline destructor attempts to exit pipeline mode without sending a synchronization point. If it cannot exit, it closes the connection.
 
+#### Pipeline flush requests
+
+Use `pipeline::send_flush_request()` to read intermediate results without ending the current group of commands.
+
+```c++
+const auto pl = connection->pipeline();
+pl->send( "SELECT 1" );
+pl->send_flush_request();
+const auto first = pl->get_result().as< int >();
+
+pl->send( "SELECT $1::integer + 1", first );
+pl->sync();
+const auto second = pl->get_result().as< int >();
+pl->consume_sync();
+pl->finish();
+```
+
+| Operation | Effect |
+|---|---|
+| `connection::flush()` | Attempts to write buffered client output to the socket. Returns true if output remains. |
+| `pipeline::send_flush_request()` | Queues a request for the server to send buffered results. |
+| `pipeline::sync()` | Establishes a synchronization point and flushes queued commands. |
+
+With manual pipeline management, use `connection::send_flush_request()`.
+[libpq](https://www.postgresql.org/docs/17/libpq-pipeline-mode.html) can buffer the request itself. `get_result()` drives the client flush and waits using the regular timeout. In a custom event loop, drive `connection::flush()` as usual.
+A flush request has no result of its own. It neither commits an implicit transaction nor recovers an aborted pipeline.
+Always send and consume a synchronization point before finishing the group, even after reading the last query result.
+If you call `finish()` or `exit_pipeline_mode()` with commands sent since the last sync, taoPQ throws `tao::pq::connection_error` and leaves the pipeline active.
+You can still synchronize, consume pending results and finish. Abandoning an unsynchronized pipeline closes its connection so the next borrower cannot inherit unfinished work.
+
+Calling either flush-request method outside pipeline mode, on a finished pipeline or during notice or notification delivery throws `std::logic_error`.
+A closed connection or failed native request raises `tao::pq::connection_error`.
+
 ## Terminating a Transaction
 
 A transaction can be terminated in one of two ways.

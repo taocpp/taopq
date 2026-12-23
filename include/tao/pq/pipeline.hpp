@@ -40,6 +40,7 @@ namespace tao::pq
       void operator=( const pipeline& ) = delete;
       void operator=( pipeline&& ) = delete;
 
+      void send_flush_request();
       void sync();
       void consume_sync( const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now() );
 

@@ -583,6 +583,7 @@ namespace
          expect_logic_error( [ & ] { c.deallocate( prepared ); } );
          expect_logic_error( [ & ] { c.enter_pipeline_mode(); } );
          expect_logic_error( [ & ] { c.exit_pipeline_mode(); } );
+         expect_logic_error( [ & ] { c.send_flush_request(); } );
          expect_logic_error( [ & ] { c.pipeline_sync(); } );
          expect_logic_error( [ & ] { c.consume_input(); } );
          expect_logic_error( [ & ] { (void)c.flush(); } );

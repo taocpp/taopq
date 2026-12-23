@@ -99,7 +99,7 @@ namespace tao::pq
       void return_connection( std::unique_ptr< pq::connection > c ) noexcept;
       [[nodiscard]] auto create_connection( const std::shared_ptr< const pq::log >& snapshot ) const -> std::shared_ptr< pq::connection >;
 
-      static void clear_callbacks( pq::connection& c ) noexcept;
+      static void reset_checkout_state( pq::connection& c ) noexcept;
       void configure( pq::connection& c, std::function< poll::callback > poll, const std::shared_ptr< const pq::log >& snapshot ) const;
       [[nodiscard]] auto borrow( checkout mode ) -> std::shared_ptr< pq::connection >;
 

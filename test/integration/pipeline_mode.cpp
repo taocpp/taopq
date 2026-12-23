@@ -6,12 +6,68 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <chrono>
 #include <stdexcept>
 
 #include <tao/pq.hpp>
 
 namespace
 {
+   void check_flush_request( tao::pq::connection& conn )
+   {
+      using namespace std::chrono_literals;
+      conn.set_timeout( 5s );
+      try {
+         conn.send_flush_request();
+         TEST_FAILED;
+      }
+      catch( const std::logic_error& ) {
+         TEST_ASSERT( conn.is_idle() );
+      }
+
+      const auto pl = conn.pipeline();
+      pl->send( "SELECT 1" );
+      pl->send( "SELECT 2" );
+      pl->send_flush_request();
+      TEST_ASSERT( pl->get_result().as< int >() == 1 );
+      TEST_ASSERT( pl->get_result().as< int >() == 2 );
+      try {
+         pl->finish();
+         TEST_FAILED;
+      }
+      catch( const tao::pq::connection_error& ) {
+         TEST_ASSERT( conn.pipeline_status() == tao::pq::pipeline_status::on );
+      }
+      // A flush produces no result and leaves this implicit transaction open.
+      pl->send( "SELECT 1 / 0" );
+      conn.send_flush_request();
+      try {
+         (void)pl->get_result();
+         TEST_FAILED;
+      }
+      catch( const tao::pq::division_by_zero& ) {
+         TEST_ASSERT( conn.pipeline_status() == tao::pq::pipeline_status::aborted );
+      }
+      pl->send( "SELECT 3" );
+      pl->sync();
+      TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::pipeline_aborted );
+      pl->consume_sync();
+      pl->send( "SELECT 4" );
+      pl->send_flush_request();
+      TEST_ASSERT( pl->get_result().as< int >() == 4 );
+      pl->sync();
+      pl->consume_sync();
+      pl->finish();
+      try {
+         pl->send_flush_request();
+         TEST_FAILED;
+      }
+      catch( const std::logic_error& ) {
+         TEST_ASSERT( conn.is_idle() );
+      }
+      conn.reset_timeout();
+   }
+
    void run()
    {
       // overwrite the default with an environment variable if needed
@@ -22,6 +78,7 @@ namespace
       TEST_ASSERT( connection->pipeline_status() == tao::pq::pipeline_status::off );
 
       TEST_THROWS( connection->pipeline_sync() );
+      check_flush_request( *connection );
 
       const auto check_pooled_mode = [ & ]( const auto& set_mode ) {
          const auto pool = tao::pq::connection_pool::create( connection_string );
@@ -125,6 +182,18 @@ namespace
          }
          TEST_ASSERT( pool->empty() );
          TEST_ASSERT( pool->execute( "SELECT 42" ).as< int >() == 42 );
+         {
+            const auto c = pool->connection();
+            const auto id = c->prepare( "flushed", "SELECT 42" );
+            {
+               const auto pl = c->pipeline();
+               pl->send( id );
+               pl->send_flush_request();
+               TEST_ASSERT( pl->get_result().as< int >() == 42 );
+            }
+            TEST_ASSERT( !c->is_open() );
+         }
+         TEST_ASSERT( pool->empty() );
          pool->connection()->enter_pipeline_mode();
          TEST_ASSERT( pool->empty() );
       }

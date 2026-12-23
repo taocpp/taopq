@@ -32,6 +32,13 @@ namespace tao::pq
       }
    }
 
+   void pipeline::send_flush_request()
+   {
+      const auto keep_alive = shared_from_this();
+      check_current_transaction();
+      connection()->send_flush_request();
+   }
+
    void pipeline::sync()
    {
       check_current_transaction();

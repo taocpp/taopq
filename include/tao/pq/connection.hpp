@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <libpq-fe.h>
 
@@ -25,6 +26,8 @@
 #include <tao/pq/cancel_handle.hpp>
 #include <tao/pq/connection_parameters.hpp>
 #include <tao/pq/connection_status.hpp>
+#include <tao/pq/error_context_visibility.hpp>
+#include <tao/pq/error_verbosity.hpp>
 #include <tao/pq/internal/channel_name.hpp>
 #include <tao/pq/internal/identifier.hpp>
 #include <tao/pq/internal/poll.hpp>
@@ -81,10 +84,14 @@ namespace tao::pq
 
       const std::chrono::steady_clock::time_point m_created_at = std::chrono::steady_clock::now();
       std::unique_ptr< PGconn, decltype( &PQfinish ) > m_pgconn;
+      pq::error_verbosity m_error_verbosity = pq::error_verbosity::default_verbosity;
+      pq::error_context_visibility m_error_context_visibility = pq::error_context_visibility::errors;
       transaction_base* m_current_transaction = nullptr;
       std::uint64_t m_savepoint_id = 0;
       // libpq can retain a non-pipelined query's result mode until the next regular send.
       bool m_streaming_mode = false;
+      // After a flush libpq can report idle before the server has processed a Sync.
+      bool m_pipeline_needs_sync = false;
       mutable bool m_dispatching = false;
       PQnoticeReceiver m_default_receiver = nullptr;
       std::shared_ptr< const notice_callback > m_notice_handler;
@@ -149,6 +156,7 @@ namespace tao::pq
       auto prepare_impl( prepared id, const char* statement ) -> prepared;
       [[nodiscard]] auto describe_impl( prepared id ) -> result;
       void deallocate_impl( prepared id );
+      [[nodiscard]] auto ssl_attribute_impl( const char* name ) const -> std::optional< std::string >;
       [[nodiscard]] auto parameter_status_impl( const char* name ) const -> std::optional< std::string >;
       [[nodiscard]] auto password_impl( const char* passwd, const char* user, const char* algorithm ) -> std::string;
       auto finish_prepared_command( int sent, internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
@@ -208,6 +216,22 @@ namespace tao::pq
       }
 
       [[nodiscard]] auto error_message() const -> const char*;
+
+      [[nodiscard]] auto error_verbosity() const noexcept -> pq::error_verbosity
+      {
+         return m_error_verbosity;
+      }
+
+      void set_error_verbosity( pq::error_verbosity value );
+      void reset_error_verbosity() noexcept;
+
+      [[nodiscard]] auto error_context_visibility() const noexcept -> pq::error_context_visibility
+      {
+         return m_error_context_visibility;
+      }
+
+      void set_error_context_visibility( pq::error_context_visibility value );
+      void reset_error_context_visibility() noexcept;
 
       [[nodiscard]] auto poll_callback() const noexcept -> const std::function< poll::callback >&
       {
@@ -297,6 +321,14 @@ namespace tao::pq
       [[nodiscard]] auto protocol_version() const noexcept -> int;
       [[nodiscard]] auto ssl_in_use() const noexcept -> bool;
 
+      template< text_type T >
+      [[nodiscard]] auto ssl_attribute( T&& name ) const -> std::optional< std::string >
+      {
+         return ssl_attribute_impl( internal::checked_text( name ).c_str() );
+      }
+
+      [[nodiscard]] auto ssl_attribute_names() const -> std::vector< std::string >;
+
       [[nodiscard]] auto database() const -> std::string;
       [[nodiscard]] auto user() const -> std::string;
       [[nodiscard]] auto host() const -> std::string;
@@ -315,6 +347,7 @@ namespace tao::pq
       void enter_pipeline_mode();
       void exit_pipeline_mode();
 
+      void send_flush_request();
       void pipeline_sync();
 
       [[nodiscard]] auto is_open() const noexcept -> bool

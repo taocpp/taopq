@@ -804,6 +804,8 @@ namespace
 
       config.connection.enter_pipeline_mode.before = fail( "enter" );
       config.connection.enter_pipeline_mode.result = fail( "entered" );
+      config.connection.send_flush_request.before = fail( "request" );
+      config.connection.send_flush_request.result = fail( "requested" );
       config.connection.pipeline_sync.before = fail( "sync" );
       config.connection.pipeline_sync.result = fail( "synced" );
       config.connection.exit_pipeline_mode.before = fail( "exit" );
@@ -812,10 +814,11 @@ namespace
       events.clear();
       {
          const auto pl = conn->pipeline();
+         pl->send_flush_request();
          pl->sync();
          pl->consume_sync();
       }
-      TEST_ASSERT( events == std::vector< std::string >{ "enter", "entered", "sync", "synced", "get", "got", "exit", "exited" } );
+      TEST_ASSERT( events == std::vector< std::string >{ "enter", "entered", "request", "requested", "sync", "synced", "get", "got", "exit", "exited" } );
       TEST_ASSERT( conn->is_open() );
       TEST_ASSERT( conn->pipeline_status() == tao::pq::pipeline_status::off );
 

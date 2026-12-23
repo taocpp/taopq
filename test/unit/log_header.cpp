@@ -23,6 +23,7 @@ namespace
    static_assert( std::is_same_v< read_operation, tao::pq::log::operation< tao::pq::log::connection_callback< void( int, std::size_t ) >, int_result > > );
    static_assert( std::is_same_v< decltype( connection_events::is_busy ), simple_operation > );
    static_assert( std::is_same_v< decltype( connection_events::flush ), simple_operation > );
+   static_assert( std::is_same_v< decltype( connection_events::send_flush_request ), simple_operation > );
    static_assert( std::is_same_v< decltype( connection_events::cancel ), simple_operation > );
    static_assert( std::is_same_v< decltype( connection_events::put_copy_data.before ), std::function< void( const tao::pq::connection&, std::size_t ) > > );
    static_assert( std::is_same_v< decltype( connection_events::put_copy_end.before ), std::function< void( const tao::pq::connection&, bool ) > > );

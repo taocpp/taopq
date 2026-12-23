@@ -7,7 +7,9 @@
 #include "utils/run.hpp"
 
 #include <exception>
+#include <format>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -199,10 +201,112 @@ namespace
       TEST_ASSERT( saved.detail && !saved.detail->empty() );
    }
 
+   void check_defaults( connection& conn )
+   {
+      TEST_ASSERT( conn.error_verbosity() == error_verbosity::default_verbosity );
+      TEST_ASSERT( conn.error_context_visibility() == error_context_visibility::errors );
+      // libpq's setters return the previous settings.
+      TEST_ASSERT( PQsetErrorVerbosity( conn.underlying_raw_ptr(), PQERRORS_DEFAULT ) == PQERRORS_DEFAULT );
+      TEST_ASSERT( PQsetErrorContextVisibility( conn.underlying_raw_ptr(), PQSHOW_CONTEXT_ERRORS ) == PQSHOW_CONTEXT_ERRORS );
+   }
+
+   void check_message_settings( connection& conn )
+   {
+      static_assert( noexcept( conn.error_verbosity() ) && noexcept( conn.reset_error_verbosity() ) );
+      static_assert( noexcept( conn.error_context_visibility() ) && noexcept( conn.reset_error_context_visibility() ) );
+      check_defaults( conn );
+      TEST_ASSERT( std::format( "{}", error_verbosity::sqlstate ) == "sqlstate" );
+      TEST_ASSERT( std::format( "{}", error_context_visibility::always ) == "always" );
+      conn.execute( "SET client_min_messages = notice" );
+      const auto error_message = [ & ] {
+         try {
+            conn.execute( "DO $$ BEGIN RAISE EXCEPTION 'primary_marker' USING DETAIL = 'detail_marker'; END $$" );
+            TEST_FAILED;
+         }
+         catch( const raise_exception& e ) {
+            TEST_ASSERT( e.sqlstate == "P0001" );
+            TEST_ASSERT( e.diagnostics.message_primary == "primary_marker" );
+            TEST_ASSERT( e.diagnostics.detail == "detail_marker" );
+            return e;
+         }
+      };
+      const auto notice_message = [ & ] {
+         notice n;
+         conn.set_notice_handler( [ & ]( const notice& value ) { n = value; } );
+         conn.execute( "DO $$ BEGIN RAISE NOTICE 'notice_marker'; END $$" );
+         conn.reset_notice_handler();
+         TEST_ASSERT( n.diagnostics.message_primary == "notice_marker" );
+         return n;
+      };
+
+      const auto original = error_message();
+      TEST_ASSERT( original.diagnostics.context && std::string_view( original.what() ).contains( *original.diagnostics.context ) );
+      const auto quiet = notice_message();
+      TEST_ASSERT( quiet.diagnostics.context && !quiet.message.contains( *quiet.diagnostics.context ) );
+      conn.set_error_context_visibility( error_context_visibility::always );
+      const auto loud = notice_message();
+      TEST_ASSERT( loud.diagnostics.context && loud.message.contains( *loud.diagnostics.context ) );
+      conn.set_error_context_visibility( error_context_visibility::never );
+      const auto hidden = error_message();
+      TEST_ASSERT( hidden.diagnostics.context && !std::string_view( hidden.what() ).contains( *hidden.diagnostics.context ) );
+      TEST_ASSERT( std::string_view( hidden.what() ).contains( "detail_marker" ) );
+      conn.set_error_verbosity( error_verbosity::verbose );
+      TEST_ASSERT( std::string_view( error_message().what() ).contains( "P0001" ) );
+      conn.set_error_verbosity( error_verbosity::terse );
+      TEST_ASSERT( !std::string_view( error_message().what() ).contains( "detail_marker" ) );
+      conn.set_error_verbosity( error_verbosity::sqlstate );
+      const auto brief = error_message();
+      TEST_ASSERT( std::string_view( brief.what() ).contains( "P0001" ) );
+      TEST_ASSERT( !std::string_view( brief.what() ).contains( "primary_marker" ) );
+      try {
+         conn.set_error_verbosity( static_cast< error_verbosity >( 255 ) );
+         TEST_FAILED;
+      }
+      catch( const std::invalid_argument& ) {
+         TEST_ASSERT( conn.error_verbosity() == error_verbosity::sqlstate );
+      }
+      try {
+         conn.set_error_context_visibility( static_cast< error_context_visibility >( 255 ) );
+         TEST_FAILED;
+      }
+      catch( const std::invalid_argument& ) {
+         TEST_ASSERT( conn.error_context_visibility() == error_context_visibility::never );
+      }
+      conn.reset_error_context_visibility();
+      conn.reset_error_verbosity();
+      check_defaults( conn );
+      TEST_ASSERT( original.diagnostics.context && std::string_view( original.what() ).contains( *original.diagnostics.context ) );
+      TEST_ASSERT( loud.diagnostics.context && loud.message.contains( *loud.diagnostics.context ) );
+   }
+
+   void check_pool_settings( const std::string& info )
+   {
+      const auto change = []( connection& c ) {
+         c.set_error_verbosity( error_verbosity::sqlstate );
+         c.set_error_context_visibility( error_context_visibility::always );
+      };
+      for( const bool prefill : { false, true } ) {
+         const auto pool = connection_pool::create( info, { .initialize = change, .max_connections = 1 } );
+         if( prefill ) {
+            TEST_ASSERT( pool->add_connection() );
+         }
+         auto c = pool->connection();
+         check_defaults( *c );
+         const auto pid = c->backend_pid();
+         change( *c );
+         c.reset();
+         c = pool->connection();
+         TEST_ASSERT( c->backend_pid() == pid );
+         check_defaults( *c );
+      }
+   }
+
    void run()
    {
       const auto info = internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       const auto conn = connection::create( info );
+      check_message_settings( *conn );
+      check_pool_settings( info );
       check_constraints( *conn );
       check_prepared( *conn );
       check_streaming( *conn );

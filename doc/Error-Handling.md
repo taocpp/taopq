@@ -63,7 +63,7 @@ Catch `tao::pq::error` after any more specific handlers. taoPQ throws this base 
 * [Large object](Large-Object.md) operation failures, oversized transfers and short writes.
 
 These failures previously threw `std::runtime_error` directly. Existing handlers for `std::runtime_error` still catch them because `tao::pq::error` derives from it.
-The message is available through `what()`. Only `tao::pq::sql_error` and its subclasses carry a SQLSTATE.
+The message is available through `what()`. [Error verbosity and context](Connection.md#error-verbosity-and-context) control libpq formatting without changing structured diagnostic fields. Only `tao::pq::sql_error` and its subclasses carry a SQLSTATE.
 
 Failures reported by libpq while escaping a notification channel identifier or computing a password now throw `tao::pq::error` with libpq's message. Update handlers that previously caught `std::invalid_argument` for these operations.
 Exhausting the connection's internal savepoint identifiers also throws `tao::pq::error` (previously `std::overflow_error`).

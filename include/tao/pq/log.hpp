@@ -111,6 +111,7 @@ namespace tao::pq
          connection_operation< int( int rows ) > set_chunk_mode;
          connection_operation< int() > enter_pipeline_mode;
          connection_operation< int() > exit_pipeline_mode;
+         connection_operation< int() > send_flush_request;
          connection_operation< int() > pipeline_sync;
 
          connection_callback< void() > timeout;

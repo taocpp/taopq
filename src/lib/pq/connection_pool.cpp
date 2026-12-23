@@ -137,7 +137,7 @@ namespace tao::pq
 
    auto connection_pool::is_valid( const pq::connection& c ) const noexcept -> bool
    {
-      if( c.m_discard_on_return || c.m_streaming_mode || !c.is_idle() || c.pipeline_status() != pipeline_status::off ) {
+      if( c.m_discard_on_return || c.m_streaming_mode || c.m_pipeline_needs_sync || !c.is_idle() || c.pipeline_status() != pipeline_status::off ) {
          return false;
       }
       const auto* encoding = PQparameterStatus( c.underlying_raw_ptr(), "client_encoding" );
@@ -153,7 +153,7 @@ namespace tao::pq
       }
    }
 
-   void connection_pool::clear_callbacks( pq::connection& c ) noexcept
+   void connection_pool::reset_checkout_state( pq::connection& c ) noexcept
    {
       c.reset_notice_handler();
       c.m_notice_exception = nullptr;
@@ -162,6 +162,8 @@ namespace tao::pq
       c.m_notification_exception = nullptr;
       c.reset_log_handler();
       c.reset_poll_callback();
+      c.reset_error_verbosity();
+      c.reset_error_context_visibility();
    }
 
    void connection_pool::log_discard( const pq::connection& c ) const noexcept
@@ -211,7 +213,7 @@ namespace tao::pq
          slot.reserve( m_processing );
       }
       internal::log_dispatch( log_handler(), &log::connection_pool ).invoke( &log::connection_pool_t::release, *this, *up );
-      clear_callbacks( *up );
+      reset_checkout_state( *up );
       if( is_valid( *up ) ) {
          // A fresh control block keeps weak pointers from a previous checkout expired.
          // Keep ownership if allocating the list node or control block fails.
@@ -313,7 +315,7 @@ namespace tao::pq
       }
       if( creating ) {
          logger.result( &log::connection_pool_t::create, *this, *result );
-         clear_callbacks( *result );
+         reset_checkout_state( *result );
       }
       configure( *result, std::move( poll ), snapshot );
       logger.invoke( &log::connection_pool_t::borrow, *this, *result );
@@ -344,7 +346,7 @@ namespace tao::pq
          std::list< std::shared_ptr< pq::connection > > pending( 1 );
          pending.front() = create_connection( snapshot );
          logger.result( &log::connection_pool_t::create, *this, *pending.front() );
-         clear_callbacks( *pending.front() );
+         reset_checkout_state( *pending.front() );
          const std::lock_guard lock( m_mutex );
          m_idle.splice( m_idle.end(), pending );
          idle.release();

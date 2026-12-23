@@ -54,8 +54,11 @@ namespace
       const char unterminated[] = { 'S', 'Q', 'L' };
       char buffer[] = { 'S', 'Q', 'L' };
       check_invalid( [ & ] { (void)conn.parameter_status( missing ); } );
+      check_invalid( [ & ] { (void)conn.ssl_attribute( missing ); } );
       check_invalid( [ & ] { (void)conn.parameter_status( unterminated ); } );
+      check_invalid( [ & ] { (void)conn.ssl_attribute( unterminated ); } );
       check_invalid( [ & ] { (void)conn.parameter_status( "secret\0ignored"sv ); } );
+      check_invalid( [ & ] { (void)conn.ssl_attribute( "secret\0ignored"sv ); } );
       TEST_ASSERT( conn.parameter_status( "client_encoding!"sv.substr( 0, 15 ) ) == "UTF8" );
       check_invalid( [ & ] { conn.execute( missing ); } );
       check_invalid( [ & ] { conn.execute( padded ); } );
