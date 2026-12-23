@@ -86,7 +86,7 @@ namespace tao::pq
       }
    }
 
-   auto table_reader::get_raw_data() -> std::string_view
+   auto table_reader::get_raw_data() & -> std::string_view
    {
       const internal::recursion_guard operation( m_busy, "recursive COPY reader operation" );
       return read_data();

@@ -265,6 +265,30 @@ static_assert( check_result_lifetime< const tao::pq::result& >() );
 static_assert( check_result_lifetime< tao::pq::result&& >() );
 static_assert( check_result_lifetime< const tao::pq::result&& >() );
 
+template< typename R >
+consteval auto check_reader_lifetime() -> bool
+{
+   constexpr bool lvalue = std::is_lvalue_reference_v< R >;
+   constexpr bool writable = !std::is_const_v< std::remove_reference_t< R > >;
+   static_assert( requires { std::declval< R >().fields(); } == lvalue );
+   static_assert( requires { std::declval< R >().get_raw_data(); } == ( lvalue && writable ) );
+   static_assert( requires { std::declval< R >().row(); } == ( lvalue && writable ) );
+   static_assert( requires { std::declval< R >().begin(); } == ( lvalue && writable ) );
+   static_assert( requires { std::declval< R >().cbegin(); } == ( lvalue && writable ) );
+   static_assert( requires { std::declval< R >().columns(); } );
+   static_assert( requires { std::declval< R >().has_row(); } );
+   static_assert( requires { std::declval< R >().end(); } == writable );
+   static_assert( requires { std::declval< R >().cend(); } == writable );
+   static_assert( requires { std::declval< R >().template vector< std::string >(); } == writable );
+   static_assert( !requires { std::declval< R >().template vector< std::string_view >(); } );
+   return true;
+}
+
+static_assert( check_reader_lifetime< tao::pq::table_reader& >() );
+static_assert( check_reader_lifetime< const tao::pq::table_reader& >() );
+static_assert( check_reader_lifetime< tao::pq::table_reader&& >() );
+static_assert( check_reader_lifetime< const tao::pq::table_reader&& >() );
+
 template< typename Reader, typename T >
 concept can_collect = requires( Reader& reader ) { reader.template as_container< std::vector< T > >(); };
 

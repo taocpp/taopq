@@ -91,7 +91,7 @@ namespace tao::pq
          return m_columns;
       }
 
-      [[nodiscard]] auto get_raw_data() -> std::string_view;
+      [[nodiscard]] auto get_raw_data() & -> std::string_view;
       [[nodiscard]] auto parse_row() -> bool;
 
       [[nodiscard]] auto get_row() -> bool;
@@ -101,12 +101,14 @@ namespace tao::pq
          return m_has_row;
       }
 
-      [[nodiscard]] auto fields() const noexcept -> std::span< const char* const >
+      [[nodiscard]] auto fields() const& noexcept -> std::span< const char* const >
       {
          return { m_fields.get(), m_has_row ? m_columns : 0 };
       }
 
-      [[nodiscard]] auto row() -> table_row
+      auto fields() const&& -> std::span< const char* const > = delete;
+
+      [[nodiscard]] auto row() & -> table_row
       {
          ensure_row();
          return { *this, 0, columns() };
@@ -160,7 +162,7 @@ namespace tao::pq
          [[nodiscard]] auto operator==( const const_iterator& ) const noexcept -> bool = default;
       };
 
-      [[nodiscard]] auto begin() -> const_iterator
+      [[nodiscard]] auto begin() & -> const_iterator
       {
          return get_row() ? const_iterator( *this ) : end();
       }
@@ -170,7 +172,7 @@ namespace tao::pq
          return {};
       }
 
-      [[nodiscard]] auto cbegin()
+      [[nodiscard]] auto cbegin() &
       {
          return begin();
       }

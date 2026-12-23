@@ -136,6 +136,33 @@ Advancing a field iterator leaves previously obtained field views unchanged.
 
 Like `row`, `table_row` models `std::ranges::view` and `std::ranges::borrowed_range`. Fields and field iterators survive a temporary row or slice. All row and field views and field iterators expire when the reader reads again, cancels the transfer or is destroyed.
 
+### Temporary readers
+
+Give the reader a name before borrowing from it. Calls to `get_raw_data()`, `fields()`, `row()`, `begin()` and `cbegin()` require an lvalue reader.
+The compiler rejects these calls on a temporary or on `std::move( reader )`. The empty iterators returned by `end()` and `cend()` are independent of the reader.
+
+For example, calling `table_reader( tr, sql ).get_raw_data()` would leave a view into a destroyed buffer.
+Keep the reader alive and copy the bytes if you need them after the next read.
+
+```c++
+tao::pq::table_reader reader( tr, "COPY users TO STDOUT" );
+std::vector< std::string > chunks;
+for( auto chunk = reader.get_raw_data(); !chunk.empty(); chunk = reader.get_raw_data() ) {
+   chunks.emplace_back( chunk );
+}
+```
+
+You can still collect self-contained values directly from a temporary reader.
+A range-based loop also keeps a temporary reader alive until the loop ends. Finish using each borrowed value before advancing.
+
+```c++
+const auto names = tao::pq::table_reader( tr, "COPY users ( name ) TO STDOUT" ).vector< std::string >();
+
+for( const auto row : tao::pq::table_reader( tr, "COPY users ( name ) TO STDOUT" ) ) {
+   std::cout << row.as< std::string_view >() << '\n';
+}
+```
+
 ### Row access and bounds
 
 `table_row` is `final`. Obtain a row from `reader.row()` or a reader iterator and use `slice()` to select columns.
@@ -359,21 +386,22 @@ namespace tao::pq
 
       auto columns() const noexcept -> std::size_t;
 
-      auto get_raw_data() -> std::string_view;
+      auto get_raw_data() & -> std::string_view;
       bool parse_row();
 
       bool get_row();
       bool has_row() const noexcept;
 
-      auto fields() const noexcept
+      auto fields() const& noexcept
          -> std::span< const char* const >;
+      auto fields() const&& -> std::span< const char* const > = delete;
 
-      auto row() -> table_row;
+      auto row() & -> table_row;
 
-      auto begin() -> const_iterator;
+      auto begin() & -> const_iterator;
       auto end() noexcept -> const_iterator;
 
-      auto cbegin() -> const_iterator;
+      auto cbegin() & -> const_iterator;
       auto cend() noexcept -> const_iterator;
 
       template< typename T >

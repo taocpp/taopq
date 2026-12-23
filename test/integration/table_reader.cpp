@@ -169,6 +169,21 @@ namespace
       TEST_ASSERT( !reader.has_row() );
    }
 
+   void check_temporary_reader( tao::pq::connection& connection )
+   {
+      const auto tr = connection.transaction();
+      constexpr auto statement = "COPY (VALUES ('first'), ('second')) TO STDOUT";
+      const auto values = tao::pq::table_reader( tr, statement ).vector< std::string >();
+      TEST_ASSERT( values == std::vector< std::string >{ "first", "second" } );
+
+      std::vector< std::string > visited;
+      for( const auto row : tao::pq::table_reader( tr, statement ) ) {
+         visited.emplace_back( row.as< std::string_view >() );
+      }
+      TEST_ASSERT( visited == values );
+      tr->commit();
+   }
+
    void check_read_callbacks( tao::pq::connection& connection )
    {
       const auto tr = connection.transaction();
@@ -436,6 +451,7 @@ namespace
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
       check_conversion_callbacks( *connection );
       check_collection_callbacks( *connection );
+      check_temporary_reader( *connection );
       check_read_callbacks( *connection );
       check_cleanup_callbacks( *connection );
       check_poll_reentry( *connection );
