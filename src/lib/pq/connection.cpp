@@ -355,7 +355,7 @@ namespace tao::pq
 
    auto connection::attempt_rollback() const noexcept -> bool
    {
-      switch( transaction_status() ) {
+      switch( effective_transaction_status() ) {
          // LCOV_EXCL_START
          case transaction_status::idle:
             return false;
@@ -386,6 +386,9 @@ namespace tao::pq
                                  const int lengths[],
                                  const int formats[] )
    {
+      if( pipeline_status() == pq::pipeline_status::off && effective_transaction_status() == pq::transaction_status::active ) {
+         throw pq::connection_error( "cannot send a command with pending results" );
+      }
       const auto logger = internal::connection_log( m_log );
       const auto sent = [ this ]( const int status ) {
          if( status != 0 ) {
@@ -1040,6 +1043,9 @@ namespace tao::pq
    void connection::enter_pipeline_mode()
    {
       check_not_dispatching();
+      if( pipeline_status() == pq::pipeline_status::off && effective_transaction_status() == pq::transaction_status::active ) {
+         throw pq::connection_error( "cannot enter pipeline mode with pending results" );
+      }
       const auto keep_alive = weak_from_this().lock();
       const auto result = internal::connection_log( m_log ).call( &events::enter_pipeline_mode, *this, [ & ] { return PQenterPipelineMode( m_pgconn.get() ); } );
       if( result == 0 ) {
@@ -1239,6 +1245,9 @@ namespace tao::pq
       }
       if( pipeline_status() != pq::pipeline_status::off ) {
          throw std::logic_error( "cannot manage prepared statements in pipeline mode" );
+      }
+      if( effective_transaction_status() == pq::transaction_status::active ) {
+         throw pq::connection_error( "cannot manage prepared statements with pending results" );
       }
    }
 

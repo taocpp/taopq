@@ -143,7 +143,7 @@ namespace tao::pq
       if( !c->is_open() ) {
          throw pq::connection_error( "connection closed before starting COPY" );
       }
-      const auto status = c->transaction_status();
+      const auto status = c->effective_transaction_status();
       const bool ready = status == transaction_status::in_transaction || ( parent->v_is_direct() && status == transaction_status::idle );
       if( !ready || c->pipeline_status() != pipeline_status::off ) {
          throw std::logic_error( "invalid connection state for starting COPY" );
@@ -301,7 +301,7 @@ namespace tao::pq
       if( !m_connection->is_open() ) {
          throw pq::connection_error( "connection closed before starting transaction" );
       }
-      if( m_connection->pipeline_status() != pipeline_status::off || m_connection->transaction_status() != expected ) {
+      if( m_connection->pipeline_status() != pipeline_status::off || m_connection->effective_transaction_status() != expected ) {
          throw std::logic_error( "invalid connection state for starting transaction" );
       }
    }
@@ -331,7 +331,7 @@ namespace tao::pq
    {
       check_finish();
       if( !v_is_direct() ) {
-         const auto status = m_connection->transaction_status();
+         const auto status = m_connection->effective_transaction_status();
          if( status == transaction_status::active ) {
             throw std::logic_error( "cannot commit with pending results" );
          }
@@ -378,7 +378,7 @@ namespace tao::pq
    void transaction::rollback_impl()
    {
       const auto end = m_connection->operation_deadline();
-      if( !v_is_direct() && m_connection->transaction_status() == transaction_status::active ) {
+      if( !v_is_direct() && m_connection->effective_transaction_status() == transaction_status::active ) {
          m_connection->m_partial_result.reset();
          // Consume the entire response, including the final null separator.
          // A server error also needs draining before ROLLBACK can be sent.
@@ -584,7 +584,7 @@ namespace tao::pq
                   m_commit = !release;
                   send( release ? release : "COMMIT TRANSACTION" );
                }
-               else if( c.transaction_status() == transaction_status::active ) {
+               else if( c.effective_transaction_status() == transaction_status::active ) {
                   c.m_partial_result.reset();
                   m_phase = phase::drain;
                   m_write = true;

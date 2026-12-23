@@ -766,6 +766,9 @@ In [pipeline mode](Transaction.md#pipeline-mode), `pipeline_status::on` means th
 [Checking readiness](https://www.postgresql.org/docs/17/libpq-async.html) with `is_busy()` can parse buffered data and deliver notices. It does not read the socket. It can throw under the [callback reentrancy rules](#callback-reentrancy).
 A false return can also mean there is no query. Even with a result ready, taoPQ's `get_result()` may need further input to finish reading the response.
 
+These status methods describe libpq's state. For example, `is_busy()` can parse the end of a response after [`try_get_result()`](Transaction.md#nonblocking-result-retrieval) has saved a provisional result.
+At that point `transaction_status()` can report `idle` or `in_transaction` while taoPQ still holds the result. Resume retrieval before submitting another command.
+
 An idle session can still have a [direct transaction](Transaction.md#direct-transactions) registered with taoPQ.
 Use that object or finish it before starting another transaction on the connection.
 The pool applies additional [reuse checks](Connection-Pool.md#reuse-checks). For failure handling, see [Recovery](Error-Handling.md#recovery).
@@ -1461,6 +1464,8 @@ The following `.before` callbacks on `log->connection` run just before the corre
 Public `cancel_handle::cancel()` does not invoke the connection's cancellation callbacks from the dispatching thread.
 
 A successful `send_flush_request.result` means libpq queued a [server flush request](Transaction.md#pipeline-flush-requests). There is no corresponding result or synchronization marker.
+
+When a pending response prevents query submission, prepared statement management or pipeline entry, taoPQ rejects the operation before invoking the corresponding libpq logging callbacks.
 
 A successful `send_prepare.result`, `send_describe_prepared.result`, `send_close_prepared.result` or `cancel.result` means libpq sent the request. The server's response arrives separately through `get_result.result`. Executing a prepared statement triggers `send_query_prepared`.
 

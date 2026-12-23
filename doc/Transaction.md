@@ -298,6 +298,12 @@ Keep track of how many responses you expect, including pipeline synchronization 
 
 An ordinary command result is provisional until the end of its response. For example, a deferred constraint can fail after PostgreSQL reports the affected row count.
 taoPQ retains the native result between calls and reports a late error in place of success. Keep the transaction alive even if [`is_busy()`](Connection.md#checking-status) returned false.
+Outside pipeline mode, the response remains pending until taoPQ delivers the result or reports its error.
+Even if libpq has already parsed `ReadyForQuery`, a second `send()` or `execute()`, prepared statement management and entering pipeline mode throw `tao::pq::connection_error`.
+Starting a child transaction or COPY, committing and accessing a large object in a database transaction throw `std::logic_error`.
+These checks preserve the pending response. Continue reading it through the same transaction, or roll back the enclosing database transaction or savepoint.
+A [direct transaction](#direct-transactions) must finish reading before either explicit finish operation.
+
 You can switch to `get_result()` at any point to finish reading with the usual timeout. After an interrupted blocking wait, you can resume with `try_get_result()` if the connection is still open and the result has yet to be consumed.
 A failed drain closes the connection.
 
@@ -470,7 +476,8 @@ For example, releasing the last owner of a subtransaction during [notification d
 Closing the connection prevents a later commit of the parent transaction from including the child's changes.
 
 If a database transaction or savepoint has unread query results, explicit and automatic rollback first drain the remaining results, including single rows and chunks. This can block until the query completes. If draining or the subsequent rollback fails, taoPQ closes the connection to prevent reuse of an unfinished transaction. Calling `commit()` with pending results throws `std::logic_error` and leaves the transaction available to finish reading or roll back.
-One [deadline](Connection.md#timeouts) covers draining pending results, rolling back and releasing the savepoint when applicable.
+Both `rollback()` and `rollback_start()` discard any provisional result retained by `try_get_result()`, even when libpq is already between commands.
+One [deadline](Connection.md#timeouts) for synchronous rollback covers draining pending results, rolling back and releasing the savepoint when applicable.
 
 ## Transaction Ordering
 

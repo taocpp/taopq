@@ -346,14 +346,17 @@ namespace
       {
          const auto tr = conn->direct();
          TEST_THROWS( tr->set_single_row_mode() );
+         TEST_ASSERT( events == std::vector< std::string >{ "single", "single 0" } );
+         events.clear();
          tr->send( "SELECT 42" );
          TEST_THROWS( conn->prepare( "log_prepare", "SELECT 42" ) );
          TEST_THROWS( conn->describe( log_prepare ) );
          TEST_THROWS( conn->deallocate( log_prepare ) );
+         TEST_ASSERT( events.empty() );
          tr->set_single_row_mode();
          TEST_ASSERT( tr->get_result().as< int >() == 42 );
          TEST_ASSERT( tr->get_result().empty() );
-         TEST_ASSERT( events == std::vector< std::string >{ "single", "single 0", "prepare", "prepared 0", "describe", "described 0", "close", "closed 0", "single", "single 1" } );
+         TEST_ASSERT( events == std::vector< std::string >{ "single", "single 1" } );
          events.clear();
          TEST_THROWS( tr->set_chunk_mode( 2 ) );
          tr->send( "SELECT generate_series(1,2)" );

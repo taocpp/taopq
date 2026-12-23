@@ -143,7 +143,7 @@ namespace tao::pq
 
    auto connection_pool::is_valid( const pq::connection& c ) const noexcept -> bool
    {
-      if( c.m_discard_on_return || c.m_streaming_mode || c.m_pipeline_needs_sync || !c.is_idle() || c.pipeline_status() != pipeline_status::off ) {
+      if( c.m_discard_on_return || c.m_streaming_mode || c.m_pipeline_needs_sync || c.effective_transaction_status() != transaction_status::idle || c.pipeline_status() != pipeline_status::off ) {
          return false;
       }
       const auto* encoding = PQparameterStatus( c.underlying_raw_ptr(), "client_encoding" );

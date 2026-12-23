@@ -143,9 +143,6 @@ namespace tao::pq
    auto connection::start_prepared_command( const prepared_command command, prepared id, const char* statement ) -> std::shared_ptr< internal::prepared_operation >
    {
       check_prepared_command( id );
-      if( transaction_status() == pq::transaction_status::active || m_partial_result ) {
-         throw pq::connection_error( "cannot manage prepared statements with pending results" );
-      }
       auto op = std::make_shared< internal::prepared_operation >( shared_from_this(), std::move( id ) );
       send_prepared_command( command, op->id(), statement );
       return op;

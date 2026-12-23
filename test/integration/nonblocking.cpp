@@ -2,6 +2,7 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include "utils/attempt.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
@@ -169,6 +170,21 @@ namespace
       close
    };
 
+   void check_competing_commands( connection& c, const std::shared_ptr< transaction >& tr )
+   {
+      expect< connection_error >( [ & ] { tr->send( "SELECT 0" ); } );
+      expect< connection_error >( [ & ] { tr->execute( "SELECT 0" ); } );
+      expect< connection_error >( [ & ] { return c.prepare( "busy", "SELECT 0" ); } );
+      expect< connection_error >( [ & ] { return c.prepare_start( "busy", "SELECT 0" ); } );
+      expect< connection_error >( [ & ] { c.enter_pipeline_mode(); } );
+      expect< std::logic_error >( [ & ] { return tr->subtransaction(); } );
+      expect< std::logic_error >( [ & ] { return tr->subtransaction_start(); } );
+      expect< std::logic_error >( [ & ] { return table_reader::start( tr, "COPY (SELECT 0) TO STDOUT" ); } );
+      expect< std::logic_error >( [ & ] { return table_writer::start( tr, "COPY t FROM STDIN" ); } );
+      expect< std::logic_error >( [ & ] { tr->commit(); } );
+      expect< std::logic_error >( [ & ] { return tr->commit_start(); } );
+   }
+
    void check_partial( connection& c, connection& other, const completion action )
    {
       c.execute( "SET client_min_messages = notice" );
@@ -226,7 +242,16 @@ namespace
          expect< serialization_failure >( [ & ] { return next( *tr ); } );
       }
       if( action == completion::success ) {
+         // PQisBusy can parse ReadyForQuery before taoPQ returns the saved result.
+         while( c.is_busy() ) {
+            read_input( c, false, deadline );
+         }
+         TEST_ASSERT( c.is_idle() );
+         check_competing_commands( c, tr );
          TEST_ASSERT( next( *tr ).as< int >() == 42 );
+         c.reset_log_handler();
+         tr->send( "SELECT 43" );
+         TEST_ASSERT( next( *tr ).as< int >() == 43 );
       }
       if( action == completion::blocking ) {
          c.reset_timeout();
@@ -234,6 +259,68 @@ namespace
          TEST_ASSERT( tr->get_result().as< int >() == 42 );
       }
       TEST_ASSERT( !c.is_open() || c.is_idle() );
+   }
+
+   void check_partial_rollback( connection_pool& pool, const bool nested, const bool nonblocking )
+   {
+      auto c = pool.connection();
+      const auto pid = c->backend_pid();
+      const auto parent = c->transaction();
+      const auto tr = nested ? parent->subtransaction() : parent;
+      forbid_wait( *c );
+
+      // Explicit transactions have no deferred commit trigger between the
+      // command and its separator. Substitute a fresh response to force a split.
+      bool substituted = false;
+      auto* raw = c->underlying_raw_ptr();
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.get_result.result = [ & ]( const auto&, const PGresult* r ) {
+         if( r && !substituted ) {
+            substituted = true;
+            TEST_ASSERT( PQgetResult( raw ) == nullptr );
+            TEST_ASSERT( PQsendQuery( raw, "SELECT 0" ) == 1 );
+         }
+      };
+      c->set_log_handler( logger );
+      tr->send( "SELECT 42" );
+      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+      while( !substituted ) {
+         TEST_ASSERT( !tr->try_get_result() );
+         if( !substituted ) {
+            read_input( *c, c->flush(), deadline );
+         }
+      }
+      c->reset_log_handler();
+      // Remove only the substitute result. Let is_busy() parse ReadyForQuery.
+      const std::unique_ptr< PGresult, decltype( &PQclear ) > extra( PQgetResult( raw ), &PQclear );
+      TEST_ASSERT( extra && PQresultStatus( extra.get() ) == PGRES_TUPLES_OK );
+      while( c->is_busy() ) {
+         read_input( *c, false, deadline );
+      }
+      TEST_ASSERT( c->transaction_status() == transaction_status::in_transaction );
+      check_competing_commands( *c, tr );
+      expect< std::logic_error >( [ & ] { return large_object::create( tr ); } );
+      if( nonblocking ) {
+         TEST_ASSERT( internal::complete_attempt( tr->rollback_start() ) );
+      }
+      else {
+         c->reset_poll_callback();
+         c->reset_timeout();
+         tr->rollback();
+      }
+      if( nested ) {
+         parent->send( "SELECT 43" );
+         TEST_ASSERT( next( *parent ).as< int >() == 43 );
+         TEST_ASSERT( internal::complete_attempt( parent->rollback_start() ) );
+      }
+      TEST_ASSERT( c->is_idle() );
+      c.reset();
+      TEST_ASSERT( pool.size() == 1 );
+      const auto reused = pool.connection();
+      TEST_ASSERT( reused->backend_pid() == pid );
+      const auto direct = reused->direct();
+      direct->send( "SELECT 44" );
+      TEST_ASSERT( next( *direct ).as< int >() == 44 );
    }
 
    void check_notifications( connection& c )
@@ -383,6 +470,11 @@ namespace
       const auto pool = connection_pool::create( info );
       check_close( *pool );
       check_lifetime( *pool );
+      for( const bool nested : { false, true } ) {
+         for( const bool nonblocking : { false, true } ) {
+            check_partial_rollback( *pool, nested, nonblocking );
+         }
+      }
       const auto other = connection::create( info );
       for( const auto action : { completion::success, completion::failure, completion::blocking, completion::abandon, completion::disconnect, completion::close } ) {
          check_partial( *connection::create( info ), *other, action );

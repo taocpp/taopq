@@ -77,6 +77,7 @@ namespace tao::pq
    private:
       friend class connection_attempt;
       friend class connection_pool;
+      friend class large_object;
       friend class pipeline;
       friend class table_reader;
       friend class table_writer;
@@ -194,6 +195,13 @@ namespace tao::pq
                throw;
             }
          }
+      }
+
+      // PQisBusy or PQnotifies can parse ReadyForQuery while taoPQ still
+      // owes the caller a result. Public status queries report libpq's state.
+      [[nodiscard]] auto effective_transaction_status() const noexcept -> pq::transaction_status
+      {
+         return m_partial_result ? pq::transaction_status::active : transaction_status();
       }
 
       void send_params( const internal::statement statement,
