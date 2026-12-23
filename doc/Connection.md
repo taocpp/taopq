@@ -168,9 +168,13 @@ namespace tao::pq
 
       ~connection() = default;
 
-      // query status
+      // connection and query status
+      auto status() const noexcept -> tao::pq::connection_status;
+      auto transaction_status() const noexcept -> tao::pq::transaction_status;
+      auto pipeline_status() const noexcept -> tao::pq::pipeline_status;
       bool is_open() const noexcept;
       bool is_idle() const noexcept;
+      bool is_busy() const;
 
       // connection and server metadata
       auto backend_pid() const noexcept -> int;
@@ -627,18 +631,60 @@ connection->deallocate( answer );
 
 ## Checking Status
 
-You can check a connection's status by calling the `is_open()`- or `is_idle()`-methods.
+Choose the check that answers your question. These calls use local libpq state. None sends a probe to the server or guarantees that the next command will succeed.
 
-```c++
-bool tao::pq::connection::is_open() const noexcept;
-bool tao::pq::connection::is_idle() const noexcept;
-```
+| Method | Meaning |
+|---|---|
+| `status()` | libpq's last known connection state, `connection_status::ok` or `bad` |
+| `is_open()` | Equivalent to `status() == connection_status::ok` |
+| `transaction_status()` | Current command or database transaction state |
+| `is_idle()` | Equivalent to `transaction_status() == transaction_status::idle` |
+| `pipeline_status()` | Whether pipeline mode is off, on or recovering from an error |
+| `is_busy()` | Whether the next native `PQgetResult()` would block waiting for input |
 
-The first method returns `true` when the connection is still open and usable, and `false` otherwise, i.e. if the connection is in a failed state.
-For further details, check the documentation for the underlying [`PQstatus()`➚](https://www.postgresql.org/docs/current/libpq-status.html)-function provided by `libpq`.
+[libpq's transaction states](https://www.postgresql.org/docs/17/libpq-status.html) describe the server session as observed by the client.
 
-The second method returns `true` when the connection is open and is in the idle state, and `false` otherwise.
-For further details, check the documentation for the underlying [`PQtransactionStatus()`➚](https://www.postgresql.org/docs/current/libpq-status.html)-function provided by `libpq`.
+* `idle` means the session is outside a database transaction with no active command reported by libpq.
+* `active` means a command is in progress. This includes a result ready for retrieval.
+* `in_transaction` means the session is between commands in a valid database transaction.
+* `error` means a database transaction has failed. Roll back the current savepoint or transaction.
+* `unknown` means libpq cannot establish the state, for example after taoPQ closes the connection.
+
+In [pipeline mode](Transaction.md#pipeline-mode), `pipeline_status::on` means the pipeline is active. After a command fails, `aborted` indicates that PostgreSQL skips subsequent commands up to the synchronization point. Consume the remaining results and sync marker to return to `on`. Exiting pipeline mode returns the status to `off`.
+
+| Example | `is_open()` | `is_idle()` | `is_busy()` | Next step |
+|---|---|---|---|---|
+| Fresh connection | true | true | false | Start work |
+| Query waiting for input | true | false | true | Wait for input and call `consume_input()`, or let `get_result()` wait |
+| Complete result buffered, still unread | true | false | false | Retrieve the result |
+| Between statements in a database transaction | true | false | false | Continue through the current transaction |
+| SQL error consumed in a database transaction | true | false | false | Roll back |
+| Empty pipeline just opened | true | true | false | Queue commands with `send()` |
+| Connection invalidated | false | false | — | Obtain another connection |
+
+[Checking readiness](https://www.postgresql.org/docs/17/libpq-async.html) with `is_busy()` can parse buffered data and deliver notices. It does not read the socket. It can throw under the [callback reentrancy rules](#callback-reentrancy).
+A false return can also mean there is no query. Even with a result ready, taoPQ's `get_result()` may need further input to finish reading the response.
+
+An idle session can still have a [direct transaction](Transaction.md#direct-transactions) registered with taoPQ.
+Use that object or finish it before starting another transaction on the connection.
+The pool applies additional [reuse checks](Connection-Pool.md#reuse-checks). For failure handling, see [Recovery](Error-Handling.md#recovery).
+
+## Thread Safety
+
+Use one thread at a time for each connection. This includes status and metadata queries, callback configuration and access through the native pointer.
+You can transfer a connection between threads after synchronizing the handoff. A copied `std::shared_ptr` extends the lifetime of the same connection. It provides no synchronization for database operations.
+
+| Object | Access rule |
+|---|---|
+| Independent connections | Different threads can execute commands concurrently. |
+| Transaction, savepoint, pipeline, COPY reader or writer, large object | Share the underlying connection's exclusive access requirement. |
+| [Connection pool](Connection-Pool.md#thread-safety) | Concurrent checkouts and returns are supported. Each checkout still needs exclusive access. |
+| [Cancellation handle](#query-cancellation) | Create it while you have exclusive access to the connection. Another thread can dispatch it while the database thread waits. |
+| Connection or cancellation attempt | Synchronize transfers between threads and access each attempt from one thread at a time. |
+
+Coordinate the whole operation, including the interval between `send()` and the final `get_result()`. Locking each call separately can allow another thread to consume your result.
+[Callback guards](#callback-reentrancy) detect recursive use within a call. They do not synchronize threads.
+For concurrent commands use separate connections, as required by [libpq](https://www.postgresql.org/docs/17/libpq-threading.html). Protect any mutable state shared by their callbacks.
 
 ## Connection and Server Metadata
 
@@ -1190,7 +1236,7 @@ If you use these callbacks for tracing or counting outstanding operations, handl
 
 `poll.before` receives the next polling interval in milliseconds at callback entry. After the callback returns, taoPQ recalculates the interval from the original deadline before polling. Each retry uses that same deadline.
 
-`log->connection.is_busy.before` receives the connection just before each `PQisBusy` call, including checks while waiting for a query result. `is_busy.result` receives the connection and the raw integer returned by libpq. Zero means the connection is ready to return a result without blocking.
+`log->connection.is_busy.before` receives the connection just before each `PQisBusy` call, including checks while waiting for a query result. `is_busy.result` receives the connection and the raw integer returned by libpq. Zero means the next native result retrieval would not block. See [Checking Status](#checking-status) for the distinction between readiness and a pending result.
 
 The following `.before` callbacks on `log->connection` run just before the corresponding libpq call. Each receives a `const tao::pq::connection&` first. The matching `.result` callback receives the connection and the integer returned by libpq, including a zero on failure. When taoPQ rejects an operation before calling libpq, neither callback runs.
 

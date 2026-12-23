@@ -139,6 +139,8 @@ The mode applies to one query. A query can still fail after returning some rows,
 
 ### Pipeline Mode
 
+See the [pipeline recovery example](Error-Handling.md#recovery-examples) for a failed command followed by a skipped command.
+
 In pipeline mode, `execute()` throws `std::logic_error` before submitting a statement. Use `send()` to queue commands.
 
 Use `connection->pipeline()` to open a pipeline directly or `tr->pipeline()` to open one within an existing transaction. Queue commands with `send()`, then call `sync()` to send a synchronization point and flush the queued commands. Read each result in send order. At each synchronization point, either call `consume_sync()` or read the marker with `get_result()`, which returns a result with status `tao::pq::result_status::pipeline_sync`.
@@ -204,6 +206,8 @@ Calling either flush-request method outside pipeline mode, on a finished pipelin
 A closed connection or failed native request raises `tao::pq::connection_error`.
 
 ## Terminating a Transaction
+
+See [Recovery](Error-Handling.md#recovery) for how to distinguish a failed transaction, a closed connection and an uncertain commit.
 
 A transaction can be terminated in one of two ways.
 

@@ -22,6 +22,8 @@ Choose a more specific handler when your application can respond to that failure
 
 A handler for `tao::pq::error` covers the library exceptions above. Standard exceptions and exceptions propagated from application code can also reach the caller.
 
+See [Recovery](#recovery) for what to do after catching an exception.
+
 ## Standard exceptions
 
 taoPQ uses standard exceptions for errors it detects in arguments and API usage.
@@ -258,6 +260,163 @@ vs these exceptions from class "external routine exception":
 * `tao::pq::modifying_sql_data_not_permitted< tao::pq::external_routine_exception >` (SQLSTATE "38002")
 * `tao::pq::prohibited_sql_statement_attempted< tao::pq::external_routine_exception >` (SQLSTATE "38003")
 * `tao::pq::reading_sql_data_not_permitted< tao::pq::external_routine_exception >` (SQLSTATE "38004")
+
+## Recovery
+
+After an exception, answer three questions separately.
+
+1. **Can I reuse the connection?** If taoPQ closed it, obtain another one. Otherwise finish any outstanding response or transfer. [Connection status](Connection.md#checking-status) alone cannot establish that the connection is ready for new work.
+2. **Can I continue the transaction?** A server error can leave the connection open with the database transaction in `transaction_status::error`. Roll back the current savepoint or the transaction before continuing.
+3. **Did the operation take effect?** A conversion can fail after a write succeeds. A confirmed commit stands even if cleanup closes the connection. Losing the response to an autocommit write can leave the outcome unknown.
+
+The table assumes an ordinary SQL error with a complete response and successful cleanup unless stated otherwise. A connection failure or a second error during cleanup can change what remains usable.
+
+| Failure | State and next step |
+|---|---|
+| Parameter conversion before submission | The statement was never sent. Correct the input. |
+| Conversion of a returned result | The command has already run. Inspect the result or handle the conversion failure without repeating the command. Finish any remaining stream. |
+| SQL error in autocommit | The statement failed. After consuming its response you can send another command. |
+| SQL error in a database transaction | Roll back the transaction. If a savepoint contains the error, roll back that savepoint to recover the parent. |
+| Rejected top-level commit or `commit_rolled_back` | The transaction has ended without committing. Handle the rejection or earlier SQL error. No further rollback is needed. |
+| [`transaction_outcome_unknown`](#taopqtransaction_outcome_unknown) | The connection is closed. Reconcile the operation on a new connection before deciding whether to repeat it. |
+| Query polling deadline expires | The connection is closed. During commit, use the [commit outcome rules](Transaction.md#committing-a-transaction). |
+| [Interrupted synchronous command](Connection.md#interrupted-synchronous-operations) | After submission, failure to obtain the response closes the connection. Check the outcome of an autocommit write. |
+| Poll callback interrupts an asynchronous read | If the connection remains open and the next result has yet to be retrieved, resume with `get_result()` on the same owner. |
+| [Direct transaction](Transaction.md#direct-transactions) abandoned with unread results outside pipeline mode | The connection is closed. The command may have completed. |
+| Failed transaction rollback or failed savepoint release after dispatch | The connection is closed. Discard the transaction and obtain a new connection. |
+| [Pipeline](Transaction.md#pipeline-mode) SQL error | Consume skipped results and the synchronization marker. Finish the pipeline before rolling back an explicit transaction. |
+| [Query cancellation](Connection.md#query-cancellation) | Keep reading the original response even if cancellation dispatch failed. Handle `query_canceled` like any other SQL error. |
+| [COPY read error](Bulk-Transfer.md#recovering-from-read-errors) | A field conversion leaves the current row available. Finish or cancel an active reader before using the transaction again. |
+| Notice or automatic notification handler throws | Retrieve the saved exception with `take_notice_exception()` or `take_notification_exception()`. Explicit notification delivery propagates exceptions directly. A handler failure alone says nothing about commit success. |
+
+### Recovery examples
+
+Each example assumes a fresh, idle `connection` created with `tao::pq::connection::create()`, or a `pool` created with `tao::pq::connection_pool::create()` in the last example. Include `<tao/pq.hpp>`, `<iostream>` and `<stdexcept>`.
+
+**Roll back an aborted transaction.** The rollback ends the transaction. Start new work through the connection.
+
+```c++
+const auto tr = connection->transaction();
+try {
+   tr->execute( "SELECT 1 / 0" );
+}
+catch( const tao::pq::division_by_zero& ) {
+   tr->rollback();
+}
+connection->execute( "SELECT 42" );
+```
+
+**Keep the parent transaction.** Create the savepoint before the statement that can fail. The parent becomes current again after the child ends.
+
+```c++
+const auto parent = connection->transaction();
+const auto child = parent->subtransaction();
+try {
+   child->execute( "SELECT 1 / 0" );
+   child->commit();
+}
+catch( const tao::pq::division_by_zero& ) {
+   child->rollback();
+}
+parent->execute( "SELECT 42" );
+parent->commit();
+```
+
+**Handle a rejected commit.** A deferred constraint lets the insert succeed before PostgreSQL rejects the transaction.
+
+```c++
+const auto tr = connection->transaction();
+tr->execute( "CREATE TEMP TABLE ids (id integer UNIQUE DEFERRABLE INITIALLY DEFERRED)" );
+tr->execute( "INSERT INTO ids VALUES (1), (1)" );
+try {
+   tr->commit();
+}
+catch( const tao::pq::unique_violation& e ) {
+   std::cerr << "Commit rejected. SQLSTATE " << e.sqlstate << '\n';
+}
+```
+
+**Preserve an uncertain outcome.** This example deliberately interrupts the wait for the commit response. For a real write, retain an application operation ID so the caller can check its effects on a new connection.
+
+```c++
+const auto tr = connection->transaction();
+tr->execute( "SELECT 42" );
+connection->set_poll_callback( []( int, bool, int ) -> tao::pq::poll::status {
+   throw std::runtime_error( "Interrupted wait" );
+} );
+try {
+   tr->commit();
+}
+catch( const tao::pq::transaction_outcome_unknown& e ) {
+   std::cerr << e.what() << '\n';
+   throw;  // The caller must reconcile the outcome.
+}
+```
+
+**Resume an interrupted asynchronous wait.** Here the callback throws before the first result is retrieved. Keep the direct transaction alive and read the original response once polling works again.
+
+```c++
+struct interrupted {};
+const auto tr = connection->direct();
+tr->send( "SELECT 42" );
+connection->set_poll_callback( []( int, bool, int ) -> tao::pq::poll::status {
+   throw interrupted{};
+} );
+try {
+   (void)tr->get_result();
+}
+catch( const interrupted& ) {
+   connection->reset_poll_callback();
+   std::cout << tr->get_result().as< int >() << '\n';
+}
+```
+
+**Recover a pipeline.** The second command in this group is skipped. A deferred error reported by `consume_sync()` itself requires [another read of the pending marker](Transaction.md#pipeline-mode).
+
+```c++
+const auto pl = connection->pipeline();
+pl->send( "SELECT 1 / 0" );
+pl->send( "SELECT 42" );
+pl->sync();
+try {
+   (void)pl->get_result();
+}
+catch( const tao::pq::division_by_zero& ) {
+   std::cerr << "First command failed\n";
+}
+const auto second = pl->get_result();
+if( second.status() == tao::pq::result_status::pipeline_aborted ) {
+   std::cerr << "Second command skipped\n";
+}
+pl->consume_sync();
+pl->finish();
+```
+
+**Discard a pool checkout.** Mark it before changing session state that another borrower should never inherit. The pool discards it when the last owner releases it, including during stack unwinding.
+
+```c++
+{
+   const auto checkout = pool->connection();
+   checkout->discard_on_return();
+   checkout->execute( "CREATE TEMP TABLE private_work (id integer)" );
+}
+```
+
+### Retry decisions
+
+taoPQ does not automatically retry database operations. When a retry is appropriate, start a new transaction and repeat the application logic that chose the SQL and its parameters. Include the commit in the attempt. See [PostgreSQL's serialization failure guidance](https://www.postgresql.org/docs/17/mvcc-serialization-failure-handling.html).
+
+| Failure | Retry guidance |
+|---|---|
+| `serialization_failure` (`40001`) | Retry the complete transaction if its effects are safe to repeat. |
+| `deadlock_detected` (`40P01`) | A whole-transaction retry often succeeds. Investigate recurring lock ordering conflicts. |
+| `unique_violation` (`23505`) | Retry only if application logic can resolve the conflict, for example by choosing a new key. |
+| `query_canceled` (`57014`) | Respect the cancellation or deadline. Decide explicitly whether to start again. |
+| Connection failure | Establish whether the write could have committed. Reconnect before retrying. |
+| `transaction_outcome_unknown` | Reconcile the operation first or use an idempotent operation that safely tolerates repetition. |
+| Parameter or result conversion error | Fix the input or conversion. Repeating the SQL can duplicate an already successful write. |
+
+Bound the number of attempts and the total waiting time. Database rollback cannot undo external effects such as sending an email. Defer those effects until the commit is confirmed or make them safe to repeat.
 
 ## Pool Exhaustion
 

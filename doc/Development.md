@@ -62,7 +62,9 @@ The `callback_reentrancy` test attempts rollback from a send logger and checks t
 It exercises polling callback replacement, parameter conversion, cross-connection operations, and owner release during submission, pipeline operations and pool checkout.
 
 The `recovery` test interrupts synchronous queries and prepared statement operations, resumes asynchronous reads and checks direct transaction ownership.
+It also distinguishes buffered results from idle sessions and checks transaction and pipeline states before and after recovery.
 It covers abandoned row and chunk streams, pool eviction, manual pipelines and the order of invalidation relative to exception propagation.
+The `connection_pool` test transfers a checkout to a worker and back while a second checkout executes independently.
 The `transaction` test injects polling failures and alters libpq responses to check that failed transaction commands close the connection.
 The `sql_diagnostics` test checks late errors from deferred constraints and triggers across autocommit statements, streaming, COPY and pipeline synchronization.
 It also substitutes an extra result for the terminating null after a late error and checks that taoPQ closes the connection.

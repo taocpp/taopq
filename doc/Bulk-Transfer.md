@@ -182,6 +182,8 @@ Failed access does not advance the reader or change the buffered data.
 
 ### Recovering from read errors
 
+See [Recovery](Error-Handling.md#recovery) for transaction and connection handling after COPY ends or fails.
+
 COPY is forward-only. If `vector()` or another container conversion throws, it destroys the container it was building. Rows already consumed cannot be replayed. A subsequent container conversion starts at the next unread row.
 Before constructing the container or reading any data, the reader checks that the container's `value_type` expects exactly the number of columns announced by COPY.
 This check applies even to an empty stream and after completion or cancellation.

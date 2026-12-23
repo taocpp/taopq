@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <exception>
 #include <functional>
+#include <future>
 #include <latch>
 #include <memory>
 #include <stdexcept>
@@ -1148,11 +1149,33 @@ namespace
       TEST_ASSERT( direct->execute( "SELECT 44" ).as< int >() == 44 );
    }
 
+   void check_thread_handoff( const std::string& info )
+   {
+      const auto pool = tao::pq::connection_pool::create( info );
+      auto first = pool->connection();
+      const auto second = pool->connection();
+      const auto pid = first->execute( "SELECT pg_backend_pid()" ).as< int >();
+      TEST_ASSERT( pid != second->backend_pid() );
+
+      // Each thread has exclusive access to its own checkout until get() returns.
+      std::latch ready( 2 );
+      auto worker = std::async( std::launch::async, [ c = std::move( first ), &ready ] {
+         ready.arrive_and_wait();
+         TEST_ASSERT( c->execute( "SELECT 21 * 2" ).as< int >() == 42 );
+         return c;
+      } );
+      ready.arrive_and_wait();
+      TEST_ASSERT( second->execute( "SELECT 21 + 2" ).as< int >() == 23 );
+      first = worker.get();
+      TEST_ASSERT( first->execute( "SELECT pg_backend_pid()" ).as< int >() == pid );
+   }
+
    void run()
    {
       // overwrite the default with an environment variable if needed
       const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
 
+      check_thread_handoff( connection_string );
       check_lifecycle( connection_string );
       check_initialization( connection_string );
       check_initialization_failures( connection_string );

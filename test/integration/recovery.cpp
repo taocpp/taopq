@@ -52,7 +52,8 @@ namespace
             const auto operation = setup( *c );
             c->set_poll_callback( interrupt );
             expect< interrupted >( operation );
-            TEST_ASSERT( !c->is_open() );
+            TEST_ASSERT( !c->is_open() && c->status() == connection_status::bad );
+            TEST_ASSERT( !c->is_idle() && c->transaction_status() == transaction_status::unknown );
          }
          TEST_ASSERT( pool.empty() && invalidations == 1 );
       };
@@ -77,6 +78,59 @@ namespace
    {
       expect< std::logic_error >( [ & ] { tr.commit(); } );
       expect< std::logic_error >( [ & ] { tr.rollback(); } );
+   }
+
+   void check_status( connection& c )
+   {
+      TEST_ASSERT( c.is_open() && c.status() == connection_status::ok );
+      TEST_ASSERT( c.is_idle() && !c.is_busy() && c.pipeline_status() == pipeline_status::off );
+      {
+         const auto tr = c.direct();
+         TEST_ASSERT( c.is_idle() );
+         expect< std::logic_error >( [ & ] { return c.transaction(); } );
+         tr->send( "SELECT 42" );
+         TEST_ASSERT( c.is_busy() && c.transaction_status() == transaction_status::active );
+         // Buffer the result without retrieving it. Socket readiness alone is insufficient.
+         while( c.is_busy() ) {
+            const auto status = c.poll_callback()( c.socket(), c.flush(), 5000 );
+            if( status == poll::status::readable ) {
+               c.consume_input();
+            }
+            else if( status == poll::status::timeout ) {
+               TEST_FAILED;
+            }
+         }
+         TEST_ASSERT( c.is_open() && !c.is_idle() && !c.is_busy() );
+         TEST_ASSERT( c.transaction_status() == transaction_status::active );
+         check_pending( *tr );
+         TEST_ASSERT( tr->get_result().as< int >() == 42 );
+         TEST_ASSERT( c.is_idle() );
+      }
+      {
+         const auto tr = c.transaction();
+         TEST_ASSERT( !c.is_idle() && !c.is_busy() && c.transaction_status() == transaction_status::in_transaction );
+         const auto child = tr->subtransaction();
+         expect< division_by_zero >( [ & ] { child->execute( "SELECT 1/0" ); } );
+         TEST_ASSERT( c.is_open() && !c.is_idle() && !c.is_busy() && c.transaction_status() == transaction_status::error );
+         child->rollback();
+         TEST_ASSERT( c.transaction_status() == transaction_status::in_transaction );
+         TEST_ASSERT( tr->execute( "SELECT 42" ).as< int >() == 42 );
+         tr->commit();
+      }
+      {
+         const auto pl = c.pipeline();
+         TEST_ASSERT( c.is_idle() && c.pipeline_status() == pipeline_status::on );
+         pl->send( "SELECT 1/0" );
+         pl->send( "SELECT 42" );
+         pl->sync();
+         expect< division_by_zero >( [ & ] { return pl->get_result(); } );
+         TEST_ASSERT( c.is_open() && c.pipeline_status() == pipeline_status::aborted );
+         TEST_ASSERT( pl->get_result().status() == result_status::pipeline_aborted );
+         pl->consume_sync();
+         TEST_ASSERT( c.pipeline_status() == pipeline_status::on );
+         pl->finish();
+         TEST_ASSERT( c.is_idle() && c.pipeline_status() == pipeline_status::off );
+      }
    }
 
    void check_direct( connection& c )
@@ -171,6 +225,7 @@ namespace
    {
       const auto pool = connection_pool::create( internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
       check_synchronous( *pool );
+      check_status( *pool->connection() );
       check_direct( *pool->connection() );
       check_abandonment( *pool );
       check_pipeline( *pool->connection() );

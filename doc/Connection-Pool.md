@@ -480,6 +480,8 @@ Allow room under both limits for old and replacement connections to coexist.
 
 ### Reuse checks
 
+See [Recovery](Error-Handling.md#recovery) for when to discard a checkout and how to assess the outcome of an interrupted command.
+
 The pool checks new connections before lending them. It checks existing connections on return, before reuse and during [cleanup](#cleanup).
 It discards a connection if any of the following conditions hold.
 
@@ -624,6 +626,8 @@ void reset_poll_callback();
 ```
 
 ## Thread Safety
+
+Each checkout follows the [connection access rules](Connection.md#thread-safety). Borrow separate connections for concurrent commands.
 
 Multiple threads can borrow, return or add connections simultaneously.
 You can also call the `erase_invalid()`-method at any time.
