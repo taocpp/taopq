@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <string>
+#include <type_traits>
 
 #include <tao/pq/is_array.hpp>
 #include <tao/pq/oid.hpp>
@@ -22,6 +23,22 @@ namespace tao::pq
       template< typename T >
          requires pq::is_array_parameter< T >
       inline constexpr char array_parameter_delimiter< T > = array_parameter_delimiter< typename T::value_type >;
+
+      template< typename T >
+      inline constexpr oid array_parameter_oid = [] {
+         using traits = parameter_traits< T >;
+         if constexpr( requires { typename std::integral_constant< oid, traits::template type< 0 >() >; } ) {
+            return builtin_array_type( traits::template type< 0 >() );
+         }
+         else {
+            return oid::invalid;
+         }
+      }();
+
+      // PostgreSQL uses the same array type for every dimension.
+      template< typename T >
+         requires pq::is_array_parameter< T >
+      inline constexpr oid array_parameter_oid< T > = array_parameter_oid< typename T::value_type >;
 
       template< typename T >
       concept array_parameter_type = pq::is_array_parameter< T > && parameter_type_direct< typename T::value_type > && ( parameter_traits< typename T::value_type >::columns == 1 );
@@ -69,7 +86,7 @@ namespace tao::pq
       template< std::size_t I >
       [[nodiscard]] static constexpr auto type() noexcept -> oid
       {
-         return oid::invalid;
+         return internal::array_parameter_oid< T >;
       }
 
       template< std::size_t I >

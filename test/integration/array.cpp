@@ -55,6 +55,10 @@ namespace
       }
 
       {
+         const auto inferred = connection->execute( "SELECT $1, $2", std::vector{ 1, 2 }, std::vector< std::string >{ "one", "two" } );
+         TEST_ASSERT( inferred.type( 0 ) == tao::pq::oid::text );
+         TEST_ASSERT( inferred.type( 1 ) == tao::pq::oid::text );
+
          using matrix = std::vector< std::vector< std::optional< int > > >;
          const matrix expected{ { 10, std::nullopt }, { 30, 40 } };
          const auto result = connection->execute( "SELECT '[-2:-1][0:1]={{10,NULL},{30,40}}'::int[]" );
@@ -186,6 +190,9 @@ namespace
                           tao::pq::binary( 4096, std::byte{ 0xff } ),
                           tao::pq::to_binary( "F\"O\\O" ),
                           tao::pq::to_binary( "NU\0LL" ) };
+         const auto bytes = connection->execute( "SELECT $1", v );
+         TEST_ASSERT( bytes.type( 0 ) == tao::pq::oid::bytea_array );
+         TEST_ASSERT( bytes.as< type >() == v );
          connection->execute( "INSERT INTO tao_array_test VALUES ( $1 )", v );
 
          const auto r = connection->execute( "SELECT * FROM tao_array_test" ).as< type >();

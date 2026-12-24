@@ -32,7 +32,8 @@ const auto span = row.get< days >( 4 );
 
 Each scalar parameter owns its formatted text and supplies the corresponding PostgreSQL type OID for ordinary SQL.
 For prepared statements and COPY, match the target SQL type to the C++ type. PostgreSQL interprets the text according to that target type.
-Use explicit array types where PostgreSQL needs them, for example `SELECT $1::date[]`.
+For ordinary SQL, [array parameters](Parameter-Type-Conversion.md#array-parameter-types) carry the corresponding array OID.
+For example, `SELECT $1` with an empty `std::vector<year_month_day>` returns a `date[]`.
 Result values own their data and survive the originating result or COPY row. Use `std::optional<T>` for SQL NULL.
 
 ## Exact conversions

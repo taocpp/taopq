@@ -7,6 +7,7 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <array>
 #include <chrono>
 #include <memory>
 #include <optional>
@@ -92,6 +93,8 @@ namespace
       const auto tr = c.direct();
       expect< std::logic_error >( [ & ] { return tr->try_get_result(); } );
       expect< std::logic_error >( [ & ] { return tr->get_result(); } );
+      tr->send( "SELECT $1", std::array{ oid::int4, oid::text } );
+      TEST_ASSERT( next( *tr ).type( 0 ) == oid::oid_array );
       tr->send( id, 11, 31 );
       TEST_ASSERT( !tr->try_get_result() );
       TEST_ASSERT( !tr->try_get_result() );

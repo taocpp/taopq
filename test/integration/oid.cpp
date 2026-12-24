@@ -74,7 +74,25 @@ namespace
 
       using ids = std::vector< std::optional< oid > >;
       const ids values{ oid::invalid, std::nullopt, oid::uuid, unnamed, maximum };
-      TEST_ASSERT( c.execute( "SELECT $1::oid[]", values ).as< ids >() == values );
+      const auto arrays = c.execute( "SELECT $1, pg_typeof($1)::text, $2, $3, $4", values, ids{}, ids{ std::nullopt }, std::optional< ids >{} );
+      for( const auto index : { 0U, 2U, 3U, 4U } ) {
+         TEST_ASSERT( arrays.type( index ) == oid::oid_array );
+      }
+      TEST_ASSERT( arrays[ 0 ].get< ids >( 0 ) == values );
+      TEST_ASSERT( arrays[ 0 ].get< std::string >( 1 ) == "oid[]" );
+      TEST_ASSERT( arrays[ 0 ].get< ids >( 2 ).empty() );
+      TEST_ASSERT( arrays[ 0 ].get< ids >( 3 ) == ids{ std::nullopt } );
+      TEST_ASSERT( arrays[ 0 ][ 4 ].is_null() );
+
+      const std::vector< ids > matrix{ { oid::int4, std::nullopt }, { unnamed, maximum } };
+      const auto nested = c.execute( "SELECT $1", tao::pq::parameter( matrix ) );
+      TEST_ASSERT( nested.type( 0 ) == oid::oid_array );
+      TEST_ASSERT( nested.as< std::vector< ids > >() == matrix );
+
+      const auto as_integers = c.prepare( "as_integers", "SELECT $1::bigint[]" );
+      const auto converted = c.execute( as_integers, values );
+      TEST_ASSERT( converted.type( 0 ) == oid::int8_array );
+      TEST_ASSERT( converted.as< ids >() == values );
    }
 
    void check_copy( tao::pq::connection& c )

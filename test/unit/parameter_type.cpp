@@ -12,6 +12,7 @@ static_assert( tao::pq::parameter_traits< Oid >::type< 0 >() == tao::pq::oid::in
 #include "utils/macros.hpp"
 
 #include <array>
+#include <chrono>
 #include <concepts>
 #include <cstddef>
 #include <limits>
@@ -26,6 +27,7 @@ static_assert( tao::pq::parameter_traits< Oid >::type< 0 >() == tao::pq::oid::in
 #include <string_view>
 #include <tuple>
 #include <type_traits>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -437,6 +439,27 @@ struct tao::pq::bind< bound_reference >
    }
 };
 
+template< tao::pq::oid Type >
+struct typed_number
+{
+   int value;
+};
+
+template< tao::pq::oid Type >
+struct tao::pq::parameter_traits< typed_number< Type > >
+   : tao::pq::parameter_traits< int >
+{
+   explicit parameter_traits( const typed_number< Type >& input )
+      : tao::pq::parameter_traits< int >( input.value )
+   {}
+
+   template< std::size_t I >
+   [[nodiscard]] static constexpr auto type() noexcept -> tao::pq::oid
+   {
+      return Type;
+   }
+};
+
 template<>
 struct tao::pq::parameter_traits< throwing_metadata >
    : tao::pq::parameter_traits< int >
@@ -757,7 +780,40 @@ auto main() -> int
       static_assert( id.format< 0 >() == 0 && id.length< 0 >() == 0 );
       static_assert( std::string_view( id.value< 0 >() ) == "4294967295" );
       static_assert( parameter_traits< std::optional< oid > >::type< 0 >() == oid::oid );
-      static_assert( parameter_traits< std::vector< oid > >::type< 0 >() == oid::invalid );
+   }
+
+   {
+      using tao::pq::oid;
+      using ids = std::vector< oid >;
+      static_assert( noexcept( parameter_traits< ids >::type< 0 >() ) );
+      static_assert( parameter_traits< ids >::type< 0 >() == oid::oid_array );
+      static_assert( parameter_traits< ids >::format< 0 >() == 0 );
+      static_assert( parameter_traits< std::optional< ids > >::type< 0 >() == oid::oid_array );
+      static_assert( parameter_traits< std::vector< std::optional< oid > > >::type< 0 >() == oid::oid_array );
+      static_assert( parameter_traits< std::array< ids, 2 > >::type< 0 >() == oid::oid_array );
+      static_assert( parameter_traits< std::span< const oid > >::type< 0 >() == oid::oid_array );
+      static_assert( parameter_traits< std::list< oid > >::type< 0 >() == oid::oid_array );
+      static_assert( parameter_traits< std::set< oid > >::type< 0 >() == oid::oid_array );
+      static_assert( parameter_traits< std::unordered_set< oid > >::type< 0 >() == oid::oid_array );
+      static_assert( parameter_traits< std::vector< tao::pq::binary > >::type< 0 >() == oid::bytea_array );
+      static_assert( parameter_traits< std::vector< tao::pq::binary_view > >::type< 0 >() == oid::bytea_array );
+
+      using namespace std::chrono;
+      static_assert( parameter_traits< std::vector< year_month_day > >::type< 0 >() == oid::date_array );
+      static_assert( parameter_traits< std::vector< hh_mm_ss< seconds > > >::type< 0 >() == oid::time_array );
+      static_assert( parameter_traits< std::vector< sys_seconds > >::type< 0 >() == oid::timestamptz_array );
+      static_assert( parameter_traits< std::vector< local_seconds > >::type< 0 >() == oid::timestamp_array );
+      static_assert( parameter_traits< std::vector< seconds > >::type< 0 >() == oid::interval_array );
+
+      static_assert( parameter_traits< std::vector< int > >::type< 0 >() == oid::invalid );
+      static_assert( parameter_traits< std::vector< bool > >::type< 0 >() == oid::invalid );
+      static_assert( parameter_traits< std::vector< double > >::type< 0 >() == oid::invalid );
+      static_assert( parameter_traits< std::vector< std::string > >::type< 0 >() == oid::invalid );
+      static_assert( parameter_traits< std::vector< typed_number< oid::int4 > > >::type< 0 >() == oid::int4_array );
+      using unknown = typed_number< static_cast< oid >( 123456 ) >;
+      static_assert( parameter_traits< std::vector< unknown > >::type< 0 >() == oid::invalid );
+      static_assert( parameter_traits< std::vector< throwing_metadata > >::type< 0 >() == oid::invalid );
+      static_assert( parameter_traits< std::vector< std::tuple< oid > > >::type< 0 >() == oid::invalid );
    }
 
    {

@@ -59,6 +59,7 @@ If you used `std::string_view{}` or `tao::pq::binary_view{}` to indicate a missi
   * `std::array< T, N >`
   * `std::list< T >`
   * `std::set< T >`
+  * `std::span< T, N >` (except byte spans, which bind as `bytea`)
   * `std::unordered_set< T >`
   * `std::vector< T >`
 
@@ -80,7 +81,7 @@ const auto name = connection->execute(
 * `tao::pq::oid::invalid` sends the numeric value zero.
 * An empty `std::optional<tao::pq::oid>` sends a typed SQL NULL. Plain `tao::pq::null` leaves the type to PostgreSQL.
 * The libpq typedef `Oid` retains ordinary unsigned integer parameter behavior, including type inference.
-* Arrays use the usual array type inference. Use `$1::oid[]` for a `std::vector<tao::pq::oid>` when the SQL provides no type context.
+* A `std::vector<tao::pq::oid>` binds as `oid[]`. See [array parameter types](#array-parameter-types).
 
 The same decimal representation works for text COPY. See also [reading object identifiers](Result-Type-Conversion.md#object-identifier-results).
 
@@ -164,6 +165,34 @@ conn->execute( "SELECT $1::text", input.c_str() );                      // Sends
 conn->execute( "SELECT $1::bytea", tao::pq::to_binary_view( input ) );  // Sends all three bytes.
 conn->execute( "SELECT $1::text", input );                              // Throws std::invalid_argument.
 ```
+
+## Array parameter types
+
+For ordinary SQL, taoPQ supplies the array OID when the scalar element's `parameter_traits<T>::type<0>()` is a static constant expression
+and [`builtin_array_type()`](Result.md#built-in-array-and-element-types) knows its array type.
+This applies to direct, dynamic and nonblocking bindings, including custom traits.
+
+```c++
+using tao::pq::oid;
+const std::vector< oid > ids{ oid::int4, oid::text };
+const auto rows = connection->execute( "SELECT $1", ids );
+assert( rows.type( 0 ) == oid::oid_array );
+```
+
+Arrays of binary values bind as `bytea[]`, and [chrono](Chrono.md) arrays use the corresponding date, time, timestamp or interval array type.
+Nested containers use the same OID for every dimension. The type comes from the scalar traits even for an empty array, an array of nulls or a disengaged `std::optional<std::vector<oid>>`.
+The last case sends a typed SQL NULL.
+
+If the scalar OID is unspecified, unmapped or requires a runtime call or an instance, PostgreSQL infers the type from the SQL.
+For example, use `SELECT $1::int4[]` for a `std::vector<int>` or `SELECT $1::text[]` for a `std::vector<std::string>` when the SQL supplies no other context.
+Arrays of booleans and floating-point values also follow server inference.
+
+Supplying an array OID can change overload resolution or implicit conversions in queries that previously relied on an unspecified parameter.
+Use an explicit SQL cast when you need a different compatible type.
+Prepared statements use the parameter types established at preparation time. COPY uses the target column types.
+
+The array traits read the container during conversion and own the resulting text. Type selection is compile-time only, requires no catalog query and cannot throw.
+Element conversion and allocation can still throw during serialization.
 
 ## Array delimiters
 

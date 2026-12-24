@@ -115,9 +115,12 @@ namespace
       using nullable = std::optional< year_month_day >;
       TEST_ASSERT( !conn.execute( "SELECT $1", nullable{} ).as< nullable >() );
       const std::vector< nullable > dates{ date, std::nullopt, year( 0 ) / March / 1 };
-      TEST_ASSERT( conn.execute( "SELECT $1::date[]", dates ).as< std::vector< nullable > >() == dates );
       const std::vector< instant > timestamps{ instant( -1us ), instant( 0us ) };
-      TEST_ASSERT( conn.execute( "SELECT $1::timestamptz[]", timestamps ).as< std::vector< instant > >() == timestamps );
+      const auto arrays = conn.execute( "SELECT $1, $2", dates, timestamps );
+      TEST_ASSERT( arrays.type( 0 ) == oid::date_array );
+      TEST_ASSERT( arrays.type( 1 ) == oid::timestamptz_array );
+      TEST_ASSERT( arrays[ 0 ].get< std::vector< nullable > >( 0 ) == dates );
+      TEST_ASSERT( arrays[ 0 ].get< std::vector< instant > >( 1 ) == timestamps );
 
       const auto tr = conn.transaction();
       tr->execute( "CREATE TEMP TABLE chrono_copy (d date, t time, l timestamp, i timestamptz, span interval)" );
