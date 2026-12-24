@@ -41,6 +41,7 @@ If you used `std::string_view{}` or `tao::pq::binary_view{}` to indicate a missi
   * `unsigned long`
   * `long long`
   * `unsigned long long`
+* [Object identifiers](#object-identifier-parameters) (`tao::pq::oid`)
 * Floating Point Types
   * `float`
   * `double`
@@ -63,6 +64,25 @@ If you used `std::string_view{}` or `tao::pq::binary_view{}` to indicate a missi
 
 A plain `char` represents one character in a single UTF-8 byte. Values outside `0x01` through `0x7f` throw `std::invalid_argument` before sending data.
 For a multibyte character, pass its complete UTF-8 representation as a string or string view. Use `signed char` or `unsigned char` for integers.
+
+## Object identifier parameters
+
+Pass a `tao::pq::oid` to bind a single PostgreSQL `oid` parameter. The specialization in `<tao/pq/parameter_traits.hpp>` stores its own unsigned decimal text.
+For statements with parameter type information supplied by taoPQ, the type is always `oid::oid` (26), regardless of the identifier's value.
+For prepared statements, PostgreSQL determines parameter types at preparation time.
+
+```c++
+const auto name = connection->execute(
+   "SELECT typname FROM pg_catalog.pg_type WHERE oid = $1",
+   tao::pq::oid::int4 ).as< std::string >();  // "int4"
+```
+
+* `tao::pq::oid::invalid` sends the numeric value zero.
+* An empty `std::optional<tao::pq::oid>` sends a typed SQL NULL. Plain `tao::pq::null` leaves the type to PostgreSQL.
+* The libpq typedef `Oid` retains ordinary unsigned integer parameter behavior, including type inference.
+* Arrays use the usual array type inference. Use `$1::oid[]` for a `std::vector<tao::pq::oid>` when the SQL provides no type context.
+
+The same decimal representation works for text COPY. See also [reading object identifiers](Result-Type-Conversion.md#object-identifier-results).
 
 ## Floating-point parameters
 

@@ -2,6 +2,15 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include <tao/pq/result_traits.hpp>
+
+// Verify the native specialization before including the umbrella header.
+static_assert( tao::pq::result_type_direct< tao::pq::oid > );
+static_assert( tao::pq::result_traits< tao::pq::oid >::self_contained );
+static_assert( tao::pq::result_traits< tao::pq::oid >::from( "0" ) == tao::pq::oid::invalid );
+static_assert( tao::pq::result_traits< tao::pq::oid >::from( "00023" ) == tao::pq::oid::int4 );
+static_assert( tao::pq::result_traits< tao::pq::oid >::from( "4294967295" ) == static_cast< tao::pq::oid >( 4294967295U ) );
+
 #include "utils/macros.hpp"
 
 #include <array>
@@ -105,6 +114,7 @@ static_assert( tao::pq::result_type< std::pair< std::string, tao::pq::binary > >
 template< typename T >
 concept nullable_result = requires { tao::pq::result_traits< T >::null(); };
 
+static_assert( !nullable_result< tao::pq::oid > );
 static_assert( nullable_result< std::tuple< std::optional< int > > > );
 static_assert( !nullable_result< std::tuple< int > > );
 static_assert( !tao::pq::result_type< std::tuple<> > );
@@ -672,6 +682,10 @@ void check_invalid_conversion( const char* input )
 
 auto main() -> int
 {
+   for( const auto* input : { "", "-1", "+23", " 23", "23 ", "23x", "pg_class", "4294967296" } ) {
+      check_invalid_conversion< tao::pq::oid >( input );
+   }
+
    {
       using strings = std::vector< std::string >;
       using matrix = std::vector< strings >;

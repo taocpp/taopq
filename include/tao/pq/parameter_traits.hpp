@@ -173,6 +173,21 @@ namespace tao::pq
       using internal::to_chars_helper::to_chars_helper;
    };
 
+   template<>
+   struct parameter_traits< oid >
+      : internal::to_chars_helper
+   {
+      explicit constexpr parameter_traits( const oid v ) noexcept
+         : internal::to_chars_helper( std::to_underlying( v ) )
+      {}
+
+      template< std::size_t I >
+      [[nodiscard]] static constexpr auto type() noexcept -> oid
+      {
+         return oid::oid;
+      }
+   };
+
    template< typename T >
       requires( std::same_as< T, float > || std::same_as< T, double > || std::same_as< T, long double > )
    struct parameter_traits< T >

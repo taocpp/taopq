@@ -2,6 +2,13 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include <tao/pq/parameter_traits.hpp>
+
+// Verify the native specialization before including the umbrella header.
+static_assert( tao::pq::parameter_type_direct< tao::pq::oid > );
+static_assert( tao::pq::parameter_traits< tao::pq::oid >::type< 0 >() == tao::pq::oid::oid );
+static_assert( tao::pq::parameter_traits< Oid >::type< 0 >() == tao::pq::oid::invalid );
+
 #include "utils/macros.hpp"
 
 #include <array>
@@ -741,6 +748,16 @@ auto main() -> int
       check_invalid_text( std::string_view( "a\0", 2 ) );
       check_invalid_text( std::optional< char >( '\0' ) );
       check_invalid_text( std::vector< std::string >{ "ok", std::string( "a\0b", 3 ) } );
+   }
+
+   {
+      using tao::pq::oid;
+      constexpr parameter_traits< oid > id( static_cast< oid >( 4294967295U ) );
+      static_assert( id.columns == 1 && id.self_contained );
+      static_assert( id.format< 0 >() == 0 && id.length< 0 >() == 0 );
+      static_assert( std::string_view( id.value< 0 >() ) == "4294967295" );
+      static_assert( parameter_traits< std::optional< oid > >::type< 0 >() == oid::oid );
+      static_assert( parameter_traits< std::vector< oid > >::type< 0 >() == oid::invalid );
    }
 
    {

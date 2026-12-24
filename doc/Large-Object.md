@@ -149,6 +149,17 @@ static auto tao::pq::large_object::create( const std::shared_ptr<tao::pq::transa
 If no desired oid is given, the server will return the oid that was assigned to the new large object.
 If you specify a desired oid and that oid is already used, or if any other error occurs, an exception will be thrown.
 
+You can store the returned identifier directly in an SQL `oid` column and read it back as `tao::pq::oid`.
+This example assumes a table `documents(id integer primary key, content oid)` and a current transaction `tr`.
+
+```c++
+const auto id = tao::pq::large_object::create( tr );
+tr->execute( "INSERT INTO documents VALUES ($1, $2)", 42, id );
+const auto stored = tr->execute( "SELECT content FROM documents WHERE id = $1", 42 )
+                       .as< tao::pq::oid >();
+tao::pq::large_object object( tr, stored, std::ios::in );
+```
+
 ## Removing a Large Object
 
 To [remove➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-UNLINK) a large object from the database, call

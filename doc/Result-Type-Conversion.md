@@ -35,6 +35,7 @@ By default, the following C++ types are available for use as result types.
   * `unsigned long`
   * `long long`
   * `unsigned long long`
+* [Object identifiers](#object-identifier-results) (`tao::pq::oid`)
 * Floating Point Types
   * `float`
   * `double`
@@ -54,6 +55,25 @@ By default, the following C++ types are available for use as result types.
 
 Conversion to `char` requires exactly one byte in the range `0x01` through `0x7f`.
 For example, converting `é` to `char` throws `tao::pq::conversion_error`. Use `std::string` to retain the complete UTF-8 character.
+
+## Object identifier results
+
+The specialization in `<tao/pq/result_traits.hpp>` reads one field into a self-contained `tao::pq::oid`.
+It accepts decimal digits in the range 0 through 4294967295, including leading zeros and identifiers without a named enumerator.
+An empty string, a sign, whitespace, trailing characters or overflow raises `tao::pq::conversion_error`.
+
+Zero produces `tao::pq::oid::invalid`. SQL NULL raises `tao::pq::conversion_error` unless you request a nullable type such as `std::optional<tao::pq::oid>`.
+These rules apply to both query results and text COPY.
+
+Conversion uses the field text. To require an actual SQL `oid` column, check [the column type](Result.md#postgresql-type-oids) against `tao::pq::oid::oid`.
+PostgreSQL [OID aliases](https://www.postgresql.org/docs/current/datatype-oid.html) such as `regclass` can display symbolic names. Cast to `oid` in SQL to obtain the numeric value.
+
+```c++
+const auto id = connection->execute(
+   "SELECT 'pg_catalog.pg_class'::regclass::oid" ).as< tao::pq::oid >();
+```
+
+taoPQ performs no catalog lookup. You can pass the returned value directly as an [object identifier parameter](Parameter-Type-Conversion.md#object-identifier-parameters).
 
 ## Floating-point results
 

@@ -601,6 +601,7 @@ const auto derived = rows.table( 1 );  // tao::pq::oid::invalid
 `tao::pq::oid` represents a PostgreSQL object identifier. Compare the value returned by `type()` with the built-in type names in [`oid.hpp`](../include/tao/pq/oid.hpp).
 The same C++ type also represents table and [large object](Large-Object.md) identifiers. Only interpret the named type constants when inspecting a type OID.
 `oid::invalid` is zero. `oid::oid` identifies PostgreSQL's SQL type `oid`.
+You can [bind an identifier](Parameter-Type-Conversion.md#object-identifier-parameters) and [read it back](Result-Type-Conversion.md#object-identifier-results) directly, including identifiers without a named constant.
 
 ```c++
 const auto rows = connection->execute( "SELECT ARRAY[1, 2, 3]" );

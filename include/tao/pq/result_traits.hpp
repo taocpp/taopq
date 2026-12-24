@@ -17,6 +17,7 @@
 #include <tao/pq/internal/exclusive_scan.hpp>
 #include <tao/pq/internal/from_chars.hpp>
 #include <tao/pq/internal/integer_type.hpp>
+#include <tao/pq/oid.hpp>
 
 namespace tao::pq
 {
@@ -102,6 +103,17 @@ namespace tao::pq
       [[nodiscard]] static constexpr auto from( const char* value ) -> T
       {
          return internal::from_chars< T >( value );
+      }
+   };
+
+   template<>
+   struct result_traits< oid >
+   {
+      static constexpr bool self_contained = true;
+
+      [[nodiscard]] static constexpr auto from( const char* value ) -> oid
+      {
+         return static_cast< oid >( internal::from_chars< Oid >( value ) );
       }
    };
 

@@ -6,22 +6,114 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <ios>
+#include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
+#include <vector>
 
 #include <libpq-fe.h>
 
 #include <tao/pq.hpp>
+
+namespace example
+{
+   struct type_info
+   {
+      tao::pq::oid id;
+      tao::pq::oid array_id;
+   };
+}  // namespace example
+
+template<>
+inline constexpr bool tao::pq::is_aggregate< example::type_info > = true;
 
 namespace
 {
    using tao::pq::oid;
 
    static_assert( std::to_underlying( oid::invalid ) == InvalidOid );
+   constexpr auto unnamed = static_cast< oid >( 123456 );
+   constexpr auto maximum = static_cast< oid >( 4294967295U );
+
+   void check_conversions( tao::pq::connection& c )
+   {
+      for( const auto id : { oid::invalid, oid::int4, oid::oid, unnamed, maximum } ) {
+         const auto r = c.execute( "SELECT $1, pg_typeof($1)::text", id );
+         TEST_ASSERT( r.type( 0 ) == oid::oid );
+         TEST_ASSERT( r[ 0 ][ 0 ].as< oid >() == id );
+         TEST_ASSERT( r[ 0 ][ 1 ].as< std::string >() == "oid" );
+      }
+      TEST_ASSERT( c.execute( "SELECT 23" ).as< oid >() == oid::int4 );
+      TEST_ASSERT( c.execute( "SELECT '00023'::text" ).as< oid >() == oid::int4 );
+      TEST_ASSERT( c.execute( "SELECT 'pg_catalog.pg_class'::regclass::oid" ).as< oid >() != oid::invalid );
+      const auto missing = c.execute( "SELECT $1", std::optional< oid >{} );
+      TEST_ASSERT( missing.type( 0 ) == oid::oid );
+      TEST_ASSERT( !missing.as< std::optional< oid > >() );
+      try {
+         std::ignore = missing.as< oid >();
+         TEST_FAILED;
+      }
+      catch( const tao::pq::conversion_error& ) {
+         TEST_ASSERT( missing[ 0 ][ 0 ].is_null() );
+      }
+
+      const auto prepared = c.prepare( "lookup_type", "SELECT oid, typarray FROM pg_catalog.pg_type WHERE oid = $1::oid" );
+      const auto info = c.execute( prepared, oid::int4 ).as< example::type_info >();
+      TEST_ASSERT( info.id == oid::int4 && info.array_id == oid::int4_array );
+      const auto r = c.execute( "SELECT $1, $2", info );
+      TEST_ASSERT( r.pair< oid, oid >() == std::pair{ info.id, info.array_id } );
+      TEST_ASSERT( r.iter< oid, oid >().front() == std::tuple{ info.id, info.array_id } );
+
+      tao::pq::parameter< 2 > params;
+      params.bind( unnamed, maximum );
+      const auto dynamic = c.execute( "SELECT $1, $2", params );
+      TEST_ASSERT( dynamic.type( 0 ) == oid::oid && dynamic.type( 1 ) == oid::oid );
+      TEST_ASSERT( dynamic.tuple< oid, oid >() == std::tuple{ unnamed, maximum } );
+
+      using ids = std::vector< std::optional< oid > >;
+      const ids values{ oid::invalid, std::nullopt, oid::uuid, unnamed, maximum };
+      TEST_ASSERT( c.execute( "SELECT $1::oid[]", values ).as< ids >() == values );
+   }
+
+   void check_copy( tao::pq::connection& c )
+   {
+      const auto tr = c.transaction();
+      tr->execute( "CREATE TEMP TABLE oid_values (position integer, id oid)" );
+      const std::vector< std::optional< oid > > ids{ std::nullopt, oid::invalid, oid::int4, unnamed, maximum };
+      tao::pq::table_writer writer( tr, "COPY oid_values FROM STDIN" );
+      int position = 0;
+      for( const auto id : ids ) {
+         writer.insert( position++, id );
+      }
+      TEST_ASSERT( writer.commit() == ids.size() );
+      tao::pq::table_reader reader( tr, "COPY (SELECT id FROM oid_values ORDER BY position) TO STDOUT" );
+      TEST_ASSERT( reader.vector< std::optional< oid > >() == ids );
+   }
+
+   void check_large_object( tao::pq::connection& c )
+   {
+      const auto tr = c.transaction();
+      tr->execute( "CREATE TEMP TABLE documents (content oid)" );
+      const auto id = tao::pq::large_object::create( tr );
+      {
+         tao::pq::large_object output( tr, id, std::ios::out );
+         output.write( "payload" );
+      }
+      tr->execute( "INSERT INTO documents VALUES ($1)", id );
+      const auto stored = tr->execute( "SELECT content FROM documents" ).as< oid >();
+      TEST_ASSERT( stored == id );
+      tao::pq::large_object input( tr, stored, std::ios::in );
+      TEST_ASSERT( input.read< std::string >( 10 ) == "payload" );
+   }
 
    void run()
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+      check_conversions( *connection );
+      check_copy( *connection );
+      check_large_object( *connection );
       const auto version = connection->server_version();
       const auto catalog = connection->execute( "SELECT t.typname, t.oid, t.typarray FROM pg_catalog.pg_type t "
                                                 "JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace "
