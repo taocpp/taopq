@@ -5,8 +5,20 @@
 #include <tao/pq/oid.hpp>
 
 #include <format>
+#include <limits>
 #include <ostream>
+#include <string_view>
 #include <type_traits>
+
+static_assert( std::is_same_v< decltype( tao::pq::builtin_type_name( tao::pq::oid::int4 ) ), std::string_view > );
+static_assert( noexcept( tao::pq::builtin_type_name( tao::pq::oid::uuid ) ) );
+static_assert( tao::pq::builtin_type_name( tao::pq::oid::int4 ) == "int4" );
+static_assert( tao::pq::builtin_type_name( tao::pq::oid::boolean ) == "bool" );
+static_assert( tao::pq::builtin_type_name( tao::pq::oid::int4_array ) == "_int4" );
+static_assert( tao::pq::builtin_type_name( tao::pq::oid::boolean_array ) == "_bool" );
+static_assert( tao::pq::builtin_type_name( tao::pq::oid::invalid ).empty() );
+static_assert( tao::pq::builtin_type_name( static_cast< tao::pq::oid >( 123456 ) ).empty() );
+static_assert( tao::pq::builtin_type_name( static_cast< tao::pq::oid >( std::numeric_limits< Oid >::max() ) ).empty() );
 
 // Check oid.hpp before another enum header can provide formatting support.
 static_assert( std::is_default_constructible_v< std::formatter< tao::pq::oid > > );
@@ -24,10 +36,8 @@ static_assert( requires( std::ostream& out, tao::pq::oid id ) { out << id; } );
 #include <cstdint>
 #include <ios>
 #include <iterator>
-#include <limits>
 #include <sstream>
 #include <string>
-#include <string_view>
 
 namespace
 {
@@ -57,6 +67,7 @@ namespace
       static_assert( taopq_format_as( oid::int4 ) == 23 );
       check( oid::invalid, "0" );
       check( oid::int4, "23" );
+      TEST_ASSERT( std::format( "{} ({})", builtin_type_name( oid::int4 ), oid::int4 ) == "int4 (23)" );
       check( oid::oid, "26" );
       check( oid::uuid, "2950" );
       check( static_cast< oid >( 123456 ), "123456" );

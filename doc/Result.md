@@ -622,8 +622,32 @@ if( rows.type( 0 ) == tao::pq::oid::int4_array ) {
 }
 ```
 
-Names follow [`pg_catalog.pg_type`](https://www.postgresql.org/docs/current/catalog-pg-type.html), except that `bool` is spelled `boolean` in C++.
+Use `builtin_type_name()` when you know an OID identifies a type, for example when inspecting `field.type()`.
+It is available in `<tao/pq/oid.hpp>` and `<tao/pq.hpp>`.
+
+```c++
+[[nodiscard]] constexpr auto tao::pq::builtin_type_name( tao::pq::oid type ) noexcept
+   -> std::string_view;
+```
+
+For each built-in type listed below, the function returns the exact [`pg_catalog.pg_type.typname`](https://www.postgresql.org/docs/current/catalog-pg-type.html).
 For example, SQL `integer` maps to `int4`, `character(n)` to `bpchar` and `timestamp with time zone` to `timestamptz`.
+The C++ enumerator `boolean` maps to `bool`. Array names have a leading underscore.
+
+```c++
+using tao::pq::oid;
+static_assert( tao::pq::builtin_type_name( oid::boolean ) == "bool" );
+static_assert( tao::pq::builtin_type_name( oid::int4_array ) == "_int4" );
+
+const auto type = field.type();
+const auto name = tao::pq::builtin_type_name( type );
+const auto label = name.empty() ? std::format( "{}", type )
+                                : std::format( "{} ({})", name, type );  // e.g. "int4 (23)"
+```
+
+The function takes the OID by value and returns a view into static storage. It never allocates or contacts the server.
+`oid::invalid` and all OIDs outside the mapping return an empty view, including unlisted built-ins and user-defined types.
+The lookup cannot tell whether a type exists on the connected server. Use PostgreSQL's `format_type()` for a server-resolved SQL display name.
 
 | Group | Enumerators in `tao::pq::oid` |
 |---|---|
