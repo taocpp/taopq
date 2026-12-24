@@ -17,6 +17,8 @@
 #include <tao/pq/internal/nonblocking_guard.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
 
+#include "internal/exclusive_operation.hpp"
+
 namespace tao::pq
 {
    namespace internal
@@ -35,7 +37,7 @@ namespace tao::pq
          };
 
          std::shared_ptr< transaction > m_guard;
-         std::shared_ptr< connection > m_connection;
+         exclusive_operation m_access;
          const bool m_reader;
          phase m_phase = phase::initial;
          bool m_write = true;
@@ -48,22 +50,28 @@ namespace tao::pq
 
          void release() noexcept
          {
-            const nonblocking_guard cleanup( m_connection );
             // Conversion can fail before successful submission activates COPY.
-            if( m_phase != phase::initial ) {
-               m_connection->end_exclusive_operation();
-            }
+            const auto cleanup = m_access.active() ? m_access.release() : nonblocking_guard( m_guard->connection() );
             m_phase = phase::finished;
             m_result.reset();
             m_pending = {};
             std::string().swap( output );
             m_guard.reset();
-            m_connection.reset();
+         }
+
+         void abandon() noexcept
+         {
+            if( m_access.active() ) {
+               m_access.get().invalidate();
+            }
+            if( m_guard ) {
+               release();
+            }
          }
 
          void check_active() const
          {
-            if( !m_guard || m_connection->m_dispatching || row.m_busy ) {
+            if( !m_access.active() || m_access.get().m_dispatching || row.m_busy ) {
                throw std::logic_error( "inactive or recursive COPY operation" );
             }
          }
@@ -73,30 +81,28 @@ namespace tao::pq
          {
             const recursion_guard busy( row.m_busy, "recursive COPY operation" );
             try {
-               if( !m_connection->is_open() ) {
+               if( !m_access.get().is_open() ) {
                   throw connection_error( "connection closed during COPY" );
                }
                return action();
             }
             catch( ... ) {
-               if( m_guard ) {
-                  m_connection->invalidate();
-                  release();
-               }
+               abandon();
                throw;
             }
          }
 
          void consume()
          {
-            m_connection->consume_input_impl( m_result.get() );
-            m_connection->dispatch_notifications_impl( connection::notification_delivery::automatic );
+            auto& c = m_access.get();
+            c.consume_input_impl( m_result.get() );
+            c.dispatch_notifications_impl( connection::notification_delivery::automatic );
          }
 
          // Return false only after checking buffered input and attempting one socket read.
          auto response( const bool starting ) -> bool
          {
-            auto& c = *m_connection;
+            auto& c = m_access.get();
             bool consumed = false;
             while( true ) {
                if( !m_result && c.read_native_result( m_result, nullptr ) ) {
@@ -125,7 +131,7 @@ namespace tao::pq
          auto startup() -> bool
          {
             if( m_write ) {
-               m_write = m_connection->flush_impl( m_result.get() );
+               m_write = m_access.get().flush_impl( m_result.get() );
             }
             if( !response( true ) ) {
                return false;
@@ -171,7 +177,7 @@ namespace tao::pq
             while( !m_pending.empty() ) {
                const auto chunk = m_pending.substr( 0, limit - m_queued );
                const auto size = chunk.size();
-               if( !m_connection->try_put_copy_data( chunk ) ) {
+               if( !m_access.get().try_put_copy_data( chunk ) ) {
                   m_write = true;
                   return false;
                }
@@ -179,7 +185,7 @@ namespace tao::pq
                m_queued += size;
                if( m_queued == limit ) {
                   m_queued = 0;
-                  m_write = m_connection->flush_impl();
+                  m_write = m_access.get().flush_impl();
                   if( m_write ) {
                      return false;
                   }
@@ -192,7 +198,7 @@ namespace tao::pq
          {
             if( m_write ) {
                consume();
-               m_write = m_connection->flush_impl();
+               m_write = m_access.get().flush_impl();
                if( m_write ) {
                   return false;
                }
@@ -207,7 +213,6 @@ namespace tao::pq
 
          copy_operation( const std::shared_ptr< transaction >& guard, const bool reader ) noexcept
             : m_guard( guard ),
-              m_connection( guard->connection() ),
               m_reader( reader )
          {
             row.m_busy = false;
@@ -215,12 +220,7 @@ namespace tao::pq
 
          ~copy_operation()
          {
-            if( m_guard ) {
-               if( m_phase != phase::initial ) {
-                  m_connection->invalidate();
-               }
-               release();
-            }
+            abandon();
          }
 
          copy_operation( const copy_operation& ) = delete;
@@ -235,7 +235,7 @@ namespace tao::pq
 
          void activate() noexcept
          {
-            m_connection->begin_exclusive_operation();
+            m_access.acquire( m_guard->connection() );
             m_phase = phase::starting;
          }
 
@@ -250,7 +250,7 @@ namespace tao::pq
          auto interest() const -> socket_interest
          {
             check_active();
-            return { m_connection->socket(), true, m_write };
+            return { m_access.get().socket(), true, m_write };
          }
 
          auto columns() const -> std::size_t
@@ -289,7 +289,7 @@ namespace tao::pq
             return transfer( [ this ]() -> std::optional< std::string_view > {
                bool consumed = false;
                while( m_phase == phase::ready ) {
-                  const auto size = m_connection->try_get_copy_data( row.m_buffer );
+                  const auto size = m_access.get().try_get_copy_data( row.m_buffer );
                   if( !size ) {
                      if( consumed ) {
                         return std::nullopt;
@@ -342,7 +342,7 @@ namespace tao::pq
                   throw std::invalid_argument( std::format( "COPY expected {} columns, got {}", row.m_columns, *columns ) );
                }
             }
-            return *m_connection;
+            return m_access.get();
          }
 
          void submit()
@@ -369,12 +369,12 @@ namespace tao::pq
                   return std::nullopt;
                }
                if( !m_end_sent ) {
-                  if( !m_connection->try_put_copy_end( abort ? "COPY FROM aborted" : nullptr ) ) {
+                  if( !m_access.get().try_put_copy_end( abort ? "COPY FROM aborted" : nullptr ) ) {
                      m_write = true;
                      return std::nullopt;
                   }
                   m_end_sent = true;
-                  m_write = m_connection->flush_impl();
+                  m_write = m_access.get().flush_impl();
                   if( m_write ) {
                      return std::nullopt;
                   }

@@ -241,8 +241,19 @@ namespace
       auto tr = complete_attempt( attempt );
       TEST_ASSERT( pool.size() == 0 );
       auto finish = tr->rollback_start();
+      const std::weak_ptr owner = tr;
       tr.reset();
+      TEST_ASSERT( !owner.expired() );
       TEST_ASSERT( complete_attempt( finish ) && pool.size() == 1 );
+      TEST_ASSERT( owner.expired() );
+      inactive( attempt );
+      inactive( finish );
+
+      // Even a local finish owns the checkout until its first poll.
+      auto local = pool.connection()->direct()->commit_start();
+      TEST_ASSERT( pool.attached() == 1 );
+      TEST_ASSERT( local.poll() && pool.attached() == 0 && pool.size() == 1 );
+      inactive( local );
       const auto c = pool.connection();
       {
          auto abandoned = c->transaction_start();
@@ -341,9 +352,9 @@ namespace
       }
       forbid_wait( c );
       bool confirmed = false;
-      bool cleanup = false;
+      int cleanup = 0;
       const auto logger = std::make_shared< tao::pq::log >();
-      logger->transaction.commit_cleanup_failed = [ & ]( const auto& ) { cleanup = true; };
+      logger->transaction.commit_cleanup_failed = [ & ]( const auto& ) { ++cleanup; };
       logger->transaction.commit_outcome_unknown = []( const auto& ) { TEST_FAILED; };
       logger->connection.get_result.result = [ & ]( const auto&, const PGresult* r ) {
          if( r && !confirmed ) {
@@ -372,7 +383,7 @@ namespace
             finish( c, std::move( attempt ), PQgetCurrentTimeUSec() );
          }
       }
-      TEST_ASSERT( cleanup && !tr->connection() && !c.is_open() );
+      TEST_ASSERT( cleanup == 1 && !tr->connection() && !c.is_open() );
       c.reset_log_handler();
       blocker->rollback();
    }

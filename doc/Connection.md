@@ -1342,6 +1342,7 @@ Never close the borrowed descriptor yourself. Remove registrations before abando
 Serialize access to each attempt. Moving transfers ownership. Success and terminal failures consume single-operation attempts.
 Calling `poll()` or `interest()` on a moved-from or consumed attempt throws `std::logic_error`.
 For COPY, successful startup leaves the handle ready for transfer. When a later step needs I/O, use `interest()` and repeat that step.
+Keeping a completed prepared statement attempt, transaction attempt or COPY handle alive does not retain a pool checkout. A transaction returned by a successful start still owns its connection.
 See each operation's documentation for abandonment and recovery, especially [commit outcomes](Transaction.md#ownership-and-recovery).
 
 **Migration.** Replace attempt-level `socket()` and `wait_for_write()` with `interest()`. For connection and cancellation attempts, move the first `poll()` ahead of the first wait.

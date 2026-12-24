@@ -19,8 +19,9 @@
 #include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/internal/nonblocking_guard.hpp>
 #include <tao/pq/internal/poll.hpp>
-#include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/prepared.hpp>
+
+#include "internal/exclusive_operation.hpp"
 
 namespace tao::pq
 {
@@ -110,7 +111,7 @@ namespace tao::pq
    {
       class prepared_operation final
       {
-         std::shared_ptr< connection > m_connection;
+         exclusive_operation m_access;
          std::shared_ptr< transaction_base > m_transaction;
          prepared m_id;
          native_result m_result;
@@ -118,17 +119,22 @@ namespace tao::pq
 
          void reset() noexcept
          {
-            const nonblocking_guard cleanup( m_connection );
             m_result.reset();
-            m_connection->end_exclusive_operation();
+            const auto cleanup = m_access.release();
             m_transaction.reset();
-            m_connection.reset();
+         }
+
+         void abandon() noexcept
+         {
+            m_access.get().invalidate();
+            reset();
          }
 
          auto advance() -> bool
          {
+            auto& c = m_access.get();
             if( !m_result ) {
-               if( !m_connection->read_native_result( m_result, nullptr ) ) {
+               if( !c.read_native_result( m_result, nullptr ) ) {
                   return false;
                }
                if( !m_result ) {
@@ -139,23 +145,21 @@ namespace tao::pq
                   throw pq::error( "unexpected prepared statement response" );
                }
             }
-            return m_connection->complete_response( m_result, nullptr );
+            return c.complete_response( m_result, nullptr );
          }
 
       public:
          prepared_operation( const std::shared_ptr< connection >& c, prepared id )
-            : m_connection( c ),
-              m_transaction( c->m_current_transaction ? c->m_current_transaction->shared_from_this() : nullptr ),
+            : m_transaction( c->m_current_transaction ? c->m_current_transaction->shared_from_this() : nullptr ),
               m_id( std::move( id ) )
          {
-            c->begin_exclusive_operation();
+            m_access.acquire( c );
          }
 
          ~prepared_operation()
          {
-            if( m_connection ) {
-               m_connection->invalidate();
-               reset();
+            if( m_access.active() ) {
+               abandon();
             }
          }
 
@@ -166,7 +170,7 @@ namespace tao::pq
 
          static auto active( const std::shared_ptr< prepared_operation >& op ) -> prepared_operation&
          {
-            if( !op || !op->m_connection ) {
+            if( !op || !op->m_access.active() ) {
                throw std::logic_error( "inactive prepared statement attempt" );
             }
             return *op;
@@ -174,7 +178,7 @@ namespace tao::pq
 
          [[nodiscard]] auto interest() const -> socket_interest
          {
-            return { m_connection->socket(), true, m_write };
+            return { m_access.get().socket(), true, m_write };
          }
 
          [[nodiscard]] auto id() noexcept -> prepared&
@@ -184,30 +188,24 @@ namespace tao::pq
 
          auto poll() -> native_result
          {
-            const auto c = m_connection;
-            if( c->m_dispatching ) {
-               throw std::logic_error( "prepared statement poll during callback" );
-            }
-            // Releasing the last transaction owner must never block this poll.
-            const nonblocking_guard cleanup( c );
-            const recursion_guard guard( c->m_nonblocking_read, "recursive prepared statement poll" );
+            const auto guard = m_access.guard_poll( "prepared statement poll during callback", "recursive prepared statement poll" );
+            auto& c = m_access.get();
             try {
-               if( !c->is_open() ) {
+               if( !c.is_open() ) {
                   throw connection_error( "connection closed during prepared statement command" );
                }
                if( m_write ) {
-                  m_write = c->flush_impl( m_result.get() );
+                  m_write = c.flush_impl( m_result.get() );
                }
                if( !advance() ) {
-                  c->consume_input_impl( m_result.get() );
+                  c.consume_input_impl( m_result.get() );
                   if( !advance() ) {
                      return {};
                   }
                }
             }
             catch( ... ) {
-               c->invalidate();
-               reset();
+               abandon();
                throw;
             }
 

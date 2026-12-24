@@ -204,6 +204,10 @@ namespace
       TEST_ASSERT( !c && pool.attached() == 1 );
       const auto id = complete_attempt( attempt );
       TEST_ASSERT( pool.size() == 1 );
+      auto missing = pool.connection()->describe_start( "absent" );
+      expect< invalid_sql_statement_name >( [ & ] { complete_attempt( missing ); } );
+      inactive( missing );
+      TEST_ASSERT( pool.size() == 1 && pool.attached() == 0 );
       const auto snapshot = complete_attempt( pool.connection()->describe_start( id ) );
       TEST_ASSERT( pool.size() == 1 );
       {
@@ -215,18 +219,27 @@ namespace
       TEST_ASSERT( snapshot.name( 0 ) == "value" );
    }
 
-   void check_transaction_release( connection& c )
+   void check_transaction_release( connection& c, const bool fail )
    {
       auto tr = c.transaction();
       const std::weak_ptr weak = tr;
       forbid_wait( c );
+      int abandoned = 0;
       const auto logger = std::make_shared< tao::pq::log >();
       logger->connection.send_prepare.before = [ & ]( const auto&... ) { tr.reset(); };
+      logger->transaction.abandoned = [ & ]( const auto& ) { ++abandoned; };
       c.set_log_handler( logger );
-      auto attempt = c.prepare_start( "p", "SELECT 1" );
+      auto attempt = c.prepare_start( "p", fail ? "SELECT FROM" : "SELECT 1" );
       TEST_ASSERT( !weak.expired() && c.is_open() );
-      TEST_ASSERT( complete_attempt( attempt ).name() == "p" );
-      TEST_ASSERT( weak.expired() && !c.is_open() );
+      if( fail ) {
+         expect< syntax_error >( [ & ] { complete_attempt( attempt ); } );
+      }
+      else {
+         TEST_ASSERT( complete_attempt( attempt ).name() == "p" );
+      }
+      inactive( attempt );
+      TEST_ASSERT( weak.expired() && !c.is_open() && abandoned == 1 );
+      c.reset_log_handler();
    }
 
    void check_callback( connection& c )
@@ -302,7 +315,8 @@ namespace
       check_exclusive( *connection::create( info ) );
       check_arguments( *connection::create( info ) );
       check_lifetime( *connection_pool::create( info ) );
-      check_transaction_release( *connection::create( info ) );
+      check_transaction_release( *connection::create( info ), false );
+      check_transaction_release( *connection::create( info ), true );
       check_callback( *connection::create( info ) );
       check_failure( *connection::create( info ) );
       for( const bool disconnect : { false, true } ) {

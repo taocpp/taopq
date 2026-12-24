@@ -24,9 +24,10 @@
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/internal/nonblocking_guard.hpp>
-#include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/isolation_level.hpp>
 #include <tao/pq/pipeline_status.hpp>
+
+#include "internal/exclusive_operation.hpp"
 
 namespace tao::pq
 {
@@ -622,6 +623,7 @@ namespace tao::pq
             separator
          };
 
+         exclusive_operation m_access;
          std::shared_ptr< transaction > m_tr;
          phase m_phase = phase::local;
          bool m_start = false;
@@ -637,7 +639,7 @@ namespace tao::pq
          {
             m_phase = phase::command;
             m_write = true;
-            m_tr->m_connection->send_params( { sql }, 0, nullptr, nullptr, nullptr, nullptr );
+            m_access.get().send_params( { sql }, 0, nullptr, nullptr, nullptr, nullptr );
          }
 
          void send_finish( const bool commit )
@@ -651,7 +653,7 @@ namespace tao::pq
 
          void invalidate() const noexcept
          {
-            auto& c = *m_tr->m_connection;
+            auto& c = m_access.get();
             c.invalidate();
             if( m_commit ) {
                log_dispatch( c.log_handler(), &log::transaction ).cleanup( c, m_outcome ? &log::transaction_t::commit_cleanup_failed : &log::transaction_t::commit_outcome_unknown, *m_tr );
@@ -660,9 +662,8 @@ namespace tao::pq
 
          void reset() noexcept
          {
-            const nonblocking_guard cleanup( m_tr->m_connection );
+            const auto cleanup = m_access.release();
             const auto tr = std::move( m_tr );
-            tr->m_connection->end_exclusive_operation();
             tr->reset();
          }
 
@@ -731,14 +732,13 @@ namespace tao::pq
 
       public:
          explicit transaction_operation( const std::shared_ptr< transaction >& tr ) noexcept
-            : m_tr( tr )
-         {
-            tr->m_connection->begin_exclusive_operation();
-         }
+            : m_access( tr->m_connection ),
+              m_tr( tr )
+         {}
 
          ~transaction_operation()
          {
-            if( m_tr ) {
+            if( m_access.active() ) {
                invalidate();
                reset();
             }
@@ -760,7 +760,7 @@ namespace tao::pq
             if( m_tr->m_kind == transaction::kind::direct ) {
                return;
             }
-            auto& c = *m_tr->m_connection;
+            auto& c = m_access.get();
             if( !c.is_open() ) {
                throw connection_error( "connection closed before transaction command" );
             }
@@ -781,7 +781,7 @@ namespace tao::pq
 
          static auto active( const std::shared_ptr< transaction_operation >& op ) -> transaction_operation&
          {
-            if( !op || !op->m_tr ) {
+            if( !op || !op->m_access.active() ) {
                throw std::logic_error( "inactive transaction attempt" );
             }
             return *op;
@@ -789,19 +789,14 @@ namespace tao::pq
 
          [[nodiscard]] auto interest() const -> socket_interest
          {
-            return { m_tr->m_connection->socket(), true, m_write };
+            return { m_access.get().socket(), true, m_write };
          }
 
          auto poll() -> std::shared_ptr< transaction >
          {
-            const auto c = m_tr->m_connection;
-            if( c->m_dispatching ) {
-               throw std::logic_error( "transaction poll during callback" );
-            }
-            const nonblocking_guard cleanup( c );
-            const recursion_guard guard( c->m_nonblocking_read, "recursive transaction poll" );
+            const auto guard = m_access.guard_poll( "transaction poll during callback", "recursive transaction poll" );
             try {
-               if( !advance( *c ) ) {
+               if( !advance( m_access.get() ) ) {
                   return nullptr;
                }
             }
@@ -814,7 +809,7 @@ namespace tao::pq
             }
             if( m_start ) {
                m_tr->m_cleanup = transaction::cleanup_policy::abandon;
-               c->end_exclusive_operation();
+               const auto cleanup = m_access.release();
                return std::move( m_tr );
             }
             const auto tr = m_tr;

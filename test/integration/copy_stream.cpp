@@ -506,6 +506,25 @@ namespace
       TEST_ASSERT( c.is_idle() );
    }
 
+   void check_parent_release( connection& c )
+   {
+      auto tr = c.transaction();
+      const std::weak_ptr owner = tr;
+      forbid_wait( c );
+      int abandoned = 0;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->transaction.abandoned = [ & ]( const auto& ) { ++abandoned; };
+      c.set_log_handler( logger );
+      auto reader = table_reader::start( tr, "COPY (SELECT 1) TO STDOUT" );
+      tr.reset();
+      ready( reader );
+      TEST_ASSERT( !owner.expired() && c.is_open() );
+      drain( reader );
+      inactive( reader );
+      TEST_ASSERT( owner.expired() && !c.is_open() && abandoned == 1 );
+      c.reset_log_handler();
+   }
+
    void check_abandon( connection_pool& pool )
    {
       {
@@ -523,15 +542,27 @@ namespace
          drain( reader );
          TEST_ASSERT( pool.size() == 1 );
       }
+      pool.connection()->execute( "CREATE TEMP TABLE nb_abandon (id integer)" );
+      auto completed = table_writer::start( pool.connection()->direct(), "COPY nb_abandon FROM STDIN" );
+      ready( completed );
+      completed.insert( 1 );
+      TEST_ASSERT( commit( completed ) == 1 );
+      inactive( completed );
+      TEST_ASSERT( pool.size() == 1 && pool.attached() == 0 );
+
       const auto c = pool.connection();
-      c->execute( "CREATE TEMP TABLE nb_abandon (id integer)" );
+      int invalidations = 0;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.invalidated = [ & ]( const auto& ) { ++invalidations; };
+      c->set_log_handler( logger );
       forbid_wait( *c );
       {
          auto writer = table_writer::start( c->direct(), "COPY nb_abandon FROM STDIN" );
          ready( writer );
          writer.insert( 17 );
       }
-      TEST_ASSERT( !c->is_open() );
+      TEST_ASSERT( !c->is_open() && invalidations == 1 );
+      c->reset_log_handler();
    }
 
    void check_direction( connection& c, const bool reader )
@@ -864,6 +895,7 @@ namespace
       check_bounded_writes( *connection::create( info ) );
       check_binary( *connection::create( info ) );
       check_errors( *connection::create( info ) );
+      check_parent_release( *connection::create( info ) );
       check_abandon( *connection_pool::create( info ) );
       check_callbacks( *connection::create( info ) );
       check_conversion_release( *connection::create( info ) );

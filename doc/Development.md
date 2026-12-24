@@ -192,10 +192,28 @@ Use `current_command_state()` for a single decision that also depends on pipelin
 | Enter a new pipeline | No pending response or retained streaming mode. Repeated manual entry into a manual pipeline is allowed. |
 | Reuse a pooled connection | Effectively idle with no pipeline bookkeeping, native pipeline or retained streaming mode. The pool applies its [other reuse checks](Connection-Pool.md#reuse-checks) separately. |
 
-Transaction and prepared statement attempts reserve the protocol on construction, including a direct transaction finish that completes locally on its first poll.
-Nonblocking COPY acquires exclusive access only after successful submission. If conversion fails first, release the COPY guard without ending an exclusive operation.
-On completion or abandonment, end exclusive access before dropping retained transaction owners under the nonblocking cleanup guard.
-Callback recursion and the decision to avoid blocking during destruction are independent of this reservation.
+### Exclusive nonblocking operations
+
+After checking eligibility, an operation reserves the protocol through [`internal::exclusive_operation`](../src/lib/pq/internal/exclusive_operation.hpp).
+An active reservation owns a shared connection reference, including any pool checkout. `get()` borrows the connection while the reservation is active.
+
+| Operation | Acquisition | Owner retained by the operation |
+| --- | --- | --- |
+| [Prepared statement](../src/lib/pq/prepared_attempt.cpp) | During construction, before submission | The current transaction or savepoint, if any |
+| [Transaction control](../src/lib/pq/transaction.cpp) | During construction, including a direct finish that completes locally on its first poll | The transaction and its parents. A successful start transfers the live transaction to the caller. A finish detaches it. |
+| [COPY](../src/lib/pq/nonblocking_copy.cpp) | After successful submission | The COPY guard and its parent. If conversion fails before submission, drop the guard under nonblocking protection without releasing a reservation. |
+
+Keep a local copy of the operation's `shared_ptr` across calls that can run callbacks. A callback can move or destroy the public handle.
+Transaction and prepared statement polls call `guard_poll()` before entering their error handlers so a rejected recursive call leaves the outer poll intact.
+The guard retains the connection until it has restored the recursion flag. COPY uses the row buffer's busy flag because conversion also needs to protect borrowed data.
+
+When the operation finishes, keep the guard returned by `release()` in scope while dropping the retained owners.
+This ends exclusive access immediately and keeps the connection alive with blocking destructor rollback disabled.
+Dropping the last owner of a parent transaction can run its destructor here. A consumed handle must release its checkout even if the caller keeps the handle.
+
+Release a synchronized response before propagating a prepared statement or COPY error. For abandonment or an incomplete, unrecoverable response, invalidate the connection before releasing the reservation.
+Transaction control first distinguishes an unknown COMMIT outcome from a confirmed outcome with failed cleanup. Its logging and outcome handling stay in the transaction implementation.
+The reservation destructor invalidates any still-active connection as a fallback. Each operation remains responsible for releasing its own transaction owners in the correct order.
 
 ### Result retrieval and ownership
 

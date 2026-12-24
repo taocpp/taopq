@@ -67,6 +67,7 @@ namespace tao::pq
    namespace internal
    {
       class copy_operation;
+      class exclusive_operation;
 
    }  // namespace internal
 
@@ -84,6 +85,7 @@ namespace tao::pq
       friend class transaction_base;
 
       friend class internal::copy_operation;
+      friend class internal::exclusive_operation;
       friend class internal::prepared_operation;
       friend class internal::transaction_operation;
       friend class internal::callback_guard;
