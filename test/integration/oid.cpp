@@ -115,18 +115,23 @@ namespace
       check_copy( *connection );
       check_large_object( *connection );
       const auto version = connection->server_version();
-      const auto catalog = connection->execute( "SELECT t.typname, t.oid, a.oid, a.typname FROM pg_catalog.pg_type t "
+      const auto catalog = connection->execute( "SELECT t.typname, t.oid, a.oid, a.typname, a.typelem FROM pg_catalog.pg_type t "
                                                 "JOIN pg_catalog.pg_type a ON a.oid = t.typarray "
                                                 "JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace "
                                                 "WHERE n.nspname = 'pg_catalog'" )
-                              .map< std::string, std::tuple< Oid, Oid, std::string > >();
+                              .map< std::string, std::tuple< Oid, Oid, std::string, Oid > >();
 
       const auto check = [ & ]( const std::string& name, const oid type, const oid array ) {
-         const auto& [ type_id, array_id, array_name ] = catalog.at( name );
+         const auto& [ type_id, array_id, array_name, element_id ] = catalog.at( name );
          TEST_ASSERT( type_id == std::to_underlying( type ) );
          TEST_ASSERT( array_id == std::to_underlying( array ) );
+         TEST_ASSERT( element_id == std::to_underlying( type ) );
          TEST_ASSERT( tao::pq::builtin_type_name( type ) == name );
          TEST_ASSERT( tao::pq::builtin_type_name( array ) == array_name );
+         TEST_ASSERT( tao::pq::builtin_array_type( type ) == array );
+         TEST_ASSERT( tao::pq::builtin_element_type( array ) == type );
+         TEST_ASSERT( tao::pq::builtin_array_type( array ) == oid::invalid );
+         TEST_ASSERT( tao::pq::builtin_element_type( type ) == oid::invalid );
       };
 
       check( "bool", oid::boolean, oid::boolean_array );
@@ -186,6 +191,7 @@ namespace
       TEST_ASSERT( result.type( 0 ) == oid::boolean );
       TEST_ASSERT( result.type( 1 ) == oid::int4 );
       TEST_ASSERT( result.type( 2 ) == oid::int4_array );
+      TEST_ASSERT( tao::pq::builtin_element_type( result.type( 2 ) ) == oid::int4 );
       TEST_ASSERT( result.type( 3 ) == oid::oid );
    }
 

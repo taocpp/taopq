@@ -660,12 +660,34 @@ The lookup cannot tell whether a type exists on the connected server. Use Postgr
 | Ranges | `int4range`, `int8range`, `numrange`, `daterange`, `tsrange`, `tstzrange` |
 | Multiranges | `int4multirange`, `int8multirange`, `nummultirange`, `datemultirange`, `tsmultirange`, `tstzmultirange` |
 
-Each listed type has a corresponding `_array` enumerator. PostgreSQL uses the same array OID for all dimensions, so `int4_array` alone cannot tell you whether the result is one-dimensional.
+Each listed type has a corresponding `_array` enumerator.
 Type availability depends on the server version. For example, multiranges require PostgreSQL 14 or newer.
 These constants do not change parameter type inference or provide C++ conversions for every listed type.
 
 The enumeration is open-ended. Other built-in types, extensions and user-defined types can have unnamed OIDs.
 Handle these in the `default` branch of a `switch`, and use `std::to_underlying()` to obtain the numeric value.
+
+#### Built-in array and element types
+
+Use `builtin_array_type()` to find the array OID for an element type and `builtin_element_type()` to go in the opposite direction.
+Both functions are available in `<tao/pq/oid.hpp>` and `<tao/pq.hpp>`. They take and return OIDs by value, never allocate and never contact the server.
+
+```c++
+using tao::pq::oid;
+static_assert( tao::pq::builtin_array_type( oid::int4 ) == oid::int4_array );
+static_assert( tao::pq::builtin_element_type( oid::int4_array ) == oid::int4 );
+
+const auto rows = connection->execute( "SELECT ARRAY[[1,2],[3,4]]" );
+const auto element = tao::pq::builtin_element_type( rows.type( 0 ) );  // oid::int4
+```
+
+PostgreSQL uses the same array OID for every dimension. The element of an `integer[][]` value is still `integer`.
+Calling `builtin_array_type()` on an array therefore returns `oid::invalid`.
+Likewise, `builtin_element_type()` returns `oid::invalid` for any non-array type, including `name`, `bytea`, ranges and multiranges.
+
+Both functions return `oid::invalid` for `oid::invalid` and any OID outside the listed pairs.
+For extension or user-defined types, consult [`pg_catalog.pg_type`](https://www.postgresql.org/docs/current/catalog-pg-type.html) on the server.
+The lookups leave array parameter inference unchanged. Use an explicit SQL cast such as `$1::int4[]` when PostgreSQL needs the type.
 
 ### Row Access
 

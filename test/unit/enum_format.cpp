@@ -20,6 +20,32 @@ static_assert( tao::pq::builtin_type_name( tao::pq::oid::invalid ).empty() );
 static_assert( tao::pq::builtin_type_name( static_cast< tao::pq::oid >( 123456 ) ).empty() );
 static_assert( tao::pq::builtin_type_name( static_cast< tao::pq::oid >( std::numeric_limits< Oid >::max() ) ).empty() );
 
+namespace
+{
+   using tao::pq::builtin_array_type;
+   using tao::pq::builtin_element_type;
+   using tao::pq::oid;
+
+   static_assert( std::is_same_v< decltype( builtin_array_type( oid::int4 ) ), oid > );
+   static_assert( std::is_same_v< decltype( builtin_element_type( oid::int4_array ) ), oid > );
+   static_assert( noexcept( builtin_array_type( oid::int4 ) ) );
+   static_assert( noexcept( builtin_element_type( oid::int4_array ) ) );
+   static_assert( builtin_array_type( oid::int4 ) == oid::int4_array );
+   static_assert( builtin_element_type( oid::int4_array ) == oid::int4 );
+   static_assert( builtin_array_type( oid::int4_array ) == oid::invalid );
+   static_assert( builtin_element_type( oid::name ) == oid::invalid );
+   static_assert( builtin_element_type( oid::bytea ) == oid::invalid );
+   static_assert( builtin_element_type( oid::int4range ) == oid::invalid );
+   static_assert( builtin_element_type( oid::int4multirange ) == oid::invalid );
+   static_assert( builtin_array_type( oid::invalid ) == oid::invalid );
+   static_assert( builtin_element_type( oid::invalid ) == oid::invalid );
+   static_assert( builtin_array_type( static_cast< oid >( 123456 ) ) == oid::invalid );
+   static_assert( builtin_element_type( static_cast< oid >( 123456 ) ) == oid::invalid );
+   static_assert( builtin_array_type( static_cast< oid >( std::numeric_limits< Oid >::max() ) ) == oid::invalid );
+   static_assert( builtin_element_type( static_cast< oid >( std::numeric_limits< Oid >::max() ) ) == oid::invalid );
+
+}  // namespace
+
 // Check oid.hpp before another enum header can provide formatting support.
 static_assert( std::is_default_constructible_v< std::formatter< tao::pq::oid > > );
 #ifdef __cpp_lib_format_ranges
