@@ -8,6 +8,7 @@
 #include "utils/run.hpp"
 
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -32,6 +33,49 @@ namespace
    static_assert( std::is_nothrow_move_constructible_v< tao::pq::large_object > );
    static_assert( !std::is_copy_constructible_v< tao::pq::large_object > );
    static_assert( std::is_nothrow_destructible_v< tao::pq::large_object > );
+   static_assert( noexcept( std::declval< const tao::pq::large_object& >().is_open() ) );
+
+   template< typename T >
+   concept read_buffer = requires( tao::pq::large_object& object, T&& data ) {
+      { object.read( std::forward< T >( data ) ) } -> std::same_as< std::size_t >;
+   };
+
+   template< typename T >
+   concept read_pointer = requires( tao::pq::large_object& object, T* data ) {
+      { object.read( data, 1 ) } -> std::same_as< std::size_t >;
+   };
+
+   enum class small_enum : unsigned char
+   {
+   };
+
+   struct small_struct
+   {
+      char value;
+   };
+
+   static_assert( read_pointer< std::byte > && read_pointer< char > && read_pointer< signed char > && read_pointer< unsigned char > && read_pointer< char8_t > );
+   static_assert( !read_pointer< const char > && !read_pointer< volatile unsigned char > && !read_pointer< const std::byte > );
+   static_assert( !read_pointer< int > && !read_pointer< bool > && !read_pointer< small_enum > && !read_pointer< small_struct > );
+   static_assert( read_buffer< char ( & )[ 4 ] > );
+   static_assert( read_buffer< std::string& > );
+   static_assert( read_buffer< tao::pq::binary& > );
+   static_assert( read_buffer< std::vector< unsigned char >& > );
+   static_assert( read_buffer< std::array< signed char, 4 >& > );
+   static_assert( read_buffer< std::span< char8_t, 4 > > );
+   static_assert( read_buffer< std::span< std::byte > > );
+   static_assert( !read_buffer< char* > );
+   static_assert( !read_buffer< const std::string& > );
+   static_assert( !read_buffer< std::string_view > );
+   static_assert( !read_buffer< tao::pq::binary_view > );
+   static_assert( !read_buffer< std::span< volatile char > > );
+   static_assert( !read_buffer< std::span< small_enum > > );
+   static_assert( !read_buffer< std::span< small_struct > > );
+   static_assert( !read_buffer< std::vector< bool >& > );
+   static_assert( !read_buffer< std::vector< int >& > );
+   static_assert( !read_buffer< std::string > );
+   static_assert( !read_buffer< tao::pq::binary > );
+   static_assert( !read_buffer< std::array< char, 4 > > );
 
    template< typename T >
    concept writable = requires( tao::pq::large_object& object, T&& data ) {
@@ -88,9 +132,16 @@ namespace
       expect_exception< Exception >( [ & ] { std::ignore = object.seek( 0, std::ios::beg ); } );
       expect_exception< Exception >( [ & ] { std::ignore = object.tell(); } );
       expect_exception< Exception >( [ & ] { std::ignore = object.read( nullptr, 0 ); } );
+      expect_exception< Exception >( [ & ] { std::ignore = object.read( std::span< unsigned char >{} ); } );
       expect_exception< Exception >( [ & ] { std::ignore = object.read< std::string >( 0 ); } );
       expect_exception< Exception >( [ & ] { std::ignore = object.read< tao::pq::binary >( 0 ); } );
       expect_exception< Exception >( [ & ] { object.write( nullptr, 0 ); } );
+   }
+
+   void check_closed( tao::pq::large_object& object )
+   {
+      TEST_ASSERT( !object.is_open() );
+      check_rejected_io( object );
    }
 
    template< typename Exception >
@@ -187,6 +238,7 @@ namespace
       conn->set_poll_callback( []( int, bool, int ) { return poll::status::timeout; } );
       TEST_THROWS( tr->execute( "SELECT 1" ) );
       TEST_ASSERT( !conn->is_open() );
+      TEST_ASSERT( !object.is_open() );
       check_rejected< connection_error >( tr );
       check_rejected_io< connection_error >( object );
       object.close();
@@ -206,7 +258,7 @@ namespace
       {
          large_object object( child, id, std::ios::in );
          child->commit();
-         check_rejected_io( object );
+         check_closed( object );
       }
       large_object previous( tr, id, std::ios::in );
       {
@@ -217,19 +269,19 @@ namespace
          const auto next = conn.transaction();
          large_object object( next, id, std::ios::in );
          const large_object automatic( next, id, std::ios::in );
-         check_rejected_io( previous );
+         check_closed( previous );
          previous.close();
          previous.close();
          TEST_ASSERT( object.tell() == 0 );
          next->rollback();
-         check_rejected_io( object );
+         check_closed( object );
          object.close();
       }
       {
          const auto manual = conn.transaction();
          large_object object( manual, id, std::ios::in );
          manual->execute( "ROLLBACK" );
-         check_rejected_io( object );
+         check_closed( object );
          object.close();
       }
       conn.reset_log_handler();
@@ -252,8 +304,10 @@ namespace
       catch( const error& e ) {
          TEST_ASSERT( std::string_view( e.what() ).starts_with( "tao::pq::large_object::close() failed:" ) );
       }
+      TEST_ASSERT( object.is_open() );
       check_rejected_io< std::logic_error >( object );
       tr->rollback();
+      TEST_ASSERT( !object.is_open() );
       object.close();
    }
 
@@ -279,8 +333,10 @@ namespace
       const auto id = large_object::create( tr );
       large_object object( tr, id, std::ios::in );
       const auto reject = [ & ] {
+         TEST_ASSERT( object.is_open() );
          check_rejected_io( object );
          expect_exception< std::logic_error >( [ & ] { object.close(); } );
+         TEST_ASSERT( object.is_open() );
       };
       unsigned failures = 0;
       const auto logger = std::make_shared< tao::pq::log >();
@@ -331,12 +387,14 @@ namespace
       large_object source( tr, id, std::ios::in );
       TEST_ASSERT( source.seek( 7, std::ios::beg ) == 7 );
       large_object moved( std::move( source ) );
-      check_rejected_io( source );
+      TEST_ASSERT( moved.is_open() );
+      check_closed( source );
       source.close();
 
       large_object target( tr, id, std::ios::in );
       const auto child = tr->subtransaction();
       expect_exception< std::logic_error >( [ & ] { target = std::move( moved ); } );
+      TEST_ASSERT( target.is_open() && moved.is_open() );
       child->rollback();
       TEST_ASSERT( target.tell() == 0 );
       TEST_ASSERT( moved.tell() == 7 );
@@ -345,10 +403,11 @@ namespace
       moved = std::move( alias );
       TEST_ASSERT( moved.tell() == 7 );
       target = std::move( moved );
-      check_rejected_io( moved );
+      TEST_ASSERT( target.is_open() );
+      check_closed( moved );
       TEST_ASSERT( target.tell() == 7 );
       target.close();
-      check_rejected_io( target );
+      check_closed( target );
    }
 
    void check_failed_read( tao::pq::connection& conn )
@@ -381,7 +440,7 @@ namespace
       TEST_ASSERT( source.tell() == 7 );
       target = std::move( source );
       TEST_ASSERT( target.tell() == 7 );
-      check_rejected_io( source );
+      check_closed( source );
    }
 
    void check_throwing_read_logger( tao::pq::connection& conn )
@@ -406,6 +465,82 @@ namespace
       TEST_ASSERT( object.tell() == 3 );
    }
 
+   void check_modes_and_positions( tao::pq::connection& conn )
+   {
+      using namespace tao::pq;
+      using ios = std::ios_base;
+      const auto tr = conn.transaction();
+      const auto id = large_object::create( tr );
+      large_object object( tr, id, ios::out );
+      object.write( "abc" );
+
+      const auto unexpected = []( const auto&... ) { TEST_FAILED; };
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->large_object.open.before = unexpected;
+      logger->large_object.seek.before = unexpected;
+      logger->large_object.resize.before = unexpected;
+      conn.set_log_handler( logger );
+      const auto reject = [ & ]( const ios::openmode mode ) {
+         expect_exception< std::invalid_argument >( [ & ] { const large_object invalid( tr, id, mode ); } );
+      };
+      reject( ios::openmode{} );
+      reject( ios::binary );
+      reject( ios::out | ios::app );
+      reject( ios::in | ios::ate );
+      reject( ios::in | ios::out | ios::trunc | ios::binary );
+#ifdef __cpp_lib_ios_noreplace
+      reject( ios::out | ios::noreplace );
+#endif
+      reject( ios::in | static_cast< ios::openmode >( 0x100 ) );
+      expect_exception< std::invalid_argument >( [ & ] { object.seek( 0, static_cast< ios::seekdir >( 3 ) ); } );
+      expect_exception< std::invalid_argument >( [ & ] { object.seek( -1, ios::beg ); } );
+      expect_exception< std::invalid_argument >( [ & ] { object.resize( -1 ); } );
+      conn.reset_log_handler();
+      TEST_ASSERT( object.tell() == 3 );
+      TEST_ASSERT( tr->execute( "SELECT 42" ).as< int >() == 42 );
+
+      // INV_WRITE allows reading and leaves the existing contents intact.
+      for( const auto mode : { ios::in, ios::out, ios::in | ios::out } ) {
+         for( const auto flags : { mode, mode | ios::binary } ) {
+            large_object reopened( tr, id, flags );
+            TEST_ASSERT( reopened.is_open() );
+            TEST_ASSERT( reopened.tell() == 0 );
+            TEST_ASSERT( reopened.read< std::string >( 4 ) == "abc" );
+         }
+      }
+      object.resize( 0 );
+      TEST_ASSERT( object.seek( 0, ios::end ) == 0 );
+   }
+
+   void check_read_buffers( tao::pq::connection& conn )
+   {
+      using namespace tao::pq;
+      const auto tr = conn.transaction();
+      large_object object( tr, large_object::create( tr ), std::ios::in | std::ios::out );
+      object.write( "a\0bc\0defgh\xff", 11 );
+      object.seek( 0, std::ios::beg );
+
+      char raw[ 3 ]{};
+      TEST_ASSERT( object.read( raw ) == 3 );
+      TEST_ASSERT( std::string_view( raw, 3 ) == std::string_view( "a\0b", 3 ) );
+      std::string text( 3, '?' );
+      TEST_ASSERT( object.read( text ) == 3 );
+      TEST_ASSERT( text == std::string( "c\0d", 3 ) );
+      std::array< signed char, 2 > bytes{};
+      TEST_ASSERT( object.read( bytes ) == 2 );
+      TEST_ASSERT( bytes == std::array< signed char, 2 >{ 'e', 'f' } );
+      char8_t chars[] = u8"???";
+      TEST_ASSERT( object.read( std::span( chars ).subspan< 1, 1 >() ) == 1 );
+      TEST_ASSERT( std::u8string_view( chars ) == u8"?g?" );
+      unsigned char byte = 0;
+      TEST_ASSERT( object.read( &byte, 1 ) == 1 );
+      TEST_ASSERT( byte == 'h' );
+      std::vector< unsigned char > buffer( 3, 42 );
+      TEST_ASSERT( object.read( buffer ) == 1 );
+      TEST_ASSERT( object.read( buffer ) == 0 );
+      TEST_ASSERT( buffer == std::vector< unsigned char >{ 0xff, 42, 42 } );
+   }
+
    void check_buffers( tao::pq::connection& conn )
    {
       using namespace tao::pq;
@@ -423,6 +558,9 @@ namespace
       conn.set_log_handler( logger );
       char* missing = nullptr;
       std::byte* bytes = nullptr;
+      unsigned char* null_buffer = nullptr;
+      TEST_ASSERT( object.read( null_buffer, 0 ) == 0 );
+      TEST_ASSERT( object.read( std::span< char >{} ) == 0 );
       TEST_ASSERT( object.read( nullptr, 0 ) == 0 );
       TEST_ASSERT( object.read( bytes, 0 ) == 0 );
       TEST_ASSERT( object.read( std::span< std::byte >{} ) == 0 );
@@ -436,6 +574,7 @@ namespace
 
       expect_exception< std::invalid_argument >( [ & ] { std::ignore = object.read( nullptr, 1 ); } );
       expect_exception< std::invalid_argument >( [ & ] { std::ignore = object.read( bytes, 1 ); } );
+      expect_exception< std::invalid_argument >( [ & ] { std::ignore = object.read( null_buffer, 1 ); } );
       expect_exception< std::invalid_argument >( [ & ] { object.write( nullptr, 1 ); } );
       expect_exception< std::invalid_argument >( [ & ] { object.write( bytes, 1 ); } );
       expect_exception< std::invalid_argument >( [ & ] { object.write( nullptr ); } );
@@ -493,7 +632,7 @@ namespace
          created = id;
          record( c, "created" );
       };
-      const auto mode = std::ios_base::in | std::ios_base::out;
+      const auto mode = std::ios_base::in | std::ios_base::out | std::ios_base::binary;
       hooks.open.before = [ & ]( auto& c, oid id, auto flags ) {
          TEST_ASSERT( id == created && flags == mode );
          record( c, "open" );
@@ -602,6 +741,8 @@ namespace
       check_failed_move_assignment( *connection );
       check_failed_read( *connection );
       check_throwing_read_logger( *connection );
+      check_modes_and_positions( *connection );
+      check_read_buffers( *connection );
       check_buffers( *connection );
       check_logging( connection );
 
@@ -622,7 +763,7 @@ namespace
          TEST_ASSERT( lo.tell() == 27 );
          TEST_ASSERT( lo.seek( -7, std::ios_base::cur ) == 20 );
          TEST_ASSERT( lo.tell() == 20 );
-         TEST_THROWS( lo.seek( -60, std::ios_base::end ) );
+         expect_exception< tao::pq::error >( [ & ] { lo.seek( -60, std::ios_base::end ); } );
       }
 
       {
@@ -701,6 +842,7 @@ namespace
             check_oversized( [ & ] { std::ignore = lo.read< tao::pq::binary >( size ); } );
             check_oversized( [ & ] { std::ignore = lo.read< std::string >( size ); } );
             check_oversized( [ & ] { std::ignore = lo.read( &buffer, size ); } );
+            check_oversized( [ & ] { std::ignore = lo.read( &byte, size ); } );
             check_oversized( [ & ] { lo.write( &buffer, size ); } );
             check_oversized( [ & ] { lo.write( &byte, size ); } );
          }
@@ -718,13 +860,6 @@ namespace
          const auto oid = tao::pq::large_object::create( transaction );
          tao::pq::large_object lo( transaction, oid, std::ios_base::in | std::ios_base::out );
          lo.close();
-      }
-
-      {
-         const auto transaction = connection->transaction();
-         const auto oid = tao::pq::large_object::create( transaction );
-         tao::pq::large_object lo( transaction, oid, std::ios_base::in | std::ios_base::out );
-         TEST_THROWS( lo.resize( -5 ) );
       }
 
       {

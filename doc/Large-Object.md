@@ -48,12 +48,17 @@ namespace tao::pq
       void operator=( const large_object& ) = delete;
       auto operator=( large_object&& rhs ) -> large_object&;
 
+      [[nodiscard]] auto is_open() const noexcept -> bool;
       void close();
 
       auto read( char* data, const std::size_t size ) -> std::size_t;
       auto read( std::nullptr_t, const std::size_t size ) -> std::size_t;
-      auto read( std::byte* data, const std::size_t size ) -> std::size_t;
+      template< typename T >  // writable byte element
+      auto read( T* data, const std::size_t size ) -> std::size_t;
       auto read( const std::span< std::byte > data ) -> std::size_t;
+
+      template< typename R >  // borrowed, contiguous, sized range of writable bytes
+      auto read( R&& data ) -> std::size_t;
 
       void write( const char* data, const std::size_t size );
       void write( const std::byte* data, const std::size_t size );
@@ -83,13 +88,17 @@ namespace tao::pq
 Use the current database transaction for large object operations. This can be a transaction from `connection->transaction()` or a current subtransaction, including one started with `direct->subtransaction()`.
 A direct transaction itself is rejected even if you issued `BEGIN` manually.
 
+Large object operations use synchronous libpq calls and can block, including during automatic close.
+taoPQ's polling callback, client-side timeout and shared deadline do not control these calls. There is no event-loop interface for them.
+
 The constructor, the static functions and the descriptor operations `read()`, `write()`, `resize()`, `seek()` and `tell()` check the transaction before invoking large object logging callbacks or calling the corresponding libpq function.
 They leave pending results and active transfers untouched when validation fails.
 
 | Condition | Exception |
 |---|---|
 | Null transaction pointer | `std::invalid_argument` |
-| Descriptor operation on a closed or moved-from object | `std::logic_error` |
+| Missing access mode, unsupported mode flags, invalid seek direction, negative absolute position or negative size | `std::invalid_argument` |
+| I/O, resizing or positioning on a closed or moved-from object | `std::logic_error` |
 | Direct, completed or non-current transaction | `std::logic_error` |
 | Pending results, active COPY, pipeline mode or no database transaction | `std::logic_error` |
 | Aborted database transaction | `std::logic_error` |
@@ -101,6 +110,7 @@ Its descriptor is valid only within that transaction. Prefer [closing it](#closi
 ## Exception Guarantees
 
 When taoPQ rejects an argument or descriptor state locally, it leaves the descriptor, position, caller's buffer and database transaction unchanged.
+It checks modes, seek arguments and sizes before invoking the corresponding logging callbacks or libpq functions.
 Allocating reads validate the request and allocate the destination before starting the transfer.
 
 If a libpq large object operation fails, taoPQ throws [`tao::pq::error`](Error-Handling.md#operational-failures) with the operation name and libpq error message.
@@ -200,8 +210,12 @@ tao::pq::large_object::large_object( const std::shared_ptr<tao::pq::transaction>
                                      const std::ios_base::openmode m );
 ```
 
-The mode `m` bits control whether the object is opened for reading (`std::ios_base::in`), writing (`std::ios_base::out`), or both.
-If an error occurs an exception will be thrown.
+Use `std::ios_base::in`, `std::ios_base::out` or both. You may add `std::ios_base::binary` to any of these modes. Large objects always store bytes.
+An empty mode, `binary` alone and any other flags (including `app`, `ate`, `trunc` and `noreplace`) throw `std::invalid_argument`.
+
+The initial position is zero. Opening with `out` preserves existing data and PostgreSQL also allows reads through that descriptor.
+A read-only descriptor uses the transaction snapshot active when the object was opened. A writable descriptor sees subsequent writes by the current transaction and committed writes by other transactions.
+Use `lo.resize( 0 )` to truncate explicitly or `lo.seek( 0, std::ios_base::end )` to position the next write at the current end. Seeking and writing are separate operations and do not provide atomic append.
 
 Moving a large object transfers its descriptor and current file position. The source behaves like a closed object.
 Move assignment first closes the destination. If closing throws, both objects retain their original ownership.
@@ -209,6 +223,11 @@ After a server error, the transaction may need a rollback before you can retry. 
 You can assign another large object to a closed or moved-from object.
 
 ## Closing a Large Object
+
+`is_open() const noexcept` checks local descriptor ownership without logging or contacting the server.
+It returns false after a successful close, a move from the object, completion of the owning transaction or subtransaction, or detected connection loss.
+It can still return true during a child transaction, pending command, pipeline or COPY, and in an aborted transaction until rollback.
+A failed close retains ownership. Always handle errors from the operation itself. The observer cannot detect removal or descriptor reuse on the server.
 
 Call `close()` explicitly to handle errors from [closing the descriptor➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-CLOSE).
 Repeated calls after a successful close have no effect. Closing a moved-from object is also safe.
@@ -226,6 +245,7 @@ If cleanup must be skipped or a savepoint has already been released, PostgreSQL 
 ## Buffer Lifetimes and Empty Transfers
 
 `read()` and `write()` borrow buffers only for the duration of the call.
+Keep the storage alive and stable for the entire call. Callbacks must avoid changing the contents, resizing the buffer or invalidating its storage.
 For a pointer and a byte count, provide at least that many writable or readable bytes, respectively.
 A null pointer is valid with a count of zero. For a nonzero count within the transfer limit, a null pointer throws `std::invalid_argument`.
 
@@ -281,16 +301,26 @@ To [read➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-READ)
 ```c++
 auto tao::pq::large_object::read( char* data, const std::size_t size ) -> std::size_t;
 auto tao::pq::large_object::read( std::nullptr_t, const std::size_t size ) -> std::size_t;
-auto tao::pq::large_object::read( std::byte* data, const std::size_t size ) -> std::size_t;
+
+template< typename T >  // writable byte element
+auto tao::pq::large_object::read( T* data, const std::size_t size ) -> std::size_t;
+
 auto tao::pq::large_object::read( const std::span< std::byte > data ) -> std::size_t;
+
+template< typename R >  // borrowed, contiguous, sized range of writable bytes
+auto tao::pq::large_object::read( R&& data ) -> std::size_t;
 
 template< typename T = tao::pq::binary >
 auto tao::pq::large_object::read( const std::size_t size ) -> T;
 ```
 
-The pointer overloads read up to `size` bytes. The span overload uses `data.size()` and accepts a writable byte array, a `tao::pq::binary` or a subspan.
+The pointer overloads read up to `size` bytes. The range overloads use the current size of a contiguous, sized buffer.
+Both accept writable elements of type `std::byte`, `char`, `signed char`, `unsigned char` or `char8_t`. Const or volatile elements, `bool`, enums other than `std::byte` and arbitrary one-byte structs are excluded.
+Pass an lvalue such as a built-in array, `std::array`, `std::string`, `std::vector<unsigned char>` or `tao::pq::binary`. Temporary borrowed ranges such as writable subspans also work. Temporary owning containers are rejected.
+
 These overloads return the number of bytes read, which can be smaller than the buffer size. An empty buffer or a read at the end of the object returns zero.
-The buffer keeps its size and any bytes beyond the returned count remain unchanged.
+On success the buffer keeps its size and any bytes beyond the returned count remain unchanged. For strings and vectors, use `resize()` before reading. Unused capacity is ignored.
+Even for a built-in `char` array, `read()` uses the full extent, preserves embedded NULs and adds no terminator.
 
 ```c++
 std::array< std::byte, 4096 > buffer;
@@ -299,10 +329,10 @@ while( const auto count = lo.read( buffer ) ) {
 }
 ```
 
-The method template returns an object of type `T` sized to the bytes actually read. `T` can be one of the following types.
+`read<T>( size )` allocates and returns an object of type `T` sized to the bytes actually read. `T` can be one of the following types.
 
 * `std::string`
-* [`tao::pq::binary`](Binary-Data.md) aka `std::vector<std::byte>`
+* [`tao::pq::binary`](Binary-Data.md) aka `std::vector<std::byte>` (the default)
 
 All read overloads reject requests larger than `INT_MAX` bytes with `std::length_error` before allocating a destination or calling libpq.
 Use multiple calls to read or write larger objects.
@@ -317,11 +347,10 @@ To change the [current read or write➚](https://www.postgresql.org/docs/current
 auto tao::pq::large_object::seek( const std::int64_t offset, const std::ios_base::seekdir whence ) -> std::int64_t;
 ```
 
-This method moves the current location pointer for the large object to the new location specified by `offset`.
+This method moves the descriptor by a signed 64-bit byte offset and returns its new absolute position.
 The valid values for `whence` are `std::ios_base::beg` (seek from object start), `std::ios_base::cur` (seek from current position), and `std::ios_base::end` (seek from object end).
-The return value is the new location pointer.
-
-If an error occurs an exception will be thrown.
+An unknown direction or a negative offset from `beg` throws `std::invalid_argument` locally.
+PostgreSQL checks relative offsets, including negative values. Seeking before the start with `cur` or `end` raises `tao::pq::error` and can abort the transaction.
 
 ## Obtaining the Seek Position of a Large Object
 
@@ -341,9 +370,8 @@ To [truncate➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-T
 void tao::pq::large_object::resize( const std::int64_t size );
 ```
 
+The size is a signed 64-bit byte count. Negative sizes throw `std::invalid_argument` locally.
 If `size` is greater than the large object's current length, the large object is extended to the specified length with null bytes ('\0').
-
-If an error occurs an exception will be thrown.
 
 ---
 

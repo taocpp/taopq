@@ -31,9 +31,27 @@ namespace tao::pq
 {
    namespace
    {
-      [[nodiscard]] constexpr auto to_mode( const std::ios_base::openmode m ) noexcept -> int
+      [[nodiscard]] constexpr auto to_mode( const std::ios_base::openmode m ) -> int
       {
+         constexpr auto access = std::ios_base::in | std::ios_base::out;
+         if( ( m & access ) == 0 || ( m & ( access | std::ios_base::binary ) ) != m ) {
+            throw std::invalid_argument( "invalid large object open mode" );
+         }
          return ( ( ( m & std::ios_base::in ) != 0 ) ? INV_READ : 0 ) | ( ( ( m & std::ios_base::out ) != 0 ) ? INV_WRITE : 0 );
+      }
+
+      [[nodiscard]] constexpr auto to_whence( const std::ios_base::seekdir whence ) -> int
+      {
+         switch( whence ) {
+            case std::ios_base::beg:
+               return SEEK_SET;
+            case std::ios_base::cur:
+               return SEEK_CUR;
+            case std::ios_base::end:
+               return SEEK_END;
+            default:
+               throw std::invalid_argument( "invalid large object seek direction" );
+         }
       }
 
       // Check before allocating a read buffer or passing a request to libpq.
@@ -145,7 +163,8 @@ namespace tao::pq
       : m_transaction( transaction )
    {
       auto& conn = checked_connection( m_transaction );
-      m_fd = logged_call< &events::open >( conn, []( PGconn* c, oid target, std::ios_base::openmode mode ) { return lo_open( c, std::to_underlying( target ), to_mode( mode ) ); }, id, m );
+      const auto mode = to_mode( m );
+      m_fd = logged_call< &events::open >( conn, [ mode ]( PGconn* c, oid target, std::ios_base::openmode ) { return lo_open( c, std::to_underlying( target ), mode ); }, id, m );
       if( m_fd == -1 ) {
          throw pq::error( std::format( "tao::pq::large_object::open() failed: {}", conn.error_message_raw() ) );
       }
@@ -174,15 +193,20 @@ namespace tao::pq
       return *this;
    }
 
-   void large_object::close()
+   auto large_object::is_open() const noexcept -> bool
    {
       if( !m_transaction ) {
-         return;
+         return false;
       }
+      const auto& c = m_transaction->m_connection;
+      return c && c->is_open() && !c->is_idle();
+   }
 
+   void large_object::close()
+   {
       // A descriptor must never be closed in a later transaction on the same connection.
-      if( const auto& c = m_transaction->m_connection; c && c->is_open() && !c->is_idle() ) {
-         auto& conn = checked_connection( m_transaction );
+      if( is_open() ) {
+         auto& conn = checked_connection();
          const auto result = logged_call< &events::close >( conn, lo_close, m_fd );
          if( result == -1 ) {
             throw pq::error( std::format( "tao::pq::large_object::close() failed: {}", conn.error_message_raw() ) );
@@ -228,6 +252,9 @@ namespace tao::pq
    void large_object::resize( const std::int64_t size )
    {
       auto& conn = checked_connection();
+      if( size < 0 ) {
+         throw std::invalid_argument( "negative large object size" );
+      }
       const auto result = logged_call< &events::resize >( conn, lo_truncate64, m_fd, size );
       if( result == -1 ) {
          throw pq::error( std::format( "tao::pq::large_object::resize() failed: {}", conn.error_message_raw() ) );
@@ -236,12 +263,12 @@ namespace tao::pq
 
    auto large_object::seek( const std::int64_t offset, const std::ios_base::seekdir whence ) -> std::int64_t
    {
-      static_assert( std::ios_base::beg == SEEK_SET );
-      static_assert( std::ios_base::cur == SEEK_CUR );
-      static_assert( std::ios_base::end == SEEK_END );
-
       auto& conn = checked_connection();
-      const auto result = logged_call< &events::seek >( conn, lo_lseek64, m_fd, offset, whence );
+      const auto origin = to_whence( whence );
+      if( whence == std::ios_base::beg && offset < 0 ) {
+         throw std::invalid_argument( "negative absolute large object position" );
+      }
+      const auto result = logged_call< &events::seek >( conn, [ origin ]( PGconn* c, int fd, std::int64_t pos, std::ios_base::seekdir ) { return lo_lseek64( c, fd, pos, origin ); }, m_fd, offset, whence );
       if( result == -1 ) {
          throw pq::error( std::format( "tao::pq::large_object::seek() failed: {}", conn.error_message_raw() ) );
       }

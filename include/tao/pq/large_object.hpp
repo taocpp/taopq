@@ -12,6 +12,7 @@
 #include <ios>
 #include <iterator>
 #include <memory>
+#include <ranges>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -25,6 +26,13 @@ namespace tao::pq
 {
    class connection;
    class transaction;
+
+   namespace internal
+   {
+      template< typename T >
+      concept writable_byte = std::same_as< T, std::byte > || std::same_as< T, char > || std::same_as< T, signed char > || std::same_as< T, unsigned char > || std::same_as< T, char8_t >;
+
+   }  // namespace internal
 
    class large_object final
    {
@@ -69,6 +77,7 @@ namespace tao::pq
       void operator=( const large_object& ) = delete;
       auto operator=( large_object&& rhs ) noexcept( false ) -> large_object&;
 
+      [[nodiscard]] auto is_open() const noexcept -> bool;
       void close();
 
       [[nodiscard]] auto read( char* data, const std::size_t size ) -> std::size_t;
@@ -84,7 +93,8 @@ namespace tao::pq
          write( static_cast< const char* >( nullptr ), size );
       }
 
-      [[nodiscard]] auto read( std::byte* data, const std::size_t size ) -> std::size_t
+      template< internal::writable_byte T >
+      [[nodiscard]] auto read( T* data, const std::size_t size ) -> std::size_t
       {
          return read( reinterpret_cast< char* >( data ), size );
       }
@@ -92,6 +102,13 @@ namespace tao::pq
       [[nodiscard]] auto read( const std::span< std::byte > data ) -> std::size_t
       {
          return read( data.data(), data.size() );
+      }
+
+      template< internal::binary_range R >
+         requires std::ranges::borrowed_range< R > && internal::writable_byte< std::remove_reference_t< std::ranges::range_reference_t< R > > >
+      [[nodiscard]] auto read( R&& data ) -> std::size_t
+      {
+         return read( std::ranges::data( data ), std::ranges::size( data ) );
       }
 
       void write( const std::byte* data, const std::size_t size )
