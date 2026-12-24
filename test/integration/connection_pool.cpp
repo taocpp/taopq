@@ -526,6 +526,64 @@ namespace
       TEST_ASSERT( handler && handler->target< throwing_copy >() );
    }
 
+   void check_poll_reset( const std::string& info )
+   {
+      using namespace tao::pq;
+      const auto pool = connection_pool::create( info );
+      static_assert( noexcept( pool->poll_callback() ) );
+      static_assert( noexcept( pool->set_poll_callback( {} ) ) );
+      static_assert( noexcept( pool->reset_poll_callback() ) );
+
+      const auto current = []( const auto& owner ) {
+         const auto* target = owner.poll_callback().template target< poll::callback* >();
+         TEST_ASSERT( target );
+         return *target;
+      };
+      const auto builtin = current( *pool );
+      pool->set_poll_callback( my_poll );
+      pool->set_poll_callback( nullptr );
+      TEST_ASSERT( current( *pool ) == builtin );
+      auto c = pool->connection();
+      const auto pid = c->backend_pid();
+      TEST_ASSERT( current( *c ) == builtin );
+      TEST_ASSERT( c->execute( "SELECT 42" ).as< int >() == 42 );
+
+      pool->set_poll_callback( my_poll );
+      TEST_ASSERT( current( *c ) == builtin );
+      c.reset();
+      c = pool->connection();
+      TEST_ASSERT( c->backend_pid() == pid && current( *c ) == &my_poll );
+      c->set_poll_callback( {} );
+      TEST_ASSERT( current( *c ) == builtin && current( *pool ) == &my_poll );
+      c.reset();
+      c = pool->connection();
+      TEST_ASSERT( current( *c ) == &my_poll );
+      const std::function< poll::callback > empty;
+      pool->set_poll_callback( empty );
+      TEST_ASSERT( current( *pool ) == builtin && current( *c ) == &my_poll );
+      c.reset();
+
+      std::weak_ptr< int > capture;
+      {
+         const auto state = std::make_shared< int >( 0 );
+         capture = state;
+         pool->set_poll_callback( [ state ]( int, bool, int ) {
+            ++*state;
+            return poll::status::timeout;
+         } );
+      }
+      // The checkout owns a copy of the callback until it too is reset.
+      c = pool->connection();
+      pool->set_poll_callback( {} );
+      TEST_ASSERT( !capture.expired() && current( *pool ) == builtin );
+      c->set_poll_callback( {} );
+      TEST_ASSERT( capture.expired() && current( *c ) == builtin );
+      c.reset();
+      c = pool->connection();
+      TEST_ASSERT( c->backend_pid() == pid && current( *c ) == builtin );
+      TEST_ASSERT( c->execute( "SELECT 42" ).as< int >() == 42 );
+   }
+
    void check_callback_ownership( const std::shared_ptr< tao::pq::connection_pool >& pool )
    {
       std::weak_ptr< int > captures;
@@ -1239,6 +1297,7 @@ namespace
       check_validation( connection_string );
       check_validation_failures( connection_string );
       check_callback_getters( tao::pq::connection_pool::create( connection_string ) );
+      check_poll_reset( connection_string );
       check_pool_logger( tao::pq::connection_pool::create( connection_string ) );
       check_ownership( connection_string );
       check_session_reuse( tao::pq::connection_pool::create( connection_string ) );

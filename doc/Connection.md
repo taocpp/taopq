@@ -1763,22 +1763,27 @@ auto poll_callback() const noexcept
    -> const std::function< tao::pq::poll::callback >&;
 ```
 
-Setting the `poll()`-callback is done by calling the `set_poll_callback()`-method.
+Use `set_poll_callback()` to replace the callback.
 
 ```c++
 void set_poll_callback( std::function< tao::pq::poll::callback > poll_cb );
-```
-
-You can revert the current `poll()`-callback to the default by calling the `reset_poll_callback()`-method.
-
-```c++
 void reset_poll_callback();
 ```
 
+An empty `std::function` restores the built-in poller. These calls are equivalent, including on a connection borrowed from a pool with a custom default.
+
+```c++
+connection->reset_poll_callback();
+connection->set_poll_callback( {} );
+connection->set_poll_callback( nullptr );
+```
+
 The connection stores the supplied function by value and calls the same object on each poll, preserving mutable state.
-While taoPQ is calling it, both `set_poll_callback()` and `reset_poll_callback()` on that connection throw `std::logic_error` without changing the registration.
-Replacement is allowed again after the callback returns or throws. The connection setter is therefore no longer `noexcept`. The [pool setter](Connection-Pool.md#customizable-poll-callback) is unchanged.
-Calling a function borrowed from `poll_callback()` yourself bypasses taoPQ's invocation guards. Keep the registration unchanged during that call or invoke a copy.
+While taoPQ is calling it, any attempt to replace or reset it on that connection throws `std::logic_error` without changing the registration. This includes passing an empty callback.
+Replacement is allowed again after the callback returns or throws. Changes on a borrowed connection leave the [pool default](Connection-Pool.md#customizable-poll-callback) unchanged.
+Calling a function borrowed from `poll_callback()` yourself bypasses taoPQ's invocation guards. Keep the connection alive and the registration unchanged during that call or invoke a copy.
+
+**Migration.** Previously an empty registration could cause `std::bad_function_call` on a later socket wait. A reset now allows normal blocking waits. Use the [nonblocking APIs](#event-loop) when the application must control all waiting.
 
 ## Underlying Connection Pointer
 

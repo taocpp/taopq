@@ -107,7 +107,7 @@ namespace tao::pq
          -> const std::function< tao::pq::poll::callback >&;
 
       void set_poll_callback( std::function< tao::pq::poll::callback > poll_cb ) noexcept;
-      void reset_poll_callback();
+      void reset_poll_callback() noexcept;
 
       // default log handler
       auto log_handler() const noexcept
@@ -792,17 +792,18 @@ auto poll_callback() const noexcept
    -> const std::function< tao::pq::poll::callback >&;
 ```
 
-Setting the default `poll()`-callback for borrowed connections is done by calling the `set_poll_callback()`-method.
+The pool stores the supplied function by value. These operations are non-throwing, though constructing or copying the argument can throw before the setter runs.
 
 ```c++
 void set_poll_callback( std::function< tao::pq::poll::callback > poll_cb ) noexcept;
+void reset_poll_callback() noexcept;
 ```
 
-To revert the current default `poll()`-callback for borrowed connections to the built-in default, call the `reset_poll_callback()`-method.
+Calling `reset_poll_callback()` or passing `{}`, `nullptr` or an empty `std::function` to `set_poll_callback()` restores the built-in poller for future checkouts.
+Each checkout copies the pool default at startup, including when reusing an idle connection. Changing the default leaves existing checkouts and pending nonblocking checkout attempts unchanged.
 
-```c++
-void reset_poll_callback();
-```
+Resetting the callback [on a borrowed connection](Connection.md#customizable-poll-callback) selects the built-in poller for that checkout, even if the pool has a custom default.
+Returning the connection releases its callback. The next checkout applies the pool's current default.
 
 ## Thread Safety
 

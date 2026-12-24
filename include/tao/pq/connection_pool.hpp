@@ -163,12 +163,15 @@ namespace tao::pq
 
       void set_poll_callback( std::function< poll::callback > poll_cb ) noexcept
       {
-         m_poll = std::move( poll_cb );
+         if( !poll_cb ) {
+            poll_cb = internal::poll;
+         }
+         m_poll.swap( poll_cb );
       }
 
-      void reset_poll_callback()
+      void reset_poll_callback() noexcept
       {
-         m_poll = internal::poll;
+         set_poll_callback( {} );
       }
 
       [[nodiscard]] auto log_handler() const noexcept -> std::shared_ptr< const pq::log >

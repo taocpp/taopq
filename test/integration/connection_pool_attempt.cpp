@@ -141,7 +141,7 @@ namespace
       auto attempt = pool->connection_start();
       pool->reset_timeout();
       pool->reset_log_handler();
-      pool->reset_poll_callback();
+      pool->set_poll_callback( {} );
       auto c = internal::complete_attempt( attempt );
       TEST_ASSERT( c->timeout() == 5s && c->log_handler() == logger );
       TEST_ASSERT( c->poll_callback().target_type() == typeid( forbid_wait ) );

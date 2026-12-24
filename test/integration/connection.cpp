@@ -8,6 +8,7 @@
 
 #include <chrono>
 #include <concepts>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -295,6 +296,19 @@ namespace
          TEST_ASSERT( current_callback() == &my_poll );
          connection->reset_poll_callback();
          TEST_ASSERT( current_callback() == old_cb );
+
+         connection->set_poll_callback( my_poll );
+         connection->set_poll_callback( nullptr );
+         TEST_ASSERT( current_callback() == old_cb );
+         connection->set_poll_callback( my_poll );
+         const std::function< tao::pq::poll::callback > empty;
+         connection->set_poll_callback( empty );
+         TEST_ASSERT( current_callback() == old_cb );
+
+         connection->set_poll_callback( my_poll );
+         connection->set_poll_callback( {} );
+         TEST_ASSERT( current_callback() == old_cb );
+         TEST_ASSERT( connection->execute( "SELECT 42" ).as< int >() == 42 );
       }
 
       connection->reset_timeout();

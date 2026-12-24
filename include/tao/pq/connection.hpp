@@ -453,12 +453,15 @@ namespace tao::pq
          if( m_polling ) {
             throw std::logic_error( "cannot replace an executing polling callback" );
          }
-         m_poll = std::move( poll_cb );
+         if( !poll_cb ) {
+            poll_cb = internal::poll;
+         }
+         m_poll.swap( poll_cb );
       }
 
       void reset_poll_callback()
       {
-         set_poll_callback( internal::poll );
+         set_poll_callback( {} );
       }
 
       [[nodiscard]] auto notice_handler() const noexcept -> std::shared_ptr< const std::function< void( const pq::notice& ) > >
