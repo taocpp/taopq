@@ -13,6 +13,7 @@
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/copy_parser.hpp>
 #include <tao/pq/internal/copy_reader_buffer.hpp>
+#include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/internal/nonblocking_guard.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
 
@@ -40,7 +41,7 @@ namespace tao::pq
          bool m_write = true;
          bool m_draining = false;
          bool m_end_sent = false;
-         std::unique_ptr< PGresult, decltype( &PQclear ) > m_result{ nullptr, &PQclear };
+         native_result m_result;
          // Points into output only after serialization succeeds.
          std::string_view m_pending;
          std::size_t m_queued = 0;
@@ -98,7 +99,7 @@ namespace tao::pq
             auto& c = *m_connection;
             bool consumed = false;
             while( true ) {
-               if( !m_result && c.read_result( m_result, nullptr ) ) {
+               if( !m_result && c.read_native_result( m_result, nullptr ) ) {
                   if( !m_result ) {
                      throw pq::error( "missing COPY response" );
                   }
@@ -110,7 +111,7 @@ namespace tao::pq
                      throw pq::error( "unexpected COPY response or direction" );
                   }
                }
-               if( m_result && c.advance_response( m_result, nullptr ) ) {
+               if( m_result && c.complete_response( m_result, nullptr ) ) {
                   return true;
                }
                if( consumed ) {

@@ -16,6 +16,7 @@
 #include <tao/pq/connection.hpp>
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/log.hpp>
+#include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/internal/nonblocking_guard.hpp>
 #include <tao/pq/internal/poll.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
@@ -92,14 +93,13 @@ namespace tao::pq
       m_streaming_mode = false;
    }
 
-   auto connection::execute_prepared_command( const prepared_command command, const prepared& id, const char* statement ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >
+   auto connection::execute_prepared_command( const prepared_command command, const prepared& id, const char* statement ) -> internal::native_result
    {
       check_prepared_command( id );
       const auto keep_alive = shared_from_this();
       const auto end = operation_deadline();
       send_prepared_command( command, id, statement, &end );
-      auto result = get_synchronous_result( end, "missing prepared statement response" );
-      finish_response( result, end );
+      auto result = complete_response( require_first_result( end, "missing prepared statement response" ), end );
       if( PQresultStatus( result.get() ) != PGRES_COMMAND_OK ) {
          internal::throw_sqlstate( result.get() );
       }
@@ -110,12 +110,10 @@ namespace tao::pq
    {
       class prepared_operation final
       {
-         using native_result = std::unique_ptr< PGresult, decltype( &PQclear ) >;
-
          std::shared_ptr< connection > m_connection;
          std::shared_ptr< transaction_base > m_transaction;
          prepared m_id;
-         native_result m_result{ nullptr, &PQclear };
+         native_result m_result;
          bool m_write = true;
 
          void reset() noexcept
@@ -130,7 +128,7 @@ namespace tao::pq
          auto advance() -> bool
          {
             if( !m_result ) {
-               if( !m_connection->read_result( m_result, nullptr ) ) {
+               if( !m_connection->read_native_result( m_result, nullptr ) ) {
                   return false;
                }
                if( !m_result ) {
@@ -141,7 +139,7 @@ namespace tao::pq
                   throw pq::error( "unexpected prepared statement response" );
                }
             }
-            return m_connection->advance_response( m_result, nullptr );
+            return m_connection->complete_response( m_result, nullptr );
          }
 
       public:
@@ -203,7 +201,7 @@ namespace tao::pq
                if( !advance() ) {
                   c->consume_input_impl( m_result.get() );
                   if( !advance() ) {
-                     return { nullptr, &PQclear };
+                     return {};
                   }
                }
             }
@@ -258,7 +256,7 @@ namespace tao::pq
    {
       const auto op = m_operation;
       if( auto response = internal::prepared_operation::active( op ).poll() ) {
-         return pq::result( response.release() );
+         return pq::result( std::move( response ) );
       }
       return std::nullopt;
    }

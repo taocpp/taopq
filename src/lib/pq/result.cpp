@@ -15,6 +15,7 @@
 
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/from_chars.hpp>
+#include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/oid.hpp>
 
 namespace tao::pq
@@ -36,12 +37,12 @@ namespace tao::pq
       }
    }
 
-   result::result( PGresult* pgresult )
-      : m_pgresult( pgresult, &PQclear ),
-        m_columns( PQnfields( pgresult ) ),
-        m_rows( PQntuples( pgresult ) )
+   result::result( internal::native_result pgresult )
+      : m_pgresult( std::move( pgresult ) ),
+        m_columns( PQnfields( m_pgresult.get() ) ),
+        m_rows( PQntuples( m_pgresult.get() ) )
    {
-      switch( PQresultStatus( pgresult ) ) {
+      switch( PQresultStatus( m_pgresult.get() ) ) {
          case PGRES_COMMAND_OK:
          case PGRES_TUPLES_OK:
          case PGRES_SINGLE_TUPLE:
@@ -58,7 +59,7 @@ namespace tao::pq
             std::unreachable();  // LCOV_EXCL_LINE
 
          default:
-            internal::throw_sqlstate( pgresult );
+            internal::throw_sqlstate( m_pgresult.get() );
       }
    }
 

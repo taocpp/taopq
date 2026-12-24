@@ -22,6 +22,7 @@
 #include <tao/pq/connection.hpp>
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/log.hpp>
+#include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/internal/nonblocking_guard.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/isolation_level.hpp>
@@ -438,11 +439,11 @@ namespace tao::pq
          throw pq::connection_error( "connection closed before COMMIT" );
       }
       const auto end = m_connection->operation_deadline();
-      std::unique_ptr< PGresult, decltype( &PQclear ) > result( nullptr, &PQclear );
+      internal::native_result result;
       commit_outcome outcome;
       send_control( statement, end, true );
       try {
-         result = m_connection->get_result( end );
+         result = m_connection->read_native_result( end );
          outcome = classify_commit( result.get() );
       }
       catch( ... ) {
@@ -451,7 +452,7 @@ namespace tao::pq
 
       // A failure while draining the response cannot change the confirmed outcome.
       try {
-         m_connection->consume_empty_result( end );
+         m_connection->expect_response_end( end );
          if( !m_connection->is_idle() ) {
             throw pq::error( "connection not idle after COMMIT" );
          }
@@ -537,9 +538,9 @@ namespace tao::pq
       }
       send_control( statement, end, false );
       try {
-         const auto result = m_connection->get_result( end );
+         const auto result = m_connection->read_native_result( end );
          check_control_result( result.get() );
-         m_connection->consume_empty_result( end );
+         m_connection->expect_response_end( end );
          if( m_connection->transaction_status() != expected ) {
             throw pq::error( "unexpected transaction state after transaction command" );
          }
@@ -561,7 +562,7 @@ namespace tao::pq
          m_connection->m_partial_result.reset();
          // Consume the entire response, including the final null separator.
          // A server error also needs draining before ROLLBACK can be sent.
-         while( const auto result = m_connection->get_result( end ) ) {
+         while( const auto result = m_connection->read_native_result( end ) ) {
             check_drain_result( result.get() );
             m_connection->check_deadline( end );
          }
@@ -629,7 +630,7 @@ namespace tao::pq
          transaction_status m_expected = transaction_status::in_transaction;
          // A savepoint owns its command strings for the lifetime of m_tr.
          const char* m_release = nullptr;
-         std::unique_ptr< PGresult, decltype( &PQclear ) > m_result{ nullptr, &PQclear };
+         native_result m_result;
          std::optional< commit_outcome > m_outcome;
 
          void send( const char* sql )
@@ -688,9 +689,9 @@ namespace tao::pq
                if( m_write ) {
                   m_write = c.flush_impl();
                }
-               std::unique_ptr< PGresult, decltype( &PQclear ) > result( nullptr, &PQclear );
+               native_result result;
                // Process buffered confirmations before attempting another socket read.
-               if( !c.read_result( result, nullptr ) ) {
+               if( !c.read_native_result( result, nullptr ) ) {
                   if( consumed ) {
                      return false;
                   }

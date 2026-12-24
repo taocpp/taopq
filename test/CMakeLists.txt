@@ -48,6 +48,7 @@ taopq_add_tests(unit
   getenv
   log_header
   multiplexed_poll
+  native_result
   parameter_type
   placeholder
   poll

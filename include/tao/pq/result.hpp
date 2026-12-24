@@ -25,6 +25,7 @@
 
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/check_columns.hpp>
+#include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/internal/view_iterator.hpp>
 #include <tao/pq/oid.hpp>
 #include <tao/pq/result_status.hpp>
@@ -61,7 +62,8 @@ namespace tao::pq
       [[nodiscard]] auto index_impl( const char* in_name ) const -> std::size_t;
       [[nodiscard]] auto get_nullable( std::size_t row, std::size_t column ) const -> const char*;
 
-      explicit result( PGresult* pgresult );
+      // Consumes a nonempty native result after protocol accounting is complete.
+      explicit result( internal::native_result pgresult );
 
    public:
       result( const result& ) noexcept = default;

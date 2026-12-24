@@ -209,6 +209,36 @@ namespace
       }
    }
 
+   void check_result_allocation( tao::pq::connection& c )
+   {
+      const auto pl = c.pipeline();
+      pl->send( "SELECT 1" );
+      pl->send( "SELECT 2" );
+      pl->sync();
+
+      // The next allocation after the separator establishes shared result ownership.
+      const auto log = std::make_shared< tao::pq::log >();
+      log->connection.get_result.result = []( const auto&, const PGresult* result ) {
+         if( !result ) {
+            allocations_before_failure = 0;
+         }
+      };
+      c.set_log_handler( log );
+      try {
+         (void)pl->get_result();
+         TEST_FAILED;
+      }
+      catch( const std::bad_alloc& ) {
+         TEST_ASSERT( allocations_before_failure == -1 );
+      }
+      c.reset_log_handler();
+
+      // The first command was consumed even though its public result could not be built.
+      TEST_ASSERT( pl->get_result().as< int >() == 2 );
+      pl->consume_sync();
+      TEST_ASSERT( c.is_idle() );
+   }
+
    void check_pipeline_allocation( tao::pq::connection& c )
    {
       const auto pl = c.pipeline();
@@ -403,6 +433,7 @@ try {
    TEST_ASSERT( pool->snapshot().idle_created_at.size() == 1 );
    check_notice_allocation( *pool->connection() );
    check_parameter_allocation( *pool->connection() );
+   check_result_allocation( *pool->connection() );
    check_pipeline_allocation( *pool->connection() );
    check_transaction_allocation( *pool->connection() );
    return 0;

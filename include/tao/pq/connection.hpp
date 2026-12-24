@@ -35,6 +35,7 @@
 #include <tao/pq/internal/callback_guard.hpp>
 #include <tao/pq/internal/channel_name.hpp>
 #include <tao/pq/internal/identifier.hpp>
+#include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/internal/nonblocking_guard.hpp>
 #include <tao/pq/internal/poll.hpp>
 #include <tao/pq/internal/statement.hpp>
@@ -155,7 +156,7 @@ namespace tao::pq
       // can reserve the protocol across calls, even while libpq reports idle.
       bool m_exclusive_operation = false;
       // The command result can precede a late error and the response separator.
-      std::unique_ptr< PGresult, decltype( &PQclear ) > m_partial_result{ nullptr, &PQclear };
+      internal::native_result m_partial_result;
       PQnoticeReceiver m_default_receiver = nullptr;
       std::shared_ptr< const notice_callback > m_notice_handler;
       mutable std::exception_ptr m_notice_exception;
@@ -370,11 +371,16 @@ namespace tao::pq
       void consume_input_impl( const PGresult* pending = nullptr );
       void dispatch_notifications_impl( notification_delivery mode );
 
-      // Without a deadline pointer, return false instead of waiting. A null result on success is a separator.
-      [[nodiscard]] auto read_result( std::unique_ptr< PGresult, decltype( &PQclear ) >& result, const internal::deadline* end ) -> bool;
-      [[nodiscard]] auto advance_response( std::unique_ptr< PGresult, decltype( &PQclear ) >& result, const internal::deadline* end ) -> bool;
-      [[nodiscard]] auto get_result( const internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
-      [[nodiscard]] auto get_synchronous_result( internal::deadline end, const char* missing ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
+      // With no deadline pointer, return false without changing result if input is needed.
+      // On success, result owns one PGresult or is empty for a response separator.
+      [[nodiscard]] auto read_native_result( internal::native_result& result, const internal::deadline* end ) -> bool;
+      [[nodiscard]] auto read_native_result( internal::deadline end ) -> internal::native_result;
+      [[nodiscard]] auto require_first_result( internal::deadline end, const char* missing ) -> internal::native_result;
+
+      // A late error can replace the provisional result. On false, retain it and resume later.
+      [[nodiscard]] auto complete_response( internal::native_result& result, const internal::deadline* end ) -> bool;
+      [[nodiscard]] auto complete_response( internal::native_result result, internal::deadline end ) -> internal::native_result;
+      void expect_response_end( internal::deadline end );
 
       enum class prepared_command
       {
@@ -386,15 +392,13 @@ namespace tao::pq
       void check_prepared_command( const prepared& id ) const;
       void send_prepared_command( prepared_command command, const prepared& id, const char* statement, const internal::deadline* end = nullptr );
       [[nodiscard]] auto start_prepared_command( prepared_command command, prepared id, const char* statement = nullptr ) -> std::shared_ptr< internal::prepared_operation >;
-      auto execute_prepared_command( prepared_command command, const prepared& id, const char* statement = nullptr ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
+      auto execute_prepared_command( prepared_command command, const prepared& id, const char* statement = nullptr ) -> internal::native_result;
 
       [[nodiscard]] auto ssl_attribute_impl( const char* name ) const -> std::optional< std::string >;
       [[nodiscard]] auto parameter_status_impl( const char* name ) const -> std::optional< std::string >;
       [[nodiscard]] auto password_impl( const char* passwd, const char* user, const char* algorithm ) -> std::string;
-      void finish_response( std::unique_ptr< PGresult, decltype( &PQclear ) >& result, internal::deadline end );
-      void consume_empty_result( const internal::deadline end );
 
-      [[nodiscard]] auto start_copy( result_status expected, internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
+      [[nodiscard]] auto start_copy( result_status expected, internal::deadline end ) -> internal::native_result;
 
       enum class copy_end
       {
@@ -405,7 +409,7 @@ namespace tao::pq
          abort
       };
 
-      [[nodiscard]] auto finish_copy( copy_end action, const internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >;
+      [[nodiscard]] auto finish_copy( copy_end action, const internal::deadline end ) -> internal::native_result;
 
       using copy_buffer = std::unique_ptr< char, decltype( &PQfreemem ) >;
 
@@ -683,12 +687,12 @@ namespace tao::pq
       template< text_type T >
       [[nodiscard]] auto describe( T&& name ) -> result
       {
-         return pq::result( execute_prepared_command( prepared_command::describe, prepared( name ) ).release() );
+         return pq::result( execute_prepared_command( prepared_command::describe, prepared( name ) ) );
       }
 
       [[nodiscard]] auto describe( const prepared& id ) -> result
       {
-         return pq::result( execute_prepared_command( prepared_command::describe, prepared( id ) ).release() );
+         return pq::result( execute_prepared_command( prepared_command::describe, prepared( id ) ) );
       }
 
       template< text_type T >

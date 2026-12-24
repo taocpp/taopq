@@ -79,6 +79,7 @@ A budget of one result or COPY row forces continuations independently of packet 
 The `pipeline_mode` and `nonblocking` tests check that a completed single-row or chunked stream prevents pipeline entry until a regular query clears the mode. They verify that the first pipelined query then returns all rows in one result.
 They also check pipeline ownership, premature sync consumption, consecutive markers, streaming, skipped commands and interleaved blocking and nonblocking reads.
 The `pool_allocation` test fails marker allocation with another synchronization point already queued. It verifies that no native sync was attempted and that both groups can still be completed in order.
+It also fails allocation of the shared result control block after a response separator and checks that the next command and Sync are still readable.
 
 The [multiplexed example](../example/multiplexed/main.cpp) and the `multiplexed_queries` integration test share a [multi-socket polling helper](../example/multiplexed/poll.hpp).
 Run all three related targets with `ctest --preset dev -R '^multiplexed' -V`.
@@ -195,6 +196,28 @@ Transaction and prepared statement attempts reserve the protocol on construction
 Nonblocking COPY acquires exclusive access only after successful submission. If conversion fails first, release the COPY guard without ending an exclusive operation.
 On completion or abandonment, end exclusive access before dropping retained transaction owners under the nonblocking cleanup guard.
 Callback recursion and the decision to avoid blocking during destruction are independent of this reservation.
+
+### Result retrieval and ownership
+
+The [connection I/O implementation](../src/lib/pq/connection_io.cpp) wraps each `PQgetResult()` return value in an [`internal::native_result`](../include/tao/pq/internal/native_result.hpp) inside the `receive()` callback.
+This gives the result an exclusive owner before notice delivery can interrupt the read. Logging and diagnostic functions borrow the pointer only for the duration of the call.
+
+| Operation | Contract |
+| --- | --- |
+| `read_native_result(out, end)` | Read one native result. With a null deadline pointer, `false` means more input is needed and leaves `out` unchanged. On `true`, an empty owner means the response separator was consumed. |
+| `complete_response(result, end)` | Read through the separator. A late `PGRES_FATAL_ERROR` can replace `PGRES_COMMAND_OK` or `PGRES_TUPLES_OK`, for example when a deferred constraint fails. On `false`, the caller retains the current result for the next attempt. |
+| [`read_query_result(result, end)`](../src/lib/pq/transaction_base.cpp) | Consume a saved or initial result, or read the first one. Return rows, chunks and Sync markers immediately. For an incomplete nonblocking read, save any provisional result on the connection and return an empty owner. |
+
+Passing a deadline by value to `read_native_result()` or `complete_response()` selects the blocking overload. The latter consumes the provisional owner and returns the final one.
+If the connection fails during completion, preserve any server error already received so the caller still gets its SQLSTATE and diagnostics.
+Synchronous execution and prepared commands use `require_first_result()` to invalidate the connection if the first read fails or returns a separator. These callers cannot resume the read.
+
+[Transaction control](../src/lib/pq/transaction.cpp) requires a separator immediately after the command result. Blocking commands use `expect_response_end()` and nonblocking attempts check the separator in a separate phase.
+Classify a top-level COMMIT before reading its separator. Losing the connection before confirmation can leave the outcome unknown. A cleanup failure after confirmation invalidates the connection and preserves the confirmed outcome.
+
+Update command accounting before constructing a public [`result`](Result.md#copying-moving-and-assigning-results), since allocating the shared owner or translating a server error can throw.
+The constructor consumes a nonempty native owner. The last shared owner calls `PQclear()`, even if the connection has already been destroyed.
+The [result test](../test/integration/result.cpp) uses libpq events to check native identity and destruction on success and SQL failure.
 
 ### Pipeline accounting
 

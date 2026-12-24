@@ -60,6 +60,19 @@ namespace
       c.set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
    }
 
+   void check_description_lifetime()
+   {
+      auto c = connection::create( internal::test_database() );
+      const auto id = c->prepare( "lookup", "SELECT $1::integer AS answer" );
+      const auto blocking = c->describe( id );
+      const auto polled = complete_attempt( c->describe_start( id ) );
+      c.reset();
+      for( const auto* description : { &blocking, &polled } ) {
+         TEST_ASSERT( description->parameters() == 1 && description->parameter_type( 0 ) == oid::int4 );
+         TEST_ASSERT( description->columns() == 1 && description->name( 0 ) == "answer" );
+      }
+   }
+
    void check_commands( connection& c )
    {
       c.execute( "CREATE TEMP TABLE items (id integer)" );
@@ -284,6 +297,7 @@ namespace
    void run()
    {
       const auto info = internal::test_database();
+      check_description_lifetime();
       check_commands( *connection::create( info ) );
       check_exclusive( *connection::create( info ) );
       check_arguments( *connection::create( info ) );

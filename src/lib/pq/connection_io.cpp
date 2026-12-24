@@ -6,7 +6,6 @@
 
 #include <chrono>
 #include <format>
-#include <memory>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -16,6 +15,7 @@
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/callback_guard.hpp>
 #include <tao/pq/internal/log.hpp>
+#include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/internal/poll.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/internal/statement.hpp>
@@ -256,14 +256,14 @@ namespace tao::pq
       }
    }
 
-   auto connection::get_result( const internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >
+   auto connection::read_native_result( const internal::deadline end ) -> internal::native_result
    {
-      std::unique_ptr< PGresult, decltype( &PQclear ) > result( nullptr, &PQclear );
-      (void)read_result( result, &end );
+      internal::native_result result;
+      (void)read_native_result( result, &end );
       return result;
    }
 
-   auto connection::read_result( std::unique_ptr< PGresult, decltype( &PQclear ) >& result, const internal::deadline* end ) -> bool
+   auto connection::read_native_result( internal::native_result& result, const internal::deadline* end ) -> bool
    {
       if( !end && is_busy_impl() ) {
          dispatch_notifications_impl( notification_delivery::automatic );
@@ -288,7 +288,7 @@ namespace tao::pq
          dispatch_notifications_impl( notification_delivery::automatic );
       }
       result = receive( [ this ] {
-         return std::unique_ptr< PGresult, decltype( &PQclear ) >( PQgetResult( m_pgconn.get() ), &PQclear );
+         return internal::native_result( PQgetResult( m_pgconn.get() ) );
       } );
       logger.result( &events::get_result, *this, result.get() );
       if( !pipelined ) {
@@ -297,11 +297,11 @@ namespace tao::pq
       return true;
    }
 
-   auto connection::get_synchronous_result( const internal::deadline end, const char* missing ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >
+   auto connection::require_first_result( const internal::deadline end, const char* missing ) -> internal::native_result
    {
       // A synchronous caller cannot resume an interrupted read.
       try {
-         auto result = get_result( end );
+         auto result = read_native_result( end );
          if( !result ) {
             throw pq::error( missing );
          }
@@ -313,16 +313,17 @@ namespace tao::pq
       }
    }
 
-   void connection::finish_response( std::unique_ptr< PGresult, decltype( &PQclear ) >& result, const internal::deadline end )
+   auto connection::complete_response( internal::native_result result, const internal::deadline end ) -> internal::native_result
    {
-      (void)advance_response( result, &end );
+      (void)complete_response( result, &end );
+      return result;
    }
 
-   auto connection::advance_response( std::unique_ptr< PGresult, decltype( &PQclear ) >& result, const internal::deadline* end ) -> bool
+   auto connection::complete_response( internal::native_result& result, const internal::deadline* end ) -> bool
    {
       try {
-         std::unique_ptr< PGresult, decltype( &PQclear ) > extra( nullptr, &PQclear );
-         while( read_result( extra, end ) ) {
+         internal::native_result extra;
+         while( read_native_result( extra, end ) ) {
             if( !is_open() ) {
                throw_server_error( result.get() );
                throw_connection_error( "PQgetResult()", extra.get() );
@@ -354,9 +355,9 @@ namespace tao::pq
       }
    }
 
-   void connection::consume_empty_result( const internal::deadline end )
+   void connection::expect_response_end( const internal::deadline end )
    {
-      if( const auto result = connection::get_result( end ) ) {
+      if( const auto result = read_native_result( end ) ) {
          const auto status = PQresultStatus( result.get() );
          throw pq::error( std::format( "unexpected result status: {}", PQresStatus( status ) ) );
       }

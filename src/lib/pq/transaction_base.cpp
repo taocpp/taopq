@@ -16,6 +16,7 @@
 #include <tao/pq/connection.hpp>
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/log.hpp>
+#include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/internal/nonblocking_guard.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/result.hpp>
@@ -108,7 +109,7 @@ namespace tao::pq
       check_pending_result( true );
       const auto end = m_connection->operation_deadline();
       m_connection->check_deadline( end );
-      return pq::result( read_result( std::move( m_connection->m_partial_result ), &end ).release() );
+      return pq::result( read_query_result( std::move( m_connection->m_partial_result ), &end ) );
    }
 
    auto transaction_base::try_get_result() -> std::optional< result >
@@ -119,16 +120,16 @@ namespace tao::pq
       const internal::recursion_guard guard( c->m_nonblocking_read, "recursive nonblocking read" );
       const auto keep_alive = shared_from_this();
       check_pending_result( true );
-      if( auto result = read_result( std::move( c->m_partial_result ), nullptr ) ) {
-         return pq::result( result.release() );
+      if( auto result = read_query_result( std::move( c->m_partial_result ), nullptr ) ) {
+         return pq::result( std::move( result ) );
       }
       return std::nullopt;
    }
 
    auto transaction_base::get_execute_result( const internal::deadline end ) -> result
    {
-      auto result = m_connection->get_synchronous_result( end, "unable to obtain result" );
-      return pq::result( read_result( std::move( result ), &end ).release() );
+      auto result = m_connection->require_first_result( end, "unable to obtain result" );
+      return pq::result( read_query_result( std::move( result ), &end ) );
    }
 
    auto transaction_base::operation_deadline() const -> internal::deadline
@@ -142,14 +143,14 @@ namespace tao::pq
       return m_connection->pipeline_status() != pipeline_status::off;
    }
 
-   auto transaction_base::read_result( native_result result, const internal::deadline* end ) -> native_result
+   auto transaction_base::read_query_result( internal::native_result result, const internal::deadline* end ) -> internal::native_result
    {
       if( !m_connection->is_open() ) {
          m_connection->invalidate();
          throw pq::connection_error( "connection closed before reading result" );
       }
       if( !result ) {
-         if( !m_connection->read_result( result, end ) ) {
+         if( !m_connection->read_native_result( result, end ) ) {
             return result;
          }
          if( !result ) {
@@ -185,9 +186,9 @@ namespace tao::pq
             return result;
 
          default:
-            if( !m_connection->advance_response( result, end ) ) {
+            if( !m_connection->complete_response( result, end ) ) {
                m_connection->m_partial_result = std::move( result );
-               return { nullptr, &PQclear };
+               return {};
             }
       }
 
@@ -214,7 +215,7 @@ namespace tao::pq
 
       const auto end = m_connection->operation_deadline();
       m_connection->check_deadline( end );
-      const auto result = read_result( { nullptr, &PQclear }, &end );
+      const auto result = read_query_result( {}, &end );
       const auto status = PQresultStatus( result.get() );
       if( status == PGRES_FATAL_ERROR ) {
          internal::throw_sqlstate( result.get() );

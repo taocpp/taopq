@@ -16,6 +16,7 @@
 
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/log.hpp>
+#include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/internal/poll.hpp>
 #include <tao/pq/result_status.hpp>
 
@@ -25,11 +26,11 @@ namespace tao::pq
 {
    using events = log::connection_t;
 
-   auto connection::start_copy( const result_status expected, const internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >
+   auto connection::start_copy( const result_status expected, const internal::deadline end ) -> internal::native_result
    {
-      std::unique_ptr< PGresult, decltype( &PQclear ) > result( nullptr, &PQclear );
+      internal::native_result result;
       try {
-         result = get_result( end );
+         result = read_native_result( end );
          if( !result ) {
             throw pq::error( "missing COPY response" );
          }
@@ -44,7 +45,7 @@ namespace tao::pq
             static_cast< void >( finish_copy( copy_end::cancel, end ) );
          }
          else {
-            finish_response( result, end );
+            result = complete_response( std::move( result ), end );
          }
       }
       catch( ... ) {
@@ -66,7 +67,7 @@ namespace tao::pq
       }
    }
 
-   auto connection::finish_copy( const copy_end action, const internal::deadline end ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >
+   auto connection::finish_copy( const copy_end action, const internal::deadline end ) -> internal::native_result
    {
       if( is_idle() ) {
          throw pq::error( "COPY already ended" );
@@ -95,12 +96,11 @@ namespace tao::pq
                break;
          }
 
-         auto result = get_result( end );
+         auto result = read_native_result( end );
          if( !result || ( PQresultStatus( result.get() ) != PGRES_COMMAND_OK && PQresultStatus( result.get() ) != PGRES_FATAL_ERROR ) ) {
             throw pq::error( "missing or unexpected COPY result" );
          }
-         finish_response( result, end );
-         return result;
+         return complete_response( std::move( result ), end );
       }
       catch( ... ) {
          // Only a fully consumed response leaves the connection safe to reuse.

@@ -18,6 +18,7 @@
 
 #include <tao/pq/internal/callback_guard.hpp>
 #include <tao/pq/internal/gen.hpp>
+#include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/internal/nonblocking_guard.hpp>
 #include <tao/pq/internal/parameter_traits_helper.hpp>
 #include <tao/pq/internal/poll.hpp>
@@ -86,11 +87,11 @@ namespace tao::pq
          }
       }
 
-      using native_result = std::unique_ptr< PGresult, decltype( &PQclear ) >;
-
       void check_order() const;
       void check_pending_result( bool allow_sync ) const;
-      [[nodiscard]] auto read_result( native_result result, const internal::deadline* end ) -> native_result;
+
+      // Consume a saved or initial result. Only an incomplete nonblocking read returns an empty owner.
+      [[nodiscard]] auto read_query_result( internal::native_result result, const internal::deadline* end ) -> internal::native_result;
 
       void send_params( const internal::statement statement,
                         const int n_params,

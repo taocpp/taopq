@@ -18,6 +18,8 @@
 #include <utility>
 #include <vector>
 
+#include <libpq-events.h>
+
 #include <tao/pq.hpp>
 
 namespace example
@@ -212,6 +214,44 @@ namespace
       check_exception< std::out_of_range >( [ & ] { return row.slice( 0, 1 )[ 1 ].view(); } );
    }
 
+   void check_native_ownership()
+   {
+      struct events
+      {
+         const PGresult* current = nullptr;
+         int destroyed = 0;
+      } observed;
+      const auto track = []( const PGEventId id, void* info, void* data ) noexcept {
+         auto& state = *static_cast< events* >( data );
+         if( id == PGEVT_RESULTCREATE ) {
+            state.current = static_cast< PGEventResultCreate* >( info )->result;
+         }
+         else if( id == PGEVT_RESULTDESTROY ) {
+            state.current = nullptr;
+            ++state.destroyed;
+         }
+         return 1;
+      };
+
+      std::optional< tao::pq::result > retained;
+      {
+         const auto connection = tao::pq::connection::create( tao::pq::internal::test_database() );
+         TEST_ASSERT( PQregisterEventProc( connection->underlying_raw_ptr(), track, "ownership", &observed ) );
+         const auto tr = connection->direct();
+         tr->send( "SELECT 1/0" );
+         check_exception< tao::pq::division_by_zero >( [ & ] { return tr->get_result(); } );
+         TEST_ASSERT( !observed.current && observed.destroyed == 1 );
+
+         const auto result = tr->execute( "SELECT 42" );
+         TEST_ASSERT( observed.current && result.underlying_raw_ptr() == observed.current );
+         retained = result;
+      }
+      TEST_ASSERT( observed.destroyed == 1 && retained->underlying_raw_ptr() == observed.current );
+      TEST_ASSERT( retained->as< int >() == 42 );
+      retained.reset();
+      TEST_ASSERT( !observed.current && observed.destroyed == 2 );
+   }
+
    void check_assignment( tao::pq::connection& connection )
    {
       using tao::pq::result;
@@ -278,6 +318,7 @@ namespace
 
    void run()
    {
+      check_native_ownership();
       const auto connection = tao::pq::connection::create( tao::pq::internal::test_database() );
       check_empty_results( *connection );
       check_assertions( *connection );
