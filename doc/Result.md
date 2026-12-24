@@ -603,6 +603,18 @@ The same C++ type also represents table and [large object](Large-Object.md) iden
 `oid::invalid` is zero. `oid::oid` identifies PostgreSQL's SQL type `oid`.
 You can [bind an identifier](Parameter-Type-Conversion.md#object-identifier-parameters) and [read it back](Result-Type-Conversion.md#object-identifier-results) directly, including identifiers without a named constant.
 
+Stream insertion, `std::format` and `std::format_to` format an OID as an unsigned integer, with decimal output by default.
+An OID alone cannot tell you whether it identifies a type, a table or a large object. Formatting preserves the numeric value in every case and performs no catalog lookup.
+Include `<tao/pq/oid.hpp>` or `<tao/pq.hpp>` to use standard integer format specifications and stream manipulators.
+
+```c++
+using tao::pq::oid;
+const auto ids = std::format( "{}, {}, {}", oid::invalid, oid::int4,
+                              static_cast< oid >( 123456 ) );  // "0, 23, 123456"
+const auto padded = std::format( "{:06}", oid::int4 );  // "000023"
+std::cout << std::hex << std::showbase << oid::int4;  // 0x17
+```
+
 ```c++
 const auto rows = connection->execute( "SELECT ARRAY[1, 2, 3]" );
 if( rows.type( 0 ) == tao::pq::oid::int4_array ) {

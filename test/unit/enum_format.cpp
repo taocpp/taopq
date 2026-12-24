@@ -2,6 +2,19 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include <tao/pq/oid.hpp>
+
+#include <format>
+#include <ostream>
+#include <type_traits>
+
+// Check oid.hpp before another enum header can provide formatting support.
+static_assert( std::is_default_constructible_v< std::formatter< tao::pq::oid > > );
+#ifdef __cpp_lib_format_ranges
+static_assert( std::formattable< tao::pq::oid, char > );
+#endif
+static_assert( requires( std::ostream& out, tao::pq::oid id ) { out << id; } );
+
 #include <tao/pq/copy_read_status.hpp>
 #include <tao/pq/session_reset.hpp>
 
@@ -9,16 +22,17 @@
 #include "utils/run.hpp"
 
 #include <cstdint>
-#include <format>
+#include <ios>
+#include <iterator>
+#include <limits>
 #include <sstream>
+#include <string>
 #include <string_view>
-#include <type_traits>
 
 namespace
 {
    void check( const auto value, const std::string_view expected )
    {
-      static_assert( std::is_same_v< std::underlying_type_t< decltype( value ) >, std::uint8_t > );
       TEST_ASSERT( std::format( "{}", value ) == expected );
       std::ostringstream stream;
       stream << value;
@@ -28,6 +42,8 @@ namespace
    void run()
    {
       using namespace tao::pq;
+      static_assert( std::is_same_v< std::underlying_type_t< session_reset >, std::uint8_t > );
+      static_assert( std::is_same_v< std::underlying_type_t< copy_read_status >, std::uint8_t > );
       check( session_reset::preserve, "preserve" );
       check( session_reset::discard_all, "discard_all" );
       check( static_cast< session_reset >( 255 ), "<unknown>" );
@@ -35,6 +51,25 @@ namespace
       check( copy_read_status::row, "row" );
       check( copy_read_status::done, "done" );
       check( static_cast< copy_read_status >( 255 ), "<unknown>" );
+
+      static_assert( std::is_same_v< decltype( taopq_format_as( oid::int4 ) ), Oid > );
+      static_assert( noexcept( taopq_format_as( oid::int4 ) ) );
+      static_assert( taopq_format_as( oid::int4 ) == 23 );
+      check( oid::invalid, "0" );
+      check( oid::int4, "23" );
+      check( oid::oid, "26" );
+      check( oid::uuid, "2950" );
+      check( static_cast< oid >( 123456 ), "123456" );
+      check( static_cast< oid >( std::numeric_limits< Oid >::max() ), "4294967295" );
+
+      TEST_ASSERT( std::format( "{:06}", oid::int4 ) == "000023" );
+      TEST_ASSERT( std::format( "{:>8}", oid::int4 ) == "      23" );
+      std::string text;
+      std::format_to( std::back_inserter( text ), "{:#x}", oid::int4 );
+      TEST_ASSERT( text == "0x17" );
+      std::ostringstream stream;
+      stream << std::hex << std::showbase << oid::int4;
+      TEST_ASSERT( stream.str() == "0x17" );
    }
 
 }  // namespace

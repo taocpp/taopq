@@ -5,7 +5,11 @@
 #ifndef TAO_PQ_OID_HPP
 #define TAO_PQ_OID_HPP
 
+#include <utility>
+
 #include <libpq-fe.h>
+
+#include <tao/pq/internal/format_as.hpp>
 
 namespace tao::pq
 {
@@ -105,6 +109,11 @@ namespace tao::pq
       datemultirange_array = 6155,
       int8multirange_array = 6157
    };
+
+   [[nodiscard]] constexpr auto taopq_format_as( const oid value ) noexcept -> Oid
+   {
+      return std::to_underlying( value );
+   }
 
 }  // namespace tao::pq
 
