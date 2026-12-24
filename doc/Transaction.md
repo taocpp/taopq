@@ -39,10 +39,16 @@ namespace tao::pq
          -> std::shared_ptr< pq::connection >;
    };
 
-   class transaction
+   class transaction final
       : public transaction_base
    {
    public:
+      ~transaction() override;
+      transaction( const transaction& ) = delete;
+      transaction( transaction&& ) = delete;
+      void operator=( const transaction& ) = delete;
+      void operator=( transaction&& ) = delete;
+
       // create transactions
       auto subtransaction()
          -> std::shared_ptr< transaction >;
@@ -69,14 +75,13 @@ Both `transaction` and `pipeline` publicly inherit `transaction_base`. Use a `tr
 On a non-const object, `shared_from_this()` returns a `std::shared_ptr<transaction_base>` sharing ownership of the same object. The const overload returns a `std::shared_ptr<const transaction_base>`.
 Keep the original typed pointer for transaction control or pipeline operations.
 
-taoPQ controls construction and transaction ordering. Applications cannot construct their own derived transactions, and `pipeline` is final.
+taoPQ controls construction and transaction ordering. Both `transaction` and `pipeline` are final.
 To add behavior, wrap a factory-provided handle or pass a reference to a helper function.
 
 ## Creating Transactions
 
-In taoPQ, you create a top-level transaction from a connection; the relevant methods are described in the [Connection](Connection.md) chapter.
-In short, you create a normal transaction with the connection's `transaction()`-method or a "direct transaction" with the connection's `direct()`-method.
-Both return a shared pointer to a `tao::pq::transaction`-derived object.
+Call [`connection->transaction()`](Connection.md#creating-transactions) to start a top-level database transaction or `connection->direct()` to use [autocommit](#direct-transactions).
+Both return a `std::shared_ptr<tao::pq::transaction>`. Copying the pointer shares ownership of the same transaction and its connection.
 
 From any transaction, you can create a subtransaction by calling the `subtransaction()`-method.
 
@@ -85,9 +90,8 @@ auto tao::pq::transaction::subtransaction()
    -> std::shared_ptr< tao::pq::transaction >;
 ```
 
-It returns another `tao::pq::transaction`-derived object, from which you may create further nested subtransactions if needed.
-
-Within a database transaction, taoPQ creates a savepoint for each nested subtransaction.
+A child of a direct transaction starts a top-level database transaction. Committing or rolling back that child returns control to the direct transaction.
+Within a database transaction, each call to `subtransaction()` creates a savepoint. You can nest savepoints by calling `subtransaction()` on the child.
 In SQL logs you will see names such as `"TAOPQ_1"` and `"TAOPQ_2"`. The same name identifies the savepoint when taoPQ rolls back to it or releases it.
 Each connection has its own sequence, which continues across transactions and when the connection returns to a pool.
 If this sequence is exhausted, creating a nested subtransaction throws `tao::pq::error` before sending the savepoint command.
@@ -100,10 +104,11 @@ They reject an existing transaction opened with manual `BEGIN`. Creating a savep
 Finish reading any pending results and exit pipeline mode before starting either kind of transaction.
 
 An invalid state on an open connection throws `std::logic_error` before sending SQL. A closed connection raises `tao::pq::connection_error`.
-If a precondition fails or local preparation throws (for example, while allocating savepoint commands), the previous transaction remains current and any pending results remain available.
+taoPQ prepares both rollback and release commands before registering a savepoint or sending SQL.
+If a precondition fails or local preparation throws, the previous transaction remains current and any pending results remain available.
 
 Once taoPQ attempts to send `START TRANSACTION` or `SAVEPOINT`, it requires a successful command result, the end of the response and the expected transaction state.
-If any step fails, taoPQ closes the connection and propagates the original exception. No transaction object is returned.
+If any step fails, taoPQ closes the connection and propagates the original exception. No transaction object is returned and no rollback is attempted for an unconfirmed start.
 An existing parent then refers to a closed connection. The pool discards the connection on return.
 
 ## Nonblocking Transaction Control
@@ -705,17 +710,18 @@ If the absolute deadline has already passed, rollback requiring server work clos
 
 ## Transaction Ordering
 
-Any transaction created via taoPQ is registered in the connection object as the currently active transaction.
-At any given time, a connection can have only a single active transaction.
+Each connection tracks one current transaction at a time.
+An unfinished child keeps its parent alive. When the child finishes, taoPQ restores the parent as current before releasing the child's references to the parent and the connection.
+Keeping a finished child alive therefore retains neither the parent nor the connection.
 Commit or roll back the innermost subtransaction before using its parent again.
 If you attempt to use a transaction in the wrong order, taoPQ will detect this and throw an appropriate `std::logic_error` exception.
 An out-of-order call to `commit()` or `rollback()` leaves the active transaction and its parents unchanged.
 Both calls throw `std::logic_error` while pipeline mode is active, including on direct transactions.
 For a database transaction or savepoint, they also reject an attempt to finish after a manual command has already ended the database transaction.
 
-:point_up: Note that the correct order depends on the *logical* lifetime of transactions.
-The logical lifetime ends when the object is destroyed or an explicit commit or rollback proceeds past its precondition checks.
-Rejecting an operation at a precondition check leaves the transaction registered.
+A failed precondition or a [deadline that expires before commit submission](#committing-a-transaction) leaves the transaction current.
+Once a transaction finishes, its `connection()` returns an empty pointer. If finishing a child closed the connection, the restored parent refers to that closed connection.
+
 ### Transaction destruction
 
 When the last owner releases an unfinished database transaction or savepoint, its creation method determines the cleanup, including during exception unwinding.

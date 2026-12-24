@@ -197,10 +197,10 @@ namespace
       not_idle
    };
 
-   void check_cleanup_failure( const std::string& info, const bool aborted, const cleanup_fault fault )
+   void check_cleanup_failure( const std::string& info, const bool aborted, const cleanup_fault fault, const bool with_parent )
    {
       const auto conn = connection::create( info );
-      const auto tr = conn->transaction();
+      const auto tr = with_parent ? conn->direct()->subtransaction() : conn->transaction();
       if( aborted ) {
          TEST_THROWS( tr->execute( "SELECT 1 / 0" ) );
       }
@@ -271,9 +271,11 @@ namespace
       check_server_error( info, "40003" );
       check_server_error( info, "40001" );
       check_server_error( info, "ZZ999" );
-      check_cleanup_failure( info, false, cleanup_fault::extra_result );
-      check_cleanup_failure( info, true, cleanup_fault::extra_result );
-      check_cleanup_failure( info, false, cleanup_fault::not_idle );
+      for( const bool with_parent : { false, true } ) {
+         check_cleanup_failure( info, false, cleanup_fault::extra_result, with_parent );
+         check_cleanup_failure( info, true, cleanup_fault::extra_result, with_parent );
+         check_cleanup_failure( info, false, cleanup_fault::not_idle, with_parent );
+      }
    }
 }  // namespace
 

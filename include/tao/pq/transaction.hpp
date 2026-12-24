@@ -5,14 +5,15 @@
 #ifndef TAO_PQ_TRANSACTION_HPP
 #define TAO_PQ_TRANSACTION_HPP
 
+#include <cstdint>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
-#include <libpq-fe.h>
-
+#include <tao/pq/access_mode.hpp>
 #include <tao/pq/internal/statement.hpp>
+#include <tao/pq/isolation_level.hpp>
 #include <tao/pq/parameter.hpp>
 #include <tao/pq/result.hpp>
 #include <tao/pq/statement_type.hpp>
@@ -24,28 +25,65 @@ namespace tao::pq
 {
    class pipeline;
 
-   class transaction
+   class transaction final
       : public transaction_base
    {
    private:
       friend class connection;
-      friend class transaction_attempt;
       friend class internal::transaction_operation;
       friend class connection_pool;
       friend class large_object;
       friend class table_reader;
       friend class table_writer;
 
-      [[nodiscard]] static auto acquire_guard( const std::shared_ptr< transaction >& parent ) -> std::shared_ptr< transaction >;
-      bool m_managed = false;
-      bool m_rollback_on_destruction = true;
+      enum class kind : std::uint8_t
+      {
+         direct,
+         top_level,
+         savepoint,
+         copy_guard
+      };
 
+      enum class cleanup_policy : std::uint8_t
+      {
+         detach,
+         rollback,
+         abandon
+      };
+
+      struct savepoint_commands;
+      struct finish_commands;
+
+      const kind m_kind;
+      cleanup_policy m_cleanup = cleanup_policy::detach;
+      bool m_managed = false;
+      std::shared_ptr< transaction > m_previous;
+      std::unique_ptr< savepoint_commands > m_savepoint;
+
+      class private_key final
+      {
+         private_key() = default;
+         friend class transaction;
+      };
+
+      static void check_root( const pq::connection& c );
+      static void check_start( const pq::connection& c, transaction_status expected );
+      [[nodiscard]] static auto make_direct( const std::shared_ptr< pq::connection >& c ) -> std::shared_ptr< transaction >;
+      [[nodiscard]] static auto make_top_level( const std::shared_ptr< pq::connection >& c, isolation_level il, access_mode am, std::string& statement ) -> std::shared_ptr< transaction >;
+      [[nodiscard]] auto make_child( std::string& statement ) -> std::shared_ptr< transaction >;
+      [[nodiscard]] static auto acquire_guard( const std::shared_ptr< transaction >& parent ) -> std::shared_ptr< transaction >;
+
+      void start( const char* statement );
+      void reset() noexcept;
       void check_finish() const;
       void check_commit() const;
-      [[nodiscard]] auto make_child( std::string& statement ) -> std::shared_ptr< transaction >;
+      [[nodiscard]] auto commands( bool commit ) const noexcept -> finish_commands;
+      void commit_top_level( const char* statement );
       void rollback_impl();
+      void rollback_in_dtor() noexcept;
       [[noreturn]] void throw_commit_unknown();
       void send_control( const char* statement, internal::deadline end, bool commit );
+      void execute_control( const char* statement, internal::deadline end, transaction_status expected );
 
       template< parameter_type... As >
       auto execute_impl( const internal::statement statement, As&&... as ) -> result
@@ -58,42 +96,15 @@ namespace tao::pq
          return get_execute_result( end );
       }
 
-      class root_transaction_base;
-      class autocommit_transaction;
-      class top_level_transaction;
-      class subtransaction_base;
-      class top_level_subtransaction;
-      class nested_subtransaction;
-      class transaction_guard;
-
-      explicit transaction( const std::shared_ptr< pq::connection >& c ) noexcept
-         : transaction_base( c )
-      {}
-
-      [[nodiscard]] virtual auto v_is_direct() const noexcept -> bool = 0;
-
-      struct savepoint_commands
-      {
-         const char* release = nullptr;
-         const char* rollback = nullptr;
-      };
-
-      [[nodiscard]] virtual auto v_savepoint() const noexcept -> savepoint_commands
-      {
-         return {};
-      }
-
-      virtual void v_commit() = 0;
-      virtual void v_rollback( internal::deadline end ) = 0;
-
-      virtual void v_reset() noexcept = 0;
-
-      void check_start( transaction_status expected ) const;
-      void execute_control( const char* statement, internal::deadline end, transaction_status expected );
-      void commit_top_level();
-      void rollback_in_dtor() noexcept;
-
    public:
+      transaction( private_key, const std::shared_ptr< pq::connection >& c, kind type, std::shared_ptr< transaction > previous, std::unique_ptr< savepoint_commands > savepoint ) noexcept;
+      ~transaction() override;
+
+      transaction( const transaction& ) = delete;
+      transaction( transaction&& ) = delete;
+      void operator=( const transaction& ) = delete;
+      void operator=( transaction&& ) = delete;
+
       [[nodiscard]] auto subtransaction() -> std::shared_ptr< transaction >;
       [[nodiscard]] auto pipeline() -> std::shared_ptr< pq::pipeline >;
 

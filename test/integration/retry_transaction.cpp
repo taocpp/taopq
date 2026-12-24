@@ -94,6 +94,19 @@ namespace
            } } );
       TEST_ASSERT( *value == 3 && attempts == 3 && retries == 2 );
 
+      // Keeping a finished child must not keep the managed transaction alive.
+      handle child;
+      attempts = 0;
+      c.retry_transaction( [ & ]( const handle& tr ) {
+         child = tr->subtransaction();
+         child->commit();
+         TEST_ASSERT( !child->connection() && tr.use_count() == 1 );
+         if( ++attempts == 1 ) {
+            tr->execute( fail );
+         }
+      } );
+      TEST_ASSERT( attempts == 2 && c.is_idle() );
+
       // Changing the caller's options cannot alter an active retry loop.
       transaction_retry_options options{ .max_attempts = 2, .on_retry = [ & ]( auto, const auto& ) { ++retries; } };
       attempts = retries = 0;

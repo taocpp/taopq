@@ -245,13 +245,18 @@ namespace
    {
       // Fail each allocation up to the send, including preparation of cleanup SQL.
       const auto log = std::make_shared< tao::pq::log >();
-      const auto stop = []( const auto&... ) { allocations_before_failure = -1; };
+      int submissions = 0;
+      const auto stop = [ & ]( const auto&... ) {
+         allocations_before_failure = -1;
+         ++submissions;
+      };
       log->connection.send_query.before = stop;
       log->connection.send_prepare.before = stop;
       log->connection.send_describe_prepared.before = stop;
       log->connection.send_close_prepared.before = stop;
       c.set_log_handler( log );
       const auto construct = [ & ]( const auto& create, const auto expected ) {
+         const auto before = submissions;
          for( int i = 0;; ++i ) {
             allocations_before_failure = i;
             try {
@@ -259,12 +264,18 @@ namespace
             }
             catch( const std::bad_alloc& ) {
                TEST_ASSERT( allocations_before_failure == -1 );
+               TEST_ASSERT( submissions == before );
                TEST_ASSERT( c.transaction_status() == expected );
             }
          }
       };
-      const auto parent = construct( [ & ] { return c.transaction( tao::pq::isolation_level::serializable ); }, tao::pq::transaction_status::idle );
       using tao::pq::internal::complete_attempt;
+      const auto direct = construct( [ & ] { return c.direct(); }, tao::pq::transaction_status::idle );
+      allocations_before_failure = -1;  // direct() sends no SQL.
+      construct( [ & ] { return direct->subtransaction(); }, tao::pq::transaction_status::idle )->rollback();
+      complete_attempt( construct( [ & ] { return direct->subtransaction_start(); }, tao::pq::transaction_status::idle ) )->commit();
+      direct->commit();
+      const auto parent = construct( [ & ] { return c.transaction( tao::pq::isolation_level::serializable ); }, tao::pq::transaction_status::idle );
       const auto id = complete_attempt( construct( [ & ] { return c.prepare_start( "a_long_prepared_statement_name", "SELECT $1::integer AS a_long_column_name" ); }, tao::pq::transaction_status::in_transaction ) );
       TEST_ASSERT( complete_attempt( construct( [ & ] { return c.describe_start( id ); }, tao::pq::transaction_status::in_transaction ) ).parameters() == 1 );
       complete_attempt( construct( [ & ] { return c.deallocate_start( id ); }, tao::pq::transaction_status::in_transaction ) );

@@ -221,6 +221,38 @@ namespace
       TEST_ASSERT( c.pipeline_status() == pipeline_status::off );
    }
 
+   void check_child_lifetime( connection& c )
+   {
+      auto parent = c.transaction();
+      const std::weak_ptr weak_parent = parent;
+      std::shared_ptr< transaction > child;
+      std::string events;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.send_query.before = [ & ]( const auto&, std::string_view sql, const auto&... ) {
+         if( sql.starts_with( "SAVEPOINT" ) ) {
+            parent.reset();
+            TEST_ASSERT( !weak_parent.expired() );
+            events += 'S';
+         }
+         else if( sql.starts_with( "RELEASE" ) ) {
+            child.reset();
+            TEST_ASSERT( !weak_parent.expired() );
+            events += 'R';
+         }
+         else {
+            TEST_ASSERT( sql == "ROLLBACK TRANSACTION" );
+            events += 'B';
+         }
+      };
+      c.set_log_handler( logger );
+      child = parent->subtransaction();
+      TEST_ASSERT( !parent && !weak_parent.expired() );
+      child->commit();
+      c.reset_log_handler();
+      TEST_ASSERT( !child && weak_parent.expired() && events == "SRB" );
+      TEST_ASSERT( c.execute( "SELECT 42" ).as< int >() == 42 );
+   }
+
    void check_lifetimes( connection_pool& pool )
    {
       {
@@ -399,6 +431,7 @@ namespace
       check_polling( *c, *connection::create( info ) );
       check_conversion( *c );
       check_pipeline( *c );
+      check_child_lifetime( *c );
       check_lifetimes( *connection_pool::create( info ) );
       check_nonblocking_cleanup( *connection_pool::create( info ), *c );
    }

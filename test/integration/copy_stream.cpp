@@ -252,7 +252,14 @@ namespace
    void check_start_failure( connection& c )
    {
       auto tr = c.transaction();
+      const auto child = tr->subtransaction();
+      expect< std::runtime_error >( [ & ] { const table_reader reader( child, "SELECT $1::integer", bad_value{} ); } );
+      expect< std::runtime_error >( [ & ] { const table_writer writer( child, "SELECT $1::integer", bad_value{} ); } );
+      TEST_ASSERT( child->execute( "SELECT 42" ).as< int >() == 42 );
       forbid_wait( c );
+      expect< std::runtime_error >( [ & ] { return table_reader::start( child, "SELECT $1::integer", bad_value{} ); } );
+      expect< std::runtime_error >( [ & ] { return table_writer::start( child, "SELECT $1::integer", bad_value{} ); } );
+      TEST_ASSERT( complete_attempt( child->rollback_start() ) );
       expect< std::runtime_error >( [ & ] { return table_reader::start( tr, "SELECT $1::integer", bad_value{} ); } );
       TEST_ASSERT( c.is_open() && tr );
       expect< std::runtime_error >( [ & ] { return table_reader::start( tr, "SELECT $1::integer", release_parent{ tr } ); } );

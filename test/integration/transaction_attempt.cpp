@@ -150,10 +150,11 @@ namespace
       TEST_ASSERT( !c.is_open() );
    }
 
-   void check_commit( connection& c, const bool rejection, const bool extra )
+   void check_commit( connection& c, const bool rejection, const bool extra, const bool with_parent )
    {
       c.execute( "CREATE TEMP TABLE deferred_test (id integer UNIQUE DEFERRABLE INITIALLY DEFERRED)" );
-      const auto tr = complete_attempt( c.transaction_start() );
+      const auto direct = with_parent ? c.direct() : nullptr;
+      const auto tr = complete_attempt( direct ? direct->subtransaction_start() : c.transaction_start() );
       if( rejection ) {
          tr->execute( "INSERT INTO deferred_test VALUES (1), (1)" );
       }
@@ -182,6 +183,9 @@ namespace
       }
       inactive( attempt );
       TEST_ASSERT( !tr->connection() && cleanup == extra && c.is_idle() == !extra );
+      if( direct ) {
+         TEST_ASSERT( direct->commit_start().poll() );
+      }
       c.reset_log_handler();
    }
 
@@ -470,11 +474,11 @@ namespace
       c.reset_log_handler();
    }
 
-   void check_parent_release( connection& c, const bool synchronous )
+   void check_parent_release( connection& c, const bool synchronous_parent, const bool synchronous_child )
    {
-      auto parent = synchronous ? c.transaction() : complete_attempt( c.transaction_start() );
+      auto parent = synchronous_parent ? c.transaction() : complete_attempt( c.transaction_start() );
+      const auto child = synchronous_child ? parent->subtransaction() : complete_attempt( parent->subtransaction_start() );
       forbid_wait( c );
-      const auto child = complete_attempt( parent->subtransaction_start() );
       const auto logger = std::make_shared< tao::pq::log >();
       int abandoned = 0;
       logger->transaction.abandoned = [ & ]( const auto& ) { ++abandoned; };
@@ -492,7 +496,8 @@ namespace
       check_direct( *connection::create( info ) );
       for( const bool rejection : { false, true } ) {
          for( const bool extra : { false, true } ) {
-            check_commit( *connection::create( info ), rejection, extra );
+            check_commit( *connection::create( info ), rejection, extra, false );
+            check_commit( *connection::create( info ), rejection, extra, true );
          }
       }
       check_start_failure( *connection::create( info ) );
@@ -511,8 +516,10 @@ namespace
       check_explicit_finish( *connection::create( info ) );
       check_child_abandonment( *connection::create( info ), false );
       check_child_abandonment( *connection::create( info ), true );
-      check_parent_release( *connection::create( info ), false );
-      check_parent_release( *connection::create( info ), true );
+      for( const bool synchronous_parent : { false, true } ) {
+         check_parent_release( *connection::create( info ), synchronous_parent, false );
+         check_parent_release( *connection::create( info ), synchronous_parent, true );
+      }
       check_savepoint_failure( *connection::create( info ) );
       for( const auto outcome : { confirmation::abandon, confirmation::success, confirmation::rejection } ) {
          check_confirmation( *connection::create( info ), *connection::create( info ), outcome );

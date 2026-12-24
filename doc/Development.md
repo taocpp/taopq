@@ -54,7 +54,7 @@ ctest --test-dir build/unit -C Debug --parallel 4 --output-on-failure --no-tests
 
 The `pool_allocation` integration test injects allocation failures while opening, returning and inspecting real pooled connections. It uses the same dedicated database as the other integration tests.
 It checks that failed additions and copy assignments preserve existing connection parameters and that failed structured connection attempts release pool reservations.
-It also fails allocations during transaction and savepoint construction up to the send callback. The connection must remain idle or the parent transaction must remain usable.
+It also fails allocations during construction of direct transactions, top-level transactions and savepoints up to the send callback. A failed allocation must send no SQL and leave the connection idle or the parent transaction usable.
 It fails successive notice capture allocations and checks that the command succeeds and `take_notice_exception()` reports the failure.
 For dynamic parameters it fails successive allocations in `bind()`, `reset()` and `bind_placeholders()`, including allocation of the SQL string, and executes the original bindings after each failure.
 The `placeholder` unit test checks compile-time constraints, numbering and range limits. The `parameter` integration test executes generated SQL with repeated positions, multi-row inserts, optional multi-column values and aliased lists.
@@ -65,6 +65,7 @@ It waits for the `PgSleep` wait event before dispatching cancellation and requir
 
 The `callback_reentrancy` test attempts rollback from a send logger and checks that the insert stays in its original transaction.
 It exercises polling callback replacement, parameter conversion, cross-connection operations, and owner release during submission, pipeline operations and pool checkout.
+It drops the caller's parent and child handles from the savepoint and release callbacks and checks that automatic rollback of the parent runs in the correct order.
 Another session holds an advisory lock while a send logger releases the transaction. The test forbids synchronous polling and rollback SQL and checks abandonment, pool capacity and exception propagation during failed conversion.
 
 The `nonblocking` test fails if the connection polling callback runs during externally driven retrieval.
@@ -111,6 +112,7 @@ One case uses a second connection to terminate its own blocked test backend. The
 The `retry_transaction` test creates a serialization conflict by committing a competing update between the first read and write.
 It checks that the next attempt sees a fresh snapshot and uses a deferred constraint trigger to reject a commit.
 It also injects rollback and commit cleanup failures, verifies pool release before retry callbacks and checks callable constraints at compile time.
+It keeps a finished child across a retry to check that the child releases its managed parent.
 The timed cases exercise a retry inside a pool initializer, deadline restoration, and expiry during pool return and backoff. They inspect nested SQL diagnostics and wait until the deadline at the final response separator to check confirmed commit and attempt exhaustion.
 
 The `prepared_attempt` test drives preparation, description and deallocation with an external socket wait. It checks SQL errors, exclusive access, callback lifetimes, pool return and abandonment.
@@ -125,7 +127,9 @@ The `pool_allocation` test also checks allocation failures before nonblocking st
 The `cursor` test exercises [PostgreSQL cursors](Transaction.md#postgresql-cursors) with bound parameters, interleaved queries, early close, transaction cleanup, savepoint rollback and `WITH HOLD`.
 The `nonblocking` test also drives cursor commands through `send()` and `try_get_result()` with blocking waits disabled.
 
-The `transaction` test injects polling failures and alters libpq responses to check that failed transaction commands close the connection.
+The `transaction` test compares the SQL for top-level transactions started from a connection and from a direct transaction.
+It injects polling failures and alters libpq responses to check that failed transaction commands close the connection.
+The `commit` and `transaction_attempt` tests check that both ways of starting a transaction preserve confirmed commit outcomes through cleanup failures.
 The `sqlstate` test checks C++ source locations for manually constructed exceptions, SQLSTATE dispatch and fallback errors.
 The `exception`, `sql_diagnostics` and `commit` tests check the reported origins of query, COPY and nested commit failures.
 
@@ -133,6 +137,7 @@ The `sql_diagnostics` test checks late errors from deferred constraints and trig
 It also substitutes an extra result for the terminating null after a late error and checks that taoPQ closes the connection.
 The `table_writer` test checks COPY startup for both directions, typed column counts, raw binary round trips and the final row count.
 The `copy_stream` integration test rejects synchronous waits and uses advisory locks on a second session to force backpressure during an 8 MiB write, cancellation during a read and a delayed final response.
+It checks that failed parameter conversion during synchronous and nonblocking COPY startup restores the current savepoint for both readers and writers.
 For both writer APIs it checks abort after a trigger raises SQLSTATE `57014` and after a cancellation handle interrupts a blocked insert.
 It observes the advisory lock wait in `pg_locks` before dispatch and waits for it to disappear before aborting. The blocking session holds the lock throughout.
 The test checks the logged result, rollback and connection reuse. It also checks automatic synchronous abort and propagation of invalid input during nonblocking abort.

@@ -24,7 +24,6 @@
 
 #include <libpq-fe.h>
 
-#include <tao/pq/access_mode.hpp>
 #include <tao/pq/connection_attempt.hpp>
 #include <tao/pq/connection_parameters.hpp>
 #include <tao/pq/connection_status.hpp>
@@ -36,7 +35,6 @@
 #include <tao/pq/internal/nonblocking_guard.hpp>
 #include <tao/pq/internal/poll.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
-#include <tao/pq/isolation_level.hpp>
 #include <tao/pq/notice.hpp>
 #include <tao/pq/notification.hpp>
 #include <tao/pq/oid.hpp>
@@ -65,146 +63,6 @@ namespace tao::pq
          }
       }
    }  // namespace internal
-
-   class transaction::root_transaction_base
-      : public transaction
-   {
-   protected:
-      explicit root_transaction_base( const std::shared_ptr< pq::connection >& connection )
-         : transaction( connection )
-      {
-         if( m_connection->m_current_transaction != nullptr ) {
-            throw std::logic_error( "invalid transaction order" );
-         }
-         m_connection->m_current_transaction = this;
-      }
-
-      ~root_transaction_base() override
-      {
-         if( m_connection ) {
-            m_connection->m_current_transaction = nullptr;
-         }
-      }
-
-      void v_reset() noexcept final
-      {
-         m_connection->m_current_transaction = nullptr;
-         m_connection.reset();
-      }
-
-   public:
-      root_transaction_base( const root_transaction_base& ) = delete;
-      root_transaction_base( root_transaction_base&& ) = delete;
-      void operator=( const root_transaction_base& ) = delete;
-      void operator=( root_transaction_base&& ) = delete;
-   };
-
-   class transaction::autocommit_transaction final
-      : public root_transaction_base
-   {
-   public:
-      explicit autocommit_transaction( const std::shared_ptr< pq::connection >& connection )
-         : root_transaction_base( connection )
-      {}
-
-      ~autocommit_transaction() override
-      {
-         if( m_connection && m_pending_result ) {
-            m_connection->invalidate();
-         }
-      }
-
-      autocommit_transaction( const autocommit_transaction& ) = delete;
-      autocommit_transaction( autocommit_transaction&& ) = delete;
-      void operator=( const autocommit_transaction& ) = delete;
-      void operator=( autocommit_transaction&& ) = delete;
-
-   private:
-      [[nodiscard]] auto v_is_direct() const noexcept -> bool override
-      {
-         return true;
-      }
-
-      void v_commit() override
-      {}
-
-      void v_rollback( const internal::deadline /*unused*/ ) override
-      {}
-   };
-
-   namespace
-   {
-      [[nodiscard]] inline auto isolation_level_extension( const isolation_level il ) -> const char*
-      {
-         switch( il ) {
-            case isolation_level::default_isolation_level:
-               return "";
-            case isolation_level::serializable:
-               return " ISOLATION LEVEL SERIALIZABLE";
-            case isolation_level::repeatable_read:
-               return " ISOLATION LEVEL REPEATABLE READ";
-            case isolation_level::read_committed:
-               return " ISOLATION LEVEL READ COMMITTED";
-            case isolation_level::read_uncommitted:
-               return " ISOLATION LEVEL READ UNCOMMITTED";
-         }
-         throw std::invalid_argument( "invalid transaction isolation level" );
-      }
-
-      [[nodiscard]] inline auto access_mode_extension( const access_mode am ) -> const char*
-      {
-         switch( am ) {
-            case access_mode::default_access_mode:
-               return "";
-            case access_mode::read_write:
-               return " READ WRITE";
-            case access_mode::read_only:
-               return " READ ONLY";
-         }
-         throw std::invalid_argument( "invalid transaction access mode" );
-      }
-
-   }  // namespace
-
-   class transaction::top_level_transaction final
-      : public root_transaction_base
-   {
-   public:
-      top_level_transaction( const std::shared_ptr< pq::connection >& connection, const isolation_level il, const access_mode am, std::string& statement )
-         : root_transaction_base( connection )
-      {
-         check_start( transaction_status::idle );
-         statement = std::format( "START TRANSACTION{}{}", isolation_level_extension( il ), access_mode_extension( am ) );
-      }
-
-      ~top_level_transaction() override
-      {
-         if( m_connection && m_connection->attempt_rollback() ) {
-            rollback_in_dtor();
-         }
-      }
-
-      top_level_transaction( const top_level_transaction& ) = delete;
-      top_level_transaction( top_level_transaction&& ) = delete;
-      void operator=( const top_level_transaction& ) = delete;
-      void operator=( top_level_transaction&& ) = delete;
-
-   private:
-      [[nodiscard]] auto v_is_direct() const noexcept -> bool override
-      {
-         return false;
-      }
-
-      void v_commit() override
-      {
-         commit_top_level();
-      }
-
-      void v_rollback( const internal::deadline end ) override
-      {
-         execute_control( "ROLLBACK TRANSACTION", end, transaction_status::idle );
-      }
-   };
 
    namespace internal
    {
@@ -1349,51 +1207,6 @@ namespace tao::pq
          }
          throw;
       }
-   }
-
-   auto connection::direct() -> std::shared_ptr< pq::transaction >
-   {
-      check_not_dispatching();
-      return std::make_shared< pq::transaction::autocommit_transaction >( shared_from_this() );
-   }
-
-   auto connection::transaction() -> std::shared_ptr< pq::transaction >
-   {
-      return transaction( isolation_level::default_isolation_level );
-   }
-
-   auto connection::transaction( const access_mode am, const isolation_level il ) -> std::shared_ptr< pq::transaction >
-   {
-      return transaction( il, am );
-   }
-
-   auto connection::transaction( const isolation_level il, const access_mode am ) -> std::shared_ptr< pq::transaction >
-   {
-      check_not_dispatching();
-      std::string statement;
-      auto tr = std::make_shared< pq::transaction::top_level_transaction >( shared_from_this(), il, am, statement );
-      tr->execute_control( statement.c_str(), operation_deadline(), pq::transaction_status::in_transaction );
-      return tr;
-   }
-
-   auto connection::transaction_start() -> transaction_attempt
-   {
-      return transaction_start( isolation_level::default_isolation_level );
-   }
-
-   auto connection::transaction_start( const access_mode am, const isolation_level il ) -> transaction_attempt
-   {
-      return transaction_start( il, am );
-   }
-
-   auto connection::transaction_start( const isolation_level il, const access_mode am ) -> transaction_attempt
-   {
-      check_not_dispatching();
-      const auto c = shared_from_this();
-      const internal::nonblocking_guard cleanup( c );
-      std::string statement;
-      const auto tr = std::make_shared< pq::transaction::top_level_transaction >( c, il, am, statement );
-      return { tr, statement.c_str() };
    }
 
    connection::retry_deadline_guard::retry_deadline_guard( connection& c, const std::chrono::steady_clock::time_point deadline ) noexcept

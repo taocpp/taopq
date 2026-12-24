@@ -20,7 +20,7 @@
 namespace
 {
    // A derived class can expose a protected member pointer without constructing an instance.
-   struct access_probe : tao::pq::transaction
+   struct access_probe : tao::pq::transaction_base
    {
       template< typename T >
       static consteval void check()
@@ -29,14 +29,17 @@ namespace
          static_assert( !requires { &T::m_pending_result; } );
          static_assert( !requires { &T::current_transaction; } );
          static_assert( !requires { &T::operation_deadline; } );
-         static_assert( !requires { &T::v_reset; } );
-         static_assert( !requires { typename T::subtransaction_base; } );
       }
    };
 
    template void access_probe::check< access_probe >();
    static_assert( !std::constructible_from< tao::pq::transaction_base, const std::shared_ptr< tao::pq::connection >& > );
    static_assert( !std::constructible_from< tao::pq::transaction, const std::shared_ptr< tao::pq::connection >& > );
+   static_assert( !std::default_initializable< tao::pq::transaction > );
+   static_assert( !std::is_abstract_v< tao::pq::transaction > );
+   static_assert( std::is_final_v< tao::pq::transaction > );
+   static_assert( !std::is_copy_constructible_v< tao::pq::transaction > && !std::is_move_constructible_v< tao::pq::transaction > );
+   static_assert( !std::is_copy_assignable_v< tao::pq::transaction > && !std::is_move_assignable_v< tao::pq::transaction > );
    static_assert( std::derived_from< tao::pq::transaction, tao::pq::transaction_base > );
    static_assert( std::derived_from< tao::pq::pipeline, tao::pq::transaction_base > );
    static_assert( std::is_final_v< tao::pq::pipeline > );
@@ -121,6 +124,30 @@ namespace
       TEST_THROWS( tr->execute( "SELECT 42" ) );
       TEST_EXECUTE( std::ignore = connection->direct() );
       TEST_EXECUTE( std::ignore = connection->transaction() );
+   }
+
+   void check_top_level_commands( tao::pq::connection& c )
+   {
+      std::vector< std::string > commands;
+      const auto log = std::make_shared< tao::pq::log >();
+      log->connection.send_query.before = [ & ]( const auto&, std::string_view sql, const auto&... ) {
+         commands.emplace_back( sql );
+      };
+      c.set_log_handler( log );
+      for( const bool with_parent : { false, true } ) {
+         commands.clear();
+         const auto direct = with_parent ? c.direct() : nullptr;
+         const auto start = [ & ] { return direct ? direct->subtransaction() : c.transaction(); };
+         start()->commit();
+         start()->rollback();
+         start().reset();
+         if( direct ) {
+            direct->commit();
+         }
+         TEST_ASSERT( c.is_idle() );
+         TEST_ASSERT( commands == std::vector< std::string >{ "START TRANSACTION", "COMMIT TRANSACTION", "START TRANSACTION", "ROLLBACK TRANSACTION", "START TRANSACTION", "ROLLBACK TRANSACTION" } );
+      }
+      c.reset_log_handler();
    }
 
    void check_savepoint_names( const std::string& connection_string )
@@ -540,6 +567,7 @@ namespace
       const auto connection_string = tao::pq::internal::test_database();
       const auto connection = tao::pq::connection::create( connection_string );
       check_connection_ownership( connection );
+      check_top_level_commands( *connection );
 
       {
          const auto child = connection->direct()->subtransaction();

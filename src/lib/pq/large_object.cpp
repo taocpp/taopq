@@ -100,7 +100,7 @@ namespace tao::pq
          throw std::invalid_argument( "missing transaction" );
       }
       tr->check_current_transaction();
-      if( tr->v_is_direct() ) {
+      if( tr->m_kind == transaction::kind::direct ) {
          throw std::logic_error( "large objects require a database transaction" );
       }
       auto& conn = *tr->m_connection;

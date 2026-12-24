@@ -171,6 +171,13 @@ namespace
 
    void check_transaction( connection& c )
    {
+      const auto direct = c.direct();
+      c.set_deadline( expired );
+      expect_timeout( [ & ] { return direct->subtransaction(); } );
+      c.reset_deadline();
+      TEST_ASSERT( direct->execute( "SELECT 42" ).as< int >() == 42 );
+      direct->commit();
+
       const auto tr = c.transaction();
       c.set_deadline( expired );
       expect_timeout( [ & ] { return tr->subtransaction(); } );
