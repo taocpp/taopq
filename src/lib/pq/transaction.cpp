@@ -127,7 +127,7 @@ namespace tao::pq
 
    void transaction::check_root( const pq::connection& c )
    {
-      c.check_not_dispatching();
+      c.check_protocol_access();
       if( c.m_current_transaction ) {
          throw std::logic_error( "invalid transaction order" );
       }
@@ -138,7 +138,7 @@ namespace tao::pq
       if( !c.is_open() ) {
          throw pq::connection_error( "connection closed before starting transaction" );
       }
-      if( c.pipeline_status() != pipeline_status::off || c.effective_transaction_status() != expected ) {
+      if( !c.current_command_state().allows( expected ) ) {
          throw std::logic_error( "invalid connection state for starting transaction" );
       }
    }
@@ -183,9 +183,8 @@ namespace tao::pq
       if( !c->is_open() ) {
          throw pq::connection_error( "connection closed before starting COPY" );
       }
-      const auto status = c->effective_transaction_status();
-      const bool ready = status == transaction_status::in_transaction || ( parent->m_kind == kind::direct && status == transaction_status::idle );
-      if( !ready || c->pipeline_status() != pipeline_status::off ) {
+      const auto state = c->current_command_state();
+      if( !state.allows( transaction_status::in_transaction ) && !( parent->m_kind == kind::direct && state.allows( transaction_status::idle ) ) ) {
          throw std::logic_error( "invalid connection state for starting COPY" );
       }
       return std::make_shared< transaction >( private_key(), c, kind::copy_guard, std::static_pointer_cast< transaction >( parent->shared_from_this() ), nullptr );
@@ -662,7 +661,7 @@ namespace tao::pq
          {
             const nonblocking_guard cleanup( m_tr->m_connection );
             const auto tr = std::move( m_tr );
-            tr->m_connection->m_operation_active = false;
+            tr->m_connection->end_exclusive_operation();
             tr->reset();
          }
 
@@ -733,7 +732,7 @@ namespace tao::pq
          explicit transaction_operation( const std::shared_ptr< transaction >& tr ) noexcept
             : m_tr( tr )
          {
-            tr->m_connection->m_operation_active = true;
+            tr->m_connection->begin_exclusive_operation();
          }
 
          ~transaction_operation()
@@ -814,7 +813,7 @@ namespace tao::pq
             }
             if( m_start ) {
                m_tr->m_cleanup = transaction::cleanup_policy::abandon;
-               c->m_operation_active = false;
+               c->end_exclusive_operation();
                return std::move( m_tr );
             }
             const auto tr = m_tr;

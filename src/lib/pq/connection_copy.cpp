@@ -73,7 +73,7 @@ namespace tao::pq
       }
       try {
          // Destructors can reach this path without an explicit reader or writer operation.
-         check_not_dispatching();
+         check_protocol_access();
          if( !m_pgconn ) {
             throw pq::connection_error( "connection closed during COPY" );
          }

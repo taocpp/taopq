@@ -70,7 +70,7 @@ namespace tao::pq
 
    auto connection::make_cancel_handle() -> cancel_handle
    {
-      check_not_dispatching();
+      check_protocol_access();
       if( !is_open() ) {
          throw connection_error( "cannot create a cancellation handle on a closed connection" );
       }

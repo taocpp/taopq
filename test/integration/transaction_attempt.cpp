@@ -141,8 +141,13 @@ namespace
       TEST_ASSERT( c.transaction_status() == transaction_status::in_transaction );
       TEST_ASSERT( complete_attempt( tr->commit_start() ) );
       auto local = direct->rollback_start();
+      // A local finish reserves the protocol until the first poll, even when idle.
+      TEST_ASSERT( c.is_idle() );
+      expect( [ & ] { return c.flush(); } );
+      expect( [ & ] { return c.prepare_start( "busy", "SELECT 1" ); } );
       TEST_ASSERT( local.poll() );
       inactive( local );
+      TEST_ASSERT( !c.flush() );
       TEST_ASSERT( c.direct()->commit_start().poll() );
       const auto copy = complete_attempt( c.transaction_start() );
       copy->send( "COPY (SELECT 1) TO STDOUT" );

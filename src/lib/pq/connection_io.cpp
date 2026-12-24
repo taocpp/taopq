@@ -21,7 +21,6 @@
 #include <tao/pq/internal/statement.hpp>
 #include <tao/pq/pipeline_status.hpp>
 #include <tao/pq/poll.hpp>
-#include <tao/pq/transaction_status.hpp>
 
 #include "internal/connection_receive.hpp"
 
@@ -43,7 +42,8 @@ namespace tao::pq
                                  const int lengths[],
                                  const int formats[] )
    {
-      if( pipeline_status() == pq::pipeline_status::off && effective_transaction_status() == pq::transaction_status::active ) {
+      const auto state = current_command_state();
+      if( !state.pipelined && state.pending() ) {
          throw std::logic_error( "cannot send a command with pending results" );
       }
       const auto logger = internal::connection_log( m_log );
@@ -52,8 +52,7 @@ namespace tao::pq
          if( status != 0 ) {
             m_streaming_mode = false;
             if( m_pipeline ) {
-               ++m_pipeline->pending;
-               m_pipeline->needs_sync = true;
+               m_pipeline->command_sent();
             }
          }
          return status;
@@ -153,7 +152,7 @@ namespace tao::pq
 
    auto connection::is_busy() const -> bool
    {
-      check_not_dispatching();
+      check_protocol_access();
       const auto keep_alive = weak_from_this().lock();
       return is_busy_impl();
    }
@@ -168,7 +167,7 @@ namespace tao::pq
 
    auto connection::flush() -> bool
    {
-      check_not_dispatching();
+      check_protocol_access();
       const auto keep_alive = weak_from_this().lock();
       return flush_impl();
    }
@@ -198,7 +197,7 @@ namespace tao::pq
 
    void connection::consume_input()
    {
-      check_not_dispatching();
+      check_protocol_access();
       const auto keep_alive = weak_from_this().lock();
       consume_input_impl();
    }

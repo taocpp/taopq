@@ -4,6 +4,7 @@
 
 #include <tao/pq/connection.hpp>
 
+#include <cassert>
 #include <chrono>
 #include <format>
 #include <initializer_list>
@@ -175,14 +176,26 @@ namespace tao::pq
       }
    }
 
-   void connection::check_not_dispatching() const
+   void connection::check_protocol_access() const
    {
-      if( m_operation_active ) {
+      if( m_exclusive_operation ) {
          throw std::logic_error( "connection operation in progress" );
       }
       if( m_dispatching ) {
          throw std::logic_error( "connection operation during callback" );
       }
+   }
+
+   void connection::begin_exclusive_operation() noexcept
+   {
+      assert( !m_exclusive_operation );
+      m_exclusive_operation = true;
+   }
+
+   void connection::end_exclusive_operation() noexcept
+   {
+      assert( m_exclusive_operation );
+      m_exclusive_operation = false;
    }
 
    auto connection::error_message_raw() const noexcept -> const char*
@@ -344,7 +357,7 @@ namespace tao::pq
 
    auto connection::escape_identifier( const std::string_view identifier ) const -> std::unique_ptr< char, decltype( &PQfreemem ) >
    {
-      check_not_dispatching();
+      check_protocol_access();
       if( !is_open() ) {
          throw connection_error( "cannot quote identifier on a closed connection" );
       }

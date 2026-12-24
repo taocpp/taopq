@@ -373,7 +373,10 @@ namespace
       expect< std::logic_error >( [ & ] { return c.describe( "busy" ); } );
       expect< std::logic_error >( [ & ] { c.deallocate( "busy" ); } );
       expect< std::logic_error >( [ & ] { return c.prepare_start( "busy", "SELECT 0" ); } );
+      expect< std::logic_error >( [ & ] { return c.describe_start( "busy" ); } );
+      expect< std::logic_error >( [ & ] { return c.deallocate_start( "busy" ); } );
       expect< std::logic_error >( [ & ] { c.enter_pipeline_mode(); } );
+      expect< std::logic_error >( [ & ] { return tr->pipeline(); } );
       expect< std::logic_error >( [ & ] { return tr->subtransaction(); } );
       expect< std::logic_error >( [ & ] { return tr->subtransaction_start(); } );
       expect< std::logic_error >( [ & ] { return table_reader::start( tr, "COPY (SELECT 0) TO STDOUT" ); } );

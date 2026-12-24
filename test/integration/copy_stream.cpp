@@ -249,6 +249,22 @@ namespace
       }
    };
 
+   void check_manual_transaction( connection& c )
+   {
+      const auto tr = c.direct();
+      tr->execute( "BEGIN" );
+      expect< std::logic_error >( [ & ] { return tr->subtransaction(); } );
+      expect< std::runtime_error >( [ & ] { return table_reader::start( tr, "SELECT $1::integer", bad_value{} ); } );
+      auto reader = table_reader::start( tr, "COPY (SELECT 42) TO STDOUT" );
+      expect< std::logic_error >( [ & ] { c.consume_input(); } );
+      ready( reader );
+      TEST_ASSERT( next( reader ) && reader.row().get< int >( 0 ) == 42 );
+      TEST_ASSERT( !next( reader ) );
+      TEST_ASSERT( c.transaction_status() == transaction_status::in_transaction );
+      tr->execute( "ROLLBACK" );
+      TEST_ASSERT( c.is_idle() );
+   }
+
    void check_start_failure( connection& c )
    {
       auto tr = c.transaction();
@@ -841,6 +857,7 @@ namespace
    {
       const auto info = internal::test_database();
       check_start_failure( *connection::create( info ) );
+      check_manual_transaction( *connection::create( info ) );
       check_null_access( *connection::create( info ) );
       check_roundtrip( *connection::create( info ) );
       check_batch_deadline( *connection::create( info ) );

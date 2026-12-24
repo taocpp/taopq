@@ -171,6 +171,40 @@ Each call site needs the definition for its own lambda. Keep `notice_capture` in
 The guard borrows the pending notice buffer only during the native call and restores the previous receiver before invoking application callbacks.
 The [notices test](../test/integration/notices.cpp) checks receiver restoration across a query, COPY and explicit notification delivery on the same connection.
 
+### Protocol access and command eligibility
+
+The connection borrows a pointer to the current transaction, pipeline or COPY guard. Each child retains its parent until it restores the previous owner.
+For transaction-level operations, `check_current_transaction()` checks this ordering before calling `check_protocol_access()`.
+The latter rejects competing operations during a callback or an exclusive nonblocking operation. The operation itself uses the internal I/O functions to make progress.
+Outside callbacks, `close()` remains available during an exclusive operation.
+
+Public [status queries](Connection.md#checking-status) report libpq's state. Internally, `effective_transaction_status()` counts a saved provisional result as active even if libpq has processed `ReadyForQuery`.
+Use `current_command_state()` for a single decision that also depends on pipeline mode. Recheck after a callback, native operation or return to the event loop.
+
+| Operation | Requirements after access and ownership checks |
+| --- | --- |
+| Start a database transaction | Idle, outside pipeline mode |
+| Create a savepoint or use a large object | In a valid database transaction, outside pipeline mode. Large objects require a database transaction handle. |
+| Start COPY | In a valid database transaction or idle with a direct handle, outside pipeline mode. A direct handle can also use a manual `BEGIN`. |
+| Manage prepared statements | Outside pipeline mode with no pending response. PostgreSQL handles commands in an aborted transaction. |
+| Submit an asynchronous query | No pending response outside pipeline mode. Pipelines allow additional submissions. |
+| Enter a new pipeline | No pending response or retained streaming mode. Repeated manual entry into a manual pipeline is allowed. |
+| Reuse a pooled connection | Effectively idle with no pipeline bookkeeping, native pipeline or retained streaming mode. The pool applies its [other reuse checks](Connection-Pool.md#reuse-checks) separately. |
+
+Transaction and prepared statement attempts reserve the protocol on construction, including a direct transaction finish that completes locally on its first poll.
+Nonblocking COPY acquires exclusive access only after successful submission. If conversion fails first, release the COPY guard without ending an exclusive operation.
+On completion or abandonment, end exclusive access before dropping retained transaction owners under the nonblocking cleanup guard.
+Callback recursion and the decision to avoid blocking during destruction are independent of this reservation.
+
+### Pipeline accounting
+
+Outside a pipeline, public `send()` makes the transaction responsible for the response. In a pipeline, [`pipeline_state`](../src/lib/pq/pipeline.cpp) counts unread commands in the open group and in each group closed by a queued Sync.
+The oldest queued group takes precedence over the open group. A row or chunk leaves the count unchanged. A complete command response advances the count before converting the result, even if conversion throws a SQL exception.
+
+* A flush can deliver every command result while the open group still needs a Sync. Allocate the marker before native submission so allocation failure leaves the group available for retry. A failed native Sync invalidates the connection.
+* When the oldest group reaches zero, a deferred SQL error can precede its synchronization marker. Only consuming the actual marker removes the group. Consecutive markers can represent empty groups.
+* The [pipeline test](../test/integration/pipeline_mode.cpp) exercises queued markers followed by an open group. The [SQL diagnostics test](../test/integration/sql_diagnostics.cpp) checks recovery after a deferred error at Sync.
+
 ## Testing public headers
 
 The unit tests for individual result and COPY headers compile convenience methods in separate translation units.

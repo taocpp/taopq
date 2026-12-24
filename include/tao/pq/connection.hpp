@@ -96,17 +96,54 @@ namespace tao::pq
       std::unique_ptr< PGconn, decltype( &PQfinish ) > m_pgconn;
       pq::error_verbosity m_error_verbosity = pq::error_verbosity::default_verbosity;
       pq::error_context_visibility m_error_context_visibility = pq::error_context_visibility::errors;
+      // The current transaction, pipeline or COPY guard owns the connection.
+      // Children keep their previous owner alive until they restore it.
       transaction_base* m_current_transaction = nullptr;
       std::uint64_t m_savepoint_id = 0;
       // libpq can retain a non-pipelined query's result mode until the next regular send.
       bool m_streaming_mode = false;
-      struct pipeline_state
+
+      class pipeline_state final
       {
-         bool managed = false;
+         const bool m_managed;
          // Even after a flush returns every command result, the group still needs a Sync.
-         bool needs_sync = false;
-         std::size_t pending = 0;
-         std::list< std::size_t > groups;  // Unread commands before each queued Sync.
+         bool m_needs_sync = false;
+         std::size_t m_pending = 0;          // Unread commands in the open group.
+         std::list< std::size_t > m_groups;  // Unread commands before each queued Sync.
+
+      public:
+         enum class next_result
+         {
+            none,
+            command,
+            sync_boundary
+         };
+
+         explicit pipeline_state( const bool managed )
+            : m_managed( managed )
+         {}
+
+         [[nodiscard]] auto managed() const noexcept -> bool
+         {
+            return m_managed;
+         }
+
+         [[nodiscard]] auto needs_sync() const noexcept -> bool
+         {
+            return m_needs_sync;
+         }
+
+         [[nodiscard]] auto has_sync() const noexcept -> bool
+         {
+            return !m_groups.empty();
+         }
+
+         [[nodiscard]] auto next() const noexcept -> next_result;
+         void command_sent() noexcept;
+         void command_completed() noexcept;
+         void prepare_sync();
+         void sync_sent() noexcept;
+         void sync_consumed() noexcept;
       };
 
       std::unique_ptr< pipeline_state > m_pipeline;
@@ -114,7 +151,9 @@ namespace tao::pq
       bool m_polling = false;
       bool m_nonblocking_read = false;
       bool m_nonblocking_cleanup = false;
-      bool m_operation_active = false;
+      // One nonblocking transaction, prepared statement or COPY operation
+      // can reserve the protocol across calls, even while libpq reports idle.
+      bool m_exclusive_operation = false;
       // The command result can precede a late error and the response separator.
       std::unique_ptr< PGresult, decltype( &PQclear ) > m_partial_result{ nullptr, &PQclear };
       PQnoticeReceiver m_default_receiver = nullptr;
@@ -248,6 +287,34 @@ namespace tao::pq
          return m_partial_result ? pq::transaction_status::active : transaction_status();
       }
 
+      // Use a snapshot for one eligibility check. Callbacks and protocol I/O
+      // can change the state before the next operation.
+      struct command_state
+      {
+         pq::transaction_status transaction;
+         bool pipelined;
+
+         [[nodiscard]] auto pending() const noexcept -> bool
+         {
+            return transaction == pq::transaction_status::active;
+         }
+
+         [[nodiscard]] auto allows( const pq::transaction_status expected ) const noexcept -> bool
+         {
+            return !pipelined && transaction == expected;
+         }
+      };
+
+      [[nodiscard]] auto current_command_state() const noexcept -> command_state
+      {
+         return { effective_transaction_status(), pipeline_status() != pq::pipeline_status::off };
+      }
+
+      [[nodiscard]] auto protocol_reusable() const noexcept -> bool
+      {
+         return !m_streaming_mode && !m_pipeline && current_command_state().allows( pq::transaction_status::idle );
+      }
+
       void enter_pipeline_mode_impl( bool managed );
       void exit_pipeline_mode_impl( bool managed );
       void check_pipeline() const;
@@ -295,7 +362,9 @@ namespace tao::pq
       template< typename F >
       auto receive( F read ) const;
       void dispatch_notices( std::span< const pq::notice > notices ) const noexcept;
-      void check_not_dispatching() const;
+      void check_protocol_access() const;
+      void begin_exclusive_operation() noexcept;
+      void end_exclusive_operation() noexcept;
       [[nodiscard]] auto is_busy_impl() const -> bool;
       [[nodiscard]] auto flush_impl( const PGresult* pending = nullptr ) -> bool;
       void consume_input_impl( const PGresult* pending = nullptr );

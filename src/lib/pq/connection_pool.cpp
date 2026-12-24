@@ -154,7 +154,7 @@ namespace tao::pq
 
    auto connection_pool::reusable( const pq::connection& c ) noexcept -> bool
    {
-      if( c.m_discard_on_return || c.m_streaming_mode || c.m_pipeline || c.effective_transaction_status() != transaction_status::idle || c.pipeline_status() != pipeline_status::off ) {
+      if( c.m_discard_on_return || !c.protocol_reusable() ) {
          return false;
       }
       if( PQisnonblocking( c.underlying_raw_ptr() ) != 1 ) {

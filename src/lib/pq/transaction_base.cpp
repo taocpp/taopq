@@ -36,7 +36,7 @@ namespace tao::pq
    void transaction_base::check_current_transaction() const
    {
       check_order();
-      m_connection->check_not_dispatching();
+      m_connection->check_protocol_access();
    }
 
    void transaction_base::send_params( const internal::statement statement,
@@ -58,8 +58,9 @@ namespace tao::pq
          throw pq::connection_error( "connection closed before reading result" );
       }
       if( const auto& pipeline = m_connection->m_pipeline ) {
-         // A group with no commands left still has a synchronization marker.
-         if( pipeline->groups.empty() ? pipeline->pending != 0 : ( allow_sync || pipeline->groups.front() != 0 ) ) {
+         using next_result = pq::connection::pipeline_state::next_result;
+         const auto next = pipeline->next();
+         if( next == next_result::command || ( allow_sync && next == next_result::sync_boundary ) ) {
             return;
          }
       }
@@ -172,11 +173,11 @@ namespace tao::pq
 
          // A sync marker has no trailing empty result.
          case PGRES_PIPELINE_SYNC:
-            if( !m_connection->m_pipeline || m_connection->m_pipeline->groups.empty() || m_connection->m_pipeline->groups.front() != 0 ) {
+            if( !m_connection->m_pipeline || m_connection->m_pipeline->next() != pq::connection::pipeline_state::next_result::sync_boundary ) {
                m_connection->invalidate();
                throw pq::connection_error( "unexpected pipeline synchronization marker" );
             }
-            m_connection->m_pipeline->groups.pop_front();
+            m_connection->m_pipeline->sync_consumed();
             return result;
 
          case PGRES_SINGLE_TUPLE:
@@ -192,11 +193,7 @@ namespace tao::pq
 
       // Construction can throw a SQL error even though the entire response was read.
       if( auto& pipeline = m_connection->m_pipeline ) {
-         auto& pending = pipeline->groups.empty() ? pipeline->pending : pipeline->groups.front();
-         // A deferred error at Sync has no corresponding command. The marker is still pending.
-         if( pending != 0 ) {
-            --pending;
-         }
+         pipeline->command_completed();
       }
       m_pending_result = false;
       return result;
@@ -207,11 +204,11 @@ namespace tao::pq
       const auto keep_alive = shared_from_this();
       check_order();
       m_connection->check_pipeline();
-      const auto& groups = m_connection->m_pipeline->groups;
-      if( groups.empty() ) {
+      const auto& pipeline = m_connection->m_pipeline;
+      if( !pipeline->has_sync() ) {
          throw std::logic_error( "no pipeline synchronization marker pending" );
       }
-      if( groups.front() != 0 || m_connection->m_partial_result ) {
+      if( pipeline->next() != pq::connection::pipeline_state::next_result::sync_boundary || m_connection->m_partial_result ) {
          throw std::logic_error( "cannot consume synchronization marker with pending command results" );
       }
 

@@ -23,7 +23,6 @@
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/oid.hpp>
-#include <tao/pq/pipeline_status.hpp>
 #include <tao/pq/transaction.hpp>
 #include <tao/pq/transaction_status.hpp>
 
@@ -104,14 +103,14 @@ namespace tao::pq
          throw std::logic_error( "large objects require a database transaction" );
       }
       auto& conn = *tr->m_connection;
-      const auto status = conn.effective_transaction_status();
-      if( status == transaction_status::unknown ) {
+      const auto state = conn.current_command_state();
+      if( state.transaction == transaction_status::unknown ) {
          throw pq::connection_error( "large object connection is unavailable" );
       }
-      if( status == transaction_status::error ) {
+      if( state.transaction == transaction_status::error ) {
          throw std::logic_error( "large object operation in an aborted transaction" );
       }
-      if( status != transaction_status::in_transaction || conn.pipeline_status() != pipeline_status::off ) {
+      if( !state.allows( transaction_status::in_transaction ) ) {
          throw std::logic_error( "large objects require a current database transaction without pending commands" );
       }
       return conn;

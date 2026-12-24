@@ -145,6 +145,8 @@ namespace
       TEST_ASSERT( child->execute( id ).as< int >() == 42 );
       expect< invalid_sql_statement_name >( [ & ] { complete_attempt( c.describe_start( "absent" ) ); } );
       TEST_ASSERT( c.transaction_status() == transaction_status::error );
+      // Prepared commands still reach the server in an aborted transaction.
+      expect< in_failed_sql_transaction >( [ & ] { complete_attempt( c.prepare_start( "aborted", "SELECT 1" ) ); } );
       complete_attempt( child->rollback_start() );
       TEST_ASSERT( complete_attempt( c.describe_start( id ) ).columns() == 1 );
       complete_attempt( c.deallocate_start( id ) );

@@ -48,7 +48,10 @@ namespace tao::pq
          void release() noexcept
          {
             const nonblocking_guard cleanup( m_connection );
-            m_connection->m_operation_active = false;
+            // Conversion can fail before successful submission activates COPY.
+            if( m_phase != phase::initial ) {
+               m_connection->end_exclusive_operation();
+            }
             m_phase = phase::finished;
             m_result.reset();
             m_pending = {};
@@ -231,7 +234,7 @@ namespace tao::pq
 
          void activate() noexcept
          {
-            m_connection->m_operation_active = true;
+            m_connection->begin_exclusive_operation();
             m_phase = phase::starting;
          }
 

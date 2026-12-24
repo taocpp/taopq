@@ -19,9 +19,7 @@
 #include <tao/pq/internal/nonblocking_guard.hpp>
 #include <tao/pq/internal/poll.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
-#include <tao/pq/pipeline_status.hpp>
 #include <tao/pq/prepared.hpp>
-#include <tao/pq/transaction_status.hpp>
 
 namespace tao::pq
 {
@@ -49,17 +47,18 @@ namespace tao::pq
 
    void connection::check_prepared_command( const prepared& id ) const
    {
-      check_not_dispatching();
+      check_protocol_access();
       if( id.name().empty() ) {
          throw std::invalid_argument( "empty prepared statement name" );
       }
       if( !is_open() ) {
          throw pq::connection_error( "connection closed before prepared statement command" );
       }
-      if( pipeline_status() != pq::pipeline_status::off ) {
+      const auto state = current_command_state();
+      if( state.pipelined ) {
          throw std::logic_error( "cannot manage prepared statements in pipeline mode" );
       }
-      if( effective_transaction_status() == pq::transaction_status::active ) {
+      if( state.pending() ) {
          throw std::logic_error( "cannot manage prepared statements with pending results" );
       }
    }
@@ -123,7 +122,7 @@ namespace tao::pq
          {
             const nonblocking_guard cleanup( m_connection );
             m_result.reset();
-            m_connection->m_operation_active = false;
+            m_connection->end_exclusive_operation();
             m_transaction.reset();
             m_connection.reset();
          }
@@ -151,7 +150,7 @@ namespace tao::pq
               m_transaction( c->m_current_transaction ? c->m_current_transaction->shared_from_this() : nullptr ),
               m_id( std::move( id ) )
          {
-            c->m_operation_active = true;
+            c->begin_exclusive_operation();
          }
 
          ~prepared_operation()

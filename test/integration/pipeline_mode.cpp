@@ -146,6 +146,36 @@ namespace
       c.deallocate( id );
    }
 
+   void check_open_group( tao::pq::connection& c )
+   {
+      const auto pl = c.pipeline();
+      pl->send( "SELECT 1" );
+      pl->sync();
+      pl->sync();
+      pl->send( "SELECT 2" );
+      pl->send( "SELECT 3" );
+      pl->send_flush_request();
+
+      TEST_ASSERT( pl->get_result().as< int >() == 1 );
+      // The unsynchronized commands behind the markers cannot be streamed yet.
+      reject( [ & ] { pl->set_single_row_mode(); } );
+      pl->consume_sync();
+      reject( [ & ] { pl->set_chunk_mode( 1 ); } );
+      pl->consume_sync();
+      TEST_ASSERT( pl->get_result().as< int >() == 2 );
+      reject( [ & ] { pl->consume_sync(); } );
+      TEST_ASSERT( pl->get_result().as< int >() == 3 );
+      reject( [ & ] { return pl->try_get_result(); } );
+      reject( [ & ] { pl->finish(); } );
+
+      // Sync still needs a marker even though both responses were consumed.
+      pl->sync();
+      reject( [ & ] { pl->finish(); } );
+      pl->consume_sync();
+      pl->finish();
+      TEST_ASSERT( c.is_idle() );
+   }
+
    void check_flush_request( tao::pq::connection& conn )
    {
       using namespace std::chrono_literals;
@@ -239,6 +269,7 @@ namespace
 
       check_ownership( *connection );
       check_groups( *connection );
+      check_open_group( *connection );
       check_flush_request( *connection );
       check_streaming_mode( *connection, []( auto& tr ) { tr.set_single_row_mode(); } );
       check_streaming_mode( *connection, []( auto& tr ) { tr.set_chunk_mode( 2 ); } );
