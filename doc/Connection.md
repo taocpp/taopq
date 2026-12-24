@@ -734,6 +734,13 @@ while( !( id = attempt.poll() ) ) {
    wait_for_socket( attempt.interest(), deadline );
 }
 
+auto inspect = connection->describe_start( *id );
+std::optional< tao::pq::result > description;
+while( !( description = inspect.poll() ) ) {
+   wait_for_socket( inspect.interest(), deadline );
+}
+description->expect_columns( 1 );
+
 // Execute on this session with tr->send( *id, 42 ) and tr->try_get_result().
 
 auto close = connection->deallocate_start( *id );

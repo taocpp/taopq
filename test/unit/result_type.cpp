@@ -32,6 +32,19 @@ static_assert( std::same_as< exclusive_scan_t< std::integer_sequence< int, 3, -1
 
 static_assert( !tao::pq::result_type< void > );
 
+static_assert( std::copyable< tao::pq::result > );
+static_assert( std::movable< tao::pq::result > );
+static_assert( std::is_nothrow_copy_constructible_v< tao::pq::result > );
+static_assert( std::is_nothrow_move_constructible_v< tao::pq::result > );
+static_assert( std::is_nothrow_copy_assignable_v< tao::pq::result > );
+static_assert( std::is_nothrow_move_assignable_v< tao::pq::result > );
+static_assert( std::is_nothrow_swappable_v< tao::pq::result > );
+static_assert( std::copyable< std::optional< tao::pq::result > > );
+static_assert( !std::is_assignable_v< tao::pq::result&&, const tao::pq::result& > );
+static_assert( !std::is_assignable_v< tao::pq::result&&, tao::pq::result&& > );
+static_assert( !std::default_initializable< tao::pq::result > );
+static_assert( !std::equality_comparable< tao::pq::result > );
+
 static_assert( requires( const tao::pq::field& f ) {
    { f.type() } -> std::same_as< tao::pq::oid >;
    { f.type_modifier() } -> std::same_as< int >;

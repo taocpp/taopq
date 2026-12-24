@@ -212,6 +212,70 @@ namespace
       check_exception< std::out_of_range >( [ & ] { return row.slice( 0, 1 )[ 1 ].view(); } );
    }
 
+   void check_assignment( tao::pq::connection& connection )
+   {
+      using tao::pq::result;
+      auto source = connection.execute( "VALUES ('Ada', 1), ('Grace', 2)" );
+      const auto* native = source.underlying_raw_ptr();
+      const auto row = source.at( 1 );
+      const auto field = row.at( 0 );
+      const auto text = field.view();
+      const auto it = source.begin();
+      const auto typed = source.iter< std::string_view, int >();
+      const auto check_source = [ & ] {
+         TEST_ASSERT( source.underlying_raw_ptr() == native );
+         TEST_ASSERT( source.size() == 2 && source.columns() == 2 );
+         TEST_ASSERT( row.get< int >( 1 ) == 2 && field.view() == "Grace" && text == "Grace" );
+         TEST_ASSERT( it->get< int >( 1 ) == 1 );
+         TEST_ASSERT( std::get< 0 >( *typed.begin() ) == "Ada" );
+      };
+
+      const auto copy = source;
+      const auto moved = static_cast< result&& >( source );
+      TEST_ASSERT( copy.underlying_raw_ptr() == native && moved.underlying_raw_ptr() == native );
+      check_source();
+
+      auto target = connection.execute( "SELECT 42 AS answer" );
+      const auto retained = target;
+      const auto previous = retained.at( 0 );
+      target = source;
+      TEST_ASSERT( target.underlying_raw_ptr() == native && target.size() == 2 && target.columns() == 2 );
+      TEST_ASSERT( previous.as< int >() == 42 && retained.name( 0 ) == "answer" );
+      check_source();
+
+      target = connection.execute( "CREATE TEMP TABLE assignment_test (id integer)" );
+      TEST_ASSERT( target.status() == tao::pq::result_status::command_ok && target.command_tag() == "CREATE TABLE" );
+      TEST_ASSERT( target.empty() && target.columns() == 0 );
+      target = static_cast< result&& >( source );
+      TEST_ASSERT( target.underlying_raw_ptr() == native && target.size() == 2 && target.columns() == 2 );
+      TEST_ASSERT( target.at( 1 ).get< int >( 1 ) == 2 );
+      check_source();
+
+      auto& alias = source;
+      source = alias;
+      check_source();
+      source = static_cast< result&& >( alias );
+      check_source();
+
+      const auto id = connection.prepare( "assignment_query", "SELECT $1::integer AS number" );
+      auto description = connection.describe( id );
+      std::swap( description, target );
+      TEST_ASSERT( target.empty() && target.columns() == 1 && target.name( 0 ) == "number" );
+      TEST_ASSERT( target.parameters() == 1 && target.parameter_type( 0 ) == tao::pq::oid::int4 );
+      TEST_ASSERT( description.underlying_raw_ptr() == native && description.size() == 2 && description.columns() == 2 );
+      TEST_ASSERT( description.parameters() == 0 );
+
+      std::optional< result > slot;
+      const std::optional< result > saved = retained;
+      slot = saved;
+      TEST_ASSERT( slot && slot->as< int >() == 42 );
+      slot = std::optional< result >( description );
+      TEST_ASSERT( slot && slot->underlying_raw_ptr() == native );
+      slot = saved;
+      TEST_ASSERT( slot->as< int >() == 42 );
+      check_source();
+   }
+
    void run()
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
@@ -220,6 +284,7 @@ namespace
       check_stream_assertions( *connection );
       check_metadata( *connection );
       check_field_views( *connection );
+      check_assignment( *connection );
 
       const auto nulls = connection->execute( "SELECT NULL" );
       TEST_ASSERT( connection->execute( "SELECT NULL" ).is_null( 0, 0 ) );

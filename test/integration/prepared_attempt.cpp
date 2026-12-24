@@ -74,7 +74,12 @@ namespace
       auto describe = c.describe_start( id );
       auto inspect = std::move( describe );
       inactive( describe );
-      const auto d = complete_attempt( inspect );
+      std::optional< result > description;
+      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+      while( !( description = inspect.poll() ) ) {
+         internal::wait_for_interest( inspect.interest(), deadline );
+      }
+      const auto& d = *description;
       inactive( inspect );
       TEST_ASSERT( d.empty() && d.parameters() == 1 && d.parameter_type( 0 ) == oid::int4 );
       TEST_ASSERT( d.columns() == 1 && d.name( 0 ) == "answer" && d.type( 0 ) == oid::int4 );

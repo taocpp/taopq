@@ -115,7 +115,8 @@ If you need to retain the original subscripts, select `array_lower(column, dimen
 
 A conversion is *self-contained* if its return value remains valid after the input storage is released.
 For example, `std::string` copies the text, while `std::string_view` and `const char*` borrow it.
-Keep the query result alive for as long as you use any borrowed values, including those inside a container.
+Keep the query result alive and [unchanged](Result.md#copying-moving-and-assigning-results) for as long as you use any borrowed values, including those inside a container.
+Custom conversion code must also leave the result in place while reading it, even if it has a mutable reference to the same object.
 [Temporary results](Result.md#temporary-results-and-borrowing) require self-contained conversions. For container methods such as `vector()` and `map()`, this applies to the container's `value_type`.
 [Typed iteration](Result.md#typed-iteration) always requires a named result because the view borrows it for later conversions, even when each converted value is self-contained.
 
@@ -160,7 +161,7 @@ const auto borrowed = rows.as< std::pair< int, std::string_view > >();
 ```
 
 The `const int` key is stored by value, as it is in a `std::map`.
-The string in `owned` survives destruction of `rows`. The view in `borrowed` points into `rows` and must only be used while `rows` is alive.
+The string in `owned` survives replacement or destruction of `rows`. Either operation invalidates the view in `borrowed`.
 The same restriction applies to a `const char*` result. For COPY, use borrowed text only while the [current row](Bulk-Transfer.md#reading-rows) is valid.
 
 These rules apply to reading results. You can still pass a pair or tuple of references, including the tuple returned by `std::tie()`, as a query parameter.

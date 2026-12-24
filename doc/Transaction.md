@@ -340,6 +340,24 @@ The [event loop](Connection.md#event-loop) drives outgoing data with `flush()` a
 Both `get_result()` and `try_get_result()` throw `std::logic_error` if no result or sync marker is pending or the transaction is finished or out of order.
 Keep track of how many responses you expect, including pipeline synchronization markers.
 
+You can assign successive responses to the same optional. For an ordinary single-result query, the following loop uses the [example's socket wait helper](../example/attempt.hpp). It checks buffered input before waiting.
+
+```c++
+tr->send( "SELECT 42" );
+std::optional< tao::pq::result > response;
+while( !response ) {
+   const bool write = connection->flush();
+   response = tr->try_get_result();
+   if( !response ) {
+      wait_for_socket( { connection->socket(), true, write }, deadline );
+      connection->consume_input();
+   }
+}
+const auto answer = response->as< int >();
+```
+
+Assigning `std::nullopt` clears an engaged optional. Both clearing it and [replacing its result](Result.md#copying-moving-and-assigning-results) invalidate views borrowed from the previous result. Finish using those views before the next assignment.
+
 An ordinary command result is provisional until the end of its response. For example, a deferred constraint can fail after PostgreSQL reports the affected row count.
 taoPQ retains the native result between calls and reports a late error in place of success. Keep the transaction alive even if [`is_busy()`](Connection.md#checking-status) returned false.
 Outside pipeline mode, the response remains pending until taoPQ delivers the result or reports its error.

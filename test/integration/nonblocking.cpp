@@ -95,9 +95,19 @@ namespace
       tr->send( id, 11, 31 );
       TEST_ASSERT( !tr->try_get_result() );
       TEST_ASSERT( !tr->try_get_result() );
-      const auto sum = next( *tr );
-      TEST_ASSERT( sum.as< int >() == 42 );
+      std::optional< result > response;
+      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+      while( !response ) {
+         const bool write = c.flush();
+         response = tr->try_get_result();
+         if( !response ) {
+            read_input( c, write, deadline );
+         }
+      }
+      TEST_ASSERT( response->as< int >() == 42 );
       tr->send( "SELECT 42 WHERE false" );
+      response = tr->try_get_result();
+      TEST_ASSERT( !response );
       const auto empty = next( *tr );
       TEST_ASSERT( empty.empty() && empty.columns() == 1 );
       tr->send( "SELECT length($1::text)", std::string( 4 * 1024 * 1024, 'x' ) );

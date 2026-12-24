@@ -76,6 +76,27 @@ catch( const tao::pq::result_error& ) {
 tr->commit();
 ```
 
+## Copying, moving and assigning results
+
+A `tao::pq::result` owns a share of one PostgreSQL result. Copying or moving it shares the same `PGresult` without copying any rows.
+The source remains fully usable after either operation, including through previously obtained views.
+Construction from another result, assignment and `std::swap` are non-throwing. Assignment requires a non-const lvalue destination.
+Use `std::optional< tao::pq::result >` when you have no result yet. A result has no default constructor or equality comparison.
+
+**Assignment invalidates views into the destination.** Swapping two results invalidates views into both. Self-copy and self-move assignment leave the result and its views unchanged.
+These rules cover rows, slices, fields, iterators, typed ranges, borrowed values such as `std::string_view` and `const char*`, and pointers returned by `underlying_raw_ptr()`.
+Keep the result unchanged throughout iteration and conversion, including inside callbacks and custom traits that can access it through another reference.
+
+To keep using the old data, copy the result **before** borrowing from it and take views from the retained copy.
+
+```c++
+auto current = connection->execute( "SELECT 'Ada'" );
+const auto previous = current;
+const auto name = previous.as< std::string_view >();
+current = connection->execute( "SELECT 'Grace'" );
+// name still refers to "Ada" through previous.
+```
+
 ## Temporary results and borrowing
 
 You can inspect a temporary result or convert it directly to a [self-contained value](Result-Type-Conversion.md#self-contained-and-borrowed-results).
@@ -107,7 +128,7 @@ for( const auto row : connection->execute( "VALUES ('Ada'), ('Grace')" ) ) {
 ```
 
 Copies of a result share the underlying `PGresult`. Rows, fields and iterators refer to the specific C++ result object that produced them.
-Keep that object alive even if another result shares its storage.
+Keep that object alive and [unchanged](#copying-moving-and-assigning-results) even if another result shares its storage.
 The compiler cannot detect all lifetime errors, such as returning a view into a local result from a function.
 
 ## Synopsis
@@ -127,6 +148,12 @@ namespace tao::pq
    class result final
    {
    public:
+      result( const result& ) noexcept;
+      result( result&& ) noexcept;
+      auto operator=( const result& ) & noexcept -> result&;
+      auto operator=( result&& ) & noexcept -> result&;
+      ~result();
+
       using value_type = row;
       using size_type = std::size_t;
       using difference_type = std::ptrdiff_t;
@@ -434,7 +461,7 @@ A partial final chunk can carry the tag while the following empty result has non
 
 ## Query Results
 
-[Query results➚](https://www.postgresql.org/docs/current/queries-overview.html) are immutable data sets that support repeated iteration and random access. Copy-constructing a `tao::pq::result` shares its underlying PostgreSQL data. Its assignment operators are deleted.
+[Query results➚](https://www.postgresql.org/docs/current/queries-overview.html) are immutable data sets that support repeated iteration and random access. [Assignment](#copying-moving-and-assigning-results) replaces which data set the C++ object represents.
 Both `result` and `row` are read-only, sized C++23 random-access ranges. Their public `const_iterator` types yield `row` and `field` views respectively.
 Dereferencing, indexing and advancing an iterator take constant time. They do not allocate, copy database values or increment reference counts.
 
@@ -454,7 +481,7 @@ Range adaptors can copy the row coordinates, and algorithms such as `std::ranges
 const auto it = std::ranges::find_if( row.slice( 1, 3 ), []( const auto& field ) { return field.is_null(); } );
 ```
 
-**Lifetime.** Keep the original result alive while using its iterators, rows or fields. A field iterator keeps its own slice coordinates, so it remains valid after a temporary row or slice is destroyed.
+**Lifetime.** Keep the original result alive and unchanged while using its iterators, rows or fields. A field iterator keeps its own slice coordinates, so it remains valid after a temporary row or slice is destroyed.
 
 ```c++
 const auto result = connection->execute( "VALUES (1, 2), (3, 4)" );
@@ -504,7 +531,7 @@ for( const int id : ids | std::views::reverse | std::views::take( 10 ) ) {
 }
 ```
 
-**Lifetime.** The view borrows the original result. Keep that result alive for the view and for any borrowed values such as `std::string_view`.
+**Lifetime.** The view borrows the original result. Keep that result alive and unchanged for the view and for any borrowed values such as `std::string_view`.
 Calling `iter()` on a temporary result is rejected even for `int`, since the view needs the result later.
 Keep the view itself alive while using its iterators. A range-based loop keeps a temporary view alive through the loop.
 

@@ -49,9 +49,9 @@ namespace tao::pq
       friend class table_writer;
       friend class transaction_base;
 
-      const std::shared_ptr< PGresult > m_pgresult;
-      const std::size_t m_columns;
-      const std::size_t m_rows;
+      std::shared_ptr< PGresult > m_pgresult;
+      std::size_t m_columns;
+      std::size_t m_rows;
 
       void check_row( const std::size_t row ) const;
       void check_column( std::size_t column ) const;
@@ -62,6 +62,22 @@ namespace tao::pq
       explicit result( PGresult* pgresult );
 
    public:
+      result( const result& ) noexcept = default;
+
+      // Moves share the native result so the source and its views remain usable.
+      result( result&& other ) noexcept
+         : result( other )  // NOLINT(performance-move-constructor-init)
+      {}
+
+      auto operator=( const result& ) & noexcept -> result& = default;
+
+      auto operator=( result&& other ) & noexcept -> result&
+      {
+         return *this = other;
+      }
+
+      ~result() = default;
+
       [[nodiscard]] auto status() const noexcept -> result_status;
       [[nodiscard]] auto command_tag() const -> std::string;
       [[nodiscard]] auto has_rows_affected() const noexcept -> bool;
