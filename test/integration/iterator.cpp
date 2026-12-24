@@ -105,6 +105,16 @@ namespace
                            !std::ranges::output_range< Range, Value >;
    // clang-format on
 
+   static_assert( std::is_final_v< pq::row > );
+   static_assert( !std::default_initializable< pq::row > );
+   static_assert( !std::constructible_from< pq::row, const pq::result&, std::size_t, std::size_t, std::size_t > );
+   static_assert( std::copyable< pq::row > );
+   static_assert( std::is_final_v< pq::field > );
+   static_assert( !std::constructible_from< pq::field, const pq::row&, std::size_t > );
+   static_assert( std::copyable< pq::field > );
+   static_assert( std::is_final_v< pq::table_field > );
+   static_assert( !std::constructible_from< pq::table_field, const pq::table_row&, std::size_t > );
+   static_assert( std::copyable< pq::table_field > );
    static_assert( std::is_final_v< pq::table_row > );
    static_assert( !std::default_initializable< pq::table_row > );
    static_assert( !std::constructible_from< pq::table_row, pq::table_reader&, std::size_t, std::size_t > );

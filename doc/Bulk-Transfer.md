@@ -179,8 +179,8 @@ for( const auto row : tao::pq::table_reader( tr, "COPY users ( name ) TO STDOUT"
 
 ### Row access and bounds
 
-`table_row` is `final`. Obtain a row from `reader.row()` or a reader iterator and use `slice()` to select columns.
-If you previously derived from `table_row`, store a copy of the view as a member instead. Copying the view borrows the same fields and does not extend their lifetime.
+Both `table_row` and `table_field` are final, copyable views. Obtain a row from `reader.row()` or a reader iterator, then access its fields by index or iteration. Use `slice()` to select columns.
+To add behavior, store a copy of the view as a member. Copying the view borrows the same fields and does not extend their lifetime.
 
 `reader.row()` requires a successfully parsed row. It throws `std::logic_error` before the first row, between a raw read and parsing, after a parsing failure, during binary COPY and after cancellation or completion.
 Dereferencing a reader iterator without a current row, including the end iterator, also throws `std::logic_error`.
@@ -737,7 +737,7 @@ namespace tao::pq
       auto operator[]( const std::size_t column ) const noexcept -> table_field;
    };
 
-   class table_field
+   class table_field final
    {
    public:
       auto index() const noexcept -> std::size_t;

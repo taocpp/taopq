@@ -12,12 +12,37 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <type_traits>
 #include <vector>
 
 #include <tao/pq.hpp>
 
 namespace
 {
+   // A derived class can expose a protected member pointer without constructing an instance.
+   struct access_probe : tao::pq::transaction
+   {
+      template< typename T >
+      static consteval void check()
+      {
+         static_assert( !requires { &T::m_connection; } );
+         static_assert( !requires { &T::m_pending_result; } );
+         static_assert( !requires { &T::current_transaction; } );
+         static_assert( !requires { &T::operation_deadline; } );
+         static_assert( !requires { &T::v_reset; } );
+         static_assert( !requires { typename T::subtransaction_base; } );
+      }
+   };
+
+   template void access_probe::check< access_probe >();
+   static_assert( !std::constructible_from< tao::pq::transaction_base, const std::shared_ptr< tao::pq::connection >& > );
+   static_assert( !std::constructible_from< tao::pq::transaction, const std::shared_ptr< tao::pq::connection >& > );
+   static_assert( std::derived_from< tao::pq::transaction, tao::pq::transaction_base > );
+   static_assert( std::derived_from< tao::pq::pipeline, tao::pq::transaction_base > );
+   static_assert( std::is_final_v< tao::pq::pipeline > );
+   static_assert( std::has_virtual_destructor_v< tao::pq::transaction_base > );
+   static_assert( std::destructible< tao::pq::transaction > && std::destructible< tao::pq::pipeline > );
+
    static_assert( std::derived_from< tao::pq::commit_rolled_back, tao::pq::error > );
    static_assert( !std::derived_from< tao::pq::commit_rolled_back, tao::pq::sql_error > );
 
@@ -43,6 +68,8 @@ namespace
       TEST_ASSERT( !child->connection() && nested == c );
 
       const auto pl = tr->pipeline();
+      const tao::pq::transaction_base& owner = *pl;
+      TEST_ASSERT( owner.shared_from_this() == pl );
       const auto& pipelined = pl->connection();
       pl->finish();
       TEST_ASSERT( !pl->connection() && pipelined == c );

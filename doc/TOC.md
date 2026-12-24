@@ -12,6 +12,7 @@
   * [Using Conan](Installation.md#using-conan)
 * [Development](Development.md)
 * [Getting Started](Getting-Started.md)
+  * [Customizing taoPQ](Getting-Started.md#customizing-taopq)
   * [Next Steps](Getting-Started.md#next-steps)
   * [Advanced Topics](Getting-Started.md#advanced-topics)
 * [Connection Pool](Connection-Pool.md)

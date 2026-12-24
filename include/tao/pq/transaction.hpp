@@ -58,8 +58,17 @@ namespace tao::pq
          return get_execute_result( end );
       }
 
-   protected:
-      using transaction_base::transaction_base;
+      class root_transaction_base;
+      class autocommit_transaction;
+      class top_level_transaction;
+      class subtransaction_base;
+      class top_level_subtransaction;
+      class nested_subtransaction;
+      class transaction_guard;
+
+      explicit transaction( const std::shared_ptr< pq::connection >& c ) noexcept
+         : transaction_base( c )
+      {}
 
       [[nodiscard]] virtual auto v_is_direct() const noexcept -> bool = 0;
 
@@ -108,47 +117,6 @@ namespace tao::pq
    namespace internal
    {
       [[nodiscard]] auto is_commit_rejection( const char* severity, const char* state ) noexcept -> bool;
-
-      class subtransaction_base
-         : public transaction
-      {
-      private:
-         std::shared_ptr< pq::transaction_base > m_previous;
-
-      protected:
-         explicit subtransaction_base( const std::shared_ptr< pq::connection >& connection )
-            : transaction( connection ),
-              m_previous( current_transaction()->shared_from_this() )
-         {
-            current_transaction() = this;
-         }
-
-         ~subtransaction_base() override
-         {
-            if( m_connection ) {
-               current_transaction() = m_previous.get();  // LCOV_EXCL_LINE
-            }
-         }
-
-         [[nodiscard]] auto v_is_direct() const noexcept -> bool final
-         {
-            return false;
-         }
-
-         void v_reset() noexcept final
-         {
-            current_transaction() = m_previous.get();
-            m_previous.reset();
-            m_connection.reset();
-         }
-
-      public:
-         subtransaction_base( const subtransaction_base& ) = delete;
-         subtransaction_base( subtransaction_base&& ) = delete;
-         void operator=( const subtransaction_base& ) = delete;
-         void operator=( subtransaction_base&& ) = delete;
-      };
-
    }  // namespace internal
 
 }  // namespace tao::pq

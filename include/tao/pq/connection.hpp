@@ -66,10 +66,6 @@ namespace tao::pq
    namespace internal
    {
       class copy_operation;
-      class autocommit_transaction;
-      class top_level_transaction;
-      class top_level_subtransaction;
-      class nested_subtransaction;
 
    }  // namespace internal
 
@@ -91,10 +87,6 @@ namespace tao::pq
       friend class internal::transaction_operation;
       friend class internal::callback_guard;
       friend class internal::nonblocking_guard;
-      friend class internal::autocommit_transaction;
-      friend class internal::top_level_transaction;
-      friend class internal::top_level_subtransaction;
-      friend class internal::nested_subtransaction;
 
       using notice_callback = std::function< void( const pq::notice& ) >;
       using global_handler = std::function< void( const notification& ) >;

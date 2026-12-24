@@ -19,7 +19,7 @@ namespace tao::pq
    class result;
    class row;
 
-   class field
+   class field final
    {
    private:
       friend class row;

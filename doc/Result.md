@@ -312,7 +312,7 @@ namespace tao::pq
       auto underlying_raw_ptr() const& noexcept -> const PGresult*;
    };
 
-   class row
+   class row final
    {
    public:
       using value_type = field;
@@ -396,7 +396,7 @@ namespace tao::pq
       friend void swap( row& lhs, row& rhs ) noexcept;
    };
 
-   class field
+   class field final
    {
    public:
       auto name() const -> std::string;
@@ -463,6 +463,8 @@ A partial final chunk can carry the tag while the following empty result has non
 
 [Query results➚](https://www.postgresql.org/docs/current/queries-overview.html) are immutable data sets that support repeated iteration and random access. [Assignment](#copying-moving-and-assigning-results) replaces which data set the C++ object represents.
 Both `result` and `row` are read-only, sized C++23 random-access ranges. Their public `const_iterator` types yield `row` and `field` views respectively.
+Both `row` and `field` are final, copyable views. Obtain them through result and row accessors or iterators.
+To add behavior, store a view as a member. Copying it borrows the same data and does not extend the lifetime of the result.
 Dereferencing, indexing and advancing an iterator take constant time. They do not allocate, copy database values or increment reference counts.
 
 For `result`, `row` and [`table_row`](Bulk-Transfer.md), `iterator` is an alias for `const_iterator` because all three ranges are read-only.

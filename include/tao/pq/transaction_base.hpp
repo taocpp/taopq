@@ -33,17 +33,27 @@ namespace tao::pq
    class table_reader;
    class table_writer;
 
+   namespace internal
+   {
+      class transaction_operation;
+   }  // namespace internal
+
    class transaction_base
       : public std::enable_shared_from_this< transaction_base >
    {
-   protected:
+   private:
       std::shared_ptr< pq::connection > m_connection;
 
       // Only public send() outside pipeline mode transfers a response to this object.
       bool m_pending_result = false;
 
+      friend class connection;
+      friend class large_object;
+      friend class pipeline;
       friend class table_reader;
       friend class table_writer;
+      friend class transaction;
+      friend class internal::transaction_operation;
 
       explicit transaction_base( const std::shared_ptr< pq::connection >& connection ) noexcept;
 
@@ -55,8 +65,7 @@ namespace tao::pq
       void operator=( const transaction_base& ) = delete;
       void operator=( transaction_base&& ) = delete;
 
-   protected:
-      [[nodiscard]] auto current_transaction() const noexcept -> transaction_base*&;
+   private:
       void check_current_transaction() const;
       [[nodiscard]] auto operation_deadline() const -> internal::deadline;
       [[nodiscard]] auto in_pipeline() const noexcept -> bool;
@@ -77,7 +86,6 @@ namespace tao::pq
          }
       }
 
-   private:
       using native_result = std::unique_ptr< PGresult, decltype( &PQclear ) >;
 
       void check_order() const;

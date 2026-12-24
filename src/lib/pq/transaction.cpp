@@ -27,112 +27,148 @@
 
 namespace tao::pq
 {
-   namespace internal
+   class transaction::subtransaction_base
+      : public transaction
    {
-      class top_level_subtransaction final
-         : public subtransaction_base
+   private:
+      std::shared_ptr< pq::transaction_base > m_previous;
+
+   protected:
+      explicit subtransaction_base( const std::shared_ptr< pq::connection >& connection )
+         : transaction( connection ),
+           m_previous( m_connection->m_current_transaction->shared_from_this() )
       {
-      public:
-         top_level_subtransaction( const std::shared_ptr< pq::connection >& connection, std::string& statement )
-            : subtransaction_base( connection )
-         {
-            check_start( transaction_status::idle );
-            statement = "START TRANSACTION";
-         }
+         m_connection->m_current_transaction = this;
+      }
 
-         ~top_level_subtransaction() override
-         {
-            if( m_connection && m_connection->attempt_rollback() ) {
-               rollback_in_dtor();
-            }
-         }
-
-         top_level_subtransaction( const top_level_subtransaction& ) = delete;
-         top_level_subtransaction( top_level_subtransaction&& ) = delete;
-         void operator=( const top_level_subtransaction& ) = delete;
-         void operator=( top_level_subtransaction&& ) = delete;
-
-      private:
-         void v_commit() override
-         {
-            commit_top_level();
-         }
-
-         void v_rollback( const internal::deadline end ) override
-         {
-            execute_control( "ROLLBACK TRANSACTION", end, transaction_status::idle );
-         }
-      };
-
-      class nested_subtransaction final
-         : public subtransaction_base
+      ~subtransaction_base() override
       {
-      private:
-         std::string m_release;
-         std::string m_rollback;
-
-      public:
-         nested_subtransaction( const std::shared_ptr< pq::connection >& connection, std::string& statement )
-            : subtransaction_base( connection )
-         {
-            check_start( transaction_status::in_transaction );
-            if( connection->m_savepoint_id == std::numeric_limits< std::uint64_t >::max() ) {
-               throw pq::error( "savepoint identifiers exhausted" );
-            }
-            // Prepare both cleanup commands before creating the server-side savepoint.
-            statement = std::format( "SAVEPOINT \"TAOPQ_{}\"", ++connection->m_savepoint_id );
-            m_release = "RELEASE " + statement;
-            m_rollback = "ROLLBACK TO " + statement;
+         if( m_connection ) {
+            m_connection->m_current_transaction = m_previous.get();  // LCOV_EXCL_LINE
          }
+      }
 
-         ~nested_subtransaction() override
-         {
-            if( m_connection && m_connection->attempt_rollback() ) {
-               rollback_in_dtor();
-            }
-         }
-
-         nested_subtransaction( const nested_subtransaction& ) = delete;
-         nested_subtransaction( nested_subtransaction&& ) = delete;
-         void operator=( const nested_subtransaction& ) = delete;
-         void operator=( nested_subtransaction&& ) = delete;
-
-      private:
-         [[nodiscard]] auto v_savepoint() const noexcept -> savepoint_commands override
-         {
-            return { m_release.c_str(), m_rollback.c_str() };
-         }
-
-         void v_commit() override
-         {
-            execute_control( m_release.c_str(), operation_deadline(), transaction_status::in_transaction );
-         }
-
-         void v_rollback( const internal::deadline end ) override
-         {
-            execute_control( m_rollback.c_str(), end, transaction_status::in_transaction );
-            // PostgreSQL keeps the target savepoint active after ROLLBACK TO.
-            execute_control( m_release.c_str(), end, transaction_status::in_transaction );
-         }
-      };
-
-      // blocker for table_reader and table_writer
-      class transaction_guard final
-         : public subtransaction_base
+      [[nodiscard]] auto v_is_direct() const noexcept -> bool final
       {
-      public:
-         explicit transaction_guard( const std::shared_ptr< pq::connection >& connection )
-            : subtransaction_base( connection )
-         {}
+         return false;
+      }
 
-      private:
-         // LCOV_EXCL_START
-         void v_commit() override {}
-         void v_rollback( const internal::deadline /*unused*/ ) override {}
-         // LCOV_EXCL_STOP
-      };
+      void v_reset() noexcept final
+      {
+         m_connection->m_current_transaction = m_previous.get();
+         m_previous.reset();
+         m_connection.reset();
+      }
 
-   }  // namespace internal
+   public:
+      subtransaction_base( const subtransaction_base& ) = delete;
+      subtransaction_base( subtransaction_base&& ) = delete;
+      void operator=( const subtransaction_base& ) = delete;
+      void operator=( subtransaction_base&& ) = delete;
+   };
+
+   class transaction::top_level_subtransaction final
+      : public subtransaction_base
+   {
+   public:
+      top_level_subtransaction( const std::shared_ptr< pq::connection >& connection, std::string& statement )
+         : subtransaction_base( connection )
+      {
+         check_start( transaction_status::idle );
+         statement = "START TRANSACTION";
+      }
+
+      ~top_level_subtransaction() override
+      {
+         if( m_connection && m_connection->attempt_rollback() ) {
+            rollback_in_dtor();
+         }
+      }
+
+      top_level_subtransaction( const top_level_subtransaction& ) = delete;
+      top_level_subtransaction( top_level_subtransaction&& ) = delete;
+      void operator=( const top_level_subtransaction& ) = delete;
+      void operator=( top_level_subtransaction&& ) = delete;
+
+   private:
+      void v_commit() override
+      {
+         commit_top_level();
+      }
+
+      void v_rollback( const internal::deadline end ) override
+      {
+         execute_control( "ROLLBACK TRANSACTION", end, transaction_status::idle );
+      }
+   };
+
+   class transaction::nested_subtransaction final
+      : public subtransaction_base
+   {
+   private:
+      std::string m_release;
+      std::string m_rollback;
+
+   public:
+      nested_subtransaction( const std::shared_ptr< pq::connection >& connection, std::string& statement )
+         : subtransaction_base( connection )
+      {
+         check_start( transaction_status::in_transaction );
+         if( connection->m_savepoint_id == std::numeric_limits< std::uint64_t >::max() ) {
+            throw pq::error( "savepoint identifiers exhausted" );
+         }
+         // Prepare both cleanup commands before creating the server-side savepoint.
+         statement = std::format( "SAVEPOINT \"TAOPQ_{}\"", ++connection->m_savepoint_id );
+         m_release = "RELEASE " + statement;
+         m_rollback = "ROLLBACK TO " + statement;
+      }
+
+      ~nested_subtransaction() override
+      {
+         if( m_connection && m_connection->attempt_rollback() ) {
+            rollback_in_dtor();
+         }
+      }
+
+      nested_subtransaction( const nested_subtransaction& ) = delete;
+      nested_subtransaction( nested_subtransaction&& ) = delete;
+      void operator=( const nested_subtransaction& ) = delete;
+      void operator=( nested_subtransaction&& ) = delete;
+
+   private:
+      [[nodiscard]] auto v_savepoint() const noexcept -> savepoint_commands override
+      {
+         return { m_release.c_str(), m_rollback.c_str() };
+      }
+
+      void v_commit() override
+      {
+         execute_control( m_release.c_str(), operation_deadline(), transaction_status::in_transaction );
+      }
+
+      void v_rollback( const internal::deadline end ) override
+      {
+         execute_control( m_rollback.c_str(), end, transaction_status::in_transaction );
+         // PostgreSQL keeps the target savepoint active after ROLLBACK TO.
+         execute_control( m_release.c_str(), end, transaction_status::in_transaction );
+      }
+   };
+
+   // blocker for table_reader and table_writer
+   class transaction::transaction_guard final
+      : public subtransaction_base
+   {
+   public:
+      explicit transaction_guard( const std::shared_ptr< pq::connection >& connection )
+         : subtransaction_base( connection )
+      {}
+
+   private:
+      // LCOV_EXCL_START
+      void v_commit() override {}
+      void v_rollback( const internal::deadline /*unused*/ ) override {}
+      // LCOV_EXCL_STOP
+   };
 
    auto transaction::acquire_guard( const std::shared_ptr< transaction >& parent ) -> std::shared_ptr< transaction >
    {
@@ -149,7 +185,7 @@ namespace tao::pq
       if( !ready || c->pipeline_status() != pipeline_status::off ) {
          throw std::logic_error( "invalid connection state for starting COPY" );
       }
-      return std::make_shared< internal::transaction_guard >( c );
+      return std::make_shared< transaction_guard >( c );
    }
 
    auto transaction::subtransaction() -> std::shared_ptr< transaction >
@@ -179,9 +215,9 @@ namespace tao::pq
    {
       check_current_transaction();
       if( v_is_direct() ) {
-         return std::make_shared< internal::top_level_subtransaction >( m_connection, statement );
+         return std::make_shared< top_level_subtransaction >( m_connection, statement );
       }
-      return std::make_shared< internal::nested_subtransaction >( m_connection, statement );
+      return std::make_shared< nested_subtransaction >( m_connection, statement );
    }
 
    auto transaction::pipeline() -> std::shared_ptr< pq::pipeline >

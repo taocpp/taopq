@@ -12,24 +12,15 @@ namespace tao::pq
    class pipeline;
    class result;
 
-   class transaction
-      : public std::enable_shared_from_this< transaction >
+   class transaction_base
+      : public std::enable_shared_from_this< transaction_base >
    {
    public:
-      // non-copyable, non-movable
-      transaction( const transaction& ) = delete;
-      transaction( transaction&& ) = delete;
-      void operator=( const transaction& ) = delete;
-      void operator=( transaction&& ) = delete;
-
-      virtual ~transaction() = default;
-
-      // create transactions
-      auto subtransaction()
-         -> std::shared_ptr< transaction >;
-
-      auto subtransaction_start() -> transaction_attempt;
-      auto pipeline() -> std::shared_ptr< pq::pipeline >;
+      transaction_base( const transaction_base& ) = delete;
+      transaction_base( transaction_base&& ) = delete;
+      void operator=( const transaction_base& ) = delete;
+      void operator=( transaction_base&& ) = delete;
+      virtual ~transaction_base() = default;
 
       // asynchronous statement execution
       template< statement_type S, parameter_type... As >
@@ -43,6 +34,22 @@ namespace tao::pq
       void set_single_row_mode();
       void set_chunk_mode( int rows );
 
+      // access connection
+      auto connection() const noexcept
+         -> std::shared_ptr< pq::connection >;
+   };
+
+   class transaction
+      : public transaction_base
+   {
+   public:
+      // create transactions
+      auto subtransaction()
+         -> std::shared_ptr< transaction >;
+
+      auto subtransaction_start() -> transaction_attempt;
+      auto pipeline() -> std::shared_ptr< pq::pipeline >;
+
       // synchronous statement execution
       template< statement_type S, parameter_type... As >
       auto execute( S&& statement, As&&... as ) -> result;
@@ -52,15 +59,18 @@ namespace tao::pq
       auto rollback_start() -> transaction_finish_attempt;
       void commit();
       void rollback();
-
-      // access connection
-      auto connection() const noexcept
-         -> std::shared_ptr< pq::connection >;
    };
 }
 ```
 
 See [statement types](Statement.md#statement-types) for the accepted SQL and prepared statement arguments.
+
+Both `transaction` and `pipeline` publicly inherit `transaction_base`. Use a `transaction_base&` to borrow either object in code that sends statements or retrieves results.
+On a non-const object, `shared_from_this()` returns a `std::shared_ptr<transaction_base>` sharing ownership of the same object. The const overload returns a `std::shared_ptr<const transaction_base>`.
+Keep the original typed pointer for transaction control or pipeline operations.
+
+taoPQ controls construction and transaction ordering. Applications cannot construct their own derived transactions, and `pipeline` is final.
+To add behavior, wrap a factory-provided handle or pass a reference to a helper function.
 
 ## Creating Transactions
 

@@ -39,6 +39,14 @@ Of course, there are more sophisticated ways to retrieve and convert result data
 
 Congratulations, you now can write simple programs with taoPQ.
 
+## Customizing taoPQ
+
+For application types, specialize [`parameter_traits`](Parameter-Type-Conversion.md) for SQL parameters and [`result_traits`](Result-Type-Conversion.md) for values read from PostgreSQL.
+You can also specialize `tao::pq::bind<T>` to provide `to_taopq()` or `from_taopq()` for a type you cannot modify.
+
+Use composition to extend row and field views or wrap [transaction handles](Transaction.md).
+Names in `tao::pq::internal` are implementation details and carry no compatibility guarantees.
+
 ## Next Steps
 
 The following chapters are good next steps to get to know taoPQ:

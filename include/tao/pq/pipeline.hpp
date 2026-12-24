@@ -14,7 +14,7 @@ namespace tao::pq
    class connection;
    class transaction;
 
-   class pipeline
+   class pipeline final
       : public transaction_base
    {
    private:

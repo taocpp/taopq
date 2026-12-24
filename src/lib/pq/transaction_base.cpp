@@ -26,14 +26,9 @@ namespace tao::pq
       : m_connection( connection )
    {}
 
-   auto transaction_base::current_transaction() const noexcept -> transaction_base*&
-   {
-      return m_connection->m_current_transaction;
-   }
-
    void transaction_base::check_order() const
    {
-      if( !m_connection || this != current_transaction() ) {
+      if( !m_connection || this != m_connection->m_current_transaction ) {
          throw std::logic_error( "invalid transaction order" );
       }
    }

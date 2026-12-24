@@ -24,9 +24,9 @@ namespace tao::pq
 {
    class result;
 
-   class row
+   class row final
    {
-   protected:
+   private:
       friend class field;
       friend class result;
 
@@ -45,8 +45,6 @@ namespace tao::pq
       {}
 
       void ensure_column( const std::size_t column ) const;
-
-   private:
       [[nodiscard]] auto index_impl( const char* in_name ) const -> std::size_t;
       [[nodiscard]] auto field_size( std::size_t column ) const -> std::size_t;
       [[nodiscard]] auto get_nullable( std::size_t column ) const -> const char*;
