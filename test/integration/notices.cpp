@@ -224,6 +224,42 @@ namespace
       c.reset_notice_handler();
    }
 
+   void check_receiver_restoration( connection& c )
+   {
+      auto* raw = c.underlying_raw_ptr();
+      const auto receiver = PQsetNoticeReceiver( raw, nullptr, nullptr );
+      const auto check_receiver = [ & ] { TEST_ASSERT( PQsetNoticeReceiver( raw, nullptr, nullptr ) == receiver ); };
+      int notices = 0;
+      c.set_notice_handler( [ & ]( const notice& ) {
+         check_receiver();
+         ++notices;
+      } );
+      c.execute( emit );
+      check_receiver();
+      {
+         table_reader reader( c.direct(), "COPY (SELECT 42) TO STDOUT" );
+         TEST_ASSERT( reader.vector< int >() == std::vector< int >{ 42 } );
+         check_receiver();
+      }
+
+      // Queue a notification without triggering taoPQ's automatic delivery.
+      c.listen( "taopq_receiver" );
+      bool delivered = false;
+      c.set_notification_handler( [ & ]( const notification& ) {
+         check_receiver();
+         delivered = true;
+      } );
+      PQclear( PQexec( raw, "NOTIFY taopq_receiver" ) );
+      c.read_and_dispatch_notifications();
+      TEST_ASSERT( delivered );
+      check_receiver();
+      c.reset_notification_handler();
+      c.unlisten( "taopq_receiver" );
+      c.execute( emit );
+      TEST_ASSERT( notices == 2 && !c.take_notice_exception() );
+      c.reset_notice_handler();
+   }
+
    void check_retained_result( const std::string& info )
    {
       const auto retained = [ & ] {
@@ -276,6 +312,7 @@ namespace
       c->execute( "SET client_min_messages = notice" );
       check_exceptions( *c );
       check_operations( *c );
+      check_receiver_restoration( *c );
       check_retained_result( info );
       check_pool( info );
    }

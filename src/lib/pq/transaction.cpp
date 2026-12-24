@@ -25,7 +25,7 @@
 #include <tao/pq/internal/nonblocking_guard.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/isolation_level.hpp>
-#include <tao/pq/pipeline.hpp>
+#include <tao/pq/pipeline_status.hpp>
 
 namespace tao::pq
 {
@@ -83,6 +83,25 @@ namespace tao::pq
       // Registration is the last step of construction. Only a confirmed start
       // can make the destructor responsible for a database transaction.
       c->m_current_transaction = this;
+   }
+
+   auto connection::attempt_rollback() const noexcept -> bool
+   {
+      switch( effective_transaction_status() ) {
+         // LCOV_EXCL_START
+         case transaction_status::idle:
+            return false;
+            // LCOV_EXCL_STOP
+
+         case transaction_status::active:
+         case transaction_status::in_transaction:
+         case transaction_status::error:
+            return true;
+
+         case transaction_status::unknown:
+            return false;
+      }
+      std::unreachable();  // LCOV_EXCL_LINE
    }
 
    transaction::~transaction()
@@ -239,11 +258,51 @@ namespace tao::pq
       return { tr, statement.c_str() };
    }
 
-   auto transaction::pipeline() -> std::shared_ptr< pq::pipeline >
+   connection::retry_deadline_guard::retry_deadline_guard( connection& c, const std::chrono::steady_clock::time_point deadline ) noexcept
+      : m_connection( c ),
+        m_previous( c.m_deadline ),
+        m_previous_limit( c.m_deadline_limit )
    {
-      const internal::nonblocking_guard cleanup( m_connection );
-      check_current_transaction();
-      return std::make_shared< pq::pipeline >( pq::pipeline::private_key(), m_connection );
+      c.m_deadline_limit = deadline;
+      c.m_deadline = deadline;
+   }
+
+   connection::retry_deadline_guard::~retry_deadline_guard()
+   {
+      m_connection.m_deadline = m_previous;
+      m_connection.m_deadline_limit = m_previous_limit;
+   }
+
+   void connection::check_retry_deadline( const std::optional< std::chrono::steady_clock::time_point >& deadline, const bool replay )
+   {
+      if( deadline && std::chrono::steady_clock::now() >= *deadline ) {
+         if( replay ) {
+            std::throw_with_nested( timeout_reached( "deadline expired before transaction retry" ) );
+         }
+         throw timeout_reached( "transaction deadline expired" );
+      }
+   }
+
+   auto connection::cleanup_attempt( const std::shared_ptr< pq::transaction >& tr ) -> bool
+   {
+      if( !tr->m_connection ) {
+         // Only the helper can finish the transaction. A typed rejection from
+         // COMMIT has already ended it, even if response cleanup failed.
+         return true;
+      }
+      tr->m_managed = false;
+      if( !is_open() ) {
+         return false;
+      }
+      if( m_current_transaction != tr.get() || pipeline_status() != pq::pipeline_status::off || is_idle() ) {
+         // An escaped child or manual transaction control prevents safe rollback.
+         invalidate();
+         return false;
+      }
+      // An exception from another connection must not replay a healthy transaction.
+      const bool failed = transaction_status() == pq::transaction_status::error && tr.use_count() == 1;
+      tr->rollback();
+      return failed;
    }
 
    auto internal::is_commit_rejection( const char* severity, const char* state ) noexcept -> bool

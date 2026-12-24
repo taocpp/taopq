@@ -4,20 +4,109 @@
 
 #include <tao/pq/prepared_attempt.hpp>
 
+#include <cctype>
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 
 #include <libpq-fe.h>
 
 #include <tao/pq/connection.hpp>
 #include <tao/pq/exception.hpp>
+#include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/nonblocking_guard.hpp>
+#include <tao/pq/internal/poll.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
+#include <tao/pq/pipeline_status.hpp>
+#include <tao/pq/prepared.hpp>
+#include <tao/pq/transaction_status.hpp>
 
 namespace tao::pq
 {
+   using events = log::connection_t;
+
+   namespace internal
+   {
+      namespace
+      {
+         [[nodiscard]] constexpr auto is_identifier( const std::string_view value ) noexcept -> bool
+         {
+            return !value.empty() && ( std::isdigit( static_cast< unsigned char >( value[ 0 ] ) ) == 0 ) && ( value.find_first_not_of( "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" ) == std::string_view::npos );
+         }
+
+      }  // namespace
+
+   }  // namespace internal
+
+   void prepared::check_name( const std::string_view name )
+   {
+      if( !internal::is_identifier( name ) ) {
+         throw std::invalid_argument( "invalid prepared statement name" );
+      }
+   }
+
+   void connection::check_prepared_command( const prepared& id ) const
+   {
+      check_not_dispatching();
+      if( id.name().empty() ) {
+         throw std::invalid_argument( "empty prepared statement name" );
+      }
+      if( !is_open() ) {
+         throw pq::connection_error( "connection closed before prepared statement command" );
+      }
+      if( pipeline_status() != pq::pipeline_status::off ) {
+         throw std::logic_error( "cannot manage prepared statements in pipeline mode" );
+      }
+      if( effective_transaction_status() == pq::transaction_status::active ) {
+         throw std::logic_error( "cannot manage prepared statements with pending results" );
+      }
+   }
+
+   void connection::send_prepared_command( const prepared_command command, const prepared& id, const char* statement, const internal::deadline* end )
+   {
+      internal::check_submission( end );
+      const auto logger = internal::connection_log( m_log );
+      const auto* name = id.name().c_str();
+      int sent = 0;
+      switch( command ) {
+         case prepared_command::prepare:
+            sent = logger.call( &events::send_prepare, *this, [ & ] {
+               internal::check_submission( end );
+               return PQsendPrepare( m_pgconn.get(), name, statement, 0, nullptr ); }, name, statement );
+            break;
+         case prepared_command::describe:
+            sent = logger.call( &events::send_describe_prepared, *this, [ & ] {
+               internal::check_submission( end );
+               return PQsendDescribePrepared( m_pgconn.get(), name ); }, name );
+            break;
+         case prepared_command::deallocate:
+            sent = logger.call( &events::send_close_prepared, *this, [ & ] {
+               internal::check_submission( end );
+               return PQsendClosePrepared( m_pgconn.get(), name ); }, name );
+            break;
+      }
+      if( sent == 0 ) {
+         throw pq::connection_error( error_message_raw() );
+      }
+      m_streaming_mode = false;
+   }
+
+   auto connection::execute_prepared_command( const prepared_command command, const prepared& id, const char* statement ) -> std::unique_ptr< PGresult, decltype( &PQclear ) >
+   {
+      check_prepared_command( id );
+      const auto keep_alive = shared_from_this();
+      const auto end = operation_deadline();
+      send_prepared_command( command, id, statement, &end );
+      auto result = get_synchronous_result( end, "missing prepared statement response" );
+      finish_response( result, end );
+      if( PQresultStatus( result.get() ) != PGRES_COMMAND_OK ) {
+         internal::throw_sqlstate( result.get() );
+      }
+      return result;
+   }
+
    namespace internal
    {
       class prepared_operation final

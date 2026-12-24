@@ -4,12 +4,157 @@
 
 #include <tao/pq/pipeline.hpp>
 
+#include <memory>
+#include <stdexcept>
+#include <utility>
+
+#include <libpq-fe.h>
+
 #include <tao/pq/connection.hpp>
+#include <tao/pq/exception.hpp>
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/nonblocking_guard.hpp>
+#include <tao/pq/pipeline_status.hpp>
+#include <tao/pq/transaction.hpp>
+#include <tao/pq/transaction_status.hpp>
 
 namespace tao::pq
 {
+   using events = log::connection_t;
+
+   auto connection::pipeline_status() const noexcept -> pq::pipeline_status
+   {
+      return static_cast< pq::pipeline_status >( PQpipelineStatus( m_pgconn.get() ) );
+   }
+
+   void connection::enter_pipeline_mode()
+   {
+      enter_pipeline_mode_impl( false );
+   }
+
+   void connection::enter_pipeline_mode_impl( const bool managed )
+   {
+      check_not_dispatching();
+      if( !is_open() ) {
+         throw pq::connection_error( "cannot enter pipeline mode on a closed connection" );
+      }
+      if( m_pipeline || pipeline_status() != pq::pipeline_status::off ) {
+         if( !managed && m_pipeline && !m_pipeline->managed ) {
+            return;
+         }
+         throw std::logic_error( "pipeline mode already active" );
+      }
+      if( effective_transaction_status() == pq::transaction_status::active ) {
+         throw std::logic_error( "cannot enter pipeline mode with pending results" );
+      }
+      if( m_streaming_mode ) {
+         throw std::logic_error( "cannot enter pipeline mode after a streamed query; execute a regular query first" );
+      }
+      const auto keep_alive = weak_from_this().lock();
+      auto state = std::make_unique< pipeline_state >();
+      state->managed = managed;
+      const auto result = internal::connection_log( m_log ).call( &events::enter_pipeline_mode, *this, [ & ] {
+         const auto entered = PQenterPipelineMode( m_pgconn.get() );
+         if( entered != 0 ) {
+            m_pipeline = std::move( state );
+         }
+         return entered;
+      } );
+      if( result == 0 ) {
+         throw pq::connection_error( "unable to enter pipeline mode" );
+      }
+   }
+
+   void connection::exit_pipeline_mode()
+   {
+      exit_pipeline_mode_impl( false );
+   }
+
+   void connection::exit_pipeline_mode_impl( const bool managed )
+   {
+      check_not_dispatching();
+      if( !is_open() ) {
+         throw pq::connection_error( "cannot exit pipeline mode on a closed connection" );
+      }
+      if( !m_pipeline && pipeline_status() == pq::pipeline_status::off && !managed ) {
+         return;
+      }
+      if( !m_pipeline || m_pipeline->managed != managed ) {
+         throw std::logic_error( "cannot exit pipeline mode owned by another caller" );
+      }
+      if( m_pipeline->needs_sync ) {
+         throw std::logic_error( "cannot exit pipeline mode before synchronization" );
+      }
+      if( !m_pipeline->groups.empty() ) {
+         throw std::logic_error( "cannot exit pipeline mode with pending results" );
+      }
+      const auto keep_alive = weak_from_this().lock();
+      const auto result = internal::connection_log( m_log ).call( &events::exit_pipeline_mode, *this, [ & ] { return PQexitPipelineMode( m_pgconn.get() ); } );
+      if( result == 0 ) {
+         throw pq::connection_error( error_message_raw() );
+      }
+      m_pipeline.reset();
+   }
+
+   void connection::check_pipeline() const
+   {
+      check_not_dispatching();
+      if( !is_open() ) {
+         throw pq::connection_error( "pipeline operation on a closed connection" );
+      }
+      if( !m_pipeline || pipeline_status() == pq::pipeline_status::off ) {
+         throw std::logic_error( "operation requires pipeline mode" );
+      }
+   }
+
+   void connection::send_flush_request()
+   {
+      check_pipeline();
+      const auto keep_alive = shared_from_this();
+      const auto owner = m_pipeline->managed ? m_current_transaction->shared_from_this() : nullptr;
+      const auto result = internal::connection_log( m_log ).call( &events::send_flush_request, *this, [ this ] { return PQsendFlushRequest( m_pgconn.get() ); } );
+      if( result == 0 ) {
+         throw pq::connection_error( error_message_raw() );
+      }
+   }
+
+   void connection::pipeline_sync()
+   {
+      check_pipeline();
+      const auto keep_alive = weak_from_this().lock();
+      const auto owner = m_pipeline->managed ? m_current_transaction->shared_from_this() : nullptr;
+      // Allocate before submission so a failed allocation leaves the group open for retry.
+      m_pipeline->groups.push_back( m_pipeline->pending );
+      const auto result = internal::connection_log( m_log ).call( &events::pipeline_sync, *this, [ this ] {
+         if( !m_pgconn ) {
+            throw pq::connection_error( "connection closed before pipeline sync" );
+         }
+         const auto sent = PQpipelineSync( m_pgconn.get() );
+         if( sent != 0 ) {
+            m_pipeline->pending = 0;
+            m_pipeline->needs_sync = false;
+         }
+         return sent;
+      } );
+      if( result == 0 ) {
+         // A failed flush can leave it unclear whether the Sync was queued.
+         invalidate();
+         throw pq::connection_error( "unable to sync pipeline" );
+      }
+   }
+
+   auto connection::pipeline() -> std::shared_ptr< pq::pipeline >
+   {
+      return direct()->pipeline();
+   }
+
+   auto transaction::pipeline() -> std::shared_ptr< pq::pipeline >
+   {
+      const internal::nonblocking_guard cleanup( m_connection );
+      check_current_transaction();
+      return std::make_shared< pq::pipeline >( pq::pipeline::private_key(), m_connection );
+   }
+
    pipeline::pipeline( const pipeline::private_key /*unused*/, const std::shared_ptr< pq::connection >& connection )
       : transaction_base( connection ),
         m_previous( m_connection->m_current_transaction->shared_from_this() )

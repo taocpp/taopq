@@ -89,7 +89,9 @@ An 8 MiB COPY insertion exercises backpressure alongside a chunked query and a s
 It checks transaction recovery, connection reuse and pool capacity without sleep-based timing assertions.
 
 The `transport_failure` test terminates its own idle and busy test backends using another connection with the same role.
-For deterministic failures, only this test target compiles a separate copy of `connection.cpp` with `PQflush`, `PQconsumeInput`, `PQisBusy` and `PQpipelineSync` redirected to forwarding functions. The library itself always calls libpq directly.
+For deterministic failures, this test target compiles its own copies of `connection_io.cpp` and `pipeline.cpp`.
+The [test build](../test/CMakeLists.txt) redirects `PQflush`, `PQconsumeInput` and `PQisBusy` in the first file and `PQpipelineSync` in the second.
+The library and the test's forwarding functions call libpq directly. Keep each redirection on the source file that makes the native call.
 It reports a failed sync after libpq has queued a real marker and checks that taoPQ closes the session.
 The test can delay the response separator after receiving a real PostgreSQL result, then fail the next read. It checks diagnostic lifetime, typed server errors, commit outcomes, logging order, attempt cleanup and pool capacity.
 
@@ -149,6 +151,25 @@ They check rejection on commit, abort, read completion, cancellation and automat
 The `log` test checks that explicit abort propagates a timeout and that automatic abort reports failures through the cleanup callback.
 
 The `ubsan` preset enables `TAOPQ_TEST_UBSAN` to verify that sanitizer errors terminate the test process.
+
+## Connection implementation
+
+The [connection class](../include/tao/pq/connection.hpp) owns the native handle and the protocol state. Its member definitions are grouped by operation.
+
+| Source | Responsibility |
+| --- | --- |
+| [connection.cpp](../src/lib/pq/connection.cpp) | Construction, configuration, metadata, identifier quoting, callback guards and invalidation |
+| [connection_io.cpp](../src/lib/pq/connection_io.cpp) | Query submission, deadlines, polling, transport errors and response boundaries |
+| [connection_copy.cpp](../src/lib/pq/connection_copy.cpp) | COPY startup, data transfer and completion |
+| [connection_notifications.cpp](../src/lib/pq/connection_notifications.cpp) | Notice handlers, channel subscriptions and notification delivery |
+| [pipeline.cpp](../src/lib/pq/pipeline.cpp) | Pipeline factories, manual and managed pipeline mode, flushing and synchronization |
+| [prepared_attempt.cpp](../src/lib/pq/prepared_attempt.cpp) | Name validation and synchronous and nonblocking preparation, description and deallocation |
+| [transaction.cpp](../src/lib/pq/transaction.cpp) | Transaction factories, cleanup and retry helpers |
+
+Query I/O, COPY and notification delivery use the same [private `connection::receive()` template](../src/lib/pq/internal/connection_receive.hpp).
+Each call site needs the definition for its own lambda. Keep `notice_capture` in the named `tao::pq::internal` namespace so all three translation units share one receiver and one active capture per thread.
+The guard borrows the pending notice buffer only during the native call and restores the previous receiver before invoking application callbacks.
+The [notices test](../test/integration/notices.cpp) checks receiver restoration across a query, COPY and explicit notification delivery on the same connection.
 
 ## Testing public headers
 
