@@ -386,6 +386,8 @@ Return a value from a free `to_taopq()` function. That value can be a tuple of r
 
 If the above custom data type registration via `to_taopq()` is somehow not sufficient, you can specialize the `tao::pq::parameter_traits` class template.
 Declare `columns` as a positive `static constexpr std::size_t`. A specialization with zero columns fails the `parameter_type_direct` constraint at compile time, including for typed COPY inserts.
+For a direct argument in fixed-width SQL submission or typed COPY insertion, taoPQ constructs the traits object in place and accesses it by reference. The traits object need not be copyable or movable.
+If the traits borrow input storage, keep it alive and unchanged through the call, including during callbacks.
 For COPY, `copy_to<I>()` must append the encoded field to the writer's string. The function borrows the string only for the duration of the call and must not retain references to its storage.
 
 For dynamic parameters, set `static constexpr bool self_contained` according to the lifetime of the encoded columns.

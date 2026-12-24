@@ -282,6 +282,31 @@ namespace
       TEST_ASSERT( !tr && !c.is_open() );
    }
 
+   void check_expansion( connection& c )
+   {
+      c.execute( "CREATE TEMP TABLE copy_widths (id integer, value text, missing integer, tail integer)" );
+      const auto sql = "COPY copy_widths FROM STDIN";
+      const auto insert = []( auto& writer, const int id ) {
+         expect< std::runtime_error >( [ & ] { writer.insert( id, std::pair( "unused", null ), bad_value{} ); } );
+         writer.insert( id, std::pair( "a\tb\nc\\", null ), 42 );
+      };
+      table_writer blocking( c.direct(), sql );
+      insert( blocking, 1 );
+      TEST_ASSERT( blocking.commit() == 1 );
+
+      auto writer = table_writer::start( c.direct(), sql );
+      ready( writer );
+      insert( writer, 2 );
+      TEST_ASSERT( commit( writer ) == 1 );
+
+      const auto rows = c.execute( "SELECT * FROM copy_widths ORDER BY id" );
+      TEST_ASSERT( rows.size() == 2 );
+      for( std::size_t i = 0; i < rows.size(); ++i ) {
+         const auto [ id, value, missing, tail ] = rows[ i ].tuple< std::size_t, std::string, std::optional< int >, int >();
+         TEST_ASSERT( id == i + 1 && value == "a\tb\nc\\" && !missing && tail == 42 );
+      }
+   }
+
    void check_roundtrip( connection& c )
    {
       c.execute( "CREATE TEMP TABLE nb_data (id integer, value text)" );
@@ -890,6 +915,7 @@ namespace
       check_start_failure( *connection::create( info ) );
       check_manual_transaction( *connection::create( info ) );
       check_null_access( *connection::create( info ) );
+      check_expansion( *connection::create( info ) );
       check_roundtrip( *connection::create( info ) );
       check_batch_deadline( *connection::create( info ) );
       check_bounded_writes( *connection::create( info ) );

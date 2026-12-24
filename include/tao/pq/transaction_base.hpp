@@ -8,9 +8,7 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
-#if !( defined( __cpp_pack_indexing ) && ( __cplusplus >= 202603L ) )
 #include <tuple>
-#endif
 #include <type_traits>
 #include <utility>
 
@@ -100,31 +98,6 @@ namespace tao::pq
                         const int lengths[],
                         const int formats[] );
 
-#if defined( __cpp_pack_indexing ) && ( __cplusplus >= 202603L )
-
-      template< std::size_t... Os, std::size_t... Is >
-      void send_indexed( const internal::statement statement,
-                         std::index_sequence< Os... > /*unused*/,
-                         std::index_sequence< Is... > /*unused*/,
-                         const auto&... ts )
-      {
-         const Oid types[] = { std::to_underlying( ts...[ Os ].template type< Is >() )... };
-         const char* const values[] = { ts...[ Os ].template value< Is >()... };
-         const int lengths[] = { ts...[ Os ].template length< Is >()... };
-         const int formats[] = { ts...[ Os ].template format< Is >()... };
-         internal::validate_parameter_lengths( sizeof...( Os ), values, lengths, formats );
-         send_params( statement, sizeof...( Os ), types, values, lengths, formats );
-      }
-
-      template< typename... Ts >
-      void send_traits( const internal::statement statement, const Ts&... ts )
-      {
-         using gen = internal::gen< Ts::columns... >;
-         transaction_base::send_indexed( statement, typename gen::outer_sequence(), typename gen::inner_sequence(), ts... );
-      }
-
-#else
-
       template< std::size_t... Os, std::size_t... Is, typename... Ts >
       void send_indexed( const internal::statement statement,
                          std::index_sequence< Os... > /*unused*/,
@@ -145,8 +118,6 @@ namespace tao::pq
          using gen = internal::gen< Ts::columns... >;
          transaction_base::send_indexed( statement, typename gen::outer_sequence(), typename gen::inner_sequence(), std::tie( ts... ) );
       }
-
-#endif
 
       void bind_and_send( const internal::statement statement )
       {

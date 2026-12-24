@@ -20,12 +20,8 @@ namespace tao::pq::internal
    void insert_indexed( std::string& buffer, std::index_sequence< Os... > /*unused*/, std::index_sequence< Is... > /*unused*/, const auto&... ts )
    {
       buffer.clear();
-#if defined( __cpp_pack_indexing ) && ( __cplusplus >= 202603L )
-      ( ( ts...[ Os ].template copy_to< Is >( buffer ), buffer += '\t' ), ... );
-#else
       const auto tuple = std::tie( ts... );
       ( ( std::get< Os >( tuple ).template copy_to< Is >( buffer ), buffer += '\t' ), ... );
-#endif
       buffer.back() = '\n';
    }
 

@@ -267,6 +267,22 @@ On failure, call `fail()` while handling the exception so the logger can inspect
 Both paths close detached resources and release the reservation before notifying observers. A cancelled request is empty, so its destructor cannot report abandonment again.
 The nonblocking handle shares its state with a running `poll()` across callbacks. Clear the request on either terminal outcome so a consumed handle cannot retain the pool.
 
+## Fixed-width parameter expansion
+
+[SQL submission](../include/tao/pq/transaction_base.hpp) and [typed COPY inserts](../include/tao/pq/internal/copy_writer_buffer.hpp) use the same C++23 expansion mechanism in all language modes.
+[`internal::gen`](../include/tao/pq/internal/gen.hpp) maps each output column to an argument and a column within that argument.
+For example, a scalar, a two-column pair and another scalar produce argument indices `0, 1, 1, 2` and column indices `0, 0, 1, 0`.
+
+`std::tie()` borrows the temporary traits objects by reference. An owning tuple would require copying or moving traits that can be immovable.
+Keep the tuple and any pointers into these objects within the call that constructs the traits.
+
+* SQL collects types, values, lengths and formats in four passes, then validates binary lengths. The traits stay alive through logging and submission to libpq.
+* Both COPY writers call `copy_to<I>()` in column order. The writer owns the serialized bytes, so it can finish sending them after the traits have been destroyed.
+
+The [parameter type test](../test/unit/parameter_type.cpp) instantiates both SQL and both COPY paths with immovable traits.
+The [parameter test](../test/integration/parameter.cpp) checks ordinary and prepared SQL with a nullable pair and embedded binary zeros.
+The [COPY stream test](../test/integration/copy_stream.cpp) checks the same mixed-width row with both writers after a conversion failure.
+
 ## Testing public headers
 
 The unit tests for individual result and COPY headers compile convenience methods in separate translation units.

@@ -90,6 +90,24 @@ namespace
       }
    };
 
+   void check_expansion( tao::pq::connection& c )
+   {
+      using row = std::tuple< int, std::optional< int >, std::optional< int >, std::string, std::string >;
+      const auto sql = "SELECT $1::int, $2::int, $3::int, $4::text, encode($5::bytea, 'hex')";
+      const auto prepared = c.prepare( "mixed_widths", sql );
+      const auto check = [ & ]( const auto& statement ) {
+         const auto bytes = tao::pq::to_binary_view( "a\0b", 3 );
+         std::optional< std::pair< int, int > > middle( std::in_place, 2, 3 );
+         const auto present = c.execute( statement, 1, middle, "four", bytes );
+         TEST_ASSERT( present.template as< row >() == row( 1, 2, 3, "four", "610062" ) );
+         middle.reset();
+         const auto absent = c.execute( statement, 1, middle, "four", bytes );
+         TEST_ASSERT( absent.template as< row >() == row( 1, std::nullopt, std::nullopt, "four", "610062" ) );
+      };
+      check( sql );
+      check( prepared );
+   }
+
    void check_snapshots( tao::pq::connection& c )
    {
       tao::pq::parameter< 2 > source;
@@ -255,6 +273,7 @@ namespace
 
       // open a connection to the database
       const auto conn = tao::pq::connection::create( connection_string );
+      check_expansion( *conn );
       check_snapshots( *conn );
       check_placeholders( *conn );
       check_send_callbacks( *conn );

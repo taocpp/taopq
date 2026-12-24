@@ -502,6 +502,23 @@ struct tao::pq::parameter_traits< optional_value >
    parameter_traits( parameter_traits&& ) = delete;
 };
 
+namespace
+{
+   // Instantiate the function bodies. Checking only the signatures would miss
+   // an accidental copy or move of the traits during column expansion.
+   [[maybe_unused]] void check_immovable_traits( tao::pq::transaction& tr,
+                                                 const tao::pq::prepared& prepared,
+                                                 tao::pq::table_writer& writer,
+                                                 tao::pq::nonblocking_table_writer& async_writer )
+   {
+      const auto pair = std::pair( 2, 3 );
+      tr.send( "SELECT $1::int, $2::int, $3::int", optional_value{ 1 }, pair );
+      tr.send( prepared, optional_value{ 1 }, pair );
+      writer.insert( optional_value{ 1 }, pair );
+      async_writer.insert( optional_value{ 1 }, pair );
+   }
+}  // namespace
+
 template<>
 struct tao::pq::parameter_traits< tracked_parameter >
    : tao::pq::parameter_traits< int >
