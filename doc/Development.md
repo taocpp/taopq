@@ -141,6 +141,20 @@ The `log` test checks that explicit abort propagates a timeout and that automati
 
 The `ubsan` preset enables `TAOPQ_TEST_UBSAN` to verify that sanitizer errors terminate the test process.
 
+## Testing public headers
+
+The unit tests for individual result and COPY headers compile convenience methods in separate translation units.
+The field tests also take the addresses of conversion specializations so missing definitions fail at link time.
+Use `ctest --preset dev -R '_header$'` to run these tests and the logging header test without PostgreSQL.
+
+With `BUILD_TESTING=ON`, the optional `TAOPQ_TEST_HEADERS` check compiles one generated source file per public header, including `<tao/pq.hpp>` and `<tao/pq/version.hpp>`.
+It excludes internal headers. The check runs during the build and is enabled in the Linux GCC 13 compiler job. To run it locally in a separate build directory, use
+
+```sh
+cmake --preset dev -B build/headers -DTAOPQ_TEST_HEADERS=ON
+cmake --build build/headers --target taopq_test_headers --parallel 4
+```
+
 ## Floating-point conversion contract
 
 taoPQ uses the same decimal representation for `float`, `double` and `long double` in every locale.

@@ -28,6 +28,8 @@
 #include <tao/pq/internal/view_iterator.hpp>
 #include <tao/pq/oid.hpp>
 #include <tao/pq/result_status.hpp>
+#include <tao/pq/result_traits_optional.hpp>
+#include <tao/pq/result_traits_pair.hpp>
 #include <tao/pq/result_traits_tuple.hpp>
 #include <tao/pq/row.hpp>
 #include <tao/pq/text_type.hpp>

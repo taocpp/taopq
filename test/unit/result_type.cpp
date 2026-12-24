@@ -30,6 +30,9 @@ static_assert( std::same_as< exclusive_scan_t< std::index_sequence< 3 > >, std::
 static_assert( std::same_as< exclusive_scan_t< std::index_sequence< 0, 2, 0, 1, 3, 0 > >, std::index_sequence< 0, 0, 2, 2, 3, 6 > > );
 static_assert( std::same_as< exclusive_scan_t< std::integer_sequence< int, 3, -1, 2 > >, std::integer_sequence< int, 0, 3, 2 > > );
 
+static_assert( !std::is_const_v< tao::pq::null_t > );
+static_assert( std::same_as< decltype( tao::pq::null ), const tao::pq::null_t > );
+
 static_assert( !tao::pq::result_type< void > );
 
 static_assert( std::copyable< tao::pq::result > );

@@ -1,6 +1,23 @@
 option(TAOPQ_BUILD_INTEGRATION_TESTS "Build tests that require PostgreSQL" ON)
 option(TAOPQ_TEST_UBSAN "Check that UBSan terminates on undefined behavior" OFF)
 
+option(TAOPQ_TEST_HEADERS "Compile each public header in isolation" OFF)
+if(TAOPQ_TEST_HEADERS)
+  file(GLOB headers CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}/include"
+    "${PROJECT_SOURCE_DIR}/include/tao/pq.hpp"
+    "${PROJECT_SOURCE_DIR}/include/tao/pq/*.hpp"
+  )
+  add_library(taopq_test_headers OBJECT)
+  set_target_properties(taopq_test_headers PROPERTIES UNITY_BUILD OFF)
+  target_link_libraries(taopq_test_headers PRIVATE taocpp::taopq)
+  taopq_set_warnings(taopq_test_headers)
+  foreach(header IN LISTS headers)
+    set(source "${CMAKE_CURRENT_BINARY_DIR}/headers/${header}.cpp")
+    file(GENERATE OUTPUT "${source}" CONTENT "#include <${header}>\n")
+    target_sources(taopq_test_headers PRIVATE "${source}")
+  endforeach()
+endif()
+
 function(taopq_add_tests category)
   foreach(name IN LISTS ARGN)
     set(target taopq_test_${name})
@@ -25,6 +42,7 @@ taopq_add_tests(unit
   chrono
   connection_info
   copy_parser
+  field_header
   floating_point
   getenv
   log_header
@@ -34,9 +52,14 @@ taopq_add_tests(unit
   poll
   prepared_name
   recursion_guard
+  result_header
   result_type
+  row_header
   sqlstate
   strtox
+  table_field_header
+  table_reader_header
+  table_row_header
   text_type
 )
 

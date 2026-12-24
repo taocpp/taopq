@@ -22,8 +22,8 @@ int main()
 
 Let's walk through the above code and explain some basic principles, gradually expanding our understanding of taoPQ.
 
-To use taoPQ, you include the top-level header with `#include <tao/pq.hpp>`.
-The individual include files in `tao/pq/` are not meant to be included directly.
+We recommend `#include <tao/pq.hpp>` for the complete public API and all built-in conversions.
+You can also [include individual headers](#choosing-headers).
 
 Starting with `tao::pq::connection::create("dbname=template1")`, we can see that the `tao::pq::connection` class has a static `create()`-method.
 You provide a single parameter, the [connection string➚](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING), and the method then returns a `std::shared_ptr<tao::pq::connection>` that holds the connection object it opened.
@@ -38,6 +38,37 @@ The above shows a simple way of converting a result set that contains only a sin
 Of course, there are more sophisticated ways to retrieve and convert result data when you have multiple rows and columns, which will be shown later.
 
 Congratulations, you now can write simple programs with taoPQ.
+
+## Choosing headers
+
+Each public header compiles on its own and provides the definitions needed for its own interface.
+You can include public headers in any order. Include the headers for the types and conversions you use before their first use in each translation unit.
+Transitive includes can change between releases. Headers under `tao/pq/internal/` are excluded from these guarantees.
+
+| What you need | Headers |
+|---|---|
+| Complete API | `<tao/pq.hpp>` |
+| Connections and transactions | `<tao/pq/connection.hpp>`, `<tao/pq/transaction.hpp>` |
+| Results, rows and fields | `<tao/pq/result.hpp>`, `<tao/pq/row.hpp>`, `<tao/pq/field.hpp>` |
+| COPY readers, rows and fields | `<tao/pq/table_reader.hpp>`, `<tao/pq/table_row.hpp>`, `<tao/pq/table_field.hpp>` |
+| Conversion customization | `<tao/pq/parameter_traits.hpp>`, `<tao/pq/result_traits.hpp>`, `<tao/pq/bind.hpp>` |
+| Calendar and clock conversions | `<tao/pq/chrono.hpp>` |
+
+Named helpers such as `optional<int>()`, `pair<int, int>()` and `tuple<int, int>()` include their corresponding result conversions.
+For additional conversions, include the appropriate `parameter_traits_*.hpp` or `result_traits_*.hpp` header for `optional`, `pair`, `tuple`, `array` or `aggregate`.
+For example, to read a PostgreSQL integer array from a row, use the following headers.
+
+```c++
+#include <tao/pq/row.hpp>
+#include <tao/pq/result_traits_array.hpp>
+
+#include <vector>
+
+auto numbers( const tao::pq::row& row )
+{
+   return row.as< std::vector< int > >();
+}
+```
 
 ## Customizing taoPQ
 

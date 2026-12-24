@@ -101,7 +101,7 @@ jobs:
         packages: ${{ matrix.packages }}
 
     - name: Configure CMake project
-      run: cmake --preset ci
+      run: cmake --preset ci -DTAOPQ_TEST_HEADERS=${{ matrix.compiler == 'g++-13' && 'ON' || 'OFF' }}
       env:
         CXXFLAGS: ${{ matrix.flags }}
 

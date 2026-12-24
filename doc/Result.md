@@ -140,7 +140,12 @@ The synopsis omits the deleted overloads that enforce the [restrictions on tempo
 ```c++
 namespace tao::pq
 {
-   using null_t = decltype( null );
+   struct null_t final
+   {
+      explicit constexpr null_t( int ) {}
+   };
+
+   inline constexpr null_t null{ 0 };
 
    class row;
    class field;
@@ -392,8 +397,6 @@ namespace tao::pq
       auto at( T&& in_name ) const -> field;
       template< text_type T >
       auto operator[]( T&& in_name ) const -> field;
-
-      friend void swap( row& lhs, row& rhs ) noexcept;
    };
 
    class field final
@@ -419,27 +422,9 @@ namespace tao::pq
       {
          return as< std::optional< T > >();
       }
+
+      auto operator==( null_t ) const -> bool;
    };
-
-   bool operator==( const field& f, null_t )
-   {
-      return f.is_null();
-   }
-
-   bool operator==( null_t, const field& f )
-   {
-      return f.is_null();
-   }
-
-   bool operator!=( const field& f, null_t )
-   {
-      return !f.is_null();
-   }
-
-   bool operator!=( null_t, const field& f )
-   {
-      return !f.is_null();
-   }
 }
 ```
 
@@ -464,6 +449,7 @@ A partial final chunk can carry the tag while the following empty result has non
 [Query results➚](https://www.postgresql.org/docs/current/queries-overview.html) are immutable data sets that support repeated iteration and random access. [Assignment](#copying-moving-and-assigning-results) replaces which data set the C++ object represents.
 Both `result` and `row` are read-only, sized C++23 random-access ranges. Their public `const_iterator` types yield `row` and `field` views respectively.
 Both `row` and `field` are final, copyable views. Obtain them through result and row accessors or iterators.
+Use `std::swap` to exchange two row views without throwing.
 To add behavior, store a view as a member. Copying it borrows the same data and does not extend the lifetime of the result.
 Dereferencing, indexing and advancing an iterator take constant time. They do not allocate, copy database values or increment reference counts.
 
@@ -778,6 +764,16 @@ You can query a field's name by calling the `name()`-method.
 
 ```c++
 auto tao::pq::field::name() const -> std::string;
+```
+
+The SQL NULL sentinel `tao::pq::null` has type `const tao::pq::null_t`. Both result and COPY fields support the following comparisons.
+C++ supplies the reversed and negated forms from the member `operator==`.
+
+```c++
+field == tao::pq::null
+tao::pq::null == field
+field != tao::pq::null
+tao::pq::null != field
 ```
 
 A field also exposes [column metadata](#column-metadata) and the raw text returned by libpq.

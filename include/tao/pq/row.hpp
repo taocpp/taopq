@@ -9,20 +9,69 @@
 #include <optional>
 #include <ranges>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 
-#include <tao/pq/field.hpp>
 #include <tao/pq/internal/check_columns.hpp>
 #include <tao/pq/internal/view_iterator.hpp>
 #include <tao/pq/is_aggregate.hpp>
+#include <tao/pq/null.hpp>
 #include <tao/pq/oid.hpp>
 #include <tao/pq/result_traits.hpp>
+#include <tao/pq/result_traits_optional.hpp>
+#include <tao/pq/result_traits_pair.hpp>
+#include <tao/pq/result_traits_tuple.hpp>
 #include <tao/pq/text_type.hpp>
 
 namespace tao::pq
 {
    class result;
+   class row;
+
+   class field final
+   {
+   private:
+      friend class row;
+
+      const result* m_result;
+      std::size_t m_row;
+      std::size_t m_offset;
+      std::size_t m_columns;
+      std::size_t m_column;
+
+      field( const row& source, std::size_t column ) noexcept;
+      [[nodiscard]] auto row_view() const noexcept -> row;
+
+   public:
+      [[nodiscard]] auto name() const -> std::string;
+      [[nodiscard]] auto type() const -> oid;
+      [[nodiscard]] auto type_modifier() const -> int;
+      [[nodiscard]] auto table() const -> oid;
+      [[nodiscard]] auto table_column() const -> int;
+      [[nodiscard]] auto index() const noexcept -> std::size_t;
+
+      [[nodiscard]] auto is_null() const -> bool;
+      [[nodiscard]] auto size() const -> std::size_t;
+      [[nodiscard]] auto view() const -> std::string_view;
+      [[nodiscard]] auto get() const -> const char*;
+
+      template< result_type T >
+         requires( result_traits_size< T > == 1 )
+      [[nodiscard]] auto as() const -> T;
+
+      template< result_type T >
+         requires( result_traits_size< T > == 1 && result_type< std::optional< T > > )
+      [[nodiscard]] auto optional() const
+      {
+         return as< std::optional< T > >();
+      }
+
+      [[nodiscard]] auto operator==( null_t /*unused*/ ) const
+      {
+         return is_null();
+      }
+   };
 
    class row final
    {
