@@ -302,7 +302,7 @@ namespace
       } );
       check_failure( *pool->connection(), []( connection& c ) {
          inject = fault::input;
-         expect< connection_error >( [ & ] { c.get_notifications(); } );
+         expect< connection_error >( [ & ] { c.read_and_dispatch_notifications(); } );
       } );
       check_failure( *pool->connection(), []( connection& c ) {
          const auto pl = c.pipeline();

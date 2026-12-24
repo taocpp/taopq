@@ -179,6 +179,7 @@ for( const auto row : tao::pq::table_reader( tr, "COPY users ( name ) TO STDOUT"
 
 ### Row access and bounds
 
+A `table_row` converts implicitly to a [registered aggregate](Aggregate-Support.md#direct-result-conversion) when all members support COPY input. Use `as<T>()` for explicit conversion.
 Both `table_row` and `table_field` are final, copyable views. Obtain a row from `reader.row()` or a reader iterator, then access its fields by index or iteration. Use `slice()` to select columns.
 To add behavior, store a copy of the view as a member. Copying the view borrows the same fields and does not extend their lifetime.
 
@@ -408,6 +409,10 @@ while( true ) {
 | `copy_read_status::pending` | `std::nullopt` | Wait for readiness and repeat the read. |
 | `copy_read_status::row` | Nonempty `std::string_view` | A parsed row or raw chunk is available. |
 | `copy_read_status::done` | Engaged optional containing an empty view | The final response was consumed and the COPY count validated. |
+
+The return type of `try_get_row()`, `copy_read_status`, is available from `<tao/pq/copy_read_status.hpp>`.
+Stream insertion and `std::format` produce `pending`, `row`, `done` or `<unknown>` for an unrecognized value.
+The underlying type changed to `std::uint8_t`. Rebuild the library and applications together when upgrading.
 
 The last row can precede completion. Continue reading until the terminal result to observe late errors.
 Use `row()`, `fields()`, `has_row()` and `parse_row()` as with the synchronous reader.
@@ -723,6 +728,9 @@ namespace tao::pq
 
       template< result_type T >
       auto as() const -> T;
+
+      template< typename T >  // registered aggregate with COPY result conversion
+      operator T() const;
 
       template< result_type T >
       auto optional() const -> std::optional< T >;

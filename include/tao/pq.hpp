@@ -20,10 +20,12 @@
 #include <tao/pq/connection_parameters.hpp>
 #include <tao/pq/connection_pool.hpp>
 #include <tao/pq/connection_pool_attempt.hpp>
+#include <tao/pq/copy_read_status.hpp>
 #include <tao/pq/pipeline.hpp>
 #include <tao/pq/placeholder.hpp>
 #include <tao/pq/prepared.hpp>
 #include <tao/pq/prepared_attempt.hpp>
+#include <tao/pq/session_reset.hpp>
 #include <tao/pq/socket_interest.hpp>
 #include <tao/pq/statement_type.hpp>
 #include <tao/pq/text_type.hpp>

@@ -22,6 +22,8 @@ namespace tao::pq
 
       friend class transaction;
 
+      using transaction_base::consume_pipeline_sync;
+
       void finish_impl();
 
       // pass-key idiom

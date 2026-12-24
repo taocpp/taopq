@@ -172,7 +172,7 @@ namespace
       c.set_notice_handler( [ & ]( const notice& ) {
          ++calls;
          expect_logic_error( [ & ] { c.execute( "SELECT 1" ); } );
-         expect_logic_error( [ & ] { c.get_notifications(); } );
+         expect_logic_error( [ & ] { c.read_and_dispatch_notifications(); } );
          expect_logic_error( [ & ] { c.consume_input(); } );
          expect_logic_error( [ & ] { (void)c.quote_identifier( "test" ); } );
       } );

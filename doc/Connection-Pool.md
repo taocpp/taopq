@@ -45,7 +45,7 @@ namespace tao::pq
       auto poll() -> std::shared_ptr< connection >;
    };
 
-   enum class session_reset
+   enum class session_reset : std::uint8_t
    {
       preserve,
       discard_all
@@ -282,6 +282,8 @@ If a borrower deallocates a shared prepared statement or runs `DISCARD ALL`, sub
 ### Resetting sessions on checkout
 
 The pool copies or moves its options at creation. The reset policy is fixed for the pool's lifetime.
+`session_reset` is available from `<tao/pq/session_reset.hpp>`. Stream insertion and `std::format` produce `preserve`, `discard_all` or `<unknown>` for an unrecognized value.
+The underlying type changed to `std::uint8_t`. Rebuild the library and applications together when upgrading.
 
 | `connection_pool_options::reset` | On reuse of a previously borrowed session | Additional round trips |
 |---|---|---|

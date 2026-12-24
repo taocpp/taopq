@@ -299,7 +299,7 @@ namespace tao::pq
       [[nodiscard]] auto is_busy_impl() const -> bool;
       [[nodiscard]] auto flush_impl( const PGresult* pending = nullptr ) -> bool;
       void consume_input_impl( const PGresult* pending = nullptr );
-      void dispatch_notifications( notification_delivery mode );
+      void dispatch_notifications_impl( notification_delivery mode );
 
       // Without a deadline pointer, return false instead of waiting. A null result on success is a separator.
       [[nodiscard]] auto read_result( std::unique_ptr< PGresult, decltype( &PQclear ) >& result, const internal::deadline* end ) -> bool;
@@ -700,8 +700,8 @@ namespace tao::pq
          return std::exchange( m_notification_exception, nullptr );
       }
 
-      void handle_notifications();
-      void get_notifications();
+      void dispatch_notifications();
+      void read_and_dispatch_notifications();
 
       [[nodiscard]] auto socket() const -> int;
 
@@ -720,7 +720,7 @@ namespace tao::pq
          m_deadline = m_deadline_limit;
       }
 
-      [[nodiscard]] auto timeout() const noexcept -> decltype( auto )
+      [[nodiscard]] auto timeout() const noexcept -> std::optional< std::chrono::milliseconds >
       {
          return m_timeout;
       }

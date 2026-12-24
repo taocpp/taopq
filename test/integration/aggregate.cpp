@@ -131,6 +131,14 @@ inline constexpr bool tao::pq::is_aggregate< example::entry< T > > = true;
 
 namespace
 {
+   static_assert( std::convertible_to< tao::pq::table_row, example::user > );
+   static_assert( !std::convertible_to< tao::pq::table_field, example::user_id > );
+   static_assert( std::convertible_to< tao::pq::table_row, example::entry< std::string_view > > );
+   static_assert( !std::convertible_to< tao::pq::table_row, example::entry< const std::string& > > );
+   static_assert( !std::convertible_to< tao::pq::table_row, example::row_value > );
+   static_assert( std::convertible_to< tao::pq::row, example::entry< example::named_value > > );
+   static_assert( !std::convertible_to< tao::pq::table_row, example::entry< example::named_value > > );
+
    using details = std::pair< example::user_id, std::optional< int > >;
    using record = std::tuple< int, std::optional< details >, int >;
 
@@ -258,6 +266,22 @@ namespace
          TEST_ASSERT( rows.size() == 1 );
          TEST_ASSERT( rows.front().id == id );
          TEST_ASSERT( rows.front().name == name );
+
+         tao::pq::table_reader reader( connection->direct(), "COPY (SELECT 42, 'Aurora') TO STDOUT" );
+         TEST_ASSERT( reader.get_row() );
+         const example::entry< std::string_view > borrowed = reader.row();
+         TEST_ASSERT( borrowed.id == id && borrowed.name == name );
+         TEST_ASSERT( borrowed.name.data() == reader.row().get( 1 ) );
+         try {
+            const example::user wrong_size = reader.row();
+            (void)wrong_size;
+            TEST_FAILED;
+         }
+         catch( const tao::pq::result_error& ) {
+            const example::user_id first = reader.row().slice( 0, 1 );
+            TEST_ASSERT( first.value == id );
+         }
+         TEST_ASSERT( !reader.get_row() );
       }
 
       connection->execute( "DROP TABLE IF EXISTS tao_aggregate_test" );
@@ -277,6 +301,14 @@ namespace
          TEST_ASSERT( u.age == 42 );
          TEST_ASSERT( u.planet == "Aurora" );
       }
+
+      tao::pq::table_reader reader( connection->direct(), "COPY tao_aggregate_test TO STDOUT" );
+      std::vector< example::user > users;
+      for( const example::user u : reader ) {
+         users.push_back( u );
+      }
+      TEST_ASSERT( users.size() == 1 );
+      TEST_ASSERT( users.front().name == "R. Giskard Reventlov" && users.front().age == 42 && users.front().planet == "Aurora" );
    }
 
 }  // namespace

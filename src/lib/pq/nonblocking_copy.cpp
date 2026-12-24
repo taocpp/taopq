@@ -86,7 +86,7 @@ namespace tao::pq
          void consume()
          {
             m_connection->consume_input_impl( m_result.get() );
-            m_connection->dispatch_notifications( connection::notification_delivery::automatic );
+            m_connection->dispatch_notifications_impl( connection::notification_delivery::automatic );
          }
 
          // Return false only after checking buffered input and attempting one socket read.

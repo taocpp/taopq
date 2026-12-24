@@ -58,7 +58,7 @@ namespace
       const auto end = input_deadline();
       // Try buffered notifications first. A handler can release the last connection owner.
       while( true ) {
-         c.get_notifications();
+         c.read_and_dispatch_notifications();
          if( done() ) {
             return;
          }
@@ -181,7 +181,7 @@ namespace
       connection->set_log_handler( log );
       connection->listen( "taopq_log" );
       connection->notify( "taopq_log", "no handlers" );
-      connection->get_notifications();
+      connection->read_and_dispatch_notifications();
       TEST_ASSERT( events == std::vector< std::string >{ "no handlers" } );
 
       events.clear();
@@ -476,7 +476,7 @@ namespace
       log->connection.notification = [ & ]( const auto&, const auto& ) {
          const auto before = reads;
          try {
-            c.get_notifications();
+            c.read_and_dispatch_notifications();
             TEST_FAILED;
          }
          catch( const std::logic_error& ) {
@@ -485,9 +485,13 @@ namespace
          }
       };
       c.set_log_handler( log );
+      c.dispatch_notifications();
+      TEST_ASSERT( reads == 0 );
+      c.read_and_dispatch_notifications();
+      TEST_ASSERT( reads == 1 );
       c.set_notification_handler( [ & ]( const auto& ) {
-         sender.handle_notifications();
-         c.handle_notifications();
+         sender.dispatch_notifications();
+         c.dispatch_notifications();
       } );
       c.set_notification_handler( "taopq_recursive", [ & ]( const char* ) { ++delivered; } );
       c.notify( "taopq_recursive" );
@@ -512,7 +516,7 @@ namespace
       }
       TEST_ASSERT( !c.take_notification_exception() );
       c.reset_notification_handler();
-      c.get_notifications();
+      c.read_and_dispatch_notifications();
       c.notify( "taopq_recursive" );
       TEST_ASSERT( logged == 3 && delivered == 2 );
       c.reset_log_handler();
@@ -660,7 +664,7 @@ namespace
             checked = true;
          };
          c.set_log_handler( log );
-         c.get_notifications();
+         c.read_and_dispatch_notifications();
          c.reset_log_handler();
          TEST_ASSERT( checked );
       };
@@ -704,7 +708,7 @@ namespace
          log->connection.consume_input.result = []( const auto&, int ) { TEST_FAILED; };
          c.set_log_handler( log );
          try {
-            c.get_notifications();
+            c.read_and_dispatch_notifications();
             TEST_FAILED;
          }
          catch( const tao::pq::connection_error& ) {
@@ -805,7 +809,7 @@ namespace
          while( c ) {
             wait_for_input( *c, end );
             c->consume_input();
-            c->handle_notifications();
+            c->dispatch_notifications();
          }
       } );
       check( []( auto& c ) {
@@ -896,10 +900,10 @@ namespace
          try {
             if( failures == 0 ) {
                c.consume_input();
-               c.handle_notifications();
+               c.dispatch_notifications();
             }
             else {
-               c.get_notifications();
+               c.read_and_dispatch_notifications();
             }
          }
          catch( int error ) {
@@ -1090,7 +1094,7 @@ namespace
 
       TEST_EXECUTE( connection->unlisten( "FOO" ) );
       TEST_EXECUTE( connection->notify( "FOO" ) );
-      TEST_EXECUTE( connection->get_notifications() );
+      TEST_EXECUTE( connection->read_and_dispatch_notifications() );
       TEST_ASSERT( counter == 2 );
 
       TEST_ASSERT( connection->notification_handler() );
@@ -1103,7 +1107,7 @@ namespace
       close( connection->socket() );
 #endif
 
-      TEST_THROWS( connection->get_notifications() );
+      TEST_THROWS( connection->read_and_dispatch_notifications() );
    }
 
 }  // namespace

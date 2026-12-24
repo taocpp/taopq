@@ -15,6 +15,7 @@
 #include <utility>
 
 #include <tao/pq/binary.hpp>
+#include <tao/pq/copy_read_status.hpp>
 #include <tao/pq/internal/callback_guard.hpp>
 #include <tao/pq/internal/copy_writer_buffer.hpp>
 #include <tao/pq/parameter_traits.hpp>
@@ -30,13 +31,6 @@ namespace tao::pq
    {
       class copy_operation;
    }
-
-   enum class copy_read_status
-   {
-      pending,
-      row,
-      done
-   };
 
    class nonblocking_table_reader final
    {

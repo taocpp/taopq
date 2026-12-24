@@ -28,6 +28,9 @@ namespace
    using time_point = std::chrono::steady_clock::time_point;
    constexpr auto expired = time_point::min();
 
+   static_assert( std::is_same_v< decltype( &connection::timeout ), std::optional< std::chrono::milliseconds > ( connection::* )() const noexcept > );
+   static_assert( std::is_same_v< decltype( &connection_pool::timeout ), std::optional< std::chrono::milliseconds > ( connection_pool::* )() const noexcept > );
+
    static_assert( std::is_same_v< decltype( std::declval< const connection& >().deadline() ), std::optional< time_point > > );
    static_assert( noexcept( std::declval< connection& >().set_deadline( expired ) ) );
    static_assert( noexcept( std::declval< connection& >().reset_deadline() ) );

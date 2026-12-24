@@ -104,7 +104,7 @@ namespace
       TEST_ASSERT( c->backend_pid() == pid && c->created_at() == created && initialized == 2 );
       TEST_ASSERT( !c->notification_handler() );
       c->set_notification_handler( []( const auto& ) { TEST_FAILED; } );
-      c->get_notifications();
+      c->read_and_dispatch_notifications();
       TEST_ASSERT( c->execute( "SELECT * FROM pg_listening_channels()" ).empty() );
       TEST_ASSERT( other.execute( "SELECT pg_try_advisory_xact_lock(17430,$1::integer)", pid ).as< bool >() );
       TEST_ASSERT( c->execute( "SHOW role" ).as< std::string >() == role );

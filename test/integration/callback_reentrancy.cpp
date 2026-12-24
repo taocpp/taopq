@@ -71,8 +71,8 @@ namespace
       rejected( [ & ] { return c.is_busy(); } );
       rejected( [ & ] { return c.flush(); } );
       rejected( [ & ] { c.consume_input(); } );
-      rejected( [ & ] { c.get_notifications(); } );
-      rejected( [ & ] { c.handle_notifications(); } );
+      rejected( [ & ] { c.read_and_dispatch_notifications(); } );
+      rejected( [ & ] { c.dispatch_notifications(); } );
       rejected( [ & ] { return c.make_cancel_handle(); } );
       rejected( [ & ] { return c.prepare( "nested", "SELECT 1" ); } );
       rejected( [ & ] { return c.describe( "nested" ); } );

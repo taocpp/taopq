@@ -27,6 +27,7 @@
 #include <tao/pq/parameter.hpp>
 #include <tao/pq/poll.hpp>
 #include <tao/pq/result.hpp>
+#include <tao/pq/session_reset.hpp>
 #include <tao/pq/statement_type.hpp>
 #include <tao/pq/text_type.hpp>
 #include <tao/pq/transaction_retry_options.hpp>
@@ -50,12 +51,6 @@ namespace tao::pq
    {
       connection_pool_statistics statistics;
       std::vector< std::chrono::steady_clock::time_point > idle_created_at;
-   };
-
-   enum class session_reset
-   {
-      preserve,
-      discard_all
    };
 
    struct connection_pool_options
@@ -141,7 +136,7 @@ namespace tao::pq
       [[nodiscard]] static auto create( const connection_parameters& parameters, connection_pool_options options = {} ) -> std::shared_ptr< connection_pool >;
       [[nodiscard]] static auto create( std::initializer_list< connection_parameters::entry > entries, connection_pool_options options = {} ) -> std::shared_ptr< connection_pool >;
 
-      [[nodiscard]] auto timeout() const noexcept -> decltype( auto )
+      [[nodiscard]] auto timeout() const noexcept -> std::optional< std::chrono::milliseconds >
       {
          return m_timeout;
       }

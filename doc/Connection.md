@@ -245,7 +245,7 @@ namespace tao::pq
 
       // timeout handling
       auto timeout() const noexcept
-         -> const std::optional< std::chrono::milliseconds >&;
+         -> std::optional< std::chrono::milliseconds >;
 
       void set_timeout( const std::chrono::milliseconds timeout ) noexcept;
       void reset_timeout() noexcept;
@@ -325,8 +325,8 @@ namespace tao::pq
       void reset_notification_handler( C&& channel ) noexcept;
 
       auto take_notification_exception() noexcept -> std::exception_ptr;
-      void handle_notifications();
-      void get_notifications();
+      void dispatch_notifications();
+      void read_and_dispatch_notifications();
 
       // customizable poll()-callback
       auto poll_callback() const noexcept
@@ -1213,11 +1213,11 @@ For a pooled connection this also delays its return until delivery has finished.
 
 ### Using a connection during notification delivery
 
-Calling `handle_notifications()` or `get_notifications()` recursively on the same connection throws `std::logic_error` before reading input or removing another notification.
+Calling `dispatch_notifications()` or `read_and_dispatch_notifications()` recursively on the same connection throws `std::logic_error` before reading input or removing another notification.
 This applies during both automatic and explicit delivery, including the notification logger.
 
 While taoPQ delivers notifications, operations that could interfere with the same connection's database protocol throw `std::logic_error`.
-This restriction also covers the input step of `get_notifications()` and applies through existing transactions and pipelines.
+This restriction also covers the input step of `read_and_dispatch_notifications()` and applies through existing transactions and pipelines.
 
 * You cannot execute, prepare, describe or deallocate statements, start or finish transactions, send commands or retrieve results.
 * You cannot change result or pipeline modes, request a pipeline flush, synchronize a pipeline, perform COPY transfers or operate on large objects.
@@ -1230,7 +1230,7 @@ Use another connection for database work or defer it until delivery returns.
 Direct libpq calls through `underlying_raw_ptr()` bypass these checks.
 
 Keep transactions, pipelines and COPY objects alive until their operations return.
-During delivery, including the input step of `get_notifications()`, avoid releasing the last owner of any such active object on the same connection.
+During delivery, including the input step of `read_and_dispatch_notifications()`, avoid releasing the last owner of any such active object on the same connection.
 If its destructor needs to roll back, exit pipeline mode or finish COPY, taoPQ closes the connection to avoid recursive protocol operations.
 Delivery stops immediately, skipping any remaining handlers. Explicit delivery reports `tao::pq::connection_error` unless a handler exception is already propagating.
 The pool discards a closed connection.
@@ -1254,21 +1254,22 @@ After you take the saved exception, the next automatic handler failure can be sa
 
 For pooled connections, retrieve the exception before returning the connection to the pool. [Returning it](Connection-Pool.md#callback-ownership) clears any pending failure.
 
-Explicit calls to `handle_notifications()` and `get_notifications()` propagate handler exceptions immediately and leave any previously saved exception untouched. If the global handler throws during explicit delivery, the channel handler is skipped for that notification.
+Explicit calls to `dispatch_notifications()` and `read_and_dispatch_notifications()` propagate handler exceptions immediately and leave any previously saved exception untouched. If the global handler throws during explicit delivery, the channel handler is skipped for that notification.
 The failed notification has already been removed from the queue. Calling either method again resumes with the next available notification using the current handlers.
 For example, if a handler replaces itself and then throws, the replacement receives the next matching notification. It never receives a replay of the failed one.
 These exception rules also apply when a handler lets a `std::logic_error` from a prohibited operation escape.
 
 ```c++
-void tao::pq::connection::handle_notifications();
+void tao::pq::connection::dispatch_notifications();
+void tao::pq::connection::read_and_dispatch_notifications();
 ```
 
-`handle_notifications()` processes notifications already buffered by libpq.
-`get_notifications()` first reads available input from the connection, then processes buffered notifications.
+Both methods invoke callbacks synchronously. When migrating existing code, replace the previous names as follows.
 
-```c++
-void tao::pq::connection::get_notifications();
-```
+| Previous name | Current name | Input processing |
+|---|---|---|
+| `handle_notifications()` | `dispatch_notifications()` | Deliver notifications already buffered by libpq without reading the socket. |
+| `get_notifications()` | `read_and_dispatch_notifications()` | Read available input first, then deliver buffered notifications. |
 
 ### Ownership of saved notification exceptions
 
@@ -1469,8 +1470,8 @@ For a [stream](Transaction.md#streaming-query-results) or [pipeline](Transaction
 
 ### Notifications and deadlines
 
-For an idle listening connection, process any buffered notifications with `handle_notifications()` before waiting.
-On read readiness, call `get_notifications()`, or call `consume_input()` followed by `handle_notifications()`.
+For an idle listening connection, process any buffered notifications with `dispatch_notifications()` before waiting.
+On read readiness, call `read_and_dispatch_notifications()`, or call `consume_input()` followed by `dispatch_notifications()`.
 These explicit delivery calls propagate handler exceptions. During queries, `try_get_result()` uses [automatic delivery](#asynchronous-notifications) and saves handler failures separately.
 Callbacks, including logging and notice handlers, run synchronously. Keep them short and avoid blocking I/O.
 
@@ -1509,6 +1510,7 @@ If a callback releases the last owner of a database transaction during `try_get_
 
 See [Timeouts and deadlines](Timeouts.md) for how to combine client waits with PostgreSQL statement and lock timeouts.
 
+Both `connection::timeout()` and `connection_pool::timeout()` return a copy of the relative timeout in milliseconds, or `std::nullopt` when unset.
 By default, taoPQ waits indefinitely for socket readiness. Use `set_timeout()` to limit waits per operation and `set_deadline()` to share an absolute limit across synchronous operations.
 
 ```c++

@@ -62,17 +62,26 @@ For results, store the name as a `std::string` to own it or a `std::string_view`
 
 ## Direct Result Conversion
 
-A registered aggregate `T` that satisfies `tao::pq::result_type< T >` enables the direct conversion of a `tao::pq::row` to `T`.
-This is convenient when retrieving results and iterating over them, it enables you to write:
+A registered aggregate can be initialized directly from a `tao::pq::row` or a `tao::pq::table_row` when every member supports conversion from that row type.
+For example, given a registered `user` with members for name, age and planet, both loops convert one row at a time.
 
 ```c++
-const auto result = conn->execute( "SELECT ... FROM ..." ); // some query
-for( const T t : result ) {
-   // use t
+const auto result = conn->execute( "SELECT name, age, planet FROM users" );
+for( const user u : result ) {
+   process( u );
+}
+
+tao::pq::table_reader reader( conn->direct(), "COPY (SELECT name, age, planet FROM users) TO STDOUT" );
+for( const user u : reader ) {
+   process( u );
 }
 ```
 
-:interrobang: Compilers might complain about extra copies and that you should use `const T&`, but that would not work and there are no extra copies.
+The conversion calls `row.as<T>()`, including its column-count and SQL NULL checks. A conversion that uses query column names can work on a query result but is unavailable for COPY.
+The same rules apply to rows from a nonblocking COPY reader. Implicit conversion can affect overload resolution. Use `row.as<T>()` to select a specific type.
+
+A converted aggregate owns its value members. Members such as `std::string_view` still borrow the underlying storage.
+For query rows, keep the result alive and unchanged. For COPY, use borrowed members before advancing the reader, canceling the transfer or destroying the reader. Choose `std::string` to retain text.
 
 ## Example
 

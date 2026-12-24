@@ -477,6 +477,9 @@ In pipeline mode, `execute()` throws `std::logic_error` before submitting a stat
 
 Use `connection->pipeline()` to open a pipeline directly or `tr->pipeline()` to open one within an existing transaction. Queue commands with `send()`, then call `sync()` to send a synchronization point and flush the queued commands. Read each result in send order. At each synchronization point, either call `consume_sync()` or read the marker with `get_result()`, which returns a result with status `tao::pq::result_status::pipeline_sync`.
 
+For a managed pipeline, replace any previous `pipeline->consume_pipeline_sync()` call with `pipeline->consume_sync()`.
+The longer name remains available on transactions in manual pipeline mode and to generic code using a `transaction_base&`.
+
 Select single-row or chunked mode separately for each pipelined query. For the first query, call `pipeline->set_single_row_mode()` or `pipeline->set_chunk_mode(rows)` before reading results. For the next query, call it immediately after reading the previous query's final result (the empty result in single-row mode). If a synchronization point separates the queries, consume the sync marker first. Do this before checking `is_busy()` or reading any more input.
 
 ```c++

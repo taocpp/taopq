@@ -42,6 +42,7 @@ taopq_add_tests(unit
   chrono
   connection_info
   copy_parser
+  enum_format
   field_header
   floating_point
   getenv

@@ -494,7 +494,7 @@ namespace tao::pq
 
             case poll::status::readable:
                consume_input();
-               dispatch_notifications( notification_delivery::automatic );
+               dispatch_notifications_impl( notification_delivery::automatic );
                return;
 
                // LCOV_EXCL_START
@@ -566,7 +566,7 @@ namespace tao::pq
    auto connection::read_result( std::unique_ptr< PGresult, decltype( &PQclear ) >& result, const internal::deadline* end ) -> bool
    {
       if( !end && is_busy_impl() ) {
-         dispatch_notifications( notification_delivery::automatic );
+         dispatch_notifications_impl( notification_delivery::automatic );
          return false;
       }
       const auto logger = internal::connection_log( m_log );
@@ -585,14 +585,14 @@ namespace tao::pq
       // result is ready, before PQgetResult can advance to the next pipeline command.
       const bool pipelined = pipeline_status() != pq::pipeline_status::off;
       if( pipelined ) {
-         dispatch_notifications( notification_delivery::automatic );
+         dispatch_notifications_impl( notification_delivery::automatic );
       }
       result = receive( [ this ] {
          return std::unique_ptr< PGresult, decltype( &PQclear ) >( PQgetResult( m_pgconn.get() ), &PQclear );
       } );
       logger.result( &events::get_result, *this, result.get() );
       if( !pipelined ) {
-         dispatch_notifications( notification_delivery::automatic );
+         dispatch_notifications_impl( notification_delivery::automatic );
       }
       return true;
    }
@@ -1533,7 +1533,7 @@ namespace tao::pq
       }
    }
 
-   void connection::dispatch_notifications( const notification_delivery mode )
+   void connection::dispatch_notifications_impl( const notification_delivery mode )
    {
       const internal::recursion_guard guard( m_dispatching, "recursive notification delivery" );
       if( mode == notification_delivery::read_input ) {
@@ -1577,16 +1577,16 @@ namespace tao::pq
       throw pq::connection_error( "connection closed during notification delivery" );
    }
 
-   void connection::handle_notifications()
+   void connection::dispatch_notifications()
    {
       check_not_dispatching();
-      shared_from_this()->dispatch_notifications( notification_delivery::buffered );
+      shared_from_this()->dispatch_notifications_impl( notification_delivery::buffered );
    }
 
-   void connection::get_notifications()
+   void connection::read_and_dispatch_notifications()
    {
       check_not_dispatching();
-      shared_from_this()->dispatch_notifications( notification_delivery::read_input );
+      shared_from_this()->dispatch_notifications_impl( notification_delivery::read_input );
    }
 
    auto connection::socket() const -> int
