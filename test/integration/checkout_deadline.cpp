@@ -248,19 +248,22 @@ namespace
       TEST_ASSERT( pool->try_borrow()->is_idle() );
    }
 
-   void check_handoff( const std::string& info )
+   void check_handoff( const std::string& info, const session_reset reset )
    {
-      const auto pool = connection_pool::create( info, { .max_connections = 1 } );
+      const auto pool = connection_pool::create( info, { .max_connections = 1, .reset = reset } );
       const auto pid = pool->connection()->backend_pid();
       const auto logger = std::make_shared< tao::pq::log >();
-      logger->connection_pool.borrow = []( const auto&, const connection& c ) {
-         TEST_ASSERT( c.deadline() );
+      bool attached = false;
+      logger->connection_pool.reset_failed = []( const auto& ) { TEST_FAILED; };
+      logger->connection_pool.borrow = [ & ]( const auto& p, const connection& c ) {
+         TEST_ASSERT( c.deadline() && p.statistics().borrowed == 1 );
+         attached = true;
          std::this_thread::sleep_until( *c.deadline() );
       };
       pool->set_log_handler( logger );
-      reject< timeout_reached >( [ & ] { return pool->connection( steady_clock::now() + 10ms ); } );
+      reject< timeout_reached >( [ & ] { return pool->connection( steady_clock::now() + 100ms ); } );
       pool->reset_log_handler();
-      TEST_ASSERT( pool->statistics().idle == 1 && pool->statistics().borrowed == 0 );
+      TEST_ASSERT( attached && pool->statistics().idle == 1 && pool->statistics().borrowed == 0 );
       const auto c = pool->connection();
       TEST_ASSERT( !c->deadline() && c->backend_pid() == pid );
    }
@@ -273,7 +276,8 @@ namespace
       check_initialization( info );
       check_expiry( info );
       check_validation( info );
-      check_handoff( info );
+      check_handoff( info, session_reset::preserve );
+      check_handoff( info, session_reset::discard_all );
    }
 }  // namespace
 

@@ -45,7 +45,7 @@ namespace
 
    void check_policy( const std::string& info )
    {
-      reject< std::invalid_argument >( [ & ] { return connection_pool::create( info, { .reset = static_cast< session_reset >( -1 ) } ); } );
+      reject< std::invalid_argument >( [ & ] { return connection_pool::create( info, { .reset = static_cast< session_reset >( 255 ) } ); } );
       const auto pool = connection_pool::create( info );
       pool->execute( "SET application_name = 'preserved'" );
       const auto logger = std::make_shared< tao::pq::log >();
@@ -193,6 +193,43 @@ namespace
          pool->reset_log_handler();
          TEST_ASSERT( pool->connection()->backend_pid() != pid );
       }
+   }
+
+   void check_reset_defaults( const std::string& info )
+   {
+      using namespace std::chrono_literals;
+      std::optional< connection_pool_attempt > attempt;
+      const auto logger = std::make_shared< tao::pq::log >();
+      const auto forbid_wait = []( int, bool, int ) -> poll::status { TEST_FAILED; };
+      const auto check_defaults = [ & ]( const connection& c ) {
+         TEST_ASSERT( c.timeout() == 5s && c.log_handler() == logger );
+         TEST_ASSERT( c.poll_callback().target_type() == typeid( forbid_wait ) );
+      };
+      const auto initialize = [ & ]( connection& c ) {
+         if( attempt ) {
+            check_defaults( c );
+            c.reset_timeout();
+            c.reset_poll_callback();
+            c.reset_log_handler();
+            reject< std::logic_error >( [ & ] { return attempt->interest(); } );
+            reject< std::logic_error >( [ & ] { return attempt->poll(); } );
+            attempt.reset();
+         }
+      };
+      const auto pool = connection_pool::create( info, { .initialize = initialize, .reset = session_reset::discard_all } );
+      const auto pid = pool->connection()->backend_pid();
+      pool->set_timeout( 5s );
+      pool->set_poll_callback( forbid_wait );
+      pool->set_log_handler( logger );
+      attempt.emplace( pool->connection_start() );
+      pool->reset_timeout();
+      pool->reset_poll_callback();
+      pool->reset_log_handler();
+      auto c = complete_attempt( *attempt );
+      TEST_ASSERT( !attempt && c->backend_pid() == pid && pool->attached() == 1 );
+      check_defaults( *c );
+      c.reset();
+      TEST_ASSERT( pool->size() == 1 );
    }
 
    void check_lifecycle( const std::string& info )
@@ -349,6 +386,7 @@ namespace
          check_failures( info, async );
       }
       check_lifecycle( info );
+      check_reset_defaults( info );
       auto pool = connection_pool::create( info, { .reset = session_reset::discard_all } );
       const std::weak_ptr weak = pool;
       const auto pid = pool->connection()->backend_pid();

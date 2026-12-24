@@ -107,10 +107,12 @@ It also distinguishes buffered results from idle sessions and checks transaction
 It covers abandoned row and chunk streams, pool eviction, manual pipelines and the order of invalidation relative to exception propagation.
 The `connection_pool` test transfers a checkout to a worker and back while a second checkout executes independently.
 It also releases the last external pool owner during creation, validation, discard and maintenance notifications and checks lifetime through failure logging.
-The `connection_pool_attempt` test covers nonblocking creation, idle reuse, capacity limits, callback lifetimes, configuration changes, failures and abandonment. The `pool_allocation` test also injects failures during nonblocking checkout.
+The `connection_pool_attempt` test covers nonblocking creation, idle reuse, capacity limits, callback lifetimes, configuration changes, failures and abandonment. It checks return on move assignment and releases the last external pool owner during failure logging.
+The `pool_allocation` test fails the copy of the polling callback before idle selection in both checkout paths.
 The `connection_pool` and `connection_pool_attempt` tests disable libpq's nonblocking mode during initialization and checkout. They verify rejection, capacity recovery and replacement. The synchronous test also verifies reuse after the borrower restores nonblocking mode.
 The `session_reset` integration test checks that default idle checkout sends no SQL and that opt-in reset reuses the backend while removing session state and restoring the initializer.
 It injects a native `BEGIN` after validation to force reset rejection and substitutes a blocked response after `DISCARD ALL` to test timeout, abandonment, callback lifetime and concurrent progress.
+It also changes pool defaults during reset and destroys the attempt in the initializer, checking that the borrower still receives the original settings.
 One case uses a second connection to terminate its own blocked test backend. The `pool_allocation` test injects failure during synchronous and nonblocking reset submission.
 The `retry_transaction` test creates a serialization conflict by committing a competing update between the first read and write.
 It checks that the next attempt sees a fresh snapshot and uses a deferred constraint trigger to reject a commit.
@@ -245,6 +247,25 @@ The oldest queued group takes precedence over the open group. A row or chunk lea
 * A flush can deliver every command result while the open group still needs a Sync. Allocate the marker before native submission so allocation failure leaves the group available for retry. A failed native Sync invalidates the connection.
 * When the oldest group reaches zero, a deferred SQL error can precede its synchronization marker. Only consuming the actual marker removes the group. Consecutive markers can represent empty groups.
 * The [pipeline test](../test/integration/pipeline_mode.cpp) exercises queued markers followed by an open group. The [SQL diagnostics test](../test/integration/sql_diagnostics.cpp) checks recovery after a deferred error at Sync.
+
+### Connection pool checkout
+
+Synchronous and nonblocking checkout share [`connection_pool::checkout_state`](../src/lib/pq/connection_pool.cpp).
+It keeps the pool alive, snapshots the checkout settings before reserving capacity and owns one reservation. The reservation updates the [pool counters](Connection-Pool.md#pool-statistics) under the mutex. Run I/O and callbacks outside that lock.
+
+| Phase | Ownership and accounting |
+| --- | --- |
+| Empty | No candidate selected yet, an idle-only miss, a cancelled reservation or a completed handoff. |
+| Creating | One slot in `creating` through initialization and validation. Nonblocking creation owns the native connection attempt while connecting. |
+| Resetting | One detached candidate in `processing`. Nonblocking reset also owns the direct transaction and tracks whether output needs flushing. Release the transaction before checking for exclusive ownership. |
+| Ready | One attached connection in `borrowed`. Hand it to the caller or let its deleter return it to the pool. |
+
+Read the idle entry's reset marker once after validation. A fresh idle entry can move straight to ready, including with `discard_all`.
+Attachment commits the reservation and moves the candidate into the ready phase before notifications and logging. Keep phase changes nonthrowing. Expiry during handoff follows the usual return path.
+
+On failure, call `fail()` while handling the exception so the logger can inspect it. Destruction cancels any remaining creation or reset as abandoned.
+Both paths close detached resources and release the reservation before notifying observers. A cancelled request is empty, so its destructor cannot report abandonment again.
+The nonblocking handle shares its state with a running `poll()` across callbacks. Clear the request on either terminal outcome so a consumed handle cannot retain the pool.
 
 ## Testing public headers
 

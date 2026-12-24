@@ -1362,8 +1362,10 @@ namespace
          return c;
       } );
       ready.arrive_and_wait();
-      TEST_ASSERT( second->execute( "SELECT 21 + 2" ).as< int >() == 23 );
+      const auto second_result = second->execute( "SELECT 21 + 2" ).as< int >();
+      // TEST_ASSERT writes to the same stream as the worker's assertion.
       first = worker.get();
+      TEST_ASSERT( second_result == 23 );
       TEST_ASSERT( first->execute( "SELECT pg_backend_pid()" ).as< int >() == pid );
    }
 

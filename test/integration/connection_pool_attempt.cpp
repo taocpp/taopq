@@ -117,6 +117,17 @@ namespace
       check_inactive( ready );
       TEST_ASSERT( c && c->backend_pid() == pid && old.expired() );
       TEST_ASSERT( c->execute( "SELECT 42" ).as< int >() == 42 );
+
+      // Overwriting an attached checkout returns it while creation is still pending.
+      c.reset();
+      events.clear();
+      auto attached = pool->connection_start();
+      attached = pool->connection_start();
+      TEST_ASSERT( events == "NBCNLN" );
+      const auto counts = pool->statistics();
+      TEST_ASSERT( counts.idle == 1 && counts.creating == 1 && counts.total() == 2 );
+      TEST_ASSERT( internal::complete_attempt( attached )->backend_pid() != pid );
+      check_inactive( attached );
    }
 
    void check_defaults( const std::string& info )
@@ -241,11 +252,19 @@ namespace
       std::shared_ptr< connection > retained;
       check_failure( connection_pool::create( info, { .initialize = [ & ]( connection& c ) { retained = c.shared_from_this(); } } ), true );
       retained.reset();
-      const auto pool = connection_pool::create( info, { .initialize = []( connection& ) { throw std::domain_error( "initialize" ); } } );
+      auto pool = connection_pool::create( info, { .initialize = []( connection& ) { throw std::domain_error( "initialize" ); } } );
+      const std::weak_ptr weak = pool;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection_pool.create_failed = [ & ]( const auto& p ) {
+         pool.reset();
+         TEST_ASSERT( !weak.expired() && std::current_exception() && p.statistics().total() == 0 );
+      };
+      logger->connection_pool.create_abandoned = []( const auto& ) { TEST_FAILED; };
+      pool->set_log_handler( logger );
       auto attempt = pool->connection_start();
       reject< std::domain_error >( [ & ] { return internal::complete_attempt( attempt ); } );
       check_inactive( attempt );
-      TEST_ASSERT( pool->statistics().total() == 0 );
+      TEST_ASSERT( weak.expired() );
    }
 
    void check_lifetime( const std::string& info )

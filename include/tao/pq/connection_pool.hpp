@@ -87,6 +87,7 @@ namespace tao::pq
 
       struct deleter;
       struct change_notification;
+      struct checkout_settings;
       class reservation;
       class checkout_state;
       friend class connection_pool_attempt;
@@ -109,8 +110,7 @@ namespace tao::pq
 
       static void reset_checkout_state( pq::connection& c ) noexcept;
       void initialize_session( const std::shared_ptr< pq::connection >& c ) const;
-      void initialize_connection( const std::shared_ptr< pq::connection >& c, std::optional< std::chrono::milliseconds > timeout, const std::function< poll::callback >& poll, const std::shared_ptr< const pq::log >& snapshot ) const;
-      static void configure( pq::connection& c, std::optional< std::chrono::milliseconds > timeout, std::function< poll::callback > poll, const std::shared_ptr< const pq::log >& snapshot );
+      static void configure( pq::connection& c, checkout_settings settings );
       [[nodiscard]] auto borrow( checkout mode, std::optional< std::chrono::steady_clock::time_point > deadline = std::nullopt ) -> std::shared_ptr< pq::connection >;
 
       template< parameter_type A >

@@ -4,6 +4,7 @@
 
 #include <tao/pq/connection_pool.hpp>
 
+#include <cassert>
 #include <chrono>
 #include <functional>
 #include <initializer_list>
@@ -14,6 +15,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <variant>
 
@@ -210,12 +212,19 @@ namespace tao::pq
       }
    }
 
-   void connection_pool::configure( pq::connection& c, const std::optional< std::chrono::milliseconds > timeout, std::function< poll::callback > poll, const std::shared_ptr< const pq::log >& snapshot )
+   struct connection_pool::checkout_settings
+   {
+      std::optional< std::chrono::milliseconds > timeout;
+      std::function< poll::callback > poll;
+      std::shared_ptr< const pq::log > logger;
+   };
+
+   void connection_pool::configure( pq::connection& c, checkout_settings settings )
    {
       c.reset_deadline();
-      c.m_timeout = timeout;
-      c.set_poll_callback( std::move( poll ) );
-      c.set_log_handler( snapshot );
+      c.m_timeout = settings.timeout;
+      c.set_poll_callback( std::move( settings.poll ) );
+      c.set_log_handler( std::move( settings.logger ) );
    }
 
    auto connection_pool::connection() -> std::shared_ptr< pq::connection >
@@ -300,65 +309,74 @@ namespace tao::pq
       check_checkout_deadline( c->m_deadline_limit );
    }
 
-   void connection_pool::initialize_connection( const std::shared_ptr< pq::connection >& c, const std::optional< std::chrono::milliseconds > timeout, const std::function< poll::callback >& poll, const std::shared_ptr< const pq::log >& snapshot ) const
-   {
-      try {
-         configure( *c, timeout, poll, snapshot );
-         initialize_session( c );
-      }
-      catch( ... ) {
-         log_discard( *c );
-         throw;
-      }
-   }
-
-   // Synchronous and event-loop checkouts share the same reservation and
-   // configuration snapshot. Keep the pool alive across all user callbacks.
+   // The reservation counts capacity. The phase owns the resources needed
+   // to finish or abandon the checkout, in both blocking and event-loop use.
    class connection_pool::checkout_state
    {
+      struct creating
+      {
+         std::optional< connection_attempt > pending;
+      };
+
+      struct resetting
+      {
+         std::shared_ptr< pq::connection > candidate;
+         std::shared_ptr< transaction > query = {};
+         bool write = true;
+      };
+
+      struct ready
+      {
+         std::shared_ptr< pq::connection > value;
+      };
+
+      using progress = std::variant< std::monostate, creating, resetting, ready >;
+      static_assert( std::is_nothrow_move_constructible_v< progress > && std::is_nothrow_move_assignable_v< progress > );
+
+      enum class termination : unsigned char
+      {
+         failed,
+         abandoned
+      };
+
+      // Keep the pool alive through cleanup, including return of a ready checkout.
       const std::shared_ptr< connection_pool > m_owner;
       reservation m_slot;
       const std::optional< std::chrono::steady_clock::time_point > m_deadline;
-      const std::optional< std::chrono::milliseconds > m_timeout;
-      std::function< poll::callback > m_poll;
-      const std::shared_ptr< const pq::log > m_snapshot;
+      checkout_settings m_settings;
+      progress m_progress;
 
-      void attach( const std::shared_ptr< pq::connection >& c, const bool created )
+      void attach( std::shared_ptr< pq::connection >& candidate )
       {
+         const bool created = std::holds_alternative< creating >( m_progress );
+         const bool reset = std::holds_alternative< resetting >( m_progress );
          {
             const std::lock_guard lock( m_owner->m_mutex );
-            std::get_deleter< deleter >( c )->m_pool = m_owner;
+            std::get_deleter< deleter >( candidate )->m_pool = m_owner;
             m_slot.release();
             ++m_owner->m_borrowed;
          }
+         // Move the candidate out before replacing its phase. From here on,
+         // even a failed handoff returns it through the ordinary deleter.
+         m_progress = ready{ std::move( candidate ) };
+         const auto& c = std::get< ready >( m_progress ).value;
          m_owner->notify_change();
-         const internal::log_dispatch logger( m_snapshot, &log::connection_pool );
+         const internal::log_dispatch logger( m_settings.logger, &log::connection_pool );
          if( created ) {
             logger.result( &log::connection_pool_t::create, *m_owner, *c );
             reset_checkout_state( *c );
          }
-         else if( needs_reset( c ) ) {
+         else if( reset ) {
             logger.result( &log::connection_pool_t::reset, *m_owner, *c );
             reset_checkout_state( *c );
          }
          c->m_deadline_limit.reset();
-         configure( *c, m_timeout, std::move( m_poll ), m_snapshot );
+         configure( *c, std::move( m_settings ) );
          c->m_deadline = m_deadline;
          logger.invoke( &log::connection_pool_t::borrow, *m_owner, *c );
       }
 
-   public:
-      explicit checkout_state( std::shared_ptr< connection_pool > pool, const std::optional< std::chrono::steady_clock::time_point > deadline = std::nullopt )
-         : m_owner( std::move( pool ) ),
-           m_slot( *m_owner ),
-           m_deadline( deadline ),
-           m_timeout( m_owner->m_timeout ),
-           m_poll( m_owner->m_poll ),
-           m_snapshot( m_owner->log_handler() )
-      {}
-
-      // An empty result reserves creation unless the caller asked for idle only.
-      auto acquire( const checkout mode ) -> std::shared_ptr< pq::connection >
+      void acquire( const checkout mode )
       {
          change_notification notification{ *m_owner };
          for( ;; ) {
@@ -368,7 +386,7 @@ namespace tao::pq
                check_checkout_deadline( m_deadline );
                if( m_owner->m_idle.empty() ) {
                   if( mode == checkout::idle_only ) {
-                     return {};
+                     return;
                   }
                   if( !m_owner->capacity_available_unlocked() ) {
                      throw pq::pool_exhausted( "connection pool exhausted" );
@@ -383,17 +401,19 @@ namespace tao::pq
             }
             if( !c ) {
                notification.changed = false;
-               internal::log_dispatch( m_snapshot, &log::connection_pool ).before( &log::connection_pool_t::create, *m_owner );
-               return {};
+               m_progress = creating{};
+               internal::log_dispatch( m_settings.logger, &log::connection_pool ).before( &log::connection_pool_t::create, *m_owner );
+               return;
             }
             if( m_owner->is_valid( *c ) ) {
                notification.changed = false;
-               // Keep the candidate detached and counted in processing until
-               // DISCARD ALL and initialization have both succeeded.
-               if( !needs_reset( c ) ) {
-                  attach( c, false );
+               if( std::get_deleter< deleter >( c )->needs_reset ) {
+                  begin_reset( std::move( c ) );
                }
-               return c;
+               else {
+                  attach( c );
+               }
+               return;
             }
             m_owner->log_discard( *c );
             c.reset();
@@ -402,154 +422,199 @@ namespace tao::pq
          }
       }
 
-      static auto needs_reset( const std::shared_ptr< pq::connection >& c ) noexcept -> bool
+      void begin_reset( std::shared_ptr< pq::connection > candidate )
       {
-         return std::get_deleter< deleter >( c )->needs_reset;
-      }
-
-      void begin_reset( const std::shared_ptr< pq::connection >& c )
-      {
-         internal::log_dispatch( m_snapshot, &log::connection_pool ).before( &log::connection_pool_t::reset, *m_owner, *c );
+         m_progress = resetting{ std::move( candidate ) };
+         const auto& c = std::get< resetting >( m_progress ).candidate;
+         internal::log_dispatch( m_settings.logger, &log::connection_pool ).before( &log::connection_pool_t::reset, *m_owner, *c );
          check_checkout_deadline( m_deadline );
          c->m_deadline_limit = m_deadline;
-         configure( *c, m_timeout, m_poll, m_snapshot );
+         configure( *c, m_settings );
       }
 
-      void finish_reset( const std::shared_ptr< pq::connection >& c, const result& response )
+      void finish_reset( resetting& reset, const result& response )
       {
+         reset.query.reset();
          if( response.status() != result_status::command_ok || response.command_tag() != "DISCARD ALL" ) {
             throw result_error( "unexpected DISCARD ALL response" );
          }
-         if( c.use_count() != 1 || !reusable( *c ) ) {
+         if( reset.candidate.use_count() != 1 || !reusable( *reset.candidate ) ) {
             throw pq::error( "invalid connection after DISCARD ALL" );
          }
-         m_owner->initialize_session( c );
-         attach( c, false );
+         m_owner->initialize_session( reset.candidate );
+         attach( reset.candidate );
       }
 
-      void cancel_reset( std::shared_ptr< pq::connection >& c, log::connection_pool_t::create_t log::connection_pool_t::* event ) noexcept
-      {
-         m_owner->log_discard( *c );
-         c->invalidate();
-         c.reset();
-         cancel( event );
-      }
-
-      auto complete( std::shared_ptr< pq::connection > c ) -> std::shared_ptr< pq::connection >
+      void finish_creation( std::shared_ptr< pq::connection > c )
       {
          c->m_deadline_limit = m_deadline;
-         m_owner->initialize_connection( c, m_timeout, m_poll, m_snapshot );
-         attach( c, true );
+         try {
+            configure( *c, m_settings );
+            m_owner->initialize_session( c );
+         }
+         catch( ... ) {
+            m_owner->log_discard( *c );
+            throw;
+         }
+         attach( c );
+      }
+
+      void cancel( const termination reason ) noexcept
+      {
+         using events = log::connection_pool_t;
+         events::create_t events::* event;
+         if( auto* reset = std::get_if< resetting >( &m_progress ) ) {
+            reset->query.reset();
+            m_owner->log_discard( *reset->candidate );
+            reset->candidate->invalidate();
+            event = reason == termination::failed ? &events::reset_failed : &events::reset_abandoned;
+         }
+         else if( std::holds_alternative< creating >( m_progress ) ) {
+            event = reason == termination::failed ? &events::create_failed : &events::create_abandoned;
+         }
+         else {
+            return;
+         }
+         // Close detached resources before advertising capacity to callbacks.
+         m_progress = std::monostate{};
+         m_slot.cancel();
+         m_owner->notify_change();
+         internal::log_dispatch( m_settings.logger, &log::connection_pool ).invoke( event, *m_owner );
+      }
+
+      auto take_ready() -> std::shared_ptr< pq::connection >
+      {
+         auto c = std::move( std::get< ready >( m_progress ).value );
+         m_progress = std::monostate{};
          return c;
       }
 
-      void cancel( log::connection_pool_t::create_t log::connection_pool_t::* event ) noexcept
+   public:
+      explicit checkout_state( std::shared_ptr< connection_pool > pool, const std::optional< std::chrono::steady_clock::time_point > deadline = std::nullopt )
+         : m_owner( std::move( pool ) ),
+           m_slot( *m_owner ),
+           m_deadline( deadline ),
+           m_settings{ m_owner->m_timeout, m_owner->m_poll, m_owner->log_handler() }
+      {}
+
+      checkout_state( const checkout_state& ) = delete;
+      checkout_state( checkout_state&& ) = delete;
+      void operator=( const checkout_state& ) = delete;
+      void operator=( checkout_state&& ) = delete;
+
+      ~checkout_state()
       {
-         m_slot.cancel();
-         m_owner->notify_change();
-         internal::log_dispatch( m_snapshot, &log::connection_pool ).invoke( event, *m_owner );
+         cancel( termination::abandoned );
       }
 
-      static auto poll_connection( connection_attempt& attempt ) -> std::shared_ptr< pq::connection >
+      void fail() noexcept
       {
-         if( auto pgconn = attempt.poll_native() ) {
-            return std::shared_ptr< pq::connection >( new pq::connection( pq::connection::private_key(), std::move( pgconn ), attempt.m_created_at ), deleter{} );
+         cancel( termination::failed );
+      }
+
+      auto finish( const checkout mode ) -> std::shared_ptr< pq::connection >
+      {
+         acquire( mode );
+         if( auto* reset = std::get_if< resetting >( &m_progress ) ) {
+            const auto response = reset->candidate->execute( "DISCARD ALL" );
+            finish_reset( *reset, response );
          }
-         return {};
+         else if( std::holds_alternative< creating >( m_progress ) ) {
+            finish_creation( m_owner->open_connection( m_deadline ) );
+         }
+         else if( std::holds_alternative< std::monostate >( m_progress ) ) {
+            return {};
+         }
+         // Attachment callbacks can consume the remaining budget. A ready
+         // checkout returns through the ordinary deleter on expiry.
+         check_checkout_deadline( m_deadline );
+         return take_ready();
+      }
+
+      void start()
+      {
+         acquire( checkout::allow_creation );
+         if( auto* reset = std::get_if< resetting >( &m_progress ) ) {
+            reset->query = reset->candidate->direct();
+            reset->query->send( "DISCARD ALL" );
+         }
+         else if( auto* create = std::get_if< creating >( &m_progress ) ) {
+            create->pending.emplace( std::visit( []( const auto& info ) { return pq::connection::connect_start( info ); }, m_owner->m_connection_info ) );
+         }
+         else {
+            return;
+         }
+         m_owner->notify_change();
+      }
+
+      [[nodiscard]] auto interest() const -> socket_interest
+      {
+         if( const auto* reset = std::get_if< resetting >( &m_progress ) ) {
+            return { reset->candidate->socket(), true, reset->write };
+         }
+         if( const auto* create = std::get_if< creating >( &m_progress ) ) {
+            assert( create->pending );
+            return create->pending->interest();
+         }
+         throw std::logic_error( "pool checkout has no pending connection" );
+      }
+
+      auto poll() -> std::shared_ptr< pq::connection >
+      {
+         if( auto* reset = std::get_if< resetting >( &m_progress ) ) {
+            if( reset->write ) {
+               reset->write = reset->candidate->flush();
+            }
+            reset->candidate->consume_input();
+            const auto response = reset->query->try_get_result();
+            if( !response ) {
+               return {};
+            }
+            finish_reset( *reset, *response );
+         }
+         else if( auto* create = std::get_if< creating >( &m_progress ) ) {
+            assert( create->pending );
+            auto& attempt = *create->pending;
+            auto pgconn = attempt.poll_native();
+            if( !pgconn ) {
+               return {};
+            }
+            auto c = std::shared_ptr< pq::connection >( new pq::connection( pq::connection::private_key(), std::move( pgconn ), attempt.m_created_at ), deleter{} );
+            create->pending.reset();
+            finish_creation( std::move( c ) );
+         }
+         return take_ready();
       }
    };
 
    auto connection_pool::borrow( const checkout mode, const std::optional< std::chrono::steady_clock::time_point > deadline ) -> std::shared_ptr< pq::connection >
    {
       checkout_state request( shared_from_this(), deadline );
-      auto c = request.acquire( mode );
-      if( c || mode == checkout::idle_only ) {
-         if( c && checkout_state::needs_reset( c ) ) {
-            try {
-               request.begin_reset( c );
-               const auto response = c->execute( "DISCARD ALL" );
-               request.finish_reset( c, response );
-            }
-            catch( ... ) {
-               request.cancel_reset( c, &log::connection_pool_t::reset_failed );
-               throw;
-            }
-         }
+      try {
+         return request.finish( mode );
       }
-      else {
-         try {
-            c = request.complete( open_connection( deadline ) );
-         }
-         catch( ... ) {
-            request.cancel( &log::connection_pool_t::create_failed );
-            throw;
-         }
+      catch( ... ) {
+         request.fail();
+         throw;
       }
-      // Attachment callbacks can consume the remaining budget. From here the
-      // ordinary checkout deleter safely returns a healthy session on expiry.
-      check_checkout_deadline( deadline );
-      return c;
    }
 
    struct connection_pool_attempt::state
    {
       std::optional< connection_pool::checkout_state > request;
-      std::shared_ptr< connection > ready;
-      std::optional< connection_attempt > pending;
-      std::shared_ptr< transaction > reset_query;
-      bool write = true;
       bool polling = false;
-
-      state() = default;
-
-      state( const state& ) = delete;
-      state( state&& ) = delete;
-      void operator=( const state& ) = delete;
-      void operator=( state&& ) = delete;
-
-      ~state()
-      {
-         if( !request ) {
-            return;
-         }
-         if( reset_query ) {
-            reset_query.reset();
-            request->cancel_reset( ready, &log::connection_pool_t::reset_abandoned );
-         }
-         if( pending ) {
-            pending.reset();
-            request->cancel( &log::connection_pool_t::create_abandoned );
-         }
-      }
    };
 
    auto connection_pool::connection_start() -> connection_pool_attempt
    {
       auto s = std::make_shared< connection_pool_attempt::state >();
       auto& request = s->request.emplace( shared_from_this() );
-      s->ready = request.acquire( checkout::allow_creation );
-      if( !s->ready ) {
-         try {
-            s->pending.emplace( std::visit( []( const auto& info ) { return pq::connection::connect_start( info ); }, m_connection_info ) );
-         }
-         catch( ... ) {
-            request.cancel( &log::connection_pool_t::create_failed );
-            throw;
-         }
-         notify_change();
+      try {
+         request.start();
       }
-      else if( checkout_state::needs_reset( s->ready ) ) {
-         try {
-            request.begin_reset( s->ready );
-            s->reset_query = s->ready->direct();
-            s->reset_query->send( "DISCARD ALL" );
-         }
-         catch( ... ) {
-            s->reset_query.reset();
-            request.cancel_reset( s->ready, &log::connection_pool_t::reset_failed );
-            throw;
-         }
-         notify_change();
+      catch( ... ) {
+         request.fail();
+         throw;
       }
       return connection_pool_attempt( std::move( s ) );
    }
@@ -567,13 +632,7 @@ namespace tao::pq
       if( !m_state || m_state->polling || !m_state->request ) {
          throw std::logic_error( "inactive connection pool attempt" );
       }
-      if( m_state->reset_query ) {
-         return { m_state->ready->socket(), true, m_state->write };
-      }
-      if( !m_state->pending ) {
-         throw std::logic_error( "pool checkout has no pending connection" );
-      }
-      return m_state->pending->interest();
+      return m_state->request->interest();
    }
 
    auto connection_pool_attempt::poll() -> std::shared_ptr< connection >
@@ -584,44 +643,18 @@ namespace tao::pq
          throw std::logic_error( "inactive connection pool attempt" );
       }
       const internal::recursion_guard guard( s->polling, "recursive pool checkout poll" );
-      if( s->reset_query ) {
-         try {
-            if( s->write ) {
-               s->write = s->ready->flush();
-            }
-            s->ready->consume_input();
-            const auto response = s->reset_query->try_get_result();
-            if( !response ) {
-               return {};
-            }
-            s->reset_query.reset();
-            s->request->finish_reset( s->ready, *response );
-         }
-         catch( ... ) {
-            s->reset_query.reset();
-            s->request->cancel_reset( s->ready, &log::connection_pool_t::reset_failed );
+      try {
+         auto c = s->request->poll();
+         if( c ) {
             s->request.reset();
-            throw;
          }
+         return c;
       }
-      else if( s->pending ) {
-         try {
-            auto c = connection_pool::checkout_state::poll_connection( *s->pending );
-            if( !c ) {
-               return {};
-            }
-            s->pending.reset();
-            s->ready = s->request->complete( std::move( c ) );
-         }
-         catch( ... ) {
-            s->pending.reset();
-            s->request->cancel( &log::connection_pool_t::create_failed );
-            s->request.reset();
-            throw;
-         }
+      catch( ... ) {
+         s->request->fail();
+         s->request.reset();
+         throw;
       }
-      s->request.reset();
-      return std::move( s->ready );
    }
 
    auto connection_pool::add_connection() -> bool
@@ -648,7 +681,14 @@ namespace tao::pq
          // callbacks finish, so a borrower cannot race with the creation logger.
          std::list< std::shared_ptr< pq::connection > > pending( 1 );
          pending.front() = open_connection();
-         initialize_connection( pending.front(), m_timeout, m_poll, snapshot );
+         try {
+            configure( *pending.front(), { m_timeout, m_poll, snapshot } );
+            initialize_session( pending.front() );
+         }
+         catch( ... ) {
+            log_discard( *pending.front() );
+            throw;
+         }
          logger.result( &log::connection_pool_t::create, *this, *pending.front() );
          reset_checkout_state( *pending.front() );
          const std::lock_guard lock( m_mutex );

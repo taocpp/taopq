@@ -379,6 +379,10 @@ auto tao::pq::connection_pool::add_connection() -> bool;
 `connection()` checks idle connections for reuse and opens a new connection if none is suitable.
 Borrowing a second connection while holding the first can open another session, subject to the [connection limits](#connection-limits).
 
+Each checkout copies the pool timeout and polling callback and shares the current logger before removing an idle entry or reserving capacity.
+If copying the callback throws, the pool keeps its idle entries and the exception propagates.
+Creation and session reset use the captured defaults for initialization. The borrower receives the same defaults even if the initializer changed them on the connection or the pool settings changed during checkout.
+
 ### Checkout with a deadline
 
 ```c++
@@ -437,7 +441,7 @@ auto checkout( tao::pq::connection_pool& pool, const pg_usec_time_t deadline )
 - **No capacity.** `connection_start()` throws `tao::pq::pool_exhausted` immediately.
   The pool keeps no wait queue. To retry later, use [maintenance notifications](#maintenance-notifications) to wake your scheduler and recheck availability.
 
-The attempt copies the pool timeout and polling callback and shares the current logger at start. Initialization and checkout use those defaults even if the pool settings change later.
+`connection_start()` captures the [checkout defaults](#borrowing-connections) when it starts the attempt.
 Establishment uses neither the polling callback nor the pool timeout. Set your own deadline and abandon the attempt on expiry.
 The [libpq limitations](Connection.md#nonblocking-connection-establishment) apply, including DNS lookups and ignored `connect_timeout`.
 Initialization, validation, logging and maintenance callbacks still run synchronously on the calling thread.
@@ -445,10 +449,13 @@ One `connection_start()` call can inspect and discard every idle entry before st
 In particular, SQL in an initializer can block the event loop both on creation and after reset. For slow initialization, consider [creating idle connections on a worker](#application-managed-creation).
 
 Connection errors can surface from `connection_start()` or `poll()`. Initialization and validation follow the [same error rules](#initializing-new-connections) as synchronous checkout.
-A failed creation releases its reservation without retrying. A successful or throwing `poll()` consumes the attempt.
-Calls on a consumed or moved-from attempt throw `std::logic_error`. Serialize access to each attempt and avoid recursive polling.
+A failed creation releases its reservation without retrying. An empty result from `poll()` keeps the attempt pending.
+Returning a connection or propagating an error from checkout consumes the attempt and releases its reference to the pool.
+Calls on a consumed or moved-from attempt throw `std::logic_error`. Serialize access to each attempt.
+Calling `poll()` or `interest()` recursively during `poll()` throws `std::logic_error` and leaves the outer call in control.
 
-A move transfers ownership. The attempt keeps the pool alive until completion or abandonment. The returned [checkout](#ownership-and-return) holds only a weak reference to the pool.
+A move transfers ownership. The attempt keeps the pool alive until completion or abandonment. A running `poll()` retains the checkout state through callbacks, even if a callback moves or destroys the handle.
+The returned [checkout](#ownership-and-return) holds only a weak reference to the pool.
 Destroying or overwriting a pending attempt closes the connection and frees its slot, including during reset. No reset or rollback SQL is run by the destructor.
 Destroying or overwriting a ready attempt returns its checkout through the usual reuse checks.
 

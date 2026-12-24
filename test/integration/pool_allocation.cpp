@@ -134,6 +134,33 @@ namespace
       }
    }
 
+   void check_checkout_allocation( const std::string& info )
+   {
+      const auto pool = tao::pq::connection_pool::create( info, { .max_connections = 1 } );
+      const auto pid = pool->connection()->backend_pid();
+      // Copying this callback into the checkout snapshot requires an allocation.
+      pool->set_poll_callback( [ text = std::string( 256, 'x' ) ]( int, bool, int ) -> tao::pq::poll::status {
+         (void)text;
+         TEST_FAILED;
+      } );
+      for( const bool async : { false, true } ) {
+         for( int i = 0;; ++i ) {
+            allocations_before_failure = i;
+            try {
+               const auto c = async ? pool->connection_start().poll() : pool->connection();
+               allocations_before_failure = -1;
+               TEST_ASSERT( i > 0 && c && c->backend_pid() == pid );
+               break;
+            }
+            catch( const std::bad_alloc& ) {
+               TEST_ASSERT( allocations_before_failure == -1 );
+               const auto counts = pool->statistics();
+               TEST_ASSERT( counts.idle == 1 && counts.total() == 1 );
+            }
+         }
+      }
+   }
+
    void check_reset_allocation( const std::string& info )
    {
       for( const bool async : { false, true } ) {
@@ -143,6 +170,12 @@ namespace
             // Fail the allocation of the direct transaction for DISCARD ALL.
             allocations_before_failure = 0;
          };
+         int failures = 0;
+         logger->connection_pool.reset_failed = [ & ]( const auto& p ) {
+            TEST_ASSERT( std::current_exception() && p.statistics().total() == 0 );
+            ++failures;
+         };
+         logger->connection_pool.reset_abandoned = []( const auto& ) { TEST_FAILED; };
          pool->set_log_handler( logger );
          pool->connection().reset();
          try {
@@ -158,7 +191,7 @@ namespace
             TEST_ASSERT( allocations_before_failure == -1 );
             TEST_ASSERT( pool->statistics().total() == 0 );
          }
-         TEST_ASSERT( pool->connection()->is_idle() );
+         TEST_ASSERT( failures == 1 && pool->connection()->is_idle() );
       }
    }
 
@@ -362,6 +395,7 @@ auto main() -> int
 try {
    const auto info = tao::pq::internal::test_database();
    check_connection_parameters( info );
+   check_checkout_allocation( info );
    check_reset_allocation( info );
    auto pool = tao::pq::connection_pool::create( info, { .max_connections = 1 } );
    int discarded = 0;
