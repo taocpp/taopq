@@ -174,6 +174,8 @@ namespace
    {
       using namespace std::chrono_literals;
 
+      const auto connection_string = tao::pq::internal::test_database();
+
       // connection_string must be valid
       TEST_THROWS( tao::pq::connection::create( "=" ) );
 
@@ -181,7 +183,6 @@ namespace
       TEST_THROWS( tao::pq::connection::create( "dbname=DOES_NOT_EXIST" ) );
 
       // open a connection
-      const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
       check_encodings( connection_string );
       const auto connection = tao::pq::connection::create( connection_string );
       check_metadata( *connection );

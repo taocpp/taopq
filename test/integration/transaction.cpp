@@ -537,7 +537,7 @@ namespace
 
    void run()
    {
-      const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+      const auto connection_string = tao::pq::internal::test_database();
       const auto connection = tao::pq::connection::create( connection_string );
       check_connection_ownership( connection );
 
@@ -582,7 +582,7 @@ namespace
          TEST_ASSERT( connection->is_idle() );
       }
       {
-         const auto c = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+         const auto c = tao::pq::connection::create( tao::pq::internal::test_database() );
          {
             const auto tr = c->transaction();
             tr->send( "SELECT 1" );

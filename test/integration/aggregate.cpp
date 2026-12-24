@@ -243,7 +243,7 @@ namespace
 
    void run()
    {
-      const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+      const auto connection = tao::pq::connection::create( tao::pq::internal::test_database() );
       check_collections( *connection );
       check_composites( *connection );
 

@@ -477,7 +477,7 @@ namespace
 
    void run()
    {
-      const auto info = internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+      const auto info = internal::test_database();
       const auto pool = connection_pool::create( info, { .initialize = []( connection& ) { TEST_FAILED; } } );
       check_invalid( [ & ] { pool->execute( "SELECT 1\0ignored"s ); } );
       check_invalid( [ & ] { pool->execute( "SELECT 1\0ignored"sv ); } );

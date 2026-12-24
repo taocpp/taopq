@@ -5,6 +5,7 @@ foreach(name IN ITEMS get_version event_loop multiplexed nonblocking_copy)
 
   if(BUILD_TESTING AND TAOPQ_BUILD_INTEGRATION_TESTS)
     add_test(NAME ${name} COMMAND taopq_example_${name})
-    set_tests_properties(${name} PROPERTIES LABELS "integration;example" TIMEOUT 180)
+    set_tests_properties(${name} PROPERTIES LABELS "integration;example" TIMEOUT 180
+      ENVIRONMENT "TAOPQ_REQUIRE_TEST_DATABASE=1")
   endif()
 endforeach()

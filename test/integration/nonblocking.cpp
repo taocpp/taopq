@@ -661,7 +661,7 @@ namespace
 
    void run()
    {
-      const auto info = internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+      const auto info = internal::test_database();
       check_queries( *connection::create( info ) );
       check_cursor( *connection::create( info ) );
       check_streams( *connection::create( info ) );

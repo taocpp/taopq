@@ -284,7 +284,7 @@ namespace
 
    void run()
    {
-      const auto info = internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+      const auto info = internal::test_database();
       const auto pool = connection_pool::create( info, { .max_connections = 1 } );
       check_manual( *pool, fault::flush );
       check_manual( *pool, fault::input );

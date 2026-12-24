@@ -1076,6 +1076,90 @@ namespace
       TEST_ASSERT( changes.size() == 1 && changes.back().statistics.total() == 0 );
    }
 
+   void check_maintenance_lifetime( const std::string& info )
+   {
+      std::shared_ptr< pool_type > pool;
+      std::weak_ptr< pool_type > weak;
+      const auto release = [ & ] {
+         pool.reset();
+         TEST_ASSERT( !weak.expired() );
+      };
+
+      {
+         bool notified = false;
+         const auto on_change = [ & ] {
+            TEST_ASSERT( !weak.expired() && weak.lock()->size() == 1 );
+            notified = true;
+         };
+         pool = pool_type::create( info, { .on_change = on_change } );
+         weak = pool;
+         const auto log = std::make_shared< tao::pq::log >();
+         log->connection_pool.create.before = [ & ]( const auto& ) { release(); };
+         pool->set_log_handler( log );
+         TEST_ASSERT( pool->add_connection() );
+         TEST_ASSERT( notified && weak.expired() );
+      }
+
+      {
+         // Failure logging follows the notification of released capacity.
+         bool failed = false;
+         pool = pool_type::create( invalid_info, { .on_change = release } );
+         weak = pool;
+         const auto log = std::make_shared< tao::pq::log >();
+         log->connection_pool.create_failed = [ & ]( const auto& owner ) {
+            TEST_ASSERT( !weak.expired() && owner.statistics().total() == 0 );
+            failed = true;
+         };
+         pool->set_log_handler( log );
+         try {
+            std::ignore = pool->add_connection();
+            TEST_FAILED;
+         }
+         catch( const tao::pq::connection_error& ) {
+            TEST_ASSERT( failed && weak.expired() );
+         }
+      }
+
+      enum class phase
+      {
+         validation,
+         discard,
+         notification
+      };
+      for( const auto when : { phase::validation, phase::discard, phase::notification } ) {
+         bool erasing = false;
+         bool notified = false;
+         const auto validate = [ & ]( const auto& ) {
+            if( erasing && when == phase::validation ) {
+               release();
+            }
+            return !erasing;
+         };
+         const auto on_change = [ & ] {
+            if( erasing ) {
+               if( when == phase::notification ) {
+                  release();
+               }
+               TEST_ASSERT( !weak.expired() && weak.lock()->statistics().total() == 0 );
+               notified = true;
+            }
+         };
+         pool = pool_type::create( info, { .validate = validate, .on_change = on_change } );
+         weak = pool;
+         const auto log = std::make_shared< tao::pq::log >();
+         log->connection_pool.discard = [ & ]( const auto&, const auto& ) {
+            if( when == phase::discard ) {
+               release();
+            }
+         };
+         pool->set_log_handler( log );
+         TEST_ASSERT( pool->add_connection() );
+         erasing = true;
+         pool->erase_invalid();
+         TEST_ASSERT( notified && weak.expired() );
+      }
+   }
+
    void check_change_failures( const std::string& info )
    {
       int calls = 0;
@@ -1285,8 +1369,7 @@ namespace
 
    void run()
    {
-      // overwrite the default with an environment variable if needed
-      const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+      const auto connection_string = tao::pq::internal::test_database();
 
       check_thread_handoff( connection_string );
       check_lifecycle( connection_string );
@@ -1308,6 +1391,7 @@ namespace
       check_limits( connection_string );
       check_cleanup_limit( connection_string );
       check_maintenance( connection_string );
+      check_maintenance_lifetime( connection_string );
       check_change_failures( connection_string );
       check_statistics( connection_string );
       check_discard_on_return( connection_string );

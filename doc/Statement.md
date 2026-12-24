@@ -209,6 +209,8 @@ params.reset();                   // empty() == true
 Each occurrence of a list supplies the same original values, even if a conversion changes that list through another reference.
 This includes the destination itself. For example, `params.reset( params )` preserves the bindings.
 Changing a list in a logging callback affects future calls only.
+[`connection_pool::execute()`](Connection-Pool.md#executing-statements) takes these snapshots before any checkout callback runs, including initialization and validation.
+It shares the original bindings without consuming the list, even when passed with `std::move`.
 Keep ordinary arguments and their referenced data valid until conversion finishes. The snapshot rule applies only to dynamic lists.
 
 **Exception safety.** taoPQ checks capacity before converting arguments and throws `std::length_error` if the complete list would exceed `Max`.

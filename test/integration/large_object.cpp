@@ -729,7 +729,7 @@ namespace
 
    void run()
    {
-      const auto info = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+      const auto info = tao::pq::internal::test_database();
       const auto connection = tao::pq::connection::create( info );
       check_transactions( *connection );
       check_connection_loss( info );

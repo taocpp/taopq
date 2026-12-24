@@ -128,7 +128,7 @@ namespace
 
    void run()
    {
-      const auto c = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+      const auto c = tao::pq::connection::create( tao::pq::internal::test_database() );
       check_conversions( *c );
 
       // Only this test process changes LC_NUMERIC, before starting any threads.

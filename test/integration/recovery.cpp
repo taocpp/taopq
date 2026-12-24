@@ -223,7 +223,7 @@ namespace
 
    void run()
    {
-      const auto pool = connection_pool::create( internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+      const auto pool = connection_pool::create( internal::test_database() );
       check_synchronous( *pool );
       check_status( *pool->connection() );
       check_direct( *pool->connection() );

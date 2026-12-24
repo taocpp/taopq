@@ -626,6 +626,7 @@ namespace tao::pq
 
    auto connection_pool::add_connection() -> bool
    {
+      const auto keep_alive = shared_from_this();
       const auto snapshot = log_handler();
       const internal::log_dispatch logger( snapshot, &log::connection_pool );
       try {
@@ -700,6 +701,7 @@ namespace tao::pq
 
    void connection_pool::erase_invalid()
    {
+      const auto keep_alive = shared_from_this();
       change_notification notification{ *this };
       // Rotate one entry at a time so other idle connections remain available.
       // Bound the pass even when more connections are returned concurrently.

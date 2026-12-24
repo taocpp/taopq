@@ -137,7 +137,7 @@ namespace
 
    void run()
    {
-      const auto conn = connection::create( internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+      const auto conn = connection::create( internal::test_database() );
       conn->execute( "SET DateStyle = 'ISO, MDY'" );
       conn->execute( "SET IntervalStyle = 'postgres'" );
       check_calendar( *conn );

@@ -296,7 +296,7 @@ namespace
 
    void run()
    {
-      const auto info = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+      const auto info = tao::pq::internal::test_database();
       const auto conn = tao::pq::connection::create( info );
       check_name_ownership( *conn );
       check_description( *conn );

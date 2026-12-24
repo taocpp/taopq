@@ -685,6 +685,9 @@ The session's [`LISTEN` subscriptions](#session-state) can still be active.
 
 A [notification handler snapshot](Connection.md#handling-messages) retained by the borrower keeps the callable and its captures alive without registering it on the next checkout.
 
+`add_connection()` and `erase_invalid()` keep the pool alive through cleanup, maintenance notifications and failure logging, even if a callback releases the last external owner.
+This guarantee also applies when the operation throws. Keep any objects captured by reference alive until the callbacks finish.
+
 In `initialize`, `validate` and pool lifecycle logging callbacks, use the supplied connection only during the callback. Do not retain a reference, raw pointer, shared pointer or weak pointer to it. This restriction includes cancellation handles created inside these callbacks. A weak pointer obtained during initialization or validation can still refer to the connection during another user's checkout.
 
 For a callback installed by a borrower, use a `std::weak_ptr` obtained from that checkout if the callback needs to refer back to the connection. It expires when the last owner releases the checkout. Capturing a shared pointer to the connection creates an ownership cycle that prevents its return to the pool.
@@ -765,7 +768,8 @@ Use separate pools for different security contexts unless your application relia
 You can [execute statements](Statement.md) on a connection pool directly, which is equivalent to borrowing a temporary connection (as if calling the `connection()`-method) and executing the statement on that [connection](Connection.md).
 After the statement was executed, the temporary connection is returned to the pool.
 
-`connection_pool::execute()` validates SQL and copies [string views](Statement.md#string-views) before checkout.
+`connection_pool::execute()` validates SQL, copies [string views](Statement.md#string-views) and takes a snapshot of each [dynamic parameter list](Statement.md#dynamic-parameters) before checkout.
+It borrows ordinary parameter arguments during checkout and converts them only after the transaction checks succeed.
 Keep [borrowed SQL text](Statement.md#statement-types) and [prepared statement identifiers](Statement.md#prepared-statements) unchanged throughout the call, including during initialization.
 A prepared name resolves on whichever session the pool lends for that call. Use [initialization](#initializing-new-connections) to provide the same definition on every session, or borrow a single connection for both preparation and execution.
 A missing name raises `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`). This `execute()` call never retries on a different session.

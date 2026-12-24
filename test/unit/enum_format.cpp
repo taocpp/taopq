@@ -54,6 +54,7 @@ static_assert( std::formattable< tao::pq::oid, char > );
 static_assert( requires( std::ostream& out, tao::pq::oid id ) { out << id; } );
 
 #include <tao/pq/copy_read_status.hpp>
+#include <tao/pq/poll.hpp>
 #include <tao/pq/session_reset.hpp>
 
 #include "utils/macros.hpp"
@@ -67,6 +68,15 @@ static_assert( requires( std::ostream& out, tao::pq::oid id ) { out << id; } );
 
 namespace
 {
+   // An unrelated overload hides global insertion operators during ordinary lookup.
+   struct entry
+   {};
+
+   auto operator<<( std::ostream& out, entry ) -> std::ostream&
+   {
+      return out << "entry";
+   }
+
    void check( const auto value, const std::string_view expected )
    {
       TEST_ASSERT( std::format( "{}", value ) == expected );
@@ -77,6 +87,10 @@ namespace
 
    void run()
    {
+      std::ostringstream mixed;
+      mixed << entry{} << ' ' << tao::pq::oid::int4 << ' ' << tao::pq::poll::status::readable;
+      TEST_ASSERT( mixed.str() == "entry 23 readable" );
+
       using namespace tao::pq;
       static_assert( std::is_same_v< std::underlying_type_t< session_reset >, std::uint8_t > );
       static_assert( std::is_same_v< std::underlying_type_t< copy_read_status >, std::uint8_t > );

@@ -314,7 +314,7 @@ namespace
 
    void run()
    {
-      const auto c = pq::connection::create( pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+      const auto c = pq::connection::create( pq::internal::test_database() );
       check_typed_views( *c );
       check_lazy_conversion( *c );
       const auto empty = c->execute( "SELECT 1 WHERE FALSE" );

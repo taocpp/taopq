@@ -6,8 +6,32 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <cstdlib>
+#include <stdexcept>
+#include <string_view>
+
 namespace
 {
+   void set_database( const char* value )
+   {
+#ifdef _WIN32
+      TEST_ASSERT( _putenv_s( "TAOPQ_TEST_DATABASE", value ) == 0 );
+#else
+      TEST_ASSERT( setenv( "TAOPQ_TEST_DATABASE", value, 1 ) == 0 );
+#endif
+   }
+
+   void check_missing_database()
+   {
+      try {
+         (void)tao::pq::internal::test_database();
+         TEST_FAILED;
+      }
+      catch( const std::runtime_error& e ) {
+         TEST_ASSERT( std::string_view( e.what() ).contains( "TAOPQ_TEST_DATABASE" ) );
+      }
+   }
+
    void run()
    {
       TEST_ASSERT( !tao::pq::internal::getenv( "PATH" ).empty() );
@@ -16,6 +40,21 @@ namespace
       TEST_ASSERT( !tao::pq::internal::getenv( "PATH", "" ).empty() );
       TEST_ASSERT( tao::pq::internal::getenv( "TAOPQ_DOESNOTEXIST", "" ).empty() );
       TEST_ASSERT( tao::pq::internal::getenv( "TAOPQ_DOESNOTEXIST", "DEFAULT VALUE" ) == "DEFAULT VALUE" );
+
+      // These changes are local to the unit test process.
+#ifndef _WIN32
+      TEST_ASSERT( unsetenv( "TAOPQ_TEST_DATABASE" ) == 0 );
+      check_missing_database();
+#endif
+      set_database( "" );  // The Microsoft CRT removes the variable for an empty value.
+      check_missing_database();
+      set_database( " \t" );
+      check_missing_database();
+      const auto* expected = "dbname=taopq_test application_name=getenv";
+      set_database( expected );
+      TEST_ASSERT( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE" ) == expected );
+      TEST_ASSERT( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "fallback" ) == expected );
+      TEST_ASSERT( tao::pq::internal::test_database() == expected );
    }
 
 }  // namespace

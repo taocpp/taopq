@@ -12,6 +12,8 @@
 
 namespace tao::pq::poll
 {
+   using tao::pq::operator<<;
+
    enum class status : std::uint8_t
    {
       timeout,

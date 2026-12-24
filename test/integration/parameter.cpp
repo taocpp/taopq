@@ -211,16 +211,54 @@ namespace
       c.reset_log_handler();
    }
 
+   void check_pool_snapshots( const std::string& info )
+   {
+      namespace pq = tao::pq;
+      pq::parameter< 2 > params( 42 );
+      const auto pool = pq::connection_pool::create( info, { .initialize = [ & ]( auto& ) { params.reset( 99 ); }, .max_connections = 1 } );
+      const auto sql = "SELECT $1::int";
+      TEST_ASSERT( pool->execute( sql, params ).as< int >() == 42 );
+      TEST_ASSERT( pool->execute( sql, params ).as< int >() == 99 );
+
+      const auto log = std::make_shared< pq::log >();
+      log->connection_pool.borrow = [ & ]( const auto&, const auto& ) { params.reset( 9 ); };
+      pool->set_log_handler( log );
+      params.reset();
+      TEST_ASSERT( pool->execute( "SELECT 1", params ).as< int >() == 1 );
+      TEST_ASSERT( params.size() == 1 );
+
+      // Capture both occurrences before checkout. Convert replace_source afterwards.
+      params.reset( 4 );
+      TEST_ASSERT( pool->execute( "SELECT $1::int * 100 + $2::int * 10 + $3::int", params, replace_source{ params }, std::as_const( params ) ).as< int >() == 424 );
+      TEST_ASSERT( params.size() == 2 );
+
+      pool->reset_log_handler();
+      {
+         const auto checkout = pool->connection();
+         try {
+            pool->execute( sql, params, throwing_parameter{} );
+            TEST_FAILED;
+         }
+         catch( const pq::pool_exhausted& ) {
+            TEST_ASSERT( checkout->is_open() );
+         }
+      }
+      // Passing a list as an rvalue must leave its bindings available during checkout.
+      log->connection_pool.borrow = [ & ]( const auto&, const auto& ) { TEST_ASSERT( params.size() == 2 ); };
+      pool->set_log_handler( log );
+      TEST_ASSERT( pool->execute( "SELECT $1::int + $2::int", std::move( params ) ).as< int >() == 15 );
+   }
+
    void run()
    {
-      // overwrite the default with an environment variable if needed
-      const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+      const auto connection_string = tao::pq::internal::test_database();
 
       // open a connection to the database
       const auto conn = tao::pq::connection::create( connection_string );
       check_snapshots( *conn );
       check_placeholders( *conn );
       check_send_callbacks( *conn );
+      check_pool_snapshots( connection_string );
 
       {
          const auto params = std::make_unique< tao::pq::parameter< PQ_QUERY_PARAM_MAX_LIMIT > >( 41 );

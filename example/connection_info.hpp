@@ -5,37 +5,20 @@
 #ifndef TAOPQ_EXAMPLE_CONNECTION_INFO_HPP
 #define TAOPQ_EXAMPLE_CONNECTION_INFO_HPP
 
-#include <cstdlib>
-#include <string>
+#include "../test/utils/getenv.hpp"
 
-#ifdef _MSC_VER
-#include <memory>
-#endif
+#include <string>
 
 namespace
 {
-   auto get_env( const char* name ) -> std::string
-   {
-#ifdef _MSC_VER
-      char* value = nullptr;
-      std::size_t size = 0;
-      if( _dupenv_s( &value, &size, name ) == 0 && value ) {
-         const std::unique_ptr< char, decltype( &std::free ) > owner( value, &std::free );
-         return owner.get();
-      }
-#else
-      if( const auto* value = std::getenv( name ) ) {
-         return value;
-      }
-#endif
-      return {};
-   }
-
    auto connection_info() -> std::string
    {
-      auto database = get_env( "TAOPQ_TEST_DATABASE" );
+      if( tao::pq::internal::getenv( "TAOPQ_REQUIRE_TEST_DATABASE", "" ) == "1" ) {
+         return tao::pq::internal::test_database();
+      }
+      auto database = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "" );
       if( database.empty() ) {
-         database = get_env( "PGDATABASE" );
+         database = tao::pq::internal::getenv( "PGDATABASE", "" );
       }
       return database;
    }

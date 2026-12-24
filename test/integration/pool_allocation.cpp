@@ -8,6 +8,7 @@
 #include "utils/macros.hpp"
 
 #include <cstddef>
+#include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <memory>
@@ -317,8 +318,8 @@ void operator delete( void* p, std::size_t ) noexcept
 #endif
 
 auto main() -> int
-{
-   const auto info = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+try {
+   const auto info = tao::pq::internal::test_database();
    check_connection_parameters( info );
    check_reset_allocation( info );
    auto pool = tao::pq::connection_pool::create( info, { .max_connections = 1 } );
@@ -394,4 +395,8 @@ auto main() -> int
    check_pipeline_allocation( *pool->connection() );
    check_transaction_allocation( *pool->connection() );
    return 0;
+}
+catch( const std::exception& e ) {
+   std::fprintf( stderr, "exception: %s\n", e.what() );
+   return EXIT_FAILURE;
 }

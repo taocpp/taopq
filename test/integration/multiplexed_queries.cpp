@@ -313,7 +313,7 @@ namespace
 
    void run()
    {
-      const auto info = internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+      const auto info = internal::test_database();
       const auto other = connection::create( info );
       check_deadline_during_stream( *connection::create( info ), *connection::create( info ), *other );
       check_checkout( *connection_pool::create( info, { .max_connections = 4 } ), *other );

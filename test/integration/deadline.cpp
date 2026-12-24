@@ -380,7 +380,7 @@ namespace
 
    void run()
    {
-      const auto info = internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+      const auto info = internal::test_database();
       const auto c = connection::create( info );
       check_settings( *c );
       check_retrieval( *c );

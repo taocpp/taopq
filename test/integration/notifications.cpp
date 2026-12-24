@@ -1048,8 +1048,7 @@ namespace
 
    void run()
    {
-      // overwrite the default with an environment variable if needed
-      const auto connection_string = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+      const auto connection_string = tao::pq::internal::test_database();
       check_handler_getters( connection_string );
       const auto connection = tao::pq::connection::create( connection_string );
       check_destructor_cleanup( *tao::pq::connection_pool::create( connection_string ) );

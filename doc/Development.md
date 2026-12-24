@@ -7,7 +7,9 @@ If you have several PostgreSQL installations, [select libpq](Installation.md#sel
 
 ## Build and test
 
-Use a dedicated PostgreSQL database for integration tests. They create and drop tables.
+Set `TAOPQ_TEST_DATABASE` to a libpq connection string or URI for a dedicated PostgreSQL database. Integration tests create and drop tables.
+If the variable is missing, empty or contains only whitespace, integration tests fail before connecting.
+Unit tests do not require a database.
 With a local server and a role allowed to create databases, run the following from the repository root.
 
 ```sh
@@ -37,7 +39,8 @@ ctest --preset dev --rerun-failed
 
 With `TAOPQ_BUILD_EXAMPLES=ON` (the default), the integration suite includes the `get_version`, [`event_loop`](../example/event_loop/main.cpp), [`nonblocking_copy`](../example/nonblocking_copy/main.cpp) and [`multiplexed`](../example/multiplexed/main.cpp) examples.
 The event-loop and COPY examples share a [polling helper](../example/attempt.hpp). The [integration test helper](../test/utils/attempt.hpp) checks the `interest()` return type at compile time and validates the descriptor and requested events before waiting.
-Each example reads `TAOPQ_TEST_DATABASE` first and falls back to `PGDATABASE`. Use `-V` to see its output.
+CTest requires `TAOPQ_TEST_DATABASE` for these examples too. Use `-V` to see CTest output.
+When run directly, each example reads `TAOPQ_TEST_DATABASE` first and falls back to `PGDATABASE`. The example interprets either value as a connection string or URI, for example `PGDATABASE='dbname=taopq_test'`.
 
 With `BUILD_TESTING=ON` (the default), unit tests are always built.
 Set `TAOPQ_BUILD_INTEGRATION_TESTS=OFF` to build only unit tests or `BUILD_TESTING=OFF` to disable all tests.
@@ -55,7 +58,7 @@ It also fails allocations during transaction and savepoint construction up to th
 It fails successive notice capture allocations and checks that the command succeeds and `take_notice_exception()` reports the failure.
 For dynamic parameters it fails successive allocations in `bind()`, `reset()` and `bind_placeholders()`, including allocation of the SQL string, and executes the original bindings after each failure.
 The `placeholder` unit test checks compile-time constraints, numbering and range limits. The `parameter` integration test executes generated SQL with repeated positions, multi-row inserts, optional multi-column values and aliased lists.
-The `parameter` test changes input lists during conversion and logging and checks the values received by PostgreSQL.
+The `parameter` test changes input lists during pool checkout, conversion and logging and checks the values received by PostgreSQL.
 The `cancel_handle` test uses a second connection with the same role to observe the target backend in `pg_stat_activity`.
 It exercises blocking and nonblocking dispatch, including checkout retention, abandonment and transaction and pipeline recovery.
 It waits for the `PgSleep` wait event before dispatching cancellation and requires the server's default `track_activities = on` setting.
@@ -99,6 +102,7 @@ The `recovery` test interrupts synchronous queries and prepared statement operat
 It also distinguishes buffered results from idle sessions and checks transaction and pipeline states before and after recovery.
 It covers abandoned row and chunk streams, pool eviction, manual pipelines and the order of invalidation relative to exception propagation.
 The `connection_pool` test transfers a checkout to a worker and back while a second checkout executes independently.
+It also releases the last external pool owner during creation, validation, discard and maintenance notifications and checks lifetime through failure logging.
 The `connection_pool_attempt` test covers nonblocking creation, idle reuse, capacity limits, callback lifetimes, configuration changes, failures and abandonment. The `pool_allocation` test also injects failures during nonblocking checkout.
 The `connection_pool` and `connection_pool_attempt` tests disable libpq's nonblocking mode during initialization and checkout. They verify rejection, capacity recovery and replacement. The synchronous test also verifies reuse after the borrower restores nonblocking mode.
 The `session_reset` integration test checks that default idle checkout sends no SQL and that opt-in reset reuses the backend while removing session state and restoring the initializer.

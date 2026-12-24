@@ -19,11 +19,14 @@ struct std::formatter< T > : std::formatter< decltype( taopq_format_as( std::dec
    }
 };
 
-template< typename T >
-   requires requires { taopq_format_as( std::declval< T >() ); }
-auto operator<<( std::ostream& os, const T& v ) -> std::ostream&
+namespace tao::pq
 {
-   return os << taopq_format_as( v );
-}
+   template< typename T >
+      requires requires { taopq_format_as( std::declval< T >() ); }
+   auto operator<<( std::ostream& os, const T& v ) -> std::ostream&
+   {
+      return os << taopq_format_as( v );
+   }
+}  // namespace tao::pq
 
 #endif

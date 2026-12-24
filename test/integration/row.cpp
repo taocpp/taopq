@@ -75,7 +75,7 @@ namespace
 
    void run()
    {
-      const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+      const auto connection = tao::pq::connection::create( tao::pq::internal::test_database() );
 
       {
          const auto result = connection->execute( "SELECT i AS a, i + 1 AS b, NULL AS c, 4 AS d FROM generate_series(1, 2) i ORDER BY i" );

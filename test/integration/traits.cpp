@@ -92,7 +92,7 @@ namespace
 {
    void run()
    {
-      const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+      const auto connection = tao::pq::connection::create( tao::pq::internal::test_database() );
 
       {
          using nested_type = std::pair< std::tuple< int, int, int >, std::pair< int, int > >;

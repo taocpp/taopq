@@ -261,7 +261,7 @@ namespace
 
    void run()
    {
-      const auto info = internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+      const auto info = internal::test_database();
       check_lost_confirmation( info );
       check_timeout( info );
       check_closed_before_commit( info );

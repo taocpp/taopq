@@ -5,8 +5,6 @@
 #ifndef SRC_TEST_GETENV_HPP
 #define SRC_TEST_GETENV_HPP
 
-// This is an internal header used for unit-tests.
-
 #include <cstdlib>
 #include <format>
 #include <stdexcept>
@@ -18,45 +16,33 @@
 
 namespace tao::pq::internal
 {
-#ifdef _MSC_VER
-
-   [[nodiscard]] inline auto getenv( const std::string& name ) -> std::string
+   [[nodiscard]] inline auto getenv( const char* name, const char* default_value = nullptr ) -> std::string
    {
-      char* buf = nullptr;
-      std::size_t sz = 0;
-      if( _dupenv_s( &buf, &sz, name.c_str() ) == 0 && buf != nullptr ) {
-         const std::unique_ptr< char, decltype( &std::free ) > up( buf, &std::free );
-         return std::string( up.get(), sz );
+#ifdef _MSC_VER
+      char* value = nullptr;
+      if( _dupenv_s( &value, nullptr, name ) == 0 && value ) {
+         const std::unique_ptr< char, decltype( &std::free ) > owner( value, &std::free );
+         return owner.get();
+      }
+#else
+      if( const auto* value = std::getenv( name ) ) {
+         return value;
+      }
+#endif
+      if( default_value ) {
+         return default_value;
       }
       throw std::runtime_error( std::format( "environment variable not found: {}", name ) );
    }
 
-   [[nodiscard]] inline auto getenv( const std::string& name, const std::string& default_value ) -> std::string
+   [[nodiscard]] inline auto test_database() -> std::string
    {
-      char* buf = nullptr;
-      std::size_t sz = 0;
-      if( _dupenv_s( &buf, &sz, name.c_str() ) == 0 && buf != nullptr ) {
-         const std::unique_ptr< char, decltype( &std::free ) > up( buf, &std::free );
-         return std::string( up.get(), sz );
+      auto database = internal::getenv( "TAOPQ_TEST_DATABASE", "" );
+      if( database.find_first_not_of( " \t\n\r\f\v" ) == std::string::npos ) {
+         throw std::runtime_error( "Set TAOPQ_TEST_DATABASE to a dedicated PostgreSQL test database. Integration tests create and drop tables." );
       }
-      return default_value;
+      return database;
    }
-
-#else
-
-   [[nodiscard]] inline auto getenv( const std::string& name ) -> std::string
-   {
-      const char* result = std::getenv( name.c_str() );
-      return ( result != nullptr ) ? result : throw std::runtime_error( std::format( "environment variable not found: {}", name ) );
-   }
-
-   [[nodiscard]] inline auto getenv( const std::string& name, const std::string& default_value ) -> std::string
-   {
-      const char* result = std::getenv( name.c_str() );
-      return ( result != nullptr ) ? result : default_value;
-   }
-
-#endif
 
 }  // namespace tao::pq::internal
 

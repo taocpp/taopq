@@ -92,7 +92,7 @@ namespace
 
    void run()
    {
-      const auto c = connection::create( internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+      const auto c = connection::create( internal::test_database() );
       check_batches( *c );
       check_cleanup( *c );
       check_savepoint( *c );

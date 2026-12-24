@@ -53,7 +53,7 @@ namespace
 
    void run()
    {
-      const auto info = internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" );
+      const auto info = internal::test_database();
       auto storage = info + " taopq_unknown_option=1";
       const auto prefix = std::string_view( storage ).substr( 0, info.size() );
       const auto direct = connection::create( prefix );

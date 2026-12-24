@@ -527,7 +527,7 @@ namespace
 
    void run()
    {
-      const auto connection = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+      const auto connection = tao::pq::connection::create( tao::pq::internal::test_database() );
       check_conversion_callbacks( *connection );
       check_collection_callbacks( *connection );
       check_temporary_reader( *connection );
@@ -545,7 +545,7 @@ namespace
       connection->execute( "CREATE TABLE tao_table_reader_test ( a INTEGER NOT NULL, b DOUBLE PRECISION, c TEXT )" );
 
       const auto check_start_failure = []( const auto& start_copy ) {
-         const auto pool = tao::pq::connection_pool::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+         const auto pool = tao::pq::connection_pool::create( tao::pq::internal::test_database() );
          {
             const auto c = pool->connection();
             const auto tr = c->direct();
@@ -778,7 +778,7 @@ namespace
          TEST_ASSERT( connection->execute( "SELECT 42" ).as< int >() == 42 );
       }
       {
-         const auto c = tao::pq::connection::create( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "dbname=template1" ) );
+         const auto c = tao::pq::connection::create( tao::pq::internal::test_database() );
          {
             tao::pq::table_reader reader( c->direct(), "COPY (SELECT 1) TO STDOUT" );
             const auto log = std::make_shared< tao::pq::log >();
