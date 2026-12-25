@@ -118,6 +118,7 @@
   * [`std::optional< T >`](Parameter-Type-Conversion.md#stdoptional-t-)
   * [`std::pair< T, U >`](Parameter-Type-Conversion.md#stdpair-t-u-)
   * [`std::tuple< Ts... >`](Parameter-Type-Conversion.md#stdtuple-ts-)
+  * [Composite parameter metadata](Parameter-Type-Conversion.md#composite-parameter-metadata)
   * [Aggregates](Parameter-Type-Conversion.md#aggregates)
   * [Custom Data Types](Parameter-Type-Conversion.md#custom-data-types)
     * [`to_taopq()`](Parameter-Type-Conversion.md#to_taopq)

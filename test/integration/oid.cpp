@@ -6,6 +6,7 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <chrono>
 #include <ios>
 #include <optional>
 #include <string>
@@ -95,6 +96,37 @@ namespace
       TEST_ASSERT( converted.as< ids >() == values );
    }
 
+   void check_composite_parameters( tao::pq::connection& c )
+   {
+      static_assert( tao::pq::parameter_traits< example::type_info >::type< 1 >() == oid::oid );
+      c.execute( "SET DateStyle = 'ISO, MDY'" );
+      using record = std::pair< oid, std::tuple< tao::pq::binary, std::chrono::year_month_day > >;
+      std::optional< record > value;
+      const auto check = [ & ]( const auto& argument ) {
+         const auto rows = c.execute( "SELECT $1, $2, $3", argument );
+         TEST_ASSERT( rows.type( 0 ) == oid::oid && rows.type( 1 ) == oid::bytea && rows.type( 2 ) == oid::date );
+         TEST_ASSERT( rows.template as< std::optional< record > >() == value );
+      };
+      check( value );
+      check( tao::pq::parameter( value ) );
+      value.emplace( oid::int4, std::tuple{ tao::pq::binary{}, std::chrono::year( 2024 ) / 2 / 29 } );
+      check( value );
+      check( tao::pq::parameter( value ) );
+
+      using ids = std::vector< std::optional< std::tuple< oid > > >;
+      const ids values{ std::tuple{ oid::int4 }, std::nullopt };
+      const auto arrays = c.execute( "SELECT $1, $2, $3", values, ids{}, ids{ std::nullopt } );
+      for( const auto i : { 0U, 1U, 2U } ) {
+         TEST_ASSERT( arrays.type( i ) == oid::oid_array );
+      }
+      TEST_ASSERT( arrays[ 0 ].get< ids >( 0 ) == values );
+      TEST_ASSERT( arrays[ 0 ].get< ids >( 1 ).empty() );
+      TEST_ASSERT( arrays[ 0 ].get< ids >( 2 ) == ids{ std::nullopt } );
+      const auto prepared = c.prepare( "wrapped_ids", "SELECT $1::bigint[]" );
+      const auto converted = c.execute( prepared, values );
+      TEST_ASSERT( converted.type( 0 ) == oid::int8_array && converted.as< ids >() == values );
+   }
+
    void check_copy( tao::pq::connection& c )
    {
       const auto tr = c.transaction();
@@ -130,6 +162,7 @@ namespace
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::test_database() );
       check_conversions( *connection );
+      check_composite_parameters( *connection );
       check_copy( *connection );
       check_large_object( *connection );
       const auto version = connection->server_version();

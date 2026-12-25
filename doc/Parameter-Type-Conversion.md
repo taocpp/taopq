@@ -195,6 +195,7 @@ assert( rows.type( 0 ) == oid::oid_array );
 ```
 
 Arrays of binary values bind as `bytea[]`, and [chrono](Chrono.md) arrays use the corresponding date, time, timestamp or interval array type.
+A singleton tuple preserves its element's type. For example, `std::vector<std::tuple<oid>>` binds as `oid[]` just like `std::vector<oid>`.
 Nested containers use the same OID for every dimension. The type comes from the scalar traits even for an empty array, an array of nulls or a disengaged `std::optional<std::vector<oid>>`.
 The last case sends a typed SQL NULL.
 
@@ -256,11 +257,11 @@ If you implement `parameter_traits<T>::element()` yourself, quote and escape ele
 Represents a [nullable➚](https://en.wikipedia.org/wiki/Nullable_type) type.
 
 If the optional is not empty, then the parameters from `T` are generated.
-If the optional is empty, it is equivalent to one or more `tao::pq::null` parameter(s).
+If the optional is empty, taoPQ sends SQL NULL for each column.
 The number of NULL values generated depends on the number of parameters that `T` would generate.
 For example, an empty `std::optional< std::pair< int, int > >` binds two NULLs and [generates two placeholders](Statement.md#binding-and-generating-placeholders).
-When the underlying traits provide static type or format metadata, an empty optional retains it.
-Metadata that requires an instance uses the corresponding `tao::pq::null` default when absent. Supply SQL casts if PostgreSQL needs more type information.
+An empty optional retains [static metadata for each column](#composite-parameter-metadata). When an accessor requires an instance, the corresponding default is `oid::invalid` for the type or `0` (text) for the format.
+An empty optional always supplies a null value pointer and a length of zero.
 
 ## `std::pair< T, U >`
 
@@ -273,6 +274,30 @@ Pairs can be nested, e.g. `std::pair<std::pair<int,int>,int>` would generate thr
 As a generalisation of pairs, tuples generate all parameters for their individual elements, in order.
 A one-element tuple generates exactly the parameters of its element, even when that element spans multiple columns.
 Tuples of references such as `std::tie( id, name )` borrow the referenced objects. Keep them alive and unchanged during conversion.
+
+## Composite parameter metadata
+
+Pairs and tuples preserve the type and format of each column independently, including through nested wrappers, registered aggregates and `to_taopq()` conversions.
+If the component traits provide a static `type<I>()` or `format<I>()`, the corresponding composite accessor is also static.
+An instance-dependent accessor on one column does not affect the other columns.
+
+For example, both calls supply an `oid` and a `bytea` parameter. The first call sends two SQL NULLs.
+
+```c++
+using record = std::pair< tao::pq::oid, tao::pq::binary >;
+std::optional< record > value;
+connection->execute( "SELECT $1, $2", value );
+value.emplace( tao::pq::oid::int4, tao::pq::binary{} );
+connection->execute( "SELECT $1, $2", value );
+```
+
+A static accessor can run at runtime and throw. Even for an empty optional, taoPQ calls static metadata functions during SQL parameter conversion, including when binding a dynamic list or executing a prepared statement.
+[Array OID lookup](#array-parameter-types) uses only constant expressions.
+
+**Migration.** Empty optional composites and arrays of single-column composites can now supply OIDs that earlier versions left unspecified.
+Check SQL that relies on type inference or overloaded functions. Use explicit casts where necessary.
+Prepared statements retain their declared or inferred parameter types. COPY uses the target column types.
+If you take the address of a composite accessor that became static, its address is now a function pointer instead of a pointer to a member function.
 
 ## Aggregates
 

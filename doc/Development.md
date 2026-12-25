@@ -340,7 +340,8 @@ Use `std::make_from_tuple` for tuples so a single element's traits always receiv
 Return the storage directly from `make()` so copy elision supports immovable element traits.
 
 At each nesting level, `internal::gen` selects an element and the column within it. Forward each operation to that column by reference and derive its exception specification from the selected accessor.
-Keep `type()` and `format()` instance methods. Optional values and array OID lookup distinguish static metadata from metadata requiring an instance.
+Preserve static `type<I>()` and `format<I>()` independently for each column. A wrapper must not require an instance for metadata that its component supplies statically.
+[Empty optionals](Parameter-Type-Conversion.md#composite-parameter-metadata) use static accessors even when they can throw. [Array OID lookup](Parameter-Type-Conversion.md#array-parameter-types) requires a constant expression and never invokes runtime metadata functions.
 A one-element tuple forwards `element()` for array serialization. Array elements must still expand to exactly one column, even when wrapped in a tuple.
 
 ## Dynamic parameter snapshots

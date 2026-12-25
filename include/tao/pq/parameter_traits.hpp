@@ -43,6 +43,13 @@ namespace tao::pq
       template< typename T >
       concept character_pointer = std::same_as< T, const char* > || std::same_as< T, char* >;
 
+      // Static metadata is available without a value, even when it is evaluated at runtime.
+      template< typename Traits, std::size_t I >
+      concept has_static_type = requires { Traits::template type< I >(); };
+
+      template< typename Traits, std::size_t I >
+      concept has_static_format = requires { Traits::template format< I >(); };
+
       template< typename Traits, std::size_t I >
       concept has_element = requires( const Traits& t, std::string& s ) {
          { t.template element< I >( s ) } -> std::same_as< void >;

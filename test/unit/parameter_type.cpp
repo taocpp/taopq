@@ -487,6 +487,24 @@ namespace
       }
    };
 
+   struct runtime_type
+   {
+      tao::pq::oid id;
+   };
+
+   struct runtime_format
+   {
+      int format;
+   };
+
+   struct wrapped_oid
+   {
+      auto to_taopq() const -> std::tuple< tao::pq::oid >
+      {
+         return { tao::pq::oid::int4 };
+      }
+   };
+
    struct throwing_metadata
    {};
 
@@ -620,6 +638,54 @@ struct tao::pq::parameter_traits< typed_number< Type > >
 };
 
 template<>
+struct tao::pq::parameter_traits< runtime_type >
+   : tao::pq::parameter_traits< tao::pq::null_t >
+{
+   tao::pq::oid id;
+
+   explicit parameter_traits( const runtime_type v )
+      : tao::pq::parameter_traits< tao::pq::null_t >( tao::pq::null ),
+        id( v.id )
+   {}
+
+   template< std::size_t I >
+   auto type() const noexcept -> tao::pq::oid
+   {
+      return id;
+   }
+
+   template< std::size_t I >
+   static constexpr auto format() noexcept -> int
+   {
+      return 1;
+   }
+};
+
+template<>
+struct tao::pq::parameter_traits< runtime_format >
+   : tao::pq::parameter_traits< tao::pq::null_t >
+{
+   int code;
+
+   explicit parameter_traits( const runtime_format v )
+      : tao::pq::parameter_traits< tao::pq::null_t >( tao::pq::null ),
+        code( v.format )
+   {}
+
+   template< std::size_t I >
+   static constexpr auto type() noexcept -> tao::pq::oid
+   {
+      return tao::pq::oid::int4;
+   }
+
+   template< std::size_t I >
+   auto format() const -> int
+   {
+      return code;
+   }
+};
+
+template<>
 struct tao::pq::parameter_traits< throwing_metadata >
    : tao::pq::parameter_traits< int >
 {
@@ -668,6 +734,25 @@ struct tao::pq::parameter_traits< optional_value >
 
 namespace
 {
+   void check_composite_metadata()
+   {
+      using tao::pq::oid;
+      using tao::pq::parameter_traits;
+      using input = std::pair< oid, std::tuple< runtime_type, runtime_format > >;
+      using traits = parameter_traits< std::optional< input > >;
+      static_assert( traits::type< 0 >() == oid::oid );
+      static_assert( traits::format< 1 >() == 1 );
+      static_assert( traits::type< 2 >() == oid::int4 );
+      static_assert( parameter_traits< wrapped_oid >::type< 0 >() == oid::oid );
+
+      const traits present( std::optional< input >{ input{ oid::int4, { runtime_type{ oid::bytea }, runtime_format{ 1 } } } } );
+      static_assert( noexcept( present.type< 1 >() ) && !noexcept( present.format< 2 >() ) );
+      TEST_ASSERT( present.type< 1 >() == oid::bytea && present.format< 2 >() == 1 );
+      const traits absent( std::nullopt );
+      TEST_ASSERT( absent.type< 1 >() == oid::invalid && absent.format< 2 >() == 0 );
+      TEST_ASSERT( absent.value< 1 >() == nullptr && absent.length< 1 >() == 0 );
+   }
+
    void check_composite_traits()
    {
       using tao::pq::parameter_traits;
@@ -765,6 +850,7 @@ auto main() -> int
 
    check_text_encoding();
    check_composite_traits();
+   check_composite_metadata();
    check_parameter_limits< std::string >();
    check_parameter_limits< tao::pq::prepared >();
 
@@ -816,7 +902,7 @@ auto main() -> int
       static_assert( noexcept( parameter_traits< std::optional< int > >::format< 0 >() ) );
       const auto check = []( const auto operation, const std::string_view expected ) {
          try {
-            std::ignore = operation();
+            (void)operation();
             TEST_FAILED;
          }
          catch( const std::invalid_argument& e ) {
@@ -833,6 +919,19 @@ auto main() -> int
       static_assert( noexcept( composite.value< 2 >() ) && noexcept( composite.length< 2 >() ) );
       check( [ & ] { return composite.type< 2 >(); }, "type" );
       check( [ & ] { return composite.format< 2 >(); }, "format" );
+
+      using absent = parameter_traits< std::optional< nested > >;
+      static_assert( !noexcept( absent::type< 2 >() ) && !noexcept( absent::format< 2 >() ) );
+      check( absent::type< 2 >, "type" );
+      check( absent::format< 2 >, "format" );
+      const tracked_parameter original{ std::make_shared< int >( 42 ) };
+      tao::pq::parameter<> list( original );
+      check( [ & ] { list.bind( std::optional< nested >{} ); }, "type" );
+      TEST_ASSERT( list.size() == 1 && original.value.use_count() == 2 );
+      check( [ & ] { list.reset( std::optional< nested >{} ); }, "type" );
+      TEST_ASSERT( list.size() == 1 && original.value.use_count() == 2 );
+      list.bind( 43 );
+      TEST_ASSERT( list.size() == 2 );
    }
    {
       static_assert( noexcept( tao::pq::to_taopq( throwing_copy{} ) ) );
@@ -1048,7 +1147,12 @@ auto main() -> int
       using unknown = typed_number< static_cast< oid >( 123456 ) >;
       static_assert( parameter_traits< std::vector< unknown > >::type< 0 >() == oid::invalid );
       static_assert( parameter_traits< std::vector< throwing_metadata > >::type< 0 >() == oid::invalid );
-      static_assert( parameter_traits< std::vector< std::tuple< oid > > >::type< 0 >() == oid::invalid );
+      static_assert( parameter_traits< std::vector< std::tuple< oid > > >::type< 0 >() == oid::oid_array );
+      static_assert( parameter_traits< std::vector< wrapped_oid > >::type< 0 >() == oid::oid_array );
+      static_assert( parameter_traits< std::vector< std::tuple< int > > >::type< 0 >() == oid::invalid );
+      static_assert( parameter_traits< std::vector< std::tuple< unknown > > >::type< 0 >() == oid::invalid );
+      static_assert( parameter_traits< std::vector< std::tuple< throwing_metadata > > >::type< 0 >() == oid::invalid );
+      static_assert( parameter_traits< std::vector< std::tuple< runtime_type > > >::type< 0 >() == oid::invalid );
    }
 
    {

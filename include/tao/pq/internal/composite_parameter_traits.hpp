@@ -75,6 +75,14 @@ namespace tao::pq::internal
       static constexpr bool self_contained = ( traits< Ts >::self_contained && ... );
 
       template< std::size_t I >
+         requires has_static_type< part_traits< I >, inner< I > >
+      [[nodiscard]] static constexpr auto type() noexcept( noexcept( part_traits< I >::template type< inner< I > >() ) ) -> oid
+      {
+         return part_traits< I >::template type< inner< I > >();
+      }
+
+      template< std::size_t I >
+         requires( !has_static_type< part_traits< I >, inner< I > > )
       [[nodiscard]] constexpr auto type() const noexcept( noexcept( part< I >().template type< inner< I > >() ) ) -> oid
       {
          return part< I >().template type< inner< I > >();
@@ -93,6 +101,14 @@ namespace tao::pq::internal
       }
 
       template< std::size_t I >
+         requires has_static_format< part_traits< I >, inner< I > >
+      [[nodiscard]] static constexpr auto format() noexcept( noexcept( part_traits< I >::template format< inner< I > >() ) ) -> int
+      {
+         return part_traits< I >::template format< inner< I > >();
+      }
+
+      template< std::size_t I >
+         requires( !has_static_format< part_traits< I >, inner< I > > )
       [[nodiscard]] constexpr auto format() const noexcept( noexcept( part< I >().template format< inner< I > >() ) ) -> int
       {
          return part< I >().template format< inner< I > >();
