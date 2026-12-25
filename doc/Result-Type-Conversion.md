@@ -218,6 +218,52 @@ Include a non-nullable key in the group when you need to distinguish them.
 [`result.optional<T>()`](Result.md#expected-rows-and-columns) checks whether a **row** exists. A single row is converted to `T` even when all its columns are NULL.
 Use `result.as< std::optional< T > >()` to require one row and check its **value** for NULL.
 
+### Composing optional results
+
+The following examples use C++23 `std::optional` operations. Include `<optional>` and `<string>`.
+Check for `__cpp_lib_optional >= 202110L` in `<version>` if you support multiple standard libraries.
+On older standard libraries, use `if` to test each optional and `value_or()` for a default value.
+
+For a lookup that returns zero or one row with a nullable column, use `optional<std::optional<T>>()`.
+The outer optional represents the row. The inner optional represents the column.
+With C++23 `transform()`, you can choose a label for SQL NULL separately from the label for a missing row.
+
+```c++
+using nickname = std::optional< std::string >;
+const auto rows = connection->execute( "SELECT NULL::text AS nickname" );
+const auto user = rows.optional< nickname >();
+const auto label = user.transform( []( const nickname& name ) {
+   return name.value_or( "Anonymous" );
+} ).value_or( "Unknown user" );
+```
+
+`transform()` calls the function only when the row exists. Here `label` is `"Anonymous"`.
+If your application treats a missing user and a NULL nickname alike, use `and_then()` on the same `user`.
+It returns the function's optional directly, without adding another layer.
+
+```c++
+const auto name = user.and_then( []( const nickname& value ) { return value; } );
+```
+
+| Query result | `label` | `name` |
+|---|---|---|
+| No row | `"Unknown user"` | `std::nullopt` |
+| One row with SQL NULL | `"Anonymous"` | `std::nullopt` |
+| One row with empty text | `""` | `""` |
+| One row with `Ada` | `"Ada"` | `"Ada"` |
+
+Use `or_else()` to compute a fallback only when an optional is empty.
+For a row with two nullable columns, this reads the given name only if the nickname is NULL.
+
+```c++
+const auto rows = connection->execute( "SELECT NULL::text AS nickname, 'Ada'::text AS given_name" );
+const auto row = rows.at( 0 );
+const auto preferred = row.optional< std::string >( 0 )
+                          .or_else( [ & ] { return row.optional< std::string >( 1 ); } );  // "Ada"
+```
+
+These operations do not catch exceptions. Row count, column count and conversion errors still propagate.
+
 ## `std::pair< T, U >`
 
 Returns a `std::pair< T, U >`, hence converts two (or more) neighboring fields from the result's row.

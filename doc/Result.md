@@ -29,6 +29,7 @@ Commands without a result set have zero columns, so `optional<int>()` and `vecto
 
 An empty result and a row containing SQL NULL are different. For example, `result::optional<int>()` throws `tao::pq::conversion_error` for one row containing NULL.
 Use `result::as<std::optional<int>>()` for exactly one row with a nullable integer.
+If the row and its value can both be absent, see [composing optional results](Result-Type-Conversion.md#composing-optional-results).
 
 ## Explicit result assertions
 
@@ -529,6 +530,27 @@ const int one = numbers.front();    // The original range is still available.
 
 Use [`vector<T>()`](#container-conversions) to convert and store all values at once. Choose an owning type such as `std::string` if the values must outlive the result.
 
+### Collecting a view with `std::ranges::to`
+
+Use C++23 `std::ranges::to` to collect the output of a range pipeline. Include `<ranges>` and `<vector>`.
+Check for `__cpp_lib_ranges_to_container >= 202202L` in `<version>` if you support multiple standard libraries.
+
+For example, select the even IDs from a result you already have.
+
+```c++
+const auto rows = connection->execute( "SELECT generate_series(1, 6) ORDER BY 1" );
+const auto ids = rows.iter< int >()
+                 | std::views::filter( []( int id ) { return id % 2 == 0; } )
+                 | std::ranges::to< std::vector >();  // { 2, 4, 6 }
+```
+
+`iter<int>()` checks the column count immediately. `std::ranges::to` traverses the view and builds a `std::vector<int>`.
+The vector owns its integers. Collecting `std::string_view` values instead would still [borrow the result](#ranges-and-views).
+For [COPY streams](Bulk-Transfer.md#range-adaptors-and-copy-consumption), borrowed values expire as the reader advances.
+
+If your standard library lacks `std::ranges::to`, iterate over the filtered view and call `push_back()` for each ID.
+To collect every ID directly, use `rows.vector<int>()`.
+
 ### Basics
 
 You can query the container's size, i.e. the number of rows it contains, by calling the `size()`-method.
@@ -893,6 +915,7 @@ An explicit move constructor is sufficient.
 `result.as_container<C>()` converts each row to `C::value_type` and inserts it into a new container.
 `vector<T>()` and `map<K, V>()` are shortcuts for `as_container<std::vector<T>>()` and `as_container<std::map<K, V>>()`.
 Both shortcuts forward all template arguments to the container type, including custom comparators and allocators where applicable.
+To filter or transform rows before storing them, see [collecting a view with `std::ranges::to`](#collecting-a-view-with-stdrangesto).
 
 ```c++
 #include <array>

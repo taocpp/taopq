@@ -205,6 +205,16 @@ An adaptor can read more rows than it yields. Each read can block, throw or inva
 Collecting `table_row` objects or `std::string_view` values from a transform view leaves you with expired views as the reader advances.
 Use owning values when collecting rows.
 
+With [C++23 `std::ranges::to`](Result.md#collecting-a-view-with-stdrangesto), you can collect values computed from the current row.
+Here each string view is used only to count bytes. The vector stores the counts and remains valid after COPY finishes.
+
+```c++
+tao::pq::table_reader reader( connection->direct(), "COPY (VALUES ('Ada'), ('Grace') ORDER BY 1) TO STDOUT" );
+const auto lengths = reader.iter< std::string_view >()
+                     | std::views::transform( []( std::string_view name ) { return name.size(); } )
+                     | std::ranges::to< std::vector >();  // { 3, 5 }
+```
+
 To send the values as one array, [`tao::pq::as_array()`](Parameter-Type-Conversion.md#explicit-array-conversion) encodes each view before the next read.
 The resulting parameter owns the complete array text. If conversion throws, the reader might be partway through the transfer.
 See [finishing a transfer](#finishing-a-transfer) before reusing the connection.
