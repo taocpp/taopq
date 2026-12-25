@@ -33,12 +33,6 @@ namespace tao::pq
    {
       [[nodiscard]] auto encode_bytea( binary_view bytes ) -> std::string;
 
-      // helper for arrays
-      void array_append( std::string& buffer, std::string_view data );
-
-      // helper for table_writer
-      void table_writer_append( std::string& buffer, std::string_view data );
-
       // Allow for the sign, decimal point, signed exponent and terminating zero.
       template< typename T >
       inline constexpr std::size_t floating_point_buffer_size = std::numeric_limits< T >::max_digits10 + 10;

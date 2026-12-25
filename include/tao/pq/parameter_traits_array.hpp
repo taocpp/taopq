@@ -9,6 +9,7 @@
 #include <string>
 #include <type_traits>
 
+#include <tao/pq/internal/parameter_traits_helper.hpp>
 #include <tao/pq/is_array.hpp>
 #include <tao/pq/oid.hpp>
 #include <tao/pq/parameter_traits.hpp>
@@ -70,53 +71,17 @@ namespace tao::pq
 
    template< internal::array_parameter_type T >
    struct parameter_traits< T >
+      : internal::owned_text_helper
    {
-   private:
-      std::string m_data;
-
-   public:
       explicit parameter_traits( const T& v )
       {
-         internal::to_array( m_data, v );
+         internal::to_array( m_text, v );
       }
-
-      static constexpr std::size_t columns = 1;
-      static constexpr bool self_contained = true;
 
       template< std::size_t I >
       [[nodiscard]] static constexpr auto type() noexcept -> oid
       {
          return internal::array_parameter_oid< T >;
-      }
-
-      template< std::size_t I >
-      [[nodiscard]] auto value() const noexcept -> const char*
-      {
-         return m_data.c_str();
-      }
-
-      template< std::size_t I >
-      [[nodiscard]] static constexpr auto length() noexcept -> int
-      {
-         return 0;
-      }
-
-      template< std::size_t I >
-      [[nodiscard]] static constexpr auto format() noexcept -> int
-      {
-         return 0;
-      }
-
-      template< std::size_t I >
-      void element( std::string& data ) const
-      {
-         internal::array_append( data, m_data );
-      }
-
-      template< std::size_t I >
-      void copy_to( std::string& data ) const
-      {
-         internal::table_writer_append( data, m_data );
       }
    };
 

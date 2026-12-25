@@ -289,6 +289,69 @@ static_assert( !tao::pq::parameter_type< example::recursive_conversion > );
 
 namespace
 {
+   template< tao::pq::oid Type, typename T >
+   void check_owned_text( const T& input, const std::string_view expected )
+   {
+      using traits = tao::pq::parameter_traits< T >;
+      static_assert( traits::columns == 1 && traits::self_contained );
+      static_assert( traits::template type< 0 >() == Type );
+      static_assert( traits::template length< 0 >() == 0 && traits::template format< 0 >() == 0 );
+      static_assert( noexcept( traits::template type< 0 >() ) && noexcept( traits::template length< 0 >() ) && noexcept( traits::template format< 0 >() ) );
+      static_assert( noexcept( std::declval< const traits& >().template value< 0 >() ) );
+      static_assert( !std::is_convertible_v< const T&, traits > && !std::is_nothrow_constructible_v< traits, const T& > );
+
+      // Check the destination after the source has been destroyed, including for short strings.
+      std::optional< traits > copy;
+      {
+         const traits original( input );
+         copy.emplace( original );
+      }
+      TEST_ASSERT( copy->template value< 0 >() == expected );
+      const traits moved( std::move( *copy ) );
+      copy.reset();
+      TEST_ASSERT( moved.template value< 0 >() == expected );
+   }
+
+   void check_text_encoding()
+   {
+      using namespace std::chrono;
+      using tao::pq::oid;
+      using tao::pq::parameter_traits;
+      const auto date = 2024y / February / 29;
+      const auto timestamp = sys_time< microseconds >( -1us );
+      using dates = std::vector< std::vector< std::optional< year_month_day > > >;
+      check_owned_text< oid::date >( date, "2024-02-29" );
+      check_owned_text< oid::timestamptz >( timestamp, "1969-12-31 23:59:59.999999+00" );
+      check_owned_text< oid::interval >( 1ms, "1000 microseconds" );
+      check_owned_text< oid::invalid >( std::vector< int >{}, "{}" );
+      check_owned_text< oid::date_array >( dates{ { date, std::nullopt } }, R"({{"2024-02-29",NULL}})" );
+
+      const parameter_traits< sys_time< microseconds > > instant( timestamp );
+      std::string data = "prefix";
+      instant.element< 0 >( data );
+      TEST_ASSERT( data == R"(prefix"1969-12-31 23:59:59.999999+00")" );
+      data.clear();
+      instant.copy_to< 0 >( data );
+      TEST_ASSERT( data == "1969-12-31 23:59:59.999999+00" );
+
+      std::vector< std::optional< std::string > > values{ "a\"", "b\\", "\t", "NULL", std::nullopt };
+      const parameter_traits< decltype( values ) > array( values );
+      values.clear();
+      TEST_ASSERT( std::string_view( array.value< 0 >() ) == R"({"a\"","b\\",")"
+                                                             "\t"
+                                                             R"(","NULL",NULL})" );
+      data.clear();
+      array.element< 0 >( data );
+      TEST_ASSERT( data == R"("{\"a\\\"\",\"b\\\\\",\")"
+                           "\t"
+                           R"(\",\"NULL\",NULL}")" );
+      data.clear();
+      array.copy_to< 0 >( data );
+      TEST_ASSERT( data == R"({"a\\"","b\\\\","\)"
+                           "\t"
+                           R"(","NULL",NULL})" );
+   }
+
    template< typename T >
    consteval auto check_integer() -> bool
    {
@@ -602,6 +665,7 @@ static_assert( tao::pq::parameter_traits< std::optional< view_parameter > >::sel
 
 auto main() -> int
 {
+   check_text_encoding();
    check_composite_traits();
    check_parameter_limits< std::string >();
    check_parameter_limits< tao::pq::prepared >();

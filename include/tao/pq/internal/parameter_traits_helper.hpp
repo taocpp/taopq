@@ -13,6 +13,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <type_traits>
 #include <utility>
@@ -45,6 +46,58 @@ namespace tao::pq::internal
          }
       }
    }
+
+   // helper for arrays
+   void array_append( std::string& buffer, std::string_view data );
+
+   // helper for table_writer
+   void table_writer_append( std::string& buffer, std::string_view data );
+
+   struct owned_text_helper
+   {
+   protected:
+      std::string m_text;
+
+      owned_text_helper() = default;
+
+      explicit owned_text_helper( std::string text ) noexcept
+         : m_text( std::move( text ) )
+      {}
+
+   public:
+      static constexpr std::size_t columns = 1;
+      static constexpr bool self_contained = true;
+
+      template< std::size_t I >
+      [[nodiscard]] auto value() const noexcept -> const char*
+      {
+         return m_text.c_str();
+      }
+
+      template< std::size_t I >
+      [[nodiscard]] static constexpr auto length() noexcept -> int
+      {
+         return 0;
+      }
+
+      template< std::size_t I >
+      [[nodiscard]] static constexpr auto format() noexcept -> int
+      {
+         return 0;
+      }
+
+      template< std::size_t I >
+      void element( std::string& data ) const
+      {
+         internal::array_append( data, m_text );
+      }
+
+      template< std::size_t I >
+      void copy_to( std::string& data ) const
+      {
+         internal::table_writer_append( data, m_text );
+      }
+   };
 
    struct char_pointer_helper
    {

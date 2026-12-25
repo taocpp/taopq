@@ -283,6 +283,19 @@ The [parameter type test](../test/unit/parameter_type.cpp) instantiates both SQL
 The [parameter test](../test/integration/parameter.cpp) checks ordinary and prepared SQL with a nullable pair and embedded binary zeros.
 The [COPY stream test](../test/integration/copy_stream.cpp) checks the same mixed-width row with both writers after a conversion failure.
 
+### Single-column parameters that own their text
+
+The [chrono](../include/tao/pq/chrono.hpp) and [array](../include/tao/pq/parameter_traits_array.hpp) specializations each select the PostgreSQL type OID and borrow their input only during construction.
+Chrono validates the value and moves the formatted string into [`internal::owned_text_helper`](../include/tao/pq/internal/parameter_traits_helper.hpp). Arrays build the literal directly in the helper's string using each element's traits.
+If conversion throws, construction fails and the partial string is discarded.
+
+The helper represents one non-NULL text column. `value<0>()` borrows the current string's `c_str()`. Never cache this pointer across copies or moves, since short strings can live inside the traits object.
+SQL uses the text directly, `element<0>()` quotes it as an array element and `copy_to<0>()` escapes it as a COPY field.
+Keep borrowed storage, SQL NULL handling and binary lengths in their respective traits.
+
+The [parameter type test](../test/unit/parameter_type.cpp) checks ownership after copying and moving, type metadata and escaping.
+The [chrono integration test](../test/integration/chrono_types.cpp) round-trips nullable timestamp arrays and checks that a failed conversion leaves the COPY writer ready for the next row.
+
 ### Pair and tuple parameters
 
 The [pair](../include/tao/pq/parameter_traits_pair.hpp) and [tuple](../include/tao/pq/parameter_traits_tuple.hpp) specializations share [`internal::composite_parameter_traits`](../include/tao/pq/internal/composite_parameter_traits.hpp).

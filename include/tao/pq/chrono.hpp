@@ -20,6 +20,7 @@
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/chrono.hpp>
 #include <tao/pq/internal/integer_type.hpp>
+#include <tao/pq/internal/parameter_traits_helper.hpp>
 #include <tao/pq/oid.hpp>
 #include <tao/pq/parameter_traits.hpp>
 #include <tao/pq/result_traits.hpp>
@@ -164,52 +165,16 @@ namespace tao::pq
 {
    template< internal::chrono_type T >
    struct parameter_traits< T >
+      : internal::owned_text_helper
    {
-   private:
-      std::string m_text;
-
-   public:
       explicit parameter_traits( const T& value )
-         : m_text( internal::chrono_traits< T >::format( value ) )
+         : internal::owned_text_helper( internal::chrono_traits< T >::format( value ) )
       {}
-
-      static constexpr std::size_t columns = 1;
-      static constexpr bool self_contained = true;
 
       template< std::size_t I >
       [[nodiscard]] static constexpr auto type() noexcept -> oid
       {
          return internal::chrono_traits< T >::type;
-      }
-
-      template< std::size_t I >
-      [[nodiscard]] auto value() const noexcept -> const char*
-      {
-         return m_text.c_str();
-      }
-
-      template< std::size_t I >
-      [[nodiscard]] static constexpr auto length() noexcept -> int
-      {
-         return 0;
-      }
-
-      template< std::size_t I >
-      [[nodiscard]] static constexpr auto format() noexcept -> int
-      {
-         return 0;
-      }
-
-      template< std::size_t I >
-      void element( std::string& data ) const
-      {
-         internal::array_append( data, m_text );
-      }
-
-      template< std::size_t I >
-      void copy_to( std::string& data ) const
-      {
-         internal::table_writer_append( data, m_text );
       }
    };
 

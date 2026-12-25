@@ -135,6 +135,35 @@ namespace
       tr->commit();
    }
 
+   void check_timestamp_array( connection& conn )
+   {
+      using timestamps = std::vector< std::optional< instant > >;
+      const timestamps expected{ instant( -1us ), std::nullopt, instant( 42us ) };
+      auto source = expected;
+      const parameter snapshot( source );
+      source.clear();
+
+      const auto tr = conn.transaction();
+      const auto result = tr->execute( "SELECT $1", snapshot );
+      TEST_ASSERT( result.type( 0 ) == oid::timestamptz_array );
+      TEST_ASSERT( result.as< timestamps >() == expected );
+
+      tr->execute( "CREATE TEMP TABLE timestamp_arrays (samples timestamptz[])" );
+      table_writer writer( tr, "COPY timestamp_arrays FROM STDIN" );
+      try {
+         using precise = sys_time< nanoseconds >;
+         writer.insert( std::vector< precise >{ precise( 1us ), precise( 1ns ) } );
+         TEST_FAILED;
+      }
+      catch( const std::invalid_argument& ) {
+         TEST_ASSERT( writer.columns() == 1 );
+      }
+      writer.insert( expected );
+      TEST_ASSERT( writer.commit() == 1 );
+      TEST_ASSERT( tr->execute( "SELECT samples FROM timestamp_arrays" ).as< timestamps >() == expected );
+      tr->commit();
+   }
+
    void run()
    {
       const auto conn = connection::create( internal::test_database() );
@@ -143,6 +172,7 @@ namespace
       check_calendar( *conn );
       check_intervals( *conn );
       check_bindings( *conn );
+      check_timestamp_array( *conn );
    }
 }  // namespace
 
