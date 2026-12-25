@@ -38,6 +38,7 @@ namespace
    static_assert( !single< std::optional< std::pair< int, int > > > );
    static_assert( !single< parameter< 1 > > );
    static_assert( noexcept( std::declval< parameter<>& >().bind_placeholders() ) );
+   static_assert( !noexcept( std::declval< parameter<>& >().bind_placeholders( parameter<>{} ) ) );
 
    template< typename Exception >
    void reject( const auto& operation )
@@ -83,6 +84,7 @@ namespace
       TEST_ASSERT( p.bind_placeholders().empty() );
       TEST_ASSERT( p.bind_placeholders( empty ).empty() );
       p.bind( 1 );
+      TEST_ASSERT( p.bind_placeholders( empty, empty ).empty() );
       const auto scalar = p.bind_placeholder( null );
       TEST_ASSERT( scalar == "$2" );
       const auto group = p.bind_placeholders( std::pair( 3, 4 ), empty, std::tuple( 5, 6 ), std::optional< int >(), std::optional< int >( 8 ) );

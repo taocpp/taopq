@@ -218,19 +218,44 @@ namespace tao::pq
       template< typename... As >
       [[nodiscard]] static auto build( const snapshot& initial, As&&... as ) -> snapshot
       {
-         auto remaining = Max - width( initial );
+         const auto available = Max - width( initial );
+         auto remaining = available;
          const auto count = [ & ]( const std::size_t n ) {
             check_size( n, remaining );
             remaining -= n;
          };
          ( count( width( as ) ), ... );
-         if( remaining == Max ) {
-            return {};
+         if( remaining == available ) {
+            return initial;
          }
          auto pending = std::make_shared< internal::parameter_storage >( Max - remaining );
          pending->append( initial );
          ( pending->append( std::forward< As >( as ) ), ... );
          return pending;
+      }
+
+      template< bool WithPlaceholders, parameter_type... As >
+      auto append( As&&... as ) noexcept( sizeof...( As ) == 0 ) -> std::string
+      {
+         if constexpr( sizeof...( As ) == 0 ) {
+            return {};
+         }
+         else {
+            const internal::recursion_guard guard( m_busy, recursive_mutation );
+            // Snapshot every list before a conversion can change a later argument.
+            auto pending = build( m_storage, capture( std::forward< As >( as ) )... );
+            if( pending == m_storage ) {
+               return {};
+            }
+            // Formatting can throw. Publish the new bindings only once the SQL is ready.
+            std::string sql;
+            if constexpr( WithPlaceholders ) {
+               const auto previous = size();
+               sql = pq::placeholders( width( pending ) - previous, previous + 1 );
+            }
+            m_storage = std::move( pending );
+            return sql;
+         }
       }
 
       template< std::size_t N >
@@ -331,11 +356,7 @@ namespace tao::pq
       template< parameter_type... As >
       void bind( As&&... as ) noexcept( sizeof...( As ) == 0 )
       {
-         if constexpr( sizeof...( As ) != 0 ) {
-            const internal::recursion_guard guard( m_busy, recursive_mutation );
-            // Snapshot every list before a conversion can change a later argument.
-            m_storage = build( m_storage, capture( std::forward< As >( as ) )... );
-         }
+         (void)append< false >( std::forward< As >( as )... );
       }
 
       [[nodiscard]] auto placeholders() const -> std::string
@@ -353,22 +374,7 @@ namespace tao::pq
       template< parameter_type... As >
       [[nodiscard]] auto bind_placeholders( As&&... as ) noexcept( sizeof...( As ) == 0 ) -> std::string
       {
-         if constexpr( sizeof...( As ) == 0 ) {
-            return {};
-         }
-         else {
-            const internal::recursion_guard guard( m_busy, recursive_mutation );
-            const auto previous = size();
-            auto pending = build( m_storage, capture( std::forward< As >( as ) )... );
-            const auto count = width( pending ) - previous;
-            if( count == 0 ) {
-               return {};
-            }
-            // Formatting can throw. Publish the new bindings only once the SQL is ready.
-            auto sql = pq::placeholders( count, previous + 1 );
-            m_storage = std::move( pending );
-            return sql;
-         }
+         return append< true >( std::forward< As >( as )... );
       }
 
       template< parameter_type... As >

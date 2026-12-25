@@ -34,7 +34,8 @@ The capacity of a [dynamic parameter list](Statement.md#dynamic-parameters) limi
 It does not determine the size of the C++ object. An empty list needs no heap allocation.
 Copying a list takes constant time, and sending a single list reuses its arrays without copying the bindings.
 
-Each nonempty append builds fresh arrays for libpq and copies the ownership handles for the existing bindings.
+Appending only empty lists reuses the current snapshot. The work depends only on the number of input lists, regardless of how many positions are already bound.
+Each append that adds positions builds fresh arrays for libpq and copies the ownership handles for the existing bindings.
 The captured values themselves stay in place. Building a list one position at a time therefore takes quadratic time.
 When the values are available together, pass them to one constructor, `bind()` or `reset()` call.
 For repeated execution with the same values, reuse the finished list.

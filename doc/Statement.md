@@ -195,7 +195,8 @@ The static `capacity()` method returns this limit at compile time.
 `size()` counts the SQL parameter positions currently bound, including NULLs. A pair of scalar values takes two positions.
 `empty()` returns `true` when no positions are bound. All three methods are `noexcept`.
 
-`bind()` appends values in order. `reset()` replaces the current bindings, or clears the list when called without arguments.
+`bind()` appends values in order. Appending only empty lists leaves the bindings unchanged, even at full capacity.
+`reset()` replaces the current bindings. It clears the destination when called without arguments or with only empty lists.
 
 ```c++
 tao::pq::parameter< 4 > params;
@@ -220,10 +221,11 @@ An argument passed with `std::move` may already have been moved from. Side effec
 During conversion you can inspect or copy the destination and see its previous bindings.
 After success, the new bindings are visible before taoPQ releases the previous ones.
 While a list is being modified, attempting to modify it recursively or move from it throws `std::logic_error`.
-Self-assignment and `bind()` without arguments do nothing. Keep the destination alive throughout the operation.
+Self-assignment and calls to `bind()` or `bind_placeholders()` without arguments do nothing.
+Passing even an empty list as an argument still triggers the recursive mutation check. Keep the destination alive throughout the operation.
 These checks do not synchronize concurrent access.
 
-Default construction, same-capacity copy construction and `bind()` without arguments are `noexcept`.
+Default construction and same-capacity copy construction are `noexcept`. So are `bind()` and `bind_placeholders()` when called without arguments.
 Move construction, copy and move assignment and even `reset()` without arguments can throw to reject recursive mutation.
 
 ### Binding and generating placeholders

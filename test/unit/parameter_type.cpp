@@ -107,6 +107,7 @@ static_assert( tao::pq::parameter< 3 >::capacity() == 3 );
 static_assert( noexcept( std::declval< const tao::pq::parameter<>& >().size() ) );
 static_assert( noexcept( std::declval< const tao::pq::parameter<>& >().empty() ) );
 static_assert( noexcept( std::declval< tao::pq::parameter<>& >().bind() ) );
+static_assert( !noexcept( std::declval< tao::pq::parameter<>& >().bind( tao::pq::parameter<>{} ) ) );
 static_assert( std::is_nothrow_default_constructible_v< tao::pq::parameter<> > );
 static_assert( std::is_nothrow_destructible_v< tao::pq::parameter<> > );
 static_assert( std::copyable< tao::pq::parameter<> > );
@@ -457,6 +458,11 @@ namespace
          copy.bind( 3 );
          TEST_ASSERT( copy.size() == 2 );
          tao::pq::parameter< 3 > other( 1 );
+         const tao::pq::parameter<> empty;
+         list.bind();
+         TEST_ASSERT( list.bind_placeholders().empty() );
+         expect_recursive_mutation( [ & ] { list.bind( empty ); } );
+         expect_recursive_mutation( [ & ] { (void)list.bind_placeholders( empty ); } );
          expect_recursive_mutation( [ & ] { list.bind( 2 ); } );
          expect_recursive_mutation( [ & ] { list.reset(); } );
          expect_recursive_mutation( [ & ] { list.reset( 1, 2 ); } );
@@ -698,6 +704,9 @@ auto main() -> int
       while( list.size() < list.capacity() ) {
          list.bind( list, 1 );
       }
+      const tao::pq::parameter<> empty;
+      list.bind( empty, empty );
+      TEST_ASSERT( list.bind_placeholders( empty ).empty() );
       TEST_ASSERT( list.size() == list.capacity() );
       TEST_THROWS( list.bind( 1 ) );
       tao::pq::parameter< 1 > small( 1 );

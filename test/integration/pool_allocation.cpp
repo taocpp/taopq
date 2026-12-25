@@ -197,10 +197,19 @@ namespace
 
    void check_parameter_allocation( tao::pq::connection& c )
    {
+      // Appending empty lists must reuse the existing snapshot.
+      tao::pq::parameter<> original( 42 );
+      const tao::pq::parameter<> empty;
+      allocations_before_failure = 0;
+      original.bind( empty );
+      const auto no_sql = original.bind_placeholders( empty, empty );
+      allocations_before_failure = -1;
+      TEST_ASSERT( no_sql.empty() && original.size() == 1 );
+      TEST_ASSERT( c.execute( "SELECT $1::int", original ).as< int >() == 42 );
+
       // The generated SQL exceeds the short string buffer. Fail each allocation
       // through formatting and verify that the original binding remains usable.
       const tao::pq::parameter<> more( 2, 3, 4, 5, 6, 7, 8, 9 );
-      tao::pq::parameter<> original( 42 );
       for( int i = 0;; ++i ) {
          allocations_before_failure = i;
          try {

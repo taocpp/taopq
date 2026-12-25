@@ -150,6 +150,13 @@ namespace
       source.reset( 4 );
       TEST_ASSERT( c.execute( sql, source, replace, source ).as< int >() == 424 );
 
+      const tao::pq::parameter<> empty;
+      result.bind( empty );
+      TEST_ASSERT( result.bind_placeholders( empty, empty ).empty() );
+      TEST_ASSERT( c.execute( sql, result ).as< int >() == 233 );
+      result.reset( empty );
+      TEST_ASSERT( result.empty() );
+
       // The outer destination is protected, including on an escaping exception.
       source.reset( 42 );
       try {

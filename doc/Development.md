@@ -57,6 +57,7 @@ It checks that failed additions and copy assignments preserve existing connectio
 It also fails allocations during construction of direct transactions, top-level transactions and savepoints up to the send callback. A failed allocation must send no SQL and leave the connection idle or the parent transaction usable.
 It fails successive notice capture allocations and checks that the command succeeds and `take_notice_exception()` reports the failure.
 For dynamic parameters it fails successive allocations in `bind()`, `reset()` and `bind_placeholders()`, including allocation of the SQL string, and executes the original bindings after each failure.
+It also blocks the next allocation while appending empty lists to a populated destination with both binding methods.
 The `placeholder` unit test checks compile-time constraints, numbering and range limits. The `parameter` integration test executes generated SQL with repeated positions, multi-row inserts, optional multi-column values and aliased lists.
 The `parameter` test changes input lists during pool checkout, conversion and logging and checks the values received by PostgreSQL.
 The `cancel_handle` test uses a second connection with the same role to observe the target backend in `pg_stat_activity`.
@@ -309,6 +310,14 @@ Return the storage directly from `make()` so copy elision supports immovable ele
 At each nesting level, `internal::gen` selects an element and the column within it. Forward each operation to that column by reference and derive its exception specification from the selected accessor.
 Keep `type()` and `format()` instance methods. Optional values and array OID lookup distinguish static metadata from metadata requiring an instance.
 A one-element tuple forwards `element()` for array serialization. Array elements must still expand to exactly one column, even when wrapped in a tuple.
+
+## Dynamic parameter snapshots
+
+[`parameter`](../include/tao/pq/parameter.hpp) shares immutable snapshots. Its private `append()` guards the destination and captures every dynamic argument before any conversion can change an aliased list.
+`build()` checks the total width before conversion. If the arguments add no positions, it returns the initial snapshot. For an append this preserves the bindings, while `reset()` starts with an empty snapshot.
+
+Skip placeholder formatting when the snapshot is unchanged. At the PostgreSQL limit even a request for zero placeholders starting at position 65,536 would throw.
+For a nonempty append, build the replacement privately and finish any placeholder formatting before publishing it. Keep the guard active through publication so callbacks can read the destination but cannot recursively modify it.
 
 ## Testing public headers
 
