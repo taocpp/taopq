@@ -26,6 +26,13 @@ greater weight, but avoid disproportionate sacrifices for marginal gains.
 - Choose the simplest solution that meets the requirements. Count the effort
   to use, understand, verify and maintain it across the library, client code,
   tests and documentation.
+- Keep related logic, state and invariants together so correctness can be
+  checked locally. Make control flow, dependencies, ordering requirements
+  and side effects clear.
+- Prefer direct code. Introduce abstractions to improve usability, isolate
+  complexity, enforce invariants or capture shared rules.
+- Share logic that must stay consistent. Allow limited repetition when
+  sharing would hide differences or couple otherwise independent changes.
 
 ## Decision-Making
 
@@ -63,8 +70,10 @@ greater weight, but avoid disproportionate sacrifices for marginal gains.
 - Respect PostgreSQL and libpq semantics. Avoid undefined behavior,
   leaks, dangling references, silent truncation, data loss and unintended
   conversions.
-- Keep one authoritative representation of state where practical and make
-  invalid states hard to represent.
+- Minimize independently mutable state and make invalid states hard to
+  represent. Limit state transitions and make their ownership explicit.
+- Keep one authoritative source for each fact where practical. Derive
+  values from existing state when simple and reliable.
 - Provide at least the basic exception guarantee. Preserve invariants and
   resource safety through failure, cancellation, abandonment and destruction.
 - Specify which objects and arguments each guarantee covers. Where practical,
@@ -146,8 +155,12 @@ greater weight, but avoid disproportionate sacrifices for marginal gains.
 
 ## Implementation and Portability
 
-- Follow project style. Use clear names, avoid duplication and explain
-  non-obvious constraints and invariants in comments.
+- Follow project style. Use clear names and explain non-obvious constraints
+  and invariants in comments.
+- Prefer ordinary functions and concrete types when equally expressive.
+  Keep type-independent logic outside templates where practical. Weigh
+  the benefits of generic code against its impact on readability, diagnostics,
+  debugging and compile times.
 - Prefer standard C++ facilities and minimal dependencies. Choose suitable
   algorithms and data structures. Avoid needless allocations, copies and
   database round trips. Measure before adding complexity for performance.
@@ -213,6 +226,11 @@ greater weight, but avoid disproportionate sacrifices for marginal gains.
 - For proposed restrictions, identify valid uses they would prevent, what
   callers would have to do instead and whether a documented precondition
   would suffice.
+- Show how a simplification helps callers or maintainers. Account for
+  complexity removed, added or shifted elsewhere. Fewer lines alone
+  do not establish an improvement.
+- Preserve observable behavior and guarantees when refactoring. Review
+  and verify refactorings independently of fixes and design changes.
 - For reviews and design proposals, leave files unchanged unless explicitly
   asked to edit them.
 - Discuss significant design decisions before implementation. Stay within
