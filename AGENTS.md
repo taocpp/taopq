@@ -24,8 +24,9 @@ the complexity it introduces.
 
 - Avoid undefined behavior, resource leaks and dangling references.
 - Establish clear ownership and lifetime semantics.
-- When reviewing ownership, check whether aliased arguments or
-  callbacks can invalidate borrowed storage or change its contents.
+- When reviewing ownership, distinguish invalidation caused by
+  the library itself from invalidation caused by callers violating
+  reasonable, documented lifetime requirements.
 - Prefer RAII and value semantics where appropriate.
 - Preserve invariants, including during exception handling.
 - Provide the strong exception guarantee where practical.
@@ -33,6 +34,22 @@ the complexity it introduces.
 - Handle errors explicitly and predictably.
 - Avoid silent data loss, truncation and unintended conversions.
 - Respect PostgreSQL and libpq semantics.
+
+## Defensive Programming
+
+- Guarantee correctness under documented usage.
+- Follow conventional C++ ownership, lifetime and invalidation rules.
+- Prefer borrowing for the duration of a call and ownership when
+  data must be retained.
+- Set reasonable preconditions and document them clearly.
+- Assume callers respect documented borrowing, lifetime, aliasing,
+  callback and thread-safety requirements.
+- Prevent common and realistic misuse where doing so is
+  straightforward and proportionate.
+- Avoid additional allocations, copies, synchronization, abstractions
+  or API restrictions solely to accommodate unusual misuse.
+- Consider the implementation, compilation, usability and maintenance
+  costs of compile-time protections.
 
 ## API Design
 
