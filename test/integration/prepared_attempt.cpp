@@ -172,12 +172,15 @@ namespace
       std::string text = "prefix_SELECT";
       const auto* sql = text.c_str() + 7;
       logger->connection.send_prepare.before = [ & ]( const auto&, const char* name, const char* query ) {
-         text.assign( 1024, 'x' );
          TEST_ASSERT( std::string_view( name ) == "prefix_SELECT" && std::string_view( query ) == "SELECT" );
          expect( [ & ] { c.close(); } );
       };
       c.set_log_handler( logger );
-      auto id = complete_attempt( c.prepare_start( std::move( text ), sql ) );
+      auto attempt = c.prepare_start( static_cast< std::string&& >( text ), sql );
+      TEST_ASSERT( text == "prefix_SELECT" );
+      // The SQL points into the name, but neither input is needed while polling.
+      text.assign( 1024, 'x' );
+      auto id = complete_attempt( attempt );
       TEST_ASSERT( id.name() == "prefix_SELECT" );
       logger->connection.send_describe_prepared.before = [ & ]( const auto&, const char* name ) {
          id = prepared( "other" );

@@ -128,20 +128,21 @@ namespace
       auto id = first;
       const auto logger = std::make_shared< tao::pq::log >();
       logger->connection.send_describe_prepared.before = [ & ]( const auto&, const char* sent ) {
+         // The text overload copies the name before invoking the logger.
          name.back() = 'b';
-         id = other;
          TEST_ASSERT( sent == first.name() );
       };
       conn->set_log_handler( logger );
       TEST_ASSERT( conn->describe( name ).name( 0 ) == "a" );
-      id = first;
-      TEST_ASSERT( conn->describe( id ).name( 0 ) == "a" );
+      const auto description = conn->describe( id );
+      id = other;
+      TEST_ASSERT( description.name( 0 ) == "a" );
       conn->reset_log_handler();
-      TEST_ASSERT( conn->describe( std::move( name ) ).name( 0 ) == "b" );
+      TEST_ASSERT( conn->describe( static_cast< std::string&& >( name ) ).name( 0 ) == "b" );
       TEST_ASSERT( name == other.name() );
       logger->connection.send_describe_prepared.before = [ & ]( const auto&, const char* ) { conn.reset(); };
       conn->set_log_handler( logger );
-      const auto snapshot = conn->describe( std::move( id ) );
+      const auto snapshot = conn->describe( static_cast< tao::pq::prepared&& >( id ) );
       TEST_ASSERT( id.name() == other.name() );
       TEST_ASSERT( !conn );
       TEST_ASSERT( snapshot.name( 0 ) == "b" && snapshot.parameter_type( 0 ) == tao::pq::oid::text );
@@ -171,7 +172,6 @@ namespace
       logger->connection.send_close_prepared.before = [ & ]( const auto&, const char* sent ) {
          TEST_ASSERT( sent == target.name() );
          name.back() = 'b';
-         id = other;
       };
 
       conn.set_log_handler( logger );
@@ -181,11 +181,10 @@ namespace
       check_missing( [ & ] { conn.execute( target ); } );
 
       conn.prepare( target.name(), "SELECT 1" );
-      id = target;
       conn.set_log_handler( logger );
       conn.deallocate( id );
       conn.reset_log_handler();
-      TEST_ASSERT( id.name() == other.name() );
+      TEST_ASSERT( id.name() == target.name() );
       check_missing( [ & ] { conn.execute( target ); } );
       TEST_ASSERT( conn.execute( other ).as< int >() == 2 );
 
@@ -193,6 +192,7 @@ namespace
       conn.deallocate( static_cast< std::string&& >( name ) );
       TEST_ASSERT( name == other.name() );
       check_missing( [ & ] { conn.execute( other ); } );
+      id = other;
       conn.deallocate( static_cast< tao::pq::prepared&& >( id ) );
       TEST_ASSERT( id.name() == other.name() );
    }

@@ -122,8 +122,10 @@ It keeps a finished child across a retry to check that the child releases its ma
 The timed cases exercise a retry inside a pool initializer, deadline restoration, and expiry during pool return and backoff. They inspect nested SQL diagnostics and wait until the deadline at the final response separator to check confirmed commit and attempt exhaustion.
 
 The `prepared_attempt` test drives preparation, description and deallocation with an external socket wait. It checks SQL errors, exclusive access, callback lifetimes, pool return and abandonment.
+The `prepared_attempt` and `text_input` tests reuse SQL that shares storage with the name after `prepare_start()` returns and before polling.
 It substitutes a blocked query for the end of a response, then either releases an advisory lock or terminates its own blocked backend to check recovery.
 The `pool_allocation` test fails allocations before submission of all three prepared statement operations inside a transaction.
+It also blocks allocation up to the send callback for synchronous `describe()` and `deallocate()` with an existing identifier.
 
 The `transaction_attempt` test drives transaction control with an external socket wait. It checks savepoint release failure, rollback with unread results, ownership, abandonment and commit outcome reporting. It also checks destruction with mixed synchronous and nonblocking parents and children, logging during unwinding and pool eviction.
 It exercises the event-loop example's deadline helpers with already expired deadlines, including a locally ready attempt, submission and recovery, optional deallocation, and expiry before and after commit confirmation. The `copy_stream` test checks expiry between reader batches. These tests use no sleeps or timing thresholds.

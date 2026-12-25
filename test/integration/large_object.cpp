@@ -906,7 +906,6 @@ namespace
          tao::pq::oid imported = tao::pq::oid::invalid;
          log->large_object.export_file.before = [ & ]( auto&, auto id ) {
             TEST_ASSERT( id == oid );
-            filename.clear();
             events.emplace_back( "export" );
          };
          log->large_object.export_file.result = [ & ]( auto&, int result ) {
@@ -914,7 +913,6 @@ namespace
          };
          log->large_object.import_file.before = [ & ]( auto&, auto requested ) {
             TEST_ASSERT( requested == tao::pq::oid::invalid );
-            input[ 0 ] = '\0';
             events.emplace_back( "import" );
          };
          log->large_object.import_file.result = [ & ]( auto&, auto id ) {
@@ -922,11 +920,11 @@ namespace
             events.emplace_back( "import result" );
          };
          connection->set_log_handler( log );
-         tao::pq::large_object::export_file( transaction, oid, filename );
+         tao::pq::large_object::export_file( transaction, oid, static_cast< std::string&& >( filename ) );
          const auto oid2 = tao::pq::large_object::import_file( transaction, input );
          TEST_ASSERT( oid != oid2 );
          TEST_ASSERT( imported == oid2 );
-         TEST_ASSERT( filename.empty() && input[ 0 ] == '\0' );
+         TEST_ASSERT( filename == "dummy.txt" && std::string_view( input ) == filename );
          TEST_ASSERT( tao::pq::large_object( transaction, oid2, std::ios_base::in ).read< std::string >( 8 ) == "snapshot" );
          TEST_THROWS( tao::pq::large_object::export_file( transaction, oid, "" ) );
          TEST_THROWS( tao::pq::large_object::import_file( transaction, "" ) );

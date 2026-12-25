@@ -193,8 +193,9 @@ If no desired oid is given, the server will return the oid that was assigned to 
 If you specify a desired oid and that oid is already used, or if any other error occurs, an exception will be thrown.
 
 `import_file()` reads a file on the client machine. Both file operations accept [text arguments](Statement.md#text-arguments).
-They validate and copy the filename before logging or accessing the file. Changing the original storage in a callback cannot redirect the operation.
-A view supplies exactly its specified range. Invalid text throws `std::invalid_argument` without including the filename.
+Both operations now borrow the filename for the call. Keep its storage alive and unchanged, including during logging callbacks, so the operation uses the intended file.
+They copy a `std::string_view` for NUL termination using exactly the supplied range. Neither operation consumes an rvalue string.
+Invalid text throws `std::invalid_argument` before logging or file access without including the filename.
 A literal `nullptr` is rejected at compile time. A null pointer variable is rejected at runtime.
 An empty filename is passed to libpq, which reports file errors through `tao::pq::error`.
 
@@ -209,7 +210,7 @@ void tao::pq::large_object::export_file( const std::shared_ptr<tao::pq::transact
                                                 T&& filename );
 ```
 
-`export_file()` writes a file on the client machine and uses the same [filename validation and copying rules](#importing-a-large-object) as `import_file()`.
+`export_file()` writes a file on the client machine and uses the same [filename validation and borrowing rules](#importing-a-large-object) as `import_file()`.
 
 ## Opening an Existing Large Object
 

@@ -694,7 +694,7 @@ namespace tao::pq
 
       [[nodiscard]] auto describe( const prepared& id ) -> result
       {
-         return pq::result( execute_prepared_command( prepared_command::describe, prepared( id ) ) );
+         return pq::result( execute_prepared_command( prepared_command::describe, id ) );
       }
 
       template< text_type T >
@@ -705,14 +705,14 @@ namespace tao::pq
 
       void deallocate( const prepared& id )
       {
-         execute_prepared_command( prepared_command::deallocate, prepared( id ) );
+         execute_prepared_command( prepared_command::deallocate, id );
       }
 
       template< text_type N, text_type T >
       [[nodiscard]] auto prepare_start( N&& name, T&& statement ) -> prepare_attempt
       {
-         // A send callback may change the SQL or the storage it shares with the name.
-         const std::string sql( internal::checked_text_view( statement ) );
+         const auto sql = internal::checked_text( statement );
+         // As in prepare(), copy the name before submission without moving from aliased SQL.
          return prepare_attempt( start_prepared_command( prepared_command::prepare, prepared( name ), sql.c_str() ) );
       }
 

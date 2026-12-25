@@ -52,18 +52,17 @@ namespace tao::pq
 
       static void remove( const std::shared_ptr< transaction >& transaction, const oid id );
 
-      // A logging callback can change the caller's filename before libpq uses it.
       template< text_type T >
       [[nodiscard]] static auto import_file( const std::shared_ptr< transaction >& transaction, T&& filename, const oid desired_id = oid::invalid ) -> oid
       {
-         const std::string path( internal::checked_text_view( filename ) );
+         const auto path = internal::checked_text( filename );
          return import_file_impl( transaction, path.c_str(), desired_id );
       }
 
       template< text_type T >
       static void export_file( const std::shared_ptr< transaction >& transaction, const oid id, T&& filename )
       {
-         const std::string path( internal::checked_text_view( filename ) );
+         const auto path = internal::checked_text( filename );
          export_file_impl( transaction, id, path.c_str() );
       }
 

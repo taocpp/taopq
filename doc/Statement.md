@@ -60,10 +60,15 @@ should pass a supported type directly. Let the compiler deduce the statement typ
 ### Text arguments
 
 The `tao::pq::text_type` concept is available from `<tao/pq/text_type.hpp>` and `<tao/pq.hpp>`.
-It constrains [connection strings](Connection.md#creating-a-connection), [pool connection strings](Connection-Pool.md#creating-connection-pools), [large object filenames](Large-Object.md#importing-a-large-object), prepared statement names, the SQL argument of `prepare()`, column names, [notification channel names and payloads](Connection.md#channel-names) and each argument of `connection::password()`.
-Pass the original string, view, pointer or array directly. For types that only convert implicitly to text, supply an explicit `std::string` or `std::string_view`. Temporary strings are valid for the duration of the call.
+It constrains [connection strings](Connection.md#creating-a-connection), [pool connection strings](Connection-Pool.md#creating-connection-pools), [large object filenames](Large-Object.md#importing-a-large-object), prepared statement names, the SQL arguments of `prepare()` and `prepare_start()`, column names, [notification channel names and payloads](Connection.md#channel-names) and each argument of `connection::password()`.
+Pass the original string, view, pointer or array directly. For types that only convert implicitly to text, supply an explicit `std::string` or `std::string_view`.
 A `tao::pq::prepared` identifier satisfies `statement_type` but cannot be used as text.
 Bound [character array parameters](Parameter-Type-Conversion.md#zero-bytes-in-text) use the same array checks. A null character pointer used as a parameter binds SQL NULL.
+
+Unless documented otherwise, taoPQ borrows text for the call. Keep borrowed storage alive and unchanged through the call, including during callbacks.
+When libpq needs a terminating NUL, taoPQ copies a [string view](#string-views) into a temporary string.
+Temporary strings are safe. Passing an rvalue does not transfer ownership unless the operation explicitly says so.
+For nonblocking operations you can reuse borrowed text as soon as the start method returns, before polling.
 
 The same validation applies to ordinary SQL sent through `execute()`, `send()` and COPY.
 Invalid input throws `std::invalid_argument` before the operation starts, except that notification handler lookup and reset treat invalid channel names as absent. In particular, `connection_pool::execute()` checks SQL before borrowing a connection.

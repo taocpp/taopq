@@ -647,7 +647,8 @@ auto tao::pq::connection::prepare( N&& name, T&& statement ) -> tao::pq::prepare
 ```
 
 Pass the name and SQL text. On success, `prepare()` returns an owning [prepared statement identifier](Statement.md#prepared-statements).
-`prepare()` copies the name even when passed an rvalue `std::string`. This keeps the SQL valid if it uses the same string or a pointer into it.
+Both `prepare()` and `prepare_start()` borrow SQL for the call, copying a [string view](Statement.md#string-views) for NUL termination.
+Both copy the name even when passed an rvalue `std::string`. This keeps the SQL valid if it uses the same string or a pointer into it.
 The [standalone identifier constructor](Statement.md#prepared-statements) can still move from an rvalue string.
 You may ignore the return value and later use `tao::pq::prepared( "name" )` or `"name"_prepared` with `using namespace tao::pq::literals;`.
 Prepare, describe and deallocate statements before entering pipeline mode or after leaving it.
@@ -672,10 +673,10 @@ For a `std::string_view`, `prepare()`, `describe()` and `deallocate()` use exact
 For example, `deallocate( std::string_view( "lookup_suffix", 6 ) )` closes `lookup`.
 An embedded NUL within the range is invalid. Types that only convert implicitly to a view must supply the view explicitly.
 
-Each of `describe()` and `deallocate()` takes its own copy of the validated name, even when passed an rvalue string or prepared identifier.
-Changing the original argument in a logging callback cannot change which statement is described or closed.
+`describe()` and `deallocate()` now borrow a `prepared` identifier for the call. Keep it alive and unchanged, including during logging callbacks.
+When given text instead, both functions validate and copy the name. Neither overload consumes its argument, even when passed an rvalue.
 Passing a moved-from identifier with an empty name throws `std::invalid_argument`.
-As with `prepare()`, copying the name can throw an allocation exception before the pipeline mode check.
+As with `prepare()`, copying a text name can throw an allocation exception before the pipeline mode check.
 
 Both overloads send a PostgreSQL [Close message➚](https://www.postgresql.org/docs/current/protocol-flow.html#PROTOCOL-FLOW-EXT-QUERY) using `PQsendClosePrepared` and wait for completion.
 Closing a valid name that is already absent succeeds, even inside a transaction.
@@ -688,7 +689,7 @@ Logging handlers now receive `send_close_prepared` instead of `send_query` for `
 ### Describing Prepared Statements
 
 Call `describe()` on the connection that owns the statement to inspect its input types and output columns without executing it.
-Pass a prepared identifier or the exact statement name.
+Pass a prepared identifier or the exact statement name. As with [`deallocate()`](#prepared-statements), taoPQ borrows an identifier and copies a text name.
 
 ```c++
 const auto id = connection->prepare( "lookup", "SELECT $1::integer AS id, $2::text AS label" );
@@ -754,8 +755,8 @@ The application supplies the deadline. The attempts never wait for socket readin
 Logging, notice and notification callbacks still run synchronously.
 
 **Ownership.** The start methods copy the name, including from an rvalue or a `prepared` identifier.
-`prepare_start()` also copies the SQL for submission so a logging callback can change the caller's storage safely.
-No caller-supplied text is borrowed after the start method returns.
+`prepare_start()` now follows the [usual SQL borrowing rules](Statement.md#text-arguments). Keep borrowed SQL unchanged during callbacks, even when it shares storage with the name.
+The start method submits the command before returning. You can reuse the original name and SQL buffers immediately afterwards, before the first `poll()`.
 The attempt keeps the connection, pool checkout and current transaction or savepoint alive until completion.
 Keep your own connection or transaction reference to execute the statement afterwards. The returned identifier owns only its name.
 The returned description owns an independent metadata snapshot.

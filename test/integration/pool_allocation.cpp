@@ -14,6 +14,7 @@
 #include <memory>
 #include <new>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include <tao/pq/connection_pool.hpp>
@@ -348,9 +349,18 @@ namespace
       complete_attempt( construct( [ & ] { return direct->subtransaction_start(); }, tao::pq::transaction_status::idle ) )->commit();
       direct->commit();
       const auto parent = construct( [ & ] { return c.transaction( tao::pq::isolation_level::serializable ); }, tao::pq::transaction_status::idle );
-      const auto id = complete_attempt( construct( [ & ] { return c.prepare_start( "a_long_prepared_statement_name", "SELECT $1::integer AS a_long_column_name" ); }, tao::pq::transaction_status::in_transaction ) );
+      const std::string_view sql = "SELECT $1::integer AS a_long_column_name";
+      const auto id = complete_attempt( construct( [ & ] { return c.prepare_start( "a_long_prepared_statement_name", sql ); }, tao::pq::transaction_status::in_transaction ) );
       TEST_ASSERT( complete_attempt( construct( [ & ] { return c.describe_start( id ); }, tao::pq::transaction_status::in_transaction ) ).parameters() == 1 );
       complete_attempt( construct( [ & ] { return c.deallocate_start( id ); }, tao::pq::transaction_status::in_transaction ) );
+
+      // Borrow the existing identifier. The send logger re-enables allocation for the response.
+      c.prepare( id.name(), sql );
+      allocations_before_failure = 0;
+      TEST_ASSERT( c.describe( id ).parameters() == 1 );
+      allocations_before_failure = 0;
+      c.deallocate( id );
+
       const auto child = construct( [ & ] { return parent->subtransaction(); }, tao::pq::transaction_status::in_transaction );
       child->rollback();
       const auto nested = complete_attempt( construct( [ & ] { return parent->subtransaction_start(); }, tao::pq::transaction_status::in_transaction ) );
