@@ -20,8 +20,10 @@ static_assert( tao::pq::parameter_traits< Oid >::type< 0 >() == tao::pq::oid::in
 #include <memory>
 #include <new>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <span>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -147,6 +149,20 @@ static_assert( !tao::pq::parameter_type< converted_input > );
 static_assert( !tao::pq::parameter_type< aggregate_input > );
 static_assert( check_argument< char ( & )[ 8 ], true, true >() );
 static_assert( !tao::pq::parameter_type< volatile tao::pq::parameter<>& > );
+
+template< typename R >
+concept range_argument = requires( tao::pq::parameter<>& p, R&& r ) {
+   { p.bind_range( std::forward< R >( r ) ) } -> std::same_as< void >;
+};
+
+static_assert( range_argument< const std::vector< int >& > );
+static_assert( range_argument< std::vector< bool > > );
+static_assert( range_argument< std::span< const_input > > );
+static_assert( range_argument< char ( & )[ 2 ][ 8 ] > );
+static_assert( !range_argument< int > );
+static_assert( !range_argument< std::vector< rvalue_only > > );
+static_assert( !range_argument< std::vector< tao::pq::parameter<> > > );
+static_assert( !range_argument< volatile std::string ( & )[ 2 ] > );
 
 template< bool Expected, typename S, typename... As >
 consteval void check_parameter_count()
@@ -571,6 +587,7 @@ namespace
          list.bind();
          TEST_ASSERT( list.bind_placeholders().empty() );
          expect_recursive_mutation( [ & ] { list.bind( empty ); } );
+         expect_recursive_mutation( [ & ] { list.bind_range( std::span< int >{} ); } );
          expect_recursive_mutation( [ & ] { (void)list.bind_placeholders( empty ); } );
          expect_recursive_mutation( [ & ] { list.bind( 2 ); } );
          expect_recursive_mutation( [ & ] { (void)list.bind_placeholder( 2 ); } );
@@ -841,6 +858,77 @@ struct tao::pq::parameter_traits< invalid_length >
 static_assert( tao::pq::parameter_traits< view_parameter >::self_contained );
 static_assert( tao::pq::parameter_traits< std::optional< view_parameter > >::self_contained );
 
+namespace
+{
+   void expect_capacity_error( const auto& operation )
+   {
+      try {
+         operation();
+         TEST_FAILED;
+      }
+      catch( const std::length_error& ) {
+      }
+   }
+
+   void check_range_binding()
+   {
+      tao::pq::parameter< 5 > params( 1 );
+      int conversions = 0;
+      auto pairs = std::views::iota( 0, 3 ) | std::views::transform( [ & ]( const int i ) {
+                      ++conversions;
+                      return std::pair( i, i );
+                   } );
+      expect_capacity_error( [ & ] { params.bind_range( pairs ); } );
+      TEST_ASSERT( params.size() == 1 && conversions == 0 );
+      params.bind_range( pairs | std::views::take( 2 ) );
+      TEST_ASSERT( params.size() == 5 && conversions == 2 );
+      params.bind_range( std::views::empty< int > );
+      TEST_ASSERT( params.size() == 5 );
+
+      // Multiplying the range size by the element width would overflow.
+      const auto huge = std::views::iota( std::size_t{ 0 }, std::numeric_limits< std::size_t >::max() / 4 + 1 ) | std::views::transform( []( auto ) { return std::tuple( 1, 2, 3, 4 ); } );
+      params.reset();
+      expect_capacity_error( [ & ] { params.bind_range( huge ); } );
+      TEST_ASSERT( params.empty() );
+
+      // An input iterator may consume the excess item while advancing.
+      std::istringstream input( "2 3 4 5 6 7" );
+      auto stream = std::views::istream< int >( input ) | std::views::transform( [ & ]( int i ) {
+                       ++conversions;
+                       return i;
+                    } );
+      static_assert( !std::ranges::forward_range< decltype( stream ) > );
+      params.bind( 1 );
+      conversions = 0;
+      expect_capacity_error( [ & ] { params.bind_range( stream ); } );
+      TEST_ASSERT( params.size() == 1 && conversions == 4 );
+      int next = 0;
+      input >> next;
+      TEST_ASSERT( next == 7 );
+
+      // Iteration can run user code before any element is bound.
+      auto filtered = std::views::iota( 0, 3 ) | std::views::filter( [ & ]( const int i ) {
+                         expect_recursive_mutation( [ & ] { params.bind( 42 ); } );
+                         return i != 1;
+                      } );
+      params.bind_range( filtered );
+      TEST_ASSERT( params.size() == 3 );
+
+      const tracked_parameter tracked{ std::make_shared< int >( 42 ) };
+      auto failing = std::views::iota( 0, 2 ) | std::views::transform( [ & ]( const int i ) {
+                        if( i == 1 ) {
+                           TEST_ASSERT( tracked.value.use_count() == 2 );
+                           throw std::runtime_error( "iterator failure" );
+                        }
+                        return tracked;
+                     } );
+      TEST_THROWS( params.bind_range( failing ) );
+      TEST_ASSERT( params.size() == 3 && tracked.value.use_count() == 1 );
+      params.bind_range( std::array{ 4, 5 } );
+      TEST_ASSERT( params.size() == 5 );
+   }
+}  // namespace
+
 auto main() -> int
 {
    const tao::pq::parameter<> captured( const_input{} );
@@ -851,6 +939,7 @@ auto main() -> int
    check_text_encoding();
    check_composite_traits();
    check_composite_metadata();
+   check_range_binding();
    check_parameter_limits< std::string >();
    check_parameter_limits< tao::pq::prepared >();
 
@@ -859,6 +948,9 @@ auto main() -> int
       expect_recursive_mutation( [ & ] { list.bind( recursive_metadata{ list } ); } );
       TEST_ASSERT( list.size() == 1 );
       list.bind( recursive_binding{ list } );
+      TEST_ASSERT( list.size() == 2 );
+      list.reset( 1 );
+      list.bind_range( std::array{ recursive_binding{ list } } );
       TEST_ASSERT( list.size() == 2 );
       list.reset( 1 );
       list.reset( recursive_binding{ list }, list );

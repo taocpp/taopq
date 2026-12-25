@@ -38,6 +38,10 @@ Appending only empty lists reuses the current snapshot. The work depends only on
 Each append that adds positions builds fresh arrays for libpq and copies the ownership handles for the existing bindings.
 The captured values themselves stay in place. Building a list one position at a time therefore takes quadratic time.
 When the values are available together, pass them to one constructor, `bind()` or `reset()` call.
+For a runtime-sized batch, use [`bind_range()`](Statement.md#binding-a-range) once instead of calling `bind()` in a loop.
+It copies the existing metadata once and captures each new element once. A sized range allows taoPQ to reserve space for all positions up front.
+For an unsized range the arrays grow during traversal. In both cases the work on the arrays is linear in the final number of positions.
+Converting elements, traversing the input and generating SQL have their own costs.
 For repeated execution with the same values, reuse the finished list.
 
 ## Bulk Transfer

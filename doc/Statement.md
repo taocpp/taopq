@@ -205,6 +205,7 @@ The static `capacity()` method returns this limit at compile time.
 `empty()` returns `true` when no positions are bound. All three methods are `noexcept`.
 
 `bind()` appends values in order. Appending only empty lists leaves the bindings unchanged, even at full capacity.
+Use [`bind_range()`](#binding-a-range) to append each element of a range in one operation.
 `reset()` replaces the current bindings. It clears the destination when called without arguments or with only empty lists.
 
 ```c++
@@ -223,20 +224,58 @@ Changing a list in a logging callback affects future calls only.
 It shares the original bindings without consuming the list, even when passed with `std::move`.
 Keep ordinary arguments and their referenced data valid until conversion finishes. The snapshot rule applies only to dynamic lists.
 
-**Exception safety.** taoPQ checks capacity before converting arguments and throws `std::length_error` if the complete list would exceed `Max`.
-If allocation, conversion or validation fails, `bind()` and `reset()` leave the destination unchanged and immediately reusable.
+**Exception safety.** Except for [unsized ranges](#binding-a-range), taoPQ checks capacity before converting arguments and throws `std::length_error` if the complete list would exceed `Max`.
+If allocation, conversion or validation fails, `bind()`, `bind_range()` and `reset()` leave the destination unchanged and immediately reusable.
 An argument passed with `std::move` may already have been moved from. Side effects of user code on other objects persist.
 
 **Recursive mutation.** During conversion you can inspect or copy the destination and see its previous bindings.
 After success, the new bindings are visible before taoPQ releases the previous ones.
 While modifying a list, do not recursively modify it, move from it or destroy it. This also applies to code that runs when old bindings are released.
 
-During a binding or replacement with arguments, a recursive call to `bind()`, `bind_placeholder()`, `bind_placeholders()` or `reset()` on the same list with one or more arguments throws `std::logic_error`.
-Even an empty list counts as an argument. Assigning to the active list, moving from it or clearing it with `reset()` can trigger a debug assertion. These operations no longer throw to diagnose recursion.
+During a binding or replacement with arguments, a recursive call to `bind()`, `bind_range()`, `bind_placeholder()`, `bind_placeholders()` or `reset()` on the same list with one or more arguments throws `std::logic_error`.
+This includes calls from range operations such as finding the first matching element of a filtered view. Even an empty list or range counts as an argument.
+Assigning to the active list, moving from it or clearing it with `reset()` can trigger a debug assertion. These operations no longer throw to diagnose recursion.
 The checks do not synchronize concurrent access.
 
 Default construction, same-capacity copy and move construction and assignment, and calls to `bind()`, `bind_placeholders()` and `reset()` without arguments are `noexcept`.
 Self-assignment and zero-argument `bind()` and `bind_placeholders()` do nothing.
+
+### Binding a range
+
+```c++
+template< std::ranges::input_range R >  // directly bindable elements
+void bind_range( R&& range );
+```
+
+`bind_range()` appends the elements in iteration order. Each element expands exactly as a separate argument to `bind()`.
+For example, a pair of integers contributes two positions. A SQL NULL occupies a position. An empty range leaves the list unchanged even at capacity.
+
+```c++
+const std::array ids{ 10, 20 };
+tao::pq::parameter<> params;
+params.bind( ids );        // $1 is one PostgreSQL array.
+params.bind_range( ids );  // $2 is 10 and $3 is 20.
+const bool same = connection->execute(
+   "SELECT $1::int[] = ARRAY[$2::int, $3::int]", params ).as< bool >();
+```
+
+Pass an input range such as a vector, span, filtered view or [typed result view](Result.md#typed-iteration).
+Elements must support direct binding with a fixed number of columns. Use `bind()` to combine dynamic parameter lists.
+taoPQ uses the dereferenced element directly when possible, preserving the bounds of character buffers.
+For a proxy value without a direct binding, such as `std::vector<bool>::reference`, taoPQ accepts an implicit conversion to the range's bindable value type.
+To bind a string as one text value, use `bind(text)`. `bind_range(text)` processes individual characters, including the terminator of a built-in array.
+
+The call traverses the range once and captures each element before advancing. Temporary ranges are safe.
+Passing `std::move(container)` alone does not move from the elements. An iterator that yields rvalues can transfer ownership, for example of a `std::string`.
+Keep the range valid throughout traversal and any borrowed element data valid until capture finishes.
+
+**Capacity and failure.** The limit counts SQL positions, including any previous bindings.
+
+* For a sized range, taoPQ checks the whole batch before converting any element.
+* For an unsized range, taoPQ checks capacity before dereferencing each iterator. Finding or advancing to the first excess element can already consume input or run a predicate.
+
+Exceeding the limit throws `std::length_error`. Exceptions from iteration and conversion propagate.
+On failure the destination retains its previous bindings. Input consumption, moves and other side effects are not undone.
 
 ### Binding and generating placeholders
 
@@ -273,16 +312,18 @@ Each SQL position counts, including every NULL. With no arguments or only empty 
 The methods number from the beginning of the list. Include any preceding fixed values in that same list, as in the example above.
 Sequence separate binding calls in separate statements when order matters. C++ can evaluate operands of a concatenation in either order.
 
-For example, to insert several rows from a range of pairs or user-defined two-column values, add parentheses around each group.
+For a range of pairs or user-defined two-column values, [bind the range once](#binding-a-range) to avoid rebuilding the list for every row.
+Generate one parenthesized group per row. This example starts with an empty list and skips the statement for an empty range.
 
 ```c++
 tao::pq::parameter< 1024 > params;
+params.bind_range( users );
 std::string sql = "INSERT INTO users (name, age) VALUES ";
-for( const auto& user : users ) {
-   if( !params.empty() ) {
+for( std::size_t i = 0; i < params.size(); i += 2 ) {
+   if( i != 0 ) {
       sql += ", ";
    }
-   sql += "(" + params.bind_placeholders( user ) + ")";
+   sql += "(" + tao::pq::placeholders( 2, i + 1 ) + ")";
 }
 if( !params.empty() ) {
    connection->execute( sql, params );
@@ -291,7 +332,7 @@ if( !params.empty() ) {
 
 Here the list holds at most 512 two-column rows. For larger transfers, consider [COPY](Bulk-Transfer.md).
 
-Both binding methods capture values like `bind()`, including its snapshot, ownership and recursive mutation rules.
+`bind_placeholder()` and `bind_placeholders()` capture values like `bind()`, including its snapshot, ownership and recursive mutation rules.
 Capacity, conversion, validation or formatting failures leave the destination unchanged. Moved arguments may already have been consumed.
 Once the method returns, the binding is complete. A subsequent failure while appending SQL to your own string cannot undo it.
 All three methods return owning `std::string` values. They survive changes to the list and its destruction. If you replace or reorder the bindings, check that the SQL still refers to the intended values.
@@ -316,7 +357,7 @@ You can also construct or assign a list from one with a different capacity.
 Construction across capacities requires explicit initialization. In the example above, `tao::pq::parameter< 3 > smaller( combined );` works because only the three bound positions need to fit.
 If they do not fit, construction or assignment throws `std::length_error` and leaves both the source and any existing destination unchanged.
 
-**Binding lifetime.** Construction, `bind()` and `reset()` capture each value at binding time.
+**Binding lifetime.** Construction, `bind()`, `bind_range()` and `reset()` capture each value at binding time.
 You can change or destroy the original data after binding, even when you pass a string view, a C string or a binary view.
 To send updated values, bind them again.
 

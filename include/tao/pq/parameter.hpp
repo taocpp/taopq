@@ -10,6 +10,7 @@
 #include <concepts>
 #include <cstddef>
 #include <memory>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -78,6 +79,18 @@ namespace tao::pq
 
       template< typename T >
       concept bindable = parameter_type_dynamic< T > || bindable_direct< T >;
+
+      // Preserve references and array bounds. A proxy such as vector<bool>::reference
+      // can supply the declared value type when it has no direct binding.
+      // clang-format off
+      template< typename R >
+      concept bindable_range = std::ranges::input_range< R > &&
+                               !parameter_type_dynamic< std::ranges::range_reference_t< R > > &&
+                               ( bindable_direct< std::ranges::range_reference_t< R > > ||
+                                 ( !std::is_reference_v< std::ranges::range_reference_t< R > > &&
+                                   std::convertible_to< std::ranges::range_reference_t< R >, std::ranges::range_value_t< R > > &&
+                                   bindable_direct< std::ranges::range_value_t< R > > ) );
+      // clang-format on
 
       // Mixing in a dynamic list routes the entire pack through parameter::bind().
       template< typename... As >
@@ -368,6 +381,50 @@ namespace tao::pq
       void bind( As&&... as ) noexcept( sizeof...( As ) == 0 )
       {
          (void)append< false >( std::forward< As >( as )... );
+      }
+
+      template< internal::bindable_range R >
+      void bind_range( R&& range )
+      {
+         const internal::recursion_guard guard( m_busy, recursive_mutation );
+         using reference = std::ranges::range_reference_t< R >;
+         constexpr bool direct = internal::bindable_direct< reference >;
+         using element = std::conditional_t< direct, reference, std::ranges::range_value_t< R > >;
+         constexpr auto columns = parameter_traits< std::decay_t< element > >::columns;
+
+         auto reserve = size();
+         if constexpr( std::ranges::sized_range< R > ) {
+            // Compare before narrowing or multiplying a potentially wider count.
+            using count_type = std::common_type_t< std::ranges::range_size_t< R >, std::size_t >;
+            const auto count = static_cast< count_type >( std::ranges::size( range ) );
+            if( count > ( Max - size() ) / columns ) {
+               throw std::length_error( "too many parameters!" );
+            }
+            reserve += static_cast< std::size_t >( count ) * columns;
+         }
+
+         auto it = std::ranges::begin( range );
+         const auto end = std::ranges::end( range );
+         if( it == end ) {
+            return;
+         }
+         if constexpr( !std::ranges::sized_range< R > ) {
+            check_size( columns, Max - size() );
+            reserve += columns;
+         }
+
+         auto pending = std::make_shared< internal::parameter_storage >( reserve );
+         pending->append( m_storage );
+         do {
+            check_size( columns, Max - pending->size() );
+            if constexpr( direct ) {
+               pending->append( *it );
+            }
+            else {
+               pending->append( static_cast< element >( *it ) );
+            }
+         } while( ++it != end );
+         m_storage = std::move( pending );
       }
 
       [[nodiscard]] auto placeholders() const -> std::string

@@ -6,10 +6,14 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <array>
 #include <cstddef>
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <ranges>
+#include <span>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -169,6 +173,55 @@ namespace
       TEST_ASSERT( c.execute( "SELECT $1::int", source ).as< int >() == 42 );
    }
 
+   void check_range_binding( tao::pq::connection& c )
+   {
+      namespace pq = tao::pq;
+      pq::parameter<> params( 10 );
+      const auto original = params;
+      params.bind_range( std::vector< record >{ { "Alice", 21 }, { "Bob", 32 } } );
+      TEST_ASSERT( params.placeholders() == "$1, $2, $3, $4, $5" );
+      const auto users = c.execute( "SELECT $1::int, $2::text, $3::int, $4::text, $5::int", params );
+      TEST_ASSERT( users.tuple< int, std::string, int, std::string, int >() == std::tuple( 10, "Alice", 21, "Bob", 32 ) );
+      TEST_ASSERT( c.execute( "SELECT $1::int", original ).as< int >() == 10 );
+
+      params.reset();
+      params.bind_range( std::vector< bool >{ true, false } );
+      params.bind_range( std::array< std::optional< pq::oid >, 2 >{ pq::oid::int4, std::nullopt } );
+      const auto typed = c.execute( "SELECT $1::bool, $2::bool, $3, $4", params );
+      TEST_ASSERT( typed.type( 2 ) == pq::oid::oid && typed.type( 3 ) == pq::oid::oid );
+      TEST_ASSERT( typed.tuple< bool, bool, pq::oid, std::optional< pq::oid > >() == std::tuple( true, false, pq::oid::int4, std::nullopt ) );
+
+      params.reset();
+      char names[ 2 ][ 8 ]{ "one", "two" };
+      params.bind_range( std::span( names ) );
+      names[ 0 ][ 0 ] = 'X';
+      TEST_THROWS( params.bind_range( std::as_const( names ) ) );
+      TEST_THROWS( params.bind_range( std::array{ custom_binary{ 3 }, custom_binary{ -1 } } ) );
+      TEST_ASSERT( params.size() == 2 );
+      params.bind_range( std::array{ custom_binary{ 3 } } );
+      TEST_ASSERT( c.execute( "SELECT $1::text || $2::text || encode($3::bytea, 'hex')", params ).as< std::string >() == "onetwo610062" );
+
+      params.reset();
+      std::istringstream input( "1 2 3" );
+      params.bind_range( std::views::istream< int >( input ) );
+      const auto rows = c.execute( "VALUES (4), (5) ORDER BY 1" );
+      params.bind_range( rows.iter< int >() );
+      TEST_ASSERT( c.execute( "SELECT ARRAY[" + params.placeholders() + "]::int[]", params ).as< std::vector< int > >() == std::vector{ 1, 2, 3, 4, 5 } );
+
+      const std::array ids{ 10, 20 };
+      params.reset( ids );
+      params.bind_range( ids );
+      TEST_ASSERT( c.execute( "SELECT $1::int[] = ARRAY[$2::int, $3::int]", params ).as< bool >() );
+
+      params.reset();
+      std::vector< std::string > words{ std::string( 256, 'a' ), "b" };
+      params.bind_range( std::move( words ) );
+      TEST_ASSERT( words[ 0 ].size() == 256 && words[ 1 ] == "b" );
+      params.bind_range( words | std::views::transform( []( auto& word ) -> std::string&& { return std::move( word ); } ) );
+      words.clear();
+      TEST_ASSERT( c.execute( "SELECT length($1::text || $2::text) = 257 AND $1 = $3 AND $2 = $4", params ).as< bool >() );
+   }
+
    void check_placeholders( tao::pq::connection& c )
    {
       namespace pq = tao::pq;
@@ -306,6 +359,7 @@ namespace
       check_expansion( *conn );
       check_composite( *conn );
       check_snapshots( *conn );
+      check_range_binding( *conn );
       check_placeholders( *conn );
       check_send_callbacks( *conn );
       check_pool_snapshots( connection_string );

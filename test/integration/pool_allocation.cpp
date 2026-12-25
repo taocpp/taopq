@@ -7,12 +7,14 @@
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <memory>
 #include <new>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -201,12 +203,36 @@ namespace
       // Appending empty lists must reuse the existing snapshot.
       tao::pq::parameter<> original( 42 );
       const tao::pq::parameter<> empty;
+      auto filtered = std::views::iota( 0, 1 ) | std::views::filter( []( int ) { return false; } );
       allocations_before_failure = 0;
       original.bind( empty );
+      original.bind_range( std::views::empty< int > );
+      original.bind_range( filtered );
       const auto no_sql = original.bind_placeholders( empty, empty );
       allocations_before_failure = -1;
       TEST_ASSERT( no_sql.empty() && original.size() == 1 );
       TEST_ASSERT( c.execute( "SELECT $1::int", original ).as< int >() == 42 );
+
+      // A sized range should allocate no more than one equivalent variadic bind.
+      auto reference = original;
+      allocations_before_failure = 100;
+      reference.bind( 1, 2, 3, 4 );
+      const auto budget = 100 - allocations_before_failure;
+      allocations_before_failure = -1;
+      auto ranged = original;
+      for( int i = 0;; ++i ) {
+         allocations_before_failure = i;
+         try {
+            ranged.bind_range( std::array{ 1, 2, 3, 4 } );
+            allocations_before_failure = -1;
+            TEST_ASSERT( i <= budget && ranged.size() == 5 );
+            break;
+         }
+         catch( const std::bad_alloc& ) {
+            TEST_ASSERT( allocations_before_failure == -1 && ranged.size() == 1 );
+            TEST_ASSERT( c.execute( "SELECT $1::int", ranged ).as< int >() == 42 );
+         }
+      }
 
       // The generated SQL exceeds the short string buffer. Fail each allocation
       // through formatting and verify that the original binding remains usable.
