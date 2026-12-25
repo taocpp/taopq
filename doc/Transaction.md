@@ -23,7 +23,8 @@ namespace tao::pq
       virtual ~transaction_base() = default;
 
       // asynchronous statement execution
-      template< statement_type S, parameter_type... As >
+      template< statement_type S, typename... As >
+         requires internal::statement_parameters< As... >
       void send( S&& statement, As&&... as );
 
       // asynchronous result retrieval
@@ -57,7 +58,8 @@ namespace tao::pq
       auto pipeline() -> std::shared_ptr< pq::pipeline >;
 
       // synchronous statement execution
-      template< statement_type S, parameter_type... As >
+      template< statement_type S, typename... As >
+         requires internal::statement_parameters< As... >
       auto execute( S&& statement, As&&... as ) -> result;
 
       // finalize

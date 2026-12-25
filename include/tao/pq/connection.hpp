@@ -738,8 +738,8 @@ namespace tao::pq
          return deallocate_attempt( start_prepared_command( prepared_command::deallocate, id ) );
       }
 
-      template< statement_type S, parameter_type... As >
-         requires internal::valid_parameter_count< As... >
+      template< statement_type S, typename... As >
+         requires internal::statement_parameters< As... >
       auto execute( S&& statement, As&&... as ) -> result
       {
          const internal::checked_statement checked( statement );

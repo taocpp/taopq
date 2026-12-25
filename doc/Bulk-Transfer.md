@@ -569,12 +569,12 @@ namespace tao::pq
    class table_writer final
    {
    public:
-      template< statement_type S, parameter_type... As >
-         requires internal::valid_parameter_count< As... >
+      template< statement_type S, typename... As >
+         requires internal::statement_parameters< As... >
       table_writer( const std::shared_ptr< transaction >& transaction, S&& statement, As&&... as );
 
-      template< statement_type S, parameter_type... As >
-         requires internal::valid_parameter_count< As... >
+      template< statement_type S, typename... As >
+         requires internal::statement_parameters< As... >
       static auto start( const std::shared_ptr< transaction >& parent, S&& statement, As&&... as )
          -> nonblocking_table_writer;
 
@@ -625,12 +625,12 @@ namespace tao::pq
          bool operator==( const const_iterator& ) const noexcept;
       };
 
-      template< statement_type S, parameter_type... As >
-         requires internal::valid_parameter_count< As... >
+      template< statement_type S, typename... As >
+         requires internal::statement_parameters< As... >
       table_reader( const std::shared_ptr< transaction >& transaction, S&& statement, As&&... as );
 
-      template< statement_type S, parameter_type... As >
-         requires internal::valid_parameter_count< As... >
+      template< statement_type S, typename... As >
+         requires internal::statement_parameters< As... >
       static auto start( const std::shared_ptr< transaction >& parent, S&& statement, As&&... as )
          -> nonblocking_table_reader;
 

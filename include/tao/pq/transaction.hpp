@@ -85,7 +85,7 @@ namespace tao::pq
       void send_control( const char* statement, internal::deadline end, bool commit );
       void execute_control( const char* statement, internal::deadline end, transaction_status expected );
 
-      template< parameter_type... As >
+      template< typename... As >
       auto execute_impl( const internal::statement statement, As&&... as ) -> result
       {
          const auto end = operation_deadline();
@@ -108,8 +108,8 @@ namespace tao::pq
       [[nodiscard]] auto subtransaction() -> std::shared_ptr< transaction >;
       [[nodiscard]] auto pipeline() -> std::shared_ptr< pq::pipeline >;
 
-      template< statement_type S, parameter_type... As >
-         requires internal::valid_parameter_count< As... >
+      template< statement_type S, typename... As >
+         requires internal::statement_parameters< As... >
       auto execute( S&& statement, As&&... as ) -> result
       {
          const auto keep_alive = shared_from_this();

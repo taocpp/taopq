@@ -134,7 +134,8 @@ namespace tao::pq
       auto retry_transaction( F&& f, transaction_retry_options options = {} );
 
       // direct statement execution
-      template< statement_type S, parameter_type... As >
+      template< statement_type S, typename... As >
+         requires internal::statement_parameters< As... >
       auto execute( S&& statement, As&&... as ) -> result;
 
       // checks whether the pool contains idle connections

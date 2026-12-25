@@ -40,7 +40,7 @@ namespace tao::pq
       [[nodiscard]] auto get_row_impl() -> bool;
       [[nodiscard]] auto read_data() -> std::string_view;
 
-      template< statement_type S, parameter_type... As >
+      template< statement_type S, typename... As >
       table_reader( const std::shared_ptr< transaction >& transaction, const internal::checked_statement< S >& checked, As&&... as )
          : m_transaction( pq::transaction::acquire_guard( transaction ) )
       {
@@ -51,14 +51,14 @@ namespace tao::pq
       }
 
    public:
-      template< statement_type S, parameter_type... As >
-         requires internal::valid_parameter_count< As... >
+      template< statement_type S, typename... As >
+         requires internal::statement_parameters< As... >
       table_reader( const std::shared_ptr< transaction >& transaction, S&& statement, As&&... as )
          : table_reader( transaction, internal::checked_statement( statement ), std::forward< As >( as )... )
       {}
 
-      template< statement_type S, parameter_type... As >
-         requires internal::valid_parameter_count< As... >
+      template< statement_type S, typename... As >
+         requires internal::statement_parameters< As... >
       [[nodiscard]] static auto start( const std::shared_ptr< transaction >& parent, S&& statement, As&&... as ) -> nonblocking_table_reader
       {
          const internal::checked_statement checked( statement );

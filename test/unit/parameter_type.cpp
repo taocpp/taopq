@@ -66,8 +66,87 @@ template< std::size_t Width >
 struct tao::pq::parameter_traits< wide_parameter< Width > >
    : tao::pq::parameter_traits< int >
 {
+   explicit parameter_traits( const wide_parameter< Width >& )
+      : tao::pq::parameter_traits< int >( 0 )
+   {}
+
    static constexpr std::size_t columns = Width;
 };
+
+struct rvalue_only
+{};
+
+template<>
+struct tao::pq::parameter_traits< rvalue_only >
+   : tao::pq::parameter_traits< int >
+{
+   explicit parameter_traits( rvalue_only&& )
+      : tao::pq::parameter_traits< int >( 42 )
+   {}
+};
+
+struct converted_input
+{
+   auto to_taopq() const -> rvalue_only;
+};
+
+struct aggregate_input
+{
+   rvalue_only member;
+};
+
+template<>
+inline constexpr bool tao::pq::is_aggregate_parameter< aggregate_input > = true;
+
+struct const_input
+{};
+
+template<>
+struct tao::pq::parameter_traits< const_input >
+   : tao::pq::parameter_traits< int >
+{
+   explicit parameter_traits( const const_input& )
+      : tao::pq::parameter_traits< int >( 42 )
+   {}
+
+   parameter_traits( const_input&& ) = delete;
+};
+
+template< typename T, bool Direct, bool Bind >
+consteval auto check_argument() -> bool
+{
+   using namespace tao::pq;
+   static_assert( parameter_type_direct< T > == Direct );
+   static_assert( parameter_type< T > == Direct );
+   static_assert( requires( connection& c ) { c.execute( "", std::declval< T >() ); } == Direct );
+   static_assert( requires( transaction& tr ) { tr.send( "", std::declval< T >() ); } == Direct );
+   static_assert( requires( table_writer& w ) { w.insert( std::declval< T >() ); } == Direct );
+   static_assert( requires( nonblocking_table_writer& w ) { w.insert( std::declval< T >() ); } == Direct );
+   static_assert( std::constructible_from< table_reader, const std::shared_ptr< transaction >&, std::string, T > == Direct );
+   static_assert( requires( const std::shared_ptr< transaction >& tr ) { table_writer::start( tr, "", std::declval< T >() ); } == Direct );
+   static_assert( std::constructible_from< parameter<>, T > == Bind );
+   static_assert( requires( parameter<>& p ) { p.bind_placeholder( std::declval< T >() ); } == Bind );
+   static_assert( requires( parameter<>& p ) { p.bind( std::declval< T >() ); } == Bind );
+   static_assert( requires( parameter<>& p ) { p.reset( std::declval< T >() ); } == Bind );
+   static_assert( requires( parameter<>& p ) { p.bind_placeholders( std::declval< T >() ); } == Bind );
+   static_assert( requires( connection_pool& pool, parameter<>& p ) { pool.execute( "", p, std::declval< T >() ); } == Bind );
+   static_assert( requires( pipeline& pl, parameter<>& p ) { pl.send( "", std::declval< T >(), p ); } == Bind );
+   return true;
+}
+
+static_assert( check_argument< volatile std::string&, false, false >() );
+static_assert( check_argument< const_input&, true, true >() );
+static_assert( check_argument< const_input, false, true >() );
+static_assert( check_argument< rvalue_only&, false, false >() );
+static_assert( check_argument< rvalue_only, true, false >() );
+static_assert( check_argument< std::optional< rvalue_only >, true, false >() );
+static_assert( check_argument< std::pair< int, rvalue_only >&, false, false >() );
+static_assert( check_argument< std::tuple< rvalue_only >, true, false >() );
+static_assert( check_argument< std::vector< rvalue_only >, false, false >() );
+static_assert( !tao::pq::parameter_type< converted_input > );
+static_assert( !tao::pq::parameter_type< aggregate_input > );
+static_assert( check_argument< char ( & )[ 8 ], true, true >() );
+static_assert( !tao::pq::parameter_type< volatile tao::pq::parameter<>& > );
 
 template< bool Expected, typename S, typename... As >
 consteval void check_parameter_count()
@@ -668,6 +747,11 @@ static_assert( tao::pq::parameter_traits< std::optional< view_parameter > >::sel
 
 auto main() -> int
 {
+   const tao::pq::parameter<> captured( const_input{} );
+   TEST_ASSERT( captured.size() == 1 );
+   const tao::pq::parameter_traits< std::tuple< rvalue_only > > forwarded( std::tuple< rvalue_only >{} );
+   TEST_ASSERT( std::string_view( forwarded.value< 0 >() ) == "42" );
+
    check_text_encoding();
    check_composite_traits();
    check_parameter_limits< std::string >();

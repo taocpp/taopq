@@ -286,7 +286,8 @@ namespace tao::pq
       [[nodiscard]] auto deallocate_start( const prepared& id ) -> deallocate_attempt;
 
       // direct statement execution
-      template< statement_type S, parameter_type... As >
+      template< statement_type S, typename... As >
+         requires internal::statement_parameters< As... >
       auto execute( S&& statement, As&&... as ) -> result;
 
       // listen/notify support

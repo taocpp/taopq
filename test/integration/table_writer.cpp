@@ -113,6 +113,10 @@ template<>
 struct tao::pq::parameter_traits< zero_columns >
    : tao::pq::parameter_traits< int >
 {
+   explicit parameter_traits( zero_columns )
+      : tao::pq::parameter_traits< int >( 0 )
+   {}
+
    static constexpr std::size_t columns = 0;
 };
 

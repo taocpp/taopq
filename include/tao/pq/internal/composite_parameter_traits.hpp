@@ -59,10 +59,12 @@ namespace tao::pq::internal
 
    public:
       explicit composite_parameter_traits( const input_t& v ) noexcept( noexcept( make( v ) ) )
+         requires( parameter_type_direct< const Ts& > && ... )
          : m_traits( make( v ) )
       {}
 
       explicit composite_parameter_traits( input_t&& v ) noexcept( noexcept( make( std::move( v ) ) ) )
+         requires( parameter_type_direct< Ts > && ... )
          : m_traits( make( std::move( v ) ) )
       {}
 

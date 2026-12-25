@@ -10,7 +10,7 @@
 #include <tao/pq/internal/composite_parameter_traits.hpp>
 #include <tao/pq/parameter_traits.hpp>
 
-template< tao::pq::parameter_type_direct... Ts >
+template< tao::pq::internal::parameter_component... Ts >
    requires( sizeof...( Ts ) != 0 )
 struct tao::pq::parameter_traits< std::tuple< Ts... > >
    : internal::composite_parameter_traits< std::tuple, Ts... >

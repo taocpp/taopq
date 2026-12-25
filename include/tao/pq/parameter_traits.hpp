@@ -52,6 +52,7 @@ namespace tao::pq
 
    template< typename T >
    concept parameter_type_direct = ( !internal::character_pointer< std::decay_t< T > > || text_type< T > ) && requires( const parameter_traits< std::decay_t< T > >& t, std::string& s ) {
+      parameter_traits< std::decay_t< T > >( std::declval< T >() );
       { parameter_traits< std::decay_t< T > >::columns } -> std::same_as< const std::size_t& >;
       requires( parameter_traits< std::decay_t< T > >::columns > 0 );
       { parameter_traits< std::decay_t< T > >::self_contained } -> std::same_as< const bool& >;
@@ -61,6 +62,13 @@ namespace tao::pq
       { t.template format< 0 >() } -> std::same_as< int >;
       { t.template copy_to< 0 >( s ) } -> std::same_as< void >;
    } && ( ( parameter_traits< std::decay_t< T > >::columns >= 2 ) || internal::parameter_type_has_element< T > );
+
+   namespace internal
+   {
+      template< typename T >
+      concept parameter_component = parameter_type_direct< const T& > || parameter_type_direct< T >;
+
+   }  // namespace internal
 
    template<>
    struct parameter_traits< null_t >
@@ -384,7 +392,7 @@ namespace tao::pq
    {
       // The adapter stores the conversion result and inherits its exact traits.
       template< typename R, typename T >
-      concept parameter_conversion_result = !std::same_as< R, T > && std::same_as< R, std::decay_t< R > > && parameter_type_direct< R >;
+      concept parameter_conversion_result = !std::same_as< R, T > && std::same_as< R, std::decay_t< R > > && parameter_type_direct< const R& >;
 
       template< typename T >
       struct parameter_holder

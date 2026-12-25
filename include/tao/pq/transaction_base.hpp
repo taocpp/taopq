@@ -70,7 +70,7 @@ namespace tao::pq
       [[nodiscard]] auto in_pipeline() const noexcept -> bool;
       [[nodiscard]] auto get_execute_result( internal::deadline end ) -> result;
 
-      template< parameter_type... As >
+      template< typename... As >
       void send_impl( const internal::deadline* end, internal::statement statement, As&&... as )
       {
          check_current_transaction();
@@ -131,7 +131,7 @@ namespace tao::pq
          send_traits( statement, parameter_traits< std::decay_t< As > >( std::forward< As >( as ) )... );
       }
 
-      template< parameter_type... As >
+      template< typename... As >
          requires( parameter_type_dynamic< As > || ... )
       void bind_and_send( const internal::statement statement, As&&... as )
       {
@@ -157,8 +157,8 @@ namespace tao::pq
          return m_connection;
       }
 
-      template< statement_type S, parameter_type... As >
-         requires internal::valid_parameter_count< As... >
+      template< statement_type S, typename... As >
+         requires internal::statement_parameters< As... >
       void send( S&& statement, As&&... as )
       {
          const internal::nonblocking_guard cleanup( m_connection );

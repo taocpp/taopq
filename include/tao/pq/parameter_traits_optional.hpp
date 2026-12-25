@@ -14,7 +14,7 @@
 #include <tao/pq/oid.hpp>
 #include <tao/pq/parameter_traits.hpp>
 
-template< tao::pq::parameter_type_direct T >
+template< tao::pq::internal::parameter_component T >
 struct tao::pq::parameter_traits< std::optional< T > >
 {
 private:
@@ -23,10 +23,12 @@ private:
 
 public:
    explicit constexpr parameter_traits( const std::optional< T >& v ) noexcept( std::is_nothrow_constructible_v< U, const T& > )
+      requires parameter_type_direct< const T& >
       : m_forwarder( v.transform( []( const T& value ) { return U( value ); } ) )
    {}
 
    explicit constexpr parameter_traits( std::optional< T >&& v ) noexcept( std::is_nothrow_constructible_v< U, T&& > )
+      requires parameter_type_direct< T >
       : m_forwarder( std::move( v ).transform( []( T&& value ) { return U( std::move( value ) ); } ) )
    {}
 

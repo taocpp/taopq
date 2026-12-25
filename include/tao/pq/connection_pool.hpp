@@ -113,7 +113,7 @@ namespace tao::pq
       static void configure( pq::connection& c, checkout_settings settings );
       [[nodiscard]] auto borrow( checkout mode, std::optional< std::chrono::steady_clock::time_point > deadline = std::nullopt ) -> std::shared_ptr< pq::connection >;
 
-      template< parameter_type A >
+      template< typename A >
       [[nodiscard]] static auto capture_for_checkout( A&& a ) noexcept -> decltype( auto )
       {
          if constexpr( parameter_type_dynamic< A > ) {
@@ -218,8 +218,8 @@ namespace tao::pq
          return pq::connection::retry_transaction_impl( shared_from_this(), f, std::move( options ) );
       }
 
-      template< statement_type S, parameter_type... As >
-         requires internal::valid_parameter_count< As... >
+      template< statement_type S, typename... As >
+         requires internal::statement_parameters< As... >
       auto execute( S&& statement, As&&... as ) -> result
       {
          const internal::checked_statement checked( statement );

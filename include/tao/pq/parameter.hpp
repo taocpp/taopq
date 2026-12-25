@@ -61,13 +61,27 @@ namespace tao::pq
    }  // namespace internal
 
    template< typename T >
-   concept parameter_type_dynamic = internal::is_parameter< std::decay_t< T > >;
+   concept parameter_type_dynamic = internal::is_parameter< std::remove_cvref_t< T > > && !std::is_volatile_v< std::remove_reference_t< T > >;
 
    template< typename T >
    concept parameter_type = parameter_type_direct< T > || parameter_type_dynamic< T >;
 
    namespace internal
    {
+      // Binding reads a const lvalue, except that mutable text buffers must retain their termination rules.
+      template< typename T >
+      using binding_input = std::conditional_t< std::same_as< std::decay_t< T >, char* >, T&, const std::remove_reference_t< T >& >;
+
+      template< typename T >
+      concept bindable_direct = parameter_type_direct< binding_input< T > >;
+
+      template< typename T >
+      concept bindable = parameter_type_dynamic< T > || bindable_direct< T >;
+
+      // Mixing in a dynamic list routes the entire pack through parameter::bind().
+      template< typename... As >
+      concept statement_parameters = ( ( parameter_type_dynamic< As > || ... ) ? ( bindable< As > && ... ) : ( parameter_type_direct< As > && ... ) ) && valid_parameter_count< As... >;
+
       // Only a private, unpublished storage object is ever modified.
       struct parameter_storage
       {
@@ -138,7 +152,7 @@ namespace tao::pq
             owners.push_back( std::move( storage ) );
          }
 
-         template< parameter_type_direct A >
+         template< internal::bindable_direct A >
          void append( A&& a )
          {
             using D = std::decay_t< A&& >;
@@ -158,9 +172,7 @@ namespace tao::pq
                owners.push_back( std::move( storage ) );
             }
             else {
-               // Adding const to a mutable character buffer changes its termination rules.
-               using input_t = std::remove_reference_t< A >;
-               std::conditional_t< std::same_as< D, char* >, input_t, const input_t >& input = a;
+               binding_input< A > input = a;
                const traits_t traits( input );
                fill( traits, indices );
                capture_values< columns >();
@@ -194,7 +206,7 @@ namespace tao::pq
          }
       }
 
-      template< parameter_type A >
+      template< internal::bindable A >
       [[nodiscard]] static auto capture( A&& a ) noexcept -> decltype( auto )
       {
          if constexpr( parameter_type_dynamic< A > ) {
@@ -210,7 +222,7 @@ namespace tao::pq
          return p ? p->size() : 0;
       }
 
-      template< parameter_type_direct A >
+      template< internal::bindable_direct A >
       [[nodiscard]] static constexpr auto width( A&& ) noexcept -> std::size_t
       {
          return parameter_traits< std::decay_t< A > >::columns;
@@ -235,7 +247,7 @@ namespace tao::pq
          return pending;
       }
 
-      template< bool WithPlaceholders, parameter_type... As >
+      template< bool WithPlaceholders, internal::bindable... As >
       auto append( As&&... as ) noexcept( sizeof...( As ) == 0 ) -> std::string
       {
          if constexpr( sizeof...( As ) == 0 ) {
@@ -272,7 +284,7 @@ namespace tao::pq
    public:
       explicit parameter() noexcept = default;
 
-      template< parameter_type... As >
+      template< internal::bindable... As >
          requires( sizeof...( As ) > 0 && ( sizeof...( As ) != 1 || !( parameter_type_dynamic< As > && ... ) ) )
       explicit parameter( As&&... as )
       {
@@ -351,7 +363,7 @@ namespace tao::pq
          return !m_storage;
       }
 
-      template< parameter_type... As >
+      template< internal::bindable... As >
       void bind( As&&... as ) noexcept( sizeof...( As ) == 0 )
       {
          (void)append< false >( std::forward< As >( as )... );
@@ -362,20 +374,20 @@ namespace tao::pq
          return pq::placeholders( size() );
       }
 
-      template< parameter_type_direct A >
+      template< internal::bindable_direct A >
          requires( parameter_traits< std::decay_t< A > >::columns == 1 )
       [[nodiscard]] auto bind_placeholder( A&& a ) -> std::string
       {
          return bind_placeholders( std::forward< A >( a ) );
       }
 
-      template< parameter_type... As >
+      template< internal::bindable... As >
       [[nodiscard]] auto bind_placeholders( As&&... as ) noexcept( sizeof...( As ) == 0 ) -> std::string
       {
          return append< true >( std::forward< As >( as )... );
       }
 
-      template< parameter_type... As >
+      template< internal::bindable... As >
       void reset( As&&... as ) noexcept( sizeof...( As ) == 0 )
       {
          if constexpr( sizeof...( As ) == 0 ) {

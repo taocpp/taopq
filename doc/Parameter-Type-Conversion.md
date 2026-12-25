@@ -2,10 +2,17 @@
 
 When [executing statements](Statement.md), you can pass any number of parameters after the statement itself to the `execute()`-method.
 Each parameter is converted through the parameter traits mechanism into one or more positional parameters for the SQL statement.
-Use `tao::pq::parameter_type<T>` to check a parameter type at compile time.
-Optionals, pairs, nonempty tuples and registered aggregates require every component to satisfy `parameter_type_direct`.
-An unsupported component makes the whole type fail the check, including inside nested arrays.
-Dynamic parameter lists can be passed as separate arguments. They cannot be nested inside a fixed-width parameter.
+Use `tao::pq::parameter_type<T>` to check a single argument at compile time. In a forwarding function taking `T&&`, use the deduced `T` without removing references or qualifiers.
+The concept accepts a fixed-width argument (`parameter_type_direct<T>`) or a non-volatile [dynamic parameter list](Statement.md#dynamic-parameters) (`parameter_type_dynamic<T>`).
+
+For fixed-width statements and typed COPY inserts, taoPQ forwards each argument to its traits constructor.
+For example, if the constructor accepts only `value&&`, then `parameter_type_direct<value>` holds and `parameter_type_direct<value&>` does not.
+Optionals, pairs, nonempty tuples and registered aggregates also check whether each component can construct its traits as supplied by the wrapper.
+Dynamic parameter lists cannot be nested inside a fixed-width parameter.
+
+Dynamic binding reads custom values through const lvalue references. This also applies to every fixed-width argument in a statement that includes a dynamic list.
+A traits constructor accepting only `value&&` cannot be used in either case. Mutable character buffers retain their [bounded text rules](#zero-bytes-in-text).
+To check a particular combination of arguments, use a `requires` expression with the intended call.
 
 By default, the following C++ types are available for use as parameters.
 

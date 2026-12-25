@@ -8,18 +8,22 @@ Use `execute()` on a transaction, connection, or connection pool to send a state
 All three accept ordinary SQL or a [prepared statement identifier](#prepared-statements).
 
 ```c++
-template< statement_type S, parameter_type... As >
+template< statement_type S, typename... As >
+   requires internal::statement_parameters< As... >
 auto connection::execute( S&& statement, As&&... as ) -> result;
 
-template< statement_type S, parameter_type... As >
+template< statement_type S, typename... As >
+   requires internal::statement_parameters< As... >
 auto transaction::execute( S&& statement, As&&... as ) -> result;
 
-template< statement_type S, parameter_type... As >
+template< statement_type S, typename... As >
+   requires internal::statement_parameters< As... >
 auto connection_pool::execute( S&& statement, As&&... as ) -> result;
 ```
 
-The method takes the statement itself as its first parameter, followed by additional parameters that will be passed to the SQL statement.
-It returns a `tao::pq::result`, documented in the [Result](Result.md) chapter.
+Pass the statement first, followed by its [positional parameters](#positional-parameters).
+The [parameter constraints](Parameter-Type-Conversion.md#parameter-type-conversion) depend on whether any argument is a dynamic list.
+`execute()` returns a [`tao::pq::result`](Result.md).
 If statement execution fails, an exception is thrown as documented in the [Error Handling](Error-Handling.md) chapter.
 
 ### Statement types

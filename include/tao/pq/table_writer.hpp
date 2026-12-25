@@ -42,7 +42,7 @@ namespace tao::pq
       void check_insert( std::size_t columns ) const;
       void write_data( std::string_view data, internal::deadline end );
 
-      template< statement_type S, parameter_type... As >
+      template< statement_type S, typename... As >
       table_writer( const std::shared_ptr< transaction >& transaction, const internal::checked_statement< S >& checked, As&&... as )
          : m_transaction( pq::transaction::acquire_guard( transaction ) )
       {
@@ -53,14 +53,14 @@ namespace tao::pq
       }
 
    public:
-      template< statement_type S, parameter_type... As >
-         requires internal::valid_parameter_count< As... >
+      template< statement_type S, typename... As >
+         requires internal::statement_parameters< As... >
       table_writer( const std::shared_ptr< transaction >& transaction, S&& statement, As&&... as )
          : table_writer( transaction, internal::checked_statement( statement ), std::forward< As >( as )... )
       {}
 
-      template< statement_type S, parameter_type... As >
-         requires internal::valid_parameter_count< As... >
+      template< statement_type S, typename... As >
+         requires internal::statement_parameters< As... >
       [[nodiscard]] static auto start( const std::shared_ptr< transaction >& parent, S&& statement, As&&... as ) -> nonblocking_table_writer
       {
          const internal::checked_statement checked( statement );
