@@ -70,10 +70,10 @@ namespace tao::pq
       auto read( const std::size_t size ) -> T;
 
       template< typename T >
-         requires( sizeof( T ) == 1 && !std::is_volatile_v< T > )
+         requires( std::is_object_v< T > && !std::is_volatile_v< T > && sizeof( T ) == 1 )
       void write( const T* data, const std::size_t size );
 
-      template< typename T >  // C strings and sized buffers of one-byte elements
+      template< typename T >  // C strings, sized buffers and contiguous sized ranges of one-byte elements
       void write( T&& data );
 
       void resize( const std::int64_t size );
@@ -277,21 +277,26 @@ void tao::pq::large_object::write( std::nullptr_t, const std::size_t size );
 void tao::pq::large_object::write( std::nullptr_t );
 
 template< typename T >
-   requires( sizeof( T ) == 1 && !std::is_volatile_v< T > )
+   requires( std::is_object_v< T > && !std::is_volatile_v< T > && sizeof( T ) == 1 )
 void tao::pq::large_object::write( const T* data, const std::size_t size );
 
-template< typename T >  // C strings and sized buffers of one-byte elements
+template< typename T >  // C strings, sized buffers and contiguous sized ranges of one-byte elements
 void tao::pq::large_object::write( T&& data );
 ```
 
 With a pointer and a size, `write()` writes exactly `size` bytes, including any NULs.
-The pointer template accepts other one-byte element types, such as `unsigned char`.
+The pointer template accepts non-volatile object types of size one, such as `unsigned char`.
 
 With one argument, the type determines the length.
 
 * A `char*` or `const char*` must point to a NUL-terminated string. Writing stops before the first NUL. A null C string throws `std::invalid_argument`.
 * A built-in `char` array must contain a terminator within its bounds. A mutable array may have unused capacity after the first NUL. A const array, including a string literal, must have its only NUL at the end. Violations throw `std::invalid_argument`.
-* Other buffers with `std::data()`, `std::size()` and one-byte elements write their full contents. This includes `std::string`, `std::string_view`, `std::array<char, N>` and byte spans.
+* For other buffers, `write()` uses `std::data(buffer)` and `std::size(buffer)` when the pointer-and-size overloads accept them. The buffer needs no iterators. This rule takes precedence when both buffer protocols apply.
+* Otherwise, `write()` accepts contiguous, sized ranges and uses `std::ranges::data(buffer)` and `std::ranges::size(buffer)`. For example, a range with pointer iterators can provide just `begin()` and `end()`.
+
+Both buffer protocols write all reported bytes, including embedded NULs. Elements must be non-volatile objects of size one and can be const.
+Examples include `std::string`, `std::string_view`, `std::array<char, N>` and byte spans.
+You can pass a temporary owning container because `write()` finishes using the storage before it returns.
 
 If you previously passed a mutable `char` array as a binary buffer, pass its size explicitly to preserve all bytes.
 

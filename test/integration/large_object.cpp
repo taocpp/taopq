@@ -16,6 +16,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -81,6 +82,58 @@ namespace
    concept writable = requires( tao::pq::large_object& object, T&& data ) {
       object.write( std::forward< T >( data ) );
    };
+
+   struct byte_range
+   {
+      unsigned char bytes[ 3 ];
+
+      auto begin() -> unsigned char*
+      {
+         return bytes;
+      }
+      auto end() -> unsigned char*
+      {
+         return bytes + 3;
+      }
+   };
+
+   struct byte_buffer
+   {
+      auto data() const -> const char*
+      {
+         return "b\0c";
+      }
+      auto size() const -> std::size_t
+      {
+         return 3;
+      }
+   };
+
+   struct dual_buffer : byte_range
+   {
+      auto data() -> unsigned char*
+      {
+         return bytes;
+      }
+      // std::size uses the const overload, std::ranges::size uses the mutable one.
+      auto size() const -> std::size_t
+      {
+         return 2;
+      }
+      auto size() -> std::size_t
+      {
+         return 3;
+      }
+   };
+
+   static_assert( read_buffer< byte_range& > && writable< byte_range& > && writable< byte_range > );
+   static_assert( !std::ranges::range< byte_buffer > && writable< const byte_buffer& > );
+   static_assert( std::ranges::contiguous_range< dual_buffer > && writable< dual_buffer& > );
+   static_assert( writable< std::vector< unsigned char > > );
+   static_assert( writable< std::span< const small_struct > > );
+   static_assert( !writable< std::span< volatile char > > );
+   static_assert( !writable< std::span< int > > );
+   static_assert( !writable< std::vector< bool > > );
 
    static_assert( writable< char* > );
    static_assert( writable< const char* > );
@@ -605,8 +658,13 @@ namespace
       object.write( std::string_view( "g\0h", 3 ) );
       object.write( std::array< char, 2 >{ 'i', '\0' } );
       object.write( "j\0k", 3 );
+      object.write( byte_range{ { 'a', 0, 'z' } } );
+      object.write( byte_buffer{} );
+      dual_buffer both{ { { 'd', 0, 'x' } } };
+      object.write( both );
       TEST_ASSERT( object.seek( 0, std::ios::beg ) == 0 );
-      TEST_ASSERT( object.read< std::string >( 32 ) == std::string( "abcdeffg\0hi\0j\0k", 15 ) );
+      TEST_ASSERT( object.read< std::string >( 15 ) == std::string( "abcdeffg\0hi\0j\0k", 15 ) );
+      TEST_ASSERT( object.read< std::string >( 32 ) == std::string( "a\0zb\0cd\0", 8 ) );
    }
 
    void check_logging( const std::shared_ptr< tao::pq::connection >& connection )

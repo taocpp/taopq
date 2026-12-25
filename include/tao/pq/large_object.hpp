@@ -44,6 +44,15 @@ namespace tao::pq
       [[nodiscard]] auto checked_connection() const -> connection&;
       static void check_read_result( const connection& conn, int result );
 
+      template< typename T >
+      static consteval auto is_write_buffer() -> bool
+      {
+         return requires( large_object& object, T& buffer ) {
+            { std::data( buffer ) } -> std::convertible_to< const void* >;
+            object.write( std::data( buffer ), std::size( buffer ) );
+         };
+      }
+
       [[nodiscard]] static auto import_file_impl( const std::shared_ptr< transaction >& transaction, const char* filename, const oid desired_id ) -> oid;
       static void export_file_impl( const std::shared_ptr< transaction >& transaction, const oid id, const char* filename );
 
@@ -123,8 +132,7 @@ namespace tao::pq
          throw std::invalid_argument( "null text pointer" );
       }
 
-      template< typename T >
-         requires( sizeof( T ) == 1 && !std::is_volatile_v< T > )
+      template< internal::binary_element T >
       void write( const T* data, const std::size_t size )
       {
          // Validate the byte count before forming a view over the caller's buffer.
@@ -132,18 +140,18 @@ namespace tao::pq
       }
 
       template< typename T >
-         requires( text_type< T > || requires( T& buffer ) {
-            { std::data( buffer ) } -> std::convertible_to< const void* >;
-            pq::to_binary_view( std::data( buffer ), std::size( buffer ) );
-         } )
+         requires( text_type< T > || is_write_buffer< T >() || internal::binary_range< T > )
       void write( T&& data )
       {
          if constexpr( text_type< T > && std::is_pointer_v< std::decay_t< T > > ) {
             const auto* text = internal::checked_c_str( data );
             write( text, std::strlen( text ) );
          }
-         else {
+         else if constexpr( is_write_buffer< T >() ) {
             write( std::data( data ), std::size( data ) );
+         }
+         else {
+            write( std::ranges::data( data ), std::ranges::size( data ) );
          }
       }
 
