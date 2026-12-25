@@ -615,10 +615,10 @@ namespace
          auto tr = pool.connection()->direct();
          forbid_wait( *tr->connection() );
          tr->send( "SELECT 42" );
-         TEST_ASSERT( pool.attached() == 1 && !tr->try_get_result() );
+         TEST_ASSERT( pool.borrowed() == 1 && !tr->try_get_result() );
          const auto r = next( *tr );
          tr.reset();
-         TEST_ASSERT( pool.attached() == 0 && pool.size() == 1 && r.as< int >() == 42 );
+         TEST_ASSERT( pool.borrowed() == 0 && pool.size() == 1 && r.as< int >() == 42 );
       }
       for( const bool direct : { false, true } ) {
          const auto c = pool.connection();

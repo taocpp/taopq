@@ -226,7 +226,7 @@ namespace
       pool->reset_poll_callback();
       pool->reset_log_handler();
       auto c = complete_attempt( *attempt );
-      TEST_ASSERT( !attempt && c->backend_pid() == pid && pool->attached() == 1 );
+      TEST_ASSERT( !attempt && c->backend_pid() == pid && pool->borrowed() == 1 );
       check_defaults( *c );
       c.reset();
       TEST_ASSERT( pool->size() == 1 );
@@ -249,7 +249,7 @@ namespace
          events += 'S';
       };
       logger->connection_pool.reset.result = [ & ]( const auto& p, const auto& ) {
-         TEST_ASSERT( p.attached() == 1 && p.statistics().processing == 0 );
+         TEST_ASSERT( p.borrowed() == 1 && p.statistics().processing == 0 );
          events += 'C';
       };
       logger->connection_pool.borrow = [ & ]( const auto&, const auto& ) { events += 'B'; };
@@ -363,7 +363,7 @@ namespace
                      TEST_ASSERT( r->as< int >() == 42 );
                   }
                }
-               TEST_ASSERT( pool->statistics().processing == 1 && pool->attached() == 1 );
+               TEST_ASSERT( pool->statistics().processing == 1 && pool->borrowed() == 1 );
                peer->discard_on_return();
                TEST_ASSERT( blocker->execute( "SELECT pg_terminate_backend($1)", pid ).as< bool >() );
                reject< error >( [ & ] { return complete_attempt( *attempt ); } );

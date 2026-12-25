@@ -565,13 +565,13 @@ namespace
    {
       {
          auto reader = table_reader::start( pool.connection()->direct(), "COPY (SELECT 1) TO STDOUT" );
-         TEST_ASSERT( pool.attached() == 1 );
+         TEST_ASSERT( pool.borrowed() == 1 );
          ready( reader );
          TEST_ASSERT( next( reader ) );
          reader = table_reader::start( pool.connection()->direct(), "COPY (SELECT 2) TO STDOUT" );
-         TEST_ASSERT( pool.attached() == 1 );
+         TEST_ASSERT( pool.borrowed() == 1 );
       }
-      TEST_ASSERT( pool.empty() && pool.attached() == 0 );
+      TEST_ASSERT( pool.empty() && pool.borrowed() == 0 );
       {
          auto reader = table_reader::start( pool.connection()->direct(), "COPY (SELECT 1) TO STDOUT" );
          ready( reader );
@@ -584,7 +584,7 @@ namespace
       completed.insert( 1 );
       TEST_ASSERT( commit( completed ) == 1 );
       inactive( completed );
-      TEST_ASSERT( pool.size() == 1 && pool.attached() == 0 );
+      TEST_ASSERT( pool.size() == 1 && pool.borrowed() == 0 );
 
       const auto c = pool.connection();
       int invalidations = 0;

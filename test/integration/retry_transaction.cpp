@@ -245,7 +245,7 @@ namespace
             child->commit();
          },
          { .on_retry = [ & ]( auto, const auto& ) {
-            TEST_ASSERT( checkout.expired() && weak.lock()->attached() == 0 );
+            TEST_ASSERT( checkout.expired() && weak.lock()->borrowed() == 0 );
             TEST_ASSERT( weak.lock()->execute( "SELECT 42" ).as< int >() == 42 );
          } } );
       TEST_ASSERT( attempts == 2 && weak.expired() && checkout.expired() );
@@ -297,7 +297,7 @@ namespace
             { .on_retry = [ & ]( std::size_t n, const sql_error& e ) {
                ++retries;
                TEST_ASSERT( n == 1 && e.sqlstate == "40001" && e.diagnostics.message_primary == "commit conflict" );
-               TEST_ASSERT( provisional.expired() && pool->attached() == 0 && pool->empty() == cleanup_failure );
+               TEST_ASSERT( provisional.expired() && pool->borrowed() == 0 && pool->empty() == cleanup_failure );
             } } );
          TEST_ASSERT( retries == 1 && *value == 2 && attempts == 2 );
 
@@ -506,7 +506,7 @@ namespace
             },
                                      { .on_retry = [ & ]( auto, const auto& ) {
                                          ++callbacks;
-                                         TEST_ASSERT( pool->statistics().idle == 1 && pool->attached() == 0 );
+                                         TEST_ASSERT( pool->statistics().idle == 1 && pool->borrowed() == 0 );
                                          std::this_thread::sleep_until( deadline );
                                       },
                                        .deadline = deadline } );

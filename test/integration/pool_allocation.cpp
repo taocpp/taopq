@@ -447,7 +447,7 @@ try {
       const auto remaining = std::exchange( allocations_before_failure, -1 );
       TEST_ASSERT( remaining == -1 );
       TEST_ASSERT( checkout.expired() );
-      TEST_ASSERT( pool->attached() == 0 );
+      TEST_ASSERT( pool->borrowed() == 0 );
       TEST_ASSERT( pool->empty() );
       TEST_ASSERT( pool->statistics().total() == 0 );
       TEST_ASSERT( discarded == i + 1 );
@@ -457,7 +457,7 @@ try {
    TEST_ASSERT( pool->size() == 1 );
    pool->connection().reset();
    TEST_ASSERT( pool->size() == 1 );
-   TEST_ASSERT( pool->attached() == 0 );
+   TEST_ASSERT( pool->borrowed() == 0 );
    TEST_ASSERT( discarded == 2 );
    pool.reset();
 

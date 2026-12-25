@@ -583,9 +583,9 @@ namespace
       {
          const auto pool = tao::pq::connection_pool::create( connection_string );
          const auto child = pool->connection()->direct()->subtransaction();
-         TEST_ASSERT( pool->attached() == 1 );
+         TEST_ASSERT( pool->borrowed() == 1 );
          child->commit();
-         TEST_ASSERT( pool->attached() == 0 );
+         TEST_ASSERT( pool->borrowed() == 0 );
          TEST_ASSERT( pool->size() == 1 );
       }
 

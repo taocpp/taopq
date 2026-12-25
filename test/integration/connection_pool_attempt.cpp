@@ -71,7 +71,7 @@ namespace
       };
       logger->connection_pool.create_failed = [ & ]( const auto& ) { TEST_FAILED; };
       logger->connection_pool.create.result = [ & ]( const auto& p, const auto& ) {
-         TEST_ASSERT( p.attached() == 1 );
+         TEST_ASSERT( p.borrowed() == 1 );
          events += 'R';
       };
       logger->connection_pool.borrow = [ & ]( const auto&, const auto& ) { events += 'B'; };
@@ -108,7 +108,7 @@ namespace
       events.clear();
       {
          auto ready = pool->connection_start();
-         TEST_ASSERT( events == "NB" && pool->attached() == 1 );
+         TEST_ASSERT( events == "NB" && pool->borrowed() == 1 );
          reject< std::logic_error >( [ & ] { return ready.interest(); } );
       }
       TEST_ASSERT( events == "NBLN" && pool->size() == 1 );
@@ -118,16 +118,16 @@ namespace
       TEST_ASSERT( c && c->backend_pid() == pid && old.expired() );
       TEST_ASSERT( c->execute( "SELECT 42" ).as< int >() == 42 );
 
-      // Overwriting an attached checkout returns it while creation is still pending.
+      // Overwriting a ready checkout returns it while creation is still pending.
       c.reset();
       events.clear();
-      auto attached = pool->connection_start();
-      attached = pool->connection_start();
+      auto ready_checkout = pool->connection_start();
+      ready_checkout = pool->connection_start();
       TEST_ASSERT( events == "NBCNLN" );
       const auto counts = pool->statistics();
       TEST_ASSERT( counts.idle == 1 && counts.creating == 1 && counts.total() == 2 );
-      TEST_ASSERT( internal::complete_attempt( attached )->backend_pid() != pid );
-      check_inactive( attached );
+      TEST_ASSERT( internal::complete_attempt( ready_checkout )->backend_pid() != pid );
+      check_inactive( ready_checkout );
    }
 
    void check_defaults( const std::string& info )

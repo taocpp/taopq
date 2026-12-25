@@ -733,7 +733,7 @@ namespace tao::pq
       return m_idle.size();
    }
 
-   auto connection_pool::attached() const noexcept -> std::size_t
+   auto connection_pool::borrowed() const noexcept -> std::size_t
    {
       const std::lock_guard lock( m_mutex );
       return m_borrowed;

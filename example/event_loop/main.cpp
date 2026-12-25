@@ -62,6 +62,9 @@ auto main() -> int
       // Release the first checkout at the end of the expression, then reuse it.
       check_deadline( deadline );
       const auto pid = complete( pool->connection_start(), deadline )->backend_pid();
+      if( pool->borrowed() != 0 ) {
+         throw std::runtime_error( "expected the first checkout to be released" );
+      }
       check_deadline( deadline );
       const auto connection = complete( pool->connection_start(), deadline );
       if( connection->backend_pid() != pid ) {

@@ -251,8 +251,8 @@ namespace
 
       // Even a local finish owns the checkout until its first poll.
       auto local = pool.connection()->direct()->commit_start();
-      TEST_ASSERT( pool.attached() == 1 );
-      TEST_ASSERT( local.poll() && pool.attached() == 0 && pool.size() == 1 );
+      TEST_ASSERT( pool.borrowed() == 1 );
+      TEST_ASSERT( local.poll() && pool.borrowed() == 0 && pool.size() == 1 );
       inactive( local );
       const auto c = pool.connection();
       {
@@ -426,7 +426,7 @@ namespace
          };
          logger->transaction.abandoned = [ & ]( const transaction& tr ) {
             TEST_ASSERT( tr.connection() == weak.lock() && !tr.connection()->is_open() );
-            TEST_ASSERT( pool->attached() == 1 );
+            TEST_ASSERT( pool->borrowed() == 1 );
             expect( [ & ] { tr.connection()->close(); } );
             events += 'A';
             throw std::runtime_error( "ignored logging failure" );

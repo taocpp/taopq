@@ -147,7 +147,7 @@ namespace tao::pq
         -> std::size_t;
 
       // number of borrowed connections
-      auto attached() const noexcept
+      auto borrowed() const noexcept
         -> std::size_t;
 
       // snapshot of all pool counts
@@ -565,8 +565,11 @@ Dispatch holds the checkout alive until the request finishes. If it releases the
 Destroying the pool closes its idle connections. Borrowed connections remain usable and close when their last owner releases them.
 
 `size()` counts idle connections and `empty()` tests whether that count is zero.
-`attached()` counts borrowed connections once each, regardless of the number of shared owners.
-These observations can change between calls in a multithreaded application.
+`borrowed()` counts each connection on loan once, even when several owners share it.
+The count includes connections held by ready checkout attempts. It excludes connections being created, validated, reset or returned.
+These observations can change between calls in a multithreaded application. Use [`statistics()`](#pool-statistics) when you need several counts from the same instant.
+
+**Migration** — Replace `pool->attached()` with `pool->borrowed()`. The count has the same meaning.
 
 ### Discard on return
 
@@ -610,7 +613,7 @@ Each connection or pending creation occupies exactly one slot in the snapshot.
 | Field | What it counts |
 | --- | --- |
 | `idle` | Connections available for checkout, equivalent to `size()` at that instant. |
-| `borrowed` | Connections on loan, equivalent to `attached()` at that instant. |
+| `borrowed` | Connections on loan, equivalent to `borrowed()` at that instant. |
 | `creating` | Reservations for new connections, including establishment, initialization and initial validation. |
 | `processing` | Existing connections removed from the idle list for checkout or cleanup, or being returned by their last owner. This includes reset, reinitialization and discarding these connections. |
 
@@ -717,7 +720,7 @@ The pool owns its logger, so capturing `pool` by value in one of its callbacks c
 auto log = std::make_shared< tao::pq::log >();
 log->connection.timeout = [ weak_pool = std::weak_ptr{ pool } ]( const auto& ) {
    if( const auto owner = weak_pool.lock() ) {
-      std::clog << "Connections on loan at timeout: " << owner->attached() << '\n';
+      std::clog << "Connections on loan at timeout: " << owner->borrowed() << '\n';
    }
 };
 pool->set_log_handler( std::move( log ) );

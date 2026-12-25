@@ -204,21 +204,21 @@ namespace
       logger->connection.send_prepare.before = [ & ]( const auto&... ) { c.reset(); };
       c->set_log_handler( logger );
       auto attempt = c->prepare_start( "answer", "SELECT 42 AS value" );
-      TEST_ASSERT( !c && pool.attached() == 1 );
+      TEST_ASSERT( !c && pool.borrowed() == 1 );
       const auto id = complete_attempt( attempt );
       TEST_ASSERT( pool.size() == 1 );
       auto missing = pool.connection()->describe_start( "absent" );
       expect< invalid_sql_statement_name >( [ & ] { complete_attempt( missing ); } );
       inactive( missing );
-      TEST_ASSERT( pool.size() == 1 && pool.attached() == 0 );
+      TEST_ASSERT( pool.size() == 1 && pool.borrowed() == 0 );
       const auto snapshot = complete_attempt( pool.connection()->describe_start( id ) );
       TEST_ASSERT( pool.size() == 1 );
       {
          auto abandoned = pool.connection()->deallocate_start( id );
          abandoned = pool.connection()->deallocate_start( "other" );
-         TEST_ASSERT( pool.attached() == 1 );
+         TEST_ASSERT( pool.borrowed() == 1 );
       }
-      TEST_ASSERT( pool.empty() && pool.attached() == 0 );
+      TEST_ASSERT( pool.empty() && pool.borrowed() == 0 );
       TEST_ASSERT( snapshot.name( 0 ) == "value" );
    }
 

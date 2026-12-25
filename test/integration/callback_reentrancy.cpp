@@ -261,12 +261,12 @@ namespace
          const auto logger = std::make_shared< tao::pq::log >();
          logger->connection.flush.before = [ & ]( const auto& source ) {
             c.reset();
-            TEST_ASSERT( !weak.expired() && pool.attached() == 1 );
+            TEST_ASSERT( !weak.expired() && pool.borrowed() == 1 );
             TEST_ASSERT( source.is_idle() );
          };
          c->set_log_handler( logger );
          TEST_ASSERT( c->try_flush() );
-         TEST_ASSERT( weak.expired() && pool.attached() == 0 );
+         TEST_ASSERT( weak.expired() && pool.borrowed() == 0 );
       }
       {
          const auto c = pool.connection();
@@ -346,7 +346,7 @@ namespace
       parent.reset();
       TEST_ASSERT( abandoned == 1 );
       c.reset();
-      TEST_ASSERT( pool.empty() && pool.attached() == 0 );
+      TEST_ASSERT( pool.empty() && pool.borrowed() == 0 );
    }
 
    void check_nonblocking_cleanup( connection_pool& pool, connection& other )

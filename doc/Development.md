@@ -267,7 +267,7 @@ It keeps the pool alive, snapshots the checkout settings before reserving capaci
 | Empty | No candidate selected yet, an idle-only miss, a cancelled reservation or a completed handoff. |
 | Creating | One slot in `creating` through initialization and validation. Nonblocking creation owns the native connection attempt while connecting. |
 | Resetting | One detached candidate in `processing`. Nonblocking reset also owns the direct transaction and tracks whether output needs flushing. Release the transaction before checking for exclusive ownership. |
-| Ready | One attached connection in `borrowed`. Hand it to the caller or let its deleter return it to the pool. |
+| Ready | One connection counted in `borrowed`. Hand it to the caller or let its deleter return it to the pool. |
 
 Read the idle entry's reset marker once after validation. A fresh idle entry can move straight to ready, including with `discard_all`.
 Attachment commits the reservation and moves the candidate into the ready phase before notifications and logging. Keep phase changes nonthrowing. Expiry during handoff follows the usual return path.
