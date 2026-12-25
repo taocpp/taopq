@@ -267,6 +267,12 @@ static_assert( tao::pq::parameter_type< std::tuple< bool, int, float > > );
 static_assert( tao::pq::parameter_type< std::tuple< std::string, tao::pq::binary, unsigned > > );
 
 // array
+static_assert( tao::pq::parameter_type< std::array< const int, 2 > > );
+static_assert( tao::pq::parameter_type< std::array< char[ 4 ], 2 > > );
+static_assert( tao::pq::parameter_type< std::array< const char[ 4 ], 2 > > );
+static_assert( !tao::pq::parameter_type< std::array< volatile char[ 4 ], 2 > > );
+static_assert( !tao::pq::parameter_type< std::span< volatile char[ 4 ] > > );
+static_assert( !tao::pq::parameter_type< std::array< const std::pair< int, int >, 2 > > );
 static_assert( tao::pq::parameter_type< std::array< int, 42 > > );
 static_assert( tao::pq::parameter_type< std::array< std::string, 42 > > );
 static_assert( tao::pq::parameter_type< std::list< std::string_view > > );
@@ -406,6 +412,11 @@ namespace
       check_owned_text< oid::timestamptz >( timestamp, "1969-12-31 23:59:59.999999+00" );
       check_owned_text< oid::interval >( 1ms, "1000 microseconds" );
       check_owned_text< oid::invalid >( std::vector< int >{}, "{}" );
+      check_owned_text< oid::invalid >( std::array< const int, 2 >{ 1, 2 }, "{1,2}" );
+      check_owned_text< oid::invalid >( std::vector< bool >{ true, false }, "{TRUE,FALSE}" );
+      using ids = std::array< const oid, 2 >;
+      check_owned_text< oid::oid_array >( std::array< const ids, 1 >{ ids{ oid::int4, oid::text } }, "{{23,25}}" );
+      check_owned_text< oid::invalid >( std::array< const char[ 4 ], 2 >{ "abc", "d,e" }, R"({"abc","d,e"})" );
       check_owned_text< oid::date_array >( dates{ { date, std::nullopt } }, R"({{"2024-02-29",NULL}})" );
 
       const parameter_traits< sys_time< microseconds > > instant( timestamp );

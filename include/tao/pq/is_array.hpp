@@ -68,6 +68,24 @@ namespace tao::pq
 
    namespace internal
    {
+      // Keep bounded buffers intact until the scalar traits are selected.
+      template< typename T >
+      struct array_parameter_scalar
+         : std::type_identity< T >
+      {};
+
+      template< typename T >
+         requires pq::is_array_parameter< std::remove_cv_t< T > >
+      struct array_parameter_scalar< T >
+         : array_parameter_scalar< typename T::value_type >
+      {};
+
+      template< typename T >
+      using array_parameter_scalar_t = typename array_parameter_scalar< T >::type;
+
+      template< typename T >
+      inline constexpr bool has_character_buffer = std::is_bounded_array_v< array_parameter_scalar_t< T > > && std::is_same_v< std::decay_t< array_parameter_scalar_t< T > >, char* >;
+
       template< typename T >
       inline constexpr bool is_array_result = pq::is_array< T >;
 

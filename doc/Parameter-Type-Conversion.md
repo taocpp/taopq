@@ -175,6 +175,12 @@ conn->execute( "SELECT $1::text", input );                              // Throw
 
 ## Array parameter types
 
+Array parameters use the same traits as individual values. For example, `std::array<const int, 2>` and `std::span<const int, 2>` both use the traits for `int`.
+Each scalar element must supply exactly one column.
+
+A built-in `char[N]` element represents one text value. The [bounded text checks](#zero-bytes-in-text) apply to each buffer, including during dynamic binding.
+For example, a mutable `std::array<char[8], 2>` can hold two shorter strings. Passing the container as const makes both buffers const, so each must have its only NUL in the last position.
+
 For ordinary SQL, taoPQ supplies the array OID when the scalar element's `parameter_traits<T>::type<0>()` is a static constant expression
 and [`builtin_array_type()`](Result.md#built-in-array-and-element-types) knows its array type.
 This applies to direct, dynamic and nonblocking bindings, including custom traits.

@@ -11,6 +11,7 @@
 #include <optional>
 #include <set>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -54,6 +55,29 @@ namespace
       }
 
       {
+         std::array< char[ 4 ], 2 > buffers{ "a", "b,c" };
+         const std::vector< std::string > expected{ "a", "b,c" };
+         const auto sql = "SELECT $1::text[]";
+         TEST_ASSERT( connection->execute( sql, buffers ).as< std::vector< std::string > >() == expected );
+         TEST_ASSERT( connection->execute( sql, std::span{ buffers } ).as< std::vector< std::string > >() == expected );
+         const tao::pq::parameter<> bound( buffers );
+         TEST_ASSERT( connection->execute( sql, bound ).as< std::vector< std::string > >() == expected );
+
+         // A const buffer must have exactly one NUL at the end. A mutable one still needs a terminator.
+         const auto reject = []( const auto& operation ) {
+            try {
+               operation();
+               TEST_FAILED;
+            }
+            catch( const std::invalid_argument& ) {
+            }
+         };
+         reject( [ & ] { connection->execute( sql, std::as_const( buffers ) ); } );
+         buffers[ 1 ][ 3 ] = 'd';
+         reject( [ & ] { connection->execute( sql, buffers ); } );
+      }
+
+      {
          const auto inferred = connection->execute( "SELECT $1, $2", std::vector{ 1, 2 }, std::vector< std::string >{ "one", "two" } );
          TEST_ASSERT( inferred.type( 0 ) == tao::pq::oid::text );
          TEST_ASSERT( inferred.type( 1 ) == tao::pq::oid::text );
@@ -73,6 +97,8 @@ namespace
          const box_text first{ "(1,1),(0,0)" };
          const box_text second{ "(3,3),(2,2)" };
          const std::vector< box_text > boxes{ first, second };
+         const std::array< const box_text, 2 > fixed{ first, second };
+         TEST_ASSERT( connection->execute( "SELECT $1::box[]", fixed ).as< std::vector< box_text > >() == boxes );
          TEST_ASSERT( connection->execute( "SELECT ARRAY[box '(1,1),(0,0)', box '(3,3),(2,2)']" ).as< std::vector< box_text > >() == boxes );
          TEST_ASSERT( connection->execute( "SELECT '[0:1]={(1,1),(0,0);(3,3),(2,2)}'::box[]" ).as< std::vector< box_text > >() == boxes );
          TEST_ASSERT( connection->execute( "SELECT $1::box[]", std::span{ boxes } ).as< std::vector< box_text > >() == boxes );

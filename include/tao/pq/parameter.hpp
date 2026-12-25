@@ -20,6 +20,7 @@
 
 #include <tao/pq/internal/parameter_traits_helper.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
+#include <tao/pq/is_array.hpp>
 #include <tao/pq/parameter_traits.hpp>
 #include <tao/pq/placeholder.hpp>
 
@@ -70,7 +71,7 @@ namespace tao::pq
    {
       // Binding reads a const lvalue, except that mutable text buffers must retain their termination rules.
       template< typename T >
-      using binding_input = std::conditional_t< std::same_as< std::decay_t< T >, char* >, T&, const std::remove_reference_t< T >& >;
+      using binding_input = std::conditional_t< std::same_as< std::decay_t< T >, char* > || has_character_buffer< std::remove_reference_t< T > >, T&, const std::remove_reference_t< T >& >;
 
       template< typename T >
       concept bindable_direct = parameter_type_direct< binding_input< T > >;
@@ -161,8 +162,9 @@ namespace tao::pq
 
             using traits_t = parameter_traits< D >;
             constexpr auto indices = std::make_index_sequence< columns >();
+            binding_input< A > input = a;
             if constexpr( traits_t::self_contained ) {
-               auto traits = std::make_shared< traits_t >( std::as_const( a ) );
+               auto traits = std::make_shared< traits_t >( input );
                fill( *traits, indices );
                owners.push_back( std::move( traits ) );
             }
@@ -172,7 +174,6 @@ namespace tao::pq
                owners.push_back( std::move( storage ) );
             }
             else {
-               binding_input< A > input = a;
                const traits_t traits( input );
                fill( traits, indices );
                capture_values< columns >();
