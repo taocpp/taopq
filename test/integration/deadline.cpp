@@ -348,7 +348,7 @@ namespace
       tr->send( id );
       const auto limit = PQgetCurrentTimeUSec() + 10'000'000;
       while( true ) {
-         const bool write = c.flush();
+         const bool write = !c.try_flush();
          if( const auto r = tr->try_get_result() ) {
             TEST_ASSERT( r->as< int >() == 42 );
             break;

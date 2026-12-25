@@ -369,7 +369,7 @@ namespace tao::pq
       void begin_exclusive_operation() noexcept;
       void end_exclusive_operation() noexcept;
       [[nodiscard]] auto is_busy_impl() const -> bool;
-      [[nodiscard]] auto flush_impl( const PGresult* pending = nullptr ) -> bool;
+      [[nodiscard]] auto try_flush_impl( const PGresult* pending = nullptr ) -> bool;
       void consume_input_impl( const PGresult* pending = nullptr );
       void dispatch_notifications_impl( notification_delivery mode );
 
@@ -645,7 +645,7 @@ namespace tao::pq
 
       [[nodiscard]] auto is_busy() const -> bool;
 
-      [[nodiscard]] auto flush() -> bool;
+      [[nodiscard]] auto try_flush() -> bool;
 
       void consume_input();
 

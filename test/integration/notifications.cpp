@@ -590,7 +590,7 @@ namespace
          expect_logic_error( [ & ] { c.send_flush_request(); } );
          expect_logic_error( [ & ] { c.pipeline_sync(); } );
          expect_logic_error( [ & ] { c.consume_input(); } );
-         expect_logic_error( [ & ] { (void)c.flush(); } );
+         expect_logic_error( [ & ] { (void)c.try_flush(); } );
          expect_logic_error( [ & ] { c.listen( "taopq_operations" ); } );
          TEST_ASSERT( original == c.notification_handler( "taopq_operations" ) );
          expect_logic_error( [ & ] { c.unlisten( "taopq_operations" ); } );

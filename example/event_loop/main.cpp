@@ -25,7 +25,7 @@ namespace
       tr.send( id, 19, 23 );
       while( true ) {
          check_deadline( deadline );
-         const bool write = c.flush();
+         const bool write = !c.try_flush();
          // Check libpq's buffered input before waiting, including on the first turn.
          if( auto result = tr.try_get_result() ) {
             return result->as< int >();

@@ -150,7 +150,7 @@ namespace
       expect( [ & ] { child->rollback(); } );
       expect( [ & ] { child->send( "SELECT 1" ); } );
       expect( [ & ] { return child->try_get_result(); } );
-      expect( [ & ] { return c.flush(); } );
+      expect( [ & ] { return c.try_flush(); } );
       expect( [ & ] { c.consume_input(); } );
       expect( [ & ] { return c.is_busy(); } );
       expect( [ & ] { c.enter_pipeline_mode(); } );

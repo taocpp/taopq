@@ -24,6 +24,7 @@ namespace
    {
       none,
       flush,
+      flush_pending,
       input,
       pipeline_sync,
       separator
@@ -37,6 +38,10 @@ extern "C" auto taopq_test_flush( PGconn* c ) -> int
    if( inject == fault::flush ) {
       inject = fault::none;
       return -1;
+   }
+   if( inject == fault::flush_pending ) {
+      inject = fault::none;
+      return 1;
    }
    return PQflush( c );
 }
@@ -87,6 +92,25 @@ namespace
       TEST_FAILED;
    }
 
+   void check_try_flush( connection& c )
+   {
+      int status = -1;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.flush.result = [ & ]( const auto&, const int result ) { status = result; };
+      c.set_log_handler( logger );
+
+      TEST_ASSERT( c.try_flush() );
+      TEST_ASSERT( status == 0 );
+
+      // Simulate backpressure independently of socket buffer sizes.
+      inject = fault::flush_pending;
+      TEST_ASSERT( !c.try_flush() );
+      TEST_ASSERT( status == 1 && inject == fault::none );
+      TEST_ASSERT( c.try_flush() );
+      TEST_ASSERT( status == 0 );
+      c.set_log_handler( nullptr );
+   }
+
    void check_manual( connection_pool& pool, const fault failure )
    {
       auto c = pool.connection();
@@ -116,7 +140,7 @@ namespace
       inject = failure;
       try {
          if( write ) {
-            (void)c->flush();
+            (void)c->try_flush();
          }
          else {
             c->consume_input();
@@ -130,7 +154,7 @@ namespace
       }
       TEST_ASSERT( inject == fault::none && events == "BRI" );
       TEST_ASSERT( !c->is_open() && !c->underlying_raw_ptr() );
-      expect< connection_error >( [ & ] { return c->flush(); } );
+      expect< connection_error >( [ & ] { return c->try_flush(); } );
       expect< connection_error >( [ & ] { c->consume_input(); } );
       c->close();
       TEST_ASSERT( events == "BRI" );
@@ -184,7 +208,7 @@ namespace
       const auto tr = c.direct();
       tr->send( "SELECT pg_advisory_xact_lock(17424, pg_backend_pid())" );
       const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
-      while( c.flush() ) {
+      while( !c.try_flush() ) {
          internal::wait_for_interest( { c.socket(), true, true }, deadline );
          c.consume_input();
       }
@@ -286,6 +310,7 @@ namespace
    {
       const auto info = internal::test_database();
       const auto pool = connection_pool::create( info, { .max_connections = 1 } );
+      check_try_flush( *connection::create( info ) );
       check_manual( *pool, fault::flush );
       check_manual( *pool, fault::input );
       check_disconnect( *pool->connection(), *connection::create( info ) );
@@ -297,7 +322,7 @@ namespace
          const auto tr = c.direct();
          tr->send( "SELECT 1" );
          inject = fault::flush;
-         expect< connection_error >( [ & ] { return c.flush(); } );
+         expect< connection_error >( [ & ] { return c.try_flush(); } );
          expect< connection_error >( [ & ] { return tr->try_get_result(); } );
       } );
       check_failure( *pool->connection(), []( connection& c ) {
@@ -348,7 +373,7 @@ namespace
          const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
          while( !tr->try_get_result() ) {
             if( inject == fault::none ) {
-               internal::wait_for_interest( { c.socket(), true, c.flush() }, deadline );
+               internal::wait_for_interest( { c.socket(), true, !c.try_flush() }, deadline );
             }
             c.consume_input();
          }

@@ -92,7 +92,7 @@ namespace
          TEST_ASSERT( c.is_busy() && c.transaction_status() == transaction_status::active );
          // Buffer the result without retrieving it. Socket readiness alone is insufficient.
          while( c.is_busy() ) {
-            const auto status = c.poll_callback()( c.socket(), c.flush(), 5000 );
+            const auto status = c.poll_callback()( c.socket(), !c.try_flush(), 5000 );
             if( status == poll::status::readable ) {
                c.consume_input();
             }

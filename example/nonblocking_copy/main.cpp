@@ -26,7 +26,7 @@ namespace
       auto& c = *tr.connection();
       while( true ) {
          check_deadline( deadline );
-         const bool write = c.flush();
+         const bool write = !c.try_flush();
          if( tr.try_get_result() ) {
             return;
          }

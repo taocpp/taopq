@@ -155,7 +155,7 @@ The event loop owns the deadline. Remove registrations before releasing the atte
 ### Ownership and recovery
 
 An attempt retains the transaction, its parents and the connection, including any pool checkout.
-Until it finishes, the attempt has exclusive use of the connection protocol. Other commands, result reads, pipeline changes, explicit notification processing, `flush()`, `is_busy()` and `consume_input()` throw `std::logic_error`.
+Until it finishes, the attempt has exclusive use of the connection protocol. Other commands, result reads, pipeline changes, explicit notification processing, `try_flush()`, `is_busy()` and `consume_input()` throw `std::logic_error`.
 You can inspect status, change handlers or timeouts, use an existing cancellation handle or call `close()` outside callbacks. Native libpq access bypasses these checks.
 A moved-from or completed attempt rejects `poll()` and `interest()` with `std::logic_error`.
 Recursive polling from a callback also throws `std::logic_error` and leaves the outer operation in progress.
@@ -349,7 +349,7 @@ auto tao::pq::transaction_base::try_get_result() -> std::optional< tao::pq::resu
 
 After `send()`, use `try_get_result()` on the same transaction or pipeline to process input already buffered by libpq.
 This works for SQL text and prepared statements. The method never waits for socket readiness, calls the polling callback or uses the configured timeout.
-The [event loop](Connection.md#event-loop) drives outgoing data with `flush()` and reads available input with `consume_input()`.
+The [event loop](Connection.md#event-loop) drives outgoing data with `try_flush()` and reads available input with `consume_input()`.
 
 | Outcome | Meaning |
 |---|---|
@@ -367,7 +367,7 @@ You can assign successive responses to the same optional. For an ordinary single
 tr->send( "SELECT 42" );
 std::optional< tao::pq::result > response;
 while( !response ) {
-   const bool write = connection->flush();
+   const bool write = !connection->try_flush();
    response = tr->try_get_result();
    if( !response ) {
       wait_for_socket( { connection->socket(), true, write }, deadline );
@@ -617,12 +617,12 @@ pl->finish();
 
 | Operation | Effect |
 |---|---|
-| `connection::flush()` | Attempts to write buffered client output to the socket. Returns true if output remains. |
+| `connection::try_flush()` | Attempts to write buffered client output to the socket. Returns `true` when the client output buffer is empty and `false` while output remains. |
 | `pipeline::send_flush_request()` | Queues a request for the server to send buffered results. |
 | `pipeline::sync()` | Establishes a synchronization point and flushes queued commands. |
 
 With manual pipeline management, use `connection::send_flush_request()`.
-[libpq](https://www.postgresql.org/docs/17/libpq-pipeline-mode.html) can buffer the request itself. `get_result()` drives the client flush and waits using the regular timeout. In a custom event loop, drive `connection::flush()` as usual.
+[libpq](https://www.postgresql.org/docs/17/libpq-pipeline-mode.html) can buffer the request itself. `get_result()` drives the client flush and waits using the regular timeout. In a custom event loop, drive `connection::try_flush()` as usual.
 A flush request has no result of its own. It neither commits an implicit transaction nor recovers an aborted pipeline.
 Always send and consume a synchronization point before finishing the group, even after reading the last query result.
 If you call `finish()` or `exit_pipeline_mode()` with commands sent since the last sync, taoPQ throws `std::logic_error` and leaves the pipeline active.

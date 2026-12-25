@@ -94,6 +94,7 @@ The `transport_failure` test terminates its own idle and busy test backends usin
 For deterministic failures, this test target compiles its own copies of `connection_io.cpp` and `pipeline.cpp`.
 The [test build](../test/CMakeLists.txt) redirects `PQflush`, `PQconsumeInput` and `PQisBusy` in the first file and `PQpipelineSync` in the second.
 The library and the test's forwarding functions call libpq directly. Keep each redirection on the source file that makes the native call.
+The test simulates pending output to check `try_flush()` and the native log status independently of socket buffer sizes.
 It reports a failed sync after libpq has queued a real marker and checks that taoPQ closes the session.
 The test can delay the response separator after receiving a real PostgreSQL result, then fail the next read. It checks diagnostic lifetime, typed server errors, commit outcomes, logging order, attempt cleanup and pool capacity.
 

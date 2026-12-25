@@ -688,7 +688,7 @@ namespace tao::pq
             bool consumed = false;
             while( true ) {
                if( m_write ) {
-                  m_write = c.flush_impl();
+                  m_write = !c.try_flush_impl();
                }
                native_result result;
                // Process buffered confirmations before attempting another socket read.

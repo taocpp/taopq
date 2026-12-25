@@ -54,17 +54,17 @@ namespace
       TEST_ASSERT( flush.before && flush.result );
 
       conn->set_log_handler( std::make_shared< const logger >( config ) );
-      TEST_ASSERT( !conn->flush() );
+      TEST_ASSERT( conn->try_flush() );
       flush.before = nullptr;
       conn->set_log_handler( std::make_shared< const logger >( config ) );
-      TEST_ASSERT( !conn->flush() );
+      TEST_ASSERT( conn->try_flush() );
       flush.before = [ & ]( auto& ) { events.emplace_back( "replacement" ); };
       flush.result = nullptr;
       conn->set_log_handler( std::make_shared< const logger >( config ) );
-      TEST_ASSERT( !conn->flush() );
+      TEST_ASSERT( conn->try_flush() );
       flush = {};
       conn->set_log_handler( std::make_shared< const logger >( config ) );
-      TEST_ASSERT( !conn->flush() );
+      TEST_ASSERT( conn->try_flush() );
       conn->reset_log_handler();
       TEST_ASSERT( events == std::vector< std::string >{ "before", "result", "result", "replacement" } );
    }
@@ -204,11 +204,11 @@ namespace
          TEST_ASSERT( events.empty() );
          events.emplace_back( "before" );
          TEST_THROWS( c.is_busy() );
-         TEST_THROWS( first->flush() );
+         TEST_THROWS( first->try_flush() );
       };
       config.connection.flush.result = [ & ]( const auto&, int ) { events.emplace_back( "result" ); };
       first->set_log_handler( std::make_shared< const tao::pq::log >( config ) );
-      TEST_ASSERT( !first->flush() );
+      TEST_ASSERT( first->try_flush() );
       TEST_ASSERT( events == std::vector< std::string >{ "before", "result" } );
 
       int borrows = 0;

@@ -165,14 +165,14 @@ namespace tao::pq
       return result != 0;
    }
 
-   auto connection::flush() -> bool
+   auto connection::try_flush() -> bool
    {
       check_protocol_access();
       const auto keep_alive = weak_from_this().lock();
-      return flush_impl();
+      return try_flush_impl();
    }
 
-   auto connection::flush_impl( const PGresult* pending ) -> bool
+   auto connection::try_flush_impl( const PGresult* pending ) -> bool
    {
       if( !m_pgconn ) {
          throw_connection_error( "PQflush()", pending );
@@ -185,10 +185,10 @@ namespace tao::pq
       } );
       switch( result ) {
          case 0:
-            return false;
+            return true;
 
          case 1:
-            return true;
+            return false;
 
          default:
             throw_connection_error( "PQflush()", pending );
@@ -275,7 +275,7 @@ namespace tao::pq
          bool wait_for_write = true;
          while( is_busy() ) {
             if( wait_for_write ) {
-               wait_for_write = flush();
+               wait_for_write = !try_flush();
             }
             connection::wait( wait_for_write, *end );
          }

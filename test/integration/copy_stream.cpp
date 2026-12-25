@@ -323,7 +323,7 @@ namespace
       auto start = table_writer::start( child, in );
       expect( [ & ] { return start.columns(); } );
       expect( [ & ] { start.insert( 1, "bad" ); } );
-      expect( [ & ] { return c.flush(); } );
+      expect( [ & ] { return c.try_flush(); } );
       expect( [ & ] { return c.describe_start( in ); } );
       expect( [ & ] { return child->rollback_start(); } );
       auto writer = std::move( start );

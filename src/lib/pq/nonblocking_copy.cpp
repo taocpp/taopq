@@ -132,7 +132,7 @@ namespace tao::pq
          auto startup() -> bool
          {
             if( m_write ) {
-               m_write = m_access.get().flush_impl( m_result.get() );
+               m_write = !m_access.get().try_flush_impl( m_result.get() );
             }
             if( !response( true ) ) {
                return false;
@@ -186,7 +186,7 @@ namespace tao::pq
                m_queued += size;
                if( m_queued == limit ) {
                   m_queued = 0;
-                  m_write = m_access.get().flush_impl();
+                  m_write = !m_access.get().try_flush_impl();
                   if( m_write ) {
                      return false;
                   }
@@ -199,7 +199,7 @@ namespace tao::pq
          {
             if( m_write ) {
                consume();
-               m_write = m_access.get().flush_impl();
+               m_write = !m_access.get().try_flush_impl();
                if( m_write ) {
                   return false;
                }
@@ -376,7 +376,7 @@ namespace tao::pq
                      return std::nullopt;
                   }
                   m_end_sent = true;
-                  m_write = m_access.get().flush_impl();
+                  m_write = !m_access.get().try_flush_impl();
                   if( m_write ) {
                      return std::nullopt;
                   }

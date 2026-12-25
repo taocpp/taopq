@@ -563,7 +563,7 @@ namespace tao::pq
       {
          if( auto* reset = std::get_if< resetting >( &m_progress ) ) {
             if( reset->write ) {
-               reset->write = reset->candidate->flush();
+               reset->write = !reset->candidate->try_flush();
             }
             reset->candidate->consume_input();
             const auto response = reset->query->try_get_result();

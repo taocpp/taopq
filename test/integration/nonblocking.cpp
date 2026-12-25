@@ -59,7 +59,7 @@ namespace
       const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
       const auto& c = tr.connection();
       while( true ) {
-         const bool write = c->flush();
+         const bool write = !c->try_flush();
          if( auto r = tr.try_get_result() ) {
             return *r;
          }
@@ -101,7 +101,7 @@ namespace
       std::optional< result > response;
       const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
       while( !response ) {
-         const bool write = c.flush();
+         const bool write = !c.try_flush();
          response = tr->try_get_result();
          if( !response ) {
             read_input( c, write, deadline );
@@ -260,7 +260,7 @@ namespace
             if( ready ) {
                c.consume_input();
             }
-            const bool write = c.flush();
+            const bool write = !c.try_flush();
             // A budget of one forces a yield regardless of packet boundaries.
             if( const auto r = tr.try_get_result() ) {
                return process( *r );
@@ -413,7 +413,7 @@ namespace
       tr->send( "INSERT INTO partial_nb VALUES ($1) RETURNING 42", action == completion::failure );
       const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
       while( !notice_seen ) {
-         const bool write = c.flush();
+         const bool write = !c.try_flush();
          TEST_ASSERT( !tr->try_get_result() );
          if( !notice_seen ) {
             read_input( c, write, deadline );
@@ -487,7 +487,7 @@ namespace
       while( !substituted ) {
          TEST_ASSERT( !tr->try_get_result() );
          if( !substituted ) {
-            read_input( *c, c->flush(), deadline );
+            read_input( *c, !c->try_flush(), deadline );
          }
       }
       c->reset_log_handler();

@@ -69,7 +69,7 @@ namespace
       TEST_ASSERT( c.socket() >= 0 );
       TEST_ASSERT( c.server_version() > 0 );
       rejected( [ & ] { return c.is_busy(); } );
-      rejected( [ & ] { return c.flush(); } );
+      rejected( [ & ] { return c.try_flush(); } );
       rejected( [ & ] { c.consume_input(); } );
       rejected( [ & ] { c.read_and_dispatch_notifications(); } );
       rejected( [ & ] { c.dispatch_notifications(); } );
@@ -133,7 +133,7 @@ namespace
          checked = true;
       };
       c.set_log_handler( logger );
-      TEST_ASSERT( !c.flush() );
+      TEST_ASSERT( c.try_flush() );
       TEST_ASSERT( checked && !c.log_handler() );
 
       auto tr = c.transaction();
@@ -265,7 +265,7 @@ namespace
             TEST_ASSERT( source.is_idle() );
          };
          c->set_log_handler( logger );
-         TEST_ASSERT( !c->flush() );
+         TEST_ASSERT( c->try_flush() );
          TEST_ASSERT( weak.expired() && pool.attached() == 0 );
       }
       {

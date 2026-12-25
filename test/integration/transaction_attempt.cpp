@@ -74,7 +74,7 @@ namespace
       TEST_ASSERT( start.interest().socket == c.socket() && start.interest().read );
       expect( [ & ] { return c.direct(); } );
       expect( [ & ] { return c.transaction_start(); } );
-      expect( [ & ] { return c.flush(); } );
+      expect( [ & ] { return c.try_flush(); } );
       expect( [ & ] { return c.is_busy(); } );
       expect( [ & ] { c.consume_input(); } );
       expect( [ & ] { c.enter_pipeline_mode(); } );
@@ -143,11 +143,11 @@ namespace
       auto local = direct->rollback_start();
       // A local finish reserves the protocol until the first poll, even when idle.
       TEST_ASSERT( c.is_idle() );
-      expect( [ & ] { return c.flush(); } );
+      expect( [ & ] { return c.try_flush(); } );
       expect( [ & ] { return c.prepare_start( "busy", "SELECT 1" ); } );
       TEST_ASSERT( local.poll() );
       inactive( local );
-      TEST_ASSERT( !c.flush() );
+      TEST_ASSERT( c.try_flush() );
       TEST_ASSERT( c.direct()->commit_start().poll() );
       const auto copy = complete_attempt( c.transaction_start() );
       copy->send( "COPY (SELECT 1) TO STDOUT" );

@@ -195,7 +195,7 @@ namespace tao::pq
                   throw connection_error( "connection closed during prepared statement command" );
                }
                if( m_write ) {
-                  m_write = c.flush_impl( m_result.get() );
+                  m_write = !c.try_flush_impl( m_result.get() );
                }
                if( !advance() ) {
                   c.consume_input_impl( m_result.get() );

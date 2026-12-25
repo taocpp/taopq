@@ -239,7 +239,7 @@ namespace tao::pq
       void exit_pipeline_mode();
       void send_flush_request();
       void pipeline_sync();
-      auto flush() -> bool;
+      auto try_flush() -> bool;
 
       [[nodiscard]] auto make_cancel_handle() -> cancel_handle;
 
@@ -1229,7 +1229,7 @@ This restriction also covers the input step of `read_and_dispatch_notifications(
 * You cannot change result or pipeline modes, request a pipeline flush, synchronize a pipeline, perform COPY transfers or operate on large objects.
 * `listen()`, `unlisten()` and `notify()` are commands.
 * `quote_identifier()` is also restricted during delivery on the same connection.
-* `consume_input()`, `flush()` and `is_busy()` are also restricted. Because libpq can process buffered input when checking readiness, `is_busy()` is no longer `noexcept`.
+* `consume_input()`, `try_flush()` and `is_busy()` are also restricted. Because libpq can process buffered input when checking readiness, `is_busy()` is no longer `noexcept`.
 
 You can inspect connection status, change notification handlers and retrieve a saved handler exception.
 Use another connection for database work or defer it until delivery returns.
@@ -1352,7 +1352,7 @@ Keeping a completed prepared statement attempt, transaction attempt or COPY hand
 See each operation's documentation for abandonment and recovery, especially [commit outcomes](Transaction.md#ownership-and-recovery).
 
 **Migration.** Replace attempt-level `socket()` and `wait_for_write()` with `interest()`. For connection and cancellation attempts, move the first `poll()` ahead of the first wait.
-Manual queries and pipelines still use `connection::socket()`, `flush()`, `consume_input()` and `try_get_result()`.
+Manual queries and pipelines still use `connection::socket()`, `try_flush()`, `consume_input()` and `try_get_result()`.
 `connection::socket()` returns a borrowed descriptor owned by libpq. It throws `tao::pq::connection_error` if no descriptor is available, including after closure.
 
 ### Readiness and event triggering
@@ -1427,7 +1427,7 @@ Each operation starts ready. Give every ready operation one turn, then rebuild t
 | Outcome of one step | Next turn |
 |---|---|
 | An attempt is pending | Copy its current `interest()`, including the descriptor. Resume on either requested event, error or hangup. |
-| A manual query needs I/O | Watch for input and, if `flush()` reports pending output, also for writable space. Call `consume_input()` on delivery. |
+| A manual query needs I/O | Watch for input and, if `try_flush()` returns `false`, also for writable space. Call `consume_input()` on delivery. |
 | The processing budget is exhausted | Keep the operation ready. Check the other sockets with a zero timeout before continuing locally. |
 | Work completes or fails | Remove the registration before releasing the operation and its owners. |
 
@@ -1445,16 +1445,20 @@ A [pool checkout](Connection-Pool.md#nonblocking-checkout) can complete on the f
 
 ### Driving a query
 
+`connection::try_flush()` tries to write buffered client output without waiting for socket readiness.
+It returns `true` when the output buffer is empty, including when it was already empty. It returns `false` while output remains buffered.
+An empty buffer does not confirm that PostgreSQL received, executed or committed a command.
+
 1. Obtain a connection, optionally through [nonblocking connection establishment](#nonblocking-connection-establishment). Keep the connection and transaction alive for the entire query.
 2. Call `tr->send(...)` once. Advance immediately, before waiting for a socket event.
-3. Call `connection->flush()`. Its return value tells you whether output remains buffered. Try [`tr->try_get_result()`](Transaction.md#nonblocking-result-retrieval) even if no socket event has fired.
+3. Call `connection->try_flush()`. Try [`tr->try_get_result()`](Transaction.md#nonblocking-result-retrieval) even if no socket event has fired.
 4. If more input is needed, watch for **reading at all times** and **writing only while output remains**. When readable, call `consume_input()` before advancing again. When writable, advance again to retry the flush.
 5. Process each result. Stop when you have consumed the full response or all expected pipeline groups. If you expect more results, try the buffered input again before waiting.
 
 PostgreSQL may need to send data before it can read the rest of a query. Watching exclusively for writing can stall both ends.
 Remove write interest once the output buffer is empty to avoid a busy loop. See [libpq's asynchronous command interface](https://www.postgresql.org/docs/17/libpq-async.html).
 
-If libpq reports a [transport failure](Error-Handling.md#transport-failures) during `flush()` or `consume_input()`, taoPQ invalidates the connection before the exception reaches you.
+If libpq reports a [transport failure](Error-Handling.md#transport-failures) during `try_flush()` or `consume_input()`, taoPQ invalidates the connection before the exception reaches you.
 Remove socket registrations and release the failed connection. Its `underlying_raw_ptr()` is now null. Calling either method on a closed connection throws `tao::pq::connection_error` without invoking libpq.
 
 For an ordinary, non-streaming query, a readiness callback can use a function like this. Pass `readable = false` for the initial call and for write-only events.
@@ -1468,12 +1472,14 @@ auto advance( tao::pq::transaction& tr, bool readable, bool& watch_write )
    if( readable ) {
       c->consume_input();
    }
-   watch_write = c->flush();
+   watch_write = !c->try_flush();
    return tr.try_get_result();
 }
 ```
 
 For a [stream](Transaction.md#streaming-query-results) or [pipeline](Transaction.md#pipeline-mode), follow the [buffered data and fairness rules](#buffered-data-and-fairness) after each result.
+
+**Migration.** `try_flush()` replaces `flush()` and reverses its return value. Change `watch_write = c->flush();` to `watch_write = !c->try_flush();`. Renaming alone reverses when the event loop watches for writes.
 
 ### Notifications and deadlines
 
@@ -1563,7 +1569,7 @@ The restriction follows the connection through its transactions, pipelines, COPY
 
 * You can inspect status, metadata and the socket, change timeouts, replace log or message handlers, retrieve saved exceptions and mark a checkout for discard.
 * You cannot send commands, retrieve results, finish or start a transaction, change result or pipeline modes, perform COPY or large object transfers, or process input or notifications.
-  This includes `close()`, `try_get_result()`, `is_busy()`, `flush()`, `quote_identifier()` and `make_cancel_handle()`. You can still dispatch a previously created [cancellation handle](#query-cancellation).
+  This includes `close()`, `try_get_result()`, `is_busy()`, `try_flush()`, `quote_identifier()` and `make_cancel_handle()`. You can still dispatch a previously created [cancellation handle](#query-cancellation).
 * Use another connection for independent database work. The guard applies even when a callback on that second connection calls back into the first.
   Pool initialization can still run SQL on the new connection. Follow the [pool callback ownership rules](Connection-Pool.md#callback-ownership).
 
@@ -1604,7 +1610,7 @@ Each operation keeps a shared pointer to the logger it started with. Replacing o
 
 taoPQ catches and discards any exception thrown by an individual logging callback. The database operation continues, later callbacks still run, and database errors reach the caller as usual. This also applies during destructor cleanup. If your application needs to report logging failures, handle them inside the callback.
 
-**Migration.** Recursive `is_busy()` and `flush()` calls on the observed connection now throw `std::logic_error` under the [callback reentrancy rules](#callback-reentrancy).
+**Migration.** Recursive `is_busy()` and `try_flush()` calls on the observed connection now throw `std::logic_error` under the [callback reentrancy rules](#callback-reentrancy).
 Use the result supplied to `is_busy.result` or `flush.result` instead.
 A shared logger can still observe the same event on a different connection. taoPQ skips recursive invocation of the same logging callback on the same object and thread. For pool lifecycle callbacks the observed object is the pool.
 
@@ -1664,6 +1670,7 @@ Repeated manual entry or exit that has no effect, conflicting ownership changes 
 
 When a pending response prevents query submission, prepared statement management or pipeline entry, taoPQ rejects the operation before invoking the corresponding libpq logging callbacks.
 
+`connection.flush.result` receives the native `PQflush` status. A status of `0` means the output buffer is empty, `1` means output remains and `-1` indicates failure.
 On a native I/O failure, `flush.result` receives `-1` or `consume_input.result` receives `0` before `connection.invalidated` runs. Repeated cleanup does not emit another invalidation.
 
 A successful `send_prepare.result`, `send_describe_prepared.result`, `send_close_prepared.result` or `cancel.result` means libpq sent the request. The server's response arrives separately through `get_result.result`. Executing a prepared statement triggers `send_query_prepared`.
