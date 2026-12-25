@@ -206,8 +206,6 @@ namespace tao::pq
       [[nodiscard]] auto at( const std::size_t row ) const& -> pq::row;
 
       auto get( std::size_t, std::size_t ) const&& -> const char* = delete;
-      auto operator[]( std::size_t ) const&& -> pq::row = delete;
-      auto at( std::size_t ) const&& -> pq::row = delete;
 
       template< result_type T >
       [[nodiscard]] auto as() const& -> T

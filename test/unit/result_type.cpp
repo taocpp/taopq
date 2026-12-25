@@ -486,9 +486,13 @@ consteval auto check_result_lifetime() -> bool
    static_assert( requires { std::declval< R >().crend(); } == lvalue );
    static_assert( requires { std::declval< R >().get( 0, 0 ); } == lvalue );
    static_assert( requires { std::declval< R >().underlying_raw_ptr(); } == lvalue );
-   static_assert( requires { std::declval< R >().at( 0 ); } == lvalue );
-   static_assert( requires { std::declval< R >()[ 0 ]; } == lvalue );
-   static_assert( requires { std::declval< R >()[ 0 ][ 0 ].view(); } == lvalue );
+   static_assert( requires {
+      { std::declval< R >().at( 0 ) } -> std::same_as< tao::pq::row >;
+      { std::declval< R >()[ 0 ] } -> std::same_as< tao::pq::row >;
+      { std::declval< R >().at( 0 ).template as< int >() } -> std::same_as< int >;
+      { std::declval< R >()[ 0 ].at( "name" ).template as< std::string >() } -> std::same_as< std::string >;
+      { std::declval< R >()[ 0 ][ 0 ].view() } -> std::same_as< std::string_view >;
+   } );
    static_assert( requires {
       { std::declval< R >().command_tag() } -> std::same_as< std::string >;
       { std::declval< R >().type( 0 ) } -> std::same_as< tao::pq::oid >;

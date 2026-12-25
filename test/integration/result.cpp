@@ -78,6 +78,19 @@ namespace
       TEST_ASSERT( !row[ 1 ].template optional< int >() );
    }
 
+   void check_temporary_results( tao::pq::connection& connection )
+   {
+      const auto id = connection.execute( "SELECT 1, 42" )[ 0 ][ 1 ].as< int >();
+      const auto name = connection.execute( "SELECT 'Ada' AS name" ).at( 0 ).at( "name" ).as< std::string >();
+      TEST_ASSERT( id == 42 && name == "Ada" );
+      TEST_ASSERT( connection.execute( "SELECT NULL" )[ 0 ][ 0 ].is_null() );
+      TEST_ASSERT( !connection.execute( "SELECT NULL" ).at( 0 ).optional< int >() );
+      TEST_ASSERT( connection.execute( "SELECT 'Ada'" )[ 0 ][ 0 ].view() == "Ada" );
+      check_exception< std::out_of_range >( [ & ] { return connection.execute( "SELECT 1" ).at( 1 ).as< int >(); } );
+      check_exception< std::out_of_range >( [ & ] { return connection.execute( "SELECT 1" )[ 0 ].at( 1 ).as< int >(); } );
+      check_exception< tao::pq::conversion_error >( [ & ] { return connection.execute( "SELECT 'bad'" )[ 0 ][ 0 ].as< int >(); } );
+   }
+
    void check_empty_results( tao::pq::connection& connection )
    {
       const auto one = connection.execute( "SELECT 1 WHERE FALSE" );
@@ -352,6 +365,7 @@ namespace
    {
       check_native_ownership();
       const auto connection = tao::pq::connection::create( tao::pq::internal::test_database() );
+      check_temporary_results( *connection );
       check_empty_results( *connection );
       check_containers( *connection );
       check_assertions( *connection );

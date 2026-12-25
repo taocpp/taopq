@@ -103,24 +103,31 @@ current = connection->execute( "SELECT 'Grace'" );
 
 ## Temporary results and borrowing
 
-You can inspect a temporary result or convert it directly to a [self-contained value](Result-Type-Conversion.md#self-contained-and-borrowed-results).
-To borrow data, give the result a name and keep it alive while using the borrowed values.
+You can use `operator[]` and `at()` on a temporary result to inspect a field or convert it to a [self-contained value](Result-Type-Conversion.md#self-contained-and-borrowed-results).
+Finish using borrowed data within the same full expression. In the following declarations the temporary result is destroyed at the semicolon.
 
 ```c++
-const auto name = connection->execute( "SELECT 'Ada'" ).as< std::string >();
+const auto name = connection->execute( "SELECT 'Ada' AS name" ).at( 0 ).at( "name" ).as< std::string >();
+const bool matches = connection->execute( "SELECT 'Ada'" )[ 0 ][ 0 ].view() == "Ada";
 
+// These compile, but both would dangle after the semicolon.
+// const auto row = connection->execute( "SELECT 'Ada'" )[ 0 ];
+// const auto text = connection->execute( "SELECT 'Ada'" )[ 0 ][ 0 ].view();
+```
+
+Saving a row, field, slice or view does not extend the result's lifetime. To use one later, give the result a name.
+
+```c++
 const auto rows = connection->execute( "VALUES ('Ada'), ('Grace')" );
 const auto first = rows.at( 0 ).as< std::string_view >();
 const auto names = rows.vector< std::string_view >();
 ```
 
-The compiler rejects `connection->execute( sql ).as< std::string_view >()` because the view would borrow storage from a temporary.
+The compiler rejects direct conversions such as `connection->execute( sql ).as< std::string_view >()`.
 The same restriction covers borrowed elements in optionals, pairs, tuples, aggregates and containers, including map keys and values.
-
-Calling `get()`, `underlying_raw_ptr()`, `at()`, `operator[]`, `iter<T>()` or any iterator accessor directly on a result requires an lvalue.
-This also rules out `connection->execute( sql )[ 0 ][ 0 ].as< int >()`, even though the final integer owns its value.
-For a query returning exactly one row and one column, use `connection->execute( sql ).as< int >()`.
-To select a particular row or field, store the result first. All restrictions also apply to `std::move( rows )`.
+Once you select a row or field, its conversion methods cannot tell whether the result was a temporary.
+Calling `get()`, `underlying_raw_ptr()`, `iter<T>()` or any iterator accessor directly on a result requires an lvalue.
+The same restrictions apply to `std::move( rows )`.
 
 A range-based loop keeps the result alive through the loop. Copy any data you want to keep afterwards.
 

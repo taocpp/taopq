@@ -137,7 +137,8 @@ A conversion is *self-contained* if its return value remains valid after the inp
 For example, `std::string` copies the text, while `std::string_view` and `const char*` borrow it.
 Keep the query result alive and [unchanged](Result.md#copying-moving-and-assigning-results) for as long as you use any borrowed values, including those inside a container.
 Custom conversion code must also leave the result in place while reading it, even if it has a mutable reference to the same object.
-[Temporary results](Result.md#temporary-results-and-borrowing) require self-contained conversions. For container methods such as `vector()` and `map()`, this applies to the container's `value_type`.
+Conversions called directly on [temporary results](Result.md#temporary-results-and-borrowing) require self-contained values. For container methods such as `vector()` and `map()`, this applies to the container's `value_type`.
+You can also select a row or field with `operator[]` or `at()`. Conversions through that row or field can borrow data, so use any borrowed value before the full expression ends.
 [Typed iteration](Result.md#typed-iteration) always requires a named result because the view borrows it for later conversions, even when each converted value is self-contained.
 
 ```c++
@@ -366,7 +367,7 @@ Never retain references to temporary arguments created during conversion.
 If the above custom data type registration via `from_taopq()` is somehow not sufficient, you can specialize the `tao::pq::result_traits` class template.
 For a single field, implement `from( const char* )` to convert a non-null, zero-terminated value.
 A specialization without a `self_contained` member defaults to borrowed.
-If your existing specialization produces independent values, add `static constexpr bool self_contained = true;` to use it with temporary query results, SQL array elements or COPY collections.
+If your existing specialization produces independent values, add `static constexpr bool self_contained = true;` to use it for direct conversions on temporary query results, SQL array elements or COPY collections.
 
 ```c++
 struct label
