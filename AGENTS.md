@@ -58,14 +58,36 @@ greater weight, but avoid disproportionate sacrifices for marginal gains.
   submission, while awaiting confirmation and after confirmation.
   Preserve confirmed outcomes and original diagnostics if cleanup fails.
 
-## API Design and Defensive Programming
+## Public API Design
 
-- Make correct use natural. Avoid restricting legitimate uses solely
-  to prevent misuse.
+- Make correct use natural and easy to discover. Follow established C++
+  and PostgreSQL conventions where their semantics apply. Count preconditions,
+  special cases and implicit dependencies as API complexity.
+- Give equivalent operations consistent names, argument order, ownership
+  rules, results and error behavior. Preserve meaningful differences
+  between abstractions. Avoid adding features solely for symmetry.
+- Add convenience APIs when they substantially improve clarity, safety
+  or discoverability in common use cases.
+- Keep each overload set, including constrained variants, focused on one
+  logical operation. Make intent and argument roles clear at the call site.
+  Choose predictable defaults or require an explicit choice.
+- Use types to express meaningful distinctions and invariants. Prefer
+  explicit conversions when implicit ones could surprise callers.
 - Follow C++ conventions for ownership, lifetimes and invalidation.
   Prefer borrowing during a call and owning retained data.
-- Keep related APIs consistent and implementation details private. Count
-  preconditions, special cases and implicit dependencies as API complexity.
+- Convey ownership through return types. Use `[[nodiscard]]` when ignoring
+  a result is likely to be a mistake.
+- Preserve distinctions callers need to act on, including absence, empty
+  values, SQL NULL, pending work, failure and unknown outcomes.
+- Make blocking, database interaction, state changes and data consumption
+  predictable from the interface and its contract.
+- Constrain templates to intended inputs and require only the operations
+  they need. Make customization rules predictable and keep implementation
+  details private.
+
+## Defensive Programming
+
+- Avoid restricting legitimate uses solely to prevent misuse.
 - Set reasonable preconditions and assume callers respect borrowing,
   lifetime, aliasing, callback and thread-safety requirements. Callers
   remain responsible even when the library diagnoses violations.
@@ -99,8 +121,7 @@ greater weight, but avoid disproportionate sacrifices for marginal gains.
   algorithms and data structures. Avoid needless allocations, copies and
   database round trips. Measure before adding complexity for performance.
 - Keep public headers self-contained and include dependencies directly.
-  Require only the operations templates need. Preserve value categories
-  and exception specifications where relevant.
+  Preserve value categories and exception specifications where relevant.
 - Follow [doc/Requirements.md](doc/Requirements.md). Distinguish language
   and standard library support, and build-time libpq, runtime libpq and
   server capabilities. Avoid assumptions about data representation or locale.
@@ -151,6 +172,8 @@ greater weight, but avoid disproportionate sacrifices for marginal gains.
   to plan focused reviews. Keep each review within the requested area.
 - Check contracts, call sites and tests. Explain how each defect arises
   and its observable consequences. State uncertainties and assumptions.
+- Compare significant API alternatives using representative client code,
+  including common operations, composition and relevant failure paths.
 - Distinguish defects from documented limitations and design preferences.
   Check whether the library caused invalidation or the caller violated
   a documented lifetime requirement.
