@@ -172,7 +172,7 @@ greater weight, but avoid disproportionate sacrifices for marginal gains.
 - Prefer reliable feature detection. Isolate workarounds, document when
   they can be removed and remove them when obsolete.
 
-## Testing and Documentation
+## Testing
 
 - Test new behavior, boundaries and failure paths. Add focused regression
   tests for fixes and verify they reproduce the original defect where practical.
@@ -183,11 +183,38 @@ greater weight, but avoid disproportionate sacrifices for marginal gains.
 - Use compile-time tests for constraints and other static guarantees.
   Exercise representative template instantiations. Use PostgreSQL integration
   tests when database behavior matters.
-- Keep contracts simple, consistent and precise enough for humans and AI
-  assistants to check client code without consulting the implementation.
-- Update documentation with public behavior changes. Specify whether APIs
-  borrow, copy or consume arguments, what invalidates views and references,
-  exception guarantees and limitations.
+
+## Documentation
+
+- Orient readers in introductions. Teach recommended usage step by step
+  in tutorials. Use how-to guides for specific tasks and explanations for
+  concepts and design choices. Keep migration and contributor guidance
+  separate from current usage.
+- Make the API reference authoritative and complete. Keep contracts simple,
+  consistent and precise enough for humans and AI assistants to check client
+  code without consulting the implementation.
+- Group related operations. Cover relevant inputs, defaults, preconditions,
+  results, side effects, blocking, availability and limitations.
+- State which arguments APIs borrow, copy, retain or consume. Specify how
+  long borrows last and what invalidates views and references.
+- Explain how APIs interact while work is pending and on completion,
+  cancellation or abandonment. Cover exception guarantees, what remains
+  usable after failure and how to recover.
+- Explain shared rules once, link to them and state exceptions locally.
+  Distinguish taoPQ guarantees from implementation details and behavior
+  provided by PostgreSQL or libpq.
+- Prefer short, active sentences with explicit subjects. Use established
+  technical terms consistently. Avoid idioms and ambiguous references.
+- Use `must` and `must not` for requirements and prohibitions, `should` for
+  recommendations, `may` for permission, `can` for capability and `might` for
+  possibility. State guarantees in the present tense.
+- Give one instruction per step where practical. Put conditions and warnings
+  before the action. Explain important restrictions and the consequences
+  of ignoring them.
+- Show recommended APIs in realistic examples that are safe to run under
+  the stated prerequisites. Mark incomplete snippets and intentional misuse.
+  Link to complete, tested examples for complex workflows and recovery.
+- Update affected documentation and examples alongside public behavior changes.
 
 ## Verification
 
@@ -196,12 +223,17 @@ greater weight, but avoid disproportionate sacrifices for marginal gains.
   changes where practical.
 - Check formatting and warnings. Test changed public headers independently
   and use relevant sanitizers for lifetime, memory or concurrency changes.
+- Check documented signatures, defaults and behavior against public headers
+  and tests. Verify links and navigation. Check snippets in context and
+  compile and run complete examples where practical.
 - Report checks run, results, relevant omissions, limitations and unverified
   assumptions. Distinguish new failures and static analysis findings from
   the baseline.
 
 ## Compatibility
 
+- Review changes to documented requirements and guarantees as public
+  contract changes, even when the implementation stays the same.
 - Before 1.0, prefer correcting design and API issues over compatibility.
   Reconsider requirements and interfaces before committing to them long term.
 - From 1.0 onwards, preserve documented public API and behavior within
@@ -231,6 +263,9 @@ greater weight, but avoid disproportionate sacrifices for marginal gains.
   do not establish an improvement.
 - Preserve observable behavior and guarantees when refactoring. Review
   and verify refactorings independently of fixes and design changes.
+- Review documentation structure and coverage before individual pages.
+  Check that callers can find guidance by task and API name. Reconsider
+  APIs that require extensive explanation for simple tasks.
 - For reviews and design proposals, leave files unchanged unless explicitly
   asked to edit them.
 - Discuss significant design decisions before implementation. Stay within
