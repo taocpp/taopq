@@ -163,6 +163,19 @@ namespace
    static_assert( !std::ranges::borrowed_range< typed_view > );
    static_assert( std::same_as< std::ranges::range_reference_t< const typed_view >, std::tuple< int, std::string_view > > );
 
+   static_assert( !can_iterate< pq::table_reader& > );
+   static_assert( !can_iterate< pq::table_reader&, example::unsupported > );
+   static_assert( !can_iterate< pq::table_reader&, int, example::unsupported > );
+   static_assert( !can_iterate< pq::nonblocking_table_reader&, int > );
+
+   using copy_view = decltype( std::declval< pq::table_reader& >().iter< int, std::string_view >() );
+   static_assert( std::ranges::view< copy_view > );
+   static_assert( std::ranges::input_range< const copy_view > );
+   static_assert( !std::ranges::forward_range< copy_view > );
+   static_assert( !std::ranges::sized_range< copy_view > );
+   static_assert( !std::ranges::borrowed_range< copy_view > );
+   static_assert( std::same_as< std::ranges::range_reference_t< const copy_view >, std::tuple< int, std::string_view > > );
+
    template< typename Exception >
    void expect( const auto& operation )
    {
@@ -247,9 +260,76 @@ namespace
       TEST_ASSERT( numbers.front() == 1 );
    }
 
+   void check_typed_copy( pq::connection& c )
+   {
+      constexpr auto users = "COPY (VALUES (1, 'Ada'), (2, 'Grace') ORDER BY 1) TO STDOUT";
+      {
+         pq::table_reader reader( c.direct(), users );
+         const auto rows = reader.iter< int, std::string_view >();
+         TEST_ASSERT( !reader.has_row() );
+         const auto [ id, name ] = *rows.begin();
+         TEST_ASSERT( id == 1 && name == "Ada" && name.data() == reader.row().get( 1 ) );
+         // Every begin() reads the next row, even through a different view.
+         const auto people = reader.iter< example::user >();
+         const auto person = *people.begin();
+         TEST_ASSERT( rows.begin() == rows.end() );
+         TEST_ASSERT( person.id == 2 && person.name == "Grace" );
+      }
+      {
+         pq::table_reader reader( c.direct(), "COPY (VALUES ('1'), ('reject'), ('3')) TO STDOUT" );
+         example::counted::conversions = 0;
+         const auto values = reader.iter< example::counted >();
+         auto it = values.begin();
+         TEST_ASSERT( reader.has_row() && example::counted::conversions == 0 );
+         TEST_ASSERT( *( *it ).value == 1 );
+         TEST_ASSERT( *( *it ).value == 1 && example::counted::conversions == 2 );
+         ++it;
+         TEST_ASSERT( example::counted::conversions == 2 );
+         expect< std::invalid_argument >( [ & ] { return *it; } );
+         TEST_ASSERT( reader.row().as< std::string_view >() == "reject" );
+         ++it;
+         TEST_ASSERT( *( *it ).value == 3 && example::counted::conversions == 4 );
+         TEST_ASSERT( ++it == values.end() );
+      }
+      {
+         pq::table_reader reader( c.direct(), "COPY (VALUES (NULL::int), (42)) TO STDOUT" );
+         const auto numbers = reader.iter< int >();
+         auto it = numbers.begin();
+         expect< pq::conversion_error >( [ & ] { return *it; } );
+         TEST_ASSERT( !reader.row().as< std::optional< int > >() );
+         const auto remaining = reader.iter< std::optional< int > >();
+         TEST_ASSERT( *remaining.begin() == 42 );
+         reader.cancel();
+         TEST_ASSERT( remaining.begin() == remaining.end() );
+      }
+      {
+         pq::table_reader reader( c.direct(), users );
+         pq::parameter< 4 > params;
+         params.bind_range( reader.iter< int, std::string_view >() );
+         TEST_ASSERT( c.execute( "SELECT $1::int = 1 AND $2::text = 'Ada' AND $3::int = 2 AND $4::text = 'Grace'", params ).as< bool >() );
+      }
+      {
+         pq::table_reader reader( c.direct(), "COPY (SELECT generate_series(1, 5)) TO STDOUT" );
+         const auto squares = pq::as_array( reader.iter< int >()
+                                            | std::views::filter( []( const int n ) { return n % 2 == 0; } )
+                                            | std::views::transform( []( const int n ) { return n * n; } ) );
+         TEST_ASSERT( c.execute( "SELECT $1::int[]", squares ).as< std::vector< int > >() == std::vector< int >{ 4, 16 } );
+      }
+   }
+
    void check_copy_views( pq::connection& c )
    {
       constexpr auto sql = "COPY (SELECT generate_series(1, 4)) TO STDOUT";
+      {
+         pq::table_reader reader( c.direct(), sql );
+         const auto values = reader.iter< int >();
+         auto none = values | std::views::take( 0 );
+         TEST_ASSERT( none.begin() == none.end() );
+         TEST_ASSERT( reader.row().as< int >() == 1 );
+         TEST_ASSERT( std::ranges::equal( values | std::views::take( 2 ), std::array{ 2, 3 } ) );
+         TEST_ASSERT( reader.row().as< int >() == 4 );
+         TEST_ASSERT( values.begin() == values.end() );
+      }
       {
          pq::table_reader reader( c.direct(), sql );
          auto none = reader | std::views::take( 0 );
@@ -354,6 +434,7 @@ namespace
       const auto c = pq::connection::create( pq::internal::test_database() );
       check_typed_views( *c );
       check_lazy_conversion( *c );
+      check_typed_copy( *c );
       check_copy_views( *c );
       const auto empty = c->execute( "SELECT 1 WHERE FALSE" );
       TEST_ASSERT( empty.rbegin() == empty.rend() );

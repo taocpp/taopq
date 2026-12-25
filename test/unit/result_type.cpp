@@ -551,6 +551,8 @@ consteval auto check_reader_lifetime() -> bool
    static_assert( requires { std::declval< R >().row(); } == ( lvalue && writable ) );
    static_assert( requires { std::declval< R >().begin(); } == ( lvalue && writable ) );
    static_assert( requires { std::declval< R >().cbegin(); } == ( lvalue && writable ) );
+   static_assert( requires { std::declval< R >().template iter< int >(); } == ( lvalue && writable ) );
+   static_assert( requires { std::declval< R >().template iter< int, std::string_view >(); } == ( lvalue && writable ) );
    static_assert( requires { std::declval< R >().columns(); } );
    static_assert( requires { std::declval< R >().has_row(); } );
    static_assert( requires { std::declval< R >().end(); } == writable );
@@ -598,6 +600,8 @@ consteval auto check_query_only() -> bool
    static_assert( !requires( const table_row& r ) { r.optional< T >( 0 ); } );
    static_assert( !requires( const table_row& r ) { r.pair< int, T >(); } );
    static_assert( !requires( const table_row& r ) { r.tuple< T >(); } );
+   static_assert( !requires( table_reader& reader ) { reader.iter< T >(); } );
+   static_assert( !requires( table_reader& reader ) { reader.iter< int, T >(); } );
    static_assert( can_collect< result, T > && can_vector< result, T > );
    static_assert( !can_collect< table_reader, T > && !can_vector< table_reader, T > );
    static_assert( !can_copy_map< int, T > );

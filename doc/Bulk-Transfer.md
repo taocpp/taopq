@@ -2,7 +2,7 @@
 
 Use `tao::pq::table_writer` to send rows with `COPY FROM STDIN` and `tao::pq::table_reader` to receive rows with `COPY TO STDOUT`.
 
-For iteration, see [range adaptors and COPY consumption](#range-adaptors-and-copy-consumption). For event loops, see [Nonblocking COPY](#nonblocking-copy).
+For iteration, see [typed COPY iteration](#typed-copy-iteration) and [range adaptors and COPY consumption](#range-adaptors-and-copy-consumption). For event loops, see [Nonblocking COPY](#nonblocking-copy).
 
 Both constructors accept [SQL text](Statement.md#statement-types) or [prepared identifiers](Statement.md#prepared-statements) and require the current transaction.
 You can release the statement buffer as soon as the constructor returns, even if the transfer is still in progress.
@@ -146,7 +146,7 @@ Both blocking and nonblocking readers use `table_row` and `table_field`. Each [r
 The blocking reader's `as_container<C>()`, `vector()` and `map()` use the same [container requirements](Result.md#container-conversions) as ordinary results and additionally require a [self-contained](Result-Type-Conversion.md#self-contained-and-borrowed-results) element type.
 For example, use `reader.vector< std::string >()` to collect a single text column.
 The compiler rejects `reader.vector< std::string_view >()` because advancing the reader would invalidate the stored views.
-To avoid copies, use `row.as< std::string_view >()` inside the loop and finish using the view before the next read.
+To avoid copies, use [`reader.iter< std::string_view >()`](#typed-copy-iteration) or `row.as< std::string_view >()` and finish using each view before the next read.
 
 Use `as_container<C>()` for other containers. For example, a multimap keeps all the names for each age.
 
@@ -168,6 +168,36 @@ Like `row`, `table_row` models `std::ranges::view` and `std::ranges::borrowed_ra
 Each field and field iterator copies the row or slice view, so it survives destruction or reassignment of that view.
 The copies still borrow the current COPY buffer. All row and field views and field iterators expire when the reader reads again, cancels the transfer or is destroyed.
 
+### Typed COPY iteration
+
+Use `reader.iter<T>()` on a named, non-const blocking reader to convert each row on demand.
+As with [`result::iter()`](Result.md#typed-iteration), `iter<T, U, ...>()` is shorthand for `iter<std::tuple<T, U, ...>>()`.
+The complete type must support [`table_row::as<T>()`](Result-Type-Conversion.md#checking-conversion-support). A single type can consume several columns.
+
+```c++
+tao::pq::table_reader reader( connection->direct(), "COPY (VALUES (1, 'Ada'), (2, 'Grace')) TO STDOUT" );
+for( const auto& [ id, name ] : reader.iter< int, std::string_view >() ) {
+   std::cout << id << ' ' << name << '\n';
+}
+```
+
+`iter()` checks the format and column count immediately without reading or converting a row.
+During binary COPY, `iter()` throws `std::logic_error` before checking the column count.
+A column count mismatch throws `tao::pq::result_error`, even for an empty stream or after completion or cancellation.
+Either failure leaves the reader and any current row unchanged.
+
+The returned transform view is a single-pass input range. Keep the reader alive for the view and keep the view alive for its iterators.
+A range-based loop keeps the temporary view alive through the loop.
+
+* Each call to `begin()` and each increment fetches the next unread row and can block or throw. All views share the same stream.
+* Dereferencing calls `table_row::as<T>()` and returns the converted object by value. Repeated dereferencing repeats conversion.
+  If conversion throws, the exception propagates and the parsed row remains available. Inspect it with `reader.row()`, retry conversion or advance. See [recovering from read errors](#recovering-from-read-errors).
+* Reaching the end completes COPY. Breaking out of the loop or destroying the view leaves the reader where it is. [Finish the transfer](#finishing-a-transfer) before reusing the connection.
+
+**Borrowed values expire on the next read, cancellation or reader destruction.** This includes views inside tuples and custom types.
+Collecting `reader.iter<std::string_view>()` with `std::ranges::to<std::vector>()` leaves expired views.
+Use `reader.vector<std::string>()` to retain the strings or `reader.iter<std::string>()` to transform owning values before collection.
+
 ### Range adaptors and COPY consumption
 
 Unlike a [query result](Result.md#ranges-and-views), a blocking reader fetches data as you iterate.
@@ -181,9 +211,7 @@ See [finishing a transfer](#finishing-a-transfer) before reusing the connection.
 
 ```c++
 tao::pq::table_reader reader( connection->direct(), "COPY (VALUES ('a,b'), ('NULL')) TO STDOUT" );
-const auto names = tao::pq::as_array( reader | std::views::transform( []( const tao::pq::table_row& row ) {
-   return row.as< std::string_view >();
-} ) );
+const auto names = tao::pq::as_array( reader.iter< std::string_view >() );
 const auto rows = connection->execute( "SELECT $1::text[]", names );
 ```
 
@@ -198,7 +226,7 @@ for( int i = 0; i < 2 && reader.get_row(); ++i ) {
 const auto rest = reader.vector< int >();          // 3, 4
 ```
 
-By comparison, a loop over `reader | std::views::take( 2 )` fetches the third row on its final increment.
+By comparison, a loop over `reader | std::views::take( 2 )` or `reader.iter<int>() | std::views::take( 2 )` fetches the third row on its final increment.
 With the same four rows and a fresh reader, the third row is still accessible through `row()`. The next read advances past it.
 
 ```c++
@@ -216,7 +244,7 @@ To limit the transfer itself, put `LIMIT` in the COPY query. If you stop early, 
 
 ### Temporary readers
 
-Give the reader a name before borrowing from it. Calls to `get_raw_data()`, `fields()`, `row()`, `begin()` and `cbegin()` require an lvalue reader.
+Give the reader a name before borrowing from it. Calls to `get_raw_data()`, `fields()`, `row()`, `iter<T>()`, `begin()` and `cbegin()` require an lvalue reader.
 The compiler rejects these calls on a temporary or on `std::move( reader )`. The empty iterators returned by `end()` and `cend()` are independent of the reader.
 
 For example, calling `table_reader( tr, sql ).get_raw_data()` would leave a view into a destroyed buffer.
@@ -607,7 +635,7 @@ Code that used `capacity()` on the former vector should use `reader.columns()` f
 
 ## Synopsis
 
-The synopsis omits `[[nodiscard]]` attributes and shows deduced return types explicitly. The [statement parameter limit](Statement.md#positional-parameters) applies to both constructors.
+The synopsis omits `[[nodiscard]]` attributes and shows deduced return types explicitly except for `iter()`. The [statement parameter limit](Statement.md#positional-parameters) applies to both constructors.
 
 ```c++
 namespace tao::pq
@@ -712,6 +740,10 @@ namespace tao::pq
 
       auto cbegin() & -> const_iterator;
       auto cend() noexcept -> const_iterator;
+
+      template< internal::result_type_for< table_row > T, internal::result_type_for< table_row >... Ts >
+         requires( sizeof...( Ts ) == 0 || internal::result_type_for< std::tuple< T, Ts... >, table_row > )
+      auto iter() &;  // Single-pass transform view.
 
       template< typename T >
          requires self_contained_result_type< typename T::value_type >

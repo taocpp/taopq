@@ -269,6 +269,16 @@ The call traverses the range once and captures each element before advancing. Te
 Passing `std::move(container)` alone does not move from the elements. An iterator that yields rvalues can transfer ownership, for example of a `std::string`.
 Keep the range valid throughout traversal and any borrowed element data valid until capture finishes.
 
+With [typed COPY iteration](Bulk-Transfer.md#typed-copy-iteration), `bind_range()` can block while reading rows.
+It captures each name before the next read invalidates the string view. If binding fails partway through COPY, [finish the transfer](Bulk-Transfer.md#finishing-a-transfer) before reusing the connection.
+
+```c++
+tao::pq::table_reader reader( connection->direct(), "COPY (VALUES (1, 'Ada'), (2, 'Grace') ORDER BY 1) TO STDOUT" );
+tao::pq::parameter< 4 > params;
+params.bind_range( reader.iter< int, std::string_view >() );
+const auto rows = connection->execute( "VALUES ($1::int, $2::text), ($3::int, $4::text)", params );
+```
+
 **Capacity and failure.** The limit counts SQL positions, including any previous bindings.
 
 * For a sized range, taoPQ checks the whole batch before converting any element.

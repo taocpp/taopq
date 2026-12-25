@@ -147,6 +147,16 @@ namespace
       callback = {};
       ++it;
       TEST_ASSERT( it == reader.end() );
+
+      tao::pq::table_reader typed( connection.direct(), "COPY (SELECT 1, 2) TO STDOUT" );
+      const auto pairs = typed.iter< converted_pair >();
+      auto current = pairs.begin();
+      callback = [ & ] { ++current; };
+      expect_exception< std::logic_error >( [ & ] { std::ignore = *current; } );
+      callback = [ & ] { check_nested_operations( typed, 2 ); };
+      TEST_ASSERT( ( *current ).sum == 3 );
+      callback = {};
+      TEST_ASSERT( ++current == pairs.end() );
    }
 
    void check_collection_callbacks( tao::pq::connection& connection )
@@ -400,13 +410,17 @@ namespace
       TEST_ASSERT( !std::get< 2 >( values ) );
    }
 
-   void check_collection_columns( tao::pq::connection& connection )
+   void check_reader_columns( tao::pq::connection& connection )
    {
       const auto tr = connection.direct();
       tao::pq::table_reader empty( tr, "COPY (SELECT 1, 2 WHERE FALSE) TO STDOUT" );
       expect_exception< tao::pq::result_error >( [ & ] { std::ignore = empty.as_container< std::list< int > >(); } );
       expect_exception< tao::pq::result_error >( [ & ] { std::ignore = empty.vector< int >(); } );
+      expect_exception< tao::pq::result_error >( [ & ] { std::ignore = empty.iter< int >(); } );
       TEST_ASSERT( empty.map< int, int >().empty() );
+      expect_exception< tao::pq::result_error >( [ & ] { std::ignore = empty.iter< int >(); } );
+      const auto values = empty.iter< int, int >();
+      TEST_ASSERT( values.begin() == values.end() );
       expect_exception< tao::pq::result_error >( [ & ] { std::ignore = empty.vector< int >(); } );
 
       tao::pq::table_reader reader( tr, "COPY (VALUES (1), (2)) TO STDOUT" );
@@ -415,6 +429,7 @@ namespace
       TEST_ASSERT( reader.get_row() );
       const auto first = reader.row().as< std::string_view >();
       expect_exception< tao::pq::result_error >( [ & ] { std::ignore = reader.map< int, int >(); } );
+      expect_exception< tao::pq::result_error >( [ & ] { std::ignore = reader.iter< int, int >(); } );
       TEST_ASSERT( reader.row().as< int >() == 1 );
       TEST_ASSERT( first == "1" );
       TEST_ASSERT( reader.vector< int >() == std::vector< int >{ 2 } );
@@ -427,6 +442,9 @@ namespace
       tao::pq::table_reader cancelled( tr, "COPY (SELECT 1) TO STDOUT" );
       cancelled.cancel();
       expect_exception< tao::pq::result_error >( [ & ] { std::ignore = cancelled.map< int, int >(); } );
+      expect_exception< tao::pq::result_error >( [ & ] { std::ignore = cancelled.iter< int, int >(); } );
+      const auto rest = cancelled.iter< int >();
+      TEST_ASSERT( rest.begin() == rest.end() );
       TEST_ASSERT( cancelled.vector< int >().empty() );
    }
 
@@ -450,6 +468,8 @@ namespace
       };
       reject( [ & ] { std::ignore = reader.get_row(); } );
       reject( [ & ] { std::ignore = reader.begin(); } );
+      reject( [ & ] { std::ignore = reader.iter< int >(); } );
+      reject( [ & ] { std::ignore = reader.iter< int, int >(); } );
       reject( [ & ] { std::ignore = reader.vector< int >(); } );
       reject( [ & ] { std::ignore = reader.map< int, int >(); } );
 
@@ -552,7 +572,7 @@ namespace
       check_poll_reentry( *connection );
       check_row_access( *connection );
       check_utf8_copy( *connection );
-      check_collection_columns( *connection );
+      check_reader_columns( *connection );
       check_binary_copy( *connection );
       check_parse_recovery( *connection );
       check_parse_and_cleanup_failure( *connection );

@@ -233,7 +233,8 @@ template< std::ranges::input_range R >  // array-serializable elements
 
 The function traverses the range once in iteration order and encodes each element before advancing.
 Keep the range valid during traversal and any borrowed element data valid until that element is encoded.
-Temporary ranges and [views into the current COPY row](Bulk-Transfer.md#range-adaptors-and-copy-consumption) are safe under these rules.
+Temporary ranges and [views into the current COPY row](Bulk-Transfer.md#typed-copy-iteration) are safe under these rules.
+For example, [`tao::pq::as_array( reader.iter< std::string_view >() )`](Bulk-Transfer.md#range-adaptors-and-copy-consumption) captures a single text column before each borrowed view expires.
 The function stores the complete array text without collecting the elements in an intermediate container.
 
 The result is a copyable, movable `tao::pq::array_parameter<Type>` that owns the text and retains no references to the input.

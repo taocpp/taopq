@@ -9,9 +9,11 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <ranges>
 #include <span>
 #include <stdexcept>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -24,6 +26,8 @@
 #include <tao/pq/internal/view_iterator.hpp>
 #include <tao/pq/nonblocking_copy.hpp>
 #include <tao/pq/parameter.hpp>
+#include <tao/pq/result_traits.hpp>
+#include <tao/pq/result_traits_tuple.hpp>
 #include <tao/pq/statement_type.hpp>
 #include <tao/pq/table_row.hpp>
 #include <tao/pq/transaction.hpp>
@@ -171,6 +175,20 @@ namespace tao::pq
       [[nodiscard]] auto cend() noexcept
       {
          return end();
+      }
+
+      template< internal::result_type_for< table_row > T, internal::result_type_for< table_row >... Ts >
+         requires( sizeof...( Ts ) == 0 || internal::result_type_for< std::tuple< T, Ts... >, table_row > )
+      [[nodiscard]] auto iter() &
+      {
+         if constexpr( sizeof...( Ts ) == 0 ) {
+            check_text_format();
+            internal::check_columns< T >( m_columns, "table_reader" );
+            return std::views::transform( *this, []( const table_row& r ) { return r.as< T >(); } );
+         }
+         else {
+            return iter< std::tuple< T, Ts... > >();
+         }
       }
 
       template< typename T >

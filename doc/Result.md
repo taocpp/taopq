@@ -422,6 +422,7 @@ Choose a range according to what you want to traverse and how long you need the 
 | `row` or a slice | Fields in any order | Keep the original result alive and unchanged. Field iterators can outlive the row or slice. |
 | [`result::iter<T...>()`](#typed-iteration) | Converted values on demand, in any order | Keep the result alive and unchanged. Iterators also need the typed view. |
 | [`table_reader`](Bulk-Transfer.md#range-adaptors-and-copy-consumption) | Single pass over COPY rows | Keep the reader alive. Starting or advancing iteration can block and invalidates the previous row. |
+| [`table_reader::iter<T...>()`](Bulk-Transfer.md#typed-copy-iteration) | Single pass with conversion on demand | Keep the reader and typed view alive for iterators. Finish using borrowed values before the next read. |
 | [`table_row`](Bulk-Transfer.md#reading-rows) or a slice | Fields of the current COPY row in any order | Finish using fields, iterators and borrowed values before the next read, cancellation or reader destruction. |
 
 Adapting a result with `std::views::take` or `std::views::drop` only selects among rows already received.
@@ -476,6 +477,7 @@ Use `std::ranges::distance` or subtract iterators for constant-time distances, a
 ### Typed iteration
 
 Use `iter<T>()` to read each row as a value of type `T`. With two or more types, `iter<T, U, ...>()` is shorthand for `iter<std::tuple<T, U, ...>>()`.
+For a blocking COPY stream, [`table_reader::iter()`](Bulk-Transfer.md#typed-copy-iteration) uses the same syntax. Starting or advancing that view reads from the stream and can block.
 
 ```c++
 const auto rows = connection->execute( "SELECT id, name, age FROM users ORDER BY id" );

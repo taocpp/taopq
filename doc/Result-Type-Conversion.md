@@ -442,6 +442,7 @@ static_assert( readable_from_copy< std::string_view > );  // Borrows the current
 
 The check includes the components of optionals, pairs, tuples, registered aggregates and arguments of both forms of `from_taopq()`.
 For example, wrapping a query-only conversion in `std::optional` still limits it to ordinary results.
+[`table_reader::iter<T>()`](Bulk-Transfer.md#typed-copy-iteration) accepts the same conversions as `table_row::as<T>()`, including values that borrow the current row.
 [Collecting COPY rows](Bulk-Transfer.md#reading-rows) additionally requires self-contained values.
 
 Constraints check declarations and the expressions used by taoPQ. They cannot verify arbitrary function bodies.

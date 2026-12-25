@@ -70,7 +70,7 @@ namespace
 
       // Each text view expires on the next read. Serialize it before advancing.
       pq::table_reader reader( c.direct(), "COPY (VALUES ('a,b'), ('NULL'), ('a\"b'), ('c\\d')) TO STDOUT" );
-      const auto names = pq::as_array( reader | std::views::transform( []( const pq::table_row& row ) { return row.as< std::string_view >(); } ) );
+      const auto names = pq::as_array( reader.iter< std::string_view >() );
       const std::vector< std::string > expected{ "a,b", "NULL", "a\"b", "c\\d" };
       TEST_ASSERT( c.execute( "SELECT $1::text[]", names ).as< std::vector< std::string > >() == expected );
       c.execute( "CREATE TEMP TABLE range_arrays (names text[])" );
