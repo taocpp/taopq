@@ -218,15 +218,16 @@ Keep ordinary arguments and their referenced data valid until conversion finishe
 If allocation, conversion or validation fails, `bind()` and `reset()` leave the destination unchanged and immediately reusable.
 An argument passed with `std::move` may already have been moved from. Side effects of user code on other objects persist.
 
-During conversion you can inspect or copy the destination and see its previous bindings.
+**Recursive mutation.** During conversion you can inspect or copy the destination and see its previous bindings.
 After success, the new bindings are visible before taoPQ releases the previous ones.
-While a list is being modified, attempting to modify it recursively or move from it throws `std::logic_error`.
-Self-assignment and calls to `bind()` or `bind_placeholders()` without arguments do nothing.
-Passing even an empty list as an argument still triggers the recursive mutation check. Keep the destination alive throughout the operation.
-These checks do not synchronize concurrent access.
+While modifying a list, do not recursively modify it, move from it or destroy it. This also applies to code that runs when old bindings are released.
 
-Default construction and same-capacity copy construction are `noexcept`. So are `bind()` and `bind_placeholders()` when called without arguments.
-Move construction, copy and move assignment and even `reset()` without arguments can throw to reject recursive mutation.
+During a binding or replacement with arguments, a recursive call to `bind()`, `bind_placeholder()`, `bind_placeholders()` or `reset()` on the same list with one or more arguments throws `std::logic_error`.
+Even an empty list counts as an argument. Assigning to the active list, moving from it or clearing it with `reset()` can trigger a debug assertion. These operations no longer throw to diagnose recursion.
+The checks do not synchronize concurrent access.
+
+Default construction, same-capacity copy and move construction and assignment, and calls to `bind()`, `bind_placeholders()` and `reset()` without arguments are `noexcept`.
+Self-assignment and zero-argument `bind()` and `bind_placeholders()` do nothing.
 
 ### Binding and generating placeholders
 

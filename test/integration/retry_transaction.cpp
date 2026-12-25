@@ -45,6 +45,7 @@ namespace
 
    static_assert( accepted< void( const handle& ) > );
    static_assert( accepted< result( const handle& ) > );
+   static_assert( accepted< parameter<>( const handle& ) > );
    static_assert( accepted< std::unique_ptr< int >( handle ) > );
    static_assert( !accepted< void() > );
    static_assert( !accepted< void( handle& ) > );
@@ -93,6 +94,11 @@ namespace
               TEST_ASSERT( e.sqlstate == ( attempt == 1 ? "40001" : "40P01" ) );
            } } );
       TEST_ASSERT( *value == 3 && attempts == 3 && retries == 2 );
+
+      const auto params = c.retry_transaction( []( const handle& tr ) {
+         return parameter<>( tr->execute( "SELECT 42" ).as< int >() );
+      } );
+      TEST_ASSERT( c.execute( "SELECT $1::int", params ).as< int >() == 42 );
 
       // Keeping a finished child must not keep the managed transaction alive.
       handle child;

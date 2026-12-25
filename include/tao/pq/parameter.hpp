@@ -6,6 +6,7 @@
 #define TAO_PQ_PARAMETER_HPP
 
 #include <array>
+#include <cassert>
 #include <concepts>
 #include <cstddef>
 #include <memory>
@@ -259,11 +260,12 @@ namespace tao::pq
       }
 
       template< std::size_t N >
-      void move_from( parameter< N >& source )
+      void move_from( parameter< N >& source ) noexcept( N <= Max )
       {
-         const internal::recursion_guard destination_guard( m_busy, recursive_mutation );
-         const internal::recursion_guard source_guard( source.m_busy, recursive_mutation );
-         check_size( source.size(), Max );
+         assert( !m_busy && !source.m_busy );
+         if constexpr( N > Max ) {
+            check_size( source.size(), Max );
+         }
          m_storage = std::move( source.m_storage );
       }
 
@@ -281,7 +283,7 @@ namespace tao::pq
          : m_storage( p.m_storage )
       {}
 
-      parameter( parameter&& p ) noexcept( false )
+      parameter( parameter&& p ) noexcept
       {
          move_from( p );
       }
@@ -299,22 +301,18 @@ namespace tao::pq
          move_from( p );
       }
 
-      ~parameter()
-      {
-         m_busy = true;
-         m_storage.reset();
-      }
+      ~parameter() = default;
 
-      auto operator=( const parameter& p ) -> parameter&
+      auto operator=( const parameter& p ) noexcept -> parameter&
       {
          if( this != &p ) {
-            const internal::recursion_guard guard( m_busy, recursive_mutation );
+            assert( !m_busy );
             m_storage = p.m_storage;
          }
          return *this;
       }
 
-      auto operator=( parameter&& p ) noexcept( false ) -> parameter&
+      auto operator=( parameter&& p ) noexcept -> parameter&
       {
          if( this != &p ) {
             move_from( p );
@@ -325,7 +323,7 @@ namespace tao::pq
       template< std::size_t N >
       auto operator=( const parameter< N >& p ) -> parameter&
       {
-         const internal::recursion_guard guard( m_busy, recursive_mutation );
+         assert( !m_busy );
          check_size( p.size(), Max );
          m_storage = p.m_storage;
          return *this;
@@ -378,13 +376,14 @@ namespace tao::pq
       }
 
       template< parameter_type... As >
-      void reset( As&&... as )
+      void reset( As&&... as ) noexcept( sizeof...( As ) == 0 )
       {
-         const internal::recursion_guard guard( m_busy, recursive_mutation );
          if constexpr( sizeof...( As ) == 0 ) {
+            assert( !m_busy );
             m_storage.reset();
          }
          else {
+            const internal::recursion_guard guard( m_busy, recursive_mutation );
             m_storage = build( {}, capture( std::forward< As >( as ) )... );
          }
       }

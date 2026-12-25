@@ -338,7 +338,12 @@ A one-element tuple forwards `element()` for array serialization. Array elements
 `build()` checks the total width before conversion. If the arguments add no positions, it returns the initial snapshot. For an append this preserves the bindings, while `reset()` starts with an empty snapshot.
 
 Skip placeholder formatting when the snapshot is unchanged. At the PostgreSQL limit even a request for zero placeholders starting at position 65,536 would throw.
-For a nonempty append, build the replacement privately and finish any placeholder formatting before publishing it. Keep the guard active through publication so callbacks can read the destination but cannot recursively modify it.
+For a nonempty append, build the replacement privately and finish any placeholder formatting before publishing it.
+
+Guard `append()` and `reset()` when they receive arguments, including empty lists. Keep the guard active through publication so recursive binding or replacement throws before changing the destination.
+Copies made during conversion share the previous bindings and start with their own inactive guard.
+Use assertions for assignment to an active list, moving from it or clearing it with `reset()`. Same-capacity moves and assignments and zero-argument `reset()` must remain nonthrowing.
+Check that the bindings fit before moving from a larger list so a capacity failure preserves both lists.
 
 ## Testing public headers
 
