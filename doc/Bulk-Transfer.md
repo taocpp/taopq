@@ -2,7 +2,7 @@
 
 Use `tao::pq::table_writer` to send rows with `COPY FROM STDIN` and `tao::pq::table_reader` to receive rows with `COPY TO STDOUT`.
 
-For event loops, see [Nonblocking COPY](#nonblocking-copy).
+For iteration, see [range adaptors and COPY consumption](#range-adaptors-and-copy-consumption). For event loops, see [Nonblocking COPY](#nonblocking-copy).
 
 Both constructors accept [SQL text](Statement.md#statement-types) or [prepared identifiers](Statement.md#prepared-statements) and require the current transaction.
 You can release the statement buffer as soon as the constructor returns, even if the transfer is still in progress.
@@ -140,6 +140,7 @@ for( const auto row : reader ) {
 
 The reader is single-pass. Iterator copies share the same stream. Postfix increment returns `void` because the previous row's storage is reused.
 Read the current row with `*it` or `it->member` before advancing. To retain data across reads, convert it to owning values such as `std::string`.
+See [range adaptors and COPY consumption](#range-adaptors-and-copy-consumption) before limiting a loop with `std::views::take`.
 
 Both blocking and nonblocking readers use `table_row` and `table_field`. Each [row conversion](Result-Type-Conversion.md#checking-conversion-support) must support `table_row`, including conversions nested inside other types.
 The blocking reader's `as_container<C>()`, `vector()` and `map()` use the same [container requirements](Result.md#container-conversions) as ordinary results and additionally require a [self-contained](Result-Type-Conversion.md#self-contained-and-borrowed-results) element type.
@@ -166,6 +167,40 @@ Advancing a field iterator leaves previously obtained field views unchanged.
 Like `row`, `table_row` models `std::ranges::view` and `std::ranges::borrowed_range`.
 Each field and field iterator copies the row or slice view, so it survives destruction or reassignment of that view.
 The copies still borrow the current COPY buffer. All row and field views and field iterators expire when the reader reads again, cancels the transfer or is destroyed.
+
+### Range adaptors and COPY consumption
+
+Unlike a [query result](Result.md#ranges-and-views), a blocking reader fetches data as you iterate.
+An adaptor can read more rows than it yields. Each read can block, throw or invalidate borrowed data.
+Collecting `table_row` objects or `std::string_view` values from a transform view leaves you with expired views as the reader advances.
+Use owning values when collecting rows.
+
+**If you need to resume at the next unread row**, check the limit before calling `get_row()`.
+This example reads two rows and then collects the remaining two.
+
+```c++
+tao::pq::table_reader reader( connection->direct(), "COPY (SELECT generate_series(1, 4)) TO STDOUT" );
+for( int i = 0; i < 2 && reader.get_row(); ++i ) {
+   std::cout << reader.row().as< int >() << '\n';  // 1, 2
+}
+const auto rest = reader.vector< int >();          // 3, 4
+```
+
+By comparison, a loop over `reader | std::views::take( 2 )` fetches the third row on its final increment.
+With the same four rows and a fresh reader, the third row is still accessible through `row()`. The next read advances past it.
+
+```c++
+tao::pq::table_reader reader( connection->direct(), "COPY (SELECT generate_series(1, 4)) TO STDOUT" );
+for( const auto row : reader | std::views::take( 2 ) ) {
+   std::cout << row.as< int >() << '\n';           // 1, 2
+}
+const int current = reader.row().as< int >();     // 3
+const auto rest = reader.vector< int >();          // 4
+```
+
+Constructing the `take` view alone reads nothing. Calling its `begin()` starts a read even for `take( 0 )`.
+For an unknown number of rows, check `has_row()` before accessing `row()`. Starting a new loop calls `begin()` again and fetches the next row.
+To limit the transfer itself, put `LIMIT` in the COPY query. If you stop early, follow the [completion and cancellation rules](#finishing-a-transfer).
 
 ### Temporary readers
 

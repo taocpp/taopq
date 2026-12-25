@@ -21,6 +21,7 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include <tao/pq.hpp>
 
@@ -240,6 +241,42 @@ namespace
       const auto numbers = text.iter< int >();
       expect< pq::conversion_error >( [ & ] { return numbers[ 1 ]; } );
       TEST_ASSERT( numbers[ 2 ] == 3 && text[ 1 ].as< std::string >() == "reject" );
+
+      const auto last = numbers | std::views::drop( 2 );
+      TEST_ASSERT( last.front() == 3 );
+      TEST_ASSERT( numbers.front() == 1 );
+   }
+
+   void check_copy_views( pq::connection& c )
+   {
+      constexpr auto sql = "COPY (SELECT generate_series(1, 4)) TO STDOUT";
+      {
+         pq::table_reader reader( c.direct(), sql );
+         auto none = reader | std::views::take( 0 );
+         TEST_ASSERT( !reader.has_row() );
+         TEST_ASSERT( none.begin() == none.end() );
+         TEST_ASSERT( reader.has_row() && reader.row().as< int >() == 1 );
+         TEST_ASSERT( reader.vector< int >() == std::vector< int >{ 2, 3, 4 } );
+      }
+      {
+         pq::table_reader reader( c.direct(), sql );
+         int count = 0;
+         for( const auto row : reader | std::views::take( 2 ) ) {
+            ++count;
+            TEST_ASSERT( row.as< int >() == count );
+         }
+         // The final increment fetched the third row without yielding it.
+         TEST_ASSERT( count == 2 && reader.has_row() );
+         TEST_ASSERT( reader.row().as< int >() == 3 );
+         TEST_ASSERT( reader.vector< int >() == std::vector< int >{ 4 } );
+      }
+      {
+         pq::table_reader reader( c.direct(), sql );
+         for( int i = 0; i < 2 && reader.get_row(); ++i ) {
+            TEST_ASSERT( reader.row().as< int >() == i + 1 );
+         }
+         TEST_ASSERT( reader.vector< int >() == std::vector< int >{ 3, 4 } );
+      }
    }
 
    void check_positions( const auto& range )
@@ -317,6 +354,7 @@ namespace
       const auto c = pq::connection::create( pq::internal::test_database() );
       check_typed_views( *c );
       check_lazy_conversion( *c );
+      check_copy_views( *c );
       const auto empty = c->execute( "SELECT 1 WHERE FALSE" );
       TEST_ASSERT( empty.rbegin() == empty.rend() );
       TEST_ASSERT( empty.begin() == empty.end() );

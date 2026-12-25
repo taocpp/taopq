@@ -8,7 +8,7 @@ When executing a [query statement➚](https://www.postgresql.org/docs/current/qu
 When executing non-query statements, you can usually only extract the number of affected rows.
 
 Query results can be iterated or conveniently converted into a C++ data structure.
-Use [typed iteration](#typed-iteration) to convert rows on demand without building a container.
+See [ranges and views](#ranges-and-views) for lifetimes and [typed iteration](#typed-iteration) to convert rows on demand without building a container.
 Predefined types include most arithmetic C++ data types, STL containers, `std::pair`/`std::tuple`, and `std::optional` for [nullable➚](https://en.wikipedia.org/wiki/Nullable_type) values.
 Again custom types can be added with custom conversion functions.
 
@@ -410,6 +410,25 @@ A partial final chunk can carry the tag while the following empty result has non
 ## Query Results
 
 [Query results➚](https://www.postgresql.org/docs/current/queries-overview.html) are immutable data sets that support repeated iteration and random access. [Assignment](#copying-moving-and-assigning-results) replaces which data set the C++ object represents.
+
+### Ranges and views
+
+Include `<ranges>` for standard view adaptors and `<algorithm>` for range algorithms.
+Choose a range according to what you want to traverse and how long you need the data.
+
+| Range | Traversal | What must stay valid |
+|---|---|---|
+| `result` | Rows in memory, in any order | Keep the result alive and unchanged while using its rows, fields or iterators. |
+| `row` or a slice | Fields in any order | Keep the original result alive and unchanged. Field iterators can outlive the row or slice. |
+| [`result::iter<T...>()`](#typed-iteration) | Converted values on demand, in any order | Keep the result alive and unchanged. Iterators also need the typed view. |
+| [`table_reader`](Bulk-Transfer.md#range-adaptors-and-copy-consumption) | Single pass over COPY rows | Keep the reader alive. Starting or advancing iteration can block and invalidates the previous row. |
+| [`table_row`](Bulk-Transfer.md#reading-rows) or a slice | Fields of the current COPY row in any order | Finish using fields, iterators and borrowed values before the next read, cancellation or reader destruction. |
+
+Adapting a result with `std::views::take` or `std::views::drop` only selects among rows already received.
+Use SQL to limit how many rows PostgreSQL sends. For incremental retrieval, use [single-row or chunked mode](Transaction.md#streaming-query-results).
+
+### Row and field iterators
+
 Both `result` and `row` are read-only, sized C++23 random-access ranges. Their public `const_iterator` types yield `row` and `field` views respectively.
 Both `row` and `field` are final, copyable views. Obtain them through result and row accessors or iterators.
 Use `std::swap` to exchange two row views without throwing.
@@ -426,6 +445,7 @@ Reverse iterators support constant-time indexing. Their `base()` returns the for
 Prefer the member functions for reverse traversal. On older libc++ versions, `std::reverse_iterator` can access the wrong element through `operator->` for iterators that return views by value.
 
 Both `row` and `table_row` model `std::ranges::view` and `std::ranges::borrowed_range`.
+Here `borrowed_range` means iterators can outlive the row object. It does not extend the lifetime of the underlying storage.
 Range adaptors can copy the row coordinates, and algorithms such as `std::ranges::find_if` can return a field iterator from a temporary slice.
 
 ```c++
@@ -495,8 +515,17 @@ auto it = ids.begin();                    // Valid while ids and rows live.
 // auto bad = rows.iter< int >().begin(); // The temporary view would expire here.
 ```
 
-Use `vector<T>()` to convert and store all values at once. Typed iteration operates on rows already in a result.
-For incremental retrieval from PostgreSQL, use [single-row or chunked mode](Transaction.md#streaming-query-results) and create a view for each result.
+Skipping rows by position can avoid a conversion entirely. A filter on converted values must dereference the view to test each candidate and can convert a matching row again when you read it.
+
+```c++
+const auto rows = connection->execute( "VALUES ('1'), ('reject'), ('3')" );
+const auto numbers = rows.iter< int >();
+const auto last = numbers | std::views::drop( 2 );
+const int three = last.front();     // Skips 'reject' without converting it.
+const int one = numbers.front();    // The original range is still available.
+```
+
+Use [`vector<T>()`](#container-conversions) to convert and store all values at once. Choose an owning type such as `std::string` if the values must outlive the result.
 
 ### Basics
 
