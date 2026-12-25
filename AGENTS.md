@@ -124,6 +124,8 @@ Resolve trade-offs in this order.
 
 ## Reviews and Collaboration
 
+- Use the [release review roadmap](doc/Development.md#release-review-roadmap)
+  to plan focused reviews. Keep each review within the requested area.
 - Check contracts, call sites and tests. Explain how each defect arises
   and its observable consequences. State uncertainties and assumptions.
 - Distinguish defects from documented limitations and design preferences.

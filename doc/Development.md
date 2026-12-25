@@ -563,6 +563,21 @@ ctest --test-dir build/consumer -C Release --parallel 4 --output-on-failure --no
 * Use `ci` for Release builds with tests or [`release` for installation](Installation.md#installing-from-source).
 * With a supported compiler, substitute `asan`, `ubsan`, `tsan` or `lsan` for `dev` in the separate configure, build and test commands to run with AddressSanitizer, UndefinedBehaviorSanitizer, ThreadSanitizer or LeakSanitizer respectively.
 
+## Release review roadmap
+
+Review one area at a time in the suggested order below.
+Settle the public contracts and safety guarantees first so they guide simplification, documentation and performance work.
+Revisit affected areas when later changes alter those guarantees.
+
+| # | Review | Focus |
+|---|---|---|
+| 1 | Public API consistency | Compare names, signatures, overloads, return types and ownership across related APIs. Flag surprising differences. |
+| 2 | Lifetime and exception safety | Trace borrowed values, temporaries and callbacks across operations. Check invalidation, cleanup and observable state after failure. |
+| 3 | Complexity and simplification | Identify redundant state, duplicated logic and unnecessary abstractions. Consider the cost to callers and maintainers. |
+| 4 | Documentation | Check coverage, consistency and discoverability. Verify that examples use the recommended APIs and respect their contracts. |
+| 5 | Performance | Look for avoidable allocations, copies and database round trips. Measure their impact before proposing optimizations. |
+| 6 | Compatibility and release readiness | Check public API stability, [supported toolchains](Requirements.md), [libpq and server versions](#postgresql-version-coverage) and [installed packages](#test-an-installation). |
+
 ## Versioning
 
 Update `VERSION` in the top-level `project()` call for each release.
