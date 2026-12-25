@@ -32,23 +32,28 @@ Resolve trade-offs in this order.
 
 ## API Design and Defensive Programming
 
+- Make correct use natural. Avoid restricting legitimate uses solely
+  to prevent misuse.
 - Follow C++ conventions for ownership, lifetimes and invalidation.
   Prefer borrowing during a call and owning retained data.
 - Keep related APIs consistent and implementation details private.
   Prefer composable facilities when equally easy to use.
 - Guarantee correctness under documented usage. Set reasonable preconditions
   and assume callers respect borrowing, lifetime, aliasing, callback and
-  thread-safety requirements.
-- Prevent common misuse where proportionate. Prefer detecting and reporting
-  misuse over accommodating it when detection is simple, reliable and cheap.
-  Diagnostics do not transfer responsibility for meeting preconditions.
-- Reject invalid operations at compile time where practical. Use exceptions
-  or assertions as appropriate, including debug assertions when release
-  checks are unwarranted.
-- Prefer checks using existing state that preserve ownership semantics,
-  exception guarantees and usability. Weigh added state, complexity,
-  compilation, runtime and maintenance costs. Avoid extra allocations,
-  copies, synchronization or API restrictions solely for unusual misuse.
+  thread-safety requirements. Callers remain responsible for meeting
+  preconditions even when the library diagnoses violations.
+- Prevent common errors by design where practical. For comparable costs
+  and restrictions, prefer compile-time checks, then runtime checks, then
+  debug assertions. Rely on documented preconditions alone when enforcement
+  would be disproportionate.
+- Weigh the likelihood and consequences of misuse against the burden on
+  correct callers and the implementation, build, runtime and maintenance
+  costs of enforcement.
+- Prefer detecting and reporting misuse over accommodating it when detection
+  is simple, reliable and inexpensive. Favor checks that use existing state
+  and preserve ownership semantics and exception guarantees.
+- Avoid extra ownership, allocations, copies, synchronization or abstractions
+  solely for unusual misuse.
 
 ## Callbacks and Concurrency
 
@@ -89,6 +94,10 @@ Resolve trade-offs in this order.
 - Use compile-time tests for constraints and other static guarantees.
   Exercise representative template instantiations. Use PostgreSQL integration
   tests when database behavior matters.
+- Keep contracts simple and consistent. Count preconditions, exceptions
+  to general rules and implicit dependencies as API complexity.
+- Document requirements precisely enough for humans and AI assistants to
+  check client code without consulting the library implementation.
 - Update documentation with public behavior changes. Specify whether APIs
   borrow, copy or consume arguments, what invalidates views and references,
   exception guarantees and limitations.
@@ -120,7 +129,9 @@ Resolve trade-offs in this order.
 - Distinguish defects from documented limitations and design preferences.
   Distinguish library-caused invalidation from caller violations of
   documented lifetime requirements.
-  Weigh remedies against the project priorities and their total cost.
+- Weigh remedies against project priorities and total cost. For proposed
+  restrictions, identify valid uses they would prevent, what callers would
+  have to do instead and whether a documented precondition would suffice.
 - For reviews and design proposals, leave files unchanged unless explicitly
   asked to edit them.
 - Discuss significant design decisions before implementation. Stay within
