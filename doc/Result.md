@@ -853,7 +853,9 @@ The [conversion traits](Result-Type-Conversion.md#checking-conversion-support) d
 The same applies to field optionals, result pairs and tuples, and the tuple produced by [multi-argument iteration](#typed-iteration).
 An empty tuple is unsupported. A value that cannot be copied or moved may still work with `as<T>()` even when it cannot be stored in a wrapper.
 
-`result.optional<T>()` handles [zero or one row](#expected-rows-and-columns). It requires the converted `T` to be implicitly convertible to `std::optional<T>`.
+`result.optional<T>()` handles [zero or one row](#expected-rows-and-columns).
+Both `result.optional<T>()` and the built-in conversion to `std::optional<T>` construct the contained value directly from the converted `T`.
+An explicit move constructor is sufficient.
 
 ## Container conversions
 

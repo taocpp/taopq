@@ -5,7 +5,6 @@
 #ifndef TAO_PQ_RESULT_HPP
 #define TAO_PQ_RESULT_HPP
 
-#include <concepts>
 #include <cstddef>
 #include <format>
 #include <map>
@@ -226,8 +225,7 @@ namespace tao::pq
          requires( !result_traits_self_contained< T > )
       auto as() const&& = delete;
 
-      template< result_type T >
-         requires std::convertible_to< T, std::optional< T > >
+      template< internal::optional_result T >
       [[nodiscard]] auto optional() const& -> std::optional< T >
       {
          switch( size() ) {
@@ -236,7 +234,7 @@ namespace tao::pq
                return std::nullopt;
 
             case 1:
-               return ( *this )[ 0 ].as< T >();
+               return std::optional< T >( std::in_place, ( *this )[ 0 ].as< T >() );
 
             default:
                throw result_error( std::format( "invalid result size: {} rows, expected 0 or 1 rows", m_rows ) );

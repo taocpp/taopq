@@ -30,6 +30,23 @@
 
 namespace example
 {
+   template< typename T >
+   struct explicit_move
+   {
+      T value;
+
+      explicit explicit_move( T v )
+         : value( std::move( v ) )
+      {}
+
+      explicit explicit_move( explicit_move&& ) = default;
+
+      static auto from_taopq( T v ) -> explicit_move
+      {
+         return explicit_move( std::move( v ) );
+      }
+   };
+
    struct rejected
    {};
 }  // namespace example
@@ -76,6 +93,34 @@ namespace
       check_exception< std::invalid_argument >( [ & ] { return row.template get< std::vector< example::rejected > >( 2 ); } );
       check_exception< std::out_of_range >( [ & ] { return row.at( 3 ); } );
       TEST_ASSERT( !row[ 1 ].template optional< int >() );
+   }
+
+   void check_optional_conversions( tao::pq::connection& connection )
+   {
+      using scalar = example::explicit_move< int >;
+      using composite = example::explicit_move< std::pair< int, int > >;
+      static_assert( tao::pq::result_type_direct< std::optional< scalar > > );
+      static_assert( tao::pq::result_type_composite< std::optional< composite > > );
+
+      const auto check_row = []( const auto& row ) {
+         const auto first = row.template optional< scalar >( 0 );
+         TEST_ASSERT( first && first->value == 1 );
+         const auto both = row.template optional< composite >();
+         TEST_ASSERT( both && both->value == std::pair{ 1, 2 } );
+      };
+
+      const auto rows = connection.execute( "SELECT 1, 2" );
+      check_row( rows[ 0 ] );
+      const auto both = rows.optional< composite >();
+      TEST_ASSERT( both && both->value == std::pair{ 1, 2 } );
+      TEST_ASSERT( !connection.execute( "SELECT 1 WHERE FALSE" ).optional< scalar >() );
+      const auto nullable = connection.execute( "SELECT NULL" ).optional< std::optional< scalar > >();
+      TEST_ASSERT( nullable && !*nullable );
+
+      tao::pq::table_reader reader( connection.direct(), "COPY (SELECT 1, 2) TO STDOUT" );
+      TEST_ASSERT( reader.get_row() );
+      check_row( reader.row() );
+      TEST_ASSERT( !reader.get_row() );
    }
 
    void check_temporary_results( tao::pq::connection& connection )
@@ -365,6 +410,7 @@ namespace
    {
       check_native_ownership();
       const auto connection = tao::pq::connection::create( tao::pq::internal::test_database() );
+      check_optional_conversions( *connection );
       check_temporary_results( *connection );
       check_empty_results( *connection );
       check_containers( *connection );

@@ -8,11 +8,18 @@
 #include <cstddef>
 #include <optional>
 #include <type_traits>
+#include <utility>
 
 #include <tao/pq/result_traits.hpp>
 
-template< tao::pq::result_type T >
-   requires( !std::is_reference_v< T > && std::is_constructible_v< T, T > )
+namespace tao::pq::internal
+{
+   template< typename T >
+   concept optional_result = result_type< T > && !std::is_reference_v< T > && std::is_constructible_v< T, T >;
+
+}  // namespace tao::pq::internal
+
+template< tao::pq::internal::optional_result T >
 struct tao::pq::result_traits< std::optional< T > >
 {
    static constexpr std::size_t size = result_traits_size< T >;
@@ -26,7 +33,7 @@ struct tao::pq::result_traits< std::optional< T > >
    [[nodiscard]] static auto from( const char* value ) -> std::optional< T >
       requires result_type_direct< T >
    {
-      return result_traits< T >::from( value );
+      return std::optional< T >( std::in_place, result_traits< T >::from( value ) );
    }
 
    template< internal::result_row Row >
@@ -35,7 +42,7 @@ struct tao::pq::result_traits< std::optional< T > >
    {
       for( std::size_t column = 0; column < row.columns(); ++column ) {
          if( !row.is_null( column ) ) {
-            return result_traits< T >::from( row );
+            return std::optional< T >( std::in_place, result_traits< T >::from( row ) );
          }
       }
       return null();
