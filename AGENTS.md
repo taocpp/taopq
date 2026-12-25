@@ -1,19 +1,47 @@
 # taoPQ Development Guidelines
 
 taoPQ is a lightweight, modern C++ client library for PostgreSQL.
-It aims to provide a simple, safe and predictable C++ interface
-while retaining access to PostgreSQL's native functionality.
+Preserve direct access to SQL and native PostgreSQL functionality.
+Leave application policy and architecture to callers.
 
 ## Priorities
 
-Resolve trade-offs in this order.
-
 1. Correctness
 2. Simple, safe, consistent and predictable APIs
-3. Simple and straightforward design and implementation
-4. Readability and maintainability
-5. Functionality
-6. Performance
+3. Simple, readable and maintainable design and implementation
+4. Useful functionality
+5. Efficiency
+
+Correctness under documented usage is mandatory. Give higher priorities
+greater weight, but avoid disproportionate sacrifices for marginal gains.
+
+## Design Principles
+
+- Question requirements first. Does the problem need solving? Does it
+  belong in taoPQ?
+- Look for requirements, features, state, dependencies and restrictions
+  we can remove before refining or optimizing what remains.
+- Prefer composing existing facilities when equally usable. Require concrete
+  use cases for features and customization points. Avoid speculative design.
+- Choose the simplest solution that meets the requirements. Count the effort
+  to use, understand, verify and maintain it across the library, client code,
+  tests and documentation.
+
+## Decision-Making
+
+- Distinguish requirements from assumptions, preferences and incidental
+  behavior. Investigate discrepancies between requirements, documentation,
+  tests and implementation.
+- Preserve agreed functionality and public contracts unless explicitly
+  revising them within compatibility guarantees. Stronger preconditions
+  count as contract changes.
+- Compare alternatives, including keeping the current solution, under the
+  same assumptions and criteria. Support claims with appropriate evidence.
+- Require concrete benefits to justify the cost and risk of change.
+  Existing features, abstractions, restrictions and optimizations must
+  continue to justify their cost.
+- Record why significant decisions were made. Revisit those affected by
+  changes in requirements, assumptions, evidence or guidelines.
 
 ## Correctness and Failure Handling
 
@@ -36,12 +64,11 @@ Resolve trade-offs in this order.
   to prevent misuse.
 - Follow C++ conventions for ownership, lifetimes and invalidation.
   Prefer borrowing during a call and owning retained data.
-- Keep related APIs consistent and implementation details private.
-  Prefer composable facilities when equally easy to use.
-- Guarantee correctness under documented usage. Set reasonable preconditions
-  and assume callers respect borrowing, lifetime, aliasing, callback and
-  thread-safety requirements. Callers remain responsible for meeting
-  preconditions even when the library diagnoses violations.
+- Keep related APIs consistent and implementation details private. Count
+  preconditions, special cases and implicit dependencies as API complexity.
+- Set reasonable preconditions and assume callers respect borrowing,
+  lifetime, aliasing, callback and thread-safety requirements. Callers
+  remain responsible even when the library diagnoses violations.
 - Prevent common errors by design where practical. For comparable costs
   and restrictions, prefer compile-time checks, then runtime checks, then
   debug assertions. Rely on documented preconditions alone when enforcement
@@ -66,12 +93,8 @@ Resolve trade-offs in this order.
 
 ## Implementation and Portability
 
-- Prioritize existing behavior and prefer simplifying code over adding
-  abstractions. Require concrete use cases for new features
-  and customization points. Justify added complexity across implementation,
-  callers and tests.
 - Follow project style. Use clear names, avoid duplication and explain
-  non-obvious decisions, constraints and invariants in comments.
+  non-obvious constraints and invariants in comments.
 - Prefer standard C++ facilities and minimal dependencies. Choose suitable
   algorithms and data structures. Avoid needless allocations, copies and
   database round trips. Measure before adding complexity for performance.
@@ -94,10 +117,8 @@ Resolve trade-offs in this order.
 - Use compile-time tests for constraints and other static guarantees.
   Exercise representative template instantiations. Use PostgreSQL integration
   tests when database behavior matters.
-- Keep contracts simple and consistent. Count preconditions, exceptions
-  to general rules and implicit dependencies as API complexity.
-- Document requirements precisely enough for humans and AI assistants to
-  check client code without consulting the library implementation.
+- Keep contracts simple, consistent and precise enough for humans and AI
+  assistants to check client code without consulting the implementation.
 - Update documentation with public behavior changes. Specify whether APIs
   borrow, copy or consume arguments, what invalidates views and references,
   exception guarantees and limitations.
@@ -110,14 +131,16 @@ Resolve trade-offs in this order.
 - Check formatting and warnings. Test changed public headers independently
   and use relevant sanitizers for lifetime, memory or concurrency changes.
 - Report checks run, results, relevant omissions, limitations and unverified
-  assumptions.
-  Distinguish new failures and static analysis findings from the baseline.
+  assumptions. Distinguish new failures and static analysis findings from
+  the baseline.
 
 ## Compatibility
 
 - Before 1.0, prefer correcting design and API issues over compatibility.
-  From 1.0 onwards, preserve documented public API and behavior within
-  a major release. Exclude `tao::pq::internal` from compatibility guarantees.
+  Reconsider requirements and interfaces before committing to them long term.
+- From 1.0 onwards, preserve documented public API and behavior within
+  a major release. Give greater weight to user investment and migration
+  costs. Exclude `tao::pq::internal` from compatibility guarantees.
 - Assess source, behavioral and binary compatibility separately. Consider
   existing callers, overload resolution, constraints, exception specifications
   and lifetime guarantees.
@@ -129,11 +152,11 @@ Resolve trade-offs in this order.
 - Check contracts, call sites and tests. Explain how each defect arises
   and its observable consequences. State uncertainties and assumptions.
 - Distinguish defects from documented limitations and design preferences.
-  Distinguish library-caused invalidation from caller violations of
-  documented lifetime requirements.
-- Weigh remedies against project priorities and total cost. For proposed
-  restrictions, identify valid uses they would prevent, what callers would
-  have to do instead and whether a documented precondition would suffice.
+  Check whether the library caused invalidation or the caller violated
+  a documented lifetime requirement.
+- For proposed restrictions, identify valid uses they would prevent, what
+  callers would have to do instead and whether a documented precondition
+  would suffice.
 - For reviews and design proposals, leave files unchanged unless explicitly
   asked to edit them.
 - Discuss significant design decisions before implementation. Stay within
