@@ -145,6 +145,7 @@ The `sql_diagnostics` test checks late errors from deferred constraints and trig
 It also substitutes an extra result for the terminating null after a late error and checks that taoPQ closes the connection.
 The `table_writer` test checks COPY startup for both directions, typed column counts, raw binary round trips and the final row count.
 The `copy_stream` integration test rejects synchronous waits and uses advisory locks on a second session to force backpressure during an 8 MiB write, cancellation during a read and a delayed final response.
+It checks that moves preserve borrowed reader views and pending writer data, that overwriting an unfinished handle abandons its transfer and that callbacks cannot advance the reader during conversion.
 It checks that failed parameter conversion during synchronous and nonblocking COPY startup restores the current savepoint for both readers and writers.
 For both writer APIs it checks abort after a trigger raises SQLSTATE `57014` and after a cancellation handle interrupts a blocked insert.
 It observes the advisory lock wait in `pg_locks` before dispatch and waits for it to disappear before aborting. The blocking session holds the lock throughout.
@@ -208,9 +209,13 @@ An active reservation owns a shared connection reference, including any pool che
 | [Transaction control](../src/lib/pq/transaction.cpp) | During construction, including a direct finish that completes locally on its first poll | The transaction and its parents. A successful start transfers the live transaction to the caller. A finish detaches it. |
 | [COPY](../src/lib/pq/nonblocking_copy.cpp) | After successful submission | The COPY guard and its parent. If conversion fails before submission, drop the guard under nonblocking protection without releasing a reservation. |
 
-Keep a local copy of the operation's `shared_ptr` across calls that can run callbacks. A callback can move or destroy the public handle.
+For transaction and prepared statement attempts, keep a local copy of the operation's `shared_ptr` across calls that can run callbacks. A callback can move or destroy those handles.
 Transaction and prepared statement polls call `guard_poll()` before entering their error handlers so a rejected recursive call leaves the outer poll intact.
-The guard retains the connection until it has restored the recursion flag. COPY uses the row buffer's busy flag because conversion also needs to protect borrowed data.
+The guard retains the connection until it has restored the recursion flag.
+
+Each nonblocking COPY handle owns its operation through a `unique_ptr`. Moving the handle between calls leaves the operation at the same address, so borrowed rows and the writer's view of unsent bytes remain valid.
+The caller keeps the handle alive and in place during calls and borrowed conversions. The row buffer's busy flag rejects recursive transfers before they can change the current row.
+The operation destructor asserts that this flag is clear. This catches destruction during I/O or row conversion in debug builds. Moving the handle alone bypasses the destructor, and the flag is clear during parameter serialization.
 
 When the operation finishes, keep the guard returned by `release()` in scope while dropping the retained owners.
 This ends exclusive access immediately and keeps the connection alive with blocking destructor rollback disabled.
@@ -280,7 +285,8 @@ Use [`internal::check_column()` and `internal::check_slice()`](../include/tao/pq
 Check the offset before subtracting it from the available width to avoid unsigned overflow. Keep the zero-width slice check first.
 
 [`internal::convert_field<T>()`](../include/tao/pq/result_traits.hpp) reads nullable text for traits with `null()`. Otherwise it calls the source's `get()` to preserve the source-specific NULL diagnostic.
-Keep `table_row::conversion_guard` active across the entire direct or composite conversion, including callbacks in `from()` and `null()`. It prevents changes to the current row and keeps the nonblocking operation alive if a callback releases the reader.
+Keep `table_row::conversion_guard` active across the entire direct or composite conversion, including callbacks in `from()` and `null()`.
+The guard borrows the reader's busy flag and restores its previous value even on exceptions. A nested field conversion must leave the outer conversion protected.
 
 ## Collecting rows into containers
 

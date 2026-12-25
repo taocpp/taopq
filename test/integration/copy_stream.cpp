@@ -11,6 +11,7 @@
 #include <array>
 #include <chrono>
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -26,7 +27,7 @@
 
 namespace
 {
-   thread_local std::optional< tao::pq::nonblocking_table_reader > conversion_reader;
+   thread_local std::function< void() > on_conversion;
 
    struct converted_text
    {
@@ -41,14 +42,17 @@ struct tao::pq::result_traits< converted_text >
 
    static auto from( const char* value ) -> converted_text
    {
-      conversion_reader.reset();
-      // The input remains pinned through conversion even after the handle is gone.
+      if( on_conversion ) {
+         on_conversion();
+      }
       return { value };
    }
 
    static auto null() -> converted_text
    {
-      conversion_reader.reset();
+      if( on_conversion ) {
+         on_conversion();
+      }
       return { "missing" };
    }
 };
@@ -344,15 +348,21 @@ namespace
       TEST_ASSERT( reader.columns() == 2 && !reader.has_row() );
       TEST_ASSERT( next( reader ) );
       const auto row = reader.row();
+      const auto field = row[ 1 ];
+      const auto fields = reader.fields();
       auto moved = std::move( reader );
       inactive( reader );
-      TEST_ASSERT( row.get< int >( 0 ) == 1 && row[ 1 ].as< std::string >() == "a\tb\nc\\" );
-      TEST_ASSERT( raw( moved ) == "2\t\\N\n" && !moved.has_row() );
-      TEST_ASSERT( moved.parse_row() && moved.parse_row() );
-      TEST_ASSERT( moved.fields().size() == 2 && moved.row().is_null( 1 ) );
-      TEST_ASSERT( next( moved ) && moved.row().slice( 1, 1 ).as< std::string >() == "last" );
-      TEST_ASSERT( !next( moved ) && moved.fields().empty() );
+      TEST_ASSERT( row.get< int >( 0 ) == 1 && field.view() == "a\tb\nc\\" );
+      TEST_ASSERT( fields.data() == moved.fields().data() && fields[ 1 ] == field.view().data() );
+      const auto bytes = raw( moved );
+      reader = std::move( moved );
       inactive( moved );
+      TEST_ASSERT( bytes == "2\t\\N\n" && !reader.has_row() );
+      TEST_ASSERT( reader.parse_row() && reader.parse_row() );
+      TEST_ASSERT( reader.fields().size() == 2 && reader.row().is_null( 1 ) );
+      TEST_ASSERT( next( reader ) && reader.row().slice( 1, 1 ).as< std::string >() == "last" );
+      TEST_ASSERT( !next( reader ) && reader.fields().empty() );
+      inactive( reader );
       TEST_ASSERT( complete_attempt( tr->commit_start() ) );
       auto empty = table_reader::start( c.direct(), "COPY (SELECT 1 WHERE FALSE) TO STDOUT" );
       ready( empty );
@@ -586,6 +596,9 @@ namespace
          auto writer = table_writer::start( c->direct(), "COPY nb_abandon FROM STDIN" );
          ready( writer );
          writer.insert( 17 );
+         writer = std::move( completed );
+         TEST_ASSERT( !c->is_open() && invalidations == 1 );
+         inactive( writer );
       }
       TEST_ASSERT( !c->is_open() && invalidations == 1 );
       c->reset_log_handler();
@@ -643,6 +656,7 @@ namespace
       expect( [ & ] { writer.insert( counted_value{ calls } ); } );
       TEST_ASSERT( calls == ( abort ? 0 : 1 ) );
       auto moved = std::move( writer );
+      inactive( writer );
       if( abort ) {
          TEST_ASSERT( !moved.try_abort() );
          expect( [ & ] { return moved.try_commit(); } );
@@ -652,8 +666,10 @@ namespace
       else {
          TEST_ASSERT( !moved.try_commit() );
          expect( [ & ] { return moved.try_abort(); } );
+         writer = std::move( moved );
+         inactive( moved );
          blocker->rollback();
-         TEST_ASSERT( commit( moved ) == 2 && calls == 1 );
+         TEST_ASSERT( commit( writer ) == 2 && calls == 1 );
       }
       auto check = table_reader::start( c.direct(), "COPY (SELECT length(value) FROM nb_slow ORDER BY length(value)) TO STDOUT" );
       ready( check );
@@ -841,29 +857,43 @@ namespace
       c.set_log_handler( logger );
       writer.insert_raw( data );
       TEST_ASSERT( commit( writer ) == 1 );
-      std::optional reader( table_reader::start( c.direct(), "COPY nb_callbacks TO STDOUT" ) );
-      ready( *reader );
-      TEST_ASSERT( next( *reader ) && reader->row().as< std::string >() == "original" );
+      auto reader = table_reader::start( c.direct(), "COPY nb_callbacks TO STDOUT" );
+      ready( reader );
+      bool checked = false;
       logger->connection.get_copy_data.before = [ & ]( const auto& ) {
-         if( reader ) {
-            expect( [ & ] { return reader->try_drain(); } );
-            reader.reset();
-         }
+         expect( [ & ] { return reader.try_drain(); } );
+         checked = true;
       };
-      (void)reader->try_get_row();
-      TEST_ASSERT( !reader );
+      TEST_ASSERT( next( reader ) && checked && reader.row().as< std::string >() == "original" );
+      TEST_ASSERT( !next( reader ) && c.is_idle() );
       c.reset_log_handler();
    }
 
-   void check_conversion_release( connection& c, const std::size_t column, const std::string_view expected )
+   void check_conversion_reentrancy( connection& c )
    {
       forbid_wait( c );
-      conversion_reader.emplace( table_reader::start( c.direct(), "COPY (SELECT 'original', NULL::text) TO STDOUT" ) );
-      ready( *conversion_reader );
-      TEST_ASSERT( next( *conversion_reader ) );
-      const auto field = conversion_reader->row().slice( column, 1 )[ 0 ];
-      const auto converted = field.as< converted_text >();
-      TEST_ASSERT( converted.text == expected && !conversion_reader && !c.is_open() );
+      auto reader = table_reader::start( c.direct(), "COPY (SELECT 'original', NULL::text) TO STDOUT" );
+      ready( reader );
+      TEST_ASSERT( next( reader ) );
+      const auto row = reader.row();
+      unsigned calls = 0;
+      on_conversion = [ & ] {
+         ++calls;
+         TEST_ASSERT( row.get< std::string >( 0 ) == "original" );
+         expect< conversion_error >( [ & ] { return row.get< int >( 0 ); } );
+         expect( [ & ] { return reader.try_get_row(); } );
+         expect( [ & ] { return reader.try_get_raw_data(); } );
+         expect( [ & ] { return reader.parse_row(); } );
+         expect( [ & ] { return reader.try_drain(); } );
+      };
+      TEST_ASSERT( row[ 0 ].as< converted_text >().text == "original" );
+      TEST_ASSERT( row.slice( 1, 1 )[ 0 ].as< converted_text >().text == "missing" );
+      TEST_ASSERT( calls == 2 );
+      on_conversion = [ & ] { std::ignore = reader.try_drain(); };
+      expect( [ & ] { return row.get< converted_text >( 0 ); } );
+      on_conversion = {};
+      TEST_ASSERT( row.get< std::string >( 0 ) == "original" );
+      TEST_ASSERT( !next( reader ) && c.is_idle() );
    }
 
    void check_command_tag( connection& c )
@@ -926,8 +956,7 @@ namespace
       check_parent_release( *connection::create( info ) );
       check_abandon( *connection_pool::create( info ) );
       check_callbacks( *connection::create( info ) );
-      check_conversion_release( *connection::create( info ), 0, "original" );
-      check_conversion_release( *connection::create( info ), 1, "missing" );
+      check_conversion_reentrancy( *connection::create( info ) );
       check_command_tag( *connection::create( info ) );
       const auto other = connection::create( info );
       check_cancellation( *connection::create( info ), *other );

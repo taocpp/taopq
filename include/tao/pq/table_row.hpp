@@ -6,7 +6,6 @@
 #define TAO_PQ_TABLE_ROW_HPP
 
 #include <cstddef>
-#include <memory>
 #include <optional>
 #include <ranges>
 #include <string_view>
@@ -26,7 +25,6 @@ namespace tao::pq
 {
    namespace internal
    {
-      class copy_operation;
       struct copy_reader_buffer;
    }  // namespace internal
 
@@ -46,7 +44,6 @@ namespace tao::pq
       // Conversions may nest inside another conversion or a container collection.
       class conversion_guard
       {
-         std::shared_ptr< internal::copy_operation > m_owner;
          bool& m_busy;
          const bool m_previous;
 

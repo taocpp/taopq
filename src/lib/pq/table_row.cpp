@@ -15,8 +15,7 @@
 namespace tao::pq
 {
    table_row::conversion_guard::conversion_guard( internal::copy_reader_buffer& reader ) noexcept
-      : m_owner( reader.m_owner.lock() ),
-        m_busy( reader.m_busy ),
+      : m_busy( reader.m_busy ),
         m_previous( std::exchange( m_busy, true ) )
    {}
 

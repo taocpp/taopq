@@ -13,12 +13,8 @@
 
 namespace tao::pq::internal
 {
-   class copy_operation;
-
    struct copy_reader_buffer
    {
-      // Only a nonblocking handle can disappear during a row conversion.
-      std::weak_ptr< copy_operation > m_owner;
       std::size_t m_columns = 0;
       std::unique_ptr< char, decltype( &PQfreemem ) > m_buffer{ nullptr, &PQfreemem };
       std::size_t m_buffer_size = 0;

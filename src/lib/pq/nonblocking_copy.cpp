@@ -4,6 +4,7 @@
 
 #include <tao/pq/nonblocking_copy.hpp>
 
+#include <cassert>
 #include <format>
 #include <stdexcept>
 
@@ -220,6 +221,7 @@ namespace tao::pq
 
          ~copy_operation()
          {
+            assert( !row.m_busy );
             abandon();
          }
 
@@ -239,7 +241,7 @@ namespace tao::pq
             m_phase = phase::starting;
          }
 
-         static auto get( const std::shared_ptr< copy_operation >& op ) -> copy_operation&
+         static auto get( const std::unique_ptr< copy_operation >& op ) -> copy_operation&
          {
             if( !op ) {
                throw std::logic_error( "empty COPY handle" );
@@ -386,10 +388,14 @@ namespace tao::pq
    }  // namespace internal
 
    nonblocking_table_reader::nonblocking_table_reader( const std::shared_ptr< transaction >& guard )
-      : m_operation( std::make_shared< internal::copy_operation >( guard, true ) )
-   {
-      m_operation->row.m_owner = m_operation;
-   }
+      : m_operation( std::make_unique< internal::copy_operation >( guard, true ) )
+   {}
+
+   nonblocking_table_reader::nonblocking_table_reader( nonblocking_table_reader&& ) noexcept = default;
+
+   auto nonblocking_table_reader::operator=( nonblocking_table_reader&& ) noexcept -> nonblocking_table_reader& = default;
+
+   nonblocking_table_reader::~nonblocking_table_reader() = default;
 
    auto nonblocking_table_reader::guard() const noexcept -> transaction&
    {
@@ -413,14 +419,18 @@ namespace tao::pq
 
    auto nonblocking_table_reader::poll() -> bool
    {
-      const auto op = m_operation;
-      return internal::copy_operation::get( op ).poll();
+      return internal::copy_operation::get( m_operation ).poll();
    }
 
    nonblocking_table_writer::nonblocking_table_writer( const std::shared_ptr< transaction >& guard )
-      : m_operation( std::make_shared< internal::copy_operation >( guard, false ) )
-   {
-   }
+      : m_operation( std::make_unique< internal::copy_operation >( guard, false ) )
+   {}
+
+   nonblocking_table_writer::nonblocking_table_writer( nonblocking_table_writer&& ) noexcept = default;
+
+   auto nonblocking_table_writer::operator=( nonblocking_table_writer&& ) noexcept -> nonblocking_table_writer& = default;
+
+   nonblocking_table_writer::~nonblocking_table_writer() = default;
 
    auto nonblocking_table_writer::guard() const noexcept -> transaction&
    {
@@ -444,38 +454,31 @@ namespace tao::pq
 
    auto nonblocking_table_writer::poll() -> bool
    {
-      const auto op = m_operation;
-      return internal::copy_operation::get( op ).poll();
+      return internal::copy_operation::get( m_operation ).poll();
    }
 
    auto nonblocking_table_reader::try_get_row() -> copy_read_status
    {
-      const auto op = m_operation;
-      const auto data = internal::copy_operation::get( op ).read( false, true );
+      auto& op = internal::copy_operation::get( m_operation );
+      const auto data = op.read( false, true );
       if( !data ) {
          return copy_read_status::pending;
       }
       if( data->empty() ) {
          return copy_read_status::done;
       }
-      op->row.parse_buffer();
+      op.row.parse_buffer();
       return copy_read_status::row;
    }
 
    auto nonblocking_table_reader::try_get_raw_data() & -> std::optional< std::string_view >
    {
-      const auto op = m_operation;
-      const auto data = internal::copy_operation::get( op ).read( false, false );
-      if( data && !data->empty() && op.use_count() == 1 ) {
-         throw std::logic_error( "COPY reader destroyed during raw read" );
-      }
-      return data;
+      return internal::copy_operation::get( m_operation ).read( false, false );
    }
 
    auto nonblocking_table_reader::try_drain() -> bool
    {
-      const auto op = m_operation;
-      return internal::copy_operation::get( op ).read( true, false ).has_value();
+      return internal::copy_operation::get( m_operation ).read( true, false ).has_value();
    }
 
    auto nonblocking_table_reader::parse_row() -> bool
@@ -503,23 +506,23 @@ namespace tao::pq
       return { m_operation->row.m_fields.get(), m_operation->row.m_columns };
    }
 
-   auto nonblocking_table_writer::begin_insert( const std::shared_ptr< internal::copy_operation >& op, const std::size_t columns ) -> std::pair< connection&, std::string& >
+   auto nonblocking_table_writer::begin_insert( const std::size_t columns ) -> std::pair< connection&, std::string& >
    {
-      auto& c = internal::copy_operation::get( op ).check_insert( columns );
-      return { c, op->output };
+      auto& op = internal::copy_operation::get( m_operation );
+      return { op.check_insert( columns ), op.output };
    }
 
-   void nonblocking_table_writer::submit( const std::shared_ptr< internal::copy_operation >& op )
+   void nonblocking_table_writer::submit()
    {
-      op->submit();
+      m_operation->submit();
    }
 
    void nonblocking_table_writer::write_raw( const std::string_view data )
    {
-      const auto op = m_operation;
-      internal::copy_operation::get( op ).check_insert( std::nullopt );
-      op->output.assign( data );
-      op->submit();
+      auto& op = internal::copy_operation::get( m_operation );
+      op.check_insert( std::nullopt );
+      op.output.assign( data );
+      op.submit();
    }
 
    void nonblocking_table_writer::insert_raw( const binary_view data )
@@ -529,14 +532,12 @@ namespace tao::pq
 
    auto nonblocking_table_writer::try_commit() -> std::optional< std::size_t >
    {
-      const auto op = m_operation;
-      return internal::copy_operation::get( op ).end_write( false );
+      return internal::copy_operation::get( m_operation ).end_write( false );
    }
 
    auto nonblocking_table_writer::try_abort() -> bool
    {
-      const auto op = m_operation;
-      return internal::copy_operation::get( op ).end_write( true ).has_value();
+      return internal::copy_operation::get( m_operation ).end_write( true ).has_value();
    }
 
 }  // namespace tao::pq

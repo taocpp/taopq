@@ -367,7 +367,8 @@ With no buffered data, `parse_row()` still returns `false`. You can continue rea
 ## Nonblocking COPY
 
 Use `table_reader::start()` and `table_writer::start()` for an [event loop](Connection.md#event-loop).
-They return move-only `nonblocking_table_reader` and `nonblocking_table_writer` handles. The [runnable example](../example/nonblocking_copy/main.cpp) creates a temporary table and writes and reads 100,000 rows under one deadline.
+They return move-only `nonblocking_table_reader` and `nonblocking_table_writer` handles. Each handle owns its transfer exclusively.
+The [runnable example](../example/nonblocking_copy/main.cpp) creates a temporary table and writes and reads 100,000 rows under one deadline.
 
 The example checks its [absolute deadline](Connection.md#notifications-and-deadlines) before each insertion, each attempt to finish writing and each [batch of up to 64 rows](../example/nonblocking_copy/read_batch.hpp), even when all data is buffered.
 On expiry, destroying an unfinished transfer closes the connection without a cleanup grace period. In a direct transaction, losing the connection after sending the COPY end marker but before receiving confirmation can leave the write outcome unknown. Check the database before retrying.
@@ -433,8 +434,8 @@ Use `row()`, `fields()`, `has_row()` and `parse_row()` as with the synchronous r
 Raw reads support CSV and binary COPY. For binary COPY, `try_get_row()` and parsing a buffered chunk with `parse_row()` throw `std::logic_error` without consuming data. Typed reads require the [default text format](#copy-format-and-encoding).
 Malformed text discards the affected row. A field conversion failure leaves the row available.
 
-Rows, fields, spans and raw bytes borrow the transfer's storage. Moving the handle preserves them.
-The next read or drain invalidates them even if it returns pending. Destruction also invalidates them.
+Rows, fields, spans and raw bytes borrow the transfer's storage. Moving the reader between calls preserves them.
+The next read or drain invalidates them even if it returns pending. Destroying or overwriting the owning reader also invalidates them.
 Parsing modifies raw bytes in place. Copy any bytes you need before parsing.
 
 To stop reading early, call `try_drain()` until it returns true. It discards remaining rows and checks the final response. Once draining starts, continue with `try_drain()`.
@@ -508,9 +509,17 @@ Once either finish operation begins, repeat only that operation until completion
 
 ### COPY ownership and recovery
 
+You can move a handle between calls, including after a step returns pending. Continue the same step on the new handle.
+Moving a writer preserves any unsent bytes. Do not resubmit the insertion.
+
+Keep the handle alive and in place throughout each call and while converting a borrowed row or field.
+This includes callbacks such as logging, parameter serialization and result conversion. A callback must not move, overwrite or destroy the active handle.
+If a callback needs to stop the transfer, record that decision and act on it after the call returns.
+
 The handle retains exclusive access to the connection, including any pool checkout, until completion.
 Competing commands, manual socket I/O, pipeline operations and recursive transfer operations throw `std::logic_error`.
-Keep the transfer alive during callbacks. As with other [nonblocking operations](Transaction.md#ownership-and-recovery), keep an explicit transaction alive and finish it separately to avoid [destructor cleanup](Transaction.md#transaction-destruction).
+This includes reading, parsing or draining the reader during row or field conversion. Nested reads of the current row's fields are allowed.
+As with other [nonblocking operations](Transaction.md#ownership-and-recovery), keep an explicit transaction alive and finish it separately to avoid [destructor cleanup](Transaction.md#transaction-destruction).
 If transfer completion releases its last owner, taoPQ closes the connection to avoid a blocking rollback.
 After completion, use the transaction or connection for further work. Polling, reading, writing or finishing again throws `std::logic_error`.
 
@@ -520,6 +529,9 @@ After completion, use the transaction or connection for further work. Polling, r
 * Destroying or overwriting an unfinished handle closes the connection immediately, including during startup. The destructor never waits, sends cancellation, drains rows or attempts an abort. Use explicit draining or abortion to preserve the session.
 
 ## Migrating earlier COPY reader code
+
+The layouts of `table_reader`, `nonblocking_table_reader` and `nonblocking_table_writer` changed with exclusive ownership of nonblocking COPY state.
+Rebuild the library and applications together. Check callbacks against the [handle lifetime requirements](#copy-ownership-and-recovery).
 
 **Behavior change for SQL NULL.** Earlier versions returned `nullptr` from `table_row::get(column)` and `table_field::get()` for SQL NULL. Both now throw `tao::pq::conversion_error`.
 Replace checks such as `if( const auto* text = row.get( 0 ) )` with an explicit nullable conversion.

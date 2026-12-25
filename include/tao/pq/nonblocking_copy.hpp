@@ -36,7 +36,7 @@ namespace tao::pq
    {
       friend class table_reader;
 
-      std::shared_ptr< internal::copy_operation > m_operation;
+      std::unique_ptr< internal::copy_operation > m_operation;
 
       explicit nonblocking_table_reader( const std::shared_ptr< transaction >& guard );
       [[nodiscard]] auto guard() const noexcept -> transaction&;
@@ -44,10 +44,10 @@ namespace tao::pq
 
    public:
       nonblocking_table_reader( const nonblocking_table_reader& ) = delete;
-      nonblocking_table_reader( nonblocking_table_reader&& ) noexcept = default;
+      nonblocking_table_reader( nonblocking_table_reader&& ) noexcept;
       auto operator=( const nonblocking_table_reader& ) -> nonblocking_table_reader& = delete;
-      auto operator=( nonblocking_table_reader&& ) noexcept -> nonblocking_table_reader& = default;
-      ~nonblocking_table_reader() = default;
+      auto operator=( nonblocking_table_reader&& ) noexcept -> nonblocking_table_reader&;
+      ~nonblocking_table_reader();
 
       [[nodiscard]] auto interest() const -> socket_interest;
       [[nodiscard]] auto poll() -> bool;
@@ -68,22 +68,22 @@ namespace tao::pq
    {
       friend class table_writer;
 
-      std::shared_ptr< internal::copy_operation > m_operation;
+      std::unique_ptr< internal::copy_operation > m_operation;
 
       explicit nonblocking_table_writer( const std::shared_ptr< transaction >& guard );
       [[nodiscard]] auto guard() const noexcept -> transaction&;
       void activate() noexcept;
 
-      static auto begin_insert( const std::shared_ptr< internal::copy_operation >& op, std::size_t columns ) -> std::pair< connection&, std::string& >;
-      static void submit( const std::shared_ptr< internal::copy_operation >& op );
+      auto begin_insert( std::size_t columns ) -> std::pair< connection&, std::string& >;
+      void submit();
       void write_raw( std::string_view data );
 
    public:
       nonblocking_table_writer( const nonblocking_table_writer& ) = delete;
-      nonblocking_table_writer( nonblocking_table_writer&& ) noexcept = default;
+      nonblocking_table_writer( nonblocking_table_writer&& ) noexcept;
       auto operator=( const nonblocking_table_writer& ) -> nonblocking_table_writer& = delete;
-      auto operator=( nonblocking_table_writer&& ) noexcept -> nonblocking_table_writer& = default;
-      ~nonblocking_table_writer() = default;
+      auto operator=( nonblocking_table_writer&& ) noexcept -> nonblocking_table_writer&;
+      ~nonblocking_table_writer();
 
       [[nodiscard]] auto interest() const -> socket_interest;
       [[nodiscard]] auto poll() -> bool;
@@ -93,13 +93,12 @@ namespace tao::pq
          requires( sizeof...( As ) >= 1 )
       void insert( As&&... as )
       {
-         const auto op = m_operation;
-         auto [ c, buffer ] = begin_insert( op, ( parameter_traits< std::decay_t< As > >::columns + ... ) );
+         auto [ c, buffer ] = begin_insert( ( parameter_traits< std::decay_t< As > >::columns + ... ) );
          {
             const internal::callback_guard guard( c );
             internal::serialize_copy_row( buffer, parameter_traits< std::decay_t< As > >( std::forward< As >( as ) )... );
          }
-         submit( op );
+         submit();
       }
 
       template< text_type T >

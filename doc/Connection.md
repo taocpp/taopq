@@ -1569,6 +1569,7 @@ taoPQ retains the active shared connection, transaction or pipeline across callb
 Releasing the last external owner can cause cleanup as soon as the operation finishes, including during exception unwinding.
 Do not release the last owner of a separate active object on the same connection. If its destructor would have to roll back, exit pipeline mode or finish COPY inside a callback, taoPQ closes the connection.
 Keep COPY readers, writers, large objects and [borrowed statement data](Statement.md#statement-types) alive throughout the call.
+Move or replace a [nonblocking COPY handle](Bulk-Transfer.md#copy-ownership-and-recovery) only between calls, after any callbacks and conversions of borrowed rows or fields have returned.
 
 These checks do not synchronize threads. Direct calls through [the native pointer](#underlying-connection-pointer) bypass them.
 
