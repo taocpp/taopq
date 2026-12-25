@@ -277,6 +277,9 @@ static_assert( !tao::pq::parameter_type< std::tuple< int, std::optional< example
 static_assert( !tao::pq::parameter_type< std::vector< std::vector< example::user2 > > > );
 static_assert( !tao::pq::parameter_type< std::vector< std::vector< std::pair< int, int > > > > );
 static_assert( !tao::pq::parameter_type< std::pair< int, wide_parameter< 0 > > > );
+static_assert( !tao::pq::parameter_type< std::tuple< wide_parameter< 0 > > > );
+static_assert( !tao::pq::parameter_type< std::pair< int, tao::pq::parameter<> > > );
+static_assert( !tao::pq::parameter_type< std::tuple< tao::pq::parameter<> > > );
 static_assert( !tao::pq::parameter_type< std::optional< tao::pq::parameter<> > > );
 static_assert( !tao::pq::parameter_type< example::invalid_aggregate > );
 static_assert( !tao::pq::parameter_type< example::invalid_conversion > );
@@ -498,12 +501,54 @@ struct tao::pq::parameter_traits< optional_value >
       v.number = 0;
    }
 
+   // A singleton tuple must pass its element even when the whole tuple is accepted.
+   explicit parameter_traits( const std::tuple< optional_value >& /*unused*/ )
+      : tao::pq::parameter_traits< int >( -1 )
+   {}
+
    parameter_traits( const parameter_traits& ) = delete;
    parameter_traits( parameter_traits&& ) = delete;
 };
 
 namespace
 {
+   void check_composite_traits()
+   {
+      using tao::pq::parameter_traits;
+      using pair = std::pair< int, optional_value >;
+      using single = std::tuple< optional_value >;
+      using nested = std::tuple< pair >;
+      using borrowed = std::pair< std::tuple< int, const std::string& >, std::optional< pair > >;
+      static_assert( parameter_traits< nested >::columns == 2 && parameter_traits< nested >::self_contained );
+      static_assert( parameter_traits< borrowed >::columns == 4 && !parameter_traits< borrowed >::self_contained );
+      static_assert( parameter_traits< std::pair< int, std::string_view > >::self_contained );
+      static_assert( !tao::pq::parameter_type< std::vector< nested > > );
+
+      using pair_storage = std::pair< parameter_traits< int >, parameter_traits< optional_value > >;
+      using single_storage = std::tuple< parameter_traits< optional_value > >;
+      static_assert( std::is_nothrow_constructible_v< parameter_traits< pair >, const pair& > == std::is_nothrow_constructible_v< pair_storage, const pair& > );
+      static_assert( !std::is_nothrow_constructible_v< parameter_traits< pair >, pair&& > );
+      static_assert( std::is_nothrow_constructible_v< parameter_traits< single >, const single& > == noexcept( std::make_from_tuple< single_storage >( std::declval< const single& >() ) ) );
+      static_assert( !std::is_nothrow_constructible_v< parameter_traits< single >, single&& > );
+      static_assert( !std::is_convertible_v< pair, parameter_traits< pair > > );
+      static_assert( !std::is_convertible_v< single, parameter_traits< single > > );
+
+      const single input{ optional_value{ 11 } };
+      const parameter_traits< single > first( input );
+      const parameter_traits< single > second( single{ optional_value{ 22 } } );
+      std::string data;
+      first.element< 0 >( data );
+      second.copy_to< 0 >( data );
+      TEST_ASSERT( data == "1122" );
+
+      optional_value value{ 33 };
+      const parameter_traits< std::tuple< optional_value& > > ref( std::tie( value ) );
+      TEST_ASSERT( value.number == 33 && ref.value< 0 >() == std::string_view( "33" ) );
+      const parameter_traits< nested > composite( nested{ pair{ 44, optional_value{ 55 } } } );
+      TEST_ASSERT( composite.value< 0 >() == std::string_view( "44" ) );
+      TEST_ASSERT( composite.value< 1 >() == std::string_view( "55" ) );
+   }
+
    // Instantiate the function bodies. Checking only the signatures would miss
    // an accidental copy or move of the traits during column expansion.
    [[maybe_unused]] void check_immovable_traits( tao::pq::transaction& tr,
@@ -557,6 +602,7 @@ static_assert( tao::pq::parameter_traits< std::optional< view_parameter > >::sel
 
 auto main() -> int
 {
+   check_composite_traits();
    check_parameter_limits< std::string >();
    check_parameter_limits< tao::pq::prepared >();
 
@@ -615,6 +661,14 @@ auto main() -> int
       };
       check( traits::type< 0 >, "type" );
       check( traits::format< 0 >, "format" );
+
+      using nested = std::pair< int, std::tuple< int, throwing_metadata > >;
+      const parameter_traits< nested > composite( nested{ 1, { 2, throwing_metadata{} } } );
+      static_assert( noexcept( composite.type< 1 >() ) && !noexcept( composite.type< 2 >() ) );
+      static_assert( noexcept( composite.format< 0 >() ) && !noexcept( composite.format< 2 >() ) );
+      static_assert( noexcept( composite.value< 2 >() ) && noexcept( composite.length< 2 >() ) );
+      check( [ & ] { return composite.type< 2 >(); }, "type" );
+      check( [ & ] { return composite.format< 2 >(); }, "format" );
    }
    {
       static_assert( noexcept( tao::pq::to_taopq( throwing_copy{} ) ) );

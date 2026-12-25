@@ -283,6 +283,20 @@ The [parameter type test](../test/unit/parameter_type.cpp) instantiates both SQL
 The [parameter test](../test/integration/parameter.cpp) checks ordinary and prepared SQL with a nullable pair and embedded binary zeros.
 The [COPY stream test](../test/integration/copy_stream.cpp) checks the same mixed-width row with both writers after a conversion failure.
 
+### Pair and tuple parameters
+
+The [pair](../include/tao/pq/parameter_traits_pair.hpp) and [tuple](../include/tao/pq/parameter_traits_tuple.hpp) specializations share [`internal::composite_parameter_traits`](../include/tao/pq/internal/composite_parameter_traits.hpp).
+Each composite owns a pair or tuple of element traits by value. Keep references in the input type and decay each element type only when selecting its traits.
+An element can still borrow input storage. The composite is self-contained only when all its element traits are self-contained, so dynamic binding captures the encoded values if any element borrows.
+
+Construct pairs directly to preserve the converting constructor's exception specification. Some standard libraries give `std::make_from_tuple` a weaker `noexcept` guarantee for pairs.
+Use `std::make_from_tuple` for tuples so a single element's traits always receive the element, even if they can also accept the entire tuple.
+Return the storage directly from `make()` so copy elision supports immovable element traits.
+
+At each nesting level, `internal::gen` selects an element and the column within it. Forward each operation to that column by reference and derive its exception specification from the selected accessor.
+Keep `type()` and `format()` instance methods. Optional values and array OID lookup distinguish static metadata from metadata requiring an instance.
+A one-element tuple forwards `element()` for array serialization. Array elements must still expand to exactly one column, even when wrapped in a tuple.
+
 ## Testing public headers
 
 The unit tests for individual result and COPY headers compile convenience methods in separate translation units.

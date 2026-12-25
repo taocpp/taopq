@@ -1,0 +1,112 @@
+// Copyright (c) 2021-2026 Daniel Frey and Dr. Colin Hirsch
+// Distributed under the Boost Software License, Version 1.0.
+// (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
+
+#ifndef TAO_PQ_INTERNAL_COMPOSITE_PARAMETER_TRAITS_HPP
+#define TAO_PQ_INTERNAL_COMPOSITE_PARAMETER_TRAITS_HPP
+
+#include <concepts>
+#include <cstddef>
+#include <string>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+
+#include <tao/pq/internal/gen.hpp>
+#include <tao/pq/oid.hpp>
+#include <tao/pq/parameter_traits.hpp>
+
+namespace tao::pq::internal
+{
+   template< template< typename... > class Product, typename... Ts >
+   class composite_parameter_traits
+   {
+      template< typename T >
+      using traits = parameter_traits< std::decay_t< T > >;
+
+      using input_t = Product< Ts... >;
+      using storage_t = Product< traits< Ts >... >;
+      using gen = internal::gen< traits< Ts >::columns... >;
+
+      storage_t m_traits;
+
+      static constexpr bool unpack = std::same_as< input_t, std::tuple< Ts... > >;
+
+      // Direct pair construction preserves the converting constructor's noexcept.
+      template< typename V >
+         requires( !unpack )
+      [[nodiscard]] static auto make( V&& v ) noexcept( noexcept( storage_t( std::forward< V >( v ) ) ) ) -> storage_t
+      {
+         return storage_t( std::forward< V >( v ) );
+      }
+
+      // Unpack explicitly so a single element's traits never receive the entire tuple.
+      template< typename V >
+         requires unpack
+      [[nodiscard]] static auto make( V&& v ) noexcept( noexcept( std::make_from_tuple< storage_t >( std::forward< V >( v ) ) ) ) -> storage_t
+      {
+         return std::make_from_tuple< storage_t >( std::forward< V >( v ) );
+      }
+
+      template< std::size_t I >
+      static constexpr auto inner = gen::indices[ I ].inner;
+
+      template< std::size_t I >
+      [[nodiscard]] constexpr auto part() const noexcept -> const auto&
+      {
+         return std::get< gen::indices[ I ].outer >( m_traits );
+      }
+
+   public:
+      explicit composite_parameter_traits( const input_t& v ) noexcept( noexcept( make( v ) ) )
+         : m_traits( make( v ) )
+      {}
+
+      explicit composite_parameter_traits( input_t&& v ) noexcept( noexcept( make( std::move( v ) ) ) )
+         : m_traits( make( std::move( v ) ) )
+      {}
+
+      static constexpr std::size_t columns = ( traits< Ts >::columns + ... );
+      static constexpr bool self_contained = ( traits< Ts >::self_contained && ... );
+
+      template< std::size_t I >
+      [[nodiscard]] constexpr auto type() const noexcept( noexcept( part< I >().template type< inner< I > >() ) ) -> oid
+      {
+         return part< I >().template type< inner< I > >();
+      }
+
+      template< std::size_t I >
+      [[nodiscard]] constexpr auto value() const noexcept( noexcept( part< I >().template value< inner< I > >() ) ) -> const char*
+      {
+         return part< I >().template value< inner< I > >();
+      }
+
+      template< std::size_t I >
+      [[nodiscard]] constexpr auto length() const noexcept( noexcept( part< I >().template length< inner< I > >() ) ) -> int
+      {
+         return part< I >().template length< inner< I > >();
+      }
+
+      template< std::size_t I >
+      [[nodiscard]] constexpr auto format() const noexcept( noexcept( part< I >().template format< inner< I > >() ) ) -> int
+      {
+         return part< I >().template format< inner< I > >();
+      }
+
+      template< std::size_t I >
+         requires( sizeof...( Ts ) == 1 )
+      void element( std::string& data ) const
+      {
+         part< I >().template element< inner< I > >( data );
+      }
+
+      template< std::size_t I >
+      void copy_to( std::string& data ) const
+      {
+         part< I >().template copy_to< inner< I > >( data );
+      }
+   };
+
+}  // namespace tao::pq::internal
+
+#endif

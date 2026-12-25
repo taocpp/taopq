@@ -108,6 +108,29 @@ namespace
       check( prepared );
    }
 
+   void check_composite( tao::pq::connection& c )
+   {
+      using row = std::tuple< int, std::string, std::optional< int >, std::optional< int >, std::string >;
+      const auto sql = "SELECT $1::int, $2::text, $3::int, $4::int, encode($5::bytea, 'hex')";
+      const auto prepared = c.prepare( "composite", sql );
+      auto input = std::tuple( std::pair( 1, std::string( "before" ) ), std::optional( std::pair( 3, 4 ) ), tao::pq::to_binary( "a\0b", 3 ) );
+      const row before( 1, "before", 3, 4, "610062" );
+      TEST_ASSERT( c.execute( sql, input ).as< row >() == before );
+
+      const tao::pq::parameter< 5 > snapshot( input );
+      std::get< 0 >( input ).second = "a\tb\nc\\";
+      std::get< 1 >( input ).reset();
+      const row after( 1, "a\tb\nc\\", std::nullopt, std::nullopt, "610062" );
+      TEST_ASSERT( c.execute( prepared, snapshot ).as< row >() == before );
+      TEST_ASSERT( c.execute( prepared, input ).as< row >() == after );
+
+      c.execute( "CREATE TEMP TABLE composite_copy (a integer, b text, c integer, d integer, e bytea)" );
+      tao::pq::table_writer writer( c.direct(), "COPY composite_copy FROM STDIN" );
+      writer.insert( input );
+      TEST_ASSERT( writer.commit() == 1 );
+      TEST_ASSERT( c.execute( "SELECT a, b, c, d, encode(e, 'hex') FROM composite_copy" ).as< row >() == after );
+   }
+
    void check_snapshots( tao::pq::connection& c )
    {
       tao::pq::parameter< 2 > source;
@@ -274,6 +297,7 @@ namespace
       // open a connection to the database
       const auto conn = tao::pq::connection::create( connection_string );
       check_expansion( *conn );
+      check_composite( *conn );
       check_snapshots( *conn );
       check_placeholders( *conn );
       check_send_callbacks( *conn );
