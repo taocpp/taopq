@@ -526,6 +526,33 @@ namespace
       TEST_ASSERT( handler && handler->target< throwing_copy >() );
    }
 
+   void check_poll_ownership( const std::string& info )
+   {
+      using namespace tao::pq;
+      const auto pool = connection_pool::create( info );
+      const auto& default_poll = pool->poll_callback();
+      auto once = [ first = true ]( int, bool, int ) mutable {
+         return std::exchange( first, false ) ? poll::status::readable : poll::status::timeout;
+      };
+      pool->set_poll_callback( once );
+      const auto c = pool->connection();
+      const auto& registered = c->poll_callback();
+      const auto copy = c->poll_callback();
+
+      // Only the test callable runs here. It ignores the socket.
+      TEST_ASSERT( default_poll.target< decltype( once ) >() );
+      TEST_ASSERT( default_poll( -1, false, 0 ) == poll::status::readable );
+      TEST_ASSERT( registered( -1, false, 0 ) == poll::status::readable );
+      TEST_ASSERT( c->poll_callback()( -1, false, 0 ) == poll::status::timeout );
+
+      pool->reset_poll_callback();
+      TEST_ASSERT( !default_poll.target< decltype( once ) >() );
+      TEST_ASSERT( registered.target< decltype( once ) >() );
+      c->reset_poll_callback();
+      TEST_ASSERT( !registered.target< decltype( once ) >() );
+      TEST_ASSERT( copy( -1, false, 0 ) == poll::status::readable );
+   }
+
    void check_poll_reset( const std::string& info )
    {
       using namespace tao::pq;
@@ -1389,6 +1416,7 @@ namespace
       check_validation( connection_string );
       check_validation_failures( connection_string );
       check_callback_getters( tao::pq::connection_pool::create( connection_string ) );
+      check_poll_ownership( connection_string );
       check_poll_reset( connection_string );
       check_pool_logger( tao::pq::connection_pool::create( connection_string ) );
       check_ownership( connection_string );

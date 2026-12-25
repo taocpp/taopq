@@ -680,6 +680,10 @@ If the pool cannot allocate storage for a returned connection, it discards it.
 
 ### Callback Ownership
 
+The pool follows the same [callback getter ownership rules](Connection.md#callback-getter-ownership) as a connection.
+A reference from `poll_callback()` observes changes to the pool default. A snapshot from `log_handler()` keeps the selected logger alive.
+Follow the [thread safety rules](#thread-safety) when changing pool defaults.
+
 The pool restores the default [error verbosity and context visibility](Connection.md#error-verbosity-and-context) after initialization and when a borrower returns a connection.
 Native [protocol tracing](Connection.md#native-protocol-tracing) is outside this cleanup. Disable it before releasing a borrowed connection.
 
@@ -802,7 +806,7 @@ void tao::pq::connection_pool::erase_invalid();
 The default implementation for polling uses `poll()` or `WSAPoll()`, depending on your system.
 This callback can be customized to support other I/O frameworks, e.g. Boost.Asio.
 
-`poll_callback()` returns a const reference to the pool’s default polling callback. Copy it if you need to keep the current callback after replacement, reset, or destruction of the pool.
+`poll_callback()` returns a const reference to the pool’s default polling callback. [Copy the function](Connection.md#callback-getter-ownership) to keep the current callback after replacement, reset or destruction of the pool.
 
 ```c++
 auto poll_callback() const noexcept

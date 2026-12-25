@@ -1561,6 +1561,33 @@ An SQL error in a database transaction can still require a rollback.
 Closing the connection cannot tell you whether an autocommit statement took effect. Avoid blindly retrying a write after an interrupted wait.
 For a wait you can resume after a polling callback throws, use [separate submission and retrieval](Transaction.md#statement-execution).
 
+## Callback getter ownership
+
+| Getter | What the caller receives | After replacement or reset |
+|---|---|---|
+| [`poll_callback()`](#customizable-poll-callback) on a connection or pool | A const reference to the stored `std::function` | The reference observes the new callback. Reset selects the built-in poller. |
+| [`notice_handler()`](#server-notices-and-warnings) | A shared pointer to the registered callable | A retained snapshot keeps the original callable alive. |
+| [`notification_handler()` and `notification_handler(channel)`](#notification-framework) | A shared pointer to the registered callable | A retained snapshot keeps the original callable alive. |
+| [`log_handler()`](#logging) on a connection or pool | A shared pointer to the installed logger | A retained snapshot keeps the original logger alive. |
+
+The getters are `noexcept`. A shared pointer is empty when no handler or logger is installed.
+The way you store the result of `poll_callback()` determines whether you borrow or copy the function.
+
+```c++
+const auto& current = connection->poll_callback();  // Borrow the registration.
+auto saved = connection->poll_callback();           // Copy the current callable.
+auto notice = connection->notice_handler();         // Share the registered callable, if any.
+```
+
+Copying a `std::function` can allocate or throw. If a mutable lambda captures a counter by value, `saved` has its own copy of that counter.
+Invoking a notice or notification snapshot updates the same callable state as delivery through the connection.
+Neither copying a function nor sharing a handler extends the lifetime of objects captured by reference.
+Shared ownership does not synchronize access to mutable state.
+
+Keep the connection or pool alive while using a polling reference. For a pooled connection, keep the checkout alive.
+Replacement or reset can invalidate pointers obtained from `std::function::target<T>()`. Obtain a fresh pointer before inspecting the new target.
+See [pool callback ownership](Connection-Pool.md#callback-ownership) for checkout and return.
+
 ## Callback reentrancy
 
 While taoPQ invokes a logging, polling, notice or notification callback, a protocol operation on the **same connection** throws `std::logic_error`.
@@ -1773,7 +1800,7 @@ Return `poll::status::again` to retry an interrupted poll.
 If the callback returns an unknown `poll::status`, taoPQ throws `std::invalid_argument` and skips the `poll.result` log event.
 The same recovery rules apply as when the callback throws. For example, after an interrupted `get_result()` on a manually sent query, you can reset the callback and call `get_result()` again on the same transaction.
 
-`poll_callback()` returns a const reference to the polling callback. Copy it if you need to keep the current callback after replacement, reset, or destruction of the connection.
+`poll_callback()` returns a const reference to the polling callback. [Copy the function](#callback-getter-ownership) to keep the current callback after replacement, reset or destruction of the connection.
 
 ```c++
 auto poll_callback() const noexcept
