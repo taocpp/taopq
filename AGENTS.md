@@ -46,10 +46,20 @@ the complexity it introduces.
   callback and thread-safety requirements.
 - Prevent common and realistic misuse where doing so is
   straightforward and proportionate.
+- Prefer detecting and reporting misuse over accommodating it
+  when detection is straightforward, reliable and inexpensive.
+- Prefer checks that use existing state and preserve natural
+  ownership semantics, exception guarantees and API usability.
+- Use appropriate compile-time diagnostics, exceptions or assertions.
+  Consider debug assertions for precondition violations that do not
+  warrant runtime checks in release builds.
+- A documented precondition can remain the caller's responsibility
+  even when the library provides diagnostics for its violation.
 - Avoid additional allocations, copies, synchronization, abstractions
   or API restrictions solely to accommodate unusual misuse.
-- Consider the implementation, compilation, usability and maintenance
-  costs of compile-time protections.
+- Assess the total cost of detection, including additional state,
+  implementation complexity, runtime overhead, compilation and
+  maintenance costs, and effects on the public API.
 
 ## API Design
 
