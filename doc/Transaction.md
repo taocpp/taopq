@@ -155,8 +155,11 @@ The event loop owns the deadline. Remove registrations before releasing the atte
 An attempt retains the transaction, its parents and the connection, including any pool checkout.
 Until it finishes, the attempt has exclusive use of the connection protocol. Other commands, result reads, pipeline changes, explicit notification processing, `flush()`, `is_busy()` and `consume_input()` throw `std::logic_error`.
 You can inspect status, change handlers or timeouts, use an existing cancellation handle or call `close()` outside callbacks. Native libpq access bypasses these checks.
-Moving transfers ownership. A moved-from or completed attempt rejects `poll()` and `interest()` with `std::logic_error`.
+A moved-from or completed attempt rejects `poll()` and `interest()` with `std::logic_error`.
 Recursive polling from a callback also throws `std::logic_error` and leaves the outer operation in progress.
+
+Moving an attempt transfers ownership. For both start and finish attempts, a running `poll()` retains the original operation even if a callback moves, overwrites or destroys the handle.
+If the operation remains pending, resume it through the handle that now owns it. If no handle remains, taoPQ abandons the pending operation as `poll()` returns.
 
 The usual [construction](#construction-and-failure-guarantees) and [termination](#terminating-a-transaction) checks apply.
 Order errors, pending results on commit, pipeline mode and local allocation failures leave the original owner in place. A [retry callback](#retrying-transactions) cannot finish its managed transaction.
@@ -174,7 +177,8 @@ Once a commit is in flight, the final poll preserves a success or rejection alre
 The same rule applies to [transport failures](Error-Handling.md#transport-failures). A failed flush or read before confirmation leaves the connection error nested in `transaction_outcome_unknown`. After confirmation, cleanup can invalidate the connection and report `transaction.commit_cleanup_failed` without changing the outcome.
 After a successful commit, the example skips deallocation on a closed connection. If time runs out or deallocation fails, it discards the session and keeps the confirmed success.
 
-Destroying or overwriting an unfinished attempt closes its connection without waiting for a response, cancelling the query or issuing rollback.
+Outside `poll()`, destroying or overwriting an unfinished attempt abandons it immediately.
+Abandonment closes the connection without waiting for a response, cancelling the query or issuing rollback.
 An abandoned top-level commit logs `commit_outcome_unknown` before confirmation or `commit_cleanup_failed` after confirmation. Destruction cannot return an outcome.
 After a successful start, **abandoning the transaction closes the connection**. To keep the session, drive `commit_start()` or `rollback_start()` to completion before releasing the transaction.
 See [transaction destruction](#transaction-destruction) for the rules when mixing synchronous and nonblocking operations.

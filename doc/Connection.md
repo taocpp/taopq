@@ -766,12 +766,16 @@ While an attempt is active, other protocol operations on the same connection thr
 You can inspect metadata, change handlers or timeouts, use an existing cancellation handle or call `close()` outside callbacks.
 Recursive polling from a callback throws `std::logic_error` and leaves the outer poll in progress. Native libpq access bypasses these checks.
 
-**Completion and failure.** Moving transfers ownership. Success and terminal exceptions consume the attempt.
+**Callback lifetime.** Moving an attempt transfers ownership. A running `poll()` retains the original operation even if a callback moves, overwrites or destroys the handle.
+If the operation remains pending, resume it through the handle that now owns it. If no handle remains, taoPQ abandons the pending operation as `poll()` returns.
+
+**Completion and failure.** Success and terminal exceptions consume the attempt.
 Using a moved-from or consumed attempt throws `std::logic_error`.
 
 * Invalid arguments, pipeline mode and local allocation failures before submission leave existing work untouched. A closed connection raises `connection_error`. Pending query results raise `std::logic_error`. You can still read a pending query through its original owner.
 * A fully consumed server error raises the usual [SQLSTATE exception](Error-Handling.md). The connection remains usable, subject to rollback of an aborted transaction. Describing a missing statement fails and deallocating a missing statement succeeds.
-* A communication failure, missing result or malformed response closes the connection. Destroying or overwriting an unfinished attempt also closes it without waiting, even if the server may have completed the command.
+* A communication failure, missing result or malformed response closes the connection.
+* Outside `poll()`, destroying or overwriting an unfinished attempt abandons it immediately. Abandonment closes the connection without waiting, even if the server may have completed the command.
 * If completion releases the last owner of a database transaction or savepoint, taoPQ closes the connection to avoid a blocking automatic rollback. Keep the transaction alive and [finish it explicitly](Transaction.md#nonblocking-transaction-control).
 
 ### Manually Prepared Statements
