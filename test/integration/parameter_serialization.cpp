@@ -133,6 +133,7 @@ namespace
       static_assert( check_copy< T, Copy >() );
       static_assert( pq::parameter_type< std::vector< T > > == Array );
       static_assert( pq::parameter_type< std::vector< std::vector< T > > > == Array );
+      static_assert( requires( const std::vector< T >& v ) { pq::as_array( v ); } == Array );
       if constexpr( Array ) {
          static_assert( check_copy< std::vector< T >, true >() );
       }
@@ -181,24 +182,28 @@ namespace
       using integers = std::vector< std::optional< int > >;
       const integers expected{ 5, std::nullopt };
       TEST_ASSERT( c->execute( "SELECT $1::int[]", values ).as< integers >() == expected );
+      TEST_ASSERT( c->execute( "SELECT $1::int[]", pq::as_array( values ) ).as< integers >() == expected );
 
       const std::vector< std::tuple< both > > wrapped{ std::tuple{ both{ 6 } } };
       TEST_ASSERT( c->execute( "SELECT $1::int[]", wrapped ).as< integers >() == integers{ 6 } );
 
       c->execute( "CREATE TEMP TABLE custom_fields ( a int, b int, c int[] )" );
       const auto copy = "COPY custom_fields FROM STDIN";
-      const auto insert = [ & ]( auto& writer ) {
+      const auto insert = []( auto& writer, const auto& array ) {
          const record< with_copy > first{ with_copy{ 1 } };
          const converted< both > second{ both{ 2 } };
-         writer.insert( std::pair{ first, std::optional{ second } }, values );
+         writer.insert( std::pair{ first, std::optional{ second } }, array );
       };
       pq::table_writer blocking( c->direct(), copy );
-      insert( blocking );
-      TEST_ASSERT( blocking.commit() == 1 );
+      insert( blocking, values );
+      insert( blocking, pq::as_array( values ) );
+      TEST_ASSERT( blocking.commit() == 2 );
 
       auto writer = pq::table_writer::start( c->direct(), copy );
       pq::internal::complete_attempt( writer );
-      insert( writer );
+      insert( writer, values );
+      pq::internal::complete_attempt( writer );
+      insert( writer, pq::as_array( values ) );
       pq::internal::complete_attempt( writer );
       const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
       auto count = writer.try_commit();
@@ -206,9 +211,9 @@ namespace
          pq::internal::wait_for_interest( writer.interest(), deadline );
          count = writer.try_commit();
       }
-      TEST_ASSERT( *count == 1 );
+      TEST_ASSERT( *count == 2 );
       const auto rows = c->execute( "SELECT a, b, c FROM custom_fields" );
-      rows.expect_rows( 2 );
+      rows.expect_rows( 4 );
       for( const auto& row : rows ) {
          TEST_ASSERT( row.tuple< int, int, integers >() == std::tuple{ 1, 2, expected } );
       }

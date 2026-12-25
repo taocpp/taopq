@@ -21,6 +21,7 @@
 
 #include <tao/pq/connection_pool.hpp>
 #include <tao/pq/parameter.hpp>
+#include <tao/pq/parameter_traits_array.hpp>
 #include <tao/pq/pipeline.hpp>
 #include <tao/pq/transaction.hpp>
 
@@ -253,6 +254,24 @@ namespace
       }
 
       const std::string text( 4096, 'x' );
+      // Conversion is eager. Fail each allocation, then bind the completed
+      // value and check that both elements survive destruction of the source.
+      tao::pq::parameter< 1 > array;
+      for( int i = 0;; ++i ) {
+         const std::array values{ std::string_view( text ), std::string_view( text ) };
+         allocations_before_failure = i;
+         try {
+            array.bind( tao::pq::as_array( values ) );
+            allocations_before_failure = -1;
+            TEST_ASSERT( i > 0 );
+            break;
+         }
+         catch( const std::bad_alloc& ) {
+            TEST_ASSERT( allocations_before_failure == -1 && array.empty() );
+         }
+      }
+      TEST_ASSERT( c.execute( "SELECT length(array_to_string($1::text[], ''))", array ).as< int >() == 8192 );
+
       for( const bool replace : { false, true } ) {
          tao::pq::parameter< 3 > params( 42 );
          for( int i = 0;; ++i ) {

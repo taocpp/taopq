@@ -277,6 +277,15 @@ Keep the range valid throughout traversal and any borrowed element data valid un
 Exceeding the limit throws `std::length_error`. Exceptions from iteration and conversion propagate.
 On failure the destination retains its previous bindings. Input consumption, moves and other side effects are not undone.
 
+**Binding one array.** To bind a view as one array, use [`tao::pq::as_array()`](Parameter-Type-Conversion.md#explicit-array-conversion).
+Even an empty view supplies one position. Conversion traverses the view before `bind()` starts.
+
+```c++
+tao::pq::parameter< 1 > params;
+params.bind( tao::pq::as_array( std::views::iota( 10, 13 ) ) );
+const auto rows = connection->execute( "SELECT $1::int[]", params );  // {10,11,12}
+```
+
 ### Binding and generating placeholders
 
 Use `bind_placeholder(value)` to append a single value and get its position in one call.

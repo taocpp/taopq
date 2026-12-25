@@ -164,6 +164,23 @@ static_assert( !range_argument< std::vector< rvalue_only > > );
 static_assert( !range_argument< std::vector< tao::pq::parameter<> > > );
 static_assert( !range_argument< volatile std::string ( & )[ 2 ] > );
 
+template< typename R >
+concept array_argument = requires( R&& r ) { tao::pq::as_array( std::forward< R >( r ) ); };
+
+static_assert( array_argument< std::vector< bool > > );
+static_assert( array_argument< char ( & )[ 2 ][ 8 ] > );
+static_assert( !array_argument< int > );
+static_assert( !array_argument< std::vector< rvalue_only > > );
+static_assert( !array_argument< std::vector< std::pair< int, int > > > );
+static_assert( !array_argument< std::vector< tao::pq::parameter<> > > );
+static_assert( !array_argument< tao::pq::binary > );
+using encoded_ids = decltype( tao::pq::as_array( std::views::empty< tao::pq::oid > ) );
+static_assert( std::same_as< encoded_ids, tao::pq::array_parameter< tao::pq::oid::oid_array > > );
+static_assert( std::copyable< encoded_ids > && !std::constructible_from< encoded_ids, std::string > );
+static_assert( tao::pq::parameter_type< encoded_ids > && !array_argument< std::vector< encoded_ids > > );
+static_assert( tao::pq::parameter_traits< std::optional< encoded_ids > >::type< 0 >() == tao::pq::oid::oid_array );
+static_assert( !tao::pq::parameter_type< decltype( std::views::iota( 0, 5 ) ) > );
+
 template< bool Expected, typename S, typename... As >
 consteval void check_parameter_count()
 {
@@ -414,6 +431,48 @@ namespace
       const traits moved( std::move( *copy ) );
       copy.reset();
       TEST_ASSERT( moved.template value< 0 >() == expected );
+      if constexpr( tao::pq::is_array_parameter< T > ) {
+         using array = decltype( tao::pq::as_array( input ) );
+         using encoded = tao::pq::parameter_traits< array >;
+         static_assert( encoded::columns == 1 && !encoded::self_contained );
+         static_assert( encoded::template type< 0 >() == Type );
+         std::optional< array > snapshot;
+         {
+            const auto original = tao::pq::as_array( input );
+            snapshot.emplace( original );
+         }
+         const array value( std::move( *snapshot ) );
+         snapshot.reset();
+         TEST_ASSERT( encoded( value ).template value< 0 >() == expected );
+      }
+   }
+
+   void check_array_ranges()
+   {
+      using namespace tao::pq;
+      const auto check = []( const auto& array, const std::string_view expected ) {
+         using traits = parameter_traits< std::decay_t< decltype( array ) > >;
+         TEST_ASSERT( traits( array ).template value< 0 >() == expected );
+      };
+      check( as_array( std::vector< bool >{ true, false } ), "{TRUE,FALSE}" );
+      check( as_array( std::views::empty< int > ), "{}" );
+      check( as_array( std::views::iota( 1, 4 ) ), "{1,2,3}" );
+      TEST_THROWS( (void)as_array( "abc" ) );
+
+      std::istringstream input( "1 2 3 4" );
+      int calls = 0;
+      auto values = std::views::istream< int >( input ) | std::views::transform( [ & ]( const int n ) {
+                       ++calls;
+                       if( n == 3 ) {
+                          throw std::runtime_error( "iterator failure" );
+                       }
+                       return n;
+                    } );
+      TEST_THROWS( (void)as_array( values ) );
+      TEST_ASSERT( calls == 3 );
+      const auto last = as_array( values );
+      check( last, "{4}" );
+      TEST_ASSERT( calls == 4 );
    }
 
    void check_text_encoding()
@@ -937,6 +996,7 @@ auto main() -> int
    TEST_ASSERT( std::string_view( forwarded.value< 0 >() ) == "42" );
 
    check_text_encoding();
+   check_array_ranges();
    check_composite_traits();
    check_composite_metadata();
    check_range_binding();

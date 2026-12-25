@@ -70,6 +70,7 @@ If you used `std::string_view{}` or `tao::pq::binary_view{}` to indicate a missi
   * `std::span< T, N >` (except byte spans, which bind as `bytea`)
   * `std::unordered_set< T >`
   * `std::vector< T >`
+  * [`tao::pq::as_array(range)`](#explicit-array-conversion) for input ranges and views
 
 A plain `char` represents one character in a single UTF-8 byte. Values outside `0x01` through `0x7f` throw `std::invalid_argument` before sending data.
 For a multibyte character, pass its complete UTF-8 representation as a string or string view. Use `signed char` or `unsigned char` for integers.
@@ -209,6 +210,52 @@ Prepared statements use the parameter types established at preparation time. COP
 
 The array traits read the container during conversion and own the resulting text. Type selection is compile-time only, requires no catalog query and cannot throw.
 Element conversion and allocation can still throw during serialization.
+
+### Explicit array conversion
+
+Use `tao::pq::as_array()` to send a finite input range as **one PostgreSQL array**.
+For a supported container such as `std::vector<int>`, pass it directly unless you want to capture its contents now and reuse the encoding.
+Use [`parameter::bind_range()`](Statement.md#binding-a-range) when each element should supply separate SQL parameters.
+
+```c++
+auto even = std::views::iota( 1, 6 ) | std::views::filter( []( int n ) { return n % 2 == 0; } );
+const auto ids = tao::pq::as_array( even );
+const auto rows = connection->execute( "SELECT $1::int[]", ids );
+const auto values = rows.as< std::vector< int > >();  // { 2, 4 }
+```
+
+Declared in `<tao/pq/parameter_traits_array.hpp>` and included by `<tao/pq.hpp>`.
+
+```c++
+template< std::ranges::input_range R >  // array-serializable elements
+[[nodiscard]] auto as_array( R&& range );
+```
+
+The function traverses the range once in iteration order and encodes each element before advancing.
+Keep the range valid during traversal and any borrowed element data valid until that element is encoded.
+Temporary ranges and [views into the current COPY row](Bulk-Transfer.md#range-adaptors-and-copy-consumption) are safe under these rules.
+The function stores the complete array text without collecting the elements in an intermediate container.
+
+The result is a copyable, movable `tao::pq::array_parameter<Type>` that owns the text and retains no references to the input.
+Use it in statements and typed COPY inserts. Its traits borrow the text during conversion. A dynamic parameter list copies the encoded text when binding.
+After moving from an array parameter, assign a new value before using it again.
+
+`Type` is the [array OID](#array-parameter-types) or `tao::pq::oid::invalid` for server inference.
+An empty range produces an empty array. A disengaged optional element produces a NULL element.
+To send SQL NULL for the whole array, use a disengaged `std::optional<tao::pq::array_parameter<Type>>`.
+
+* Each element must support single-column [array serialization](#array-and-copy-serialization). It need not support COPY individually.
+  taoPQ uses the dereferenced element directly when possible. For a proxy value such as `std::vector<bool>::reference`, it can use an implicit conversion to the range's value type.
+* Only the outer range needs explicit conversion. For additional dimensions, use supported array containers as elements.
+  Arbitrary nested views and previously encoded `array_parameter` values do not automatically become array elements.
+* A range of `char[N]` buffers produces one text element per buffer. Passing a string itself processes individual characters.
+  A string literal includes its terminating NUL, so `as_array( "abc" )` throws `std::invalid_argument`.
+  A range of `std::byte` has no scalar element conversion. Pass a byte vector directly for `bytea` or a range of binary values for `bytea[]`.
+
+**Consumption and failure.** In `params.bind( tao::pq::as_array( range ) )`, conversion runs before `bind()` checks capacity.
+Range operations can block or have side effects. Iteration, conversion and allocation exceptions propagate.
+If the encoded length exceeds the range of `int`, conversion throws `std::length_error`.
+No partial value is returned. Input consumption and other side effects are not undone.
 
 ## Array delimiters
 

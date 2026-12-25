@@ -57,6 +57,7 @@ It checks that failed additions and copy assignments preserve existing connectio
 It also fails allocations during construction of direct transactions, top-level transactions and savepoints up to the send callback. A failed allocation must send no SQL and leave the connection idle or the parent transaction usable.
 It fails successive notice capture allocations and checks that the command succeeds and `take_notice_exception()` reports the failure.
 For dynamic parameters it fails successive allocations in `bind()`, `bind_range()`, `reset()` and `bind_placeholders()`, including allocation of the SQL string, and executes the original bindings after each failure.
+It also checks that allocation failures during `as_array()` and subsequent binding preserve the original list.
 It compares the allocation count for a sized range with one equivalent variadic bind and blocks the next allocation while appending empty lists and ranges.
 The `parameter_type` unit test checks range constraints, capacity checks before and during traversal, single-pass consumption and rollback after iterator failure.
 The `placeholder` unit test checks compile-time constraints, numbering and range limits. The `parameter` integration test executes generated SQL with repeated positions, multi-row inserts, optional multi-column values and aliased lists.

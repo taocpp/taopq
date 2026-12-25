@@ -9,10 +9,12 @@
 #include <array>
 #include <cstddef>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -41,10 +43,54 @@ inline constexpr char tao::pq::array_delimiter< box_text > = ';';
 
 namespace
 {
+   void check_array_ranges( tao::pq::connection& c )
+   {
+      namespace pq = tao::pq;
+      using ids = std::vector< int >;
+      const auto selected = [] {
+         ids values{ 1, 2, 3, 4 };
+         auto even = values | std::views::filter( []( const int n ) { return n % 2 == 0; } );
+         return pq::as_array( even );
+      }();
+      const auto prepared = c.prepare( "range_array", "SELECT $1::int[]" );
+      TEST_ASSERT( c.execute( prepared, selected ).as< ids >() == ids{ 2, 4 } );
+      const auto rows = c.execute( "VALUES (2), (4) ORDER BY 1" );
+      TEST_ASSERT( c.execute( "SELECT $1::int[] = $2::int[]", selected, pq::as_array( rows.iter< int >() ) ).as< bool >() );
+
+      using id = pq::oid;
+      const auto empty = pq::as_array( std::views::empty< id > );
+      const auto nulls = pq::as_array( std::array< std::optional< id >, 2 >{} );
+      const std::optional< pq::array_parameter< id::oid_array > > missing;
+      const pq::parameter< 3 > bound( std::tie( empty, nulls ), missing );
+      const auto typed = c.execute( "SELECT $1, $2, $3", bound );
+      TEST_ASSERT( typed.type( 0 ) == id::oid_array && typed.type( 1 ) == id::oid_array && typed.type( 2 ) == id::oid_array );
+      TEST_ASSERT( typed[ 0 ].get< std::vector< id > >( 0 ).empty() );
+      TEST_ASSERT( typed[ 0 ].get< std::vector< std::optional< id > > >( 1 ) == std::vector< std::optional< id > >( 2 ) );
+      TEST_ASSERT( typed.is_null( 0, 2 ) );
+
+      // Each text view expires on the next read. Serialize it before advancing.
+      pq::table_reader reader( c.direct(), "COPY (VALUES ('a,b'), ('NULL'), ('a\"b'), ('c\\d')) TO STDOUT" );
+      const auto names = pq::as_array( reader | std::views::transform( []( const pq::table_row& row ) { return row.as< std::string_view >(); } ) );
+      const std::vector< std::string > expected{ "a,b", "NULL", "a\"b", "c\\d" };
+      TEST_ASSERT( c.execute( "SELECT $1::text[]", names ).as< std::vector< std::string > >() == expected );
+      c.execute( "CREATE TEMP TABLE range_arrays (names text[])" );
+      pq::table_writer writer( c.direct(), "COPY range_arrays FROM STDIN" );
+      writer.insert( names );
+      TEST_ASSERT( writer.commit() == 1 );
+      TEST_ASSERT( c.execute( "SELECT names FROM range_arrays" ).as< std::vector< std::string > >() == expected );
+
+      pq::parameter< 1 > captured;
+      captured.bind( pq::as_array( std::vector< pq::binary >{ pq::to_binary( "a\0b", 3 ) } ) );
+      const auto bytes = c.execute( "SELECT $1", captured );
+      TEST_ASSERT( bytes.type( 0 ) == id::bytea_array );
+      TEST_ASSERT( bytes.as< std::vector< pq::binary > >() == std::vector< pq::binary >{ pq::to_binary( "a\0b", 3 ) } );
+   }
+
    void run()
    {
       const auto connection_string = tao::pq::internal::test_database();
       const auto connection = tao::pq::connection::create( connection_string );
+      check_array_ranges( *connection );
 
       {
          // Pass the array literal through text so PostgreSQL does not parse the elements as boxes.
@@ -59,6 +105,7 @@ namespace
          const std::vector< std::string > expected{ "a", "b,c" };
          const auto sql = "SELECT $1::text[]";
          TEST_ASSERT( connection->execute( sql, buffers ).as< std::vector< std::string > >() == expected );
+         TEST_ASSERT( connection->execute( sql, tao::pq::as_array( buffers ) ).as< std::vector< std::string > >() == expected );
          TEST_ASSERT( connection->execute( sql, std::span{ buffers } ).as< std::vector< std::string > >() == expected );
          const tao::pq::parameter<> bound( buffers );
          TEST_ASSERT( connection->execute( sql, bound ).as< std::vector< std::string > >() == expected );
@@ -73,8 +120,10 @@ namespace
             }
          };
          reject( [ & ] { connection->execute( sql, std::as_const( buffers ) ); } );
+         reject( [ & ] { (void)tao::pq::as_array( std::as_const( buffers ) ); } );
          buffers[ 1 ][ 3 ] = 'd';
          reject( [ & ] { connection->execute( sql, buffers ); } );
+         reject( [ & ] { (void)tao::pq::as_array( buffers ); } );
       }
 
       {
@@ -107,6 +156,7 @@ namespace
          const matrix values{ { first, std::nullopt }, { second, first } };
          TEST_ASSERT( connection->execute( "SELECT '[0:1]={(1,1),(0,0);(3,3),(2,2)}'::box[]" ).as< std::vector< box_text > >() == boxes );
          TEST_ASSERT( connection->execute( "SELECT $1::box[]", values ).as< matrix >() == values );
+         TEST_ASSERT( connection->execute( "SELECT $1::box[]", tao::pq::as_array( values | std::views::reverse ) ).as< matrix >() == matrix{ values[ 1 ], values[ 0 ] } );
 
          connection->execute( "CREATE TEMP TABLE tao_box_test ( boxes BOX[] )" );
          tao::pq::table_writer writer( connection->direct(), "COPY tao_box_test FROM STDIN" );

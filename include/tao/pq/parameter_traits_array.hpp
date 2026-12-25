@@ -46,32 +46,108 @@ namespace tao::pq
       template< typename T >
       concept array_parameter_type = pq::is_array_parameter< T > && array_parameter_element< array_element_type< T > >;
 
-      template< typename T >
-      void to_array( std::string& data, T& v )
+      // An explicit range can yield values, references (including bounded
+      // character buffers), or proxies convertible to its declared value type.
+      template< typename R >
+      using array_reference = std::remove_reference_t< std::ranges::range_reference_t< R > >;
+
+      // clang-format off
+      template< typename R >
+      concept array_range = std::ranges::input_range< R > &&
+                            ( array_parameter_element< array_reference< R > > ||
+                              ( !std::is_reference_v< std::ranges::range_reference_t< R > > &&
+                                std::convertible_to< std::ranges::range_reference_t< R >, std::ranges::range_value_t< R > > &&
+                                array_parameter_element< std::ranges::range_value_t< R > > ) );
+      // clang-format on
+
+      template< typename Element, bool Explicit = false, typename R >
+      void to_array( std::string& data, R& range )
       {
-         using element = std::decay_t< array_element_type< T > >;
-         data += '{';
-         if( v.empty() ) {
-            data += '}';
-         }
-         else {
-            for( auto&& e : v ) {
-               if constexpr( pq::is_array_parameter< element > ) {
-                  internal::to_array( data, e );
-               }
-               else if constexpr( std::is_bounded_array_v< array_element_type< T > > ) {
-                  parameter_traits< element >( e ).template element< 0 >( data );
-               }
-               else {
-                  parameter_traits< element >( std::as_const( e ) ).template element< 0 >( data );
-               }
-               data += checked_array_delimiter< array_parameter_key< T > >;
+         using element = std::decay_t< Element >;
+         // For recognized containers, preserve the declared scalar type even
+         // when iteration adds const to a bounded character buffer.
+         using key = array_parameter_key< std::conditional_t< pq::is_array_parameter< std::remove_cv_t< R > >, R, Element > >;
+         const auto append = [ & ]( auto&& value ) {
+            if constexpr( pq::is_array_parameter< element > ) {
+               internal::to_array< array_element_type< element > >( data, value );
             }
-            *data.rbegin() = '}';
+            else if constexpr( std::is_bounded_array_v< Element > ) {
+               parameter_traits< element >( value ).template element< 0 >( data );
+            }
+            else {
+               parameter_traits< element >( std::as_const( value ) ).template element< 0 >( data );
+            }
+         };
+
+         data += '{';
+         auto it = std::ranges::begin( range );
+         const auto end = std::ranges::end( range );
+         if( it == end ) {
+            data += '}';
+            return;
          }
+         do {
+            if constexpr( Explicit && !array_parameter_element< array_reference< R > > ) {
+               append( static_cast< Element >( *it ) );
+            }
+            else {
+               append( *it );
+            }
+            data += checked_array_delimiter< key >;
+            if constexpr( Explicit ) {
+               static_cast< void >( checked_parameter_length( data.size() ) );
+            }
+         } while( ++it != end );
+         data.back() = '}';
       }
 
    }  // namespace internal
+
+   template< oid Type >
+   class array_parameter final
+   {
+      template< internal::array_range R >
+      friend auto as_array( R&& range );
+
+      friend struct parameter_traits< array_parameter >;
+
+      std::string m_text;
+
+      explicit array_parameter( std::string&& text ) noexcept
+         : m_text( std::move( text ) )
+      {}
+   };
+
+   template< internal::array_range R >
+   [[nodiscard]] auto as_array( R&& range )
+   {
+      using reference = internal::array_reference< R >;
+      using element = std::conditional_t< internal::array_parameter_element< reference >, reference, std::ranges::range_value_t< R > >;
+      std::string text;
+      internal::to_array< element, true >( text, range );
+      return array_parameter< internal::array_parameter_oid< element > >( std::move( text ) );
+   }
+
+   template< oid Type >
+   struct parameter_traits< array_parameter< Type > >
+      : internal::char_pointer_helper
+   {
+      explicit parameter_traits( const array_parameter< Type >& value ) noexcept
+         : internal::char_pointer_helper( value.m_text.c_str() )
+      {}
+
+      template< std::size_t I >
+      [[nodiscard]] static constexpr auto type() noexcept -> oid
+      {
+         return Type;
+      }
+
+      template< std::size_t I >
+      void copy_to( std::string& data ) const
+      {
+         internal::table_writer_append( data, m_p );
+      }
+   };
 
    template< internal::array_parameter_type T >
    struct parameter_traits< T >
@@ -79,7 +155,7 @@ namespace tao::pq
    {
       explicit parameter_traits( const T& v )
       {
-         internal::to_array( m_text, v );
+         internal::to_array< internal::array_element_type< T > >( m_text, v );
       }
 
       // Adding const to an owning container would also make its character buffers const.
@@ -87,7 +163,7 @@ namespace tao::pq
          requires( std::same_as< std::remove_reference_t< U >, T > && internal::has_character_buffer< T > )
       explicit parameter_traits( U&& v )
       {
-         internal::to_array( m_text, v );
+         internal::to_array< internal::array_element_type< T > >( m_text, v );
       }
 
       template< std::size_t I >
