@@ -575,7 +575,7 @@ Revisit affected areas when later changes alter those guarantees.
 | 2 | Lifetime and exception safety | Trace borrowed values, temporaries and callbacks across operations. Check invalidation, cleanup and observable state after failure. |
 | 3 | Complexity and simplification | Identify redundant state, duplicated logic and unnecessary abstractions. Consider the cost to callers and maintainers. |
 | 4 | Documentation | Check coverage, consistency and discoverability. Verify that examples use the recommended APIs and respect their contracts. |
-| 5 | Performance | Look for avoidable allocations, copies and database round trips. Measure their impact before proposing optimizations. |
+| 5 | Performance | Identify unnecessary work, resource consumption and scaling problems. Assess complete operations and their costs to callers. Measure performance-sensitive trade-offs before accepting additional complexity. |
 | 6 | Compatibility and release readiness | Check public API stability, [supported toolchains](Requirements.md), [libpq and server versions](#postgresql-version-coverage) and [installed packages](#test-an-installation). |
 
 ## Versioning

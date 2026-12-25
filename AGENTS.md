@@ -112,6 +112,8 @@ greater weight, but avoid disproportionate sacrifices for marginal gains.
   values, SQL NULL, pending work, failure and unknown outcomes.
 - Make blocking, database interaction, state changes and data consumption
   predictable from the interface and its contract.
+- Preserve useful size and type information. Let callers compose operations
+  without unnecessary conversions, intermediate storage or synchronization.
 - Constrain templates to intended inputs and require only the operations
   they need. Make customization rules predictable and keep implementation
   details private.
@@ -160,10 +162,8 @@ greater weight, but avoid disproportionate sacrifices for marginal gains.
 - Prefer ordinary functions and concrete types when equally expressive.
   Keep type-independent logic outside templates where practical. Weigh
   the benefits of generic code against its impact on readability, diagnostics,
-  debugging and compile times.
-- Prefer standard C++ facilities and minimal dependencies. Choose suitable
-  algorithms and data structures. Avoid needless allocations, copies and
-  database round trips. Measure before adding complexity for performance.
+  debugging, compile times and code size.
+- Prefer standard C++ facilities and minimal dependencies.
 - Keep public headers self-contained and include dependencies directly.
   Preserve value categories and exception specifications where relevant.
 - Follow [doc/Requirements.md](doc/Requirements.md). Distinguish language
@@ -171,6 +171,21 @@ greater weight, but avoid disproportionate sacrifices for marginal gains.
   server capabilities. Avoid assumptions about data representation or locale.
 - Prefer reliable feature detection. Isolate workarounds, document when
   they can be removed and remove them when obsolete.
+
+## Performance
+
+- Eliminate unnecessary work before optimizing what remains. Choose suitable
+  algorithms and data structures. Avoid needless allocations, copies and
+  database round trips. Minimize the cost of unused features.
+- Check how typical and worst-case costs scale with input size and repeated
+  calls. Distinguish work per connection, statement, row, field or byte.
+- Assess complete operations, including costs shifted to callers, libpq,
+  the network or PostgreSQL. Evaluate latency, throughput and responsiveness
+  separately. Account for contention, peak memory and retained resources.
+- Measure trade-offs before adding complexity for performance. Keep enough
+  evidence to reassess non-obvious optimizations.
+- Document useful complexity and resource guarantees. Treat them as
+  correctness requirements.
 
 ## Testing
 
@@ -183,6 +198,8 @@ greater weight, but avoid disproportionate sacrifices for marginal gains.
 - Use compile-time tests for constraints and other static guarantees.
   Exercise representative template instantiations. Use PostgreSQL integration
   tests when database behavior matters.
+- Prefer deterministic tests for allocation and round-trip guarantees.
+  Keep timing benchmarks separate from correctness tests.
 
 ## Documentation
 
@@ -226,6 +243,10 @@ greater weight, but avoid disproportionate sacrifices for marginal gains.
 - Check documented signatures, defaults and behavior against public headers
   and tests. Verify links and navigation. Check snippets in context and
   compile and run complete examples where practical.
+- Use analysis or instrumentation to show which work a change eliminates.
+  Verify speedups against a baseline with equivalent behavior. Benchmark
+  optimized builds repeatedly on representative workloads. Report the
+  environment, absolute and relative results, variability and regressions.
 - Report checks run, results, relevant omissions, limitations and unverified
   assumptions. Distinguish new failures and static analysis findings from
   the baseline.
@@ -266,6 +287,8 @@ greater weight, but avoid disproportionate sacrifices for marginal gains.
 - Review documentation structure and coverage before individual pages.
   Check that callers can find guidance by task and API name. Reconsider
   APIs that require extensive explanation for simple tasks.
+- For performance proposals, state the objective and workload. Distinguish
+  expected gains from measured results. Explain the impact on callers.
 - For reviews and design proposals, leave files unchanged unless explicitly
   asked to edit them.
 - Discuss significant design decisions before implementation. Stay within
