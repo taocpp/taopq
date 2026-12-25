@@ -263,57 +263,9 @@ namespace tao::pq
       }
 
       template< typename... Ts >
-      auto list() const&
-      {
-         return as_container< std::list< Ts... > >();
-      }
-
-      template< typename... Ts >
-      auto set() const&
-      {
-         return as_container< std::set< Ts... > >();
-      }
-
-      template< typename... Ts >
-      auto multiset() const&
-      {
-         return as_container< std::multiset< Ts... > >();
-      }
-
-      template< typename... Ts >
-      auto unordered_set() const&
-      {
-         return as_container< std::unordered_set< Ts... > >();
-      }
-
-      template< typename... Ts >
-      auto unordered_multiset() const&
-      {
-         return as_container< std::unordered_multiset< Ts... > >();
-      }
-
-      template< typename... Ts >
       auto map() const&
       {
          return as_container< std::map< Ts... > >();
-      }
-
-      template< typename... Ts >
-      auto multimap() const&
-      {
-         return as_container< std::multimap< Ts... > >();
-      }
-
-      template< typename... Ts >
-      auto unordered_map() const&
-      {
-         return as_container< std::unordered_map< Ts... > >();
-      }
-
-      template< typename... Ts >
-      auto unordered_multimap() const&
-      {
-         return as_container< std::unordered_multimap< Ts... > >();
       }
 
       // access underlying result pointer from libpq
@@ -898,7 +850,9 @@ An empty tuple is unsupported. A value that cannot be copied or moved may still 
 
 ## Container conversions
 
-`result.as_container<C>()` converts each row to `C::value_type` and inserts it into a new container. Convenience methods such as `vector<T>()` and `map<K, V>()` use the same requirements.
+`result.as_container<C>()` converts each row to `C::value_type` and inserts it into a new container.
+`vector<T>()` and `map<K, V>()` are shortcuts for `as_container<std::vector<T>>()` and `as_container<std::map<K, V>>()`.
+Both shortcuts forward all template arguments to the container type, including custom comparators and allocators where applicable.
 
 ```c++
 #include <array>
@@ -919,6 +873,25 @@ The return value of `insert()` is ignored. For ordinary results, taoPQ calls `re
 Your container and element types must also meet any requirements inside the implementation of those operations, such as comparison or hashing.
 
 The caller owns the returned container. Borrowed elements still refer to the original result, so keep it alive and follow the [rules for temporary results](#temporary-results-and-borrowing).
+
+### Migrating container conversions
+
+The following shortcuts have been removed from both `result` and the blocking [`table_reader`](Bulk-Transfer.md).
+Include the standard header for your container and pass its full type to `as_container()`. Keep any additional template arguments inside the container type.
+
+| Removed call | Replacement | Header |
+| --- | --- | --- |
+| `r.list<T>()` | `r.as_container<std::list<T>>()` | `<list>` |
+| `r.set<T>()` | `r.as_container<std::set<T>>()` | `<set>` |
+| `r.multiset<T>()` | `r.as_container<std::multiset<T>>()` | `<set>` |
+| `r.unordered_set<T>()` | `r.as_container<std::unordered_set<T>>()` | `<unordered_set>` |
+| `r.unordered_multiset<T>()` | `r.as_container<std::unordered_multiset<T>>()` | `<unordered_set>` |
+| `r.multimap<K, V>()` | `r.as_container<std::multimap<K, V>>()` | `<map>` |
+| `r.unordered_map<K, V>()` | `r.as_container<std::unordered_map<K, V>>()` | `<unordered_map>` |
+| `r.unordered_multimap<K, V>()` | `r.as_container<std::unordered_multimap<K, V>>()` | `<unordered_map>` |
+
+Using the same container preserves its ordering and duplicate handling. For example, `std::multimap` retains every row with the same key, while `map()` keeps only the first.
+These changes apply to collecting rows. [PostgreSQL array conversion](Result-Type-Conversion.md) with `as<T>()` is unchanged.
 
 ---
 

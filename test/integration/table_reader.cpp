@@ -12,6 +12,8 @@
 #include <exception>
 #include <functional>
 #include <limits>
+#include <list>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -402,6 +404,7 @@ namespace
    {
       const auto tr = connection.direct();
       tao::pq::table_reader empty( tr, "COPY (SELECT 1, 2 WHERE FALSE) TO STDOUT" );
+      expect_exception< tao::pq::result_error >( [ & ] { std::ignore = empty.as_container< std::list< int > >(); } );
       expect_exception< tao::pq::result_error >( [ & ] { std::ignore = empty.vector< int >(); } );
       TEST_ASSERT( empty.map< int, int >().empty() );
       expect_exception< tao::pq::result_error >( [ & ] { std::ignore = empty.vector< int >(); } );
@@ -415,6 +418,11 @@ namespace
       TEST_ASSERT( reader.row().as< int >() == 1 );
       TEST_ASSERT( first == "1" );
       TEST_ASSERT( reader.vector< int >() == std::vector< int >{ 2 } );
+
+      tao::pq::table_reader pairs( tr, "COPY (VALUES (1, 10), (1, 11), (2, 20)) TO STDOUT" );
+      const auto entries = pairs.as_container< std::multimap< int, int > >();
+      TEST_ASSERT( entries.size() == 3 && entries.count( 1 ) == 2 );
+      TEST_ASSERT( !pairs.get_row() );
 
       tao::pq::table_reader cancelled( tr, "COPY (SELECT 1) TO STDOUT" );
       cancelled.cancel();
@@ -495,7 +503,7 @@ namespace
 
       // Conversion fails after parsing, so the caller can still inspect the current row.
       tao::pq::table_reader numbers( tr, "COPY (VALUES ('1'), ('bad'), ('3')) TO STDOUT" );
-      expect_exception< tao::pq::conversion_error >( [ & ] { std::ignore = numbers.vector< int >(); } );
+      expect_exception< tao::pq::conversion_error >( [ & ] { std::ignore = numbers.as_container< std::list< int > >(); } );
       TEST_ASSERT( numbers.has_row() );
       TEST_ASSERT( numbers.row().as< std::string_view >() == "bad" );
       TEST_ASSERT( numbers.vector< int >() == std::vector< int >{ 3 } );

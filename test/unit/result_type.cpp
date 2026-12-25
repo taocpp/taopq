@@ -19,6 +19,7 @@ static_assert( tao::pq::result_traits< tao::pq::oid >::from( "4294967295" ) == s
 #include <deque>
 #include <forward_list>
 #include <list>
+#include <map>
 #include <optional>
 #include <set>
 #include <span>
@@ -26,6 +27,8 @@ static_assert( tao::pq::result_traits< tao::pq::oid >::from( "4294967295" ) == s
 #include <string_view>
 #include <tuple>
 #include <type_traits>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -503,16 +506,17 @@ consteval auto check_result_lifetime() -> bool
    static_assert( requires { std::declval< R >().template tuple< int, std::optional< std::string_view > >(); } == lvalue );
    static_assert( requires { std::declval< R >().template as_container< std::vector< std::string_view > >(); } == lvalue );
    static_assert( requires { std::declval< R >().template vector< std::string_view >(); } == lvalue );
-   static_assert( requires { std::declval< R >().template list< std::string_view >(); } == lvalue );
-   static_assert( requires { std::declval< R >().template set< std::string_view >(); } == lvalue );
-   static_assert( requires { std::declval< R >().template multiset< std::string_view >(); } == lvalue );
-   static_assert( requires { std::declval< R >().template unordered_set< std::string_view >(); } == lvalue );
-   static_assert( requires { std::declval< R >().template unordered_multiset< std::string_view >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template as_container< std::list< std::string_view > >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template as_container< std::set< std::string_view > >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template as_container< std::multiset< std::string_view > >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template as_container< std::unordered_set< std::string_view > >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template as_container< std::unordered_multiset< std::string_view > >(); } == lvalue );
    static_assert( requires { std::declval< R >().template map< int, std::string_view >(); } == lvalue );
-   static_assert( requires { std::declval< R >().template multimap< int, std::string_view >(); } == lvalue );
-   static_assert( requires { std::declval< R >().template unordered_map< int, std::string_view >(); } == lvalue );
-   static_assert( requires { std::declval< R >().template unordered_multimap< int, std::string_view >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template as_container< std::multimap< int, std::string_view > >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template as_container< std::unordered_map< int, std::string_view > >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template as_container< std::unordered_multimap< int, std::string_view > >(); } == lvalue );
    static_assert( requires { std::declval< R >().template map< std::string_view, int >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template as_container< std::unordered_map< std::string_view, int > >(); } == lvalue );
 
    static_assert( requires {
       std::declval< R >().template as< std::string >();
@@ -521,6 +525,7 @@ consteval auto check_result_lifetime() -> bool
       std::declval< R >().template pair< int, std::string >();
       std::declval< R >().template tuple< std::optional< int >, std::string >();
       std::declval< R >().template as_container< std::vector< example::user > >();
+      std::declval< R >().template as_container< std::unordered_map< int, std::string > >();
       std::declval< R >().template vector< std::string >();
       std::declval< R >().template map< std::string, int >();
    } );
@@ -656,6 +661,9 @@ consteval auto check_containers() -> bool
 
 static_assert( check_containers< tao::pq::result >() );
 static_assert( check_containers< tao::pq::table_reader >() );
+static_assert( accepts_container< tao::pq::table_reader, std::unordered_map< int, std::string > > );
+static_assert( !accepts_container< tao::pq::table_reader, std::unordered_map< std::string_view, int > > );
+static_assert( !accepts_container< tao::pq::table_reader, std::multimap< int, std::optional< std::string_view > > > );
 
 template< std::size_t... Is >
 consteval auto check_wide_tuple( std::index_sequence< Is... > ) -> bool

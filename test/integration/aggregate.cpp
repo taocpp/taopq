@@ -7,6 +7,7 @@
 #include "utils/run.hpp"
 
 #include <concepts>
+#include <list>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -262,7 +263,8 @@ namespace
          TEST_ASSERT( result.map< int, std::string >().at( id ) == name );
          TEST_ASSERT( result.as< example::label >().text == "42 Aurora" );
 
-         const auto rows = tao::pq::table_reader( connection->direct(), "COPY (SELECT 42, 'Aurora') TO STDOUT" ).list< example::entry< std::string > >();
+         using entries = std::list< example::entry< std::string > >;
+         const auto rows = tao::pq::table_reader( connection->direct(), "COPY (SELECT 42, 'Aurora') TO STDOUT" ).as_container< entries >();
          TEST_ASSERT( rows.size() == 1 );
          TEST_ASSERT( rows.front().id == id );
          TEST_ASSERT( rows.front().name == name );

@@ -7,14 +7,20 @@
 #include "utils/run.hpp"
 
 #include <cstddef>
+#include <functional>
 #include <limits>
+#include <list>
+#include <map>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <typeinfo>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -78,15 +84,41 @@ namespace
       TEST_ASSERT( one.vector< std::optional< int > >().empty() );
       check_exception< tao::pq::result_error >( [ & ] { return one.optional< std::pair< int, int > >(); } );
       check_exception< tao::pq::result_error >( [ & ] { return one.map< int, int >(); } );
+      check_exception< tao::pq::result_error >( [ & ] { return one.as_container< std::multimap< int, int > >(); } );
 
       const auto two = connection.execute( "SELECT 1, 2 WHERE FALSE" );
       TEST_ASSERT( !two.optional< std::pair< int, int > >() );
       TEST_ASSERT( two.map< int, int >().empty() );
+      TEST_ASSERT( two.as_container< std::multimap< int, int > >().empty() );
       check_exception< tao::pq::result_error >( [ & ] { return two.optional< int >(); } );
       check_exception< tao::pq::result_error >( [ & ] { return two.vector< std::optional< int > >(); } );
 
       const auto command = connection.execute( "RESET application_name" );
       check_exception< tao::pq::result_error >( [ & ] { return command.optional< int >(); } );
+   }
+
+   void check_containers( tao::pq::connection& connection )
+   {
+      const auto values = connection.execute( "VALUES (2), (1), (2) ORDER BY 1" );
+      TEST_ASSERT( values.columns() == 1 );
+      TEST_ASSERT( values.vector< int >() == std::vector< int >{ 1, 2, 2 } );
+      TEST_ASSERT( values.as_container< std::list< int > >() == std::list< int >{ 1, 2, 2 } );
+      const auto descending = values.as_container< std::set< int, std::greater< int > > >();
+      TEST_ASSERT( descending.size() == 2 && *descending.begin() == 2 );
+      TEST_ASSERT( values.as_container< std::multiset< int > >().count( 2 ) == 2 );
+      TEST_ASSERT( values.as_container< std::unordered_set< int > >().size() == 2 );
+      TEST_ASSERT( values.as_container< std::unordered_multiset< int > >().count( 2 ) == 2 );
+
+      const auto pairs = connection.execute( "VALUES (1, 10), (1, 11), (2, 20) ORDER BY 1, 2" );
+      TEST_ASSERT( pairs.columns() == 2 );
+      TEST_ASSERT( pairs.map< int, int >() == std::map< int, int >{ { 1, 10 }, { 2, 20 } } );
+      TEST_ASSERT( pairs.as_container< std::multimap< int, int > >().count( 1 ) == 2 );
+      TEST_ASSERT( pairs.as_container< std::unordered_map< int, int > >().at( 1 ) == 10 );
+      TEST_ASSERT( pairs.as_container< std::unordered_multimap< int, int > >().count( 1 ) == 2 );
+
+      using rows = std::list< std::tuple< int, int, int, int > >;
+      const auto collected = connection.execute( "VALUES (1, 2, 3, 4), (5, 6, 7, 8) ORDER BY 1" ).as_container< rows >();
+      TEST_ASSERT( collected == rows{ { 1, 2, 3, 4 }, { 5, 6, 7, 8 } } );
    }
 
    void check_assertions( tao::pq::connection& connection )
@@ -321,6 +353,7 @@ namespace
       check_native_ownership();
       const auto connection = tao::pq::connection::create( tao::pq::internal::test_database() );
       check_empty_results( *connection );
+      check_containers( *connection );
       check_assertions( *connection );
       check_stream_assertions( *connection );
       check_metadata( *connection );
@@ -387,25 +420,7 @@ namespace
       TEST_ASSERT( connection->execute( "SELECT 1, 2" ).pair< int, int >() == std::pair< int, int >( 1, 2 ) );
       TEST_ASSERT( connection->execute( "SELECT 1, 2, 3, 4" ).tuple< int, int, int, int >() == std::tuple< int, int, int, int >( 1, 2, 3, 4 ) );
 
-      TEST_ASSERT( connection->execute( "SELECT 42" ).columns() == 1 );
-      TEST_ASSERT( connection->execute( "SELECT 42" ).vector< int >().size() == 1 );
-      TEST_ASSERT( connection->execute( "SELECT 42" ).list< int >().size() == 1 );
-      TEST_ASSERT( connection->execute( "SELECT 42" ).set< int >().size() == 1 );
-      TEST_ASSERT( connection->execute( "SELECT 42" ).multiset< int >().size() == 1 );
-      TEST_ASSERT( connection->execute( "SELECT 42" ).unordered_set< int >().size() == 1 );
-      TEST_ASSERT( connection->execute( "SELECT 42" ).unordered_multiset< int >().size() == 1 );
-
       TEST_THROWS( connection->execute( "SELECT 42" ).as< bool >() );
-
-      TEST_ASSERT( connection->execute( "SELECT 1, 2" ).columns() == 2 );
-      TEST_ASSERT( connection->execute( "SELECT 1, 2" ).map< int, int >().size() == 1 );
-      TEST_ASSERT( connection->execute( "SELECT 1, 2" ).multimap< int, int >().size() == 1 );
-      TEST_ASSERT( connection->execute( "SELECT 1, 2" ).unordered_map< int, int >().size() == 1 );
-      TEST_ASSERT( connection->execute( "SELECT 1, 2" ).unordered_multimap< int, int >().size() == 1 );
-
-      TEST_ASSERT( connection->execute( "SELECT 1 UNION ALL SELECT 2" ).list< int >().size() == 2 );
-      TEST_ASSERT( connection->execute( "SELECT 1, 2, 3, 4 UNION ALL SELECT 5, 6, 7, 8" ).list< std::tuple< int, int, int, int > >().size() == 2 );
-      TEST_ASSERT( connection->execute( "SELECT 1, 2 UNION ALL SELECT 2, 5 UNION ALL SELECT 3, 42" ).map< int, int >().size() == 3 );
 
       const auto result = connection->execute( "SELECT 1 AS a, 2 AS B, 3 AS \"C\"" );
 

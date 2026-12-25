@@ -139,10 +139,22 @@ The reader is single-pass. Iterator copies share the same stream. Postfix increm
 Read the current row with `*it` or `it->member` before advancing. To retain data across reads, convert it to owning values such as `std::string`.
 
 Both blocking and nonblocking readers use `table_row` and `table_field`. Each [row conversion](Result-Type-Conversion.md#checking-conversion-support) must support `table_row`, including conversions nested inside other types.
-The blocking reader's `as_container<T>()` and convenience methods such as `vector()` and `map()` use the same [container requirements](Result.md#container-conversions) as ordinary results and additionally require a [self-contained](Result-Type-Conversion.md#self-contained-and-borrowed-results) element type.
+The blocking reader's `as_container<C>()`, `vector()` and `map()` use the same [container requirements](Result.md#container-conversions) as ordinary results and additionally require a [self-contained](Result-Type-Conversion.md#self-contained-and-borrowed-results) element type.
 For example, use `reader.vector< std::string >()` to collect a single text column.
 The compiler rejects `reader.vector< std::string_view >()` because advancing the reader would invalidate the stored views.
 To avoid copies, use `row.as< std::string_view >()` inside the loop and finish using the view before the next read.
+
+Use `as_container<C>()` for other containers. For example, a multimap keeps all the names for each age.
+
+```c++
+#include <map>
+#include <string>
+
+tao::pq::table_reader reader( connection->direct(), "COPY users ( age, name ) TO STDOUT" );
+const auto names = reader.as_container< std::multimap< int, std::string > >();
+```
+
+The [migration table](Result.md#migrating-container-conversions) lists each removed shortcut and its replacement.
 
 Within the current row, `table_row` is a sized random-access range. Its public `const_iterator` yields `table_field` views by value, with the same indexing and [iteration semantics](Result.md#query-results) as a query row.
 Use `row.rbegin()` and `row.rend()` to visit fields from last to first within a row or slice. The reader itself remains forward-only and single-pass.
@@ -648,40 +660,8 @@ namespace tao::pq
       auto vector() -> std::vector< Ts... >;
 
       template< typename... Ts >
-         requires self_contained_result_type< typename std::list< Ts... >::value_type >
-      auto list() -> std::list< Ts... >;
-
-      template< typename... Ts >
-         requires self_contained_result_type< typename std::set< Ts... >::value_type >
-      auto set() -> std::set< Ts... >;
-
-      template< typename... Ts >
-         requires self_contained_result_type< typename std::multiset< Ts... >::value_type >
-      auto multiset() -> std::multiset< Ts... >;
-
-      template< typename... Ts >
-         requires self_contained_result_type< typename std::unordered_set< Ts... >::value_type >
-      auto unordered_set() -> std::unordered_set< Ts... >;
-
-      template< typename... Ts >
-         requires self_contained_result_type< typename std::unordered_multiset< Ts... >::value_type >
-      auto unordered_multiset() -> std::unordered_multiset< Ts... >;
-
-      template< typename... Ts >
          requires self_contained_result_type< typename std::map< Ts... >::value_type >
       auto map() -> std::map< Ts... >;
-
-      template< typename... Ts >
-         requires self_contained_result_type< typename std::multimap< Ts... >::value_type >
-      auto multimap() -> std::multimap< Ts... >;
-
-      template< typename... Ts >
-         requires self_contained_result_type< typename std::unordered_map< Ts... >::value_type >
-      auto unordered_map() -> std::unordered_map< Ts... >;
-
-      template< typename... Ts >
-         requires self_contained_result_type< typename std::unordered_multimap< Ts... >::value_type >
-      auto unordered_multimap() -> std::unordered_multimap< Ts... >;
    };
 
    class table_row final

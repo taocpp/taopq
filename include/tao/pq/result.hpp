@@ -8,16 +8,12 @@
 #include <concepts>
 #include <cstddef>
 #include <format>
-#include <list>
 #include <map>
 #include <memory>
 #include <optional>
 #include <ranges>
-#include <set>
 #include <string>
 #include <tuple>
-#include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -306,61 +302,6 @@ namespace tao::pq
       auto vector() const&& = delete;
 
       template< typename... Ts >
-         requires internal::result_container< std::list< Ts... >, row >
-      [[nodiscard]] auto list() const&
-      {
-         return as_container< std::list< Ts... > >();
-      }
-
-      template< typename... Ts >
-         requires( !result_traits_self_contained< typename std::list< Ts... >::value_type > )
-      auto list() const&& = delete;
-
-      template< typename... Ts >
-         requires internal::result_container< std::set< Ts... >, row >
-      [[nodiscard]] auto set() const&
-      {
-         return as_container< std::set< Ts... > >();
-      }
-
-      template< typename... Ts >
-         requires( !result_traits_self_contained< typename std::set< Ts... >::value_type > )
-      auto set() const&& = delete;
-
-      template< typename... Ts >
-         requires internal::result_container< std::multiset< Ts... >, row >
-      [[nodiscard]] auto multiset() const&
-      {
-         return as_container< std::multiset< Ts... > >();
-      }
-
-      template< typename... Ts >
-         requires( !result_traits_self_contained< typename std::multiset< Ts... >::value_type > )
-      auto multiset() const&& = delete;
-
-      template< typename... Ts >
-         requires internal::result_container< std::unordered_set< Ts... >, row >
-      [[nodiscard]] auto unordered_set() const&
-      {
-         return as_container< std::unordered_set< Ts... > >();
-      }
-
-      template< typename... Ts >
-         requires( !result_traits_self_contained< typename std::unordered_set< Ts... >::value_type > )
-      auto unordered_set() const&& = delete;
-
-      template< typename... Ts >
-         requires internal::result_container< std::unordered_multiset< Ts... >, row >
-      [[nodiscard]] auto unordered_multiset() const&
-      {
-         return as_container< std::unordered_multiset< Ts... > >();
-      }
-
-      template< typename... Ts >
-         requires( !result_traits_self_contained< typename std::unordered_multiset< Ts... >::value_type > )
-      auto unordered_multiset() const&& = delete;
-
-      template< typename... Ts >
          requires internal::result_container< std::map< Ts... >, row >
       [[nodiscard]] auto map() const&
       {
@@ -370,39 +311,6 @@ namespace tao::pq
       template< typename... Ts >
          requires( !result_traits_self_contained< typename std::map< Ts... >::value_type > )
       auto map() const&& = delete;
-
-      template< typename... Ts >
-         requires internal::result_container< std::multimap< Ts... >, row >
-      [[nodiscard]] auto multimap() const&
-      {
-         return as_container< std::multimap< Ts... > >();
-      }
-
-      template< typename... Ts >
-         requires( !result_traits_self_contained< typename std::multimap< Ts... >::value_type > )
-      auto multimap() const&& = delete;
-
-      template< typename... Ts >
-         requires internal::result_container< std::unordered_map< Ts... >, row >
-      [[nodiscard]] auto unordered_map() const&
-      {
-         return as_container< std::unordered_map< Ts... > >();
-      }
-
-      template< typename... Ts >
-         requires( !result_traits_self_contained< typename std::unordered_map< Ts... >::value_type > )
-      auto unordered_map() const&& = delete;
-
-      template< typename... Ts >
-         requires internal::result_container< std::unordered_multimap< Ts... >, row >
-      [[nodiscard]] auto unordered_multimap() const&
-      {
-         return as_container< std::unordered_multimap< Ts... > >();
-      }
-
-      template< typename... Ts >
-         requires( !result_traits_self_contained< typename std::unordered_multimap< Ts... >::value_type > )
-      auto unordered_multimap() const&& = delete;
 
       [[nodiscard]] auto underlying_raw_ptr() & noexcept -> PGresult*
       {

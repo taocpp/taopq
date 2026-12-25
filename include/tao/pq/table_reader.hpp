@@ -7,15 +7,11 @@
 
 #include <cstddef>
 #include <iterator>
-#include <list>
 #include <map>
 #include <memory>
-#include <set>
 #include <span>
 #include <stdexcept>
 #include <string_view>
-#include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -199,66 +195,10 @@ namespace tao::pq
       }
 
       template< typename... Ts >
-         requires internal::result_container< std::list< Ts... >, table_row >
-      [[nodiscard]] auto list()
-      {
-         return as_container< std::list< Ts... > >();
-      }
-
-      template< typename... Ts >
-         requires internal::result_container< std::set< Ts... >, table_row >
-      [[nodiscard]] auto set()
-      {
-         return as_container< std::set< Ts... > >();
-      }
-
-      template< typename... Ts >
-         requires internal::result_container< std::multiset< Ts... >, table_row >
-      [[nodiscard]] auto multiset()
-      {
-         return as_container< std::multiset< Ts... > >();
-      }
-
-      template< typename... Ts >
-         requires internal::result_container< std::unordered_set< Ts... >, table_row >
-      [[nodiscard]] auto unordered_set()
-      {
-         return as_container< std::unordered_set< Ts... > >();
-      }
-
-      template< typename... Ts >
-         requires internal::result_container< std::unordered_multiset< Ts... >, table_row >
-      [[nodiscard]] auto unordered_multiset()
-      {
-         return as_container< std::unordered_multiset< Ts... > >();
-      }
-
-      template< typename... Ts >
          requires internal::result_container< std::map< Ts... >, table_row >
       [[nodiscard]] auto map()
       {
          return as_container< std::map< Ts... > >();
-      }
-
-      template< typename... Ts >
-         requires internal::result_container< std::multimap< Ts... >, table_row >
-      [[nodiscard]] auto multimap()
-      {
-         return as_container< std::multimap< Ts... > >();
-      }
-
-      template< typename... Ts >
-         requires internal::result_container< std::unordered_map< Ts... >, table_row >
-      [[nodiscard]] auto unordered_map()
-      {
-         return as_container< std::unordered_map< Ts... > >();
-      }
-
-      template< typename... Ts >
-         requires internal::result_container< std::unordered_multimap< Ts... >, table_row >
-      [[nodiscard]] auto unordered_multimap()
-      {
-         return as_container< std::unordered_multimap< Ts... > >();
       }
    };
 

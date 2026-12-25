@@ -280,6 +280,15 @@ Check the offset before subtracting it from the available width to avoid unsigne
 [`internal::convert_field<T>()`](../include/tao/pq/result_traits.hpp) reads nullable text for traits with `null()`. Otherwise it calls the source's `get()` to preserve the source-specific NULL diagnostic.
 Keep `table_row::conversion_guard` active across the entire direct or composite conversion, including callbacks in `from()` and `null()`. It prevents changes to the current row and keeps the nonblocking operation alive if a callback releases the reader.
 
+## Collecting rows into containers
+
+[`result`](../include/tao/pq/result.hpp) and [`table_reader`](../include/tao/pq/table_reader.hpp) each implement `as_container<C>()`. Their `vector()` and `map()` shortcuts delegate to it.
+[`internal::result_container`](../include/tao/pq/result_traits.hpp) checks construction, insertion and conversion of `C::value_type` from the appropriate row type.
+Both paths validate the column count before collecting any rows, even for empty input.
+
+Ordinary results reserve space when supported. Keep the deleted rvalue overloads on all three methods so borrowed elements, including map keys and values, require an lvalue result.
+COPY consumes the remaining rows and requires self-contained elements because each read can replace the buffer. Keep the reader guard active during container construction, conversion and insertion.
+
 ## Fixed-width parameter expansion
 
 [SQL submission](../include/tao/pq/transaction_base.hpp) and [typed COPY inserts](../include/tao/pq/internal/copy_writer_buffer.hpp) use the same C++23 expansion mechanism in all language modes.
