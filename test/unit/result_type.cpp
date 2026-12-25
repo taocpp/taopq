@@ -458,6 +458,10 @@ concept field_result = requires( const Field& f ) { f.template as< T >(); };
 
 static_assert( field_result< tao::pq::field, std::optional< single > > );
 static_assert( field_result< tao::pq::table_field, std::tuple< single > > );
+static_assert( field_result< tao::pq::field, example::nullable > );
+static_assert( field_result< tao::pq::table_field, example::nullable > );
+static_assert( !field_result< tao::pq::field, std::optional< nested > > );
+static_assert( !field_result< tao::pq::table_field, std::optional< nested > > );
 static_assert( !field_result< tao::pq::field, nested > );
 static_assert( !field_result< tao::pq::table_field, nested > );
 

@@ -473,7 +473,9 @@ Range adaptors can copy the row coordinates, and algorithms such as `std::ranges
 const auto it = std::ranges::find_if( row.slice( 1, 3 ), []( const auto& field ) { return field.is_null(); } );
 ```
 
-**Lifetime.** Keep the original result alive and unchanged while using its iterators, rows or fields. A field iterator keeps its own slice coordinates, so it remains valid after a temporary row or slice is destroyed.
+**Lifetime.** Keep the original result alive and unchanged while using its iterators, rows or fields.
+Each field and field iterator stores a copy of the lightweight row or slice view and borrows the data from the result.
+Destroying or reassigning the source row or slice leaves those copies valid. A field's `index()` stays relative to the view that produced it.
 
 ```c++
 const auto result = connection->execute( "VALUES (1, 2), (3, 4)" );

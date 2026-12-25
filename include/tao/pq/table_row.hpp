@@ -31,45 +31,7 @@ namespace tao::pq
    }  // namespace internal
 
    class table_reader;
-   class table_row;
-
-   class table_field final
-   {
-   private:
-      friend class table_row;
-
-      internal::copy_reader_buffer* m_reader;
-      std::size_t m_offset;
-      std::size_t m_columns;
-      std::size_t m_column;
-
-      table_field( const table_row& source, std::size_t column ) noexcept;
-      [[nodiscard]] auto row_view() const noexcept -> table_row;
-
-   public:
-      [[nodiscard]] auto index() const noexcept -> std::size_t;
-
-      [[nodiscard]] auto is_null() const -> bool;
-      [[nodiscard]] auto size() const -> std::size_t;
-      [[nodiscard]] auto view() const -> std::string_view;
-      [[nodiscard]] auto get() const -> const char*;
-
-      template< internal::result_type_for< table_row > T >
-         requires( result_traits_size< T > == 1 )
-      [[nodiscard]] auto as() const -> T;
-
-      template< result_type T >
-         requires( result_traits_size< T > == 1 && internal::result_type_for< std::optional< T >, table_row > )
-      [[nodiscard]] auto optional() const
-      {
-         return as< std::optional< T > >();
-      }
-
-      [[nodiscard]] auto operator==( null_t /*unused*/ ) const
-      {
-         return is_null();
-      }
-   };
+   class table_field;
 
    class table_row final
    {
@@ -77,6 +39,9 @@ namespace tao::pq
       friend class table_field;
       friend class table_reader;
       friend class nonblocking_table_reader;
+
+      template< result_type_direct T, internal::result_row Row >
+      friend auto internal::convert_field( const Row&, std::size_t ) -> T;
 
       // Conversions may nest inside another conversion or a container collection.
       class conversion_guard
@@ -184,15 +149,7 @@ namespace tao::pq
       [[nodiscard]] auto get( const std::size_t column ) const -> T
       {
          const conversion_guard operation( *m_reader );
-         if constexpr( requires { result_traits< T >::null(); } ) {
-            if( const auto* value = get_nullable( column ) ) {
-               return result_traits< T >::from( value );
-            }
-            return result_traits< T >::null();
-         }
-         else {
-            return result_traits< T >::from( get( column ) );
-         }
+         return internal::convert_field< T >( *this, column );
       }
 
       template< result_type_composite T >
@@ -247,29 +204,53 @@ namespace tao::pq
 
       [[nodiscard]] auto at( const std::size_t column ) const -> table_field;
 
-      [[nodiscard]] auto operator[]( const std::size_t column ) const noexcept -> table_field
+      [[nodiscard]] auto operator[]( const std::size_t column ) const noexcept -> table_field;
+   };
+
+   class table_field final
+   {
+   private:
+      friend class table_row;
+
+      table_row m_row;
+      std::size_t m_column;
+
+      table_field( const table_row& source, const std::size_t column ) noexcept
+         : m_row( source ),
+           m_column( column )
+      {}
+
+   public:
+      [[nodiscard]] auto index() const noexcept -> std::size_t;
+
+      [[nodiscard]] auto is_null() const -> bool;
+      [[nodiscard]] auto size() const -> std::size_t;
+      [[nodiscard]] auto view() const -> std::string_view;
+      [[nodiscard]] auto get() const -> const char*;
+
+      template< internal::result_type_for< table_row > T >
+         requires( result_traits_size< T > == 1 )
+      [[nodiscard]] auto as() const -> T
       {
-         return { *this, column };
+         return m_row.get< T >( m_column );
+      }
+
+      template< result_type T >
+         requires( result_traits_size< T > == 1 && internal::result_type_for< std::optional< T >, table_row > )
+      [[nodiscard]] auto optional() const
+      {
+         return as< std::optional< T > >();
+      }
+
+      [[nodiscard]] auto operator==( null_t /*unused*/ ) const
+      {
+         return is_null();
       }
    };
 
-   inline table_field::table_field( const table_row& source, const std::size_t column ) noexcept
-      : m_reader( source.m_reader ),
-        m_offset( source.m_offset ),
-        m_columns( source.m_columns ),
-        m_column( column )
-   {}
-
-   inline auto table_field::row_view() const noexcept -> table_row
+   inline auto table_row::operator[]( const std::size_t column ) const noexcept -> table_field
    {
-      return { *m_reader, m_offset, m_columns };
-   }
-
-   template< internal::result_type_for< table_row > T >
-      requires( result_traits_size< T > == 1 )
-   auto table_field::as() const -> T
-   {
-      return row_view().get< T >( m_column );
+      return { *this, column };
    }
 
 }  // namespace tao::pq

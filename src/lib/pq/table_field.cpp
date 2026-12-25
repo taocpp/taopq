@@ -18,12 +18,12 @@ namespace tao::pq
 
    auto table_field::is_null() const -> bool
    {
-      return row_view().is_null( m_column );
+      return m_row.is_null( m_column );
    }
 
    auto table_field::size() const -> std::size_t
    {
-      if( const auto* value = row_view().get_nullable( m_column ) ) {
+      if( const auto* value = m_row.get_nullable( m_column ) ) {
          return std::char_traits< char >::length( value );
       }
       return 0;
@@ -36,7 +36,7 @@ namespace tao::pq
 
    auto table_field::get() const -> const char*
    {
-      return row_view().get( m_column );
+      return m_row.get( m_column );
    }
 
 }  // namespace tao::pq

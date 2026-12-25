@@ -48,6 +48,7 @@ struct tao::pq::result_traits< converted_text >
 
    static auto null() -> converted_text
    {
+      conversion_reader.reset();
       return { "missing" };
    }
 };
@@ -854,14 +855,15 @@ namespace
       c.reset_log_handler();
    }
 
-   void check_conversion_release( connection& c )
+   void check_conversion_release( connection& c, const std::size_t column, const std::string_view expected )
    {
       forbid_wait( c );
-      conversion_reader.emplace( table_reader::start( c.direct(), "COPY (SELECT 'original') TO STDOUT" ) );
+      conversion_reader.emplace( table_reader::start( c.direct(), "COPY (SELECT 'original', NULL::text) TO STDOUT" ) );
       ready( *conversion_reader );
       TEST_ASSERT( next( *conversion_reader ) );
-      const auto converted = conversion_reader->row()[ 0 ].as< converted_text >();
-      TEST_ASSERT( converted.text == "original" && !conversion_reader && !c.is_open() );
+      const auto field = conversion_reader->row().slice( column, 1 )[ 0 ];
+      const auto converted = field.as< converted_text >();
+      TEST_ASSERT( converted.text == expected && !conversion_reader && !c.is_open() );
    }
 
    void check_command_tag( connection& c )
@@ -924,7 +926,8 @@ namespace
       check_parent_release( *connection::create( info ) );
       check_abandon( *connection_pool::create( info ) );
       check_callbacks( *connection::create( info ) );
-      check_conversion_release( *connection::create( info ) );
+      check_conversion_release( *connection::create( info ), 0, "original" );
+      check_conversion_release( *connection::create( info ), 1, "missing" );
       check_command_tag( *connection::create( info ) );
       const auto other = connection::create( info );
       check_cancellation( *connection::create( info ), *other );

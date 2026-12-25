@@ -268,6 +268,18 @@ On failure, call `fail()` while handling the exception so the logger can inspect
 Both paths close detached resources and release the reservation before notifying observers. A cancelled request is empty, so its destructor cannot report abandonment again.
 The nonblocking handle shares its state with a running `poll()` across callbacks. Clear the request on either terminal outcome so a consumed handle cannot retain the pool.
 
+## Row and field views
+
+[`field`](../include/tao/pq/row.hpp) and [`table_field`](../include/tao/pq/table_row.hpp) store a row view by value and a column index relative to that view.
+This preserves the slice bounds even after the original view is reassigned or destroyed. The underlying result or COPY buffer remains borrowed.
+Define each row before its field, then define the inline accessors that construct fields after both types are complete.
+
+Use [`internal::check_column()` and `internal::check_slice()`](../include/tao/pq/internal/check_columns.hpp) before adding the slice offset or checking for a current COPY row.
+Check the offset before subtracting it from the available width to avoid unsigned overflow. Keep the zero-width slice check first.
+
+[`internal::convert_field<T>()`](../include/tao/pq/result_traits.hpp) reads nullable text for traits with `null()`. Otherwise it calls the source's `get()` to preserve the source-specific NULL diagnostic.
+Keep `table_row::conversion_guard` active across the entire direct or composite conversion, including callbacks in `from()` and `null()`. It prevents changes to the current row and keeps the nonblocking operation alive if a callback releases the reader.
+
 ## Fixed-width parameter expansion
 
 [SQL submission](../include/tao/pq/transaction_base.hpp) and [typed COPY inserts](../include/tao/pq/internal/copy_writer_buffer.hpp) use the same C++23 expansion mechanism in all language modes.

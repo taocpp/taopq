@@ -166,6 +166,20 @@ namespace tao::pq
       template< typename T >
       concept result_row = std::same_as< T, row > || std::same_as< T, table_row >;
 
+      template< result_type_direct T, result_row Row >
+      [[nodiscard]] auto convert_field( const Row& source, const std::size_t column ) -> T
+      {
+         if constexpr( requires { result_traits< T >::null(); } ) {
+            if( const auto* value = source.get_nullable( column ) ) {
+               return result_traits< T >::from( value );
+            }
+            return result_traits< T >::null();
+         }
+         else {
+            return result_traits< T >::from( source.get( column ) );
+         }
+      }
+
       // Direct conversions are shared. A row conversion may only support ordinary results.
       // clang-format off
       template< typename T, typename Row >

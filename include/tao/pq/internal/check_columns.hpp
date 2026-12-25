@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <format>
+#include <stdexcept>
 #include <string_view>
 
 #include <tao/pq/exception.hpp>
@@ -15,6 +16,23 @@
 
 namespace tao::pq::internal
 {
+   inline void check_column( const std::size_t columns, const std::size_t column )
+   {
+      if( column >= columns ) {
+         throw std::out_of_range( std::format( "column {} out of range [0, {})", column, columns ) );
+      }
+   }
+
+   inline void check_slice( const std::size_t columns, const std::size_t offset, const std::size_t count )
+   {
+      if( count == 0 ) {
+         throw std::invalid_argument( "slice requires at least one column" );
+      }
+      if( offset > columns || count > columns - offset ) {
+         throw std::out_of_range( std::format( "slice with offset {} and length {} out of range [0, {})", offset, count, columns ) );
+      }
+   }
+
    template< result_type T >
    void check_columns( const std::size_t columns, const std::string_view source )
    {

@@ -15,27 +15,27 @@ namespace tao::pq
 {
    auto field::name() const -> std::string
    {
-      return row_view().name( m_column );
+      return m_row.name( m_column );
    }
 
    auto field::type() const -> oid
    {
-      return row_view().type( m_column );
+      return m_row.type( m_column );
    }
 
    auto field::type_modifier() const -> int
    {
-      return row_view().type_modifier( m_column );
+      return m_row.type_modifier( m_column );
    }
 
    auto field::table() const -> oid
    {
-      return row_view().table( m_column );
+      return m_row.table( m_column );
    }
 
    auto field::table_column() const -> int
    {
-      return row_view().table_column( m_column );
+      return m_row.table_column( m_column );
    }
 
    auto field::index() const noexcept -> std::size_t
@@ -45,12 +45,12 @@ namespace tao::pq
 
    auto field::is_null() const -> bool
    {
-      return row_view().is_null( m_column );
+      return m_row.is_null( m_column );
    }
 
    auto field::size() const -> std::size_t
    {
-      return row_view().field_size( m_column );
+      return m_row.field_size( m_column );
    }
 
    auto field::view() const -> std::string_view
@@ -60,7 +60,7 @@ namespace tao::pq
 
    auto field::get() const -> const char*
    {
-      return row_view().get( m_column );
+      return m_row.get( m_column );
    }
 
 }  // namespace tao::pq

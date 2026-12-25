@@ -14,6 +14,7 @@
 #include <libpq-fe.h>
 
 #include <tao/pq/exception.hpp>
+#include <tao/pq/internal/check_columns.hpp>
 #include <tao/pq/internal/from_chars.hpp>
 #include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/oid.hpp>
@@ -32,9 +33,7 @@ namespace tao::pq
 
    void result::check_column( const std::size_t column ) const
    {
-      if( column >= m_columns ) {
-         throw std::out_of_range( std::format( "column {} out of range [0, {})", column, m_columns ) );
-      }
+      internal::check_column( m_columns, column );
    }
 
    result::result( internal::native_result pgresult )

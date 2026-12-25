@@ -6,10 +6,10 @@
 
 #include <cstddef>
 #include <format>
-#include <stdexcept>
 #include <utility>
 
 #include <tao/pq/exception.hpp>
+#include <tao/pq/internal/check_columns.hpp>
 #include <tao/pq/internal/copy_reader_buffer.hpp>
 
 namespace tao::pq
@@ -22,20 +22,13 @@ namespace tao::pq
 
    void table_row::ensure_column( const std::size_t column ) const
    {
-      if( column >= m_columns ) {
-         throw std::out_of_range( std::format( "column {} out of range [0, {})", column, m_columns ) );
-      }
+      internal::check_column( m_columns, column );
       m_reader->ensure_row();
    }
 
    auto table_row::slice( const std::size_t offset, const std::size_t in_columns ) const -> table_row
    {
-      if( in_columns == 0 ) {
-         throw std::invalid_argument( "slice requires at least one column" );
-      }
-      if( offset > m_columns || in_columns > m_columns - offset ) {
-         throw std::out_of_range( std::format( "slice with offset {} and length {} out of range [0, {})", offset, in_columns, m_columns ) );
-      }
+      internal::check_slice( m_columns, offset, in_columns );
       m_reader->ensure_row();
       return { *m_reader, m_offset + offset, in_columns };
    }

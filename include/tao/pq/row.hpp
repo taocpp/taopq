@@ -27,57 +27,16 @@
 namespace tao::pq
 {
    class result;
-   class row;
-
-   class field final
-   {
-   private:
-      friend class row;
-
-      const result* m_result;
-      std::size_t m_row;
-      std::size_t m_offset;
-      std::size_t m_columns;
-      std::size_t m_column;
-
-      field( const row& source, std::size_t column ) noexcept;
-      [[nodiscard]] auto row_view() const noexcept -> row;
-
-   public:
-      [[nodiscard]] auto name() const -> std::string;
-      [[nodiscard]] auto type() const -> oid;
-      [[nodiscard]] auto type_modifier() const -> int;
-      [[nodiscard]] auto table() const -> oid;
-      [[nodiscard]] auto table_column() const -> int;
-      [[nodiscard]] auto index() const noexcept -> std::size_t;
-
-      [[nodiscard]] auto is_null() const -> bool;
-      [[nodiscard]] auto size() const -> std::size_t;
-      [[nodiscard]] auto view() const -> std::string_view;
-      [[nodiscard]] auto get() const -> const char*;
-
-      template< result_type T >
-         requires( result_traits_size< T > == 1 )
-      [[nodiscard]] auto as() const -> T;
-
-      template< result_type T >
-         requires( result_traits_size< T > == 1 && result_type< std::optional< T > > )
-      [[nodiscard]] auto optional() const
-      {
-         return as< std::optional< T > >();
-      }
-
-      [[nodiscard]] auto operator==( null_t /*unused*/ ) const
-      {
-         return is_null();
-      }
-   };
+   class field;
 
    class row final
    {
    private:
       friend class field;
       friend class result;
+
+      template< result_type_direct T, internal::result_row Row >
+      friend auto internal::convert_field( const Row&, std::size_t ) -> T;
 
       const result* m_result = nullptr;
       std::size_t m_row = 0;
@@ -179,15 +138,7 @@ namespace tao::pq
       template< result_type_direct T >
       [[nodiscard]] auto get( const std::size_t column ) const -> T
       {
-         if constexpr( requires { result_traits< T >::null(); } ) {
-            if( const auto* value = get_nullable( column ) ) {
-               return result_traits< T >::from( value );
-            }
-            return result_traits< T >::null();
-         }
-         else {
-            return result_traits< T >::from( get( column ) );
-         }
+         return internal::convert_field< T >( *this, column );
       }
 
       template< result_type_composite T >
@@ -240,43 +191,77 @@ namespace tao::pq
 
       [[nodiscard]] auto at( const std::size_t column ) const -> field;
 
-      [[nodiscard]] auto operator[]( const std::size_t column ) const noexcept -> field
-      {
-         return { *this, column };
-      }
+      [[nodiscard]] auto operator[]( const std::size_t column ) const noexcept -> field;
 
       template< text_type T >
-      [[nodiscard]] auto at( T&& in_name ) const -> field
-      {
-         // row::index does the necessary checks, so we forward to operator[]
-         return ( *this )[ row::index( in_name ) ];
-      }
+      [[nodiscard]] auto at( T&& in_name ) const -> field;
 
       template< text_type T >
-      [[nodiscard]] auto operator[]( T&& in_name ) const -> field
+      [[nodiscard]] auto operator[]( T&& in_name ) const -> field;
+   };
+
+   class field final
+   {
+   private:
+      friend class row;
+
+      row m_row;
+      std::size_t m_column;
+
+      field( const row& source, const std::size_t column ) noexcept
+         : m_row( source ),
+           m_column( column )
+      {}
+
+   public:
+      [[nodiscard]] auto name() const -> std::string;
+      [[nodiscard]] auto type() const -> oid;
+      [[nodiscard]] auto type_modifier() const -> int;
+      [[nodiscard]] auto table() const -> oid;
+      [[nodiscard]] auto table_column() const -> int;
+      [[nodiscard]] auto index() const noexcept -> std::size_t;
+
+      [[nodiscard]] auto is_null() const -> bool;
+      [[nodiscard]] auto size() const -> std::size_t;
+      [[nodiscard]] auto view() const -> std::string_view;
+      [[nodiscard]] auto get() const -> const char*;
+
+      template< result_type T >
+         requires( result_traits_size< T > == 1 )
+      [[nodiscard]] auto as() const -> T
       {
-         return ( *this )[ row::index( in_name ) ];
+         return m_row.get< T >( m_column );
+      }
+
+      template< result_type T >
+         requires( result_traits_size< T > == 1 && result_type< std::optional< T > > )
+      [[nodiscard]] auto optional() const
+      {
+         return as< std::optional< T > >();
+      }
+
+      [[nodiscard]] auto operator==( null_t /*unused*/ ) const
+      {
+         return is_null();
       }
    };
 
-   inline field::field( const row& source, const std::size_t column ) noexcept
-      : m_result( source.m_result ),
-        m_row( source.m_row ),
-        m_offset( source.m_offset ),
-        m_columns( source.m_columns ),
-        m_column( column )
-   {}
-
-   inline auto field::row_view() const noexcept -> row
+   inline auto row::operator[]( const std::size_t column ) const noexcept -> field
    {
-      return { *m_result, m_row, m_offset, m_columns };
+      return { *this, column };
    }
 
-   template< result_type T >
-      requires( result_traits_size< T > == 1 )
-   auto field::as() const -> T
+   template< text_type T >
+   auto row::at( T&& in_name ) const -> field
    {
-      return row_view().get< T >( m_column );
+      // row::index does the necessary checks, so we forward to operator[]
+      return ( *this )[ row::index( in_name ) ];
+   }
+
+   template< text_type T >
+   auto row::operator[]( T&& in_name ) const -> field
+   {
+      return ( *this )[ row::index( in_name ) ];
    }
 
 }  // namespace tao::pq

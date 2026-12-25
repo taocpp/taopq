@@ -7,7 +7,10 @@
 #include "utils/run.hpp"
 
 #include <concepts>
+#include <cstddef>
+#include <limits>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -62,6 +65,21 @@ namespace
       TEST_THROWS( slice.at( 3 ) );
 
       const auto nested = slice.slice( 1, 2 );
+      constexpr auto max = std::numeric_limits< std::size_t >::max();
+      TEST_THROWS( nested.slice( max, 1 ) );
+      TEST_THROWS( nested.slice( 1, max ) );
+      TEST_THROWS( nested.at( max ) );
+      // The next column exists in the underlying row, but lies outside this slice.
+      const auto outside = nested.slice( 0, 1 )[ 1 ];
+      TEST_ASSERT( outside.index() == 1 );
+      try {
+         std::ignore = outside.template optional< int >();
+         TEST_FAILED;
+      }
+      catch( const std::out_of_range& e ) {
+         TEST_ASSERT( std::string_view( e.what() ) == "column 1 out of range [0, 1)" );
+      }
+
       auto it = nested.begin();
       TEST_ASSERT( it->index() == 0 );
       TEST_ASSERT( it->is_null() );
@@ -89,6 +107,9 @@ namespace
          const auto named = result[ 0 ][ "b" ];
          TEST_ASSERT( named.name() == "b" );
          TEST_ASSERT( named.as< int >() == 2 );
+         const auto retained = result[ 1 ].slice( 1, 3 ).slice( 1, 2 ).at( "d" );
+         TEST_ASSERT( retained.index() == 1 && retained.name() == "d" );
+         TEST_ASSERT( retained.type() == result.type( 3 ) && retained.view() == "4" );
          const auto slice = result[ 0 ].slice( 1, 2 );
          TEST_ASSERT( slice.at( 0 ).name() == "b" );
          TEST_ASSERT( slice.at( "b" ).as< int >() == 2 );

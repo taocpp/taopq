@@ -129,6 +129,9 @@ namespace
       TEST_ASSERT( calls == 2 );
 
       ++it;
+      const auto missing = it->slice( 1, 1 )[ 0 ];
+      callback = [ & ] { check_nested_operations( reader, 2 ); };
+      TEST_ASSERT( missing.as< converted_text >().text == "null" );
       callback = [ & ] { reader.cancel(); };
       expect_exception< std::logic_error >( [ & ] { std::ignore = it->get< converted_text >( 1 ); } );
       TEST_ASSERT( it->is_null( 1 ) );
@@ -344,6 +347,10 @@ namespace
       expect_exception< std::logic_error >( [ & ] { std::ignore = reader.row(); } );
       expect_exception< std::logic_error >( [ & ] { std::ignore = *it; } );
       expect_exception< std::logic_error >( [ & ] { std::ignore = it->columns(); } );
+      // Bounds errors take precedence even when there is no current parsed row.
+      expect_exception< std::out_of_range >( [ & ] { std::ignore = slice.at( 2 ); } );
+      expect_exception< std::invalid_argument >( [ & ] { std::ignore = slice.slice( max, 0 ); } );
+      expect_exception< std::out_of_range >( [ & ] { std::ignore = slice.slice( 1, max ); } );
       expect_exception< std::logic_error >( [ & ] { std::ignore = row.at( 0 ); } );
       expect_exception< std::logic_error >( [ & ] { std::ignore = slice.slice( 0, 1 ); } );
       expect_exception< std::logic_error >( [ & ] { std::ignore = field.get(); } );
