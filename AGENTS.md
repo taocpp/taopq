@@ -43,20 +43,44 @@ greater weight, but avoid disproportionate sacrifices for marginal gains.
 - Record why significant decisions were made. Revisit those affected by
   changes in requirements, assumptions, evidence or guidelines.
 
+## Ownership and Lifetime
+
+- Follow C++ ownership, lifetime and invalidation conventions. Distinguish
+  object lifetime, storage validity, resource usability and permission to act.
+- Prefer value semantics, direct ownership and RAII. Share ownership when
+  independent lifetimes require it. Avoid cycles and needless retention.
+- Prefer borrowing during a call and owning retained data. Allow longer
+  borrows when the contract is clear and practical.
+- Define lifetime, mutation, aliasing and invalidation requirements across
+  callbacks and conversions. Account for borrows nested in returned values,
+  containers and aggregates. Support temporaries where lifetimes permit.
+- When copying, moving or consuming values, account for existing borrows,
+  cleanup of replaced resources and resulting object states, even on failure.
+  Keep moved-from objects safe to destroy and, where supported, reassign.
+
 ## Correctness and Failure Handling
 
 - Respect PostgreSQL and libpq semantics. Avoid undefined behavior,
   leaks, dangling references, silent truncation, data loss and unintended
   conversions.
-- Prefer RAII and value semantics. Keep one authoritative representation
-  of state where practical and make invalid states hard to represent.
-- Preserve invariants through success, failure, cancellation, abandonment
-  and destruction. Prevent exceptions from escaping cleanup during unwinding.
-- Handle errors explicitly. Provide the strong exception guarantee where
-  practical. Specify what remains usable after failure.
-- Distinguish local state from database effects. Consider failures before
-  submission, while awaiting confirmation and after confirmation.
+- Keep one authoritative representation of state where practical and make
+  invalid states hard to represent.
+- Provide at least the basic exception guarantee. Preserve invariants and
+  resource safety through failure, cancellation, abandonment and destruction.
+- Specify which objects and arguments each guarantee covers. Where practical,
+  provide the strong guarantee for local changes and complete fallible
+  preparation before exposing changes or starting irreversible work.
+- Assess local state, protocol state, transaction state and external effects
+  separately. Consider failures before submission, while awaiting confirmation
+  and after confirmation. Never infer rollback or safe retry from an exception.
+- Handle errors explicitly. Distinguish confirmed, rejected and uncertain
+  outcomes. Define error precedence, subsequent usability and recovery.
   Preserve confirmed outcomes and original diagnostics if cleanup fails.
+- Account for conversions, allocation, cleanup and user code when specifying
+  `noexcept`. Never let exceptions escape destructors, resource deleters or
+  cleanup during unwinding. Offer explicit cleanup when failure must be visible.
+- Honor nonblocking guarantees during cleanup and unwinding. Invalidate
+  resources that cannot be safely reused or recovered.
 
 ## Public API Design
 
@@ -73,8 +97,6 @@ greater weight, but avoid disproportionate sacrifices for marginal gains.
   Choose predictable defaults or require an explicit choice.
 - Use types to express meaningful distinctions and invariants. Prefer
   explicit conversions when implicit ones could surprise callers.
-- Follow C++ conventions for ownership, lifetimes and invalidation.
-  Prefer borrowing during a call and owning retained data.
 - Convey ownership through return types. Use `[[nodiscard]]` when ignoring
   a result is likely to be a mistake.
 - Preserve distinctions callers need to act on, including absence, empty
@@ -88,9 +110,12 @@ greater weight, but avoid disproportionate sacrifices for marginal gains.
 ## Defensive Programming
 
 - Avoid restricting legitimate uses solely to prevent misuse.
-- Set reasonable preconditions and assume callers respect borrowing,
-  lifetime, aliasing, callback and thread-safety requirements. Callers
-  remain responsible even when the library diagnoses violations.
+- Distinguish preconditions, guaranteed rejection and operational failures.
+  Honor documented error behavior in all builds. Rely only on documented
+  guarantees about external input.
+- Set reasonable, practical preconditions. Assume callers respect documented
+  borrowing, lifetime, aliasing, callback and thread-safety requirements.
+  Callers remain responsible even when the library diagnoses violations.
 - Prevent common errors by design where practical. For comparable costs
   and restrictions, prefer compile-time checks, then runtime checks, then
   debug assertions. Rely on documented preconditions alone when enforcement
@@ -106,12 +131,18 @@ greater weight, but avoid disproportionate sacrifices for marginal gains.
 
 ## Callbacks and Concurrency
 
-- Establish invariants before invoking user code. Account for exceptions,
-  reentrancy and changes in ownership. Preserve lifetimes required by the
-  contract and recheck assumptions after callbacks or yielding control.
+- User code can throw, reenter the library, transfer ownership or invalidate
+  borrows, even during construction, copying, replacement or destruction.
+  Establish invariants before yielding control, preserve required lifetimes
+  and recheck assumptions on return.
+- Define how to handle exceptions for each callback role. Never let
+  exceptions escape through native C callbacks.
 - Keep critical sections short. Avoid invoking user code or destroying
   user-provided objects under internal locks.
-- Document reentrancy and thread-safety requirements separately.
+- Distinguish ownership, reentrancy protection and synchronization.
+  Document reentrancy and thread-safety requirements separately.
+- Define ownership and access for the entire operation, including between
+  calls. Release retained resources and exclusive access when no longer needed.
 
 ## Implementation and Portability
 
@@ -132,9 +163,10 @@ greater weight, but avoid disproportionate sacrifices for marginal gains.
 
 - Test new behavior, boundaries and failure paths. Add focused regression
   tests for fixes and verify they reproduce the original defect where practical.
-- Test observable guarantees, including resource release, state preservation
-  and subsequent usability after failure. Keep tests effective in release
-  builds. Prefer deterministic synchronization over arbitrary sleeps.
+- Verify observable guarantees after failure, including resource release,
+  state preservation, recovery and reuse. Inject failures where useful.
+- Keep tests effective in release builds. Prefer deterministic
+  synchronization over arbitrary sleeps.
 - Use compile-time tests for constraints and other static guarantees.
   Exercise representative template instantiations. Use PostgreSQL integration
   tests when database behavior matters.
@@ -175,8 +207,9 @@ greater weight, but avoid disproportionate sacrifices for marginal gains.
 - Compare significant API alternatives using representative client code,
   including common operations, composition and relevant failure paths.
 - Distinguish defects from documented limitations and design preferences.
-  Check whether the library caused invalidation or the caller violated
-  a documented lifetime requirement.
+- Trace ownership, invalidation and access to determine whether the library
+  or caller violated the lifetime contract. For exception safety defects,
+  identify the failure point, resulting state and violated guarantee.
 - For proposed restrictions, identify valid uses they would prevent, what
   callers would have to do instead and whether a documented precondition
   would suffice.
