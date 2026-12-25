@@ -78,6 +78,7 @@ public:
    }
 
    template< std::size_t I >
+      requires internal::has_element< U, I >
    void element( std::string& data ) const
    {
       if( m_forwarder ) {
@@ -89,6 +90,7 @@ public:
    }
 
    template< std::size_t I >
+      requires internal::has_copy_to< U, I >
    void copy_to( std::string& data ) const
    {
       if( m_forwarder ) {

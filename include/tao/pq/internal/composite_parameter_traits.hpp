@@ -49,6 +49,9 @@ namespace tao::pq::internal
       }
 
       template< std::size_t I >
+      using part_traits = std::tuple_element_t< gen::indices[ I ].outer, storage_t >;
+
+      template< std::size_t I >
       static constexpr auto inner = gen::indices[ I ].inner;
 
       template< std::size_t I >
@@ -96,13 +99,14 @@ namespace tao::pq::internal
       }
 
       template< std::size_t I >
-         requires( sizeof...( Ts ) == 1 )
+         requires( sizeof...( Ts ) == 1 && has_element< part_traits< I >, inner< I > > )
       void element( std::string& data ) const
       {
          part< I >().template element< inner< I > >( data );
       }
 
       template< std::size_t I >
+         requires has_copy_to< part_traits< I >, inner< I > >
       void copy_to( std::string& data ) const
       {
          part< I >().template copy_to< inner< I > >( data );

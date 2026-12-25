@@ -8,14 +8,25 @@
 #include <cstddef>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 
 #include <libpq-fe.h>
 
 #include <tao/pq/internal/gen.hpp>
+#include <tao/pq/parameter_traits.hpp>
 
 namespace tao::pq::internal
 {
+   template< typename Traits, std::size_t... Is >
+   consteval auto has_copy_columns( std::index_sequence< Is... > ) -> bool
+   {
+      return ( has_copy_to< Traits, Is > && ... );
+   }
+
+   template< typename T >
+   concept copy_parameter = parameter_type_direct< T > && has_copy_columns< parameter_traits< std::decay_t< T > > >( std::make_index_sequence< parameter_traits< std::decay_t< T > >::columns >() );
+
    template< std::size_t... Os, std::size_t... Is >
    void insert_indexed( std::string& buffer, std::index_sequence< Os... > /*unused*/, std::index_sequence< Is... > /*unused*/, const auto&... ts )
    {

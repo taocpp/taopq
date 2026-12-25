@@ -309,6 +309,9 @@ Keep the tuple and any pointers into these objects within the call that construc
 * SQL collects types, values, lengths and formats in four passes, then validates binary lengths. The traits stay alive through logging and submission to libpq.
 * Both COPY writers call `copy_to<I>()` in column order. The writer owns the serialized bytes, so it can finish sending them after the traits have been destroyed.
 
+Keep the array and COPY checks local to the operations that use them. Constrain forwarding members too, since checking a call does not generally instantiate its body.
+The [parameter serialization test](../test/integration/parameter_serialization.cpp) checks these constraints through wrappers and exercises both writers with custom traits.
+
 The [parameter type test](../test/unit/parameter_type.cpp) instantiates both SQL and both COPY paths with immovable traits.
 The [parameter test](../test/integration/parameter.cpp) checks ordinary and prepared SQL with a nullable pair and embedded binary zeros.
 The [COPY stream test](../test/integration/copy_stream.cpp) checks the same mixed-width row with both writers after a conversion failure.

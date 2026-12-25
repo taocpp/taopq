@@ -89,7 +89,7 @@ namespace tao::pq
       [[nodiscard]] auto poll() -> bool;
       [[nodiscard]] auto columns() const -> std::size_t;
 
-      template< parameter_type_direct... As >
+      template< internal::copy_parameter... As >
          requires( sizeof...( As ) >= 1 )
       void insert( As&&... as )
       {

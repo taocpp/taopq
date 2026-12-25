@@ -102,6 +102,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     notifications
     oid
     parameter
+    parameter_serialization
     password
     pipeline_mode
     pool_allocation

@@ -41,7 +41,10 @@ namespace tao::pq
       using array_element_type = std::conditional_t< std::is_reference_v< R >, std::remove_reference_t< R >, typename T::value_type >;
 
       template< typename T >
-      concept array_parameter_type = pq::is_array_parameter< T > && parameter_type_direct< const array_element_type< T >& > && ( parameter_traits< std::decay_t< array_element_type< T > > >::columns == 1 );
+      concept array_parameter_element = parameter_type_direct< const T& > && ( parameter_traits< std::decay_t< T > >::columns == 1 ) && has_element< parameter_traits< std::decay_t< T > >, 0 >;
+
+      template< typename T >
+      concept array_parameter_type = pq::is_array_parameter< T > && array_parameter_element< array_element_type< T > >;
 
       template< typename T >
       void to_array( std::string& data, T& v )

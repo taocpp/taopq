@@ -28,6 +28,9 @@ Both the reader and writer detect binary COPY from PostgreSQL's initial response
 
 Pass the current transaction and the COPY statement to the writer. Each call to `insert()` serializes one row in the COPY column order. Pass one or more values directly to `insert()`. Dynamic `tao::pq::parameter< Max >` objects are unsupported. Use `tao::pq::null` for SQL `NULL`.
 
+Both writers require [COPY serialization](Parameter-Type-Conversion.md#array-and-copy-serialization) for every column passed to `insert()`.
+Missing support excludes the call at compile time. Parameters passed to the COPY statement itself follow the [SQL parameter rules](Parameter-Type-Conversion.md#parameter-type-conversion).
+
 ```c++
 auto tr = connection->transaction();
 tao::pq::table_writer writer( tr, "COPY users ( name, age ) FROM STDIN" );
@@ -592,7 +595,7 @@ namespace tao::pq
 
       void insert_raw( binary_view data );
 
-      template< parameter_type_direct... As >
+      template< internal::copy_parameter... As >
          requires( sizeof...( As ) >= 1 )
       void insert( As&&... as );
 

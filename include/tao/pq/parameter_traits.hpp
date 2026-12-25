@@ -43,15 +43,20 @@ namespace tao::pq
       template< typename T >
       concept character_pointer = std::same_as< T, const char* > || std::same_as< T, char* >;
 
-      template< typename T >
-      concept parameter_type_has_element = requires( const parameter_traits< std::decay_t< T > >& t, std::string& s ) {
-         { t.template element< 0 >( s ) } -> std::same_as< void >;
+      template< typename Traits, std::size_t I >
+      concept has_element = requires( const Traits& t, std::string& s ) {
+         { t.template element< I >( s ) } -> std::same_as< void >;
+      };
+
+      template< typename Traits, std::size_t I >
+      concept has_copy_to = requires( const Traits& t, std::string& s ) {
+         { t.template copy_to< I >( s ) } -> std::same_as< void >;
       };
 
    }  // namespace internal
 
    template< typename T >
-   concept parameter_type_direct = ( !internal::character_pointer< std::decay_t< T > > || text_type< T > ) && requires( const parameter_traits< std::decay_t< T > >& t, std::string& s ) {
+   concept parameter_type_direct = ( !internal::character_pointer< std::decay_t< T > > || text_type< T > ) && requires( const parameter_traits< std::decay_t< T > >& t ) {
       parameter_traits< std::decay_t< T > >( std::declval< T >() );
       { parameter_traits< std::decay_t< T > >::columns } -> std::same_as< const std::size_t& >;
       requires( parameter_traits< std::decay_t< T > >::columns > 0 );
@@ -60,8 +65,7 @@ namespace tao::pq
       { t.template value< 0 >() } -> std::same_as< const char* >;
       { t.template length< 0 >() } -> std::same_as< int >;
       { t.template format< 0 >() } -> std::same_as< int >;
-      { t.template copy_to< 0 >( s ) } -> std::same_as< void >;
-   } && ( ( parameter_traits< std::decay_t< T > >::columns >= 2 ) || internal::parameter_type_has_element< T > );
+   };
 
    namespace internal
    {

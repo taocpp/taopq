@@ -4,6 +4,7 @@ When [executing statements](Statement.md), you can pass any number of parameters
 Each parameter is converted through the parameter traits mechanism into one or more positional parameters for the SQL statement.
 Use `tao::pq::parameter_type<T>` to check a single argument at compile time. In a forwarding function taking `T&&`, use the deduced `T` without removing references or qualifiers.
 The concept accepts a fixed-width argument (`parameter_type_direct<T>`) or a non-volatile [dynamic parameter list](Statement.md#dynamic-parameters) (`parameter_type_dynamic<T>`).
+These concepts check SQL parameter support. [Array elements and typed COPY fields](#array-and-copy-serialization) have separate serialization requirements.
 
 For fixed-width statements and typed COPY inserts, taoPQ forwards each argument to its traits constructor.
 For example, if the constructor accepts only `value&&`, then `parameter_type_direct<value>` holds and `parameter_type_direct<value&>` does not.
@@ -176,7 +177,8 @@ conn->execute( "SELECT $1::text", input );                              // Throw
 ## Array parameter types
 
 Array parameters use the same traits as individual values. For example, `std::array<const int, 2>` and `std::span<const int, 2>` both use the traits for `int`.
-Each scalar element must supply exactly one column.
+Each scalar element must supply exactly one column and support [array serialization](#array-and-copy-serialization).
+Check the complete container type with `tao::pq::parameter_type<std::vector<T>>` when binding a vector of elements of type `T`.
 
 A built-in `char[N]` element represents one text value. The [bounded text checks](#zero-bytes-in-text) apply to each buffer, including during dynamic binding.
 For example, a mutable `std::array<char[8], 2>` can hold two shorter strings. Passing the container as const makes both buffers const, so each must have its only NUL in the last position.
@@ -401,14 +403,14 @@ If the above custom data type registration via `to_taopq()` is somehow not suffi
 Declare `columns` as a positive `static constexpr std::size_t`. A specialization with zero columns fails the `parameter_type_direct` constraint at compile time, including for typed COPY inserts.
 For a direct argument in fixed-width SQL submission or typed COPY insertion, taoPQ constructs the traits object in place and accesses it by reference. The traits object need not be copyable or movable.
 If the traits borrow input storage, keep it alive and unchanged through the call, including during callbacks.
-For COPY, `copy_to<I>()` must append the encoded field to the writer's string. The function borrows the string only for the duration of the call and must not retain references to its storage.
 
-For dynamic parameters, set `static constexpr bool self_contained` according to the lifetime of the encoded columns.
+Every specialization must declare `static constexpr bool self_contained`. Dynamic binding uses it to determine the lifetime of the encoded columns.
 
 * Set it to `true` if retaining the traits object alone keeps all values valid and unchanged, for example when it contains its own formatting buffer.
 * Set it to `false` if any column borrows input storage. taoPQ copies the encoded values of all columns in the binding before releasing the traits object.
 
-For each column `I`, taoPQ preserves `type<I>()`, `format<I>()` and `length<I>()`.
+For each column `I` starting at zero, a const traits object must provide `type<I>()` returning `tao::pq::oid`, `value<I>()` returning `const char*`, and `format<I>()` and `length<I>()` returning `int`.
+Dynamic binding preserves the type, format and length.
 A null pointer from `value<I>()` represents SQL NULL regardless of length.
 For an empty value, return a non-null pointer such as `""` and a length of zero.
 Text format requires a zero-terminated string.
@@ -419,6 +421,40 @@ The length is ignored for SQL NULL and zero-terminated text format.
 
 If your specialization uses libpq binary format, supply the exact binary representation expected by the prepared statement's parameter type.
 Specializations derived from the built-in byte span traits inherit text format and a zero length. Review any overrides that previously relied on raw bytes.
+
+### Array and COPY serialization
+
+A custom specialization can support SQL alone. Add either or both of these operations to the SQL traits as needed.
+Each operation must be callable on a const traits object and return `void`. It borrows the destination string for the call and must not retain references to its storage.
+
+| Use | Required operation | What to append |
+|---|---|---|
+| One value inside a PostgreSQL array | `element<0>(std::string&)` | One array element with [quoting and escaping](#array-delimiters), without a separator. Use unquoted `NULL` for SQL NULL. |
+| One argument to [typed COPY insertion](Bulk-Transfer.md#writing-rows) | `copy_to<I>(std::string&)` for every column `I` | One escaped field in the default COPY text format, without a separator or newline. Use `\N` for SQL NULL. |
+
+Optionals and single-element tuples forward the underlying serialization operations. Even a disengaged optional requires the corresponding operation at compile time.
+Pairs, tuples and registered aggregates support typed COPY when all their columns do. Only single-column values can be array elements.
+A `to_taopq()` conversion inherits the serialization support of its return type.
+
+For example, if `id` supports SQL and array serialization alone, you can insert a `std::vector<id>` as one COPY field.
+The array traits use `element<0>()` for each ID and escape the resulting array literal for COPY.
+Inserting an individual `id` requires `copy_to<0>()`.
+
+**Migration.** More specializations now satisfy `parameter_type_direct<T>`, which can change overload resolution in generic code.
+If a function inserts a typed COPY row, check the intended call instead of relying on `parameter_type_direct<T>` alone.
+
+```c++
+#include <utility>
+#include <tao/pq.hpp>
+
+template< typename Writer, typename... Ts >
+concept copy_insertable = requires( Writer& writer, Ts&&... values ) {
+   writer.insert( std::forward< Ts >( values )... );
+};
+
+static_assert( copy_insertable< tao::pq::table_writer, int, double > );
+static_assert( !copy_insertable< tao::pq::nonblocking_table_writer, tao::pq::parameter<> > );
+```
 
 ---
 

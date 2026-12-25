@@ -98,7 +98,7 @@ namespace tao::pq
 
       void insert_raw( binary_view data );
 
-      template< parameter_type_direct... As >
+      template< internal::copy_parameter... As >
          requires( sizeof...( As ) >= 1 )
       void insert( As&&... as )
       {
