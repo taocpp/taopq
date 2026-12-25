@@ -243,6 +243,8 @@ greater weight, but avoid disproportionate sacrifices for marginal gains.
 - Check documented signatures, defaults and behavior against public headers
   and tests. Verify links and navigation. Check snippets in context and
   compile and run complete examples where practical.
+- Verify upgrades by building and running unchanged clients from a relevant
+  prior release. Include representative generic code and customizations.
 - Use analysis or instrumentation to show which work a change eliminates.
   Verify speedups against a baseline with equivalent behavior. Benchmark
   optimized builds repeatedly on representative workloads. Report the
@@ -253,21 +255,46 @@ greater weight, but avoid disproportionate sacrifices for marginal gains.
 
 ## Compatibility
 
-- Review changes to documented requirements and guarantees as public
-  contract changes, even when the implementation stays the same.
-- Before 1.0, prefer correcting design and API issues over compatibility.
-  Reconsider requirements and interfaces before committing to them long term.
-- From 1.0 onwards, preserve documented public API and behavior within
-  a major release. Give greater weight to user investment and migration
-  costs. Exclude `tao::pq::internal` from compatibility guarantees.
-- Assess source, behavioral and binary compatibility separately. Consider
-  existing callers, overload resolution, constraints, exception specifications
-  and lifetime guarantees.
+- Follow [Semantic Versioning](doc/Development.md#versioning). Before 1.0,
+  prefer correcting design and API issues over compatibility. Keep
+  compatibility aliases only for concrete migration needs.
+- From 1.0, preserve source, behavioral and build compatibility within
+  each stable major version. Include public headers, APIs, customization
+  points, version macros and documented build interfaces.
+- Exclude `tao::pq::internal` and internal headers. Transitive includes and
+  exact diagnostic wording can change unless explicitly guaranteed.
+  Investigate documentation gaps before assuming an interface is private.
+- Treat documented requirements and guarantees as public contracts, even
+  in documentation-only changes. Raising minimum requirements or dropping
+  support for an environment breaks compatibility.
+- Assess source, behavioral, binary and build compatibility separately.
+  Check overload resolution, constraints, defaults, exception specifications
+  and lifetimes. Look for silent changes in behavior or data interpretation,
+  even in bug fixes.
+- Avoid unnecessary ABI changes. Cross-version binary compatibility is
+  unsupported. Rebuild taoPQ and dependent code together with matching
+  headers on upgrade.
+- Account for user investment and migration costs. For stable APIs, prefer
+  documenting a replacement and deprecating the old interface before removal.
+  Consider builds that treat warnings as errors when using `[[deprecated]]`.
+
+## Release Readiness
+
+- Follow the [release checklist](doc/Development.md#release-checklist).
+  Resolve correctness defects under supported usage, contract violations
+  and broken project packages before release.
+- For 1.0, settle outstanding questions about public interfaces, ownership,
+  long-term compatibility and supported environments.
+- Decide explicitly whether significant regressions, limitations or gaps
+  in verification block release. Optional improvements and third-party
+  package updates need not delay a release.
 
 ## Reviews and Collaboration
 
 - Use the [release review roadmap](doc/Development.md#release-review-roadmap)
   to plan focused reviews. Keep each review within the requested area.
+- For significant reviews, record the revision, scope, assumptions, findings,
+  decisions, evidence and deferred work separately from the roadmap.
 - Check contracts, call sites and tests. Explain how each defect arises
   and its observable consequences. State uncertainties and assumptions.
 - Compare significant API alternatives using representative client code,

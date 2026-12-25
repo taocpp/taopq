@@ -576,13 +576,31 @@ Revisit affected areas when later changes alter those guarantees.
 | 3 | Complexity and simplification | Identify redundant state, duplicated logic and unnecessary abstractions. Consider the cost to callers and maintainers. |
 | 4 | Documentation | Check coverage, consistency and discoverability. Verify that examples use the recommended APIs and respect their contracts. |
 | 5 | Performance | Identify unnecessary work, resource consumption and scaling problems. Assess complete operations and their costs to callers. Measure performance-sensitive trade-offs before accepting additional complexity. |
-| 6 | Compatibility and release readiness | Check public API stability, [supported toolchains](Requirements.md), [libpq and server versions](#postgresql-version-coverage) and [installed packages](#test-an-installation). |
+| 6 | Compatibility and release readiness | Assess source, behavioral, binary and build compatibility. Verify [supported environments, upgrades, release artifacts and independent consumers](#release-checklist). Resolve release blockers and document remaining limitations. |
 
 ## Versioning
 
-Update `VERSION` in the top-level `project()` call for each release.
+Follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html) for the [public contract](../AGENTS.md#compatibility).
+From 1.0, use patch releases for compatible fixes, minor releases for compatible additions and deprecations, and major releases for breaking changes.
+Distinguish development builds and prereleases from stable releases. Never replace a published release under the same version.
+
+Update the numeric `VERSION` in the top-level `project()` call for each release.
 CMake generates the version macros exposed by `tao/pq/version.hpp`, the CMake package version and `taopq.pc` from that value.
 Use the `taocpp::taopq` target to pick up both the source and generated headers.
+Align package version matching with the compatibility policy. For 0.x releases, a shared major version alone gives no compatibility guarantee.
+
+## Release checklist
+
+1. Identify the candidate revision and the previous release used for comparison. Review changes to public contracts and [requirements](Requirements.md).
+2. [Build and test](#build-and-test) from a clean checkout. If distributing a source archive, verify its sources, build files and license and test the unpacked archive.
+3. Check minimum and representative supported configurations. [Compile public headers independently](#testing-public-headers).
+   Record the [toolchain](#checking-toolchain-versions), standard library, build-time and runtime libpq and [server versions](#postgresql-version-coverage). Distinguish prerequisites, supported environments and actual test coverage.
+4. [Install into a clean prefix](#test-an-installation) and relocate it. Check the library, public and generated headers, license and dependency metadata.
+   Build, link and run independent CMake and pkg-config consumers without relying on the source or build tree. Test [FetchContent](Installation.md#using-fetchcontent) pinned to the candidate.
+5. Check the tag and release artifacts against the [version metadata](#versioning). Verify that CMake accepts compatible version requests and rejects incompatible ones.
+6. [Verify upgrades](../AGENTS.md#verification) against the installed package. For intentional breaks, follow the migration instructions and verify the result.
+7. Prepare version-specific release notes covering user-visible changes, fixes, deprecations, support changes, migration and rebuild steps, and known limitations.
+   Apply the [release criteria](../AGENTS.md#release-readiness) and record the decision for this candidate.
 
 This document is part of [taoPQ](https://github.com/taocpp/taopq).
 
