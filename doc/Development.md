@@ -567,7 +567,7 @@ ctest --test-dir build/consumer -C Release --parallel 4 --output-on-failure --no
 
 Review one area at a time in the suggested order below.
 Settle the public contracts and safety guarantees first so they guide simplification, documentation and performance work.
-Revisit affected areas when later changes alter those guarantees.
+Keep findings and decisions in the review report. When assumptions, contracts, evidence or guidelines change, revisit only the conclusions they affect.
 
 | # | Review | Focus |
 |---|---|---|
@@ -580,7 +580,7 @@ Revisit affected areas when later changes alter those guarantees.
 
 ## Versioning
 
-Follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html) for the [public contract](../AGENTS.md#compatibility).
+Apply [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html) to taoPQ's public API, documented behavior and build requirements.
 From 1.0, use patch releases for compatible fixes, minor releases for compatible additions and deprecations, and major releases for breaking changes.
 Distinguish development builds and prereleases from stable releases. Never replace a published release under the same version.
 
@@ -598,9 +598,11 @@ Align package version matching with the compatibility policy. For 0.x releases, 
 4. [Install into a clean prefix](#test-an-installation) and relocate it. Check the library, public and generated headers, license and dependency metadata.
    Build, link and run independent CMake and pkg-config consumers without relying on the source or build tree. Test [FetchContent](Installation.md#using-fetchcontent) pinned to the candidate.
 5. Check the tag and release artifacts against the [version metadata](#versioning). Verify that CMake accepts compatible version requests and rejects incompatible ones.
-6. [Verify upgrades](../AGENTS.md#verification) against the installed package. For intentional breaks, follow the migration instructions and verify the result.
+6. Rebuild and run unchanged clients from the comparison release against the installed package. Include generic code and customizations.
+   Check for silent changes in behavior or data interpretation. For intentional breaks, follow the migration instructions and verify the result.
 7. Prepare version-specific release notes covering user-visible changes, fixes, deprecations, support changes, migration and rebuild steps, and known limitations.
-   Apply the [release criteria](../AGENTS.md#release-readiness) and record the decision for this candidate.
+8. Resolve defects affecting supported use, public contract violations and broken project packages. For 1.0, confirm the public API, ownership, compatibility and support decisions.
+   Record the release decision and explain any accepted regressions, limitations or gaps in verification.
 
 This document is part of [taoPQ](https://github.com/taocpp/taopq).
 
