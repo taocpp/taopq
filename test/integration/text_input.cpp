@@ -7,6 +7,7 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <concepts>
 #include <format>
 #include <memory>
 #include <stdexcept>
@@ -17,6 +18,35 @@
 #include <vector>
 
 #include <tao/pq.hpp>
+
+namespace
+{
+   template< typename T >
+   struct member_text
+   {
+      T& value;
+
+      auto to_taopq() const noexcept -> T&
+      {
+         return value;
+      }
+   };
+
+   template< typename T >
+   struct bound_text
+   {
+      T& value;
+   };
+}  // namespace
+
+template< typename T >
+struct tao::pq::bind< bound_text< T > >
+{
+   static auto to_taopq( const bound_text< T >& input ) noexcept -> T&
+   {
+      return input.value;
+   }
+};
 
 namespace
 {
@@ -224,8 +254,39 @@ namespace
       TEST_ASSERT( forward_query( conn.prepare( "forwarded", "SELECT 42" ) ).as< int >() == 42 );
    }
 
+   template< template< typename > typename Text >
+   void check_adapted_text( connection& conn )
+   {
+      static_assert( !parameter_type< Text< const char[] > > );
+      static_assert( !parameter_type< Text< volatile char[ 4 ] > > );
+      const auto sql = "SELECT $1::text";
+      const char valid[] = "abc";
+      char buffer[ 8 ] = "abc";
+      const char unterminated[] = { 'a', 'b', 'c' };
+      char incomplete[] = { 'a', 'b', 'c' };
+      const char* missing = nullptr;
+
+      static_assert( std::same_as< decltype( tao::pq::to_taopq( Text{ valid } ) ), const char* > );
+      static_assert( std::same_as< decltype( tao::pq::to_taopq( Text{ buffer } ) ), char* > );
+      static_assert( !noexcept( tao::pq::to_taopq( Text{ valid } ) ) );
+      static_assert( noexcept( tao::pq::to_taopq( Text{ missing } ) ) );
+      TEST_ASSERT( conn.execute( sql, Text{ valid } ).template as< std::string >() == "abc" );
+      TEST_ASSERT( conn.execute( sql, Text{ missing } ).is_null( 0, 0 ) );
+      check_invalid( [ & ] { conn.execute( sql, Text{ "abc\0secret" } ); } );
+      check_invalid( [ & ] { conn.execute( sql, Text{ std::as_const( buffer ) } ); } );
+      check_invalid( [ & ] { conn.execute( sql, Text{ unterminated } ); } );
+
+      parameter< 2 > params( Text{ buffer } );
+      buffer[ 0 ] = 'x';
+      check_invalid( [ & ] { params.bind( Text{ incomplete } ); } );
+      check_invalid( [ & ] { params.reset( Text{ "bad\0text" } ); } );
+      TEST_ASSERT( params.size() == 1 && conn.execute( sql, params ).as< std::string >() == "abc" );
+   }
+
    void check_character_parameters( connection& conn )
    {
+      check_adapted_text< member_text >( conn );
+      check_adapted_text< bound_text >( conn );
       const auto sql = "SELECT $1::text";
       const auto id = conn.prepare( "character_parameter", sql );
       const char padded[ 8 ] = "abc";
@@ -281,9 +342,12 @@ namespace
       table_writer writer( tr, "COPY character_copy FROM STDIN" );
       check_invalid( [ & ] { writer.insert( incomplete ); } );
       check_invalid( [ & ] { writer.insert( "abc\0secret" ); } );
+      check_invalid( [ & ] { writer.insert( member_text{ padded } ); } );
+      check_invalid( [ & ] { writer.insert( bound_text{ incomplete } ); } );
       writer.insert( trailing );
-      TEST_ASSERT( writer.commit() == 1 );
-      TEST_ASSERT( tr->execute( "SELECT value FROM character_copy" ).as< std::string >() == "abc" );
+      writer.insert( bound_text{ trailing } );
+      TEST_ASSERT( writer.commit() == 2 );
+      TEST_ASSERT( tr->execute( "SELECT value FROM character_copy" ).vector< std::string >() == std::vector< std::string >{ "abc", "abc" } );
       tr->rollback();
    }
 

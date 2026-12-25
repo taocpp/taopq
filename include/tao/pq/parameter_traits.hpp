@@ -381,20 +381,48 @@ namespace tao::pq
       using parameter_traits< binary_view >::parameter_traits;
    };
 
-   // Both adapters return by value. Include any copy from a reference in noexcept.
-   // default free function to detect member function to_taopq()
-   [[nodiscard]] auto to_taopq( const auto& t ) noexcept( noexcept( auto( t.to_taopq() ) ) )
-      requires requires { t.to_taopq(); }
+   namespace internal
    {
-      return t.to_taopq();
+      template< typename T >
+      concept character_array = std::is_array_v< std::remove_reference_t< T > > && std::same_as< std::remove_extent_t< std::remove_cvref_t< T > >, char >;
+
+      template< typename T >
+      concept adaptable_parameter = !character_array< T > || text_type< T >;
+
+      // Check the original bound and mutability before the adapter decays
+      // an array reference to a pointer. Actual pointers can still be NULL.
+      template< text_type T >
+      [[nodiscard]] auto checked_parameter_buffer( T&& buffer )
+      {
+         internal::check_text( buffer );
+         return buffer;
+      }
+   }  // namespace internal
+
+   // Both adapters return by value. Account for validation and copies from references.
+   // default free function to detect member function to_taopq()
+   [[nodiscard]] auto to_taopq( const auto& t ) noexcept( !internal::character_array< decltype( t.to_taopq() ) > && noexcept( auto( t.to_taopq() ) ) )
+      requires requires { { t.to_taopq() } -> internal::adaptable_parameter; }
+   {
+      if constexpr( internal::character_array< decltype( t.to_taopq() ) > ) {
+         return internal::checked_parameter_buffer( t.to_taopq() );
+      }
+      else {
+         return t.to_taopq();
+      }
    }
 
    // default free function to detect bind<T>::to_taopq()
    template< typename T >
-   [[nodiscard]] auto to_taopq( const T& t ) noexcept( noexcept( auto( bind< T >::to_taopq( t ) ) ) )
-      requires requires { bind< T >::to_taopq( t ); }
+   [[nodiscard]] auto to_taopq( const T& t ) noexcept( !internal::character_array< decltype( bind< T >::to_taopq( t ) ) > && noexcept( auto( bind< T >::to_taopq( t ) ) ) )
+      requires requires { { bind< T >::to_taopq( t ) } -> internal::adaptable_parameter; }
    {
-      return bind< T >::to_taopq( t );
+      if constexpr( internal::character_array< decltype( bind< T >::to_taopq( t ) ) > ) {
+         return internal::checked_parameter_buffer( bind< T >::to_taopq( t ) );
+      }
+      else {
+         return bind< T >::to_taopq( t );
+      }
    }
 
    // note: calls to to_taopq are unqualified to enable ADL

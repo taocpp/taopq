@@ -372,6 +372,9 @@ Custom data types can be registered in two different ways, by using a `to_taopq(
 
 Exceptions from custom parameter conversion and metadata functions propagate to the caller, including through optional parameters.
 The member and `bind<T>` adapters return by value. If your `to_taopq()` returns a reference, copying the referenced value can throw even when the function itself is `noexcept`.
+If it returns a reference to `char[N]` or `const char[N]`, the adapter applies the [bounded text checks](#zero-bytes-in-text) before returning a borrowed pointer.
+Invalid buffers throw `std::invalid_argument`. Character arrays of unknown bound and volatile character arrays are rejected at compile time.
+If the conversion itself returns a pointer, the bound is already lost. A null pointer still binds SQL NULL.
 A failed `parameter::bind()` or `parameter::reset()` leaves the previous bindings intact.
 See [application exceptions](Error-Handling.md#application-exceptions) for the corresponding callback rules.
 
