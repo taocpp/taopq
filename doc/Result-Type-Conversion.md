@@ -305,6 +305,7 @@ See [Aggregate Support](Aggregate-Support.md) for more information.
 ## Custom Data Types
 
 Custom data types can be registered in two different ways, by using a `from_taopq()` function or method, or by specializing the `tao::pq::result_traits` class template.
+See [Testing result traits](#testing-result-traits) for checks that work with either approach.
 
 ### `from_taopq()`
 
@@ -532,6 +533,58 @@ For example, wrapping a query-only conversion in `std::optional` still limits it
 
 Constraints check declarations and the expressions used by taoPQ. They cannot verify arbitrary function bodies.
 If a custom conversion needs operations available only on ordinary rows, restrict its signature accordingly.
+
+### Testing result traits
+
+Include `<tao/pq.hpp>` and your conversion header in your tests.
+The examples throw `std::runtime_error` (from `<stdexcept>`) on failure. You can use your test framework's assertions instead.
+
+Check both the conversion itself and the types you build from it.
+For example, [`label`](#taopqresult_traits-t-) and [`user_id`](#direct-and-row-conversions) each consume one column.
+Only `label` has the direct conversion required for a SQL array element.
+Use the `readable_from_copy` concept defined [above](#checking-conversion-support) to check COPY support for the pair.
+
+```c++
+using named_user = std::pair< user_id, std::optional< label > >;
+static_assert( tao::pq::result_type_direct< label > );
+static_assert( tao::pq::result_type_composite< user_id > );
+static_assert( tao::pq::result_type< std::vector< label > > );
+static_assert( !tao::pq::result_type< std::vector< user_id > > );
+static_assert( tao::pq::result_traits_size< named_user > == 2 );
+static_assert( tao::pq::self_contained_result_type< named_user > );
+static_assert( readable_from_copy< named_user > );
+```
+
+Test a direct conversion without a database. Pass a pointer variable to `from()`, just as taoPQ does.
+`self_contained_result_type` checks the declared ownership. Change the input in place to check that `label` actually copied the text.
+
+```c++
+std::string source = "Ada";
+const char* value = source.c_str();
+const auto decoded = tao::pq::result_traits< label >::from( value );
+source.front() = 'E';
+if( decoded.text != "Ada" ) {
+   throw std::runtime_error( "label borrowed its input" );
+}
+```
+
+For a [borrowed result](#self-contained-and-borrowed-results), keep the input alive and unchanged while checking the returned value.
+
+With an open [connection](Getting-Started.md), read the same SQL NULL through the optional and directly as a `label`.
+This also exercises the row conversion for `user_id` inside a pair.
+
+```c++
+const auto rows = connection->execute( "SELECT 42, NULL::text" );
+const auto [ id, nickname ] = rows.as< named_user >();
+const auto fallback = rows[ 0 ][ 1 ].as< label >();
+if( id.value != 42 || nickname || fallback.text != "(unlabelled)" ) {
+   throw std::runtime_error( "unexpected user conversion" );
+}
+```
+
+Also test malformed input. Reading `SELECT 'bad', NULL::text` as `named_user` should throw [`tao::pq::conversion_error`](#conversion-errors) because `'bad'` cannot be read as an integer.
+For an [optional spanning several columns](#stdoptional-t-), test both an entirely NULL group and a partially NULL group.
+If you support COPY, run the same cases through [`table_reader`](Bulk-Transfer.md#reading-rows) to exercise the `table_row` overload.
 
 ---
 

@@ -382,6 +382,7 @@ Each built-in `char[N]` member supplies one text parameter. See [Aggregate Suppo
 ## Custom Data Types
 
 Custom data types can be registered in two different ways, by using a `to_taopq()` function or method, or by specializing the `tao::pq::parameter_traits` class template.
+See [Testing parameter traits](#testing-parameter-traits) for checks that work with either approach.
 
 The member and `bind<T>` adapters return by value. If `to_taopq()` returns a reference, the adapter must be able to initialize its return value implicitly from that reference.
 For example, the adapter ignores `explicit` constructors when copying from `const U&` or moving from `U&&`.
@@ -604,6 +605,71 @@ concept copy_insertable = requires( Writer& writer, Ts&&... values ) {
 static_assert( copy_insertable< tao::pq::table_writer, int, double > );
 static_assert( !copy_insertable< tao::pq::nonblocking_table_writer, tao::pq::parameter<> > );
 ```
+
+### Testing parameter traits
+
+Include `<tao/pq.hpp>` and your conversion header in your tests.
+The examples throw `std::runtime_error` (from `<stdexcept>`) on failure. You can use your test framework's assertions instead.
+
+This specialization gives [`label`](Result-Type-Conversion.md#taopqresult_traits-t-) the encoding and borrowing rules of [`std::string`](#string-parameters).
+
+```c++
+template<>
+struct tao::pq::parameter_traits< label >
+   : tao::pq::parameter_traits< std::string >
+{
+   explicit parameter_traits( const label& value )
+      : tao::pq::parameter_traits< std::string >( value.text )
+   {}
+};
+```
+
+Check the argument types you actually pass, including references and wrappers.
+Use the `copy_insertable` concept defined in the [serialization example](#array-and-copy-serialization) to check COPY separately from SQL.
+
+```c++
+using label_traits = tao::pq::parameter_traits< label >;
+static_assert( tao::pq::parameter_type_direct< const label& > );
+static_assert( label_traits::columns == 1 );
+static_assert( !label_traits::self_contained );
+static_assert( tao::pq::parameter_type< std::vector< label > > );
+static_assert( copy_insertable< tao::pq::table_writer, const label& > );
+```
+
+Exercise the encoding without a database. Keep the input alive and unchanged while the traits borrow it.
+Here the literal text `\N` needs escaping in COPY because an unescaped `\N` means SQL NULL.
+Starting with a nonempty buffer also checks that `copy_to()` appends to it.
+
+```c++
+const label input{ R"(\N)" };
+const label_traits encoded( input );
+const char* text = encoded.value< 0 >();
+std::string field = "prefix";
+encoded.copy_to< 0 >( field );
+if( !text || text != input.text || field != R"(prefix\\N)" ) {
+   throw std::runtime_error( "unexpected label encoding" );
+}
+```
+
+The `parameter_type_direct` concept checks the accessors for column zero. Test the type OID, format, length and value of every column.
+Compare binary values by length so the test includes embedded zeros.
+If you support arrays, try elements containing the delimiter, quotes and backslashes.
+
+With an open [connection](Getting-Started.md), check that [dynamic binding](Statement.md#dynamic-parameters) captures the original text.
+Read it back as a string so a matching error in a custom result conversion cannot hide an encoding error.
+
+```c++
+label name{ "Ada" };
+tao::pq::parameter<> params;
+params.bind( name );
+name.text.front() = 'E';
+if( connection->execute( "SELECT $1::text", params ).as< std::string >() != "Ada" ) {
+   throw std::runtime_error( "bound label changed with its input" );
+}
+```
+
+Also try binding `label{ std::string( "a\0b", 3 ) }` to the same list.
+Expect [`std::invalid_argument`](#zero-bytes-in-text) and check that the query still returns `"Ada"`.
 
 ---
 
