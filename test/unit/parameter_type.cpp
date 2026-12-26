@@ -403,6 +403,17 @@ namespace example
       const std::string& name;
    };
 
+   enum class bit : unsigned
+   {
+      off,
+      on
+   };
+
+   struct bit_field
+   {
+      bit value : 1;
+   };
+
    template< typename T, typename Id = int >
    struct record
    {
@@ -528,6 +539,29 @@ inline constexpr bool tao::pq::is_aggregate< example::user > = true;
 template<>
 inline constexpr bool tao::pq::is_aggregate< example::references > = true;
 
+template<>
+inline constexpr bool tao::pq::is_aggregate_parameter< example::bit_field > = true;
+
+// Borrow the bit-field copy stored in the aggregate adapter.
+template<>
+struct tao::pq::parameter_traits< example::bit >
+   : tao::pq::parameter_traits< bool >
+{
+   static constexpr bool self_contained = false;
+   const example::bit& bit;
+
+   explicit parameter_traits( const example::bit& v )
+      : tao::pq::parameter_traits< bool >( v == example::bit::on ),
+        bit( v )
+   {}
+
+   template< std::size_t I >
+   [[nodiscard]] auto value() const noexcept -> const char*
+   {
+      return bit == example::bit::on ? "TRUE" : "FALSE";
+   }
+};
+
 template< typename T, typename Id >
 inline constexpr bool tao::pq::is_aggregate< example::record< T, Id > > = true;
 
@@ -575,6 +609,29 @@ consteval auto check_conversion_result() -> bool
 
 static_assert( check_conversion_result< example::member_result >() );
 static_assert( check_conversion_result< example::bound_result >() );
+
+template< typename T >
+consteval auto check_parameter_adapter() -> bool
+{
+   using traits = tao::pq::parameter_traits< T >;
+   static_assert( tao::pq::parameter_type_direct< const T& > );
+   static_assert( !std::is_copy_constructible_v< traits > );
+   static_assert( !std::is_move_constructible_v< traits > );
+   static_assert( !std::is_copy_assignable_v< traits > );
+   static_assert( !std::is_move_assignable_v< traits > );
+   return true;
+}
+
+static_assert( check_parameter_adapter< example::member_result< std::string > >() );
+static_assert( check_parameter_adapter< example::bound_result< int > >() );
+static_assert( check_parameter_adapter< example::member_result< std::tuple< std::string, int > > >() );
+static_assert( check_parameter_adapter< example::bound_result< example::member_result< std::string > > >() );
+static_assert( check_parameter_adapter< std::optional< example::member_result< std::string > > >() );
+static_assert( check_parameter_adapter< example::bit_field >() );
+// Assignment to a tuple of references can write through to the caller's inputs.
+static_assert( check_parameter_adapter< example::member_result< std::tuple< int& > > >() );
+static_assert( check_parameter_adapter< example::record< int&, int& > >() );
+static_assert( std::copyable< tao::pq::parameter_traits< const_input > > );
 
 static_assert( tao::pq::parameter_type< example::references > );
 static_assert( !tao::pq::result_type< example::references > );
@@ -1246,6 +1303,12 @@ auto main() -> int
 
    check_text_encoding();
    check_array_ranges();
+   {
+      example::bit_field input{ example::bit::on };
+      const tao::pq::parameter_traits< example::bit_field > traits( input );
+      input.value = example::bit::off;
+      TEST_ASSERT( traits.value< 0 >() == std::string_view( "TRUE" ) );
+   }
    {
       int id = 42;
       const std::string name = "test";

@@ -176,9 +176,30 @@ namespace
    static_assert( check_copy< std::optional< incomplete_copy >, false >() );
    static_assert( check_copy< std::pair< int, incomplete_copy >, false >() );
 
+   void check_adapter_snapshots( pq::connection& c )
+   {
+      using text = converted< std::string >;
+      static_assert( pq::parameter_traits< text >::self_contained );
+      static_assert( !pq::parameter_traits< record< std::string > >::self_contained );
+
+      pq::parameter< 3 > snapshot;
+      {
+         const converted< text > first{ text{ "short" } };
+         const record< std::string > second{ "aggregate" };
+         const auto last = std::optional{ text{ std::string( 4096, 'z' ) } };
+         pq::parameter< 3 > source( first, second );
+         source.bind( last );
+         snapshot = source;
+      }
+      const auto moved = std::move( snapshot );
+      TEST_ASSERT( snapshot.empty() );
+      TEST_ASSERT( c.execute( "SELECT $1::text = 'short' AND $2::text = 'aggregate' AND $3::text = repeat('z', 4096)", moved ).as< bool >() );
+   }
+
    void run()
    {
       const auto c = pq::connection::create( pq::internal::test_database() );
+      check_adapter_snapshots( *c );
       const auto sql = "SELECT $1::int + $2::int + $3::int + $4::int";
       TEST_ASSERT( c->execute( sql, sql_only{ 1 }, with_array{ 2 }, with_copy{ 3 }, both{ 4 } ).as< int >() == 10 );
       const pq::parameter<> params( sql_only{ 1 }, with_array{ 2 }, with_copy{ 3 }, both{ 4 } );

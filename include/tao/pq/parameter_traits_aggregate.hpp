@@ -62,6 +62,12 @@ namespace tao::pq
          : internal::parameter_tie_aggregate< T >{ internal::tie_aggregate( t ) },
            parameter_traits< result_t >( this->result )
       {}
+
+      // Member traits can borrow bit-field copies stored in this adapter.
+      parameter_traits( const parameter_traits& ) = delete;
+      parameter_traits( parameter_traits&& ) = delete;
+      auto operator=( const parameter_traits& ) -> parameter_traits& = delete;
+      auto operator=( parameter_traits&& ) -> parameter_traits& = delete;
    };
 
 }  // namespace tao::pq

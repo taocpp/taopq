@@ -47,6 +47,7 @@ inline constexpr bool tao::pq::is_aggregate_result< T > = true;
 Registration alone does not guarantee that conversion is possible.
 For example, an aggregate can borrow a string from the caller when used as a parameter.
 The caller must keep that string alive and unchanged while taoPQ uses it.
+The [generated parameter traits](Parameter-Type-Conversion.md#taopqparameter_traits-t-) are immovable because member traits can borrow bit-field copies stored in the adapter.
 
 ```c++
 struct user_input

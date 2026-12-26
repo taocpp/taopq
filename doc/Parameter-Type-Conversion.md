@@ -494,7 +494,15 @@ Return a value from a free `to_taopq()` function. That value can be a tuple of r
 
 ### `tao::pq::parameter_traits< T >`
 
-If the above custom data type registration via `to_taopq()` is somehow not sufficient, you can specialize the `tao::pq::parameter_traits` class template.
+taoPQ generates a traits adapter for each [`to_taopq()` conversion](#to_taopq) or [registered aggregate](#aggregates).
+The adapter can hold references into its own storage, even when `self_contained` is `true`.
+You cannot copy, move or assign generated adapters. The same restriction applies to optional, pair and tuple traits that contain them.
+Registration leaves the copy and move semantics of `T` unchanged. Your own traits specializations can support copying and moving.
+
+**Migration.** If you use generated traits directly, construct them in place and pass them by const reference.
+For reusable SQL bindings, bind the original values to a [`tao::pq::parameter<>` list](Statement.md#copying-and-combining-lists). You can copy or move the list and destroy the original values after binding.
+
+For direct control over the encoding, specialize the `tao::pq::parameter_traits` class template.
 Declare `columns` as a positive `static constexpr std::size_t`. A specialization with zero columns fails the `parameter_type_direct` constraint at compile time, including for typed COPY inserts.
 For a direct argument in SQL submission, dynamic binding or typed COPY insertion, taoPQ constructs the traits object in place and accesses it by reference. The traits object need not be copyable or movable.
 Keep any storage the traits borrow from you alive and unchanged through the call, including during callbacks.

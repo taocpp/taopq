@@ -476,6 +476,12 @@ namespace tao::pq
          : internal::parameter_holder< T >( t ),
            parameter_traits< result_t >( internal::parameter_holder< T >::result )
       {}
+
+      // The inherited traits can borrow this adapter's stored conversion result.
+      parameter_traits( const parameter_traits& ) = delete;
+      parameter_traits( parameter_traits&& ) = delete;
+      auto operator=( const parameter_traits& ) -> parameter_traits& = delete;
+      auto operator=( parameter_traits&& ) -> parameter_traits& = delete;
    };
 
 }  // namespace tao::pq
