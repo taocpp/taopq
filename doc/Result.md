@@ -267,20 +267,17 @@ namespace tao::pq
 
       // convert each row into T::value_type and add to a container of type T
       template< typename T >
-      auto as_container() const& -> T;
+         requires internal::result_container< T, row >
+      [[nodiscard]] auto as_container() const& -> T;
 
       // convenience conversions to standard containers
       template< typename... Ts >
-      auto vector() const&
-      {
-         return as_container< std::vector< Ts... > >();
-      }
+         requires internal::result_container< std::vector< Ts... >, row >
+      [[nodiscard]] auto vector() const& -> std::vector< Ts... >;
 
       template< typename... Ts >
-      auto map() const&
-      {
-         return as_container< std::map< Ts... > >();
-      }
+         requires internal::result_container< std::map< Ts... >, row >
+      [[nodiscard]] auto map() const& -> std::map< Ts... >;
 
       // access underlying result pointer from libpq
       auto underlying_raw_ptr() & noexcept -> PGresult*;
@@ -949,7 +946,15 @@ For each row, taoPQ passes the freshly converted value directly to the container
 * All other containers must support `c.insert( c.end(), value )`. taoPQ calls `insert()` even when the container also has `push_back()`. It ignores the return value of `insert()`.
 
 `std::array` has no insertion operation and `std::forward_list` uses `insert_after()`, so neither is supported.
-Your container and element types must also meet any requirements inside the implementation of those operations, such as comparison or hashing.
+
+For `std::vector`, `std::deque`, `std::list` and the standard set and map families (including unordered and multi variants) with `std::allocator`, taoPQ checks that `C::value_type` can be constructed from an rvalue of that type.
+This allows an explicit move constructor or a copy constructor when overload resolution selects it.
+For a map, the check applies to `std::pair< const K, V >`. A move-only key can prevent insertion even when a row can initialize the pair.
+Use `row.as<T>()` or [`iter<T>()`](#typed-iteration) to read immovable values directly.
+
+A custom container can consume the converted value directly, and a different allocator can supply its own construction rules.
+Your container and element types must meet any requirements inside the implementation of the operations, including allocator construction, comparison and hashing.
+The constraints cannot verify all of these requirements.
 
 The caller owns the returned container. Borrowed elements still refer to the original result, so keep it alive and follow the [rules for temporary results](#temporary-results-and-borrowing).
 

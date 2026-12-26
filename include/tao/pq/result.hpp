@@ -290,7 +290,7 @@ namespace tao::pq
 
       template< typename... Ts >
          requires internal::result_container< std::vector< Ts... >, row >
-      [[nodiscard]] auto vector() const&
+      [[nodiscard]] auto vector() const& -> std::vector< Ts... >
       {
          return as_container< std::vector< Ts... > >();
       }
@@ -301,7 +301,7 @@ namespace tao::pq
 
       template< typename... Ts >
          requires internal::result_container< std::map< Ts... >, row >
-      [[nodiscard]] auto map() const&
+      [[nodiscard]] auto map() const& -> std::map< Ts... >
       {
          return as_container< std::map< Ts... > >();
       }

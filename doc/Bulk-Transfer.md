@@ -761,16 +761,16 @@ namespace tao::pq
       [[nodiscard]] auto iter() &;
 
       template< typename T >
-         requires self_contained_result_type< typename T::value_type >
-      auto as_container() -> T;
+         requires internal::result_container< T, table_row >
+      [[nodiscard]] auto as_container() -> T;
 
       template< typename... Ts >
-         requires self_contained_result_type< typename std::vector< Ts... >::value_type >
-      auto vector() -> std::vector< Ts... >;
+         requires internal::result_container< std::vector< Ts... >, table_row >
+      [[nodiscard]] auto vector() -> std::vector< Ts... >;
 
       template< typename... Ts >
-         requires self_contained_result_type< typename std::map< Ts... >::value_type >
-      auto map() -> std::map< Ts... >;
+         requires internal::result_container< std::map< Ts... >, table_row >
+      [[nodiscard]] auto map() -> std::map< Ts... >;
    };
 
    class table_row final

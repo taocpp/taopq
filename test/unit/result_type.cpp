@@ -14,10 +14,12 @@ static_assert( tao::pq::result_traits< tao::pq::oid >::from( "4294967295" ) == s
 #include "utils/macros.hpp"
 
 #include <array>
+#include <compare>
 #include <concepts>
 #include <cstddef>
 #include <deque>
 #include <forward_list>
+#include <functional>
 #include <list>
 #include <map>
 #include <optional>
@@ -269,6 +271,9 @@ namespace example
       void push_back( int );
    };
 
+   struct collection_probe
+   {};
+
    struct zero_columns
    {};
 
@@ -286,8 +291,26 @@ namespace example
 
       auto operator=( const immovable& ) -> immovable& = delete;
       auto operator=( immovable&& ) -> immovable& = delete;
+      auto operator<=>( const immovable& ) const = default;
 
       static auto from_taopq( int ) -> immovable;
+   };
+
+   struct move_only
+   {
+      move_only() = default;
+      explicit move_only( move_only&& ) = default;
+      auto operator<=>( const move_only& ) const = default;
+
+      static auto from_taopq( int ) -> move_only;
+   };
+
+   struct hash
+   {
+      auto operator()( const auto& ) const noexcept -> std::size_t
+      {
+         return 0;
+      }
    };
 
    struct nullable_immovable
@@ -419,6 +442,19 @@ template<>
 struct tao::pq::result_traits< example::rvalue_only >
 {
    static auto from( const char*&& ) -> example::rvalue_only;
+};
+
+template<>
+struct tao::pq::result_traits< example::collection_probe >
+{
+   static constexpr bool self_contained = true;
+
+   template< typename T >
+   static auto from( T ) -> example::collection_probe
+   {
+      static_assert( !std::same_as< T, const char* >, "checking a collection signature must not instantiate the conversion" );
+      return {};
+   }
 };
 
 template<>
@@ -773,6 +809,14 @@ consteval auto check_immovable() -> bool
 }
 
 static_assert( check_immovable< example::immovable >() );
+static_assert( tao::pq::self_contained_result_type< example::immovable > );
+static_assert( !tao::pq::result_type< std::vector< example::immovable > > );
+static_assert( !tao::pq::result_type< std::list< example::immovable > > );
+static_assert( !tao::pq::result_type< std::set< example::immovable > > );
+static_assert( !tao::pq::result_type< std::unordered_set< example::immovable, example::hash > > );
+static_assert( !tao::pq::result_type< std::vector< std::list< example::immovable > > > );
+static_assert( !std::move_constructible< example::move_only > );
+static_assert( tao::pq::result_type< std::vector< example::move_only > > );
 
 template< typename Reader, typename C >
 concept accepts_container = requires( Reader& reader ) { reader.template as_container< C >(); };
@@ -780,6 +824,32 @@ concept accepts_container = requires( Reader& reader ) { reader.template as_cont
 template< typename Reader >
 consteval auto check_containers() -> bool
 {
+   using probe = example::collection_probe;
+   static_assert( requires( Reader& r ) {
+      { r.template vector< probe >() } -> std::same_as< std::vector< probe > >;
+      { r.template map< int, probe >() } -> std::same_as< std::map< int, probe > >;
+   } );
+
+   using value = example::immovable;
+   static_assert( !can_collect< Reader, value > && !can_vector< Reader, value > );
+   static_assert( !accepts_container< Reader, std::deque< value > > );
+   static_assert( !accepts_container< Reader, std::list< value > > );
+   static_assert( !accepts_container< Reader, std::set< value, std::greater<> > > );
+   static_assert( !accepts_container< Reader, std::multiset< value > > );
+   static_assert( !accepts_container< Reader, std::unordered_set< value, example::hash > > );
+   static_assert( !accepts_container< Reader, std::unordered_multiset< value, example::hash > > );
+
+   // A row can initialize the const key, but the resulting pair cannot be moved into a map.
+   using key = example::move_only;
+   static_assert( tao::pq::self_contained_result_type< std::pair< const key, int > > );
+   static_assert( can_vector< Reader, key > );
+   static_assert( requires( Reader& r ) { r.template map< int, key >(); } );
+   static_assert( !requires( Reader& r ) { r.template map< key, int >(); } );
+   static_assert( !accepts_container< Reader, std::map< key, int > > );
+   static_assert( !accepts_container< Reader, std::multimap< key, int, std::greater<> > > );
+   static_assert( !accepts_container< Reader, std::unordered_map< key, int, example::hash > > );
+   static_assert( !accepts_container< Reader, std::unordered_multimap< key, int, example::hash > > );
+
    static_assert( accepts_container< Reader, std::deque< int > > );
    static_assert( !accepts_container< Reader, std::array< int, 3 > > );
    static_assert( !accepts_container< Reader, std::forward_list< int > > );

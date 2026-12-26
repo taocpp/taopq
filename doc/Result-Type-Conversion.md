@@ -110,6 +110,8 @@ Only an unquoted, unescaped `NULL` denotes SQL NULL. Use a nullable element type
 
 For a nonempty array, use one level of C++ containers per dimension.
 For example, read `{{a,b},{c,d}}` as `std::vector< std::vector< std::string > >`.
+At each level, taoPQ applies the same [element construction check](Result.md#container-conversions) as for row collection.
+For example, if `T` cannot be constructed from `T&&`, `tao::pq::result_type< std::vector< T > >` is false even when a single field can be converted directly to `T`.
 All subarrays at the same depth must have the same number of elements. Each occurrence counts, even when the destination is a set that discards duplicates.
 
 The parser throws `tao::pq::conversion_error` for malformed array syntax, including missing elements (`{a,,b}`), incomplete escapes, unmatched quotes, unexpected nesting, empty subarrays and unequal dimensions (`{{a},{b,c}}`).

@@ -86,6 +86,53 @@ namespace example
       int value;
    };
 
+   struct allocated_int
+   {
+      using allocator_type = std::pmr::polymorphic_allocator< allocated_int >;
+
+      int value;
+
+      explicit allocated_int( const int v ) noexcept
+         : value( v )
+      {}
+
+      allocated_int( const allocated_int& ) = delete;
+      allocated_int( allocated_int&& ) = delete;
+
+      allocated_int( allocated_int&& other, const allocator_type& /*unused*/ ) noexcept
+         : value( other.value )
+      {}
+
+      static auto from_taopq( const int v ) noexcept -> allocated_int
+      {
+         return allocated_int( v );
+      }
+   };
+
+   // Consume each prvalue directly, without storing or moving it.
+   struct sum
+   {
+      using value_type = allocated_int;
+
+      int total = 0;
+
+      auto end() const noexcept -> int
+      {
+         return total;
+      }
+
+      void insert( const int hint, const value_type item )
+      {
+         TEST_ASSERT( hint == total );
+         total += item.value;
+      }
+
+      void push_back( const value_type item )
+      {
+         total += item.value;
+      }
+   };
+
    struct named_value
    {
       std::string name;
@@ -120,6 +167,9 @@ namespace example
 
 template<>
 inline constexpr bool tao::pq::is_aggregate< example::user_id > = true;
+
+template<>
+inline constexpr bool tao::pq::is_array_result< example::sum > = true;
 
 template<>
 struct tao::pq::bind< example::bound_score >
@@ -277,6 +327,29 @@ namespace
       TEST_ASSERT( reader.as_container< totals >().sum == 42 );
    }
 
+   void check_immovable_elements( tao::pq::connection& connection )
+   {
+      using value = example::allocated_int;
+      using values = std::pmr::vector< value >;
+      static_assert( !std::is_move_constructible_v< value > );
+      static_assert( !tao::pq::result_type< std::vector< value > > );
+      const auto check = []( const values& v ) {
+         TEST_ASSERT( v.size() == 2 && v[ 0 ].value == 13 && v[ 1 ].value == 29 );
+      };
+
+      const std::string sql = "VALUES (13), (29) ORDER BY 1";
+      const auto rows = connection.execute( sql );
+      const auto copy = [ & ] { return tao::pq::table_reader( connection.direct(), "COPY (" + sql + ") TO STDOUT" ); };
+      TEST_ASSERT( rows.as_container< example::sum >().total == 42 );
+      TEST_ASSERT( copy().as_container< example::sum >().total == 42 );
+      check( rows.vector< value, value::allocator_type >() );
+      check( copy().vector< value, value::allocator_type >() );
+
+      const auto array = connection.execute( "SELECT ARRAY[13, 29]" );
+      TEST_ASSERT( array.as< example::sum >().total == 42 );
+      check( array.as< values >() );
+   }
+
    void check_nonassignable_elements( tao::pq::connection& connection )
    {
       using entry = example::entry< std::string >;
@@ -401,6 +474,7 @@ namespace
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::test_database() );
       check_collections( *connection );
+      check_immovable_elements( *connection );
       check_nonassignable_elements( *connection );
       check_composites( *connection );
 

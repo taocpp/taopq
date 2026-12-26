@@ -8,9 +8,14 @@
 #include <concepts>
 #include <cstddef>
 #include <deque>
+#include <list>
+#include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -215,6 +220,48 @@ namespace tao::pq
          return result_traits< T >::from( input );
       }
 
+      // These standard containers with std::allocator construct an element from
+      // the converted value passed by rvalue reference. A custom container can
+      // consume the prvalue directly, and a custom allocator can construct it differently.
+      template< typename >
+      inline constexpr bool requires_element_transfer = false;
+
+      template< typename T >
+      inline constexpr bool requires_element_transfer< std::vector< T > > = true;
+
+      template< typename T >
+      inline constexpr bool requires_element_transfer< std::deque< T > > = true;
+
+      template< typename T >
+      inline constexpr bool requires_element_transfer< std::list< T > > = true;
+
+      template< typename T, typename Compare >
+      inline constexpr bool requires_element_transfer< std::set< T, Compare > > = true;
+
+      template< typename T, typename Compare >
+      inline constexpr bool requires_element_transfer< std::multiset< T, Compare > > = true;
+
+      template< typename T, typename Hash, typename Equal >
+      inline constexpr bool requires_element_transfer< std::unordered_set< T, Hash, Equal > > = true;
+
+      template< typename T, typename Hash, typename Equal >
+      inline constexpr bool requires_element_transfer< std::unordered_multiset< T, Hash, Equal > > = true;
+
+      template< typename Key, typename T, typename Compare >
+      inline constexpr bool requires_element_transfer< std::map< Key, T, Compare > > = true;
+
+      template< typename Key, typename T, typename Compare >
+      inline constexpr bool requires_element_transfer< std::multimap< Key, T, Compare > > = true;
+
+      template< typename Key, typename T, typename Hash, typename Equal >
+      inline constexpr bool requires_element_transfer< std::unordered_map< Key, T, Hash, Equal > > = true;
+
+      template< typename Key, typename T, typename Hash, typename Equal >
+      inline constexpr bool requires_element_transfer< std::unordered_multimap< Key, T, Hash, Equal > > = true;
+
+      template< typename C >
+      concept transferable_result_element = !requires_element_transfer< C > || std::is_constructible_v< typename C::value_type, typename C::value_type&& >;
+
       // Positional insertion into a vector or deque requires assignable elements
       // even at end(). Preserve hinted insertion for custom containers.
       template< typename >
@@ -230,6 +277,7 @@ namespace tao::pq
       template< typename C, typename Row >
       concept result_container = result_type_for< typename C::value_type, Row > &&
                                  ( !std::same_as< Row, table_row > || result_traits_self_contained< typename C::value_type > ) &&
+                                 transferable_result_element< C > &&
                                  std::default_initializable< C > && std::move_constructible< C > &&
                                  ( ( collect_with_push_back< C > && requires( C& c, const Row& r ) {
                                         c.push_back( r.template as< typename C::value_type >() );

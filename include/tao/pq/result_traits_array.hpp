@@ -27,7 +27,7 @@ namespace tao::pq
       inline constexpr char array_result_delimiter< T > = array_result_delimiter< typename T::value_type >;
 
       template< typename T >
-      concept array_result_type = pq::is_array_result< T > && result_type_direct< typename T::value_type > && result_traits_self_contained< typename T::value_type >;
+      concept array_result_type = pq::is_array_result< T > && result_type_direct< typename T::value_type > && result_traits_self_contained< typename T::value_type > && transferable_result_element< T >;
 
       struct array_element
       {

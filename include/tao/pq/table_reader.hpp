@@ -208,14 +208,14 @@ namespace tao::pq
 
       template< typename... Ts >
          requires internal::result_container< std::vector< Ts... >, table_row >
-      [[nodiscard]] auto vector()
+      [[nodiscard]] auto vector() -> std::vector< Ts... >
       {
          return as_container< std::vector< Ts... > >();
       }
 
       template< typename... Ts >
          requires internal::result_container< std::map< Ts... >, table_row >
-      [[nodiscard]] auto map()
+      [[nodiscard]] auto map() -> std::map< Ts... >
       {
          return as_container< std::map< Ts... > >();
       }
