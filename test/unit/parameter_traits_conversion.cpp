@@ -31,6 +31,48 @@ namespace example
       auto to_taopq() const -> recursive_conversion;
    };
 
+   struct mutable_member
+   {
+      auto to_taopq() -> int;
+   };
+
+   struct rvalue_member
+   {
+      auto to_taopq() && -> int;
+   };
+
+   struct overloaded_member
+   {
+      auto to_taopq() & -> int = delete;
+      auto to_taopq() && -> int = delete;
+
+      auto to_taopq() const& -> int
+      {
+         return 42;
+      }
+   };
+
+   struct mutable_free
+   {};
+
+   auto to_taopq( mutable_free& ) -> int;
+
+   struct mutable_bind
+   {};
+
+   struct hidden_friend
+   {
+      int value;
+
+      friend auto to_taopq( const hidden_friend& input ) -> int
+      {
+         return input.value;
+      }
+   };
+
+   struct late_overload
+   {};
+
    struct explicit_copy
    {
       explicit explicit_copy( const explicit_copy& ) noexcept;
@@ -75,6 +117,18 @@ namespace example
    }
 }  // namespace example
 
+namespace tao::pq
+{
+   // Ordinary lookup in parameter_traits was fixed when the header was included.
+   auto to_taopq( const example::late_overload& ) -> int;
+}  // namespace tao::pq
+
+template<>
+struct tao::pq::bind< example::mutable_bind >
+{
+   static auto to_taopq( example::mutable_bind& ) -> int;
+};
+
 template< typename T >
 struct tao::pq::bind< example::bound_result< T > >
 {
@@ -90,6 +144,20 @@ namespace
    using tao::pq::oid;
    using tao::pq::parameter_traits;
    using tao::pq::parameter_type;
+
+   // All three customization paths receive a const lvalue, even for mutable inputs.
+   static_assert( check_argument< example::mutable_member&, calls{} >() );
+   static_assert( check_argument< example::rvalue_member, calls{} >() );
+   static_assert( check_argument< example::mutable_free&, calls{} >() );
+   static_assert( check_argument< example::mutable_bind&, calls{} >() );
+   static_assert( check_scalar_arguments< example::overloaded_member >() );
+   static_assert( check_scalar_arguments< example::bound_result< int > >() );
+   static_assert( check_scalar_arguments< free_result< int > >() );
+   static_assert( check_scalar_arguments< example::hidden_friend >() );
+
+   // A qualified call can find this overload, but ADL for the application type cannot.
+   static_assert( std::same_as< decltype( tao::pq::to_taopq( example::late_overload{} ) ), int > );
+   static_assert( check_argument< example::late_overload, calls{} >() );
 
    template< template< typename > typename Adapter >
    consteval auto check_conversion_result() -> bool
@@ -290,6 +358,10 @@ namespace
 
    void check_access()
    {
+      example::overloaded_member input_value;
+      check_plain_text( input_value, "42" );
+      check_plain_text( example::overloaded_member{}, "42" );
+      check_plain_text( example::hidden_friend{ 42 }, "42" );
       check_plain_text( converted< example::const_input >{}, "42" );
       using buffers = std::array< char[ 4 ], 1 >;
       using input = converted< std::tuple< buffers > >;

@@ -389,16 +389,128 @@ Each built-in `char[N]` member supplies one text parameter. See [Aggregate Suppo
 
 ## Custom Data Types
 
-Custom data types can be registered in two different ways, by using a `to_taopq()` function or method, or by specializing the `tao::pq::parameter_traits` class template.
-See [Testing parameter traits](#testing-parameter-traits) for checks that work with either approach.
+Use `to_taopq()` to convert a value of type `T` to an existing parameter type. Choose one customization for each type.
 
-The member and `bind<T>` adapters return by value. If `to_taopq()` returns a reference, the adapter must be able to initialize its return value implicitly from that reference.
-For example, the adapter ignores `explicit` constructors when copying from `const U&` or moving from `U&&`.
-If this initialization is ill-formed, the adapter does not participate in overload resolution. Without another way to bind `T`, `tao::pq::parameter_type<T>` is false.
-When `to_taopq()` returns `U` by value, the adapter requires neither a copy nor a move constructor for `U`.
+| Situation | Recommended customization |
+|---|---|
+| You control the class | A [const member function](#member-functions) |
+| You control the type's namespace and want to keep the conversion outside the class | A [free function](#free-functions-and-hidden-friends) in that namespace |
+| You control neither the class nor its namespace | A [specialization of `tao::pq::bind<T>`](#binding-a-third-party-type) |
+| You need direct control over the encoding | A [specialization of `tao::pq::parameter_traits<T>`](#taopqparameter_traits-t-) |
+
+Make the customization visible in every translation unit before the first use of `T` as a parameter, including compile-time checks.
+Put it in a header alongside the type or in a separate conversion header.
+See [Testing parameter traits](#testing-parameter-traits) for checks that work with each approach.
+
+### `to_taopq()`
+
+taoPQ calls the conversion with a **const lvalue** of type `T`, even when you pass a mutable object or a temporary.
+A conversion that requires `T&` or `T&&` cannot handle this call. `noexcept` is optional.
+Providing competing conversions, such as both a member and a `bind<T>` specialization, can make the call ambiguous.
+
+The following examples assume `#include <tao/pq.hpp>`. Each uses `tao::pq::parameter_type<T>` to check registration.
+
+#### Member functions
+
+The expression `value.to_taopq()` must be valid for `const T& value`.
+For an ordinary member function, mark it `const` and make it callable without arguments.
+
+```c++
+struct order_id
+{
+   int value;
+
+   [[nodiscard]] auto to_taopq() const noexcept -> int
+   {
+      return value;
+   }
+};
+
+static_assert( tao::pq::parameter_type< order_id > );
+```
+
+An `order_id` supplies one integer parameter. A conversion can also return a tuple to supply several parameters.
+
+#### Free functions and hidden friends
+
+taoPQ calls `to_taopq(value)` without a namespace qualifier.
+Define the function in the type's namespace so [argument-dependent lookup (ADL)➚](https://en.cppreference.com/w/cpp/language/adl) can find it.
+The function must accept a const lvalue. Taking `const T&` avoids a copy.
+
+```c++
+#include <tuple>
+
+namespace app
+{
+   struct coordinates
+   {
+      double x, y, z;
+   };
+
+   [[nodiscard]] inline auto to_taopq( const coordinates& value ) noexcept
+   {
+      return std::tie( value.x, value.y, value.z );
+   }
+}
+
+static_assert( tao::pq::parameter_type< app::coordinates > );
+static_assert( tao::pq::parameter_traits< app::coordinates >::columns == 3 );
+```
+
+Each `app::coordinates` supplies three positional parameters in the order `x`, `y`, `z`.
+
+If you control the class, you can instead define `friend auto to_taopq( const T& value )` inside it.
+This hidden friend can access private members. ADL finds it without a separate namespace declaration.
+
+Avoid adding overloads to `tao::pq`. Ordinary lookup uses the declarations visible when taoPQ defines its templates.
+For `app::coordinates`, an overload added to `tao::pq` after including the library is invisible to those templates, even if a qualified call to `tao::pq::to_taopq(value)` works in your code.
+
+#### Binding a third-party type
+
+Specialize `tao::pq::bind<T>` and provide a static `to_taopq()` callable with `const T&`.
+Suppose a third-party header defines `vendor::product_id` as follows.
+
+```c++
+namespace vendor
+{
+   struct product_id
+   {
+      int number;
+   };
+}
+```
+
+In your conversion header, include the third-party header and define the specialization at global scope.
+
+```c++
+template<>
+struct tao::pq::bind< vendor::product_id >
+{
+   [[nodiscard]] static auto to_taopq( const vendor::product_id& value ) -> int
+   {
+      return value.number;
+   }
+};
+
+static_assert( tao::pq::parameter_type< vendor::product_id > );
+```
+
+#### Return values and lifetimes
+
+A conversion can return another registered custom type. The conversion chain must eventually produce supported fixed-width parameters.
+Each stored result type `R` must satisfy `tao::pq::parameter_type_direct< const R& >`.
+Each step can use a `final` specialization of `parameter_traits`. When a conversion returns a value directly, neither that value nor its traits need to be movable.
+
+* A free function, including a hidden friend, must return a value without top-level `const` or `volatile`. A tuple of references such as the result of `std::tie()` is a value.
+* The member and `bind<T>` adapters return by value. If your function returns a reference, the adapter must be able to initialize its return value implicitly from that reference.
+  This excludes `explicit` constructors when copying from `const U&` or moving from `U&&`. If this initialization fails, the adapter does not participate in overload resolution.
+
+A view or a tuple of references can borrow from the input. Keep the referenced data alive and unchanged through the call.
+Never return a view or reference to storage that expires when the conversion returns, such as a local string or a copy of the input.
+A [dynamic parameter list](Statement.md#dynamic-parameters) captures the converted values during binding.
 
 When the adapter stores a composite by value, mutable character buffers in that value retain their [bounded text rules](#zero-bytes-in-text).
-If `to_taopq()` returns a reference to `char[N]` or `const char[N]`, the adapter applies the [bounded text checks](#zero-bytes-in-text) before returning a borrowed pointer.
+If a member or `bind<T>` conversion returns a reference to `char[N]` or `const char[N]`, the adapter applies the [bounded text checks](#zero-bytes-in-text) before returning a borrowed pointer.
 Invalid buffers throw `std::invalid_argument`. Character arrays of unknown bound and volatile character arrays are rejected at compile time.
 If the conversion itself returns a pointer, the bound is already lost. A null pointer still binds SQL NULL.
 
@@ -426,102 +538,6 @@ params.bind( std::tie( std::as_const( x ) ) ); // const T& to x
 Use `std::as_const(x)` when forming the reference if you want the const overload. Making the tuple itself const leaves a `T&` element unchanged.
 If the only constructor takes `T&`, `params.bind( x )` fails to compile and `params.bind( std::tie( x ) )` still works.
 After binding, the list holds the [captured values](Statement.md#copying-and-combining-lists) even when you used `std::tie()`.
-
-### `to_taopq()`
-
-You can use a function or method called `to_taopq()`, and any value it returns is then fed into the parameters as outlined above.
-Usually, a simple conversion returns a single known type, while more complex types return a `std::tuple` to produce multiple parameters for the SQL statement.
-There are multiple places where this function or method can be defined.
-
-#### Intrusive Placement
-
-If you have control over a class type, you can add a method called `to_taopq()` that can be called with no parameters.
-The method can be marked `const` and/or `noexcept` as applicable.
-
-```c++
-class my_int_wrapper
-{
-private:
-   int value;
-
-public:
-   explicit my_int_wrapper( int v ) : value( v ) {}
-
-   auto to_taopq() const noexcept
-   {
-      return value;
-   }
-};
-```
-
-You can now pass values of type `my_int_wrapper` as parameters to call taoPQ's `execute()`-methods.
-
-If your class has more members, you can return multiple values:
-
-```c++
-class my_coordinates
-{
-private:
-   double x,y,z;
-
-public:
-   //  ctors, etc.
-
-   auto to_taopq() const noexcept
-   {
-      return std::tie( x, y, z );
-   }
-};
-```
-
-The above means that each time you pass a `my_coordinates` instance as a parameter to an `execute()`-method, three positional parameters are added and can be referenced in the SQL statement.
-
-#### Non-Intrusive Placement
-
-If you can't modify the class, you can specialize `tao::pq::bind<...>` and place a static `to_taopq()`-method inside the specialization, or provide a free function called `to_taopq()` instead.
-Those functions must accept a single parameter of the type you want to register.
-
-Example for the specialization of `tao::pq::bind<...>`:
-
-```c++
-struct some_coordinates
-{
-   double x,y,z;
-};
-
-template<>
-struct tao::pq::bind< some_coordinates >
-{
-   static auto to_taopq( const some_coordinates& v ) noexcept
-   {
-      return std::tie( v.x, v.y, v.z );
-   }
-};
-```
-
-Example for the free function:
-
-```c++
-struct some_coordinates
-{
-   double x,y,z;
-};
-
-auto to_taopq( const some_coordinates& v ) noexcept
-{
-   return std::tie( v.x, v.y, v.z );
-}
-```
-
-The free function is found either by [ADL➚](https://en.cppreference.com/w/cpp/language/adl) or in namespace `tao::pq`.
-
-When you bind a custom value to a [dynamic parameter list](Statement.md#dynamic-parameters), taoPQ captures the converted values during binding.
-You can return a view into the input object or a tuple of references to its members.
-The referenced data must remain valid until binding finishes. Never return a view into a local variable destroyed when `to_taopq()` returns.
-
-The conversion can return another registered custom type. Its result must eventually expand into supported fixed-width parameters.
-Each step can use a `final` specialization of `parameter_traits`. Neither the returned value nor its traits need to be movable when the conversion returns a value directly.
-Return a value from a free `to_taopq()` function. That value can be a tuple of references as shown above.
 
 ### `tao::pq::parameter_traits< T >`
 
