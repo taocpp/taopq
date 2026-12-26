@@ -7,11 +7,14 @@
 #include "utils/run.hpp"
 
 #include <concepts>
+#include <deque>
 #include <list>
+#include <memory_resource>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -163,6 +166,11 @@ namespace
             sum += item.second->value;
          }
       }
+
+      void push_back( const value_type& )
+      {
+         TEST_FAILED;  // Custom containers still use insert(), even when both operations exist.
+      }
    };
 
    void check_collections( tao::pq::connection& connection )
@@ -176,6 +184,36 @@ namespace
       TEST_ASSERT( result.as_container< totals >().sum == 42 );
       tao::pq::table_reader reader( connection.direct(), "COPY (" + sql + ") TO STDOUT" );
       TEST_ASSERT( reader.as_container< totals >().sum == 42 );
+   }
+
+   void check_nonassignable_elements( tao::pq::connection& connection )
+   {
+      using entry = example::entry< std::string >;
+      using pair = std::pair< const int, std::string >;
+      static_assert( !std::is_move_assignable_v< entry > && !std::is_move_assignable_v< pair > );
+
+      const std::string sql = "VALUES (2, 'two'), (1, 'one'), (2, 'two') ORDER BY 1";
+      const auto result = connection.execute( sql );
+      const auto copy = [ & ] { return tao::pq::table_reader( connection.direct(), "COPY (" + sql + ") TO STDOUT" ); };
+      const auto check_entries = []( const auto& entries ) {
+         TEST_ASSERT( entries.size() == 3 );
+         TEST_ASSERT( entries[ 0 ].id == 1 && entries[ 0 ].name == "one" );
+         TEST_ASSERT( entries[ 1 ].id == 2 && entries[ 1 ].name == "two" );
+         TEST_ASSERT( entries[ 2 ].id == 2 && entries[ 2 ].name == "two" );
+      };
+      check_entries( result.vector< entry >() );
+      check_entries( copy().vector< entry >() );
+      check_entries( result.as_container< std::deque< entry > >() );
+      check_entries( copy().as_container< std::deque< entry > >() );
+
+      const std::vector< pair > expected{ { 1, "one" }, { 2, "two" }, { 2, "two" } };
+      TEST_ASSERT( result.as_container< std::vector< pair > >() == expected );
+      TEST_ASSERT( copy().as_container< std::vector< pair > >() == expected );
+
+      const auto empty = connection.execute( "SELECT 1, 'one' WHERE FALSE" );
+      TEST_ASSERT( empty.as_container< std::pmr::vector< entry > >().empty() );
+      tao::pq::table_reader reader( connection.direct(), "COPY (SELECT 1, 'one' WHERE FALSE) TO STDOUT" );
+      TEST_ASSERT( reader.as_container< std::pmr::deque< entry > >().empty() );
    }
 
    void check_row( const auto& row )
@@ -246,6 +284,7 @@ namespace
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::test_database() );
       check_collections( *connection );
+      check_nonassignable_elements( *connection );
       check_composites( *connection );
 
       {

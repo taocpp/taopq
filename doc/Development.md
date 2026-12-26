@@ -295,8 +295,12 @@ The guard borrows the reader's busy flag and restores its previous value even on
 ## Collecting rows into containers
 
 [`result`](../include/tao/pq/result.hpp) and [`table_reader`](../include/tao/pq/table_reader.hpp) each implement `as_container<C>()`. Their `vector()` and `map()` shortcuts delegate to it.
-[`internal::result_container`](../include/tao/pq/result_traits.hpp) checks construction, insertion and conversion of `C::value_type` from the appropriate row type.
+[`internal::result_container`](../include/tao/pq/result_traits.hpp) checks construction, conversion of `C::value_type` from the appropriate row type and the insertion operation used by `internal::collect_row()`.
 Both paths validate the column count before collecting any rows, even for empty input.
+
+Use `push_back()` for `std::vector` and `std::deque` because positional insertion can require assignment even at the end.
+Keep `insert()` with an end hint for other containers, including custom containers that also provide `push_back()`.
+The [aggregate integration test](../test/integration/aggregate.cpp) exercises both paths. A `requires` expression alone can miss assignment inside the implementation of `insert()`.
 
 Ordinary results reserve space when supported. Keep the deleted rvalue overloads on all three methods so borrowed elements, including map keys and values, require an lvalue result.
 COPY consumes the remaining rows and requires self-contained elements because each read can replace the buffer. Keep the reader guard active during container construction, conversion and insertion.

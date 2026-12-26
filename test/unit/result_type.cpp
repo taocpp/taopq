@@ -236,6 +236,13 @@ namespace example
       void insert( int, int );
    };
 
+   struct push_back_only
+   {
+      using value_type = int;
+
+      void push_back( int );
+   };
+
    struct zero_columns
    {};
 
@@ -663,6 +670,7 @@ consteval auto check_containers() -> bool
    static_assert( !accepts_container< Reader, std::forward_list< int > > );
    static_assert( !accepts_container< Reader, std::span< int > > );
    static_assert( !accepts_container< Reader, example::no_default > );
+   static_assert( !accepts_container< Reader, example::push_back_only > );
    static_assert( !accepts_container< Reader, int > );
    return true;
 }

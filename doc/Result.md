@@ -930,8 +930,13 @@ static_assert( query_container< std::deque< int > > );
 static_assert( !query_container< std::array< int, 3 > > );
 ```
 
-The container must be default-initializable and move-constructible, and must support `c.insert( c.end(), value )` with a freshly converted value.
-The return value of `insert()` is ignored. For ordinary results, taoPQ calls `reserve()` when available.
+The container must be default-initializable and move-constructible. For ordinary results, taoPQ calls `reserve()` with the row count when available.
+For each row, taoPQ passes the freshly converted value directly to the container.
+
+* For `std::vector` and `std::deque`, including those with custom allocators, taoPQ calls `c.push_back( value )`. This preserves row order and duplicates.
+  Elements need not be assignable. For example, you can collect `std::pair< const int, std::string >` or a [registered aggregate](Aggregate-Support.md#requirements) with a const member.
+* All other containers must support `c.insert( c.end(), value )`. taoPQ calls `insert()` even when the container also has `push_back()`. It ignores the return value of `insert()`.
+
 `std::array` has no insertion operation and `std::forward_list` uses `insert_after()`, so neither is supported.
 Your container and element types must also meet any requirements inside the implementation of those operations, such as comparison or hashing.
 

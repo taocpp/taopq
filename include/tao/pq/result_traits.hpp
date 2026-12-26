@@ -7,10 +7,12 @@
 
 #include <concepts>
 #include <cstddef>
+#include <deque>
 #include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include <tao/pq/binary.hpp>
 #include <tao/pq/bind.hpp>
@@ -180,6 +182,17 @@ namespace tao::pq
          }
       }
 
+      // Positional insertion into a vector or deque requires assignable elements
+      // even at end(). Preserve hinted insertion for custom containers.
+      template< typename >
+      inline constexpr bool collect_with_push_back = false;
+
+      template< typename T, typename Allocator >
+      inline constexpr bool collect_with_push_back< std::vector< T, Allocator > > = true;
+
+      template< typename T, typename Allocator >
+      inline constexpr bool collect_with_push_back< std::deque< T, Allocator > > = true;
+
       // Direct conversions are shared. A row conversion may only support ordinary results.
       // clang-format off
       template< typename T, typename Row >
@@ -192,10 +205,25 @@ namespace tao::pq
       concept result_container = result_type_for< typename C::value_type, Row > &&
                                  ( !std::same_as< Row, table_row > || result_traits_self_contained< typename C::value_type > ) &&
                                  std::default_initializable< C > && std::move_constructible< C > &&
-                                 requires( C& c, const Row& r ) {
-                                    c.insert( c.end(), r.template as< typename C::value_type >() );
-                                 };
+                                 ( ( collect_with_push_back< C > && requires( C& c, const Row& r ) {
+                                        c.push_back( r.template as< typename C::value_type >() );
+                                     } ) ||
+                                   ( !collect_with_push_back< C > && requires( C& c, const Row& r ) {
+                                        c.insert( c.end(), r.template as< typename C::value_type >() );
+                                     } ) );
       // clang-format on
+
+      template< result_row Row, result_container< Row > C >
+      void collect_row( C& container, const Row& source )
+      {
+         using value_type = typename C::value_type;
+         if constexpr( collect_with_push_back< C > ) {
+            container.push_back( source.template as< value_type >() );
+         }
+         else {
+            container.insert( container.end(), source.template as< value_type >() );
+         }
+      }
 
       // Converted elements are temporaries. Only strip top-level cv-qualifiers
       // (e.g. a map's const key), never a reference to the temporary.

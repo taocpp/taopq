@@ -200,7 +200,7 @@ namespace tao::pq
          internal::check_columns< typename T::value_type >( m_columns, "table_reader" );
          T nrv;
          while( get_row_impl() ) {
-            nrv.insert( nrv.end(), row().as< typename T::value_type >() );
+            internal::collect_row( nrv, row() );
          }
          return nrv;
       }

@@ -24,6 +24,7 @@
 #include <tao/pq/internal/view_iterator.hpp>
 #include <tao/pq/oid.hpp>
 #include <tao/pq/result_status.hpp>
+#include <tao/pq/result_traits.hpp>
 #include <tao/pq/result_traits_optional.hpp>
 #include <tao/pq/result_traits_pair.hpp>
 #include <tao/pq/result_traits_tuple.hpp>
@@ -277,7 +278,7 @@ namespace tao::pq
             nrv.reserve( size() );
          }
          for( const auto& row : *this ) {
-            nrv.insert( nrv.end(), row.as< typename T::value_type >() );
+            internal::collect_row( nrv, row );
          }
          return nrv;
       }
