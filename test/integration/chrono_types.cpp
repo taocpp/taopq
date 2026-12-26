@@ -64,6 +64,14 @@ namespace
          TEST_ASSERT( r.type( 0 ) == oid::time );
          TEST_ASSERT( r.as< clock_time >().to_duration() == t );
       }
+
+      // Use signed seconds for hh_mm_ss. Unsigned seconds work directly as an interval.
+      const duration< unsigned > elapsed( 42 );
+      const auto times = conn.execute( "SELECT $1, $2", hh_mm_ss( 42s ), elapsed );
+      TEST_ASSERT( times.type( 0 ) == oid::time && times.type( 1 ) == oid::interval );
+      TEST_ASSERT( times[ 0 ].get< hh_mm_ss< seconds > >( 0 ).to_duration() == 42s );
+      TEST_ASSERT( times[ 0 ].get< duration< unsigned > >( 1 ) == elapsed );
+
       reject< year_month_day >( conn, "SELECT 'infinity'::date" );
       reject< local >( conn, "SELECT '-infinity'::timestamp" );
       reject< instant >( conn, "SELECT now()::timestamp" );
