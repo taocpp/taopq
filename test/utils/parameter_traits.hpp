@@ -211,13 +211,6 @@ namespace tao::pq::test
    template< std::size_t I, typename Traits >
    void check_column( const Traits& t, const column& expected )
    {
-      static_assert( requires {
-         { t.template type< I >() } -> std::same_as< oid >;
-         { t.template value< I >() } -> std::same_as< const char* >;
-         { t.template length< I >() } -> std::same_as< int >;
-         { t.template format< I >() } -> std::same_as< int >;
-      } );
-
       std::cout << "Column " << I << '\n';
       TEST_ASSERT( t.template type< I >() == expected.type );
       const char* value = t.template value< I >();
@@ -267,7 +260,8 @@ namespace tao::pq::test
                         const std::source_location location = std::source_location::current() )
    {
       using traits = parameter_traits< std::decay_t< A > >;
-      static_assert( N > 0 && traits::columns == N );
+      static_assert( parameter_type_direct< A > );
+      static_assert( traits::columns == N );
       std::cout << location.function_name() << " at " << location.file_name() << ':' << location.line() << '\n';
 
       // Keep conversion temporaries alive and access even immovable traits by const reference.

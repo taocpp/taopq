@@ -75,6 +75,35 @@ struct tao::pq::parameter_traits< wide_parameter< Width > >
    static constexpr std::size_t columns = Width;
 };
 
+struct missing_value
+{};
+
+template<>
+struct tao::pq::parameter_traits< missing_value >
+   : tao::pq::parameter_traits< int >
+{
+   explicit parameter_traits( missing_value );
+   static constexpr std::size_t columns = 3;
+
+   template< std::size_t I >
+      requires( I != 1 )
+   auto value() const -> const char*;
+};
+
+struct wrong_length
+{};
+
+template<>
+struct tao::pq::parameter_traits< wrong_length >
+   : tao::pq::parameter_traits< int >
+{
+   explicit parameter_traits( wrong_length );
+   static constexpr std::size_t columns = 2;
+
+   template< std::size_t I >
+   auto length() const -> std::conditional_t< I == 0, int, unsigned >;
+};
+
 // Converting the input for the traits constructor creates a temporary owner.
 struct conversion_proxy
 {
@@ -179,6 +208,10 @@ static_assert( check_public_api< std::optional< rvalue_only >&, calls{} >() );
 static_assert( check_public_api< std::optional< rvalue_only >, direct_calls >() );
 static_assert( check_public_api< const std::optional< example::mixed >&, sql_only_calls, 2 >() );
 static_assert( check_public_api< const example::number< false, false >&, sql_only_calls >() );
+static_assert( check_public_api< missing_value, calls{} >() );
+static_assert( check_argument< wrong_length, calls{} >() );
+static_assert( check_argument< std::optional< missing_value >, calls{} >() );
+static_assert( check_argument< std::pair< int, wrong_length >, calls{} >() );
 
 static_assert( check_argument< const std::tuple< mutable_only& >&, all_calls >() );
 static_assert( check_argument< std::tuple< const mutable_only& >, calls{} >() );
@@ -211,26 +244,31 @@ consteval void check_parameter_count()
 template< typename S >
 consteval void check_parameter_limits()
 {
-   using maximum = wide_parameter< PQ_QUERY_PARAM_MAX_LIMIT >;
    using excessive = wide_parameter< PQ_QUERY_PARAM_MAX_LIMIT + 1 >;
    using huge = wide_parameter< std::numeric_limits< std::size_t >::max() >;
-   using wide = wide_parameter< PQ_QUERY_PARAM_MAX_LIMIT - 2 >;
-   static_assert( tao::pq::parameter_type_direct< maximum > );
+   // Cross Clang's expression nesting limit and reuse one set of column checks.
+   using block = wide_parameter< ( PQ_QUERY_PARAM_MAX_LIMIT + 1 ) / 4 >;
+   static_assert( tao::pq::parameter_type_direct< block > );
+   static_assert( check_argument< std::tuple< block, block, block, block >, calls{} >() );
    static_assert( check_public_api< excessive, calls{} >() );
-   static_assert( check_argument< std::pair< maximum, int >, calls{} >() );
-   static_assert( check_argument< std::tuple< wide, std::pair< int, int >, int >, calls{} >() );
    static_assert( check_argument< std::optional< excessive >, calls{} >() );
    static_assert( check_argument< example::record< excessive >, calls{} >() );
    static_assert( check_argument< example::converted< excessive >, calls{} >() );
 
+   // Check the protocol boundary without instantiating 65,535 sets of accessors.
+   using tao::pq::internal::valid_parameter_count;
+   using wide = wide_parameter< PQ_QUERY_PARAM_MAX_LIMIT - 2 >;
+   static_assert( valid_parameter_count< wide, std::pair< int, int > > );
+   static_assert( !valid_parameter_count< wide, std::pair< int, int >, int > );
+   static_assert( !valid_parameter_count< huge, int > );
+
    check_parameter_count< true, S >();
-   check_parameter_count< true, S, wide, std::pair< int, int > >();
-   check_parameter_count< false, S, wide, std::pair< int, int >, int >();
+   check_parameter_count< false, S, block, block, block, block >();
+   check_parameter_count< false, S, block, tao::pq::parameter< 1 >, block, block, block >();
    check_parameter_count< false, S, huge, int >();
    check_parameter_count< false, S, std::pair< huge, std::pair< int, int > > >();
    // A dynamic list can be partially filled, even when its capacity is the protocol limit.
    check_parameter_count< true, S, tao::pq::parameter< PQ_QUERY_PARAM_MAX_LIMIT >, int >();
-   check_parameter_count< false, S, wide, tao::pq::parameter< 1 >, std::pair< int, int >, int >();
 }
 
 static_assert( tao::pq::parameter< PQ_QUERY_PARAM_MAX_LIMIT >::capacity() == PQ_QUERY_PARAM_MAX_LIMIT );

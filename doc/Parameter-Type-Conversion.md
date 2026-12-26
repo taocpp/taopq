@@ -556,6 +556,8 @@ Setting `self_contained` to `false` cannot extend the lifetime of temporaries cr
 To support composition, borrow stable input storage or store the converted value in the traits. For text, you can also return an owning `std::string` from `to_taopq()`.
 
 For each column `I` starting at zero, a const traits object must provide `type<I>()` returning `tao::pq::oid`, `value<I>()` returning `const char*`, and `format<I>()` and `length<I>()` returning `int`.
+The `parameter_type_direct` concept checks these calls and their exact return types for every column.
+If any check fails, the type and wrappers that depend on it are excluded during overload resolution.
 Dynamic binding preserves the type, format and length.
 A null pointer from `value<I>()` represents SQL NULL regardless of length.
 For an empty value, return a non-null pointer such as `""` and a length of zero.
@@ -592,7 +594,8 @@ Inserting an individual `id` requires `copy_to<0>()`.
 
 **Migration.** If your traits provide both `const &` and `&&` overloads of `element<0>()`, direct arrays and `as_array()` now use the `const &` overload. Check the encoding if the two overloads differ.
 
-More specializations now satisfy `parameter_type_direct<T>`, which can change overload resolution in generic code.
+SQL-only specializations can satisfy `parameter_type_direct<T>`. Specializations with missing or incorrectly typed accessors after column zero no longer satisfy it.
+Both changes can affect overload resolution in generic code.
 If a function inserts a typed COPY row, check the intended call instead of relying on `parameter_type_direct<T>` alone.
 
 ```c++
@@ -653,7 +656,8 @@ if( !text || text != input.text || field != R"(prefix\\N)" ) {
 }
 ```
 
-The `parameter_type_direct` concept checks the accessors for column zero. Test the type OID, format, length and value of every column.
+Checking `parameter_type_direct` alone does not generally instantiate accessor bodies or verify the encoding.
+Test the type OID, format, length and value of every column.
 Compare binary values by length so the test includes embedded zeros.
 If you support arrays, try elements containing the delimiter, quotes and backslashes.
 

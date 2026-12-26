@@ -76,19 +76,36 @@ namespace tao::pq
       template< typename Traits, std::size_t I >
       concept has_static_copy_to = requires( std::string& s ) { Traits::template copy_to< I >( s ); };
 
+      template< typename Traits, std::size_t I >
+      concept has_parameter_column = requires( const Traits& t ) {
+         { t.template type< I >() } -> std::same_as< oid >;
+         { t.template value< I >() } -> std::same_as< const char* >;
+         { t.template length< I >() } -> std::same_as< int >;
+         { t.template format< I >() } -> std::same_as< int >;
+      };
+
+      template< typename Traits, std::size_t... Is >
+      consteval auto has_parameter_columns( std::index_sequence< Is... > ) -> bool
+      {
+         // Clang counts the operands of a fold against its expression nesting limit.
+         for( const bool valid : { has_parameter_column< Traits, Is >... } ) {
+            if( !valid ) {
+               return false;
+            }
+         }
+         return true;
+      }
+
    }  // namespace internal
 
    template< typename T >
-   concept parameter_type_direct = ( !internal::character_pointer< std::decay_t< T > > || text_type< T > ) && requires( const parameter_traits< std::decay_t< T > >& t ) {
+   concept parameter_type_direct = ( !internal::character_pointer< std::decay_t< T > > || text_type< T > ) && requires {
       parameter_traits< std::decay_t< T > >( std::declval< T >() );
       { parameter_traits< std::decay_t< T > >::columns } -> std::same_as< const std::size_t& >;
       requires( parameter_traits< std::decay_t< T > >::columns > 0 );
       requires( parameter_traits< std::decay_t< T > >::columns <= PQ_QUERY_PARAM_MAX_LIMIT );
       { parameter_traits< std::decay_t< T > >::self_contained } -> std::same_as< const bool& >;
-      { t.template type< 0 >() } -> std::same_as< oid >;
-      { t.template value< 0 >() } -> std::same_as< const char* >;
-      { t.template length< 0 >() } -> std::same_as< int >;
-      { t.template format< 0 >() } -> std::same_as< int >;
+      requires internal::has_parameter_columns< parameter_traits< std::decay_t< T > > >( std::make_index_sequence< parameter_traits< std::decay_t< T > >::columns >() );
    };
 
    namespace internal
