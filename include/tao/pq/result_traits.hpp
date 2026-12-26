@@ -273,6 +273,18 @@ namespace tao::pq
       template< typename T, typename Allocator >
       inline constexpr bool collect_with_push_back< std::deque< T, Allocator > > = true;
 
+      // Check the shortcut arguments before looking up the container's value_type.
+      // Instantiating an invalid standard container can cause a hard error.
+      template< typename T >
+      concept container_object = std::is_object_v< T > && requires { sizeof( T ); } && !std::is_abstract_v< T >;
+
+      template< typename T >
+      concept vector_element = container_object< T > && std::same_as< T, std::remove_cv_t< T > >;
+
+      // A custom conversion for the entire map entry can supply a reference.
+      template< typename T >
+      concept mapped_element = std::is_reference_v< T > || container_object< T >;
+
       // clang-format off
       template< typename C, typename Row >
       concept result_container = result_type_for< typename C::value_type, Row > &&

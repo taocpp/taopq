@@ -288,26 +288,26 @@ namespace tao::pq
          requires( !result_traits_self_contained< typename T::value_type > )
       auto as_container() const&& = delete;
 
-      template< typename... Ts >
-         requires internal::result_container< std::vector< Ts... >, row >
-      [[nodiscard]] auto vector() const& -> std::vector< Ts... >
+      template< internal::vector_element T, typename... Ts >
+         requires internal::result_container< std::vector< T, Ts... >, row >
+      [[nodiscard]] auto vector() const& -> std::vector< T, Ts... >
       {
-         return as_container< std::vector< Ts... > >();
+         return as_container< std::vector< T, Ts... > >();
       }
 
-      template< typename... Ts >
-         requires( !result_traits_self_contained< typename std::vector< Ts... >::value_type > )
+      template< internal::vector_element T, typename... Ts >
+         requires( !result_traits_self_contained< T > )
       auto vector() const&& = delete;
 
-      template< typename... Ts >
-         requires internal::result_container< std::map< Ts... >, row >
-      [[nodiscard]] auto map() const& -> std::map< Ts... >
+      template< internal::container_object K, internal::mapped_element V, typename... Ts >
+         requires internal::result_container< std::map< K, V, Ts... >, row >
+      [[nodiscard]] auto map() const& -> std::map< K, V, Ts... >
       {
-         return as_container< std::map< Ts... > >();
+         return as_container< std::map< K, V, Ts... > >();
       }
 
-      template< typename... Ts >
-         requires( !result_traits_self_contained< typename std::map< Ts... >::value_type > )
+      template< internal::container_object K, internal::mapped_element V, typename... Ts >
+         requires( !result_traits_self_contained< typename std::map< K, V, Ts... >::value_type > )
       auto map() const&& = delete;
 
       [[nodiscard]] auto underlying_raw_ptr() & noexcept -> PGresult*

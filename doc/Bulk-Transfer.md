@@ -144,6 +144,7 @@ See [range adaptors and COPY consumption](#range-adaptors-and-copy-consumption) 
 
 Both blocking and nonblocking readers use `table_row` and `table_field`. Each [row conversion](Result-Type-Conversion.md#checking-conversion-support) must support `table_row`, including conversions nested inside other types.
 The blocking reader's `as_container<C>()`, `vector()` and `map()` use the same [container requirements](Result.md#container-conversions) as ordinary results and additionally require a [self-contained](Result-Type-Conversion.md#self-contained-and-borrowed-results) element type.
+For `vector<T>()` this element type is `T`. For `map<K, V>()` it is the entire `std::pair< const K, V >`, including when you provide a custom conversion for the pair.
 For example, use `reader.vector< std::string >()` to collect a single text column.
 The compiler rejects `reader.vector< std::string_view >()` because advancing the reader would invalidate the stored views.
 To avoid copies, use [`reader.iter< std::string_view >()`](#typed-copy-iteration) or `row.as< std::string_view >()` and finish using each view before the next read.
@@ -764,13 +765,13 @@ namespace tao::pq
          requires internal::result_container< T, table_row >
       [[nodiscard]] auto as_container() -> T;
 
-      template< typename... Ts >
-         requires internal::result_container< std::vector< Ts... >, table_row >
-      [[nodiscard]] auto vector() -> std::vector< Ts... >;
+      template< internal::vector_element T, typename... Ts >
+         requires internal::result_container< std::vector< T, Ts... >, table_row >
+      [[nodiscard]] auto vector() -> std::vector< T, Ts... >;
 
-      template< typename... Ts >
-         requires internal::result_container< std::map< Ts... >, table_row >
-      [[nodiscard]] auto map() -> std::map< Ts... >;
+      template< internal::container_object K, internal::mapped_element V, typename... Ts >
+         requires internal::result_container< std::map< K, V, Ts... >, table_row >
+      [[nodiscard]] auto map() -> std::map< K, V, Ts... >;
    };
 
    class table_row final

@@ -271,13 +271,13 @@ namespace tao::pq
       [[nodiscard]] auto as_container() const& -> T;
 
       // convenience conversions to standard containers
-      template< typename... Ts >
-         requires internal::result_container< std::vector< Ts... >, row >
-      [[nodiscard]] auto vector() const& -> std::vector< Ts... >;
+      template< internal::vector_element T, typename... Ts >
+         requires internal::result_container< std::vector< T, Ts... >, row >
+      [[nodiscard]] auto vector() const& -> std::vector< T, Ts... >;
 
-      template< typename... Ts >
-         requires internal::result_container< std::map< Ts... >, row >
-      [[nodiscard]] auto map() const& -> std::map< Ts... >;
+      template< internal::container_object K, internal::mapped_element V, typename... Ts >
+         requires internal::result_container< std::map< K, V, Ts... >, row >
+      [[nodiscard]] auto map() const& -> std::map< K, V, Ts... >;
 
       // access underlying result pointer from libpq
       auto underlying_raw_ptr() & noexcept -> PGresult*;
@@ -925,9 +925,27 @@ An explicit move constructor is sufficient.
 Both shortcuts forward all template arguments to the container type, including custom comparators and allocators where applicable.
 To filter or transform rows before storing them, see [collecting a view with `std::ranges::to`](#collecting-a-view-with-stdrangesto).
 
+The shortcuts check the element, key and mapped types before instantiating the standard container.
+
+* `vector<T>()` requires a complete, non-abstract object type without top-level `const` or `volatile`. For example, `rows.vector< const char* >()` can borrow text from a [named result](#temporary-results-and-borrowing).
+* `map<K, V>()` requires complete, non-abstract object types for `K` and `V`. A custom conversion for the entire `std::pair< const K, V >` also allows a reference as `V`.
+  The [built-in pair conversion](Result-Type-Conversion.md#stdpair-t-u-) rejects references. A custom conversion can supply the pair even when the key or mapped value has no separate conversion.
+
+In generic code, use a dependent `requires` expression to check whether a shortcut accepts an element type.
+When using `as_container<C>()` directly, supply a valid container type. Invalid allocator or comparator arguments can still cause compilation errors with either API.
+
 ```c++
 #include <array>
 #include <deque>
+
+template< typename T >
+concept query_vector = requires( const tao::pq::result& rows ) {
+   rows.vector< T >();
+};
+
+static_assert( query_vector< int > );
+static_assert( !query_vector< const int > );
+static_assert( !query_vector< int& > );
 
 template< typename C >
 concept query_container = requires( const tao::pq::result& rows ) {

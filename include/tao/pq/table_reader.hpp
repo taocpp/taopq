@@ -206,18 +206,18 @@ namespace tao::pq
          return nrv;
       }
 
-      template< typename... Ts >
-         requires internal::result_container< std::vector< Ts... >, table_row >
-      [[nodiscard]] auto vector() -> std::vector< Ts... >
+      template< internal::vector_element T, typename... Ts >
+         requires internal::result_container< std::vector< T, Ts... >, table_row >
+      [[nodiscard]] auto vector() -> std::vector< T, Ts... >
       {
-         return as_container< std::vector< Ts... > >();
+         return as_container< std::vector< T, Ts... > >();
       }
 
-      template< typename... Ts >
-         requires internal::result_container< std::map< Ts... >, table_row >
-      [[nodiscard]] auto map() -> std::map< Ts... >
+      template< internal::container_object K, internal::mapped_element V, typename... Ts >
+         requires internal::result_container< std::map< K, V, Ts... >, table_row >
+      [[nodiscard]] auto map() -> std::map< K, V, Ts... >
       {
-         return as_container< std::map< Ts... > >();
+         return as_container< std::map< K, V, Ts... > >();
       }
    };
 

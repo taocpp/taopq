@@ -14,6 +14,7 @@
 #include <functional>
 #include <list>
 #include <map>
+#include <memory_resource>
 #include <optional>
 #include <set>
 #include <span>
@@ -224,6 +225,20 @@ namespace example
 
    struct collection_probe
    {};
+
+   struct incomplete;
+
+   struct abstract
+   {
+      virtual ~abstract() = 0;
+   };
+
+   struct map_key
+   {
+      int value;
+
+      auto operator<=>( const map_key& ) const = default;
+   };
 
    struct zero_columns
    {};
@@ -458,6 +473,18 @@ struct tao::pq::result_traits< example::collection_probe >
    {
       static_assert( !std::same_as< T, const char* >, "checking a collection signature must not instantiate the conversion" );
       return {};
+   }
+};
+
+template<>
+struct tao::pq::result_traits< std::pair< const example::map_key, const int& > >
+{
+   static constexpr bool self_contained = true;
+
+   static auto from( const char* text ) -> std::pair< const example::map_key, const int& >
+   {
+      static constexpr int value = 42;
+      return { example::map_key{ result_traits< int >::from( text ) }, value };
    }
 };
 
@@ -812,6 +839,45 @@ static_assert( !std::move_constructible< example::move_only > );
 
 template< typename Reader, typename C >
 concept accepts_container = requires( Reader& reader ) { reader.template as_container< C >(); };
+
+template< typename R, typename T >
+consteval auto check_rejected_shortcuts() -> bool
+{
+   static_assert( !requires { std::declval< R >().template vector< T >(); } );
+   static_assert( !requires { std::declval< R >().template map< T, int >(); } );
+   static_assert( !requires { std::declval< R >().template map< int, T >(); } );
+   return true;
+}
+
+template< typename R >
+consteval auto check_container_shortcuts() -> bool
+{
+   static_assert( check_rejected_shortcuts< R, void >() );
+   static_assert( check_rejected_shortcuts< R, int& >() );
+   static_assert( check_rejected_shortcuts< R, int&& >() );
+   static_assert( check_rejected_shortcuts< R, void() >() );
+   static_assert( check_rejected_shortcuts< R, example::incomplete >() );
+   static_assert( check_rejected_shortcuts< R, example::abstract >() );
+   static_assert( !requires { std::declval< R >().template vector< const int >(); } );
+   static_assert( !requires { std::declval< R >().template vector< volatile int >(); } );
+
+   // A custom conversion can supply the entire map entry, including a reference.
+   using key = example::map_key;
+   static_assert( !tao::pq::result_type< key > );
+   using vector = std::pmr::vector< int >;
+   using map = std::pmr::map< int, int, std::greater<> >;
+   static_assert( requires {
+      { std::declval< R >().template vector< int, vector::allocator_type >() } -> std::same_as< vector >;
+      { std::declval< R >().template map< int, int, std::greater<>, map::allocator_type >() } -> std::same_as< map >;
+      { std::declval< R >().template map< const int, const int >() } -> std::same_as< std::map< const int, const int > >;
+      { std::declval< R >().template map< key, const int& >() } -> std::same_as< std::map< key, const int& > >;
+   } );
+   return true;
+}
+
+static_assert( check_container_shortcuts< const tao::pq::result& >() );
+static_assert( check_container_shortcuts< tao::pq::result&& >() );
+static_assert( check_container_shortcuts< tao::pq::table_reader& >() );
 
 template< typename Reader >
 consteval auto check_containers() -> bool
