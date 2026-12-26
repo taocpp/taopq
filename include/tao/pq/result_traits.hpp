@@ -168,6 +168,15 @@ namespace tao::pq
       template< typename T >
       concept result_row = std::same_as< T, row > || std::same_as< T, table_row >;
 
+      // Direct conversions are shared. A row conversion may only support ordinary results.
+      // clang-format off
+      template< typename T, typename Row >
+      concept result_type_for = result_type_direct< T > ||
+                                ( result_type_composite< T > && requires( const Row& r ) {
+                                   { result_traits< T >::from( r ) } -> std::same_as< T >;
+                                } );
+      // clang-format on
+
       template< result_type_direct T, result_row Row >
       [[nodiscard]] auto convert_field( const Row& source, const std::size_t column ) -> T
       {
@@ -182,6 +191,15 @@ namespace tao::pq
          }
       }
 
+      template< result_type_composite T, result_row Row >
+         requires result_type_for< T, Row >
+      [[nodiscard]] auto convert_composite( const Row& source, const std::size_t column ) -> T
+      {
+         // Pass a const lvalue so overload resolution matches result_type_for.
+         const auto input = source.slice( column, result_traits_size< T > );
+         return result_traits< T >::from( input );
+      }
+
       // Positional insertion into a vector or deque requires assignable elements
       // even at end(). Preserve hinted insertion for custom containers.
       template< typename >
@@ -193,14 +211,7 @@ namespace tao::pq
       template< typename T, typename Allocator >
       inline constexpr bool collect_with_push_back< std::deque< T, Allocator > > = true;
 
-      // Direct conversions are shared. A row conversion may only support ordinary results.
       // clang-format off
-      template< typename T, typename Row >
-      concept result_type_for = result_type_direct< T > ||
-                                ( result_type_composite< T > && requires( const Row& r ) {
-                                   { result_traits< T >::from( r ) } -> std::same_as< T >;
-                                } );
-
       template< typename C, typename Row >
       concept result_container = result_type_for< typename C::value_type, Row > &&
                                  ( !std::same_as< Row, table_row > || result_traits_self_contained< typename C::value_type > ) &&

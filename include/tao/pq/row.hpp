@@ -144,7 +144,7 @@ namespace tao::pq
       template< result_type_composite T >
       [[nodiscard]] auto get( const std::size_t column ) const -> T
       {
-         return result_traits< T >::from( slice( column, result_traits_size< T > ) );
+         return internal::convert_composite< T >( *this, column );
       }
 
       template< result_type T >

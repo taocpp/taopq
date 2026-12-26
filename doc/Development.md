@@ -289,6 +289,9 @@ Use [`internal::check_column()` and `internal::check_slice()`](../include/tao/pq
 Check the offset before subtracting it from the available width to avoid unsigned overflow. Keep the zero-width slice check first.
 
 [`internal::convert_field<T>()`](../include/tao/pq/result_traits.hpp) reads nullable text for traits with `null()`. Otherwise it calls the source's `get()` to preserve the source-specific NULL diagnostic.
+`internal::convert_composite<T>()` passes a named const slice to `result_traits<T>::from()` so overload resolution matches `result_type_for` for both row types.
+The [aggregate integration test](../test/integration/aggregate.cpp) covers deleted and competing overloads for query and COPY rows.
+
 Keep `table_row::conversion_guard` active across the entire direct or composite conversion, including callbacks in `from()` and `null()`.
 The guard borrows the reader's busy flag and restores its previous value even on exceptions. A nested field conversion must leave the outer conversion protected.
 

@@ -154,7 +154,7 @@ namespace tao::pq
       [[nodiscard]] auto get( const std::size_t column ) const -> T
       {
          const conversion_guard operation( *m_reader );
-         return result_traits< T >::from( slice( column, result_traits_size< T > ) );
+         return internal::convert_composite< T >( *this, column );
       }
 
       template< result_type T >

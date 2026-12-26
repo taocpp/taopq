@@ -7,6 +7,7 @@
 #include "utils/run.hpp"
 
 #include <concepts>
+#include <cstddef>
 #include <deque>
 #include <list>
 #include <memory_resource>
@@ -55,6 +56,11 @@ namespace example
    };
 
    struct row_value
+   {
+      int value;
+   };
+
+   struct row_sum
    {
       int value;
    };
@@ -124,6 +130,37 @@ struct tao::pq::result_traits< example::row_value >
    static auto from( const Row& input ) -> example::row_value
    {
       return { input.template as< int >() };
+   }
+
+   static auto from( row& ) -> example::row_value = delete;
+   static auto from( row&& ) -> example::row_value = delete;
+   static auto from( table_row& ) -> example::row_value = delete;
+   static auto from( table_row&& ) -> example::row_value = delete;
+};
+
+template<>
+struct tao::pq::result_traits< example::row_sum >
+{
+   static constexpr std::size_t size = 2;
+   static constexpr bool self_contained = true;
+
+   template< typename Row >
+      requires( std::same_as< Row, row > || std::same_as< Row, table_row > )
+   static auto from( const Row& input ) -> example::row_sum
+   {
+      const auto [ first, second ] = input.template pair< int, std::optional< int > >();
+      return { first + second.value_or( 0 ) };
+   }
+
+   // A temporary slice would silently select a different conversion.
+   static auto from( row&& ) -> example::row_sum
+   {
+      return { -1 };
+   }
+
+   static auto from( table_row&& ) -> example::row_sum
+   {
+      return { -1 };
    }
 };
 
@@ -223,6 +260,8 @@ namespace
       TEST_ASSERT( last == 99 );
       TEST_ASSERT( data.has_value() == ( first != 1 ) );
       TEST_ASSERT( row.template optional< details >( 1 ).has_value() == data.has_value() );
+      const auto sum = row.template optional< example::row_sum >( 1 );
+      TEST_ASSERT( sum.has_value() == data.has_value() );
       TEST_ASSERT( row[ 1 ].template optional< example::user_id >().has_value() == data.has_value() );
       TEST_ASSERT( row[ 1 ].template optional< example::row_value >().has_value() == data.has_value() );
       TEST_ASSERT( row[ 1 ].template as< example::score >().value == ( data ? 42 : -1 ) );
@@ -230,6 +269,10 @@ namespace
       if( data ) {
          TEST_ASSERT( data->first.value == 42 );
          TEST_ASSERT( data->second == ( first == 2 ? std::nullopt : std::optional( 7 ) ) );
+         TEST_ASSERT( sum->value == ( first == 2 ? 42 : 49 ) );
+         TEST_ASSERT( row.template get< example::row_sum >( 1 ).value == sum->value );
+         const auto [ entry, tail ] = row.template tuple< example::entry< example::row_sum >, int >();
+         TEST_ASSERT( entry.id == first && entry.name.value == sum->value && tail == last );
          TEST_ASSERT( row[ 1 ].template as< example::account >().id == 42 );
          TEST_ASSERT( row[ 1 ].template as< example::row_value >().value == 42 );
          TEST_ASSERT( std::get< 0 >( row[ 1 ].template as< std::tuple< example::user_id > >() ).value == 42 );

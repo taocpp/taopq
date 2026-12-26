@@ -442,7 +442,7 @@ Declare a positive `static constexpr std::size_t size` in the specialization to 
 * `result_type_composite<T>` accepts a conversion from a row slice of one or more columns when there is no direct conversion.
 * `result_type<T>` accepts either form for ordinary query results. Fields accept either form when the width is one. SQL array elements require a self-contained direct conversion.
 
-For a row conversion, implement `from( const tao::pq::row& )` and add a `tao::pq::table_row` overload for COPY.
+For a row conversion, implement `from( const tao::pq::row& )` and add `from( const tao::pq::table_row& )` for COPY.
 Alternatively, constrain a shared template to the two row types. An unconstrained template can accidentally accept `const char*` during direct conversion detection.
 
 ```c++
@@ -465,8 +465,13 @@ struct tao::pq::result_traits< user_id >
 };
 ```
 
-The slice starts at column zero relative to the conversion and borrows the result or current COPY row.
-The example copies the integer. A conversion retaining a view into the input must follow the [borrowing rules](Result.md#temporary-results-and-borrowing).
+taoPQ checks and calls `from()` with the row slice as a const lvalue, even when the caller uses a temporary row.
+The slice contains exactly `result_traits_size<T>` columns, numbered from zero.
+
+The example copies the integer. Do not retain a reference to the slice object after `from()` returns.
+A copy of the slice or a view into a field still borrows the [query result](Result.md#temporary-results-and-borrowing) or [current COPY row](Bulk-Transfer.md#reading-rows).
+
+**Migration.** If your specialization provides both `from( const Row& )` and `from( Row&& )`, taoPQ now selects the const reference overload consistently. Check the converted values if the overloads differ.
 
 ### Checking conversion support
 

@@ -317,6 +317,8 @@ struct tao::pq::result_traits< example::query_only >
 {
    static constexpr bool self_contained = true;
    static auto from( const row& ) -> example::query_only;
+   // An rvalue overload alone does not provide COPY support.
+   static auto from( table_row&& ) -> example::query_only;
 };
 
 template<>
