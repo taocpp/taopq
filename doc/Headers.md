@@ -1,0 +1,68 @@
+# Headers and versions
+
+[Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
+
+Use `#include <tao/pq.hpp>` for the public API and all built-in conversions.
+Link [`taocpp::taopq`](Installation.md#using-the-installed-package) for the source and generated include directories.
+
+## Version macros
+
+`<tao/pq/version.hpp>` exposes the version of the taoPQ headers used at compile time.
+
+| Macro | Value |
+|---|---|
+| `TAO_PQ_VERSION` | String literal in `major.minor.patch` form |
+| `TAO_PQ_VERSION_MAJOR` | Integer major version |
+| `TAO_PQ_VERSION_MINOR` | Integer minor version |
+| `TAO_PQ_VERSION_PATCH` | Integer patch version |
+
+These macros do not identify the loaded libpq or the PostgreSQL server. Check [database requirements](Requirements.md#database-requirements) separately.
+Use matching headers and library binaries. [Rebuild dependents when upgrading](Migration.md).
+
+## Choosing headers
+
+Each public header compiles on its own and provides the definitions needed for its own interface.
+You can include public headers in any order. Include the headers for the types and conversions you use before their first use in each translation unit.
+Transitive includes can change between releases. Headers under `tao/pq/internal/` are excluded from these guarantees.
+
+| What you need | Headers |
+|---|---|
+| Complete API | `<tao/pq.hpp>` |
+| Connections and transactions | `<tao/pq/connection.hpp>`, `<tao/pq/transaction.hpp>` |
+| Results, rows and fields | `<tao/pq/result.hpp>`, `<tao/pq/row.hpp>`, `<tao/pq/field.hpp>` |
+| COPY readers, rows and fields | `<tao/pq/table_reader.hpp>`, `<tao/pq/table_row.hpp>`, `<tao/pq/table_field.hpp>` |
+| Conversion customization | `<tao/pq/parameter_traits.hpp>`, `<tao/pq/result_traits.hpp>`, `<tao/pq/bind.hpp>` |
+| Calendar and clock conversions | `<tao/pq/chrono.hpp>` |
+
+Named helpers such as `optional<int>()`, `pair<int, int>()` and `tuple<int, int>()` include their corresponding result conversions.
+For additional conversions, include the appropriate `parameter_traits_*.hpp` or `result_traits_*.hpp` header for `optional`, `pair`, `tuple`, `array` or `aggregate`.
+For example, to read a PostgreSQL integer array from a row, use the following headers.
+
+```c++
+#include <tao/pq/row.hpp>
+#include <tao/pq/result_traits_array.hpp>
+
+#include <vector>
+
+auto numbers( const tao::pq::row& row )
+{
+   return row.as< std::vector< int > >();
+}
+```
+
+## Customizing taoPQ
+
+For SQL parameters, [choose a `to_taopq()` customization](Parameter-Type-Conversion.md#custom-data-types) or specialize `parameter_traits` for direct control over encoding.
+For values read from PostgreSQL, [provide `from_taopq()` or specialize `result_traits`](Result-Type-Conversion.md#custom-data-types).
+If you cannot modify the type or its namespace, you can specialize `tao::pq::bind<T>` to provide either or both conversions.
+
+Use composition to extend row and field views or wrap [transaction handles](Transaction.md).
+Names in `tao::pq::internal` are implementation details and carry no compatibility guarantees.
+
+---
+
+This document is part of [taoPQ](https://github.com/taocpp/taopq).
+
+Copyright (c) 2021-2026 Daniel Frey and Dr. Colin Hirsch<br>
+Distributed under the Boost Software License, Version 1.0<br>
+See accompanying file [LICENSE_1_0.txt](../LICENSE_1_0.txt) or copy at https://www.boost.org/LICENSE_1_0.txt

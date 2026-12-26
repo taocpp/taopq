@@ -1,5 +1,7 @@
 # Result Type Conversion
 
+[Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
+
 Depending on what type of [statement](Statement.md) was executed, you receive a [result](Result.md) containing a query result set.
 Those results then offer conversions to C++ data types through various methods, e.g. `tao::pq::row::as<T>()`.
 This chapter discusses the data types that are available by default and how to register your own custom data types when needed.
@@ -81,12 +83,11 @@ Conversions to `float`, `double` and `long double` use a decimal point regardles
 The precision and range guarantees assume the default rounding mode (round to nearest). taoPQ leaves the rounding mode unchanged.
 Only a minus sign may precede the value. The exponent accepts either sign. Examples include `-1.25`, `.5`, `1.`, `1e+2` and `1e-2`.
 The parser preserves negative zero. It accepts `inf`, `-inf`, `infinity`, `-infinity`, `nan` and `-nan` case-insensitively.
-NaN payload syntax such as `nan()` or `nan(123)` throws `tao::pq::conversion_error`. Earlier versions could accept these forms depending on the platform.
+NaN payload syntax such as `nan()` or `nan(123)` throws `tao::pq::conversion_error`.
 The same rules apply to individual fields, array elements and typed COPY rows.
 
 The conversion must consume the entire value. Whitespace, decimal commas, hexadecimal input and trailing characters cause a `tao::pq::conversion_error`.
-Earlier versions accepted a leading `+`. Reading text such as `+1.25`, `+Infinity` or `+NaN` now throws `tao::pq::conversion_error`.
-Remove the leading `+` from such text before conversion. Earlier versions could also accept hexadecimal floating-point text or locale-specific decimal separators.
+A leading `+` in `+1.25`, `+Infinity` or `+NaN` causes `tao::pq::conversion_error`. Remove the sign before conversion.
 
 ## Array delimiters
 
@@ -382,14 +383,13 @@ public:
 };
 ```
 
-taoPQ will find the class' method, analyze the method's parameters, and convert the result's row accordingly.
+taoPQ converts the columns to the function’s argument types before calling `from_taopq()`.
 The method must return the registered type and take at least one argument.
 Each argument consumes the columns of its result type, including a single argument that itself uses a row conversion.
 Converted arguments are temporaries. You can receive them by value, by const reference or by rvalue reference.
 A mutable lvalue reference such as `int&` cannot bind to a converted integer.
 
-**Change in NULL handling.** A single direct argument now receives its type's `null()` value for SQL NULL, just as a nullable argument in a multi-column conversion does.
-Previously the single-argument conversion threw before calling `from_taopq()`.
+A single direct argument receives its type's `null()` value for SQL NULL, just like a nullable argument in a multi-column conversion.
 
 ```c++
 struct score
@@ -412,10 +412,7 @@ If the argument is a required `int`, SQL NULL still throws `conversion_error`.
 
 #### Non-Intrusive Placement
 
-If you can't modify the class you could specialize `tao::pq::bind<...>` and place a static `from_taopq()`-method inside the specialization.
-The method behaves identical to the intrusive version.
-
-Example for the specialization of `tao::pq::bind<...>`:
+For a class you cannot modify, define the same static `from_taopq()` member in a `tao::pq::bind<T>` specialization.
 
 ```c++
 struct some_coordinates
@@ -433,10 +430,8 @@ struct tao::pq::bind< some_coordinates >
 };
 ```
 
-:point_up: Note that unlike [`to_taopq()`](Parameter-Type-Conversion.md), there is no free function version for `from_taopq()` available.
-This is due to the fact that the custom data type is not a parameter, but rather the return value.
-The parameter list can therefore be identical for multiple custom data types, which could lead to conflicting overloads.
-Also, [ADL➚](https://en.cppreference.com/w/cpp/language/adl) would be unavailable as only the parameters' types are considered for ADL.
+`from_taopq()` must be a static member of the target class or its `bind` specialization.
+[Argument-dependent lookup](https://en.cppreference.com/w/cpp/language/adl) considers the input types. The return type alone cannot distinguish two free functions with identical arguments.
 
 ### Ownership of custom conversions
 
@@ -563,13 +558,6 @@ The slice contains exactly `result_traits_size<T>` columns, numbered from zero.
 
 The example copies the integer. Do not retain a reference to the slice object after `from()` returns.
 A copy of the slice or a view into a field still borrows the [query result](Result.md#temporary-results-and-borrowing) or [current COPY row](Bulk-Transfer.md#reading-rows).
-
-**Migration.** If `null()` returns a reference or another type convertible to `T`, change its return type to `T` and construct the intended value in `null()`.
-Previously, a field and a single-element tuple could select different constructors for the same SQL NULL.
-
-If your specialization overloads `from()` for lvalue and rvalue pointers, taoPQ now selects the lvalue overload consistently.
-Previously, SQL array elements and fields whose traits omit `null()` could select the rvalue overload.
-If it provides both `from( const Row& )` and `from( Row&& )`, taoPQ now selects the const reference overload consistently. Check the converted values if the overloads differ.
 
 ### Checking conversion support
 

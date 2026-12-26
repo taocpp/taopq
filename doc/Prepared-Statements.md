@@ -1,0 +1,174 @@
+# Prepared Statements
+
+[Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
+
+A prepared statement belongs to one session. Keep the same [pool checkout](Connection-Pool.md#borrowing-connections) for preparation and execution.
+Use the [returned identifier](Statement.md#prepared-statements) to execute it. A plain string means SQL.
+
+| Synchronous call | Nonblocking start | Completed `poll()` |
+|---|---|---|
+| `prepare(name, sql) → prepared` | `prepare_start(name, sql) → prepare_attempt` | Engaged `std::optional<prepared>` |
+| `describe(id) → result` | `describe_start(id) → describe_attempt` | Engaged `std::optional<result>` |
+| `deallocate(id) → void` | `deallocate_start(id) → deallocate_attempt` | `true` |
+
+`name` and `sql` each accept a [text argument](Statement.md#text-arguments). `id` accepts a name or `const prepared&`.
+The synchronous calls wait for a complete response. See [interrupted operations](Connection.md#interrupted-synchronous-operations) and [pending attempts](#nonblocking-prepared-statement-management).
+
+Prepared statements only last for the duration of a connection, and are bound to a connection, i.e. the set of prepared statements is independent for each connection.
+
+Use `prepare()` to [register a statement](https://www.postgresql.org/docs/current/sql-prepare.html) on this session.
+
+```c++
+template< tao::pq::text_type N, tao::pq::text_type T >
+auto tao::pq::connection::prepare( N&& name, T&& statement ) -> tao::pq::prepared;
+```
+
+Pass the name and SQL text. On success, `prepare()` returns an owning [prepared statement identifier](Statement.md#prepared-statements).
+Both `prepare()` and `prepare_start()` borrow SQL for the call, copying a [string view](Statement.md#string-views) for NUL termination.
+Both copy the name even when passed an rvalue `std::string`. This keeps the SQL valid if it uses the same string or a pointer into it.
+The [standalone identifier constructor](Statement.md#prepared-statements) can still move from an rvalue string.
+You may ignore the return value and later use `tao::pq::prepared( "name" )` or `"name"_prepared` with `using namespace tao::pq::literals;`.
+Prepare, describe and deallocate statements before entering pipeline mode or after leaving it.
+In pipeline mode, calling any of these methods throws `std::logic_error` without sending a command or reading queued results.
+taoPQ limits the name to classic C-style identifiers, i.e. a non-empty sequence of digits, underscores, and lowercase and uppercase Latin letters.
+A valid identifier must begin with a non-digit character.
+Identifiers are case-sensitive (lowercase and uppercase letters are distinct).
+The `prepared` constructor, `prepare()`, `describe()` and `deallocate()` validate names before sending any command.
+For example, `deallocate( "lookup\0suffix" )` throws `std::invalid_argument` and leaves `lookup` available.
+As with other [text arguments](Statement.md#text-arguments), a raw pointer supplies only the text up to its first NUL.
+
+Use `deallocate()` to release a prepared statement before the session ends.
+
+```c++
+template< tao::pq::text_type T >
+void tao::pq::connection::deallocate( T&& name );
+
+void tao::pq::connection::deallocate( const tao::pq::prepared& id );
+```
+
+For a `std::string_view`, `prepare()`, `describe()` and `deallocate()` use exactly the supplied range.
+For example, `deallocate( std::string_view( "lookup_suffix", 6 ) )` closes `lookup`.
+An embedded NUL within the range is invalid. Types that only convert implicitly to a view must supply the view explicitly.
+
+`describe()` and `deallocate()` borrow a `prepared` identifier for the call. Keep it alive and unchanged, including during logging callbacks.
+When given text instead, both functions validate and copy the name. Neither overload consumes its argument, even when passed an rvalue.
+Passing a moved-from identifier with an empty name throws `std::invalid_argument`.
+As with `prepare()`, copying a text name can throw an allocation exception before the pipeline mode check.
+
+Both overloads of `deallocate()` send a PostgreSQL [Close message➚](https://www.postgresql.org/docs/current/protocol-flow.html#PROTOCOL-FLOW-EXT-QUERY) using `PQsendClosePrepared` and wait for completion.
+Closing a valid name that is already absent succeeds, even inside a transaction.
+You can safely repeat the call as long as the name has not been reused. If it has, the same identifier closes the newly prepared statement.
+Executing a missing statement still throws `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`).
+
+## Describing Prepared Statements
+
+Call `describe()` on the connection that owns the statement to inspect its input types and output columns without executing it.
+Pass a prepared identifier or the exact statement name. As with [`deallocate()`](#prepared-statements), taoPQ borrows an identifier and copies a text name.
+
+```c++
+const auto id = connection->prepare( "lookup", "SELECT $1::integer AS id, $2::text AS label" );
+const auto description = connection->describe( id );
+
+assert( description.parameters() == 2 );
+assert( description.parameter_type( 0 ) == tao::pq::oid::int4 );  // $1
+assert( description.parameter_type( 1 ) == tao::pq::oid::text );  // $2
+assert( description.columns() == 2 );
+assert( description.name( 1 ) == "label" );
+assert( description.type( 1 ) == tao::pq::oid::text );
+```
+
+The returned [result](Result.md#prepared-statement-parameters) owns a snapshot of the description. It has no rows, even for a query that would return data.
+An `INSERT`, `UPDATE` or `DELETE` without `RETURNING` has zero output columns.
+After deallocation, reuse of the name, pool return or connection destruction, the snapshot remains valid.
+
+Each call sends one [Describe request](https://www.postgresql.org/docs/17/libpq-async.html) using `PQsendDescribePrepared` and waits for its response with the usual [timeout](Connection.md#timeouts) and polling callback.
+taoPQ does not cache descriptions or issue implicit requests during preparation or execution.
+Finish any pending command before calling `describe()`. A missing statement raises `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`).
+As with other server errors, this can leave an explicit transaction in need of rollback.
+
+## Nonblocking Prepared Statement Management
+
+For an [event loop](Event-Loop.md#event-loop), start an operation on the connection and drive the returned move-only attempt.
+The arguments follow the same text and identifier rules as the synchronous methods above.
+Each attempt follows the [common polling protocol](Event-Loop.md#polling-an-attempt) and [readiness rules](Event-Loop.md#readiness-and-event-triggering). Include `<tao/pq.hpp>` for all three types.
+
+| Start on the connection | Attempt | Return type of `poll()` |
+| --- | --- | --- |
+| `prepare_start(name, sql)` | `prepare_attempt` | `std::optional<tao::pq::prepared>` |
+| `describe_start(name_or_id)` | `describe_attempt` | `std::optional<tao::pq::result>` |
+| `deallocate_start(name_or_id)` | `deallocate_attempt` | `bool` |
+
+Call `poll()` immediately. An empty optional or `false` means the operation is incomplete.
+Use `interest()` to watch for reading and, when requested, writing. Poll again on either event.
+The attempt flushes output and consumes input internally. It needs the complete response before returning the identifier, description or `true`.
+
+```c++
+auto attempt = connection->prepare_start( "lookup", "SELECT $1::integer AS id" );
+std::optional< tao::pq::prepared > id;
+while( !( id = attempt.poll() ) ) {
+   wait_for_socket( attempt.interest(), deadline );
+}
+
+auto inspect = connection->describe_start( *id );
+std::optional< tao::pq::result > description;
+while( !( description = inspect.poll() ) ) {
+   wait_for_socket( inspect.interest(), deadline );
+}
+description->expect_columns( 1 );
+
+// Execute on this session with tr->send( *id, 42 ) and tr->try_get_result().
+
+auto close = connection->deallocate_start( *id );
+while( !close.poll() ) {
+   wait_for_socket( close.interest(), deadline );
+}
+```
+
+The [runnable example](../example/event_loop/main.cpp) uses the [shared wait helper](../example/attempt.hpp), checks the description and executes the statement in a transaction.
+The application supplies the deadline. The attempts never wait for socket readiness or use the connection timeout or polling callback.
+Logging, notice and notification callbacks still run synchronously.
+
+**Ownership.** The start methods copy the name, including from an rvalue or a `prepared` identifier.
+`prepare_start()` follows the [usual SQL borrowing rules](Statement.md#text-arguments). Keep borrowed SQL unchanged during callbacks, even when it shares storage with the name.
+The start method submits the command before returning. You can reuse the original name and SQL buffers immediately afterwards, before the first `poll()`.
+The attempt keeps the connection, pool checkout and current transaction or savepoint alive until completion.
+Keep your own connection or transaction reference to execute the statement afterwards. The returned identifier owns only its name.
+The returned description owns an independent metadata snapshot.
+
+**Exclusive access.** These operations work inside transactions and savepoints. Finish pending results and exit pipeline mode first.
+While an attempt is active, other protocol operations on the same connection throw `std::logic_error`. This includes transaction control, manual I/O and explicit notification processing.
+You can inspect metadata, change handlers or timeouts, use an existing cancellation handle or call `close()` outside callbacks.
+Recursive polling from a callback throws `std::logic_error` and leaves the outer poll in progress. Native libpq access bypasses these checks.
+
+**Callback lifetime.** Moving an attempt transfers ownership. A running `poll()` retains the original operation even if a callback moves, overwrites or destroys the handle.
+If the operation remains pending, resume it through the handle that now owns it. If no handle remains, taoPQ abandons the pending operation as `poll()` returns.
+
+**Completion and failure.** Success and terminal exceptions consume the attempt.
+Using a moved-from or consumed attempt throws `std::logic_error`.
+
+* Invalid arguments, pipeline mode and local allocation failures before submission leave existing work untouched. A closed connection raises `connection_error`. Pending query results raise `std::logic_error`. You can still read a pending query through its original owner.
+* A fully consumed server error raises the usual [SQLSTATE exception](Error-Handling.md). The connection remains usable, subject to rollback of an aborted transaction. Describing a missing statement fails and deallocating a missing statement succeeds.
+* A communication failure, missing result or malformed response closes the connection.
+* Outside `poll()`, destroying or overwriting an unfinished attempt abandons it immediately. Abandonment closes the connection without waiting, even if the server may have completed the command.
+* If completion releases the last owner of a database transaction or savepoint, taoPQ closes the connection to avoid a blocking automatic rollback. Keep the transaction alive and [finish it explicitly](Transaction.md#nonblocking-transaction-control).
+
+## Manually Prepared Statements
+
+PostgreSQL tracks prepared statements for the session. taoPQ keeps no registry.
+Names created with SQL [`PREPARE`➚](https://www.postgresql.org/docs/current/sql-prepare.html) can be used with the same execution, description and deallocation APIs, subject to the identifier rules above.
+Use the exact server-side spelling. PostgreSQL folds unquoted SQL names to lower case.
+
+```c++
+connection->execute( "PREPARE answer(int) AS SELECT $1 + 1" );
+const tao::pq::prepared answer( "answer" );
+const int value = connection->execute( answer, 41 ).as< int >();
+connection->deallocate( answer );
+```
+
+---
+
+This document is part of [taoPQ](https://github.com/taocpp/taopq).
+
+Copyright (c) 2021-2026 Daniel Frey and Dr. Colin Hirsch<br>
+Distributed under the Boost Software License, Version 1.0<br>
+See accompanying file [LICENSE_1_0.txt](../LICENSE_1_0.txt) or copy at https://www.boost.org/LICENSE_1_0.txt

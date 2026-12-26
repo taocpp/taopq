@@ -1,89 +1,25 @@
 # Large Object
 
+[Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
+
 PostgreSQL has a [large object➚](https://www.postgresql.org/docs/current/largeobjects.html) facility, which provides stream-style access to user data that is stored in a special large-object structure.
 Streaming access is useful when working with data values that are too large to manipulate conveniently as a whole.
 
 ## Synopsis
 
-```c++
-namespace tao::pq
-{
-   enum class oid : Oid  // Oid defined by libpq
-   {
-      invalid = InvalidOid,  // InvalidOid defined by libpq
+`large_object` is a move-only descriptor. Its operations can block. Use a current database transaction (`tr`) and a PostgreSQL `oid` (`id`).
 
-      // Built-in PostgreSQL type OIDs omitted.
-   };
-
-   class transaction;
-
-   class large_object final
-   {
-   public:
-      static auto create( const std::shared_ptr< transaction >& transaction,
-                          const oid desired_id = oid::invalid ) -> oid;
-
-      static void remove( const std::shared_ptr< transaction >& transaction,
-                          const oid id );
-
-      template< text_type T >
-      static auto import_file( const std::shared_ptr< transaction >& transaction,
-                               T&& filename,
-                               const oid desired_id = oid::invalid ) -> oid;
-
-      template< text_type T >
-      static void export_file( const std::shared_ptr< transaction >& transaction,
-                               const oid id,
-                               T&& filename );
-
-      large_object( const std::shared_ptr< transaction >& transaction,
-                    const oid id,
-                    const std::ios_base::openmode m );
-
-      large_object( const large_object& ) = delete;
-      large_object( large_object&& other ) noexcept;
-
-      ~large_object();
-
-      void operator=( const large_object& ) = delete;
-      auto operator=( large_object&& rhs ) -> large_object&;
-
-      [[nodiscard]] auto is_open() const noexcept -> bool;
-      void close();
-
-      auto read( char* data, const std::size_t size ) -> std::size_t;
-      auto read( std::nullptr_t, const std::size_t size ) -> std::size_t;
-      template< typename T >  // writable byte element
-      auto read( T* data, const std::size_t size ) -> std::size_t;
-      auto read( const std::span< std::byte > data ) -> std::size_t;
-
-      template< typename R >  // borrowed, contiguous, sized range of writable bytes
-      auto read( R&& data ) -> std::size_t;
-
-      void write( const char* data, const std::size_t size );
-      void write( const std::byte* data, const std::size_t size );
-
-      void write( std::nullptr_t, const std::size_t size );
-      void write( std::nullptr_t );
-
-      template< typename T = binary >
-      auto read( const std::size_t size ) -> T;
-
-      template< typename T >
-         requires( std::is_object_v< T > && !std::is_volatile_v< T > && sizeof( T ) == 1 )
-      void write( const T* data, const std::size_t size );
-
-      template< typename T >  // C strings, sized buffers and contiguous sized ranges of one-byte elements
-      void write( T&& data );
-
-      void resize( const std::int64_t size );
-
-      auto seek( const std::int64_t offset, const std::ios_base::seekdir whence ) -> std::int64_t;
-
-      auto tell() const -> std::int64_t;
-   };
-}
-```
+| Operation | Return and effect |
+|---|---|
+| `large_object::create(tr, desired_id = oid::invalid)` | [New object ID](#creating-a-large-object) |
+| `large_object::remove(tr, id)` | [Remove an object](#removing-a-large-object) |
+| `large_object::import_file(tr, filename, desired_id = oid::invalid)` | [New object ID from a local file](#importing-a-large-object) |
+| `large_object::export_file(tr, id, filename)` | [Write a local file](#exporting-a-large-object) |
+| `large_object(tr, id, mode)` | [Open](#opening-an-existing-large-object) with `std::ios_base::openmode` |
+| `is_open() const noexcept`, `close()` | [Inspect or close](#closing-a-large-object) the descriptor |
+| `write(buffer)`, `write(pointer, size)` | [Send bytes](#writing-data-to-a-large-object) |
+| `read<T = binary>(size)`, `read(buffer)`, `read(pointer, size)` | [Return an owning value or a byte count](#reading-data-from-a-large-object) |
+| `seek(offset, whence)`, `tell() const`, `resize(size)` | [Position](#seeking-in-a-large-object) and [length](#truncating-a-large-object) use signed 64-bit byte counts. |
 
 Use the current database transaction for large object operations. This can be a transaction from `connection->transaction()` or a current subtransaction, including one started with `direct->subtransaction()`.
 A direct transaction itself is rejected even if you issued `BEGIN` manually.
@@ -120,7 +56,7 @@ Rolling back database changes cannot undo writes to a local file by `export_file
 
 ## Logging
 
-Configure `log->large_object` on the [connection's logger](Connection.md#logging). Each `.before` callback receives a `const tao::pq::connection&` and the arguments below. Its `.result` callback receives the connection and the return value before taoPQ checks for errors. The callbacks omit data buffers and local filenames.
+Configure `log->large_object` on the [connection's logger](Logging.md#logging). Each `.before` callback receives a `const tao::pq::connection&` and the arguments below. Its `.result` callback receives the connection and the return value before taoPQ checks for errors. The callbacks omit data buffers and local filenames.
 
 | Operation | Additional `.before` arguments | `.result` value |
 | --- | --- | --- |
@@ -146,8 +82,7 @@ static auto tao::pq::large_object::create( const std::shared_ptr<tao::pq::transa
                                            const tao::pq::oid desired_id = tao::pq::oid::invalid ) -> tao::pq::oid;
 ```
 
-If no desired oid is given, the server will return the oid that was assigned to the new large object.
-If you specify a desired oid and that oid is already used, or if any other error occurs, an exception will be thrown.
+Omit `desired_id` to let PostgreSQL select the OID. An existing OID causes a [large object error](#exception-guarantees).
 
 You can store the returned identifier directly in an SQL `oid` column and read it back as `tao::pq::oid`.
 This example assumes a table `documents(id integer primary key, content oid)` and a current transaction `tr`.
@@ -189,11 +124,10 @@ auto tao::pq::large_object::import_file( const std::shared_ptr<tao::pq::transact
                                          const tao::pq::oid desired_id = tao::pq::oid::invalid ) -> tao::pq::oid;
 ```
 
-If no desired oid is given, the server will return the oid that was assigned to the new large object.
-If you specify a desired oid and that oid is already used, or if any other error occurs, an exception will be thrown.
+Omit `desired_id` to let PostgreSQL select the OID. An existing OID causes a [large object error](#exception-guarantees).
 
 `import_file()` reads a file on the client machine. Both file operations accept [text arguments](Statement.md#text-arguments).
-Both operations now borrow the filename for the call. Keep its storage alive and unchanged, including during logging callbacks, so the operation uses the intended file.
+Both operations borrow the filename for the call. Keep its storage alive and unchanged, including during logging callbacks, so the operation uses the intended file.
 They copy a `std::string_view` for NUL termination using exactly the supplied range. Neither operation consumes an rvalue string.
 Invalid text throws `std::invalid_argument` before logging or file access without including the filename.
 A literal `nullptr` is rejected at compile time. A null pointer variable is rejected at runtime.
@@ -298,7 +232,7 @@ Both buffer protocols write all reported bytes, including embedded NULs. Element
 Examples include `std::string`, `std::string_view`, `std::array<char, N>` and byte spans.
 You can pass a temporary owning container because `write()` finishes using the storage before it returns.
 
-If you previously passed a mutable `char` array as a binary buffer, pass its size explicitly to preserve all bytes.
+For a mutable `char` array containing binary data, pass its size explicitly to preserve all bytes.
 
 ```c++
 char buffer[ 8 ] = "abc";
@@ -354,7 +288,7 @@ while( const auto count = lo.read( buffer ) ) {
 All read overloads reject requests larger than `INT_MAX` bytes with `std::length_error` before allocating a destination or calling libpq.
 Use multiple calls to read or write larger objects.
 
-If an error occurs an exception will be thrown.
+See [exception guarantees](#exception-guarantees) for the state after a failed operation.
 
 ## Seeking in a Large Object
 
@@ -377,7 +311,7 @@ To [obtain➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-TEL
 auto tao::pq::large_object::tell() const -> std::int64_t;
 ```
 
-If an error occurs an exception will be thrown.
+See [exception guarantees](#exception-guarantees) for the state after a failed operation.
 
 ## Truncating a Large Object
 

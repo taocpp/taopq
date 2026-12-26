@@ -1,16 +1,28 @@
 # Result
 
-When [executing statements](Statement.md) you receive a result object.
-A result comes in two flavours, depending on what statement was executed.
+[Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
-When executing a [query statement➚](https://www.postgresql.org/docs/current/queries-overview.html), the database returns a result set, i.e. any number of rows containing one or more fields of data.
+A `tao::pq::result` owns a response from PostgreSQL. It can contain rows, a command tag, metadata or a pipeline marker.
+Row and column counts are independent. A row can have zero fields.
+All access and conversion here is local. Reading another [streamed result](Transaction.md#streaming-query-results) requires a separate operation.
 
-When executing non-query statements, you can usually only extract the number of affected rows.
+## Synopsis
 
-Query results can be iterated or conveniently converted into a C++ data structure.
-See [ranges and views](#ranges-and-views) for lifetimes and [typed iteration](#typed-iteration) to convert rows on demand without building a container.
-Predefined types include most arithmetic C++ data types, STL containers, `std::pair`/`std::tuple`, and `std::optional` for [nullable➚](https://en.wikipedia.org/wiki/Nullable_type) values.
-Again custom types can be added with custom conversion functions.
+Choose by the number of rows you expect. Use [`result_traits`](Result-Type-Conversion.md) for conversion and [check lifetimes](#temporary-results-and-borrowing) before returning a view.
+
+| Operation | Return and use |
+|---|---|
+| `as<T>()`, `pair<T, U>()`, `tuple<Ts...>()` | One row as `T`, `std::pair` or `std::tuple`. |
+| `optional<T>()` | [Zero or one row](#expected-rows-and-columns) as `std::optional<T>`. Use a nullable `T` to represent SQL NULL as well. |
+| `iter<Ts...>()` | [Lazy typed view](#typed-iteration) on a named result. |
+| `as_container<C>()`, `vector<T>()`, `map<K, V>()` | [Collect all rows](#container-conversions). The container can itself contain borrows. |
+| `size()`, `empty()`, `columns()`, `name(i)`, `index(name)` | [Dimensions and column lookup](#basics). |
+| `at(i)`, `operator[](i)`, `begin()`, `end()` | [Row views](#row-access) or [random-access iterators](#row-and-field-iterators). |
+| `is_null(i, j)`, `get(i, j)` | [Test for NULL or borrow text](#basics). |
+| `status()`, `command_tag()`, `has_rows_affected()`, `rows_affected()` | [Inspect command completion](#non-query-results). |
+| `expect_rows(n)`, `expect_columns(n)`, `expect_rows_affected(n)` | [Assert counts](#explicit-result-assertions). Return `void` on success. |
+| `parameters()`, `parameter_type(i)`, `type(j)`, `type_modifier(j)`, `table(j)`, `table_column(j)` | [Input](#prepared-statement-parameters) and [output metadata](#column-metadata). |
+| `underlying_raw_ptr()` | Borrow a `PGresult*` or `const PGresult*` from an lvalue, `noexcept`. Never free it or invalidate shared data. |
 
 ## Expected rows and columns
 
@@ -143,261 +155,6 @@ Copies of a result share the underlying `PGresult`. Rows, fields and iterators r
 Keep that object alive and [unchanged](#copying-moving-and-assigning-results) even if another result shares its storage.
 The compiler cannot detect all lifetime errors, such as returning a view into a local result from a function.
 
-## Synopsis
-
-Don't be intimidated by the size of the API, as you can see several methods are just single-line convenience forwarders.
-
-The synopsis omits the deleted overloads that enforce the [restrictions on temporary results](#temporary-results-and-borrowing).
-
-```c++
-namespace tao::pq
-{
-   struct null_t final
-   {
-      explicit constexpr null_t( int ) {}
-   };
-
-   inline constexpr null_t null{ 0 };
-
-   class row;
-   class field;
-
-   class result final
-   {
-   public:
-      result( const result& ) noexcept;
-      result( result&& ) noexcept;
-      auto operator=( const result& ) & noexcept -> result&;
-      auto operator=( result&& ) & noexcept -> result&;
-      ~result();
-
-      using value_type = row;
-      using size_type = std::size_t;
-      using difference_type = std::ptrdiff_t;
-
-      using reference = value_type;
-      using const_reference = value_type;
-
-      using const_iterator = internal::view_iterator< result, value_type, const result* >;
-      using iterator = const_iterator;
-      using const_reverse_iterator = internal::reverse_view_iterator< result, value_type, const result* >;
-      using reverse_iterator = const_reverse_iterator;
-
-      // command information
-      auto status() const noexcept -> result_status;
-      auto command_tag() const -> std::string;
-      bool has_rows_affected() const noexcept;
-      auto rows_affected() const -> std::size_t;
-
-      // explicit result assertions
-      void expect_rows( std::size_t expected ) const;
-      void expect_columns( std::size_t expected ) const;
-      void expect_rows_affected( std::size_t expected ) const;
-
-      // prepared statement parameters
-      auto parameters() const noexcept -> std::size_t;
-      auto parameter_type( std::size_t parameter ) const -> oid;
-
-      // information about the returned fields
-      auto columns() const noexcept -> std::size_t;
-
-      auto name( const std::size_t column ) const -> std::string;
-      auto type( const std::size_t column ) const -> oid;
-      auto type_modifier( const std::size_t column ) const -> int;
-      auto table( const std::size_t column ) const -> oid;
-      auto table_column( const std::size_t column ) const -> int;
-      template< text_type T >
-      auto index( T&& in_name ) const -> std::size_t;
-
-      // size of the result set
-      bool empty() const noexcept;
-      auto size() const noexcept -> std::size_t;
-
-      // iteration
-      template< result_type T >
-      [[nodiscard]] auto iter() const&;
-
-      template< internal::result_element T, internal::result_element U, internal::result_element... Ts >
-         requires result_type< std::tuple< T, U, Ts... > >
-      [[nodiscard]] auto iter() const&;
-
-      auto begin() const& noexcept -> const_iterator;
-      auto end() const& noexcept -> const_iterator;
-
-      auto cbegin() const& noexcept -> const_iterator;
-      auto cend() const& noexcept -> const_iterator;
-
-      auto rbegin() const& noexcept -> const_reverse_iterator;
-      auto rend() const& noexcept -> const_reverse_iterator;
-
-      auto crbegin() const& noexcept -> const_reverse_iterator;
-      auto crend() const& noexcept -> const_reverse_iterator;
-
-      // get basic information about a field
-      bool is_null( const std::size_t row, const std::size_t column ) const;
-      auto get( const std::size_t row, const std::size_t column ) const& -> const char*;
-
-      // access rows
-      auto operator[]( const std::size_t row ) const& noexcept -> pq::row;
-      auto at( const std::size_t row ) const& -> pq::row;
-
-      // convenience conversions for whole result sets
-
-      // expects size()==1, converts the only row to T
-      template< typename T >
-      auto as() const& -> T;
-
-      template< internal::optional_result T >
-      auto optional() const& -> std::optional< T >;
-
-      // convenience conversions to pair/tuple
-      template< internal::result_element T, internal::result_element U >
-         requires result_type< std::pair< T, U > >
-      [[nodiscard]] auto pair() const&
-      {
-         return as< std::pair< T, U > >();
-      }
-
-      template< internal::result_element... Ts >
-         requires result_type< std::tuple< Ts... > >
-      [[nodiscard]] auto tuple() const&
-      {
-         return as< std::tuple< Ts... > >();
-      }
-
-      // convert each row into T::value_type and add to a container of type T
-      template< typename T >
-         requires internal::result_container< T, row >
-      [[nodiscard]] auto as_container() const& -> T;
-
-      // convenience conversions to standard containers
-      template< internal::vector_element T, typename... Ts >
-         requires internal::result_container< std::vector< T, Ts... >, row >
-      [[nodiscard]] auto vector() const& -> std::vector< T, Ts... >;
-
-      template< internal::container_object K, internal::mapped_element V, typename... Ts >
-         requires internal::result_container< std::map< K, V, Ts... >, row >
-      [[nodiscard]] auto map() const& -> std::map< K, V, Ts... >;
-
-      // access underlying result pointer from libpq
-      auto underlying_raw_ptr() & noexcept -> PGresult*;
-      auto underlying_raw_ptr() const& noexcept -> const PGresult*;
-   };
-
-   class row final
-   {
-   public:
-      using value_type = field;
-      using size_type = std::size_t;
-      using difference_type = std::ptrdiff_t;
-
-      using reference = value_type;
-      using const_reference = value_type;
-
-      using const_iterator = internal::view_iterator< row, value_type >;
-      using iterator = const_iterator;
-      using const_reverse_iterator = internal::reverse_view_iterator< row, value_type >;
-      using reverse_iterator = const_reverse_iterator;
-
-      auto slice( const std::size_t offset, const std::size_t in_columns ) const -> row;
-
-      auto columns() const noexcept -> std::size_t;
-
-      auto name( const std::size_t column ) const -> std::string;
-      auto type( const std::size_t column ) const -> oid;
-      auto type_modifier( const std::size_t column ) const -> int;
-      auto table( const std::size_t column ) const -> oid;
-      auto table_column( const std::size_t column ) const -> int;
-      template< text_type T >
-      auto index( T&& in_name ) const -> std::size_t;
-
-      // iteration
-      auto begin() const -> const_iterator;
-      auto end() const -> const_iterator;
-
-      auto cbegin() const -> const_iterator;
-      auto cend() const -> const_iterator;
-
-      auto rbegin() const noexcept -> const_reverse_iterator;
-      auto rend() const noexcept -> const_reverse_iterator;
-
-      auto crbegin() const noexcept -> const_reverse_iterator;
-      auto crend() const noexcept -> const_reverse_iterator;
-
-      bool is_null( const std::size_t column ) const;
-      auto get( const std::size_t column ) const -> const char*;
-
-      template< typename T >
-      auto get( const std::size_t column ) const -> T;
-
-      template< internal::optional_result_for< row > T >
-      auto optional( const std::size_t column ) const
-      {
-         return get< std::optional< T > >( column );
-      }
-
-      template< typename T >
-      auto as() const -> T;
-
-      template< internal::optional_result_for< row > T >
-      auto optional() const
-      {
-         return as< std::optional< T > >();
-      }
-
-      template< internal::result_element T, internal::result_element U >
-         requires result_type< std::pair< T, U > >
-      [[nodiscard]] auto pair() const
-      {
-         return as< std::pair< T, U > >();
-      }
-
-      template< internal::result_element... Ts >
-         requires result_type< std::tuple< Ts... > >
-      [[nodiscard]] auto tuple() const
-      {
-         return as< std::tuple< Ts... > >();
-      }
-
-      auto at( const std::size_t column ) const -> field;
-      auto operator[]( const std::size_t column ) const noexcept -> field;
-
-      template< text_type T >
-      auto at( T&& in_name ) const -> field;
-      template< text_type T >
-      auto operator[]( T&& in_name ) const -> field;
-   };
-
-   class field final
-   {
-   public:
-      auto name() const -> std::string;
-      auto type() const -> oid;
-      auto type_modifier() const -> int;
-      auto table() const -> oid;
-      auto table_column() const -> int;
-      auto index() const -> std::size_t;
-
-      bool is_null() const;
-      auto size() const -> std::size_t;
-      auto view() const -> std::string_view;
-      auto get() const -> const char*;
-
-      template< typename T >
-      auto as() const -> T;
-
-      template< internal::optional_result_for< row > T >
-         requires( result_traits_size< T > == 1 )
-      auto optional() const
-      {
-         return as< std::optional< T > >();
-      }
-
-      auto operator==( null_t ) const -> bool;
-   };
-}
-```
-
 ## Non-Query Results
 
 For both queries and other commands, `command_tag()` copies PostgreSQL's command completion tag into an owning `std::string`. It is safe to call on a temporary result.
@@ -418,7 +175,165 @@ A partial final chunk can carry the tag while the following empty result has non
 
 [Query results➚](https://www.postgresql.org/docs/current/queries-overview.html) are immutable data sets that support repeated iteration and random access. [Assignment](#copying-moving-and-assigning-results) replaces which data set the C++ object represents.
 
-### Ranges and views
+### Basics
+
+`size() const noexcept` and `columns() const noexcept` return row and column counts as `std::size_t`.
+`empty() const noexcept` returns `true` for zero rows. `SELECT FROM generate_series(1, 3)` produces three rows with no columns.
+All rows share the same column metadata.
+
+`name(i)` returns an owning `std::string`. `index(name)` returns the first matching zero-based index as `std::size_t`.
+`row::index` searches within the current slice. These lookups and named `row::at` and `row::operator[]` use libpq identifier rules.
+The lookup borrows the name only for the call. Unquoted names fold to lower case. Include double quotes in the lookup string to preserve case.
+[Invalid text](Statement.md#text-arguments) throws `std::invalid_argument`. A missing column throws `std::out_of_range`.
+
+**A returned name might need quoting for lookup.** These [tested lookups](../test/integration/row.cpp) select different columns.
+
+```c++
+const auto rows = connection->execute( R"(SELECT 1 AS a, 2 AS B, 3 AS "C", 4 AS "A")" );
+const auto row = rows.at( 0 );
+const auto first = row.index( "A" );     // 0, also row.index( row.name( 3 ) )
+const auto last = row.index( "\"A\"" );  // 3
+```
+
+Use distinct, lower-case aliases or keep numeric indices when selecting columns programmatically.
+`result::is_null(i, j)` returns `bool`. `result::get(i, j) const&` borrows a zero-terminated `const char*` and throws `conversion_error` for SQL NULL.
+Both check indices and throw `std::out_of_range` outside the result. `get` on an rvalue result is deleted.
+
+### Row Access
+
+`result::at(i) const&` checks the row number and throws `std::out_of_range` on failure.
+`result::operator[](i) const& noexcept` constructs a `row` without checking. Supply an index less than `size()`.
+Both return a view by value. For iteration see [ranges and views](#ranges-and-views).
+
+### Field Access
+
+Column numbers start at zero within the row or slice. Every field and slice borrows the same result.
+Failed lookup leaves the result and views unchanged.
+
+| `row` operation | Result and checks |
+|---|---|
+| `columns() const noexcept`, `name(j)`, `index(name)` | Width, owning column name or relative index. [Quoting rules](#basics) apply. |
+| `slice(offset, count)` | Another row view. Zero count throws `std::invalid_argument`. Extending beyond this view throws `std::out_of_range`. |
+| `at(j)`, `operator[](j)` | `field`. Numeric `at` checks bounds. Numeric `operator[]` is `noexcept` and requires a valid index. |
+| `at(name)`, `operator[](name)` | `field`. Both perform checked name lookup. |
+| `is_null(j)`, `get(j)` | `bool` or borrowed `const char*`. Invalid columns throw `std::out_of_range`. SQL NULL makes `get` throw `conversion_error`. |
+| `get<T>(j)`, `optional<T>(j)` | [Convert starting at column `j`](#row-data-conversion). |
+| `begin()`, `end()`, `cbegin()`, `cend()` | [Field iterators](#row-and-field-iterators), `noexcept`. |
+
+### Fields
+
+`field::name()` returns an owning `std::string`. `index() const noexcept` returns a `std::size_t` relative to the row or slice.
+
+The SQL NULL sentinel `tao::pq::null` has type `const tao::pq::null_t`. Both result and COPY fields support the following comparisons.
+C++ supplies the reversed and negated forms from the member `operator==`.
+
+```c++
+field == tao::pq::null
+tao::pq::null == field
+field != tao::pq::null
+tao::pq::null != field
+```
+
+A field also exposes [column metadata](#column-metadata) and the raw text returned by libpq.
+
+```c++
+bool tao::pq::field::is_null() const;
+auto tao::pq::field::size() const -> std::size_t;
+auto tao::pq::field::view() const -> std::string_view;
+auto tao::pq::field::get() const -> const char*;
+```
+
+`size()` counts bytes excluding the terminating NUL. For `bytea` it measures the returned text representation before decoding.
+Both SQL NULL and empty text have size zero. Use `is_null()` to distinguish them. For SQL NULL, `view()` and `get()` throw `tao::pq::conversion_error`.
+
+`view()` uses the length supplied by libpq and borrows the same storage as `get()`. Keep the [result alive](#temporary-results-and-borrowing) while using either value. The row and field objects can be temporary.
+
+```c++
+const auto rows = connection->execute( "SELECT 'Ada'::text" );
+const auto name = rows[ 0 ][ 0 ].view();  // Borrows three bytes from rows.
+```
+
+## Field Data Conversion
+
+`field::as<T>() const` returns `T`. It requires a [query result conversion](Result-Type-Conversion.md#checking-conversion-support) that consumes one column.
+Examples include `std::string`, `int` and borrowed `const char*`.
+`field.optional<T>()` calls `field.as<std::optional<T>>()`. It requires a valid optional conversion for this source and **both `T` and `std::optional<T>` must consume one column**.
+A custom optional that consumes two columns can work on a row while the field overload is unavailable. See the [compile-time checks](../test/unit/result_type.cpp).
+
+The [optional result requirements](Result-Type-Conversion.md#optional-result-requirements) apply to both fields and rows.
+
+## Row Data Conversion
+
+`row.as<T>()` converts the entire row or slice. `row.get<T>(column)` starts at the given column and reads as many columns as `T` consumes.
+The [conversion traits](Result-Type-Conversion.md#checking-conversion-support) determine which types you can read.
+
+`row.optional<T>()`, `row.pair<T, U>()` and `row.tuple<Ts...>()` require the corresponding optional, pair or tuple to be a valid result type.
+The same applies to field optionals, result pairs and tuples, and the tuple produced by [multi-argument iteration](#typed-iteration).
+The [pair and tuple shortcuts](Result-Type-Conversion.md#stdpair-t-u-) preserve top-level `const` and `volatile` on value elements and reject reference elements.
+An empty tuple is unsupported. A value that cannot be copied or moved can still work with `as<T>()` even when it cannot be stored in a wrapper.
+
+`result.optional<T>()` handles [zero or one row](#expected-rows-and-columns) and constructs the optional from the converted `T`.
+The [row and field helpers](Result-Type-Conversion.md#optional-result-requirements) use the registered conversion for `std::optional<T>`, which can support additional types.
+
+## Container conversions
+
+`result.as_container<C>()` converts each row to `C::value_type` and inserts it into a new container.
+`vector<T>()` and `map<K, V>()` are shortcuts for `as_container<std::vector<T>>()` and `as_container<std::map<K, V>>()`.
+Both shortcuts forward all template arguments to the container type, including custom comparators and allocators where applicable.
+To filter or transform rows before storing them, see [collecting a view with `std::ranges::to`](#collecting-a-view-with-stdrangesto).
+
+The shortcuts check the element, key and mapped types before instantiating the standard container.
+
+* `vector<T>()` requires a complete, non-abstract object type without top-level `const` or `volatile`. For example, `rows.vector< const char* >()` can borrow text from a [named result](#temporary-results-and-borrowing).
+* `map<K, V>()` requires complete, non-abstract object types for `K` and `V`. A custom conversion for the entire `std::pair< const K, V >` also allows a reference as `V`.
+  The [built-in pair conversion](Result-Type-Conversion.md#stdpair-t-u-) rejects references. A custom conversion can supply the pair even when the key or mapped value has no separate conversion.
+
+In generic code, use a dependent `requires` expression to check whether a shortcut accepts an element type.
+When using `as_container<C>()` directly, supply a valid container type. Invalid allocator or comparator arguments can still cause compilation errors with either API.
+
+```c++
+#include <array>
+#include <deque>
+
+template< typename T >
+concept query_vector = requires( const tao::pq::result& rows ) {
+   rows.vector< T >();
+};
+
+static_assert( query_vector< int > );
+static_assert( !query_vector< const int > );
+static_assert( !query_vector< int& > );
+
+template< typename C >
+concept query_container = requires( const tao::pq::result& rows ) {
+   rows.as_container< C >();
+};
+
+static_assert( query_container< std::deque< int > > );
+static_assert( !query_container< std::array< int, 3 > > );
+```
+
+The container must be default-initializable and move-constructible. For ordinary results, taoPQ calls `reserve()` with the row count when available.
+For each row, taoPQ passes the freshly converted value directly to the container.
+
+* For `std::vector` and `std::deque`, including those with custom allocators, taoPQ calls `c.push_back( value )`. This preserves row order and duplicates.
+  Elements need not be assignable. For example, you can collect `std::pair< const int, std::string >` or a [registered aggregate](Aggregate-Support.md#requirements) with a const member.
+* All other containers must support `c.insert( c.end(), value )`. taoPQ calls `insert()` even when the container also has `push_back()`. It ignores the return value of `insert()`.
+
+`std::array` has no insertion operation and `std::forward_list` uses `insert_after()`, so neither is supported.
+
+For `std::vector`, `std::deque`, `std::list` and the standard set and map families (including unordered and multi variants) with `std::allocator`, taoPQ checks that `C::value_type` can be constructed from an rvalue of that type.
+This allows an explicit move constructor or a copy constructor when overload resolution selects it.
+For a map, the check applies to `std::pair< const K, V >`. A move-only key can prevent insertion even when a row can initialize the pair.
+Use `row.as<T>()` or [`iter<T>()`](#typed-iteration) to read immovable values directly.
+
+A custom container can consume the converted value directly, and a different allocator can supply its own construction rules.
+Your container and element types must meet any requirements inside the implementation of the operations, including allocator construction, comparison and hashing.
+The constraints cannot verify all of these requirements.
+
+The caller owns the returned container. Borrowed elements still refer to the original result, so keep it alive and follow the [rules for temporary results](#temporary-results-and-borrowing).
+
+## Ranges and views
 
 Include `<ranges>` for standard view adaptors and `<algorithm>` for range algorithms.
 Choose a range according to what you want to traverse and how long you need the data.
@@ -554,9 +469,6 @@ for( const auto& item : widgets ) {
 }
 ```
 
-**Migration.** Earlier versions copied or moved the referenced object on dereference. A mutable reference now lets you modify the original object, and moving from an rvalue reference can consume it.
-If you relied on a copy, use `for( auto item : widgets )` for a copyable widget. The view does not cache the conversion or extend the object's lifetime.
-
 ### Collecting a view with `std::ranges::to`
 
 Use C++23 `std::ranges::to` to collect the output of a range pipeline. Include `<ranges>` and `<vector>`.
@@ -578,41 +490,9 @@ For [COPY streams](Bulk-Transfer.md#range-adaptors-and-copy-consumption), borrow
 If your standard library lacks `std::ranges::to`, iterate over the filtered view and call `push_back()` for each ID.
 To collect every ID directly, use `rows.vector<int>()`.
 
-### Basics
+## Prepared Statement Parameters
 
-You can query the container's size, i.e. the number of rows it contains, by calling the `size()`-method.
-The `empty()`-method returns whether the container has zero rows.
-The row count is independent of the column count. For example, `SELECT FROM generate_series(1, 3)` returns three rows, each with an empty field range.
-
-```c++
-bool tao::pq::result::empty() const noexcept;
-auto tao::pq::result::size() const noexcept -> std::size_t;
-```
-
-The number of columns, column order, and the column name is the same for all rows of a result set.
-You can query the number of columns by calling the `columns()`-method.
-The column name can be retrieved using the `name()`-method, and the column index using the `index()`-method.
-Column names passed to `result::index()`, `row::index()`, `row::at()` and `row::operator[]` follow the [text argument rules](Statement.md#text-arguments).
-Invalid text throws `std::invalid_argument`. A valid name that cannot be found throws `std::out_of_range`.
-
-```c++
-auto tao::pq::result::columns() const -> std::size_t;
-auto tao::pq::result::name( std::size_t column ) const -> std::string;
-template< tao::pq::text_type T >
-auto tao::pq::result::index( T&& name ) const -> std::size_t;
-```
-
-Direct access to the data is provided by the `is_null()`- and `get()`-methods.
-`get()` borrows the zero-terminated text from the result and throws `tao::pq::conversion_error` for SQL NULL.
-
-```c++
-bool tao::pq::result::is_null( std::size_t row, std::size_t column ) const;
-auto tao::pq::result::get( std::size_t row, std::size_t column ) const& -> const char*;
-```
-
-### Prepared Statement Parameters
-
-On a result from [`connection::describe()`](Connection.md#describing-prepared-statements), `parameters()` returns the number of input parameters.
+On a result from [`connection::describe()`](Prepared-Statements.md#describing-prepared-statements), `parameters()` returns the number of input parameters.
 `parameter_type(i)` returns the [PostgreSQL type OID](#postgresql-type-oids) resolved by the server, including types inferred from the SQL and user-defined types.
 Indices start at zero, so `parameter_type(0)` describes `$1`. An index greater than or equal to `parameters()` throws `std::out_of_range`.
 
@@ -620,7 +500,7 @@ A successful description has status `result_status::command_ok`, size zero and n
 Use [column metadata](#column-metadata) to inspect the expected output independently of the input parameters.
 On ordinary execution results, `parameters()` returns zero even if the command used parameters. Only a description supplies input metadata.
 
-### Column Metadata
+## Column Metadata
 
 Inspect [libpq column metadata](https://www.postgresql.org/docs/17/libpq-exec.html#LIBPQ-EXEC-SELECT-INFO) directly on a result, even when it has no rows.
 The same accessors work on rows and fields. They return values, perform no catalog queries and do not affect type conversion.
@@ -641,7 +521,7 @@ const auto source = rows.table( 0 );  // OID of users for a direct table referen
 const auto derived = rows.table( 1 );  // tao::pq::oid::invalid
 ```
 
-### PostgreSQL Type OIDs
+## PostgreSQL Type OIDs
 
 `tao::pq::oid` represents a PostgreSQL object identifier. Compare the value returned by `type()` with the built-in type names in [`oid.hpp`](../include/tao/pq/oid.hpp).
 The same C++ type also represents table and [large object](Large-Object.md) identifiers. Only interpret the named type constants when inspecting a type OID.
@@ -712,7 +592,7 @@ The presence of a type constant does not imply a built-in C++ conversion for tha
 The enumeration is open-ended. Other built-in types, extensions and user-defined types can have unnamed OIDs.
 Handle these in the `default` branch of a `switch`, and use `std::to_underlying()` to obtain the numeric value.
 
-#### Built-in array and element types
+### Built-in array and element types
 
 Use `builtin_array_type()` to find the array OID for an element type and `builtin_element_type()` to go in the opposite direction.
 Both functions are available in `<tao/pq/oid.hpp>` and `<tao/pq.hpp>`. They take and return OIDs by value, never allocate and never contact the server.
@@ -734,278 +614,9 @@ Both functions return `oid::invalid` for `oid::invalid` and any OID outside the 
 For extension or user-defined types, consult [`pg_catalog.pg_type`](https://www.postgresql.org/docs/current/catalog-pg-type.html) on the server.
 taoPQ uses `builtin_array_type()` to [type array parameters](Parameter-Type-Conversion.md#array-parameter-types) when the scalar traits supply a known compile-time OID.
 
-### Row Access
+## Related pages
 
-You can iterate over the container's elements, the rows, with the usual methods.
-This is what the `begin()`- and `end()`-methods are for, also allowing for the convenient use of [range-based for loops➚](https://en.cppreference.com/w/cpp/language/range-for).
-
-```c++
-auto tao::pq::result::begin() const& noexcept -> tao::pq::result::const_iterator;
-auto tao::pq::result::end() const& noexcept -> tao::pq::result::const_iterator;
-```
-
-The identical `cbegin()`- and `cend()`-methods are provided for completeness.
-
-Here's an example of how to iterate all rows:
-
-```c++
-const tao::pq::result result = ...;
-for( const auto& row : result ) {
-   // use row to access your data
-}
-```
-
-or more traditionally:
-
-```c++
-const tao::pq::result result = ...;
-for( auto it = std::begin( result ); it != std::end( result ); ++it ) {
-   // use *it to access your row's data
-}
-```
-
-Alternatively, you can use an index to access the rows.
-
-```c++
-const tao::pq::result result = ...;
-for( std::size_t i = 0; i < result.size(); ++i ) {
-   // use result[ i ] or result.at( i ) to access your row's data
-}
-```
-
-This is enabled by the accessors `at()` and `operator[]`.
-
-```c++
-auto tao::pq::result::at( std::size_t index ) const& -> tao::pq::row;
-auto tao::pq::result::operator[]( std::size_t index ) const& noexcept -> tao::pq::row;
-```
-
-More conversion methods will be discussed later, after we have covered the basics for rows and fields.
-
-### Field Access
-
-Given a row, you can query information about the fields with the same methods as for the result itself.
-
-```c++
-auto tao::pq::row::columns() const -> std::size_t;
-auto tao::pq::row::name( std::size_t column ) const -> std::string;
-template< tao::pq::text_type T >
-auto tao::pq::row::index( T&& name ) const -> std::size_t;
-```
-
-Direct access to the data is provided by the `is_null()`- and `get()`-methods.
-`get()` returns a non-null pointer into the result or throws `tao::pq::conversion_error` for SQL NULL, just like [COPY row access](Bulk-Transfer.md#sql-null-and-field-text).
-
-```c++
-bool tao::pq::row::is_null( std::size_t column ) const;
-auto tao::pq::row::get( std::size_t column ) const -> const char*;
-```
-
-You can iterate over the row's elements, the fields, with the usual methods.
-This is what the `begin()`- and `end()`-methods are for, also allowing for the convenient use of [range-based for loops➚](https://en.cppreference.com/w/cpp/language/range-for).
-
-```c++
-auto tao::pq::row::begin() const -> tao::pq::row::const_iterator;
-auto tao::pq::row::end() const -> tao::pq::row::const_iterator;
-```
-
-The identical `cbegin()`- and `cend()`-methods are provided for completeness.
-
-Here's an example of how to iterate all fields:
-
-```c++
-const tao::pq::result result = ...;
-for( const auto& row : result ) {
-   for( const auto& field : row ) {
-      // use field to access your data
-   }
-}
-```
-
-or more traditionally:
-
-```c++
-const tao::pq::result result = ...;
-for( auto it = std::begin( result ); it != std::end( result ); ++it ) {
-   for( auto jt = std::begin( *it ); jt != std::end( *it ); ++jt ) {
-      // use *jt to access your field's data
-   }
-}
-```
-
-Alternatively, you can use an index to access the fields.
-
-```c++
-const tao::pq::result result = ...;
-for( std::size_t i = 0; i < result.size(); ++i ) {
-   for( std::size_t j = 0; j < result[ i ].columns(); ++j ) {
-      // use result[ i ][ j ] or result.at( i ).at( j ) to access your field's data
-   }
-}
-```
-
-This is enabled by the accessors `at()` and `operator[]`.
-
-```c++
-auto tao::pq::row::at( std::size_t index ) const -> tao::pq::field;
-auto tao::pq::row::operator[]( std::size_t index ) const noexcept -> tao::pq::field;
-
-template< tao::pq::text_type T >
-auto tao::pq::row::at( T&& name ) const -> tao::pq::field;
-
-template< tao::pq::text_type T >
-auto tao::pq::row::operator[]( T&& name ) const -> tao::pq::field;
-```
-
-For example, `row[ 0 ]` selects the first column and `row[ "email" ]` looks up the column named `email`.
-The name is needed only during lookup. The resulting field still borrows its data from the result.
-
-More conversion methods will be discussed later, after we have covered the basics for fields.
-
-### Fields
-
-You can query a field's name by calling the `name()`-method.
-
-```c++
-auto tao::pq::field::name() const -> std::string;
-```
-
-The SQL NULL sentinel `tao::pq::null` has type `const tao::pq::null_t`. Both result and COPY fields support the following comparisons.
-C++ supplies the reversed and negated forms from the member `operator==`.
-
-```c++
-field == tao::pq::null
-tao::pq::null == field
-field != tao::pq::null
-tao::pq::null != field
-```
-
-A field also exposes [column metadata](#column-metadata) and the raw text returned by libpq.
-
-```c++
-bool tao::pq::field::is_null() const;
-auto tao::pq::field::size() const -> std::size_t;
-auto tao::pq::field::view() const -> std::string_view;
-auto tao::pq::field::get() const -> const char*;
-```
-
-`size()` counts bytes excluding the terminating NUL. For `bytea` it measures the returned text representation before decoding.
-Both SQL NULL and empty text have size zero. Use `is_null()` to distinguish them. For SQL NULL, `view()` and `get()` throw `tao::pq::conversion_error`.
-
-`view()` uses the length supplied by libpq and borrows the same storage as `get()`. Keep the [result alive](#temporary-results-and-borrowing) while using either value. The row and field objects can be temporary.
-
-```c++
-const auto rows = connection->execute( "SELECT 'Ada'::text" );
-const auto name = rows[ 0 ][ 0 ].view();  // Borrows three bytes from rows.
-```
-
-## Field Data Conversion
-
-A field can be converted to any data type `T` that is a single field wide,
-meaning that `tao::pq::result_traits_size< T >` yields 1.
-This is the case for `const char*`, `std::string`, `int`, etc.
-
-To convert a field to the data type you want, you can use the `as()`-method.
-
-```c++
-template< typename T >
-auto tao::pq::field::as() const -> T;
-```
-
-The conversion is handled by the `tao::pq::result_traits` class template, which is documented in the [result type conversion](Result-Type-Conversion.md) chapter.
-
-`field.optional<T>()` is shorthand for `field.as<std::optional<T>>()` when `T` and `std::optional<T>` each consume one column.
-The [optional result requirements](Result-Type-Conversion.md#optional-result-requirements) apply to both fields and rows.
-
-## Row Data Conversion
-
-`row.as<T>()` converts the entire row or slice. `row.get<T>(column)` starts at the given column and reads as many columns as `T` consumes.
-The [conversion traits](Result-Type-Conversion.md#checking-conversion-support) determine which types you can read.
-
-`row.optional<T>()`, `row.pair<T, U>()` and `row.tuple<Ts...>()` require the corresponding optional, pair or tuple to be a valid result type.
-The same applies to field optionals, result pairs and tuples, and the tuple produced by [multi-argument iteration](#typed-iteration).
-The [pair and tuple shortcuts](Result-Type-Conversion.md#stdpair-t-u-) preserve top-level `const` and `volatile` on value elements and reject reference elements.
-An empty tuple is unsupported. A value that cannot be copied or moved may still work with `as<T>()` even when it cannot be stored in a wrapper.
-
-`result.optional<T>()` handles [zero or one row](#expected-rows-and-columns) and constructs the optional from the converted `T`.
-The [row and field helpers](Result-Type-Conversion.md#optional-result-requirements) use the registered conversion for `std::optional<T>`, which can support additional types.
-
-## Container conversions
-
-`result.as_container<C>()` converts each row to `C::value_type` and inserts it into a new container.
-`vector<T>()` and `map<K, V>()` are shortcuts for `as_container<std::vector<T>>()` and `as_container<std::map<K, V>>()`.
-Both shortcuts forward all template arguments to the container type, including custom comparators and allocators where applicable.
-To filter or transform rows before storing them, see [collecting a view with `std::ranges::to`](#collecting-a-view-with-stdrangesto).
-
-The shortcuts check the element, key and mapped types before instantiating the standard container.
-
-* `vector<T>()` requires a complete, non-abstract object type without top-level `const` or `volatile`. For example, `rows.vector< const char* >()` can borrow text from a [named result](#temporary-results-and-borrowing).
-* `map<K, V>()` requires complete, non-abstract object types for `K` and `V`. A custom conversion for the entire `std::pair< const K, V >` also allows a reference as `V`.
-  The [built-in pair conversion](Result-Type-Conversion.md#stdpair-t-u-) rejects references. A custom conversion can supply the pair even when the key or mapped value has no separate conversion.
-
-In generic code, use a dependent `requires` expression to check whether a shortcut accepts an element type.
-When using `as_container<C>()` directly, supply a valid container type. Invalid allocator or comparator arguments can still cause compilation errors with either API.
-
-```c++
-#include <array>
-#include <deque>
-
-template< typename T >
-concept query_vector = requires( const tao::pq::result& rows ) {
-   rows.vector< T >();
-};
-
-static_assert( query_vector< int > );
-static_assert( !query_vector< const int > );
-static_assert( !query_vector< int& > );
-
-template< typename C >
-concept query_container = requires( const tao::pq::result& rows ) {
-   rows.as_container< C >();
-};
-
-static_assert( query_container< std::deque< int > > );
-static_assert( !query_container< std::array< int, 3 > > );
-```
-
-The container must be default-initializable and move-constructible. For ordinary results, taoPQ calls `reserve()` with the row count when available.
-For each row, taoPQ passes the freshly converted value directly to the container.
-
-* For `std::vector` and `std::deque`, including those with custom allocators, taoPQ calls `c.push_back( value )`. This preserves row order and duplicates.
-  Elements need not be assignable. For example, you can collect `std::pair< const int, std::string >` or a [registered aggregate](Aggregate-Support.md#requirements) with a const member.
-* All other containers must support `c.insert( c.end(), value )`. taoPQ calls `insert()` even when the container also has `push_back()`. It ignores the return value of `insert()`.
-
-`std::array` has no insertion operation and `std::forward_list` uses `insert_after()`, so neither is supported.
-
-For `std::vector`, `std::deque`, `std::list` and the standard set and map families (including unordered and multi variants) with `std::allocator`, taoPQ checks that `C::value_type` can be constructed from an rvalue of that type.
-This allows an explicit move constructor or a copy constructor when overload resolution selects it.
-For a map, the check applies to `std::pair< const K, V >`. A move-only key can prevent insertion even when a row can initialize the pair.
-Use `row.as<T>()` or [`iter<T>()`](#typed-iteration) to read immovable values directly.
-
-A custom container can consume the converted value directly, and a different allocator can supply its own construction rules.
-Your container and element types must meet any requirements inside the implementation of the operations, including allocator construction, comparison and hashing.
-The constraints cannot verify all of these requirements.
-
-The caller owns the returned container. Borrowed elements still refer to the original result, so keep it alive and follow the [rules for temporary results](#temporary-results-and-borrowing).
-
-### Migrating container conversions
-
-The following shortcuts have been removed from both `result` and the blocking [`table_reader`](Bulk-Transfer.md).
-Include the standard header for your container and pass its full type to `as_container()`. Keep any additional template arguments inside the container type.
-
-| Removed call | Replacement | Header |
-| --- | --- | --- |
-| `r.list<T>()` | `r.as_container<std::list<T>>()` | `<list>` |
-| `r.set<T>()` | `r.as_container<std::set<T>>()` | `<set>` |
-| `r.multiset<T>()` | `r.as_container<std::multiset<T>>()` | `<set>` |
-| `r.unordered_set<T>()` | `r.as_container<std::unordered_set<T>>()` | `<unordered_set>` |
-| `r.unordered_multiset<T>()` | `r.as_container<std::unordered_multiset<T>>()` | `<unordered_set>` |
-| `r.multimap<K, V>()` | `r.as_container<std::multimap<K, V>>()` | `<map>` |
-| `r.unordered_map<K, V>()` | `r.as_container<std::unordered_map<K, V>>()` | `<unordered_map>` |
-| `r.unordered_multimap<K, V>()` | `r.as_container<std::unordered_multimap<K, V>>()` | `<unordered_map>` |
-
-Using the same container preserves its ordering and duplicate handling. For example, `std::multimap` retains every row with the same key, while `map()` keeps only the first.
-These changes apply to collecting rows. [PostgreSQL array conversion](Result-Type-Conversion.md) with `as<T>()` is unchanged.
+- <a name="migrating-container-conversions"></a>[Migrating container conversions](Migration.md#migrating-container-conversions)
 
 ---
 

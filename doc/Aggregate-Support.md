@@ -1,5 +1,7 @@
 # Aggregate Support
 
+[Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
+
 taoPQ allows the direct use of "simple" aggregates as parameters and result types.
 
 ## Requirements
@@ -114,13 +116,12 @@ For query rows, keep the result alive and unchanged. For COPY, use borrowed memb
 
 ## Example
 
-The following is a short, but complete example of how to use aggregates with taoPQ:
+Use the [tutorial database and build](Getting-Started.md#build-and-run).
+Build `taopq_example_aggregate_users` and run `ctest --preset dev -R '^aggregate_users$' -V`.
+The [complete example](../example/aggregate_users/main.cpp) registers one type for both directions.
 
+<!-- source: example/aggregate_users/main.cpp -->
 ```c++
-#include <iostream>
-#include <tao/pq.hpp>
-
-// an aggregate
 struct user
 {
    std::string name;
@@ -130,27 +131,24 @@ struct user
 
 template<>
 inline constexpr bool tao::pq::is_aggregate< user > = true;
+```
 
-int main()
-{
-   // open a connection to the database
-   const auto conn = tao::pq::connection::create( "dbname=template1" );
+Each `user` expands into three parameters in member order.
+The temporary table belongs to this connection. The query returns the same three columns in the same order.
 
-   // execute statements
-   conn->execute( "DROP TABLE IF EXISTS users" );
-   conn->execute( "CREATE TABLE users ( name TEXT PRIMARY KEY, age INTEGER NOT NULL, planet TEXT NOT NULL )" );
+<!-- source: example/aggregate_users/main.cpp -->
+```c++
+const auto conn = tao::pq::connection::create( connection_info() );
+conn->execute( "CREATE TEMP TABLE users (name text PRIMARY KEY, age integer NOT NULL, planet text NOT NULL)" );
 
-   // prepare statements
-   const auto insert_user = conn->prepare( "insert_user", "INSERT INTO users ( name, age, planet ) VALUES ( $1, $2, $3 )" );
+const auto insert = conn->prepare( "insert_user", "INSERT INTO users VALUES ($1, $2, $3)" );
+conn->execute( insert, user{ "Ada", 36, "Earth" } ).expect_rows_affected( 1 );
+conn->execute( insert, user{ "Grace", 85, "Earth" } ).expect_rows_affected( 1 );
 
-   // execute previously prepared statements
-   conn->execute( insert_user, user{ "R. Daneel Olivaw", 19230, "Earth" } );
-   conn->execute( insert_user, user{ "R. Giskard Reventlov", 42, "Aurora" } );
-
-   // query and convert data
-   for( const user u : conn->execute( "SELECT name, age, planet FROM users" ) ) {
-      std::cout << u.name << " from " << u.planet << " was " << u.age << " years old.\n";
-   }
+const auto rows = conn->execute( "SELECT name, age, planet FROM users ORDER BY name" );
+rows.expect_rows( 2 );
+for( const user u : rows ) {
+   std::cout << u.name << " from " << u.planet << " was " << u.age << " years old.\n";
 }
 ```
 

@@ -25,7 +25,7 @@ namespace
 
       const auto insert_user = conn->prepare( "insert_user", "INSERT INTO tao_single_row_mode ( name, age ) VALUES ( $1, $2 )" );
       const auto select_users = conn->prepare( "select_users", "SELECT name, age FROM tao_single_row_mode" );
-      conn->execute( insert_user, "Daniel", 42 );
+      conn->execute( insert_user, "Morgan", 42 );
       conn->execute( insert_user, "Tom", 41 );
       conn->execute( insert_user, "Jerry", 29 );
 

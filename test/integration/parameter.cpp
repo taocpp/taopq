@@ -592,12 +592,12 @@ namespace
       }
 
       {
-         std::string text = "Daniel";
+         std::string text = "Morgan";
          const char* c_string = text.c_str();
          const tao::pq::parameter params( text, c_string, std::string_view( text ).substr( 1, 3 ) );
          text[ 0 ] = 'X';
          text[ 1 ] = 'Y';
-         const auto sql = "SELECT $1 = 'Daniel' AND $2::text = 'Daniel' AND $3 = 'ani'";
+         const auto sql = "SELECT $1 = 'Morgan' AND $2::text = 'Morgan' AND $3 = 'org'";
          TEST_ASSERT( conn->execute( sql, params ).as< bool >() );
          text.assign( 4096, 'z' );
          TEST_ASSERT( conn->execute( sql, params ).as< bool >() );
@@ -757,7 +757,7 @@ namespace
 
          // execute previously prepared statements
          {
-            tao::pq::parameter p( "Daniel", 42 );
+            tao::pq::parameter p( "Morgan", 42 );
             tr->execute( insert_user, p );
             p.reset();
             p.bind( "Tom" );

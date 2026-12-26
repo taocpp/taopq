@@ -35,6 +35,38 @@ namespace
       }
    }
 
+   auto collect_notices( tao::pq::connection& c, const std::string& sql ) -> std::vector< tao::pq::notice >
+   {
+      std::vector< tao::pq::notice > messages;
+      c.set_notice_handler( [ &messages ]( const tao::pq::notice& n ) { messages.push_back( n ); } );
+      try {
+         c.execute( sql );
+      }
+      catch( ... ) {
+         c.reset_notice_handler();
+         throw;
+      }
+      c.reset_notice_handler();
+      if( auto failure = c.take_notice_exception() ) {
+         std::rethrow_exception( failure );
+      }
+      return messages;
+   }
+
+   void check_collection( connection& c )
+   {
+      try {
+         (void)collect_notices( c, "SELECT 1 / 0" );
+         TEST_FAILED;
+      }
+      catch( const division_by_zero& ) {
+      }
+      TEST_ASSERT( !c.notice_handler() );
+      const auto messages = collect_notices( c, emit );
+      TEST_ASSERT( !c.notice_handler() && messages.size() == 1 );
+      TEST_ASSERT( messages.front().diagnostics.message_primary == "first" );
+   }
+
    void check_diagnostics( const std::string& info )
    {
       std::vector< notice > received;
@@ -310,6 +342,7 @@ namespace
       check_handlers( info );
       const auto c = connection::create( info );
       c->execute( "SET client_min_messages = notice" );
+      check_collection( *c );
       check_exceptions( *c );
       check_operations( *c );
       check_receiver_restoration( *c );

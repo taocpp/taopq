@@ -1024,7 +1024,7 @@ namespace
             const auto result = tr->execute( insert_user, name, age );
             std::cout << std::format( "  rows_affected={}", result.rows_affected() ) << '\n';
          };
-         insert( "Daniel", 42 );
+         insert( "Morgan", 42 );
          insert( "Tom", 41 );
          insert( "Jerry", 29 );
 

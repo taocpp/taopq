@@ -1,0 +1,14 @@
+name: Documentation
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  manual:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check links, navigation and tested excerpts
+        run: python3 test/check_docs.py

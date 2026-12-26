@@ -1,5 +1,7 @@
 # Error Handling
 
+[Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
+
 ## Choosing an exception handler
 
 `tao::pq::error` is the common base of taoPQ's operational exception types.
@@ -14,13 +16,14 @@ Choose a more specific handler when your application can respond to that failure
 | Connection establishment fails without a SQLSTATE | `tao::pq::connection_error` |
 | libpq reports a failed flush or input read without a retained server error | [`tao::pq::connection_error`](#transport-failures) |
 | PostgreSQL reports SQLSTATE class `08` | `tao::pq::connection_exception` |
-| PostgreSQL reports [query cancellation](Connection.md#query-cancellation) (SQLSTATE `57014`) | `tao::pq::query_canceled` on the thread processing the result, except during [COPY writer abort](Bulk-Transfer.md#aborting-copy-and-handling-errors), which accepts any `57014` |
+| PostgreSQL reports [query cancellation](Cancellation.md#query-cancellation) (SQLSTATE `57014`) | `tao::pq::query_canceled` on the thread processing the result, except during [COPY writer abort](Bulk-Transfer.md#aborting-copy-and-handling-errors), which accepts any `57014` |
 | Native cancellation request fails | `tao::pq::error` on the thread sending the request |
 | Any SQLSTATE exception, including class `08` | `tao::pq::sql_error` |
 | Unexpected row or column count during conversion or a count mismatch in an [explicit result assertion](Result.md#explicit-result-assertions) | [`tao::pq::result_error`](#result-errors) |
 | Invalid field value or unexpected SQL NULL | [`tao::pq::conversion_error`](#result-errors) |
 | The default polling function reports a network failure | `tao::pq::network_error` |
-| The operation reaches its polling or absolute deadline | `tao::pq::timeout_reached` |
+| A wait or absolute deadline expires outside commit | [`tao::pq::timeout_reached`](Timeouts.md#errors-and-recovery) |
+| The server confirms rollback with the `ROLLBACK` command tag at commit | [`tao::pq::commit_rolled_back`](#transaction-outcomes) |
 | A bounded pool has no available capacity | [`tao::pq::pool_exhausted`](#pool-exhaustion) |
 | Other operational failure, including a libpq error result without a usable SQLSTATE | `tao::pq::error` |
 | The outcome of a commit is uncertain | [`tao::pq::transaction_outcome_unknown`](#taopqtransaction_outcome_unknown) |
@@ -69,21 +72,17 @@ taoPQ uses standard exceptions for errors it detects in arguments and API usage.
 
 | Exception | Examples |
 |---|---|
-| `std::invalid_argument` | Invalid [text argument](Statement.md#text-arguments), [notification channel name](Connection.md#channel-names) or prepared statement name, non-ASCII `char` parameter, unterminated character array, embedded NUL in a text parameter or connection string, invalid pool limits, zero-width slice or wrong number of columns in a [typed COPY insert](Bulk-Transfer.md#writing-rows) |
+| `std::invalid_argument` | Invalid [text argument](Statement.md#text-arguments), [notification channel name](Notifications.md#channel-names) or prepared statement name, non-ASCII `char` parameter, unterminated character array, embedded NUL in a text parameter or connection string, invalid pool limits, zero-width slice or wrong number of columns in a [typed COPY insert](Bulk-Transfer.md#writing-rows) |
 | `std::length_error` | Excessive parameter count, oversized parameter or negative binary parameter length |
 | `std::out_of_range` | Invalid index passed to `at()`, unknown column name or slice outside the row |
-| `std::logic_error` | Using a moved-from, consumed or expired [cancellation handle](Connection.md#query-cancellation), recursive binding or replacement with arguments on a [dynamic parameter list](Statement.md#dynamic-parameters), incorrect transaction order, invalid [transaction start state](Transaction.md#construction-and-failure-guarantees), committing with pending results or an aborted savepoint, starting COPY in pipeline mode, recursively advancing or cancelling a [COPY reader](Bulk-Transfer.md#reader-callbacks), accessing a [COPY row](Bulk-Transfer.md#row-access-and-bounds) when none is available, inserting into a finished writer or using typed reads or writes during binary COPY |
+| `std::logic_error` | Using a moved-from, consumed or expired [cancellation handle](Cancellation.md#query-cancellation), recursive binding or replacement with arguments on a [dynamic parameter list](Statement.md#dynamic-parameters), incorrect transaction order, invalid [transaction start state](Transaction.md#construction-and-failure-guarantees), committing with pending results or an aborted savepoint, starting COPY in pipeline mode, recursively advancing or cancelling a [COPY reader](Bulk-Transfer.md#reader-callbacks), accessing a [COPY row](Bulk-Transfer.md#row-access-and-bounds) when none is available, inserting into a finished writer or using typed reads or writes during binary COPY |
 
-**Migration.** Pending results now cause `std::logic_error` when they prevent another command, prepared statement management or a pipeline mode change. Keep the owner alive and finish reading the response. For premature pipeline exit, queue any missing synchronization point and consume all results and markers before retrying.
+Pending results throw `std::logic_error` when they prevent another command, prepared statement management or a pipeline mode change. Keep the owner alive and finish reading the response.
 Reading without a pending result, selecting a streaming mode without a pending query, using typed binary COPY reads and accessing large objects in an aborted transaction also raise `std::logic_error`.
 Nonpositive chunk sizes raise `std::invalid_argument` and oversized large object transfers raise `std::length_error`.
 
-These local errors previously raised exceptions derived from `tao::pq::error`. Handlers for `tao::pq::error` or `std::runtime_error` no longer catch them, and standard exceptions have no `location()`.
-Catch `std::invalid_argument`, `std::length_error` and `std::out_of_range` before their base `std::logic_error` if you need to distinguish them.
-A missing connection socket now raises `tao::pq::connection_error`, which remains catchable as `tao::pq::error`.
-
-Conflicting [pipeline ownership](Transaction.md#pipeline-ownership) and attempts to consume a synchronization marker before it is due throw `std::logic_error`.
-This includes calling `consume_sync()` without queuing a marker, which previously threw `tao::pq::error`. Pending results remain available.
+Conflicting [pipeline ownership](Pipeline.md#pipeline-ownership) and attempts to consume a synchronization marker before it is due throw `std::logic_error`.
+Calling `consume_sync()` without queuing a marker leaves pending results available.
 
 Allocation failures such as `std::bad_alloc` normally propagate unchanged. Cleanup paths that cannot throw handle failures locally. For example, a pool discards a returned connection if it cannot allocate storage for it.
 
@@ -98,13 +97,13 @@ A failure while binding parameters occurs before the statement is sent. A result
 | [Pool initialization](Connection-Pool.md#initializing-new-connections) | The pool discards the candidate and rethrows the original exception. |
 | [Pool validation](Connection-Pool.md#custom-validation) | The pool rejects the connection. A rejected new or reinitialized connection causes `tao::pq::error`. |
 | [Pool maintenance notification](Connection-Pool.md#maintenance-notifications) | The pool reports the failure through logging and preserves the operation's outcome. |
-| [Logging](Connection.md#logging) | taoPQ suppresses the callback exception and continues the operation. |
-| [Server notice capture or handler](Connection.md#server-notices-and-warnings) | The connection saves the first failure for `take_notice_exception()`. A warning alone does not throw a SQL exception. |
-| [Notification handler](Connection.md#notification-framework) | Explicit delivery propagates immediately. Automatic delivery saves the first failure for `take_notification_exception()`. |
+| [Logging](Logging.md#logging) | taoPQ suppresses the callback exception and continues the operation. |
+| [Server notice capture or handler](Notifications.md#server-notices-and-warnings) | The connection saves the first failure for `take_notice_exception()`. A warning alone does not throw a SQL exception. |
+| [Notification handler](Notifications.md#notification-framework) | Explicit delivery propagates immediately. Automatic delivery saves the first failure for `take_notification_exception()`. |
 | Custom polling | The exception normally propagates. During [commit](#taopqtransaction_outcome_unknown), an uncertain outcome nests the original exception. Cleanup after a confirmed outcome preserves that outcome. |
-| [Destructor cleanup](Connection.md#failure-and-cleanup-events) | Cleanup failures are suppressed and can be observed through the corresponding logging callbacks. |
+| [Destructor cleanup](Logging.md#failure-and-cleanup-events) | Cleanup failures are suppressed and can be observed through the corresponding logging callbacks. |
 
-A [prohibited operation from a callback](Connection.md#callback-reentrancy), including replacement of an executing polling function, throws `std::logic_error` inside that callback.
+A [prohibited operation from a callback](Callbacks.md#callback-reentrancy), including replacement of an executing polling function, throws `std::logic_error` inside that callback.
 These rules apply to the operation in which the exception occurs. For example, a conversion failure inside pool initialization reaches the caller, while one inside a logging callback is suppressed.
 
 ## Operational failures
@@ -116,11 +115,10 @@ Catch `tao::pq::error` after any more specific handlers. taoPQ throws this base 
 * A statement that returns ordinary rows when a COPY operation was expected, or an unexpected `COPY TO STDOUT`.
 * [Large object](Large-Object.md) operation failures and short writes.
 
-These failures previously threw `std::runtime_error` directly. Existing handlers for `std::runtime_error` still catch them because `tao::pq::error` derives from it.
-The message is available through `what()`. [Error verbosity and context](Connection.md#error-verbosity-and-context) control libpq formatting without changing structured diagnostic fields. Only `tao::pq::sql_error` and its subclasses carry a SQLSTATE.
+The message is available through `what()`. [Error verbosity and context](Session.md#error-verbosity-and-context) control libpq formatting without changing structured diagnostic fields. Only `tao::pq::sql_error` and its subclasses carry a SQLSTATE.
 
-Failures reported by libpq while escaping a notification channel identifier or computing a password now throw `tao::pq::error` with libpq's message. Update handlers that previously caught `std::invalid_argument` for these operations.
-Exhausting the connection's internal savepoint identifiers also throws `tao::pq::error` (previously `std::overflow_error`).
+Failures in libpq while escaping a notification channel identifier or computing a password throw `tao::pq::error` with libpq's message.
+Exhaustion of the connection's savepoint identifiers also throws `tao::pq::error`.
 
 ## Result errors
 
@@ -149,13 +147,6 @@ catch( const tao::pq::result_error& e ) {
 These exceptions describe client-side failures and have no SQLSTATE.
 For example, converting the text returned by `SELECT 'abc'` to `int` throws `conversion_error`.
 In contrast, PostgreSQL rejects `SELECT 'abc'::integer` with `invalid_text_representation` (SQLSTATE `22P02`).
-
-### Migrating result handlers
-
-Use `result_error` for row and column count mismatches previously reported as `std::runtime_error` or `std::out_of_range`.
-Use `conversion_error` for built-in conversions that previously threw `std::invalid_argument`, `std::out_of_range`, `std::overflow_error`, `std::underflow_error` or `std::runtime_error`.
-Both types derive indirectly from `std::runtime_error`. Explicit invalid indices and slice bounds still throw `std::out_of_range`.
-Exceptions from [user-defined conversions](Result-Type-Conversion.md#conversion-errors) propagate unchanged.
 
 ## SQL errors
 
@@ -251,12 +242,12 @@ PostgreSQL can report a failure after an operation has started or after some row
 | Operation | Where to catch the exception |
 |---|---|
 | Ordinary or prepared statements | `prepare()` for synchronous preparation errors, `execute()` for synchronous execution errors |
-| [Nonblocking prepared statement management](Connection.md#nonblocking-prepared-statement-management) | The start method for validation or submission failures, `poll()` for server errors and failures reading the response |
+| [Nonblocking prepared statement management](Prepared-Statements.md#nonblocking-prepared-statement-management) | The start method for validation or submission failures, `poll()` for server errors and failures reading the response |
 | [Separate sends, streaming and pipelines](Transaction.md#statement-execution) | `get_result()` for the failing statement, even after earlier rows or chunks succeeded |
 | [COPY](Bulk-Transfer.md) | The reader or writer constructor, a read through the end of the stream, `table_writer::commit()` or a server error other than `57014` surfaced by [`table_writer::abort()`](Bulk-Transfer.md#aborting-copy-and-handling-errors) |
-| [Nonblocking COPY](Bulk-Transfer.md#nonblocking-copy) | Startup `poll()`, the final read or drain, `try_commit()` or `try_abort()` (except `57014` during abort). A pending step can still fail. |
+| [Nonblocking COPY](Nonblocking-COPY.md#nonblocking-copy) | Startup `poll()`, the final read or drain, `try_commit()` or `try_abort()` (except `57014` during abort). A pending step can still fail. |
 | [Deferred constraints](Transaction.md#committing-a-transaction) | `transaction::commit()` for an explicit commit. In autocommit mode, `execute()`, the final `get_result()` or COPY completion can report the failure |
-| [Implicit pipeline commit](Transaction.md#pipeline-mode) | `consume_sync()` or `get_result()` after the last statement result. The sync marker still needs to be consumed |
+| [Implicit pipeline commit](Pipeline.md#pipeline-mode) | `consume_sync()` or `get_result()` after the last statement result. The sync marker still needs to be consumed |
 
 A pipeline's skipped commands have status `pipeline_aborted`. Inspect the exception for the original failing command and continue consuming results through the synchronization point.
 
@@ -269,19 +260,10 @@ taoPQ maps all SQLSTATEs listed in Appendix A of [PostgreSQL 17](https://www.pos
 The exception types are available regardless of the libpq version used to build taoPQ or the server version used at runtime.
 The mapping for `72000` (`snapshot_too_old`) remains available for older servers.
 
-The following conditions now have specific exception types. All names in the table are in `tao::pq`.
-
-| SQLSTATE | Exception | Base class |
-|---|---|---|
-| `10608` | `invalid_argument_for_xquery` | `xquery_error` |
-| `22P07` | `datum_version_mismatch` | `data_exception` |
-| `2203G` | `sql_json_item_cannot_be_cast_to_target_type` | `data_exception` |
-| `25P04` | `transaction_timeout` | `invalid_transaction_state` |
-| `57P05` | `idle_session_timeout` | `operator_intervention` |
-| `58P03` | `file_name_too_long` | `system_error` |
+Look up a class, condition or exception name in the [SQLSTATE index](SQLSTATE.md).
 
 `transaction_timeout` and `idle_session_timeout` represent SQLSTATEs reported by PostgreSQL.
-A timeout detected by taoPQ's own polling deadline still throws `timeout_reached`. See [timeout exceptions and recovery](Timeouts.md#errors-and-recovery) for the corresponding SQLSTATEs and commit rules.
+A client polling timeout normally throws `timeout_reached`. During top-level commit, [confirmation determines the outcome](#transaction-outcomes). See [timeout exceptions and recovery](Timeouts.md#errors-and-recovery) for the corresponding SQLSTATEs and commit rules.
 
 ### Class of Error
 
@@ -300,31 +282,15 @@ Exception names generally follow PostgreSQL's condition names. Two mappings use 
 * `00000` (`successful_completion`) maps to `tao::pq::success`. Successful statements do not throw.
 * `39004` maps to `tao::pq::external_null_value_not_allowed` to distinguish it from `22004` (`tao::pq::null_value_not_allowed`).
 
-There are some cases in which the name can not be simply taken from that table, as they are used multiple times in different classes of errors.
-In those cases the exception class is a class template and you need to add the class of error as a template parameter.
-
-Specifically, this is necessary to distinguish the following exceptions:
-
-* `tao::pq::string_data_right_truncation< tao::pq::warning >` (SQLSTATE "01004")
-* `tao::pq::string_data_right_truncation< tao::pq::data_exception >` (SQLSTATE "22001")
-
-and these exceptions from class "sql routine exception":
-
-* `tao::pq::modifying_sql_data_not_permitted< tao::pq::sql_routine_exception >` (SQLSTATE "2F002")
-* `tao::pq::prohibited_sql_statement_attempted< tao::pq::sql_routine_exception >` (SQLSTATE "2F003")
-* `tao::pq::reading_sql_data_not_permitted< tao::pq::sql_routine_exception >` (SQLSTATE "2F004")
-
-vs these exceptions from class "external routine exception":
-
-* `tao::pq::modifying_sql_data_not_permitted< tao::pq::external_routine_exception >` (SQLSTATE "38002")
-* `tao::pq::prohibited_sql_statement_attempted< tao::pq::external_routine_exception >` (SQLSTATE "38003")
-* `tao::pq::reading_sql_data_not_permitted< tao::pq::external_routine_exception >` (SQLSTATE "38004")
+When PostgreSQL uses a condition name in several classes, the C++ name takes a class argument.
+For example, `string_data_right_truncation<warning>` represents `01004` and `string_data_right_truncation<data_exception>` represents `22001`.
+The [condition list](SQLSTATE.md#conditions) includes the specializations for SQL routines and external routines.
 
 ## Recovery
 
 After an exception, answer three questions separately.
 
-1. **Can I reuse the connection?** If taoPQ closed it, obtain another one. Otherwise finish any outstanding response or transfer. [Connection status](Connection.md#checking-status) alone cannot establish that the connection is ready for new work.
+1. **Can I reuse the connection?** If taoPQ closed it, obtain another one. Otherwise finish any outstanding response or transfer. [Connection status](Session.md#checking-status) alone cannot establish that the connection is ready for new work.
 2. **Can I continue the transaction?** A server error can leave the connection open with the database transaction in `transaction_status::error`. Roll back the current savepoint or the transaction before continuing.
 3. **Did the operation take effect?** A conversion can fail after a write succeeds. A confirmed commit stands even if cleanup closes the connection. Losing the response to an autocommit write can leave the outcome unknown.
 
@@ -346,10 +312,30 @@ The table assumes an ordinary SQL error with a complete response and successful 
 | [Explicit closure](Connection.md#closing-a-connection) or unexpected COPY during nonblocking retrieval | Obtain a new connection. Check the outcome before repeating a write. |
 | [Direct transaction](Transaction.md#direct-transactions) abandoned with unread results outside pipeline mode | The connection is closed. The command may have completed. |
 | Failed transaction rollback or failed savepoint release after dispatch | The connection is closed. Discard the transaction and obtain a new connection. |
-| [Pipeline](Transaction.md#pipeline-mode) SQL error | Consume skipped results and the synchronization marker. Finish the pipeline before rolling back an explicit transaction. |
-| [Query cancellation](Connection.md#query-cancellation) | Keep reading the original response even if cancellation dispatch failed. Handle `query_canceled` like any other SQL error. |
+| [Pipeline](Pipeline.md#pipeline-mode) SQL error | Consume skipped results and the synchronization marker. Finish the pipeline before rolling back an explicit transaction. |
+| [Query cancellation](Cancellation.md#query-cancellation) | Keep reading the original response even if cancellation dispatch failed. Handle `query_canceled` like any other SQL error. |
 | [COPY read error](Bulk-Transfer.md#recovering-from-read-errors) | A field conversion leaves the current row available. Finish or cancel an active reader before using the transaction again. |
 | Notice or automatic notification handler throws | Retrieve the saved exception with `take_notice_exception()` or `take_notification_exception()`. Explicit notification delivery propagates exceptions directly. A handler failure alone says nothing about commit success. |
+
+### Transaction outcomes
+
+Apply this table to `transaction::commit()` and `commit_start()` on **top-level database transactions**, including a database transaction started under `direct()`.
+A finish attempt retains the transaction until completion. Keep the attempt alive and continue polling it. At a hard deadline, close the connection and poll once more to learn the outcome.
+
+| Phase and evidence | Result or exception | Owner and session | Next action |
+|---|---|---|---|
+| Expired synchronous deadline or pending results before commit submission | `timeout_reached` for expiry, `std::logic_error` for pending results | Transaction remains current. Earlier work stays pending. | Clear or extend an expired deadline. Finish outstanding results before committing or rolling back. |
+| Submission attempted, no definitive confirmation | [`transaction_outcome_unknown`](#taopqtransaction_outcome_unknown) with nested cause | Transaction finished, connection closed | Reconcile on another connection before considering a retry. |
+| Server confirms commit | Normal return or `poll() == true` | Transaction finished | Keep the success even if cleanup failed. |
+| Server confirms rollback with `ROLLBACK` | [`commit_rolled_back`](#taopqcommit_rolled_back) | Transaction finished | Handle the earlier error. No further rollback. |
+| Server definitively rejects commit | [SQL exception](#sql-errors) with diagnostics | Transaction finished | Handle the rejection. Apply [retry criteria](#retry-decisions) to the entire transaction. |
+
+For **all three confirmed outcomes**, successful cleanup leaves the session available. Failed cleanup closes it without changing the outcome or replacing the original diagnostics.
+Check `is_open()` before attempting further work. A pool discards a closed session.
+[Confirmation rules](Transaction.md#committing-a-transaction) explain ambiguous SQLSTATEs. Abandoning a [pending attempt](Transaction.md#ownership-and-recovery) cannot report success or failure.
+
+For a **nested savepoint**, a rejected local commit after a SQL error leaves the child current. Roll it back explicitly to restore the parent.
+After a failed attempt to release the savepoint the connection is closed. For manual SQL and autocommit writes, an interrupted response can leave the outcome unknown without a dedicated commit exception.
 
 ### Recovery examples
 
@@ -415,7 +401,7 @@ catch( const tao::pq::transaction_outcome_unknown& e ) {
 }
 ```
 
-**Resume an interrupted asynchronous wait.** Here the callback throws before the first result is retrieved. Keep the direct transaction alive and read the original response once polling works again.
+**Resume an interrupted asynchronous wait.** This example intentionally interrupts the first socket wait. Buffered results can bypass the callback. Keep the direct transaction alive and read the original response once polling works again.
 
 ```c++
 struct interrupted {};
@@ -426,6 +412,7 @@ connection->set_poll_callback( []( int, bool, int ) -> tao::pq::poll::status {
 } );
 try {
    (void)tr->get_result();
+   connection->reset_poll_callback();
 }
 catch( const interrupted& ) {
    connection->reset_poll_callback();
@@ -433,7 +420,7 @@ catch( const interrupted& ) {
 }
 ```
 
-**Recover a pipeline.** The second command in this group is skipped. A deferred error reported by `consume_sync()` itself requires [another read of the pending marker](Transaction.md#pipeline-mode).
+**Recover a pipeline.** The second command in this group is skipped. A deferred error reported by `consume_sync()` itself requires [another read of the pending marker](Pipeline.md#pipeline-mode).
 
 ```c++
 const auto pl = connection->pipeline();
@@ -506,32 +493,12 @@ For example, SQLSTATE `08006` throws `tao::pq::connection_failure`. A reported `
 
 When `PQflush()` returns `-1` or `PQconsumeInput()` returns `0`, taoPQ closes the connection and throws `tao::pq::connection_error` with the failing operation and any available libpq message.
 This includes manual event-loop I/O, notification reads and the same I/O inside synchronous operations and nonblocking attempts.
-Previously a failed flush threw the less specific `tao::pq::error`, and manual I/O could leave the native handle attached.
 
 If taoPQ has already received a server error with a valid SQLSTATE for the response it is finishing, it preserves the typed exception and structured diagnostics when further I/O fails. The connection is still closed.
 libpq can defer a write error to receive a more informative server response. Continue reading results after a successful flush. taoPQ does not issue extra reads to search for diagnostics after an explicit I/O failure.
 
 Check `is_open()` before attempting recovery. A complete SQL error response can leave the connection usable. Check the transaction status to determine whether rollback is needed.
 Failures from the default operating-system polling function still raise `network_error`. Application polling exceptions and [commit outcomes](#taopqtransaction_outcome_unknown) retain their existing handling.
-
-### Migrating connection error handlers
-
-Previously, `connection_error` also represented SQLSTATE class `08` and supplied a synthetic `08000` for local failures.
-It no longer has a `sqlstate` member. Keep `connection_error` for local connection failures and use `connection_exception` for class `08`.
-If you previously caught `sql_error` to handle both, add a separate handler for `connection_error`.
-
-```c++
-try {
-   const auto conn = tao::pq::connection::create( info );
-   conn->execute( "SELECT 1" );
-}
-catch( const tao::pq::connection_error& e ) {
-   std::cerr << e.what() << '\n';
-}
-catch( const tao::pq::sql_error& e ) {
-   std::cerr << e.sqlstate << ' ' << e.what() << '\n';
-}
-```
 
 ## Other Exceptions
 
@@ -552,7 +519,7 @@ A COMMIT error with a missing or malformed SQLSTATE leaves the outcome uncertain
 The same applies to SQLSTATE class `08` (connection exceptions) and `40003` (statement completion unknown).
 
 The original exception is nested. With [GCC on macOS](Installation.md#gcc-on-macos), inspecting the cause can terminate the process unless both taoPQ and the application use the workaround.
-For example, code that previously caught `tao::pq::timeout_reached` directly during commit must now handle the uncertain outcome first.
+Handle the uncertain outcome before inspecting a nested `timeout_reached`.
 
 ```c++
 try {
@@ -574,6 +541,11 @@ catch( const tao::pq::transaction_outcome_unknown& e ) {
 
 Local checks such as transaction ordering and pending results still throw `std::logic_error` before dispatch.
 If the connection is already closed before taoPQ attempts the commit, it throws `tao::pq::connection_error`.
+
+## Related pages
+
+- <a name="migrating-result-handlers"></a>[Migrating result handlers](Migration.md#migrating-result-handlers)
+- <a name="migrating-connection-error-handlers"></a>[Migrating connection error handlers](Migration.md#migrating-connection-error-handlers)
 
 ---
 

@@ -1,0 +1,142 @@
+# Test coverage
+
+[Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
+
+Use [Build and test](Development.md#build-and-test) to configure the database and select a test. These notes describe the purpose and setup of specific tests.
+
+## Allocation and binding
+
+The `pool_allocation` integration test injects allocation failures while opening, returning and inspecting real pooled connections. It uses the same dedicated database as the other integration tests.
+It checks that failed additions and copy assignments preserve existing connection parameters and that failed structured connection attempts release pool reservations.
+It also fails allocations during construction of direct transactions, top-level transactions and savepoints up to the send callback. A failed allocation must send no SQL and leave the connection idle or the parent transaction usable.
+It fails successive notice capture allocations and checks that the command succeeds and `take_notice_exception()` reports the failure.
+For dynamic parameters it fails successive allocations in `bind()`, `bind_range()`, `reset()` and `bind_placeholders()`, including allocation of the SQL string, and executes the original bindings after each failure.
+It also checks that allocation failures during `as_array()` and subsequent binding preserve the original list.
+It compares the allocation count for a sized range with one equivalent variadic bind and blocks the next allocation while appending empty lists and ranges.
+The `parameter_type` unit test checks range constraints, capacity checks before and during traversal, single-pass consumption and rollback after iterator failure.
+The `placeholder` unit test checks compile-time constraints, numbering and range limits. The `parameter` integration test executes generated SQL with repeated positions, multi-row inserts, optional multi-column values and aliased lists.
+The `parameter` test changes input lists during pool checkout, conversion and logging and checks the values received by PostgreSQL.
+
+## Cancellation and callbacks
+
+The `cancel_handle` test uses a second connection with the same role to observe the target backend in `pg_stat_activity`.
+It exercises blocking and nonblocking dispatch, including checkout retention, abandonment and transaction and pipeline recovery.
+It waits for the `PgSleep` wait event before dispatching cancellation and requires the server's default `track_activities = on` setting.
+
+The `callback_reentrancy` test attempts rollback from a send logger and checks that the insert stays in its original transaction.
+It exercises polling callback replacement, parameter conversion, cross-connection operations, and owner release during submission, pipeline operations and pool checkout.
+It drops the caller's parent and child handles from the savepoint and release callbacks and checks that automatic rollback of the parent runs in the correct order.
+Another session holds an advisory lock while a send logger releases the transaction. The test forbids synchronous polling and rollback SQL and checks abandonment, pool capacity and exception propagation during failed conversion.
+
+## Nonblocking I/O and pipelines
+
+The `nonblocking` test fails if the connection polling callback runs during externally driven retrieval.
+A deferred trigger flushes a notice and waits on an advisory lock held by another test session.
+This separates the initial result from the end of its response without sleeps. One case calls `pg_terminate_backend()` on its own blocked test session to verify disconnect handling.
+The test calls `is_busy()` to parse the end of a response before retrieving the saved result and verifies that competing commands leave it intact.
+For explicit transactions it substitutes a native response to force the split, then checks synchronous and nonblocking rollback, savepoint recovery and reuse of the same pooled session.
+It also covers streaming, pipelines, COPY rejection, callback lifetimes and explicit closure.
+Its portable event-loop test models one-shot registration with fresh `PQsocketPoll()` waits and a ten-second deadline per operation. It reads a 2 MiB result, single rows, chunks, a pipeline and over 4 MiB of COPY data.
+A budget of one result or COPY row forces continuations independently of packet boundaries. The test checks registration cleanup on success and SQL failure. It does not exercise a platform-specific edge-triggered backend.
+The `pipeline_mode` and `nonblocking` tests check that a completed single-row or chunked stream prevents pipeline entry until a regular query clears the mode. They verify that the first pipelined query then returns all rows in one result.
+They also check pipeline ownership, premature sync consumption, consecutive markers, streaming, skipped commands and interleaved blocking and nonblocking reads.
+The `pool_allocation` test fails marker allocation with another synchronization point already queued. It verifies that no native sync was attempted and that both groups can still be completed in order.
+It also fails allocation of the shared result control block after a response separator and checks that the next command and Sync are still readable.
+
+The [multiplexed example](../example/multiplexed/main.cpp) and the `multiplexed_queries` integration test share a [multi-socket polling helper](../example/multiplexed/poll.hpp).
+Run all three related targets with `ctest --preset dev -R '^multiplexed' -V`.
+The `multiplexed_poll` unit test uses simulated registrations to check changing descriptors and events, hangup delivery, descriptor reuse and deadline expiry without a server.
+The integration test uses up to four sessions, including a synchronous observer that holds advisory locks and checks `pg_locks`. It forbids synchronous waits on the connections driven by the loop.
+It drives pool checkout, cancellation dispatch and unrelated queries while a query is blocked. It expires a waiting operation between streamed rows and checks that a peer continues after another backend is terminated.
+An 8 MiB COPY insertion exercises backpressure alongside a chunked query and a short query. The test releases the locks only after the short query completes and the stream makes progress.
+It checks transaction recovery, connection reuse and pool capacity without sleep-based timing assertions.
+
+## Transport, deadlines and recovery
+
+The `transport_failure` test terminates its own idle and busy test backends using another connection with the same role.
+For deterministic failures, this test target compiles its own copies of `connection_io.cpp` and `pipeline.cpp`.
+The [test build](../test/CMakeLists.txt) redirects `PQflush`, `PQconsumeInput` and `PQisBusy` in the first file and `PQpipelineSync` in the second.
+The library and the test's forwarding functions call libpq directly. Keep each redirection on the source file that makes the native call.
+The test simulates pending output to check `try_flush()` and the native log status independently of socket buffer sizes.
+It reports a failed sync after libpq has queued a real marker and checks that taoPQ closes the session.
+The test can delay the response separator after receiving a real PostgreSQL result, then fail the next read. It checks diagnostic lifetime, typed server errors, commit outcomes, logging order, attempt cleanup and pool capacity.
+
+The [checkout deadline test](../test/integration/checkout_deadline.cpp) drives timed establishment against PostgreSQL. Only its copy of `connection_attempt.cpp` redirects `poll_connect` to inject interrupted waits, capped intervals and timeouts.
+It checks deadline retention, reset, initializer limits, immediate exhaustion and capacity recovery. The initializer and borrow logger can wait until the supplied limit to check expiry after callbacks.
+
+The [deadline test](../test/integration/deadline.cpp) checks absolute limits across submissions, transaction control, streaming, COPY and pool reuse.
+A second session holds an advisory lock while a blocking read expires. The test waits until the configured deadline during conversion and send logging, with no assertion on elapsed time. It injects polling timeouts before and after commit confirmation and verifies nonblocking operations with an expired deadline.
+
+The `recovery` test interrupts synchronous queries and prepared statement operations, resumes asynchronous reads and checks direct transaction ownership.
+It also distinguishes buffered results from idle sessions and checks transaction and pipeline states before and after recovery.
+It covers abandoned row and chunk streams, pool eviction, manual pipelines and the order of invalidation relative to exception propagation.
+
+## Pool lifecycle
+
+The `connection_pool` test transfers a checkout to a worker and back while a second checkout executes independently.
+It also releases the last external pool owner during creation, validation, discard and maintenance notifications and checks lifetime through failure logging.
+The `connection_pool_attempt` test covers nonblocking creation, idle reuse, capacity limits, callback lifetimes, configuration changes, failures and abandonment. It checks return on move assignment and releases the last external pool owner during failure logging.
+The `pool_allocation` test fails the copy of the polling callback before idle selection in both checkout paths.
+The `connection_pool` and `connection_pool_attempt` tests disable libpq's nonblocking mode during initialization and checkout. They verify rejection, capacity recovery and replacement. The synchronous test also verifies reuse after the borrower restores nonblocking mode.
+The `session_reset` integration test checks that default idle checkout sends no SQL and that opt-in reset reuses the backend while removing session state and restoring the initializer.
+It injects a native `BEGIN` after validation to force reset rejection and substitutes a blocked response after `DISCARD ALL` to test timeout, abandonment, callback lifetime and concurrent progress.
+It also changes pool defaults during reset and destroys the attempt in the initializer, checking that the borrower still receives the original settings.
+One case uses a second connection to terminate its own blocked test backend. The `pool_allocation` test injects failure during synchronous and nonblocking reset submission.
+
+## Transactions, retries and prepared statements
+
+The `retry_transaction` test creates a serialization conflict by committing a competing update between the first read and write.
+It checks that the next attempt sees a fresh snapshot and uses a deferred constraint trigger to reject a commit.
+It also injects rollback and commit cleanup failures, verifies pool release before retry callbacks and checks callable constraints at compile time.
+It keeps a finished child across a retry to check that the child releases its managed parent.
+The timed cases exercise a retry inside a pool initializer, deadline restoration, and expiry during pool return and backoff. They inspect nested SQL diagnostics and wait until the deadline at the final response separator to check confirmed commit and attempt exhaustion.
+
+The `prepared_attempt` test drives preparation, description and deallocation with an external socket wait. It checks SQL errors, exclusive access, callback lifetimes, pool return and abandonment.
+The `prepared_attempt` and `text_input` tests reuse SQL that shares storage with the name after `prepare_start()` returns and before polling.
+It substitutes a blocked query for the end of a response, then either releases an advisory lock or terminates its own blocked backend to check recovery.
+The `pool_allocation` test fails allocations before submission of all three prepared statement operations inside a transaction.
+It also blocks allocation up to the send callback for synchronous `describe()` and `deallocate()` with an existing identifier.
+
+The `transaction_attempt` test drives transaction control with an external socket wait. It checks savepoint release failure, rollback with unread results, ownership, abandonment and commit outcome reporting. It also checks destruction with mixed synchronous and nonblocking parents and children, logging during unwinding and pool eviction.
+It exercises the event-loop example's deadline helpers with already expired deadlines, including a locally ready attempt, submission and recovery, optional deallocation, and expiry before and after commit confirmation. The `copy_stream` test checks expiry between reader batches. These tests use no sleeps or timing thresholds.
+A second session holds an advisory lock to keep a substituted response pending after commit confirmation. The test then closes the connection or abandons the attempt.
+The `pool_allocation` test also checks allocation failures before nonblocking start, savepoint creation, rollback and commit.
+
+The `cursor` test exercises [PostgreSQL cursors](Transaction.md#postgresql-cursors) with bound parameters, interleaved queries, early close, transaction cleanup, savepoint rollback and `WITH HOLD`.
+The `nonblocking` test also drives cursor commands through `send()` and `try_get_result()` with blocking waits disabled.
+
+The `transaction` test compares the SQL for top-level transactions started from a connection and from a direct transaction.
+It injects polling failures and alters libpq responses to check that failed transaction commands close the connection.
+The `commit` and `transaction_attempt` tests check that both ways of starting a transaction preserve confirmed commit outcomes through cleanup failures.
+
+## Diagnostics
+
+The `sqlstate` test checks C++ source locations for manually constructed exceptions, SQLSTATE dispatch and fallback errors.
+The `exception`, `sql_diagnostics` and `commit` tests check the reported origins of query, COPY and nested commit failures.
+
+The `sql_diagnostics` test checks late errors from deferred constraints and triggers across autocommit statements, streaming, COPY and pipeline synchronization.
+It also substitutes an extra result for the terminating null after a late error and checks that taoPQ closes the connection.
+
+## COPY
+
+The `table_writer` test checks COPY startup for both directions, typed column counts, raw binary round trips and the final row count.
+The `copy_stream` integration test rejects synchronous waits and uses advisory locks on a second session to force backpressure during an 8 MiB write, cancellation during a read and a delayed final response.
+It checks that moves preserve borrowed reader views and pending writer data, that overwriting an unfinished handle abandons its transfer and that callbacks cannot advance the reader during conversion.
+It checks that failed parameter conversion during synchronous and nonblocking COPY startup restores the current savepoint for both readers and writers.
+For both writer APIs it checks abort after a trigger raises SQLSTATE `57014` and after a cancellation handle interrupts a blocked insert.
+It observes the advisory lock wait in `pg_locks` before dispatch and waits for it to disappear before aborting. The blocking session holds the lock throughout.
+The test checks the logged result, rollback and connection reuse. It also checks automatic synchronous abort and propagation of invalid input during nonblocking abort.
+The same test round-trips over 2 MiB of raw COPY data in 64 KiB insertions that split fields and rows. It discards raw chunks in batches of eight and verifies connection reuse after both successful completion and a late division-by-zero error.
+It terminates its own blocked test backend in one case to verify connection loss during completion.
+The `copy_parser` unit test covers COPY command tags, including malformed and overflowing counts.
+The `table_writer` and `table_reader` tests substitute a successful `DELETE` response for the final COPY result.
+They check rejection on commit, abort, read completion, cancellation and automatic draining, including cleanup logging and connection reuse.
+The `log` test checks that explicit abort propagates a timeout and that automatic abort reports failures through the cleanup callback.
+
+---
+
+This document is part of [taoPQ](https://github.com/taocpp/taopq).
+
+Copyright (c) 2021-2026 Daniel Frey and Dr. Colin Hirsch<br>
+Distributed under the Boost Software License, Version 1.0<br>
+See accompanying file [LICENSE_1_0.txt](../LICENSE_1_0.txt) or copy at https://www.boost.org/LICENSE_1_0.txt

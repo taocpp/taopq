@@ -1,0 +1,323 @@
+# Notices and notifications
+
+[Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
+
+Use a **notice** handler for server diagnostics and **notification** handlers for LISTEN/NOTIFY messages.
+The two delivery mechanisms have separate callbacks and saved exceptions. See [callback ownership and reentrancy](Callbacks.md).
+
+## Server Notices and Warnings
+
+PostgreSQL can send informational messages and warnings even when a command succeeds.
+For example, `DROP TABLE IF EXISTS` can report that it skipped a missing table.
+Use a connection's notice handler to collect these messages independently of query results and `LISTEN`/`NOTIFY` channels.
+
+`set_notice_handler` takes a `std::function<void(const notice&)>` by value. `notice_handler() const noexcept` returns a shared pointer to the const function.
+`reset_notice_handler() noexcept` removes it. `take_notice_exception() noexcept` retrieves and clears the saved `std::exception_ptr`.
+
+Use a connection with no existing notice handler or pending notice exception. This [tested helper](../test/integration/notices.cpp) runs trusted SQL synchronously.
+The handler borrows `messages`. Remove the registration on **both** exit paths before the vector dies.
+If execution fails, rethrow that exception first. A simultaneous notice failure remains available via `take_notice_exception()`.
+
+<!-- source: test/integration/notices.cpp -->
+```c++
+auto collect_notices( tao::pq::connection& c, const std::string& sql ) -> std::vector< tao::pq::notice >
+{
+   std::vector< tao::pq::notice > messages;
+   c.set_notice_handler( [ &messages ]( const tao::pq::notice& n ) { messages.push_back( n ); } );
+   try {
+      c.execute( sql );
+   }
+   catch( ... ) {
+      c.reset_notice_handler();
+      throw;
+   }
+   c.reset_notice_handler();
+   if( auto failure = c.take_notice_exception() ) {
+      std::rethrow_exception( failure );
+   }
+   return messages;
+}
+```
+
+For example, `collect_notices( *connection, "DO $$ BEGIN RAISE WARNING 'check input'; END $$" )` returns copies of the notices delivered during that call.
+
+The callback borrows the notice for the duration of the call. A copy owns all its data and survives connection destruction or pool reuse.
+
+* `message` contains libpq's formatted message, including any trailing newline.
+* `sqlstate` contains the SQLSTATE when supplied.
+* `diagnostics` uses the same [diagnostic fields](Error-Handling.md) as `sql_error`. Use `severity` for the nonlocalized level, `message_primary` for the main text and `detail` and `hint` for additional information. Individual fields can be absent.
+
+The connection takes the handler by value. If registration fails, the previous handler remains installed.
+`notice_handler()` returns a shared snapshot of the callable, or an empty pointer. A snapshot shares mutable captures and survives replacement.
+`reset_notice_handler()` and `set_notice_handler( {} )` remove the registration. Keep referenced captures alive through the last invocation.
+Avoid ownership cycles through callbacks or saved exceptions that hold the connection.
+
+With no handler or notice logger, [libpq processes notices normally](https://www.postgresql.org/docs/current/libpq-notice-processing.html), writing to standard error by default.
+Either registration replaces that output during taoPQ input processing. PostgreSQL's `client_min_messages` setting still applies.
+taoPQ copies each notice while libpq processes input and delivers the batch in order as soon as the native call returns.
+This can happen during polling, result retrieval, COPY, pipeline processing or commit. There is no separate queue to drain or guaranteed association with a particular result.
+
+For each notice taoPQ selects the handler, calls `log->connection.notice` if installed, then calls the selected handler.
+Registration changes affect the next notice. If both listeners are removed, remaining notices already captured in that batch go to standard error.
+The [same connection restrictions](#using-a-connection-during-notification-delivery) as for notification handlers apply.
+Keep active objects and borrowed buffers alive and unchanged through the operation. Use another connection for SQL in a callback.
+
+If copying a notice fails, taoPQ skips that notice. If a handler throws, delivery continues with subsequent notices.
+The connection saves the first such exception until `take_notice_exception()` returns it and clears the slot.
+An empty pointer means no failure is pending. Resetting the handler leaves this slot intact.
+Logger exceptions are ignored. These failures do not change the command or commit outcome, mask a SQL error or affect `take_notification_exception()`.
+
+Capture covers taoPQ's SQL and COPY input processing after connection establishment.
+Startup messages, direct libpq calls and native large object operations use libpq's own processing.
+A custom receiver installed through `PQsetNoticeReceiver` takes precedence over taoPQ.
+Native results can inherit the temporary receiver without retaining a connection or handler. A diagnostic generated later by accessing such a result through libpq goes to standard error.
+Avoid reentering libpq from native hooks while it is processing input.
+
+## Notification Framework
+
+`notification::channel()` and `payload()` return borrowed `const char*`. `underlying_raw_ptr()` returns a borrowed `PGnotify*` or `const PGnotify*` for a const object.
+These accessors are `noexcept`. Copy the text during delivery if you need it later. The notification object cannot be copied or moved.
+
+PostgreSQL provides a simple [interprocess communication mechanism➚](https://www.postgresql.org/docs/current/sql-notify.html) for a collection of applications accessing the same database.
+
+### Channel names
+
+Pass the channel name as text without SQL quoting. Names are case sensitive and may include spaces, punctuation, double quotes and non-ASCII characters.
+Use the same spelling for registration, subscription and sending. For example, `"select"` and `"SELECT"` are distinct channels, even though both spell a SQL keyword.
+taoPQ quotes the identifier for `listen()` and `unlisten()`. Pass embedded double quotes as part of the name without doubling them for SQL.
+
+```c++
+constexpr std::string_view channel = R"(Order "Updates")";
+listener->set_notification_handler( channel, handler );
+listener->listen( channel );
+sender->notify( channel, "ready" );
+```
+
+The global handler sees `Order "Updates"` in `notification::channel()`. The matching channel handler receives `ready` when the listener processes the notification.
+Similarly, `unlisten( "*" )` unsubscribes only from the channel named `*`. Use `execute( "UNLISTEN *" )` to unsubscribe from every channel.
+
+taoPQ accepts **1 to 63 UTF-8 bytes** before SQL quoting, with no embedded NUL. A single character can occupy several bytes.
+`listen()`, `unlisten()`, `notify()` and `set_notification_handler(channel, handler)` throw `std::invalid_argument` for invalid names before sending SQL or changing a registration.
+This also applies when the setter receives an empty handler. For an invalid name, `notification_handler(channel)` returns an empty snapshot and `reset_notification_handler(channel)` does nothing.
+
+Channel names and payloads follow the [`text_type` input rules](Statement.md#text-arguments). Pass strings, views, character arrays or C-string pointers directly.
+The methods borrow both arguments for the call. Keep their storage alive and unchanged until the call returns, including during callbacks. Registration stores a copy of the channel name.
+
+A literal such as `"events\0ignored"` is rejected. A mutable character buffer may have unused space after its first NUL. Arrays without a terminator are rejected.
+A pointer must refer to a terminated C string. Its array bound is lost, so only the prefix before the first NUL is visible.
+A literal `nullptr` fails at compile time. A null pointer variable is invalid text, so channel lookup returns an empty snapshot, reset does nothing and the other methods throw `std::invalid_argument`.
+
+For a type with a user-defined string conversion, pass an explicit `std::string` or `std::string_view`.
+
+The fixed limit matches PostgreSQL's [default identifier limit➚](https://www.postgresql.org/docs/current/sql-syntax-lexical.html#SQL-SYNTAX-IDENTIFIERS). PostgreSQL can truncate longer identifiers, causing a subscription to differ from its local handler name.
+taoPQ does not query the server limit. On custom PostgreSQL builds, keep names within both the server's `max_identifier_length` and taoPQ's 63-byte limit.
+
+### Sending Messages
+
+You can send events with `notify()`, providing a channel name and optionally a payload as the second parameter.
+Both overloads call `pg_catalog.pg_notify` with the channel and payload as separate query parameters.
+Omitting the payload sends an empty string, so `notify( channel )` and `notify( channel, "" )` are equivalent.
+Use `""` or `std::string_view{}` for an explicit empty payload. A bare `{}` cannot deduce a text type.
+Invalid text inputs such as payloads with embedded NUL throw `std::invalid_argument` before sending SQL.
+PostgreSQL checks both parameters for valid UTF-8. An incomplete UTF-8 sequence in the channel or payload raises `tao::pq::character_not_in_repertoire`.
+
+The 63-byte channel limit does not apply to payloads. PostgreSQL enforces its own [payload size limit➚](https://www.postgresql.org/docs/current/sql-notify.html).
+With the default server configuration, a UTF-8 payload must be **shorter than 8,000 bytes**.
+If the server rejects an oversized payload, `notify()` throws `tao::pq::invalid_parameter_value` (SQLSTATE `22023`).
+
+```c++
+template< tao::pq::text_type C >
+void tao::pq::connection::notify( C&& channel );
+
+template< tao::pq::text_type C, tao::pq::text_type P >
+void tao::pq::connection::notify( C&& channel, P&& payload );
+```
+
+### Receiving Messages
+
+Call `listen(channel)` to subscribe and `unlisten(channel)` to unsubscribe.
+
+```c++
+template< tao::pq::text_type C >
+void tao::pq::connection::listen( C&& channel );
+
+template< tao::pq::text_type C >
+void tao::pq::connection::unlisten( C&& channel );
+```
+
+PostgreSQL subscriptions belong to a single connection.
+Calling `listen(channel)` or `unlisten(channel)` leaves the local handler registration unchanged, even if the command fails.
+Use `reset_notification_handler(channel)` to release the registration when you no longer need it.
+
+### Handling Messages
+
+A connection owns one optional global handler and one optional handler per channel.
+Both setters take the handler by value. Passing an lvalue `std::function` copies it. Pass an rvalue to move it into registration.
+Passing an empty function removes the registration, just like calling the corresponding reset method.
+Registration can allocate. If allocation or copying a handler fails, the previous registration remains unchanged.
+
+Both getters return an owning snapshot of the current registration, or an empty `std::shared_ptr` if no handler is registered.
+They are `noexcept` and share the callable without copying it. Calling a snapshot and receiving a notification therefore update the same mutable state.
+A snapshot keeps the callable alive after replacement, reset, return to a pool or connection destruction.
+It does not itself keep the connection alive or extend the lifetime of objects captured by reference.
+
+Check the pointer before dereferencing it. For example, to invoke a channel handler directly, use
+
+```c++
+if( const auto handler = connection->notification_handler( "events" ) ) {
+   ( *handler )( "payload" );
+}
+```
+
+Direct invocation propagates exceptions to the caller. Use `handler->target<T>()` to inspect the target or copy `*handler` if you need a separate function object. Copying can throw.
+
+```c++
+auto tao::pq::connection::notification_handler() const noexcept
+   -> std::shared_ptr< const std::function< void( const tao::pq::notification& ) > >;
+
+void tao::pq::connection::set_notification_handler( std::function< void( const tao::pq::notification& ) > handler );
+void tao::pq::connection::reset_notification_handler() noexcept;
+```
+
+### Per Channel Handlers
+
+Channel handlers receive only the payload.
+Registering or resetting a handler alone leaves the PostgreSQL subscription unchanged.
+
+```c++
+template< tao::pq::text_type C >
+auto tao::pq::connection::notification_handler( C&& channel ) const noexcept
+   -> std::shared_ptr< const std::function< void( const char* ) > >;
+
+template< tao::pq::text_type C >
+void tao::pq::connection::set_notification_handler( C&& channel,
+                                                    std::function< void( const char* ) > handler );
+
+template< tao::pq::text_type C >
+void tao::pq::connection::reset_notification_handler( C&& channel ) noexcept;
+```
+
+Register the handler first so it is available if the connection delivers notifications during `listen()`.
+
+```c++
+connection->set_notification_handler( "events", handler );
+connection->listen( "events" );
+```
+
+If registration throws, the subscription command never runs.
+If `listen()` throws, the handler stays registered. You can retry the subscription or reset the handler.
+Keep the channel name alive across both calls, especially if replacing a handler releases its storage.
+
+To stop listening and release the local handler, use
+
+```c++
+connection->unlisten( "events" );
+connection->reset_notification_handler( "events" );
+```
+
+### Notification delivery order
+
+For each notification, taoPQ selects the global and matching channel handler before invoking any callback.
+It calls the notification logger first, then the global handler, then the channel handler.
+Dispatch keeps the selected handlers alive without copying their callables, so mutable captures retain their state across invocations.
+
+A handler can remove or replace itself or another handler. The getters reflect the change immediately.
+The current notification keeps its original selection. The next notification uses the updated registrations, even during the same commit.
+This rule also applies to changes made by the notification logger.
+
+For example, a one-shot handler can unregister itself before processing its payload.
+
+```c++
+connection->set_notification_handler(
+   "events",
+   [ weak = std::weak_ptr( connection ), prefix = std::string( "Event " ) ]( const char* payload ) {
+      if( const auto c = weak.lock() ) {
+         c->reset_notification_handler( "events" );
+         std::cout << prefix << payload << '\n';
+      }
+   } );
+```
+
+The notification, channel name and payload are borrowed for the callback. Copy any bytes you need to retain, including data stored in an exception.
+Keep objects captured by reference alive for every invocation. Resetting a handler does not cancel an invocation already selected for delivery.
+An application that retains a handler snapshot can still invoke it later.
+
+Capturing the connection by shared ownership can create a cycle and prevent its return to a pool. Use a weak pointer as in the example above.
+taoPQ keeps the connection alive during delivery, even if a callback releases the last external owner.
+For a pooled connection this also delays its return until delivery has finished.
+
+### Using a connection during notification delivery
+
+Calling `dispatch_notifications()` or `read_and_dispatch_notifications()` recursively on the same connection throws `std::logic_error` before reading input or removing another notification.
+This applies during both automatic and explicit delivery, including the notification logger.
+
+While taoPQ delivers notifications, operations that could interfere with the same connection's database protocol throw `std::logic_error`.
+This restriction also covers the input step of `read_and_dispatch_notifications()` and applies through existing transactions and pipelines.
+
+* You cannot execute, prepare, describe or deallocate statements, start or finish transactions, send commands or retrieve results.
+* You cannot change result or pipeline modes, request a pipeline flush, synchronize a pipeline, perform COPY transfers or operate on large objects.
+* `listen()`, `unlisten()` and `notify()` are commands.
+* `quote_identifier()` is also restricted during delivery on the same connection.
+* `consume_input()`, `try_flush()` and `is_busy()` are also restricted. Because libpq can process buffered input when checking readiness, `is_busy()` can throw.
+
+You can inspect connection status, change notification handlers and retrieve a saved handler exception.
+Use another connection for database work or defer it until delivery returns.
+Direct libpq calls through `underlying_raw_ptr()` bypass these checks.
+
+Keep transactions, pipelines and COPY objects alive until their operations return.
+During delivery, including the input step of `read_and_dispatch_notifications()`, avoid releasing the last owner of any such active object on the same connection.
+If its destructor needs to roll back, exit pipeline mode or finish COPY, taoPQ closes the connection to avoid recursive protocol operations.
+Delivery stops immediately, skipping any remaining handlers. Explicit delivery reports `tao::pq::connection_error` unless a handler exception is already propagating.
+The pool discards a closed connection.
+
+### Asynchronous Notifications
+
+taoPQ delivers notifications automatically while processing database responses, including during commit. If a global or channel handler throws during automatic delivery, taoPQ continues with the remaining handlers and notifications and finishes processing the database response. The connection saves the first exception until you retrieve it. Further failures during this interval are discarded.
+
+`take_notification_exception()` returns the saved exception and clears it, or returns an empty `std::exception_ptr` if no failure is pending. Check it separately from the transaction outcome. A handler failure alone is never a reason to retry a successful commit.
+
+```c++
+tr->commit();
+if( auto failure = connection->take_notification_exception() ) {
+   std::rethrow_exception( failure );  // The transaction has already committed.
+}
+```
+
+The saved exception belongs to the connection. It survives later commands, SQL errors and handler replacement until you take it.
+For example, if a handler throws while you read pipeline results, continue processing results and sync markers as usual. A later SQL error still reaches the caller separately.
+After you take the saved exception, the next automatic handler failure can be saved again.
+
+For pooled connections, retrieve the exception before returning the connection to the pool. [Returning it](Connection-Pool.md#callback-ownership) clears any pending failure.
+
+Explicit calls to `dispatch_notifications()` and `read_and_dispatch_notifications()` propagate handler exceptions immediately and leave any previously saved exception untouched. If the global handler throws during explicit delivery, the channel handler is skipped for that notification.
+The failed notification has already been removed from the queue. Calling either method again resumes with the next available notification using the current handlers.
+For example, if a handler replaces itself and then throws, the replacement receives the next matching notification. It never receives a replay of the failed one.
+These exception rules also apply when a handler lets a `std::logic_error` from a prohibited operation escape.
+
+```c++
+void tao::pq::connection::dispatch_notifications();
+void tao::pq::connection::read_and_dispatch_notifications();
+```
+
+Both methods invoke callbacks synchronously.
+
+### Ownership of saved notification exceptions
+
+During automatic delivery the connection owns the saved exception through a `std::exception_ptr`.
+If that exception owns a `std::shared_ptr` to the connection, the two keep each other alive.
+The same cycle can arise indirectly through a transaction that still owns the connection, even if the handler captured only a weak pointer.
+Removing the handler leaves the saved exception in place.
+
+Prefer exceptions that own just the diagnostic data they need. For example, copy the payload into a `std::string` instead of storing a pointer or view into the notification.
+If the exception needs to refer back to the connection, store a `std::weak_ptr` and check the result of `lock()` before use.
+
+`take_notification_exception()` breaks the cycle by clearing the connection's copy.
+If the exception owns the connection, the pool must still wait until all copies of the exception pointer are released and any active exception handling has finished.
+
+---
+
+This document is part of [taoPQ](https://github.com/taocpp/taopq).
+
+Copyright (c) 2021-2026 Daniel Frey and Dr. Colin Hirsch<br>
+Distributed under the Boost Software License, Version 1.0<br>
+See accompanying file [LICENSE_1_0.txt](../LICENSE_1_0.txt) or copy at https://www.boost.org/LICENSE_1_0.txt

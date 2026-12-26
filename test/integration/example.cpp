@@ -32,7 +32,7 @@ namespace
          const auto tr = conn->transaction();
 
          // execute previously prepared statements
-         tr->execute( insert_user, "Daniel", 42 );
+         tr->execute( insert_user, "Morgan", 42 );
          tr->execute( insert_user, "Tom", 41 );
          tr->execute( insert_user, "Jerry", 29 );
 

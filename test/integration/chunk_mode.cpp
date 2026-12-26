@@ -40,7 +40,7 @@ namespace
 
       const auto insert_user = conn->prepare( "insert_user", "INSERT INTO tao_chunk_mode ( name, age ) VALUES ( $1, $2 )" );
       const auto select_users = conn->prepare( "select_users", "SELECT name, age FROM tao_chunk_mode ORDER BY age" );
-      conn->execute( insert_user, "Daniel", 42 );
+      conn->execute( insert_user, "Morgan", 42 );
       conn->execute( insert_user, "Tom", 41 );
       conn->execute( insert_user, "Jerry", 29 );
       conn->execute( insert_user, "Alice", 32 );

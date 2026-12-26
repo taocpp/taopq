@@ -1,0 +1,192 @@
+# Nonblocking COPY
+
+[Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
+
+Use `table_reader::start()` and `table_writer::start()` for an [event loop](Event-Loop.md#event-loop).
+They return move-only `nonblocking_table_reader` and `nonblocking_table_writer` handles. Each handle owns its transfer exclusively.
+The [runnable example](../example/nonblocking_copy/main.cpp) creates a temporary table and writes and reads 100,000 rows under one deadline.
+
+The example checks its [absolute deadline](Event-Loop.md#notifications-and-deadlines) before each insertion, each attempt to finish writing and each [batch of up to 64 rows](../example/nonblocking_copy/read_batch.hpp), even when all data is buffered.
+On expiry, destroying an unfinished transfer closes the connection without a cleanup grace period. In a direct transaction, losing the connection after sending the COPY end marker but before receiving confirmation can leave the write outcome unknown. Check the database before retrying.
+
+Both factories take the same current transaction, [statement and parameters](Statement.md#statement-types) as the corresponding constructor.
+The transaction is retained. Statement text, prepared identifiers and borrowed parameter data need to stay valid and unchanged only until `start()` returns, including during conversion and logging callbacks.
+The usual [parameter ownership rules](Parameter-Type-Conversion.md) apply. Startup submits the command immediately.
+
+Call `poll()` immediately to read the initial server response. Once it returns true, `columns()` reports the number of columns and the transfer can begin.
+Whenever a step is pending, follow the [common polling protocol](Event-Loop.md#polling-an-attempt). Use `interest()` to watch for reading and, when requested, writing. Repeat the same step on either event.
+Follow the [readiness and rearming rules](Event-Loop.md#readiness-and-event-triggering). After a row, try the next step before sleeping, since libpq may already have the data.
+If you yield after a batch, schedule a continuation to resume reading even if no new socket event arrives.
+The handles flush and consume input internally. They never wait for socket readiness, use a synchronous timeout or call the configured polling callback.
+Callbacks, serialization, parsing and memory allocation run on the calling thread.
+
+The examples below use a blocking helper to simulate an external wait. In an event loop register the same interests and your own timer.
+
+```c++
+void wait_for_copy( const auto& transfer, pg_usec_time_t deadline )
+{
+   const auto [ socket, read, write ] = transfer.interest();
+   if( PQgetCurrentTimeUSec() >= deadline ||
+       PQsocketPoll( socket, read, write, deadline ) != 1 ) {
+      throw std::runtime_error( "COPY wait failed or timed out" );
+   }
+}
+```
+
+## Operations
+
+Start with the [COPY preconditions](Bulk-Transfer.md) and [format rules](Bulk-Transfer.md#copy-format-and-encoding).
+`table_reader::start(tr, statement, args...)` returns `nonblocking_table_reader`. `table_writer::start` takes the same arguments and returns `nonblocking_table_writer`.
+Call `poll()` immediately. While pending, use `interest() const → socket_interest`. After startup, `columns() const` returns `std::size_t`.
+
+| Handle | Call | Pending | Completion |
+|---|---|---|---|
+| Both | `poll() → bool` | `false` | `true` when startup or the writer's previous insertion is ready |
+| Reader | `try_get_row() → copy_read_status` | `pending` | `row` or `done` |
+| Reader | `try_get_raw_data() & → std::optional<std::string_view>` | Disengaged | Borrowed chunk, empty at end |
+| Reader | `try_drain() → bool` | `false` | `true` after discarding all remaining data and checking the response |
+| Writer | `insert(values...)`, `insert_raw(text or binary_view)` | Never repeat an insertion | `void`. Poll for readiness before the next insertion. |
+| Writer | `try_commit() → std::optional<std::size_t>` | Disengaged | Engaged row count, including zero |
+| Writer | `try_abort() → bool` | `false` | `true` after accepted abort |
+
+For local reader access use `parse_row() → bool`, `has_row() const noexcept → bool`, `row() & → table_row` and `fields() const& noexcept → std::span<const char* const>`.
+The [borrowed field rules](Bulk-Transfer.md#accessing-copy-fields-directly) apply. See [ownership and recovery](#copy-ownership-and-recovery) before moving or discarding a handle.
+
+## Reading without waiting
+
+```c++
+auto reader = tao::pq::table_reader::start( tr, "COPY users (name, age) TO STDOUT" );
+while( !reader.poll() ) {
+   wait_for_copy( reader, deadline );
+}
+
+while( true ) {
+   const auto status = reader.try_get_row();
+   if( status == tao::pq::copy_read_status::done ) {
+      break;
+   }
+   if( status == tao::pq::copy_read_status::pending ) {
+      wait_for_copy( reader, deadline );
+      continue;
+   }
+   const auto [ name, age ] = reader.row().pair< std::string, int >();
+   process( name, age );
+}
+```
+
+| `try_get_row()` | `try_get_raw_data()` | Meaning |
+| --- | --- | --- |
+| `copy_read_status::pending` | `std::nullopt` | Wait for readiness and repeat the read. |
+| `copy_read_status::row` | Nonempty `std::string_view` | A parsed row or raw chunk is available. |
+| `copy_read_status::done` | Engaged optional containing an empty view | The final response was consumed and the COPY count validated. |
+
+The return type of `try_get_row()`, `copy_read_status`, is available from `<tao/pq/copy_read_status.hpp>`.
+Stream insertion and `std::format` produce `pending`, `row`, `done` or `<unknown>` for an unrecognized value.
+The underlying type changed to `std::uint8_t`. Rebuild the library and applications together when upgrading.
+
+The last row can precede completion. Continue reading until the terminal result to observe late errors.
+Use `row()`, `fields()`, `has_row()` and `parse_row()` as with the synchronous reader.
+Raw reads support CSV and binary COPY. For binary COPY, `try_get_row()` and parsing a buffered chunk with `parse_row()` throw `std::logic_error` without consuming data. Typed reads require the [default text format](Bulk-Transfer.md#copy-format-and-encoding).
+Malformed text discards the affected row. A field conversion failure leaves the row available.
+
+Rows, fields, spans and raw bytes borrow the transfer's storage. Moving the reader between calls preserves them.
+The next read or drain invalidates them even if it returns pending. Destroying or overwriting the owning reader also invalidates them.
+Parsing modifies raw bytes in place. Copy any bytes you need before parsing.
+
+To stop reading early, call `try_drain()` until it returns true. It discards remaining rows and checks the final response. Once draining starts, continue with `try_drain()`.
+To stop the server too, obtain a [cancellation handle](Cancellation.md#nonblocking-query-cancellation) **before** starting COPY.
+Drive `cancel_start()` on its own socket while continuing the drain on the original connection.
+Draining raises `query_canceled` if cancellation takes effect and can succeed if COPY finishes first. Settle both operations before reusing the connection.
+
+### Reading in batches
+
+To share the event loop with other work, limit how many rows a callback processes. The [runnable example](../example/nonblocking_copy/main.cpp) reads up to 64 rows per batch.
+In this pseudocode, the application retains the reader across callbacks and schedules the same callback again on readiness or after yielding.
+
+```text
+read_batch():
+    repeat up to 64 times:
+        status = reader.try_get_row()
+        if status == pending:
+            watch_once(reader.interest(), read_batch)
+            return
+        if status == done:
+            finish()
+            return
+        process(reader.row())
+    post(read_batch)
+```
+
+Only a pending read requires socket readiness. Posting the next batch lets other callbacks run while preserving progress on [buffered input](Event-Loop.md#buffered-data-and-fairness).
+If the consumer cannot accept more data, pause and post the continuation when it has capacity again. Copy any borrowed values needed after the next read.
+
+One `try_drain()` call can discard all available data. To limit work per callback, choose incremental discarding **before** starting a drain.
+Use the same loop with `try_get_raw_data()` and ignore each nonempty chunk. On `std::nullopt`, wait for the requested readiness. An engaged empty view signals completion.
+Keep reading through the final response so that late server errors propagate. Discarding data does not cancel the query.
+
+## Writing without waiting
+
+```c++
+auto writer = tao::pq::table_writer::start( tr, "COPY users (name, age) FROM STDIN" );
+while( !writer.poll() ) {
+   wait_for_copy( writer, deadline );
+}
+for( const auto& user : users ) {
+   writer.insert( user.name, user.age );
+   while( !writer.poll() ) {
+      wait_for_copy( writer, deadline );
+   }
+}
+std::optional< std::size_t > count;
+while( !( count = writer.try_commit() ) ) {
+   wait_for_copy( writer, deadline );
+}
+```
+
+Submit each insertion **exactly once**. `insert()` serializes a complete row into writer-owned storage.
+`insert_raw()` copies the supplied text or binary bytes, including any embedded NULs in sized input.
+The same [format and width checks](Bulk-Transfer.md#writing-rows) apply. Conversion or serialization failure sends none of the row and leaves the writer available.
+Both calls attempt immediate transmission. You can release the input when the call returns.
+
+The writer retains at most one logical insertion and resumes at the first unsent byte.
+Large writes are sent to libpq in chunks of at most 1 MiB. A single insertion or `poll()` can send many such chunks if the socket stays writable.
+To limit copying and submission work, feed `insert_raw()` bounded buffers, for example 64 KiB at a time. Buffer boundaries can fall inside fields or rows. Preserve the exact byte sequence of the COPY stream.
+For typed `insert()`, the unit of work is a complete row, so consider the size of individual fields too.
+
+Call `poll()` until it returns true before submitting another insertion. Inserting while a write is pending throws `std::logic_error`.
+Pause the producer while an insertion is pending. If several insertions complete immediately, yield after a batch and post a continuation to submit the next buffer.
+Readiness means the writer can accept the next insertion. Small writes may remain buffered in libpq and PostgreSQL can still reject the data.
+
+* `try_commit()` resumes any pending insertion, queues the end marker once, flushes output and checks the complete response. An empty optional means pending. An engaged optional contains the validated row count, including zero for an empty transfer. Commit any enclosing transaction separately.
+* `try_abort()` discards unsent application data, requests failure and returns false while pending. It returns true after consuming a `57014` response, even if an independent cancellation reached PostgreSQL first. The same [abort rules](Bulk-Transfer.md#aborting-copy-and-handling-errors) apply to other errors and unexpected success. Roll back an enclosing transaction or savepoint after abort.
+
+Once either finish operation begins, repeat only that operation until completion. Switching between commit and abort or inserting more data throws `std::logic_error`.
+
+## COPY ownership and recovery
+
+You can move a handle between calls, including after a step returns pending. Continue the same step on the new handle.
+Moving a writer preserves any unsent bytes. Do not resubmit the insertion.
+
+Keep the handle alive and in place throughout each call and while converting a borrowed row or field.
+This includes callbacks such as logging, parameter serialization and result conversion. A callback must not move, overwrite or destroy the active handle.
+If a callback needs to stop the transfer, record that decision and act on it after the call returns.
+
+The handle retains exclusive access to the connection, including any pool checkout, until completion.
+Competing commands, manual socket I/O, pipeline operations and recursive transfer operations throw `std::logic_error`.
+This includes reading, parsing or draining the reader during row or field conversion. Nested reads of the current row's fields are allowed.
+As with other [nonblocking operations](Transaction.md#ownership-and-recovery), keep an explicit transaction alive and finish it separately to avoid [destructor cleanup](Transaction.md#transaction-destruction).
+If transfer completion releases its last owner, taoPQ closes the connection to avoid a blocking rollback.
+After completion, use the transaction or connection for further work. Polling, reading, writing or finishing again throws `std::logic_error`.
+
+* Invalid transaction order, pipeline mode and parameter conversion errors before submission leave existing work alone.
+* A non-COPY command is consumed before raising an error. A fully consumed SQL error preserves its diagnostics. An explicit transaction may require rollback. The [final command tag and late error rules](Bulk-Transfer.md#finishing-a-transfer) apply in both directions.
+* An unexpected COPY direction, transport failure or incomplete protocol response closes the connection. A hard deadline can be enforced with `connection::close()`. Check the outcome before repeating a write in autocommit mode.
+* Destroying or overwriting an unfinished handle closes the connection immediately, including during startup. The destructor never waits, sends cancellation, drains rows or attempts an abort. Use explicit draining or abortion to preserve the session.
+
+---
+
+This document is part of [taoPQ](https://github.com/taocpp/taopq).
+
+Copyright (c) 2021-2026 Daniel Frey and Dr. Colin Hirsch<br>
+Distributed under the Boost Software License, Version 1.0<br>
+See accompanying file [LICENSE_1_0.txt](../LICENSE_1_0.txt) or copy at https://www.boost.org/LICENSE_1_0.txt

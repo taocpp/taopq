@@ -1,5 +1,7 @@
 # Installation
 
+[Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
+
 ## Using CMake
 
 Building the current taoPQ source with CMake requires CMake 3.25 or newer, a C++23 toolchain, and the headers and library for libpq 17 or newer. See [Requirements](Requirements.md).
@@ -124,13 +126,11 @@ The `--static` option supplies additional linker flags. Your linker determines w
 
 ## Using Conan
 
-You can install a pre-built binary for taoPQ or build it from source using [Conan](https://conan.io/). Use the following command:
+Check the [community Conan recipe](https://github.com/conan-io/conan-center-index) for the version you need. The following command accepts any available version. Pin a compatible release for reproducible builds.
 
 ```bash
 conan install --requires="taocpp-taopq/[*]" --build=missing
 ```
-
-The taoPQ Conan recipe is maintained by the Conan community. If the version is out of date, please [create an issue or pull request](https://github.com/conan-io/conan-center-index) on the ConanCenterIndex repository.
 
 
 This document is part of [taoPQ](https://github.com/taocpp/taopq).

@@ -1,5 +1,7 @@
 # Binary Data
 
+[Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
+
 PostgreSQL stores binary data either as a field with the [`BYTEA`➚](https://www.postgresql.org/docs/current/datatype-binary.html) data type or as a [large object➚](https://www.postgresql.org/docs/current/largeobjects.html).
 
 Large Objects in taoPQ have their own representation discussed in the [Large Object](Large-Object.md) chapter.
@@ -34,10 +36,6 @@ Keep the input valid and unchanged through conversion. [Dynamic parameters](Stat
 
 Ordinary SQL specifies the `bytea` type explicitly. For [prepared statements](Statement.md#prepared-statements), PostgreSQL uses the parameter type established during preparation. Use `$1::bytea` when the SQL context leaves the type unclear.
 Arrays and typed COPY escape the leading backslash for their respective input formats. [Raw COPY](Bulk-Transfer.md#writing-raw-data) sends the supplied bytes directly.
-
-**Migration** — Earlier versions sent byte vectors and spans using libpq's binary format. An incompatible prepared statement could interpret the bytes as a binary integer or boolean.
-The new text representation prevents that interpretation. PostgreSQL still accepts the hexadecimal string for a prepared `text` parameter, and types such as `integer` and `boolean` reject it as invalid input.
-Check the [encoded size limit](Parameter-Type-Conversion.md#parameter-lengths) and review any [parameter logging](Connection.md#logging-query-parameters).
 
 ## Passing Binary Data
 
@@ -88,13 +86,9 @@ These rules apply to both typed pointers and `nullptr`.
 
 Exceptions from range accessors propagate to the caller. Copying can also throw if the vector cannot accommodate or allocate the requested storage.
 
-**Migration** — For a temporary owning buffer, keep it in a named variable before taking a view or use `to_binary()` for an independent copy.
-For a custom buffer with only `data()` and `size()`, pass those arguments explicitly.
-The view overloads no longer promise `noexcept`.
-
 ## Receiving Binary Data
 
-When receiving binary data, a non-owning view is insufficient, so we return `tao::pq::binary` instead.
+Read a `bytea` result as an owning `tao::pq::binary`. Decoding the text representation requires separate storage.
 In some cases, alternatives are offered, e.g. you may provide a buffer that the data is written to.
 
 ---

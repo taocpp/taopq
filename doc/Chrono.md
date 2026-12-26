@@ -1,5 +1,7 @@
 # Dates, Times and Intervals
 
+[Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
+
 Include `<tao/pq.hpp>` or `<tao/pq/chrono.hpp>` to use the standard C++ calendar and clock types.
 The same conversions apply to direct and prepared statements, dynamic parameters, arrays and typed text COPY.
 

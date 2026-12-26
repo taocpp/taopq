@@ -1,5 +1,7 @@
 # Statement
 
+[Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
+
 Use [positional parameters](#positional-parameters) to pass values separately from the SQL command text.
 
 ## `execute()`
@@ -7,24 +9,16 @@ Use [positional parameters](#positional-parameters) to pass values separately fr
 Use `execute()` on a transaction, connection, or connection pool to send a statement and wait for its result. For separate send and receive operations, see [Statement Execution](Transaction.md#statement-execution).
 All three accept ordinary SQL or a [prepared statement identifier](#prepared-statements).
 
-```c++
-template< statement_type S, typename... As >
-   requires internal::statement_parameters< As... >
-auto connection::execute( S&& statement, As&&... as ) -> result;
-
-template< statement_type S, typename... As >
-   requires internal::statement_parameters< As... >
-auto transaction::execute( S&& statement, As&&... as ) -> result;
-
-template< statement_type S, typename... As >
-   requires internal::statement_parameters< As... >
-auto connection_pool::execute( S&& statement, As&&... as ) -> result;
-```
+| Call | Session and transaction |
+|---|---|
+| `connection.execute(statement, args...)` | Uses a temporary direct transaction on this session. |
+| `transaction.execute(statement, args...)` | Runs in the current transaction or savepoint. |
+| `pool.execute(statement, args...)` | [Checks out a session](Connection-Pool.md#executing-statements) for this call. |
 
 Pass the statement first, followed by its [positional parameters](#positional-parameters).
 The [parameter constraints](Parameter-Type-Conversion.md#parameter-type-conversion) depend on whether any argument is a dynamic list.
 `execute()` returns a [`tao::pq::result`](Result.md).
-If statement execution fails, an exception is thrown as documented in the [Error Handling](Error-Handling.md) chapter.
+[Recovery](Error-Handling.md#recovery) depends on whether submission, execution or result conversion failed.
 
 ### Statement types
 
@@ -49,22 +43,21 @@ Keep borrowed storage alive and its contents unchanged until the call returns.
 This also applies to code that runs during the call, including pool checkout callbacks, parameter conversions and logging callbacks.
 For example, a callback that captures a borrowed SQL string by reference must leave it untouched.
 When binding parameters, avoid moving from a string that also supplies borrowed SQL or another borrowed argument.
-Parameter binding may consume the string before taoPQ has finished reading the other argument.
+Parameter binding can consume the string before taoPQ has finished reading the other argument.
 
 taoPQ checks the current transaction before converting parameters for submission.
-During conversion, including `to_taopq()`, [protocol operations on the same connection](Connection.md#callback-reentrancy) throw `std::logic_error`.
+During conversion, including `to_taopq()`, [protocol operations on the same connection](Callbacks.md#callback-reentrancy) throw `std::logic_error`.
 If conversion throws, taoPQ propagates the exception without sending the statement. Building a standalone parameter list and converting a completed result do not establish this guard.
 
 Temporary statements are safe. You can reuse a buffer as soon as `send()` returns, even before pipeline synchronization or result retrieval.
-For COPY, the statement is needed only until the reader or writer constructor or [nonblocking `start()`](Bulk-Transfer.md#nonblocking-copy) returns.
+For COPY, the statement is needed only until the reader or writer constructor or [nonblocking `start()`](Nonblocking-COPY.md#nonblocking-copy) returns.
 
-For reuse, keep the SQL string or prepared identifier. Code using the old internal wrappers or a type with an implicit string conversion
-should pass a supported type directly. Let the compiler deduce the statement type and parameter types.
+For reuse, keep the SQL string or prepared identifier. Convert other string-like types explicitly. Let the compiler deduce the statement type and parameter types.
 
 ### Text arguments
 
 The `tao::pq::text_type` concept is available from `<tao/pq/text_type.hpp>` and `<tao/pq.hpp>`.
-It constrains [connection strings](Connection.md#creating-a-connection), [pool connection strings](Connection-Pool.md#creating-connection-pools), [large object filenames](Large-Object.md#importing-a-large-object), prepared statement names, the SQL arguments of `prepare()` and `prepare_start()`, column names, [notification channel names and payloads](Connection.md#channel-names) and each argument of `connection::password()`.
+It constrains [connection strings](Connection.md#creating-a-connection), [pool connection strings](Connection-Pool.md#creating-connection-pools), [large object filenames](Large-Object.md#importing-a-large-object), prepared statement names, the SQL arguments of `prepare()` and `prepare_start()`, column names, [notification channel names and payloads](Notifications.md#channel-names) and each argument of `connection::password()`.
 Pass the original string, view, pointer or array directly. For types that only convert implicitly to text, supply an explicit `std::string` or `std::string_view`.
 A `tao::pq::prepared` identifier satisfies `statement_type` but cannot be used as text.
 Bound [character array parameters](Parameter-Type-Conversion.md#zero-bytes-in-text) use the same array checks. A null character pointer used as a parameter binds SQL NULL.
@@ -137,7 +130,7 @@ Positional parameters are of the form `$n` where `n` is a number starting at 1.
 This example inserts two values into the `users` table.
 
 ```c++
-tr->execute( "INSERT INTO users ( name, age ) VALUES ( $1, $2 )", "Daniel", 42 );
+tr->execute( "INSERT INTO users ( name, age ) VALUES ( $1, $2 )", "Morgan", 42 );
 ```
 
 Write placeholders without quotes and pass the original values without SQL escaping. PostgreSQL treats the separately bound values as data even if they contain quotes or other SQL syntax.
@@ -196,7 +189,7 @@ The functions return owning strings and have no connection or binding state. Sup
 ```c++
 const auto sql = "INSERT INTO users (name, age) VALUES (" + tao::pq::placeholders( 2 ) + ")";
 const auto insert = connection->prepare( "insert_user", sql );
-connection->execute( insert, "Daniel", 42 );
+connection->execute( insert, "Morgan", 42 );
 ```
 
 ## Dynamic parameters
@@ -239,7 +232,7 @@ While modifying a list, do not recursively modify it, move from it or destroy it
 
 During a binding or replacement with arguments, a recursive call to `bind()`, `bind_range()`, `bind_placeholder()`, `bind_placeholders()` or `reset()` on the same list with one or more arguments throws `std::logic_error`.
 This includes calls from range operations such as finding the first matching element of a filtered view. Even an empty list or range counts as an argument.
-Assigning to the active list, moving from it or clearing it with `reset()` can trigger a debug assertion. These operations no longer throw to diagnose recursion.
+Assigning to the active list, moving from it or clearing it with `reset()` can trigger a debug assertion. These operations do not throw to diagnose recursion.
 The checks do not synchronize concurrent access.
 
 Default construction, same-capacity copy and move construction and assignment, and calls to `bind()`, `bind_placeholders()` and `reset()` without arguments are `noexcept`.
@@ -364,7 +357,7 @@ All three methods return owning `std::string` values. They survive changes to th
 ### Copying and combining lists
 
 ```c++
-tao::pq::parameter< 4 > user( std::string( "Daniel" ), 42 );
+tao::pq::parameter< 4 > user( std::string( "Morgan" ), 42 );
 auto copy = user;
 user.reset();
 
@@ -386,10 +379,10 @@ You can change or destroy the original data after binding, even when you pass a 
 To send updated values, bind them again.
 
 ```c++
-std::string name = "Daniel";
+std::string name = "Morgan";
 tao::pq::parameter params( std::string_view{ name } );
 name = "Tom";
-connection->execute( "SELECT $1", params );  // Sends Daniel.
+connection->execute( "SELECT $1", params );  // Sends Morgan.
 params.reset( name );
 connection->execute( "SELECT $1", params );  // Sends Tom.
 ```
@@ -405,14 +398,13 @@ Each call to `execute()` accepts a single SQL command, including when you pass z
 
 ## Prepared Statements
 
-**Migration** — Plain strings passed to `execute()`, `send()` and the COPY constructors always mean SQL.
-Existing calls such as `connection->execute( "insert_user", name, age )` still compile and will send `insert_user` as SQL.
-Replace the string with the value returned by [`prepare()`](Connection.md#prepared-statements).
+**Strings always mean SQL.** To execute a prepared statement, pass its `prepared` identifier or a `_prepared` literal.
+Check [statement migration](Migration.md#statement-and-session-changes) when upgrading.
 
 ```c++
 const auto insert_user = connection->prepare( "insert_user", "INSERT INTO users ( name, age ) VALUES ( $1, $2 )" );
 
-connection->execute( insert_user, "Daniel", 42 );
+connection->execute( insert_user, "Morgan", 42 );
 connection->execute( insert_user, "Tom", 41 );
 connection->execute( insert_user, "Jerry", 29 );
 ```
@@ -432,7 +424,7 @@ const auto copy = insert_user.name();
 const auto name = connection->prepare( "lookup", "SELECT 42" ).name();
 ```
 
-Keep the identifier alive and unchanged while relying on a borrowed name. Calling `std::move(id).name()` now consumes the name.
+Keep the identifier alive and unchanged while relying on a borrowed name. Calling `std::move(id).name()` consumes the name.
 When calling `name()` on a temporary, keep the returned string. Saving only a `std::string_view` or `const char*` into it leaves a dangling view or pointer at the end of the expression.
 
 Execution borrows the validated name directly from the identifier. If a move leaves the name empty, executing that identifier throws `std::invalid_argument` before sending a command.
@@ -455,21 +447,13 @@ connection->execute( "insert_user"_prepared, "Bob", 19 );
 ```
 
 When executing a missing statement, PostgreSQL reports the error as `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`).
-This server error can abort an active database transaction. There is no fallback to SQL. [Deallocating a missing statement](Connection.md#prepared-statements) succeeds.
-Each pool checkout may use a different session. [Prepare statements on every new connection](Connection-Pool.md#initializing-new-connections) or keep the same borrowed connection for preparation and execution.
-
-You might also consider wrapping calls to a (prepared) statement in an application-specific wrapper, adding C++'s type safety for the rest of the application that calls that wrapper (and receives the result).
-
-Another idea that we already used in practice is to read the SQL statements from a configuration file.
-When you then need to change a statement, e.g. to work around a performance issue with the database or because you renamed a column in the database, all you need to do is adapt the configuration.
-No need to recompile the application.
+This server error can abort an active database transaction. There is no fallback to SQL. [Deallocating a missing statement](Prepared-Statements.md#prepared-statements) succeeds.
+Each pool checkout can use a different session. [Prepare statements on every new connection](Connection-Pool.md#initializing-new-connections) or keep the same borrowed connection for preparation and execution.
 
 ## Type Conversion
 
-The above example also shows that you can use different data types as parameters.
-Besides basic types like strings or integers, you can also use more complex types like `std::tuple` which will decay into multiple parameters.
-You can even register your own data types to generate one or more parameters from them.
-The [Parameter Type Conversion](Parameter-Type-Conversion.md) chapter explains which data types are supported out-of-the-box, and how you can register your own custom data types.
+A tuple can supply several positional parameters. A [registered aggregate](Aggregate-Support.md) can supply one position per member.
+See [parameter type conversion](Parameter-Type-Conversion.md) for built-in types and custom encoders.
 
 ---
 

@@ -9,77 +9,31 @@
 [![Sanitizer](https://github.com/taocpp/taopq/workflows/Sanitizer/badge.svg)](https://github.com/taocpp/taopq/actions?query=workflow%3ASanitizer)
 [![Codecov](https://codecov.io/gh/taocpp/taopq/graph/badge.svg?token=jrFgbSi3wY)](https://codecov.io/gh/taocpp/taopq)
 
-taoPQ is a lightweight C++ client library for accessing a [PostgreSQL➚](https://www.postgresql.org/) database.
-It has no dependencies beyond [`libpq`➚](https://www.postgresql.org/docs/current/libpq.html) 17 or newer, the C application programmer's interface to PostgreSQL.
+taoPQ is a C++23 client library for [PostgreSQL](https://www.postgresql.org/).
+Write SQL directly, bind C++ values as parameters and convert results to your own types.
+The only library dependency is [libpq](https://www.postgresql.org/docs/current/libpq.html) 17 or newer.
 
 ## Introduction
 
-The library provides support for database connections, transactions, nested transactions, prepared statements, large objects, connection pools, pipeline mode, high-speed bulk data transfer, and more.
-An extensible traits mechanism is used to convert C++ types into SQL statement parameters, and conversely to convert query results into arbitrary C++ types.
-The following example gives a quick overview of the library.
+[Build the tutorial](doc/Getting-Started.md) with a dedicated database.
+This excerpt uses the example's `connection_info()` helper to read the connection settings.
 
+<!-- source: example/tutorial/main.cpp -->
 ```c++
-#include <iostream>
-#include <tao/pq.hpp>
-
-int main()
-{
-   // open a connection to the database
-   const auto conn = tao::pq::connection::create( "dbname=template1" );
-
-   // execute statements
-   conn->execute( "DROP TABLE IF EXISTS users" );
-   conn->execute( "CREATE TABLE users ( name TEXT PRIMARY KEY, age INTEGER NOT NULL )" );
-
-   // prepare statements
-   const auto insert_user = conn->prepare( "insert_user", "INSERT INTO users ( name, age ) VALUES ( $1, $2 )" );
-
-   {
-      // begin transaction
-      const auto tr = conn->transaction();
-
-      // execute previously prepared statements
-      tr->execute( insert_user, "Daniel", 42 );
-      tr->execute( insert_user, "Tom", 41 );
-      tr->execute( insert_user, "Jerry", 29 );
-
-      // commit transaction
-      tr->commit();
-   }
-
-   // query data
-   const auto users = conn->execute( "SELECT name, age FROM users WHERE age >= $1", 40 );
-
-   // iterate and convert results
-   for( const auto& row : users ) {
-      std::cout << row[ "name" ].as< std::string >() << " is "
-                << row[ "age" ].as< unsigned >() << " years old.\n";
-   }
-}
+const auto connection = tao::pq::connection::create( connection_info() );
+const auto greeting = connection->execute( "SELECT 'Hello, ' || $1::text", "Ada" ).as< std::string >();
+std::cout << greeting << '\n';
 ```
 
-**Migrating prepared statements** — Strings passed to `execute()` and `send()` always mean SQL. Use the identifier returned by `prepare()` or the [`_prepared` literal](doc/Statement.md#prepared-statements) for prepared execution.
+`$1` binds a value. Keep SQL separate from data.
+For a prepared statement, pass the identifier returned by `prepare()`. A string always means SQL.
+The [complete program](example/tutorial/main.cpp) creates a temporary table, inserts rows, recovers from a duplicate key and reads a nullable column.
 
 ## Documentation
 
-* [Table of Contents](doc/TOC.md)
-* [Requirements](doc/Requirements.md)
-* [Installation](doc/Installation.md)
-* [Development](doc/Development.md)
-* [Getting Started](doc/Getting-Started.md)
-* [Connection](doc/Connection.md)
-* [Connection Pool](doc/Connection-Pool.md)
-* [Transaction](doc/Transaction.md)
-* [Statement](doc/Statement.md)
-* [Parameter Type Conversion](doc/Parameter-Type-Conversion.md)
-* [Result](doc/Result.md)
-* [Result Type Conversion](doc/Result-Type-Conversion.md)
-* [Aggregate Support](doc/Aggregate-Support.md)
-* [Error Handling](doc/Error-Handling.md)
-* [Binary Data](doc/Binary-Data.md)
-* [Bulk Transfer](doc/Bulk-Transfer.md)
-* [Large Object](doc/Large-Object.md)
-* [Performance](doc/Performance.md)
+- [Start here](doc/Getting-Started.md) · [Requirements](doc/Requirements.md) · [Installation](doc/Installation.md)
+- [Find a task](doc/How-To.md) · [Look up an API](doc/API.md) · [Browse the manual](doc/TOC.md)
+- [Upgrade an application](doc/Migration.md) · [Build and test taoPQ](doc/Development.md)
 
 ## Contact
 

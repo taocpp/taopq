@@ -1,75 +1,27 @@
 # Transaction
 
-Before continuing, we'd like to point you once again to the excellent [PostgreSQL documentation➚](https://www.postgresql.org/docs/current/tutorial-transactions.html) on transactions.
-We assume that you are familiar with how transactions work on PostgreSQL and in general, so we will *not* repeat that here.
+[Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
+
+Choose `connection::transaction()` to group statements in one database transaction. Use [`direct()`](#direct-transactions) for autocommit or [`subtransaction()`](#creating-transactions) to isolate a recoverable failure.
+For the PostgreSQL model, see [transactions](https://www.postgresql.org/docs/current/tutorial-transactions.html).
 
 ## Synopsis
 
-```c++
-namespace tao::pq
-{
-   class connection;
-   class pipeline;
-   class result;
+`transaction` and `pipeline` are noncopyable and nonmovable. Their shared owners keep the connection alive.
+Only the [current owner](#transaction-ordering) can issue commands. Check [outcomes](Error-Handling.md#transaction-outcomes) before retrying a failed commit.
 
-   class transaction_base
-      : public std::enable_shared_from_this< transaction_base >
-   {
-   public:
-      transaction_base( const transaction_base& ) = delete;
-      transaction_base( transaction_base&& ) = delete;
-      void operator=( const transaction_base& ) = delete;
-      void operator=( transaction_base&& ) = delete;
-      virtual ~transaction_base() = default;
-
-      // asynchronous statement execution
-      template< statement_type S, typename... As >
-         requires internal::statement_parameters< As... >
-      void send( S&& statement, As&&... as );
-
-      // asynchronous result retrieval
-      auto try_get_result() -> std::optional< result >;
-      auto get_result() -> result;
-      void consume_pipeline_sync();
-
-      void set_single_row_mode();
-      void set_chunk_mode( int rows );
-
-      // access connection
-      auto connection() const noexcept
-         -> std::shared_ptr< pq::connection >;
-   };
-
-   class transaction final
-      : public transaction_base
-   {
-   public:
-      ~transaction() override;
-      transaction( const transaction& ) = delete;
-      transaction( transaction&& ) = delete;
-      void operator=( const transaction& ) = delete;
-      void operator=( transaction&& ) = delete;
-
-      // create transactions
-      auto subtransaction()
-         -> std::shared_ptr< transaction >;
-
-      auto subtransaction_start() -> transaction_attempt;
-      auto pipeline() -> std::shared_ptr< pq::pipeline >;
-
-      // synchronous statement execution
-      template< statement_type S, typename... As >
-         requires internal::statement_parameters< As... >
-      auto execute( S&& statement, As&&... as ) -> result;
-
-      // finalize
-      auto commit_start() -> transaction_finish_attempt;
-      auto rollback_start() -> transaction_finish_attempt;
-      void commit();
-      void rollback();
-   };
-}
-```
+| Owner | Operation | Return and effect |
+|---|---|---|
+| `transaction` | `execute(statement, args...)` | [`result`](#statement-execution). Submits and waits. |
+| `transaction` | `subtransaction()` | [`std::shared_ptr<transaction>`](#construction-and-failure-guarantees). Waits for start. |
+| `transaction` | `pipeline()` | [`std::shared_ptr<pipeline>`](Pipeline.md). Transfers command access to the pipeline. |
+| `transaction` | `commit()`, `rollback()` | `void`. [Finish synchronously](#terminating-a-transaction), possibly waiting for server responses. |
+| `transaction` | `subtransaction_start()`, `commit_start()`, `rollback_start()` | [Move-only attempts](#nonblocking-transaction-control). Poll to completion. |
+| `transaction_base` | `send(statement, args...)` | `void`. Submits work without waiting for the result. Retain the owner. |
+| `transaction_base` | `get_result()`, `try_get_result()` | `result` or [`std::optional<result>`](#nonblocking-result-retrieval). Only the first waits. |
+| `transaction_base` | `set_single_row_mode()`, `set_chunk_mode(int rows)` | `void`. Select [streaming](#streaming-query-results) before reading input. |
+| `transaction_base` | `consume_pipeline_sync()` | `void`. Wait for a due [synchronization marker](Pipeline.md#consuming-synchronization-markers). On `pipeline` use `consume_sync()`. |
+| `transaction_base` | `connection() const noexcept` | [`std::shared_ptr<connection>`](#accessing-the-connection) by value. |
 
 See [statement types](Statement.md#statement-types) for the accepted SQL and prepared statement arguments.
 
@@ -85,7 +37,7 @@ To add behavior, wrap a factory-provided handle or pass a reference to a helper 
 Call [`connection->transaction()`](Connection.md#creating-transactions) to start a top-level database transaction or `connection->direct()` to use [autocommit](#direct-transactions).
 Both return a `std::shared_ptr<tao::pq::transaction>`. Copying the pointer shares ownership of the same transaction and its connection.
 
-From any transaction, you can create a subtransaction by calling the `subtransaction()`-method.
+Call `subtransaction()` on the current transaction to create a child.
 
 ```c++
 auto tao::pq::transaction::subtransaction()
@@ -94,7 +46,7 @@ auto tao::pq::transaction::subtransaction()
 
 A child of a direct transaction starts a top-level database transaction. Committing or rolling back that child returns control to the direct transaction.
 Within a database transaction, each call to `subtransaction()` creates a savepoint. You can nest savepoints by calling `subtransaction()` on the child.
-In SQL logs you will see names such as `"TAOPQ_1"` and `"TAOPQ_2"`. The same name identifies the savepoint when taoPQ rolls back to it or releases it.
+SQL logs show names such as `"TAOPQ_1"` and `"TAOPQ_2"`. The same name identifies the savepoint when taoPQ rolls back to it or releases it.
 Each connection has its own sequence, which continues across transactions and when the connection returns to a pool.
 If this sequence is exhausted, creating a nested subtransaction throws `tao::pq::error` before sending the savepoint command.
 Different connections can use the same name. The names are internal and applications should not rely on their exact values.
@@ -115,7 +67,7 @@ An existing parent then refers to a closed connection. The pool discards the con
 
 ## Nonblocking Transaction Control
 
-Use these operations to manage a transaction from an [event loop](Connection.md#event-loop). Both move-only attempt types are available through `<tao/pq.hpp>`.
+Use these operations to manage a transaction from an [event loop](Event-Loop.md#event-loop). Both move-only attempt types are available through `<tao/pq.hpp>`.
 
 | Start an operation | Attempt type | Successful `poll()` |
 | --- | --- | --- |
@@ -129,9 +81,10 @@ A child of a direct transaction starts a database transaction. A child of a data
 
 ### Driving an attempt
 
+Both attempts expose `interest() const → socket_interest` after a pending step. `transaction_attempt::poll()` returns `std::shared_ptr<transaction>`. `transaction_finish_attempt::poll()` returns `bool`.
 Call `poll()` immediately. A null transaction pointer or `false` means the operation needs more I/O.
-Follow the [common polling protocol](Connection.md#polling-an-attempt). Use `interest()` to watch for reading and, when requested, writing. Poll again on either event and update the registration after each incomplete poll.
-Use [level-triggered readiness or recheck current readiness](Connection.md#readiness-and-event-triggering) when rearming.
+Follow the [common polling protocol](Event-Loop.md#polling-an-attempt). Use `interest()` to watch for reading and, when requested, writing. Poll again on either event and update the registration after each incomplete poll.
+Use [level-triggered readiness or recheck current readiness](Event-Loop.md#readiness-and-event-triggering) when rearming.
 Unlike connection establishment and cancellation, a transaction attempt can need both directions at once.
 
 ```c++
@@ -169,12 +122,12 @@ Once accepted, a finish attempt consumes the transaction on success or failure. 
 On a direct transaction with no pending results, either finish operation completes locally on the first poll.
 
 * Rollback drains pending results, including errors, single rows and chunks, before submitting SQL. It does not cancel the query. A savepoint rollback sends `ROLLBACK TO`, then `RELEASE` after the first command succeeds.
-  One `poll()` can drain many buffered results. If other callbacks need frequent turns, consider [processing results in batches](Connection.md#buffered-data-and-fairness) before calling `rollback_start()`. Once rollback starts, advance only the finish attempt.
+  One `poll()` can drain many buffered results. If other callbacks need frequent turns, consider [processing results in batches](Event-Loop.md#buffered-data-and-fairness) before calling `rollback_start()`. Once rollback starts, advance only the finish attempt.
 * A failed start, rollback or savepoint command after submission closes the connection and propagates the original error. Failure while draining, including an active COPY, also closes the connection.
 * A top-level commit follows the [same outcome rules as synchronous commit](#committing-a-transaction). A closed connection before submission raises `connection_error`. Losing confirmation after attempting submission raises `transaction_outcome_unknown` with the original exception nested. The first definitive response fixes the outcome across polls. Cleanup failure closes the connection and preserves success, `commit_rolled_back` or the server's SQL exception.
 * At a hard deadline, call `c->close()` and then `poll()` once more to report the outcome. Never assume that closing the connection rolled back a submitted commit.
 
-The example checks its [submission deadline](Connection.md#notifications-and-deadlines) before `commit_start()`. If the query fails, it attempts rollback only while time remains. Otherwise it closes the connection and propagates the original error.
+The example checks its [submission deadline](Event-Loop.md#notifications-and-deadlines) before `commit_start()`. If the query fails, it attempts rollback only while time remains. Otherwise it closes the connection and propagates the original error.
 Once a commit is in flight, the final poll preserves a success or rejection already recorded by the attempt. Without confirmation it throws `tao::pq::transaction_outcome_unknown`.
 The same rule applies to [transport failures](Error-Handling.md#transport-failures). A failed flush or read before confirmation leaves the connection error nested in `transaction_outcome_unknown`. After confirmation, cleanup can invalidate the connection and report `transaction.commit_cleanup_failed` without changing the outcome.
 After a successful commit, the example skips deallocation on a closed connection. If time runs out or deallocation fails, it discards the session and keeps the confirmed success.
@@ -193,7 +146,8 @@ Each attempt starts a new top-level database transaction, calls your function an
 A serialization failure or deadlock can cause taoPQ to run the function again, including all reads and decisions that determine what to write.
 Ordinary `execute()`, `transaction()` and `commit()` calls never opt you into retries.
 
-For example, this function reads the latest value on each attempt. The caller receives the new value only after a confirmed commit.
+Assume `counters` has a row with primary key `1` and its integer value can be incremented without overflow.
+This function reads the latest value on each attempt. The caller receives the new value only after a confirmed commit.
 
 ```c++
 namespace pq = tao::pq;
@@ -283,7 +237,7 @@ Only `tao::pq::serialization_failure` (`40001`) and `tao::pq::deadlock_detected`
 Let these exceptions escape the work function. For an error during the work, the managed transaction must be in PostgreSQL's failed state and rollback must succeed.
 An exception from an unrelated connection while the managed transaction remains healthy, or an error already recovered by rolling back a savepoint, propagates without replay.
 
-| Failure | Behaviour |
+| Failure | Behavior |
 |---|---|
 | Zero `max_attempts` | Throw `std::invalid_argument` even if the deadline has expired. |
 | Deadline expired before the first attempt | Throw `timeout_reached` without checkout, SQL or work callback. |
@@ -317,14 +271,14 @@ See [Retry decisions](Error-Handling.md#retry-decisions) for application-specifi
 
 Both `execute()` and `send()` accept SQL strings or [prepared identifiers](Statement.md#prepared-statements). This also applies to `send()` on a pipeline. All three follow the same [parameter count rules](Statement.md#positional-parameters).
 Executing a statement on a connection object directly creates an implicit direct transaction and forwards the execution to that temporary transaction.
-The `execute()`-method itself is documented in the [Statement](Statement.md) chapter.
+See [statement execution](Statement.md#execute) for parameter requirements.
 
 Use `send()` followed by `get_result()` or [`try_get_result()`](#nonblocking-result-retrieval) to submit a statement and retrieve its result in separate calls. Outside pipeline mode, consume the result before sending the next statement on that connection.
 You can reuse the [SQL buffer](Statement.md#statement-types) as soon as `send()` returns, even before calling `sync()` on a pipeline.
 
 `execute()` takes its [timeout](Connection.md#timeouts) before sending the statement and keeps it through result processing.
 With separate calls, each `get_result()`, `consume_sync()` or `consume_pipeline_sync()` starts a fresh relative timeout. All three use the connection's absolute deadline if one is set.
-These methods take no arguments. See [migrating calls that passed a start time](Timeouts.md#migrating-calls-that-passed-a-start-time).
+These methods take no arguments. See [migrating calls that passed a start time](Migration.md#migrating-calls-that-passed-a-start-time).
 `send()` and `try_get_result()` leave deadlines to the application. An expired connection deadline on a subsequent blocking retrieval closes the connection with pending work, including between single rows or chunks and before a pipeline synchronization marker.
 
 If the polling callback throws while `get_result()` is waiting for the next result, the transaction still owns the pending query.
@@ -332,7 +286,7 @@ When the connection remains open and no part of that result has been consumed, y
 Timeouts and failures while draining a response still close the connection.
 An [interrupted synchronous operation](Connection.md#interrupted-synchronous-operations) closes the connection even if the wait failed before the first result arrived.
 
-A [cancellation handle](Connection.md#query-cancellation) can be created on the connection before `execute()` or after `send()`.
+A [cancellation handle](Cancellation.md#query-cancellation) can be created on the connection before `execute()` or after `send()`.
 If PostgreSQL cancels a statement in an explicit transaction, roll back the transaction or the current savepoint before issuing more commands.
 
 In autocommit mode, PostgreSQL can finish a statement and then reject the implicit commit, for example when checking a deferred constraint.
@@ -349,7 +303,7 @@ auto tao::pq::transaction_base::try_get_result() -> std::optional< tao::pq::resu
 
 After `send()`, use `try_get_result()` on the same transaction or pipeline to process input already buffered by libpq.
 This works for SQL text and prepared statements. The method never waits for socket readiness, calls the polling callback or uses the configured timeout.
-The [event loop](Connection.md#event-loop) drives outgoing data with `try_flush()` and reads available input with `consume_input()`.
+The [event loop](Event-Loop.md#event-loop) drives outgoing data with `try_flush()` and reads available input with `consume_input()`.
 
 | Outcome | Meaning |
 |---|---|
@@ -380,7 +334,7 @@ const auto answer = response->as< int >();
 Assigning `std::nullopt` clears an engaged optional. Both clearing it and [replacing its result](Result.md#copying-moving-and-assigning-results) invalidate views borrowed from the previous result. Finish using those views before the next assignment.
 
 An ordinary command result is provisional until the end of its response. For example, a deferred constraint can fail after PostgreSQL reports the affected row count.
-taoPQ retains the native result between calls and reports a late error in place of success. Keep the transaction alive even if [`is_busy()`](Connection.md#checking-status) returned false.
+taoPQ retains the native result between calls and reports a late error in place of success. Keep the transaction alive even if [`is_busy()`](Session.md#checking-status) returned false.
 Outside pipeline mode, the response remains pending until taoPQ delivers the result or reports its error.
 Even if libpq has already parsed `ReadyForQuery`, a second `send()` or `execute()`, prepared statement management and entering pipeline mode throw `std::logic_error`.
 Starting a child transaction or COPY, committing and accessing a large object in a database transaction throw `std::logic_error`.
@@ -392,7 +346,7 @@ A failed drain closes the connection.
 
 For [streaming](#streaming-query-results), choose the mode immediately after submission. Process each `single_tuple` or `tuples_chunk` as it arrives.
 Continue until `tuples_ok` or an exception. Previously delivered rows do not guarantee success.
-For [pipelines](#pipeline-mode), use `try_get_result()` for both commands and `pipeline_sync` markers. After an error, keep consuming `pipeline_aborted` results and the next marker.
+For [pipelines](Pipeline.md#pipeline-mode), use `try_get_result()` for both commands and `pipeline_sync` markers. After an error, keep consuming `pipeline_aborted` results and the next marker.
 If an implicit commit fails at synchronization, the marker remains pending. Call `try_get_result()` again.
 
 **COPY requires its own [transfer API](Bulk-Transfer.md).** Encountering a COPY response in `try_get_result()` closes the connection and throws `tao::pq::error`.
@@ -480,167 +434,12 @@ to completion before sending the next command, including after `DECLARE` and `CL
 For a forward fetch with a positive count, `std::nullopt` means the response is pending.
 An engaged result with zero rows means you have reached the end.
 
-### Pipeline Mode
-
-See the [pipeline recovery example](Error-Handling.md#recovery-examples) for a failed command followed by a skipped command.
-
-In pipeline mode, `execute()` throws `std::logic_error` before submitting a statement. Use `send()` to queue commands.
-
-Use `connection->pipeline()` to open a pipeline directly or `tr->pipeline()` to open one within an existing transaction. Queue commands with `send()`, then call `sync()` to send a synchronization point and flush the queued commands. Read each result in send order. At each synchronization point, either call `consume_sync()` or read the marker with `get_result()`, which returns a result with status `tao::pq::result_status::pipeline_sync`.
-
-For a managed pipeline, replace any previous `pipeline->consume_pipeline_sync()` call with `pipeline->consume_sync()`.
-The longer name remains available on transactions in manual pipeline mode and to generic code using a `transaction_base&`.
-
-Select single-row or chunked mode separately for each pipelined query. For the first query, call `pipeline->set_single_row_mode()` or `pipeline->set_chunk_mode(rows)` before reading results. For the next query, call it immediately after reading the previous query's final result (the empty result in single-row mode). If a synchronization point separates the queries, consume the sync marker first. Do this before checking `is_busy()` or reading any more input.
-
-```c++
-auto pipeline = connection->pipeline();
-pipeline->send( "SELECT $1::integer", 42 );
-pipeline->send( "SELECT $1::integer", 43 );
-pipeline->sync();
-
-const auto first = pipeline->get_result().as< int >();
-const auto second = pipeline->get_result().as< int >();
-pipeline->consume_sync();
-pipeline->finish();
-```
-
-#### Pipeline ownership
-
-Choose one way to enter and leave pipeline mode on a connection.
-
-| Ownership | Enter | Leave |
-|---|---|---|
-| Managed | `connection->pipeline()` or `tr->pipeline()` | `pipeline->finish()` |
-| Manual | `connection->enter_pipeline_mode()` | `connection->exit_pipeline_mode()` |
-
-A managed pipeline keeps its parent transaction alive and temporarily takes its place for sending and reading commands.
-While it is active, manual entry and exit throw `std::logic_error`. Opening another managed pipeline while either kind of pipeline is active also throws `std::logic_error`.
-Repeated manual entry leaves the current manual pipeline unchanged. Manual exit when mode is already off has no effect.
-These rules also apply while recovering from a failed command.
-
-In manual mode the connection owns the queue. Use the current transaction to submit commands and read results.
-Here is the same query sequence with manual ownership.
-
-```c++
-const auto tr = connection->direct();
-connection->enter_pipeline_mode();
-tr->send( "SELECT $1::integer", 42 );
-tr->send( "SELECT $1::integer", 43 );
-connection->pipeline_sync();
-
-const auto first = tr->get_result().as< int >();
-const auto second = tr->get_result().as< int >();
-tr->consume_pipeline_sync();
-connection->exit_pipeline_mode();
-tr->commit();
-```
-
-`connection->pipeline_sync()` and `connection->send_flush_request()` work with either owner.
-Outside pipeline mode both throw `std::logic_error`. Pipeline operations on a closed connection throw `tao::pq::connection_error`.
-
-#### Consuming synchronization markers
-
-Each successful `sync()` or `pipeline_sync()` queues one marker, even for an empty group.
-Read every command result before consuming its marker, including the final empty result of a successful single-row or chunked query.
-You can mix `get_result()` and [`try_get_result()`](#nonblocking-result-retrieval) to read commands and markers in order.
-Reading a `result_status::pipeline_sync` result consumes that marker.
-
-`consume_sync()` and `consume_pipeline_sync()` wait for the next marker only when it is due.
-Calling them outside pipeline mode, with no marker queued, or with an unread command before the marker throws `std::logic_error`.
-The check happens before reading input, polling or applying a deadline. Even with an expired deadline, the rejection leaves the connection and pending results intact.
-Read the outstanding results or send the missing sync before retrying. Normal [deadlines](Connection.md#timeouts) apply to the next valid blocking read.
-
-taoPQ tracks one command count per outstanding marker and one for the open group.
-If allocating a marker fails, `std::bad_alloc` propagates before submission. The group remains open and you can retry the sync.
-If libpq fails while sending the sync, taoPQ closes the connection and throws `tao::pq::connection_error` because it cannot confirm the marker's position.
-
-If a statement fails, its `get_result()` call throws. Later commands skipped before the next synchronization point return `result_status::pipeline_aborted`. Consume those results and the synchronization result as well. Call `finish()` only after consuming all queued results and synchronization points. For a pipeline opened within an explicit transaction, finish the pipeline before committing or rolling back the transaction. See [PostgreSQL's pipeline documentation➚](https://www.postgresql.org/docs/14/libpq-pipeline-mode.html).
-
-An implicit transaction can fail at synchronization even if every statement returned a successful result.
-For example, a deferred unique constraint can cause `consume_sync()` or `get_result()` to throw `tao::pq::unique_violation` after the last statement result.
-**The synchronization marker remains pending.** Call `consume_sync()` again or read the marker with `get_result()` before processing the next group.
-The same rule applies to `consume_pipeline_sync()` when managing pipeline mode manually.
-
-If results or markers are pending, `finish()` or manual `exit_pipeline_mode()` throws `std::logic_error` and leaves the pipeline active. Consume the remaining results and synchronization points, then retry. Once `finish()` succeeds, further calls to it have no effect.
-
-The pipeline destructor attempts to exit pipeline mode without sending a synchronization point. If it cannot exit, it closes the connection.
-Keep an explicit database transaction alive until after `finish()`. With `connection->transaction()->pipeline()`, the pipeline owns the only reference to its parent, so finishing or destroying it [closes the connection](#transaction-destruction) to avoid waiting for rollback.
-
-#### Opening a pipeline after streaming
-
-After using single-row or chunked mode **outside a pipeline**, finish a regular query on the same connection before opening a pipeline.
-Even after you read the entire stream, libpq can carry the streaming mode into the first pipelined query and split its result into several parts.
-taoPQ enforces this rule on all supported libpq versions, including when a streamed query ends with an error.
-
-While results are pending, pipeline entry throws `std::logic_error`. Once the stream is complete, `tr->pipeline()`, `connection->pipeline()` and `connection->enter_pipeline_mode()` throw `std::logic_error` if the streaming mode remains set.
-Rejection leaves the connection, current transaction and pending results unchanged. taoPQ sends no SQL and does not wait for socket readiness.
-
-Any regular query you already need can clear the setting. For example, after reading the final stream result, you can use the same transaction synchronously.
-
-```c++
-tr->execute( "SELECT 1" );
-const auto pl = tr->pipeline();
-```
-
-In an event loop, submit the regular query once and use the [query readiness callback](Connection.md#driving-a-query) to finish it.
-
-```c++
-tr->send( "SELECT 1" );
-auto open_pipeline = [ tr ]( bool readable, bool& watch_write ) -> std::shared_ptr< tao::pq::pipeline > {
-   if( advance( *tr, readable, watch_write ) ) {
-      return tr->pipeline();
-   }
-   return nullptr;
-};
-```
-
-Call `open_pipeline(false, watch_write)` immediately, then retry on socket readiness until it returns a pipeline. Keep the transaction and pipeline alive across callbacks.
-If the stream failed inside a database transaction, [roll back](#aborting-a-transaction) the failed transaction or savepoint before issuing more queries.
-
-#### Pipeline flush requests
-
-Use `pipeline::send_flush_request()` to read intermediate results without ending the current group of commands.
-
-```c++
-const auto pl = connection->pipeline();
-pl->send( "SELECT 1" );
-pl->send_flush_request();
-const auto first = pl->get_result().as< int >();
-
-pl->send( "SELECT $1::integer + 1", first );
-pl->sync();
-const auto second = pl->get_result().as< int >();
-pl->consume_sync();
-pl->finish();
-```
-
-| Operation | Effect |
-|---|---|
-| `connection::try_flush()` | Attempts to write buffered client output to the socket. Returns `true` when the client output buffer is empty and `false` while output remains. |
-| `pipeline::send_flush_request()` | Queues a request for the server to send buffered results. |
-| `pipeline::sync()` | Establishes a synchronization point and flushes queued commands. |
-
-With manual pipeline management, use `connection::send_flush_request()`.
-[libpq](https://www.postgresql.org/docs/17/libpq-pipeline-mode.html) can buffer the request itself. `get_result()` drives the client flush and waits using the regular timeout. In a custom event loop, drive `connection::try_flush()` as usual.
-A flush request has no result of its own. It neither commits an implicit transaction nor recovers an aborted pipeline.
-Always send and consume a synchronization point before finishing the group, even after reading the last query result.
-If you call `finish()` or `exit_pipeline_mode()` with commands sent since the last sync, taoPQ throws `std::logic_error` and leaves the pipeline active.
-You can still synchronize, consume pending results and finish. Abandoning an unsynchronized pipeline closes its connection so the next borrower cannot inherit unfinished work.
-
-Calling either flush-request method outside pipeline mode, on a finished pipeline or during notice or notification delivery throws `std::logic_error`.
-A closed connection or failed native request raises `tao::pq::connection_error`.
-
 ## Terminating a Transaction
 
 See [Recovery](Error-Handling.md#recovery) for how to distinguish a failed transaction, a closed connection and an uncertain commit.
 After a [statement or lock timeout](Timeouts.md#errors-and-recovery), roll back the failed transaction or savepoint before continuing.
 
-A transaction can be terminated in one of two ways.
-
 ### Committing a Transaction
-
-To commit a transaction, call the `commit()`-method.
 
 ```c++
 void tao::pq::transaction::commit();
@@ -654,7 +453,8 @@ Likewise, expiry before starting a transaction leaves the connection idle, and e
 Finishing an idle direct transaction requires no server command and can succeed after expiry.
 
 If an SQL error aborts a nested subtransaction, `child->commit()` throws `std::logic_error` without attempting `RELEASE SAVEPOINT`.
-The child remains current. Call `child->rollback()` or release its last owner to recover the parent.
+The child remains current. **Keep the child alive until rollback finishes.** Abandoning a child created with `subtransaction_start()` closes the whole connection. See [transaction destruction](#transaction-destruction).
+To recover the parent, call `child->rollback()` or drive `child->rollback_start()` to completion.
 If taoPQ attempts the release and it fails, the child is finished, the connection is closed and the original exception propagates.
 
 PostgreSQL can check deferred constraints during `commit()`. If the server rejects the commit, the SQLSTATE exception retains its [structured diagnostics](Error-Handling.md#structured-diagnostics).
@@ -662,7 +462,9 @@ For example, a deferred unique constraint violation throws `tao::pq::unique_viol
 
 If an earlier SQL error left the transaction aborted, PostgreSQL can respond to `COMMIT` with the command tag `ROLLBACK`.
 In this case, `commit()` throws [`tao::pq::commit_rolled_back`](Error-Handling.md#other-exceptions).
-The rollback is confirmed, the transaction has ended and the connection can be reused. No separate `rollback()` call is needed.
+The rollback is confirmed and the transaction has ended. No separate `rollback()` call is needed.
+Reuse the connection only after successful cleanup. A cleanup failure closes it and preserves `commit_rolled_back`.
+See [transaction outcomes](Error-Handling.md#transaction-outcomes) for recovery after each phase.
 This also applies to a transaction started by calling `subtransaction()` on a direct transaction.
 
 If taoPQ attempts to send `COMMIT` and cannot determine the outcome, it throws [`tao::pq::transaction_outcome_unknown`](Error-Handling.md#taopqtransaction_outcome_unknown).
@@ -679,34 +481,34 @@ taoPQ does not retry the transaction or send a subsequent rollback.
 
 Once PostgreSQL has confirmed the outcome, a failure while consuming the rest of the response closes the connection and preserves the outcome.
 For example, `commit()` returns normally after a confirmed commit even if the connection must be discarded.
-Use the [transaction logging callbacks](Connection.md#failure-and-cleanup-events) to distinguish an uncertain outcome (`commit_outcome_unknown`) from a cleanup failure after confirmation (`commit_cleanup_failed`).
+Use the [transaction logging callbacks](Logging.md#failure-and-cleanup-events) to distinguish an uncertain outcome (`commit_outcome_unknown`) from a cleanup failure after confirmation (`commit_cleanup_failed`).
 
 These rules apply to `commit()` on a top-level database transaction, including one created by `direct()->subtransaction()`.
 Releasing a nested savepoint, executing manual `COMMIT` SQL and executing statements in autocommit mode do not use this exception classification.
 
-Exceptions from notification handlers during commit are reported separately through [`connection->take_notification_exception()`](Connection.md#asynchronous-notifications). They do not change the outcome of `commit()`.
+Exceptions from notification handlers during commit are reported separately through [`connection->take_notification_exception()`](Notifications.md#asynchronous-notifications). They do not change the outcome of `commit()`.
 
 ### Aborting a Transaction
-
-To abort a transaction, call the `rollback()`-method.
 
 ```c++
 void tao::pq::transaction::rollback();
 ```
 
-Rolling back the current transaction discards all updates made by it.
+`rollback()` discards uncommitted database changes in the current transaction or savepoint.
+On a [direct transaction](#direct-transactions), it ends the handle without sending SQL.
+Do not rely on destruction to restore a parent. [Cleanup depends on how the child was created](#transaction-destruction).
 
 Inside a database transaction, each nested subtransaction owns a PostgreSQL savepoint.
-Both explicit rollback and automatic rollback during destruction issue [`ROLLBACK TO SAVEPOINT`➚](https://www.postgresql.org/docs/17/sql-rollback-to.html) followed by [`RELEASE SAVEPOINT`➚](https://www.postgresql.org/docs/17/sql-release-savepoint.html).
+Explicit rollback and automatic rollback of a synchronously created savepoint issue [`ROLLBACK TO SAVEPOINT`➚](https://www.postgresql.org/docs/17/sql-rollback-to.html) followed by [`RELEASE SAVEPOINT`➚](https://www.postgresql.org/docs/17/sql-release-savepoint.html).
 PostgreSQL keeps the target savepoint active after the first command. The second round trip releases it so repeated rollbacks do not accumulate savepoints.
 After both commands succeed, you can continue using the parent transaction, even if an SQL error caused the child to abort.
 
 If a top-level `ROLLBACK` or either savepoint command fails, taoPQ closes the connection and finishes the transaction object.
 This applies even when there were no pending results. It skips the release if the rollback itself failed.
-An explicit `rollback()` propagates the original exception. Automatic rollback reports the failure through [`transaction.destructor_rollback_failed`](Connection.md#logging) and preserves any exception already being unwound.
+An explicit `rollback()` propagates the original exception. Automatic rollback reports the failure through [`transaction.destructor_rollback_failed`](Logging.md#logging) and preserves any exception already being unwound.
 
 If automatic rollback fails or cannot start, taoPQ closes the connection before reporting the cleanup failure.
-For example, releasing the last owner of a subtransaction during [notification delivery](Connection.md#using-a-connection-during-notification-delivery) prevents rollback to its savepoint.
+For example, releasing the last owner of a subtransaction during [notification delivery](Notifications.md#using-a-connection-during-notification-delivery) prevents rollback to its savepoint.
 Closing the connection prevents a later commit of the parent transaction from including the child's changes.
 
 If a database transaction or savepoint has unread query results, explicit and automatic rollback first drain the remaining results, including single rows and chunks. This can block until the query completes. If draining or the subsequent rollback fails, taoPQ closes the connection to prevent reuse of an unfinished transaction. Calling `commit()` with pending results throws `std::logic_error` and leaves the transaction available to finish reading or roll back.
@@ -720,7 +522,7 @@ Each connection tracks one current transaction at a time.
 An unfinished child keeps its parent alive. When the child finishes, taoPQ restores the parent as current before releasing the child's references to the parent and the connection.
 Keeping a finished child alive therefore retains neither the parent nor the connection.
 Commit or roll back the innermost subtransaction before using its parent again.
-If you attempt to use a transaction in the wrong order, taoPQ will detect this and throw an appropriate `std::logic_error` exception.
+Out-of-order use throws `std::logic_error`.
 An out-of-order call to `commit()` or `rollback()` leaves the active transaction and its parents unchanged.
 Both calls throw `std::logic_error` while pipeline mode is active, including on direct transactions.
 For a database transaction or savepoint, they also reject an attempt to finish after a manual command has already ended the database transaction.
@@ -759,7 +561,7 @@ If a logging callback resets the last external owner during `send()`, the tempor
 The synchronous `execute()` can still wait for automatic rollback when it releases its temporary owner.
 
 You can explicitly finish either kind with `commit()`, `rollback()`, `commit_start()` or `rollback_start()`. Using synchronous queries on a transaction created with `transaction_start()` leaves its destruction policy unchanged.
-Closing the connection reports [`transaction.abandoned`](Connection.md#failure-and-cleanup-events) when the destructor skips rollback to avoid waiting. Logging callbacks still run synchronously.
+Closing the connection reports [`transaction.abandoned`](Logging.md#failure-and-cleanup-events) when the destructor skips rollback to avoid waiting. Logging callbacks still run synchronously.
 
 ## Direct Transactions
 
@@ -781,18 +583,17 @@ tr->commit();  // Optional. Releases the connection for the next transaction.
 
 * With unread results, both `commit()` and `rollback()` throw `std::logic_error`. The transaction stays current so you can finish reading and try again.
 * Destroying the last owner with unread results closes the connection without waiting for completion or requesting cancellation. This includes `connection->direct()->send( ... )` when the temporary is the only owner.
-* In [manual pipeline mode](#pipeline-mode), the pipeline owns queued responses. Destroying a direct transaction leaves the pipeline active. Read the results and synchronization markers and exit pipeline mode before explicitly finishing the transaction.
+* In [manual pipeline mode](Pipeline.md#pipeline-mode), the pipeline owns queued responses. Destroying a direct transaction leaves the pipeline active. Read the results and synchronization markers and exit pipeline mode before explicitly finishing the transaction.
 
 Opening a subtransaction from a direct transaction is possible and simply starts a normal transaction on the connection.
 
 ## Manual Transaction Handling
 
-You can manually begin, commit, or rollback transactions by executing [`BEGIN`➚](https://www.postgresql.org/docs/current/sql-begin.html), [`COMMIT`➚](https://www.postgresql.org/docs/current/sql-commit.html), or [`ROLLBACK`➚](https://www.postgresql.org/docs/current/sql-rollback.html) statements directly via the `execute()`-method.
-Likewise, you can manually create, commit, or rollback subtransactions by executing [`SAVEPOINT`➚](https://www.postgresql.org/docs/current/sql-savepoint.html), [`RELEASE SAVEPOINT`➚](https://www.postgresql.org/docs/current/sql-release-savepoint.html), or [`ROLLBACK TO SAVEPOINT`➚](https://www.postgresql.org/docs/current/sql-rollback-to.html) statements directly via the `execute()`-method.
-Reserve the `TAOPQ_` prefix for taoPQ's own savepoints. A manual savepoint with the same name can hide a savepoint managed by the library.
+Prefer the transaction methods above. Manual SQL bypasses taoPQ's owner tracking. A manual `COMMIT` can leave a live C++ handle with no database transaction.
+Reserve the `TAOPQ_` prefix for taoPQ's own savepoints. A manual savepoint with the same name can hide a managed one.
 
-:point_up: We strongly advise against manual transaction handling, as it will not be tracked by taoPQ and may confuse the library's transaction ordering framework.
-We recommend using the methods offered by taoPQ instead.
+If you manage the session yourself, use `execute()` on the same connection for [`BEGIN`](https://www.postgresql.org/docs/current/sql-begin.html), [`COMMIT`](https://www.postgresql.org/docs/current/sql-commit.html) and [`ROLLBACK`](https://www.postgresql.org/docs/current/sql-rollback.html).
+For nested work, use [`SAVEPOINT`](https://www.postgresql.org/docs/current/sql-savepoint.html), [`RELEASE SAVEPOINT`](https://www.postgresql.org/docs/current/sql-release-savepoint.html) and [`ROLLBACK TO SAVEPOINT`](https://www.postgresql.org/docs/current/sql-rollback-to.html).
 
 ## Accessing the Connection
 
@@ -816,9 +617,13 @@ saved->execute( "SELECT 42" );
 After the transaction ends or the pipeline finishes, subsequent calls return an empty pointer.
 A saved pointer keeps the connection object alive independently of the transaction. It neither extends the transaction nor prevents connection closure. Check `is_open()` for connection status.
 
-**Migration.** Previously, `const auto& saved = tr->connection();` referred to the transaction's internal pointer.
-It now retains a separate owner, even when obtained from a temporary such as `connection->direct()->connection()`.
-For a [pooled connection](Connection-Pool.md#ownership-and-return), release that owner when you are ready to return the checkout.
+## Related pages
+
+- <a name="pipeline-mode"></a>[Pipeline Mode](Pipeline.md#pipeline-mode)
+- <a name="pipeline-ownership"></a>[Pipeline ownership](Pipeline.md#pipeline-ownership)
+- <a name="consuming-synchronization-markers"></a>[Consuming synchronization markers](Pipeline.md#consuming-synchronization-markers)
+- <a name="opening-a-pipeline-after-streaming"></a>[Opening a pipeline after streaming](Pipeline.md#opening-a-pipeline-after-streaming)
+- <a name="pipeline-flush-requests"></a>[Pipeline flush requests](Pipeline.md#pipeline-flush-requests)
 
 ---
 

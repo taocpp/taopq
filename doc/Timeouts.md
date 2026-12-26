@@ -1,5 +1,7 @@
 # Timeouts and deadlines
 
+[Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
+
 For a query that should stop after two seconds, set PostgreSQL's `statement_timeout` to two seconds and give taoPQ a longer socket wait.
 This gives the server time to report the cancellation and the client time to read it. If the client times out first, taoPQ closes the connection.
 For a limit covering several operations, use a [shared deadline](#one-deadline-for-a-request).
@@ -49,31 +51,6 @@ See [statement execution](Transaction.md#statement-execution) and [connection ti
 Ready sockets can still make progress after the relative timeout elapses. A final poll reporting timeout closes the connection and throws `tao::pq::timeout_reached`, subject to the [commit rules](#errors-and-recovery).
 Use `reset_timeout()` to remove the relative limit. A socket deadline cannot interrupt conversion, callbacks or other computation.
 
-### Migrating calls that passed a start time
-
-Rebuild dependent code and remove the argument from `get_result(start)`, `pipeline::consume_sync(start)` and `consume_pipeline_sync(start)`.
-The old argument supplied the starting point for the relative timeout. It had no effect when the relative timeout was unset.
-
-For a fresh wait budget on each call, keep `set_timeout()` and call the methods without arguments.
-To count time from an earlier point across several calls, set an absolute deadline once. For example, on a fresh checkout with a five-second budget starting at `start`, use the following pattern.
-
-```c++
-using namespace std::chrono_literals;
-
-const auto start = std::chrono::steady_clock::now();
-const auto c = pool->connection( start + 5s );
-const auto pl = c->pipeline();
-pl->send( "SELECT 42" );
-pl->sync();
-const auto answer = pl->get_result().as< int >();
-pl->consume_sync();
-pl->finish();
-```
-
-For an existing connection, use `c->set_deadline( start + 5s )` if you want to set or replace its limit. The setting persists until changed, reset or returned to the pool.
-An absolute deadline also applies to buffered results. Expiry with pending work can close the connection even when a socket is ready.
-Manual `send()` and `sync()` leave timing to the caller. Check the budget before submitting work if necessary.
-
 ## Combining server and client timeouts
 
 Use an explicit database transaction to apply [`SET LOCAL`➚](https://www.postgresql.org/docs/17/sql-set.html) to the work that follows.
@@ -121,7 +98,7 @@ For ordinary statement execution, handle the following exceptions in `tao::pq`. 
 | Cause | Exception | SQLSTATE |
 |---|---|---|
 | Client polling timeout or absolute deadline expiry | `timeout_reached` | None |
-| Statement timeout or effective [explicit cancellation](Connection.md#query-cancellation) | `query_canceled` | `57014` |
+| Statement timeout or effective [explicit cancellation](Cancellation.md#query-cancellation) | `query_canceled` | `57014` |
 | Lock timeout | `lock_not_available` | `55P03` |
 | Idle in a transaction for too long | `idle_in_transaction_session_timeout` | `25P03` |
 | Idle outside a transaction for too long | `idle_session_timeout` | `57P05` |
@@ -139,7 +116,7 @@ Use [structured diagnostics](Error-Handling.md#structured-diagnostics) for loggi
 Losing the connection after an autocommit write also leaves open the possibility that the write took effect.
 [Transaction retries](Transaction.md#failure-and-replay-rules) do not automatically replay timeouts or cancellations.
 When an otherwise eligible retry runs out of time after recovery, `timeout_reached` retains the SQL error as a nested exception.
-For [pipelines](Transaction.md#pipeline-mode), consume skipped results and the synchronization marker. During [COPY writer abort](Bulk-Transfer.md#aborting-copy-and-handling-errors), any `57014` counts as completed cleanup.
+For [pipelines](Pipeline.md#pipeline-mode), consume skipped results and the synchronization marker. During [COPY writer abort](Bulk-Transfer.md#aborting-copy-and-handling-errors), any `57014` counts as completed cleanup.
 
 ## Connection pools
 
@@ -162,6 +139,9 @@ The relative pool timeout applies to individual operations. To cover the whole c
 A five-second limit on each statement can allow a sequence of statements to run for much longer than five seconds.
 Pass a `steady_clock` deadline to checkout. Here checkout and the transaction share five seconds. Each subsequent transaction operation also has a two-second socket wait limit.
 
+Assume `accounts.id` is unique and `balance` is non-null. Check both row counts inside the transaction. If either account is missing, the check throws before commit.
+This example omits application rules for validating the amount and balances. Use the [transaction outcome rules](Error-Handling.md#transaction-outcomes) if commit fails.
+
 ```c++
 using namespace std::chrono_literals;
 
@@ -169,8 +149,8 @@ const auto deadline = std::chrono::steady_clock::now() + 5s;
 const auto c = pool->connection( deadline );
 c->set_timeout( 2s );
 const auto tr = c->transaction();
-tr->execute( "UPDATE accounts SET balance = balance - $1 WHERE id = $2", amount, from_id );
-tr->execute( "UPDATE accounts SET balance = balance + $1 WHERE id = $2", amount, to_id );
+tr->execute( "UPDATE accounts SET balance = balance - $1 WHERE id = $2", amount, from_id ).expect_rows_affected( 1 );
+tr->execute( "UPDATE accounts SET balance = balance + $1 WHERE id = $2", amount, to_id ).expect_rows_affected( 1 );
 tr->commit();
 c->reset_deadline();
 ```
@@ -192,10 +172,14 @@ The [event-loop example](../example/event_loop/main.cpp) does this for one reque
 Nonblocking attempts and `try_get_result()` leave timing to the application. Check the deadline before submitting work, around each wait and between batches of buffered results.
 Allow time for cleanup if you need to reuse the connection. A timer cannot interrupt synchronous work such as DNS resolution or a user callback.
 
-* If cleanup time remains, request [nonblocking cancellation](Connection.md#nonblocking-query-cancellation). Drive both the cancellation attempt and the original response to completion. The command can finish before cancellation reaches it. Roll back a failed transaction before reuse.
+* If cleanup time remains, request [nonblocking cancellation](Cancellation.md#nonblocking-query-cancellation). Drive both the cancellation attempt and the original response to completion. The command can finish before cancellation reaches it. Roll back a failed transaction before reuse.
 * At a hard deadline, remove socket registrations and [close the connection](Connection.md#closing-a-connection). If a commit attempt is pending, [poll it once more](Transaction.md#ownership-and-recovery) to obtain the confirmed or uncertain outcome.
 
-See [event-loop deadlines](Connection.md#notifications-and-deadlines) for the distinction between stopping submission, ending a wait and abandoning work.
+See [event-loop deadlines](Event-Loop.md#notifications-and-deadlines) for the distinction between stopping submission, ending a wait and abandoning work.
+
+## Related pages
+
+- <a name="migrating-calls-that-passed-a-start-time"></a>[Migrating calls that passed a start time](Migration.md#migrating-calls-that-passed-a-start-time)
 
 ---
 

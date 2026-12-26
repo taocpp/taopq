@@ -535,12 +535,12 @@ namespace
 
          auto pl = connection->pipeline();
 
-         pl->send( insert_user, "Daniel", 42 );
+         pl->send( insert_user, "Morgan", 42 );
          pl->send( insert_user, "Tom", 41 );
          pl->send( insert_user, "Jerry", 29 );
          pl->sync();
 
-         TEST_ASSERT( pl->get_result().rows_affected() == 1 );  // daniel
+         TEST_ASSERT( pl->get_result().rows_affected() == 1 );  // morgan
          TEST_ASSERT( pl->get_result().rows_affected() == 1 );  // tom
          TEST_ASSERT( pl->get_result().rows_affected() == 1 );  // jerry
          TEST_EXECUTE( pl->consume_sync() );

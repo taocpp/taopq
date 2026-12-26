@@ -1,5 +1,7 @@
 # Parameter Type Conversion
 
+[Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
+
 Pass parameter values to `execute()` after the SQL statement or prepared identifier.
 Each fixed-width argument supplies 1 to 65,535 [positional parameters](Statement.md#positional-parameters), counting all columns of nested pairs, tuples and registered aggregates.
 Use `tao::pq::parameter_type<T>` to check a single argument at compile time. In a forwarding function taking `T&&`, use the deduced `T` without removing references or qualifiers.
@@ -29,9 +31,6 @@ An engaged optional passes its contained value, even when that value is empty.
 * An empty array binds as an array with no elements. An array containing a single SQL `NULL` has one element.
 
 These distinctions also apply to prepared statements, dynamic parameters, array elements and `COPY` via `table_writer::insert()`.
-
-**Migration** — Earlier versions treated empty views with a null `data()` pointer as SQL `NULL` in statement parameters.
-If you used `std::string_view{}` or `tao::pq::binary_view{}` to indicate a missing value, pass `tao::pq::null` or a disengaged optional instead.
 
 ## Fundamental Types
 
@@ -105,7 +104,7 @@ For example, `std::vector<double>{ 1.5, 2.5 }` produces `{1.5,2.5}` even in a de
 It preserves the sign of zero and writes infinities and NaNs as `INF`, `-INF` and `NAN`.
 The PostgreSQL destination type can impose its own precision and range limits.
 
-Floating-point parameter traits own the formatted text. Their constructors are no longer `noexcept`.
+Floating-point parameter traits own the formatted text. Their constructors can throw.
 If formatting fails or the text cannot fit in the buffer, taoPQ throws `tao::pq::error` before sending the parameter or COPY row.
 [Reading floating-point results](Result-Type-Conversion.md#floating-point-results) also uses a decimal point regardless of locale.
 
@@ -124,11 +123,6 @@ const auto m = conn->execute( "SELECT $1 + 1", std::string_view( "41" ) ).as< in
 The parameter traits borrow character arrays, C strings and `std::string` objects. Keep them alive and unchanged through the call, including during callbacks.
 The traits copy a `std::string_view` into a zero-terminated string, so a substring needs no trailing zero. This copy can allocate.
 [Dynamic parameter lists](Statement.md#dynamic-parameters) capture values at binding time and keep their own storage.
-
-**Migration** — Earlier versions sent `std::string` and `std::string_view` in binary format with an explicit `text` OID for ordinary SQL.
-Prepared execution could interpret those bytes as a binary integer or boolean and silently return the wrong value.
-For ordinary SQL, type inference can now change overload resolution or fail when the context leaves the type ambiguous.
-Use an explicit cast where needed, for example `SELECT pg_typeof($1::text)` or `SELECT $1::text IS NULL`.
 
 ## Parameter lengths
 
@@ -177,7 +171,6 @@ Passing an array through a pointer loses its bound. Use forwarding references in
 A `const T&` wrapper makes a mutable buffer appear constant. A tuple made with `std::tie` preserves array references, while `std::make_tuple` converts arrays to pointers.
 Arrays of unknown bound, volatile character storage and a literal `nullptr` are rejected at compile time.
 
-**Migration** — Earlier versions silently truncated a parameter such as `"abc\0def"` to `"abc"`. Passing that literal directly now throws.
 For a buffer without a terminator or a padded constant array, pass a `std::string_view` covering just the intended text.
 For arbitrary bytes, use [binary data](Binary-Data.md).
 
@@ -430,11 +423,6 @@ connection->execute( "SELECT $1, $2", value );
 A static accessor can run at runtime and throw. Even for an empty optional, taoPQ calls static metadata functions during SQL parameter conversion, including when binding a dynamic list or executing a prepared statement.
 [Array OID lookup](#array-parameter-types) uses only constant expressions.
 
-**Migration.** Empty optional composites and arrays of single-column composites can now supply OIDs that earlier versions left unspecified.
-Check SQL that relies on type inference or overloaded functions. Use explicit casts where necessary.
-Prepared statements retain their declared or inferred parameter types. COPY uses the target column types.
-If you take the address of a composite accessor that became static, its address is now a function pointer instead of a pointer to a member function.
-
 ## Aggregates
 
 Any suitable aggregate data type can be used as a parameter when registered with taoPQ.
@@ -616,11 +604,6 @@ Registration leaves the copy and move semantics of `T` unchanged. Your own trait
 For a `to_taopq()` conversion, `parameter_traits<T>::result_t` names the stored conversion result type.
 The adapter constructs the result and its traits in place. It forwards each column's operations, preserving static access, [type and format](#composite-parameter-metadata) and [array and COPY support](#array-and-copy-serialization).
 
-**Migration.** If you use generated traits directly, construct them in place and pass them by const reference.
-The `to_taopq()` adapter no longer derives from `parameter_traits<result_t>`. Code that upcasts to that base or uses additional inherited members must change.
-For helpers that read encoded columns, accept the adapter itself by const reference and use the column operations below.
-For reusable SQL bindings, bind the original values to a [`tao::pq::parameter<>` list](Statement.md#copying-and-combining-lists). You can copy or move the list and destroy the original values after binding.
-
 For direct control over the encoding, specialize the `tao::pq::parameter_traits` class template.
 Each specialization must declare or inherit two constants.
 
@@ -664,7 +647,7 @@ For a non-null binary-format parameter, taoPQ rejects a negative `length<I>()` w
 The length is ignored for SQL NULL and zero-terminated text format.
 
 If your specialization uses libpq binary format, supply the exact binary representation expected by the prepared statement's parameter type.
-Specializations derived from the built-in byte span traits inherit text format and a zero length. Review any overrides that previously relied on raw bytes.
+Specializations derived from the built-in byte span traits inherit text format and a zero length. Check overrides that rely on raw bytes.
 
 ### Array and COPY serialization
 
@@ -688,9 +671,7 @@ For example, if `id` supports SQL and array serialization alone, you can insert 
 The array traits use `element<0>()` for each ID and escape the resulting array literal for COPY.
 Inserting an individual `id` requires `copy_to<0>()`.
 
-**Migration.** If your traits provide both `const &` and `&&` overloads of `element<0>()`, direct arrays and `as_array()` now use the `const &` overload. Check the encoding if the two overloads differ.
-
-SQL-only specializations can satisfy `parameter_type_direct<T>`. Specializations with missing or incorrectly typed accessors after column zero no longer satisfy it.
+SQL-only specializations can satisfy `parameter_type_direct<T>`. Specializations with missing or incorrectly typed accessors after column zero fail this check.
 Both changes can affect overload resolution in generic code.
 If a function inserts a typed COPY row, check the intended call instead of relying on `parameter_type_direct<T>` alone.
 

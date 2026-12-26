@@ -1,5 +1,7 @@
 # SQL diagnostics design decision
 
+[Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
+
 taoPQ eagerly copies PostgreSQL diagnostics into an [owning aggregate with public members](Error-Handling.md#structured-diagnostics).
 Handlers can read fields without allocating or parsing. Copies are independent, and exceptions never extend the lifetime of a libpq result.
 Manually constructed errors use the same representation as server errors.

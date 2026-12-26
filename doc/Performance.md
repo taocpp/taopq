@@ -1,6 +1,9 @@
 # Performance
 
-This chapter gives practical hints on how to make the most out of taoPQ when performance matters, as well as some gotchas you might encounter when using the library.
+[Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
+
+Measure the complete operation, including conversion, network waits and server execution. For large results, compare peak memory and time to the first row as well as total time.
+The choices below depend on the workload.
 
 ## Reuse Connections
 
@@ -13,16 +16,16 @@ If your application performs many short-lived operations, this overhead can domi
 
 ## Use Prepared Statements
 
-When a statement is executed repeatedly with different parameters, [prepared statements](Statement.md#prepared-statements) are usually the better choice:
+When a statement is executed repeatedly with different parameters, [prepared statements](Statement.md#prepared-statements) can reduce repeated work. Measure the cost of preparation over the lifetime of a session.
 
-* The server can reuse parse analysis. PostgreSQL may reuse a generic plan or plan an execution using its parameter values. See [PostgreSQL's `PREPARE` documentation➚](https://www.postgresql.org/docs/current/sql-prepare.html).
+* The server can reuse parse analysis. PostgreSQL can reuse a generic plan or plan an execution using its parameter values. See [PostgreSQL's `PREPARE` documentation➚](https://www.postgresql.org/docs/current/sql-prepare.html).
 * Each execution sends the prepared statement name and parameter values, so the SQL text only needs to be sent when preparing the statement.
 * The statement text lives in a single place, which also makes it easier to fix performance regressions without touching the call sites.
 
 ```c++
 const auto insert_user = conn->prepare( "insert_user", "INSERT INTO users ( name, age ) VALUES ( $1, $2 )" );
 
-conn->execute( insert_user, "Daniel", 42 );
+conn->execute( insert_user, "Morgan", 42 );
 conn->execute( insert_user, "Tom", 41 );
 ```
 
@@ -47,11 +50,11 @@ For repeated execution with the same values, reuse the finished list.
 ## Bulk Transfer
 
 For loading or downloading large amounts of data row by row, use [bulk transfer](Bulk-Transfer.md) via `table_writer` and `table_reader`.
-These types transfer data in large chunks instead of issuing a separate round-trip per row, which dramatically reduces the number of network interactions and the per-row overhead of parameter and result conversion.
+These types transfer data in large chunks instead of issuing a separate round-trip per row, which can reduce network waits. Typed transfer still converts each field.
 
 ## Pipeline Mode
 
-When many independent requests can be sent without waiting for each response, a pipeline reduces the time spent waiting on separate network round trips. See [Pipeline Mode](Transaction.md#pipeline-mode) for the order in which to send commands and consume their results.
+When many independent requests can be sent without waiting for each response, a pipeline reduces the time spent waiting on separate network round trips. See [Pipeline Mode](Pipeline.md#pipeline-mode) for the order in which to send commands and consume their results.
 
 ## Type Conversion
 

@@ -1,8 +1,10 @@
 # Bulk Transfer
 
+[Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
+
 Use `tao::pq::table_writer` to send rows with `COPY FROM STDIN` and `tao::pq::table_reader` to receive rows with `COPY TO STDOUT`.
 
-For iteration, see [typed COPY iteration](#typed-copy-iteration) and [range adaptors and COPY consumption](#range-adaptors-and-copy-consumption). For event loops, see [Nonblocking COPY](#nonblocking-copy).
+For iteration, see [typed COPY iteration](#typed-copy-iteration) and [range adaptors and COPY consumption](#range-adaptors-and-copy-consumption). For event loops, see [Nonblocking COPY](Nonblocking-COPY.md#nonblocking-copy).
 
 Both constructors accept [SQL text](Statement.md#statement-types) or [prepared identifiers](Statement.md#prepared-statements) and require the current transaction.
 You can release the statement buffer as soon as the constructor returns, even if the transfer is still in progress.
@@ -13,6 +15,28 @@ Both constructors reject an invalid transaction or pipeline state with `std::log
 These checks run before converting statement parameters or sending SQL. Pending results remain available to the caller.
 
 The [statement parameter limit](Statement.md#positional-parameters) applies to arguments bound to the COPY command. Rows transferred by COPY do not count toward this limit.
+
+## Synopsis
+
+The synchronous reader and writer are noncopyable and nonmovable. Both take `(const std::shared_ptr<transaction>&, statement, args...)` and wait for COPY startup.
+They keep the transaction alive and own protocol access until completion. A destructor can wait. For an event loop use [`start()`](Nonblocking-COPY.md) instead.
+
+| Owner | Operations | Result |
+|---|---|---|
+| Both | `columns() const noexcept` | `std::size_t`, the COPY width |
+| `table_writer` | `insert(values...)`, `insert_raw(text or binary_view)` | [Write a row](#writing-rows) or [raw bytes](#writing-raw-data). Both return `void`. |
+| `table_writer` | `commit()`, `abort()` | [Finish](#aborting-copy-and-handling-errors). Return a row count (`std::size_t`) or `void`. Finish the enclosing transaction separately. |
+| `table_reader` | `get_row()`, `get_raw_data() &` | [Advance](#reading-rows). Return `bool` or a borrowed `std::string_view`. |
+| `table_reader` | `parse_row()`, `has_row() const noexcept`, `row() &`, `fields() const& noexcept` | [Decode and inspect](#accessing-copy-fields-directly). Return `bool`, `bool`, `table_row` or `std::span<const char* const>`. |
+| `table_reader` | `begin()`, `end()`, `cbegin()`, `cend()`, `iter<Ts...>()` | [Single-pass iteration](#typed-copy-iteration). Start on an lvalue. |
+| `table_reader` | `as_container<C>()`, `vector<T>()`, `map<K, V>()` | [Collect remaining rows](#reading-rows) into a new container. |
+| `table_reader` | `cancel()` | `void`. [Stop early](#finishing-a-transfer). |
+| `table_row` | `columns()`, `slice(offset, count)`, `at(j)`, `operator[](j)`, iterators | [Select borrowed fields](#row-access-and-bounds). |
+| `table_row` | `get<T>(j)`, `optional<T>(j)`, `as<T>()`, `optional<T>()`, `pair<T,U>()`, `tuple<Ts...>()` | Convert a range of columns or the entire row. The conversion must support `table_row`. |
+| `table_field` | `index() const noexcept`, `is_null()`, `size()`, `view()`, `get()`, `as<T>()`, `optional<T>()` | [Relative index, nullness, byte count, text or converted value](#sql-null-and-field-text). |
+
+`table_field::as<T>()` requires a one-column COPY conversion. For `optional<T>()` the registered optional conversion must support COPY and **both `T` and `std::optional<T>` must consume one column**.
+A [query-only conversion](Result-Type-Conversion.md#checking-conversion-support) does not suffice.
 
 ## COPY format and encoding
 
@@ -34,14 +58,14 @@ Missing support excludes the call at compile time. Parameters passed to the COPY
 ```c++
 auto tr = connection->transaction();
 tao::pq::table_writer writer( tr, "COPY users ( name, age ) FROM STDIN" );
-writer.insert( "Daniel", 42 );
+writer.insert( "Morgan", 42 );
 writer.insert( "Tom", 41 );
 const auto rows_written = writer.commit();
 tr->commit();
 ```
 
 `writer.columns()` returns the number of columns PostgreSQL expects for this COPY statement, even after the writer finishes.
-`insert()` counts the columns contributed by each argument. For example, `writer.insert( std::tuple( "Daniel", 42 ) )` supplies two columns.
+`insert()` counts the columns contributed by each argument. For example, `writer.insert( std::tuple( "Morgan", 42 ) )` supplies two columns.
 A width mismatch throws `std::invalid_argument`. During binary COPY, any typed insert throws `std::logic_error`.
 Both checks precede parameter conversion and serialization. They send no data and leave the writer usable.
 
@@ -67,7 +91,7 @@ For a table with zero columns in default text format, use `writer.insert_raw( "\
 A null character pointer, unterminated array or embedded NUL in a constant array throws `std::invalid_argument` before transmission. The writer remains usable.
 A literal `nullptr` is rejected at compile time. Passing an array through a pointer loses its bound.
 To send a known number of bytes from a character buffer, pass `std::string_view( data, size )`. For a byte buffer, use `tao::pq::binary_view( data, size )`.
-When migrating from the former `std::string_view` overload, construct the view explicitly for braced character pointer and length pairs or custom string-like types.
+Construct the view explicitly for braced character pointer and length pairs or custom string-like types.
 
 An empty `insert_raw()` call on an active writer sends nothing. To write a row containing one empty text field in the default format, use `writer.insert( "" )` or `writer.insert_raw( "\n" )`.
 
@@ -83,7 +107,7 @@ PostgreSQL reports the writer's `CopyFail` message as SQLSTATE `57014` (`query_c
 The writer accepts any `57014` during abort, so a normal return cannot tell you what caused the cancellation.
 Other server errors, such as invalid input with SQLSTATE `22P02`, propagate as [SQLSTATE exceptions](Error-Handling.md). An unexpected success response throws `tao::pq::result_error`.
 
-For diagnostics, the `connection.get_result.result` [logging callback](Connection.md#logging) can inspect the final result before the writer checks the SQLSTATE.
+For diagnostics, the `connection.get_result.result` [logging callback](Logging.md#logging) can inspect the final result before the writer checks the SQLSTATE.
 Use `PQresultErrorField()` with `PG_DIAG_SQLSTATE` or `PG_DIAG_MESSAGE_PRIMARY` on a non-null error result. The callback borrows the result and its fields. Copy any values you need to keep before returning.
 Server messages can vary by locale and version. Avoid using their text to decide what caused a cancellation.
 
@@ -96,7 +120,7 @@ The writer snapshots the timeout and absolute deadline before row conversion. Al
 If sending data throws, the writer attempts to abort COPY, releases its transaction guard and rethrows the original exception.
 Further writes and `commit()` on that writer fail with `std::logic_error`. This prevents committing a partially sent buffer.
 
-Destroying an active writer aborts COPY using the current timeout and absolute deadline. If automatic abort fails, taoPQ reports it through [`table_writer.destructor_cleanup_failed`](Connection.md#failure-and-cleanup-events).
+Destroying an active writer aborts COPY using the current timeout and absolute deadline. If automatic abort fails, taoPQ reports it through [`table_writer.destructor_cleanup_failed`](Logging.md#failure-and-cleanup-events).
 Automatic abort also accepts `57014` without reporting a cleanup failure.
 Both `commit()` and `try_commit()` report it as `tao::pq::query_canceled`.
 If PostgreSQL rejects the data, `commit()` throws and releases the writer's transaction guard. Roll back the enclosing transaction after a failed or aborted COPY before continuing.
@@ -108,9 +132,9 @@ Recursive calls to `insert()`, `insert_raw()`, `commit()` or `abort()` on the sa
 This applies during parameter conversion, serialization, transmission, commit and both explicit and automatic abort.
 `insert()` rejects recursive calls and calls on a finished writer before constructing parameter traits or invoking `to_taopq()`.
 
-During typed insertion, the [connection callback restrictions](Connection.md#callback-reentrancy) cover both parameter conversion and serialization into the COPY buffer.
+During typed insertion, the [connection callback restrictions](Callbacks.md#callback-reentrancy) cover both parameter conversion and serialization into the COPY buffer.
 Keep the writer alive throughout each operation. The recursion check provides no synchronization between threads.
-The [logging mechanism](Connection.md#logging) suppresses exceptions from logging callbacks. Catch the exception inside the callback if you need to observe it.
+The [logging mechanism](Logging.md#logging) suppresses exceptions from logging callbacks. Catch the exception inside the callback if you need to observe it.
 
 ## Reading Rows
 
@@ -162,7 +186,7 @@ tao::pq::table_reader reader( connection->direct(), "COPY users ( age, name ) TO
 const auto names = reader.as_container< std::multimap< int, std::string > >();
 ```
 
-The [migration table](Result.md#migrating-container-conversions) lists each removed shortcut and its replacement.
+The [migration table](Migration.md#migrating-container-conversions) lists each removed shortcut and its replacement.
 
 Within the current row, `table_row` is a sized random-access range. Its public `const_iterator` yields `table_field` views by value, with the same indexing and [iteration semantics](Result.md#query-results) as a query row.
 Use `row.rbegin()` and `row.rend()` to visit fields from last to first within a row or slice. The reader itself remains forward-only and single-pass.
@@ -362,7 +386,7 @@ Borrowed values still expire on the next read, cancellation or destruction of th
 
 You can still inspect `columns()`, `has_row()` and `fields()`. A row being read becomes available only after parsing succeeds.
 
-The [logging mechanism](Connection.md#logging) suppresses uncaught exceptions from logging callbacks, so the outer operation continues.
+The [logging mechanism](Logging.md#logging) suppresses uncaught exceptions from logging callbacks, so the outer operation continues.
 An exception escaping a custom polling callback propagates to the caller during a read. The reader releases its reentrancy guard even when an exception escapes.
 The guard does not synchronize threads or protect against destroying the reader from a callback.
 
@@ -389,12 +413,12 @@ The final read or `writer.commit()` then throws the [SQLSTATE exception](Error-H
 The transfer is finished and the connection can be reused after the complete error response. In an explicit transaction, deferred checks can instead fail at [transaction commit](Transaction.md#committing-a-transaction).
 
 If you stop reading early, the reader's destructor drains the remaining rows. This can block until the transfer completes. Read through the end yourself to receive any errors from PostgreSQL.
-If the destructor encounters a server error or an invalid command tag while draining the stream, it suppresses the exception. A [`table_reader.destructor_cleanup_failed` logging callback](Connection.md#failure-and-cleanup-events) can capture it with `std::current_exception()` for later inspection.
+If the destructor encounters a server error or an invalid command tag while draining the stream, it suppresses the exception. A [`table_reader.destructor_cleanup_failed` logging callback](Logging.md#failure-and-cleanup-events) can capture it with `std::current_exception()` for later inspection.
 
-To ask PostgreSQL to stop producing rows, call `reader.cancel()`. The reader discards buffered rows and releases the transaction guard. If cancellation reaches the server before COPY finishes, an explicit transaction will need a rollback. Calling `cancel()` again has no effect.
+To ask PostgreSQL to stop producing rows, call `reader.cancel()`. The reader discards buffered rows and releases the transaction guard. If cancellation reaches the server before COPY finishes, roll back an explicit transaction. Calling `cancel()` again has no effect.
 
 If taoPQ cannot consume the final COPY response, it closes the connection.
-Destroying an active reader or writer during [notification delivery](Connection.md#using-a-connection-during-notification-delivery) on the same connection also closes it.
+Destroying an active reader or writer during [notification delivery](Notifications.md#using-a-connection-during-notification-delivery) on the same connection also closes it.
 The destructor skips the drain or abort and reports the failure through `table_reader.destructor_cleanup_failed` or `table_writer.destructor_cleanup_failed`.
 
 ### Accessing COPY fields directly
@@ -460,412 +484,14 @@ Calling `parse_row()` on a buffered binary chunk throws the same exception and l
 With no buffered data, `parse_row()` still returns `false`. You can continue reading raw bytes after a rejected typed operation.
 `has_row()` remains false and `fields()` stays empty because both describe decoded fields.
 
-## Nonblocking COPY
-
-Use `table_reader::start()` and `table_writer::start()` for an [event loop](Connection.md#event-loop).
-They return move-only `nonblocking_table_reader` and `nonblocking_table_writer` handles. Each handle owns its transfer exclusively.
-The [runnable example](../example/nonblocking_copy/main.cpp) creates a temporary table and writes and reads 100,000 rows under one deadline.
-
-The example checks its [absolute deadline](Connection.md#notifications-and-deadlines) before each insertion, each attempt to finish writing and each [batch of up to 64 rows](../example/nonblocking_copy/read_batch.hpp), even when all data is buffered.
-On expiry, destroying an unfinished transfer closes the connection without a cleanup grace period. In a direct transaction, losing the connection after sending the COPY end marker but before receiving confirmation can leave the write outcome unknown. Check the database before retrying.
-
-Both factories take the same current transaction, [statement and parameters](Statement.md#statement-types) as the corresponding constructor.
-The transaction is retained. Statement text, prepared identifiers and borrowed parameter data need to stay valid and unchanged only until `start()` returns, including during conversion and logging callbacks.
-The usual [parameter ownership rules](Parameter-Type-Conversion.md) apply. Startup submits the command immediately.
-
-Call `poll()` immediately to read the initial server response. Once it returns true, `columns()` reports the number of columns and the transfer can begin.
-Whenever a step is pending, follow the [common polling protocol](Connection.md#polling-an-attempt). Use `interest()` to watch for reading and, when requested, writing. Repeat the same step on either event.
-Follow the [readiness and rearming rules](Connection.md#readiness-and-event-triggering). After a row, try the next step before sleeping, since libpq may already have the data.
-If you yield after a batch, schedule a continuation to resume reading even if no new socket event arrives.
-The handles flush and consume input internally. They never wait for socket readiness, use a synchronous timeout or call the configured polling callback.
-Callbacks, serialization, parsing and memory allocation run on the calling thread.
-
-These examples use a small external wait. In an event loop register the same interests and your own timer.
-
-```c++
-void wait_for_copy( const auto& transfer, pg_usec_time_t deadline )
-{
-   const auto [ socket, read, write ] = transfer.interest();
-   if( PQgetCurrentTimeUSec() >= deadline ||
-       PQsocketPoll( socket, read, write, deadline ) != 1 ) {
-      throw std::runtime_error( "COPY wait failed or timed out" );
-   }
-}
-```
-
-### Reading without waiting
-
-```c++
-auto reader = tao::pq::table_reader::start( tr, "COPY users (name, age) TO STDOUT" );
-while( !reader.poll() ) {
-   wait_for_copy( reader, deadline );
-}
-
-while( true ) {
-   const auto status = reader.try_get_row();
-   if( status == tao::pq::copy_read_status::done ) {
-      break;
-   }
-   if( status == tao::pq::copy_read_status::pending ) {
-      wait_for_copy( reader, deadline );
-      continue;
-   }
-   const auto [ name, age ] = reader.row().pair< std::string, int >();
-   process( name, age );
-}
-```
-
-| `try_get_row()` | `try_get_raw_data()` | Meaning |
-| --- | --- | --- |
-| `copy_read_status::pending` | `std::nullopt` | Wait for readiness and repeat the read. |
-| `copy_read_status::row` | Nonempty `std::string_view` | A parsed row or raw chunk is available. |
-| `copy_read_status::done` | Engaged optional containing an empty view | The final response was consumed and the COPY count validated. |
-
-The return type of `try_get_row()`, `copy_read_status`, is available from `<tao/pq/copy_read_status.hpp>`.
-Stream insertion and `std::format` produce `pending`, `row`, `done` or `<unknown>` for an unrecognized value.
-The underlying type changed to `std::uint8_t`. Rebuild the library and applications together when upgrading.
-
-The last row can precede completion. Continue reading until the terminal result to observe late errors.
-Use `row()`, `fields()`, `has_row()` and `parse_row()` as with the synchronous reader.
-Raw reads support CSV and binary COPY. For binary COPY, `try_get_row()` and parsing a buffered chunk with `parse_row()` throw `std::logic_error` without consuming data. Typed reads require the [default text format](#copy-format-and-encoding).
-Malformed text discards the affected row. A field conversion failure leaves the row available.
-
-Rows, fields, spans and raw bytes borrow the transfer's storage. Moving the reader between calls preserves them.
-The next read or drain invalidates them even if it returns pending. Destroying or overwriting the owning reader also invalidates them.
-Parsing modifies raw bytes in place. Copy any bytes you need before parsing.
-
-To stop reading early, call `try_drain()` until it returns true. It discards remaining rows and checks the final response. Once draining starts, continue with `try_drain()`.
-To stop the server too, obtain a [cancellation handle](Connection.md#nonblocking-query-cancellation) **before** starting COPY.
-Drive `cancel_start()` on its own socket while continuing the drain on the original connection.
-Draining raises `query_canceled` if cancellation takes effect and can succeed if COPY finishes first. Settle both operations before reusing the connection.
-
-#### Reading in batches
-
-To share the event loop with other work, limit how many rows a callback processes. The [runnable example](../example/nonblocking_copy/main.cpp) reads up to 64 rows per batch.
-In this pseudocode, the application retains the reader across callbacks and schedules the same callback again on readiness or after yielding.
-
-```text
-read_batch():
-    repeat up to 64 times:
-        status = reader.try_get_row()
-        if status == pending:
-            watch_once(reader.interest(), read_batch)
-            return
-        if status == done:
-            finish()
-            return
-        process(reader.row())
-    post(read_batch)
-```
-
-Only a pending read requires socket readiness. Posting the next batch lets other callbacks run while preserving progress on [buffered input](Connection.md#buffered-data-and-fairness).
-If the consumer cannot accept more data, pause and post the continuation when it has capacity again. Copy any borrowed values needed after the next read.
-
-One `try_drain()` call can discard all available data. To limit work per callback, choose incremental discarding **before** starting a drain.
-Use the same loop with `try_get_raw_data()` and ignore each nonempty chunk. On `std::nullopt`, wait for the requested readiness. An engaged empty view signals completion.
-Keep reading through the final response so that late server errors propagate. Discarding data does not cancel the query.
-
-### Writing without waiting
-
-```c++
-auto writer = tao::pq::table_writer::start( tr, "COPY users (name, age) FROM STDIN" );
-while( !writer.poll() ) {
-   wait_for_copy( writer, deadline );
-}
-for( const auto& user : users ) {
-   writer.insert( user.name, user.age );
-   while( !writer.poll() ) {
-      wait_for_copy( writer, deadline );
-   }
-}
-std::optional< std::size_t > count;
-while( !( count = writer.try_commit() ) ) {
-   wait_for_copy( writer, deadline );
-}
-```
-
-Submit each insertion **exactly once**. `insert()` serializes a complete row into writer-owned storage.
-`insert_raw()` copies the supplied text or binary bytes, including any embedded NULs in sized input.
-The same [format and width checks](#writing-rows) apply. Conversion or serialization failure sends none of the row and leaves the writer available.
-Both calls attempt immediate transmission. You can release the input when the call returns.
-
-The writer retains at most one logical insertion and resumes at the first unsent byte.
-Large writes are sent to libpq in chunks of at most 1 MiB. A single insertion or `poll()` can send many such chunks if the socket stays writable.
-To limit copying and submission work, feed `insert_raw()` bounded buffers, for example 64 KiB at a time. Buffer boundaries can fall inside fields or rows. Preserve the exact byte sequence of the COPY stream.
-For typed `insert()`, the unit of work is a complete row, so consider the size of individual fields too.
-
-Call `poll()` until it returns true before submitting another insertion. Inserting while a write is pending throws `std::logic_error`.
-Pause the producer while an insertion is pending. If several insertions complete immediately, yield after a batch and post a continuation to submit the next buffer.
-Readiness means the writer can accept the next insertion. Small writes may remain buffered in libpq and PostgreSQL can still reject the data.
-
-* `try_commit()` resumes any pending insertion, queues the end marker once, flushes output and checks the complete response. An empty optional means pending. An engaged optional contains the validated row count, including zero for an empty transfer. Commit any enclosing transaction separately.
-* `try_abort()` discards unsent application data, requests failure and returns false while pending. It returns true after consuming a `57014` response, even if an independent cancellation reached PostgreSQL first. The same [abort rules](#aborting-copy-and-handling-errors) apply to other errors and unexpected success. Roll back an enclosing transaction or savepoint after abort.
-
-Once either finish operation begins, repeat only that operation until completion. Switching between commit and abort or inserting more data throws `std::logic_error`.
-
-### COPY ownership and recovery
-
-You can move a handle between calls, including after a step returns pending. Continue the same step on the new handle.
-Moving a writer preserves any unsent bytes. Do not resubmit the insertion.
-
-Keep the handle alive and in place throughout each call and while converting a borrowed row or field.
-This includes callbacks such as logging, parameter serialization and result conversion. A callback must not move, overwrite or destroy the active handle.
-If a callback needs to stop the transfer, record that decision and act on it after the call returns.
-
-The handle retains exclusive access to the connection, including any pool checkout, until completion.
-Competing commands, manual socket I/O, pipeline operations and recursive transfer operations throw `std::logic_error`.
-This includes reading, parsing or draining the reader during row or field conversion. Nested reads of the current row's fields are allowed.
-As with other [nonblocking operations](Transaction.md#ownership-and-recovery), keep an explicit transaction alive and finish it separately to avoid [destructor cleanup](Transaction.md#transaction-destruction).
-If transfer completion releases its last owner, taoPQ closes the connection to avoid a blocking rollback.
-After completion, use the transaction or connection for further work. Polling, reading, writing or finishing again throws `std::logic_error`.
-
-* Invalid transaction order, pipeline mode and parameter conversion errors before submission leave existing work alone.
-* A non-COPY command is consumed before raising an error. A fully consumed SQL error preserves its diagnostics. An explicit transaction may require rollback. The [final command tag and late error rules](#finishing-a-transfer) apply in both directions.
-* An unexpected COPY direction, transport failure or incomplete protocol response closes the connection. A hard deadline can be enforced with `connection::close()`. Check the outcome before repeating a write in autocommit mode.
-* Destroying or overwriting an unfinished handle closes the connection immediately, including during startup. The destructor never waits, sends cancellation, drains rows or attempts an abort. Use explicit draining or abortion to preserve the session.
-
-## Migrating earlier COPY reader code
-
-The layouts of `table_reader`, `nonblocking_table_reader` and `nonblocking_table_writer` changed with exclusive ownership of nonblocking COPY state.
-Rebuild the library and applications together. Check callbacks against the [handle lifetime requirements](#copy-ownership-and-recovery).
-
-**Behavior change for SQL NULL.** Earlier versions returned `nullptr` from `table_row::get(column)` and `table_field::get()` for SQL NULL. Both now throw `tao::pq::conversion_error`.
-Replace checks such as `if( const auto* text = row.get( 0 ) )` with an explicit nullable conversion.
-
-```c++
-if( const auto text = row.optional< std::string_view >( 0 ) ) {
-   std::cout << *text << '\n';  // Includes empty text.
-}
-
-// For an API that expects a nullable C string.
-const char* value = row.optional< const char* >( 0 ).value_or( nullptr );
-```
-
-The low-level reader methods are part of the supported public API. The following renames have no compatibility aliases.
-
-| Previous name | Current name | Purpose |
-|---|---|---|
-| `parse_data()` | `parse_row()` | Decode the buffered text row without advancing |
-| `has_data()` | `has_row()` | Check whether a parsed row is available |
-| `raw_data()` | `fields()` | Borrow the current row's decoded field pointers |
-
-Code that used `capacity()` on the former vector should use `reader.columns()` for the expected field count.
-
-## Synopsis
-
-The synopsis omits `[[nodiscard]]` attributes and shows deduced return types explicitly except for `iter()`. The [statement parameter limit](Statement.md#positional-parameters) applies to both constructors.
-
-```c++
-namespace tao::pq
-{
-   class transaction;
-   class nonblocking_table_reader;
-   class nonblocking_table_writer;
-
-   class table_writer final
-   {
-   public:
-      template< statement_type S, typename... As >
-         requires internal::statement_parameters< As... >
-      table_writer( const std::shared_ptr< transaction >& transaction, S&& statement, As&&... as );
-
-      template< statement_type S, typename... As >
-         requires internal::statement_parameters< As... >
-      static auto start( const std::shared_ptr< transaction >& parent, S&& statement, As&&... as )
-         -> nonblocking_table_writer;
-
-      ~table_writer();
-
-      table_writer( const table_writer& ) = delete;
-      table_writer( table_writer&& ) = delete;
-      void operator=( const table_writer& ) = delete;
-      void operator=( table_writer&& ) = delete;
-
-      auto columns() const noexcept -> std::size_t;
-
-      template< text_type T >
-      void insert_raw( T&& data );
-
-      void insert_raw( binary_view data );
-
-      template< typename... As >
-         requires internal::copy_parameters< As... >
-      void insert( As&&... as );
-
-      auto commit() -> std::size_t;
-      void abort();
-   };
-
-   struct null_t;
-
-   class table_row;
-   class table_field;
-
-   class table_reader final
-   {
-   public:
-      class const_iterator
-      {
-      public:
-         using value_type = table_row;
-         using difference_type = std::ptrdiff_t;
-         using reference = table_row;
-         using pointer = internal::arrow_proxy< table_row >;
-         using iterator_concept = std::input_iterator_tag;
-
-         const_iterator() = default;
-         auto operator*() const -> reference;
-         auto operator->() const -> pointer;
-         auto operator++() -> const_iterator&;
-         void operator++( int );
-         bool operator==( const const_iterator& ) const noexcept;
-      };
-
-      template< statement_type S, typename... As >
-         requires internal::statement_parameters< As... >
-      table_reader( const std::shared_ptr< transaction >& transaction, S&& statement, As&&... as );
-
-      template< statement_type S, typename... As >
-         requires internal::statement_parameters< As... >
-      static auto start( const std::shared_ptr< transaction >& parent, S&& statement, As&&... as )
-         -> nonblocking_table_reader;
-
-      ~table_reader();
-
-      table_reader( const table_reader& ) = delete;
-      table_reader( table_reader&& ) = delete;
-      void operator=( const table_reader& ) = delete;
-      void operator=( table_reader&& ) = delete;
-
-      void cancel();
-
-      auto columns() const noexcept -> std::size_t;
-
-      auto get_raw_data() & -> std::string_view;
-      bool parse_row();
-
-      bool get_row();
-      bool has_row() const noexcept;
-
-      auto fields() const& noexcept
-         -> std::span< const char* const >;
-      auto fields() const&& -> std::span< const char* const > = delete;
-
-      auto row() & -> table_row;
-
-      auto begin() & -> const_iterator;
-      auto end() noexcept -> const_iterator;
-
-      auto cbegin() & -> const_iterator;
-      auto cend() noexcept -> const_iterator;
-
-      template< internal::result_type_for< table_row > T >
-      [[nodiscard]] auto iter() &;
-
-      template< internal::result_element T, internal::result_element U, internal::result_element... Ts >
-         requires internal::result_type_for< std::tuple< T, U, Ts... >, table_row >
-      [[nodiscard]] auto iter() &;
-
-      template< typename T >
-         requires internal::result_container< T, table_row >
-      [[nodiscard]] auto as_container() -> T;
-
-      template< internal::vector_element T, typename... Ts >
-         requires internal::result_container< std::vector< T, Ts... >, table_row >
-      [[nodiscard]] auto vector() -> std::vector< T, Ts... >;
-
-      template< internal::container_object K, internal::mapped_element V, typename... Ts >
-         requires internal::result_container< std::map< K, V, Ts... >, table_row >
-      [[nodiscard]] auto map() -> std::map< K, V, Ts... >;
-   };
-
-   class table_row final
-   {
-   public:
-      using value_type = table_field;
-      using size_type = std::size_t;
-      using difference_type = std::ptrdiff_t;
-
-      using reference = value_type;
-      using const_reference = value_type;
-
-      using const_iterator = internal::view_iterator< table_row, value_type >;
-      using iterator = const_iterator;
-      using const_reverse_iterator = internal::reverse_view_iterator< table_row, value_type >;
-      using reverse_iterator = const_reverse_iterator;
-
-      auto slice( const std::size_t offset, const std::size_t in_columns ) const -> table_row;
-
-      auto columns() const noexcept -> std::size_t;
-
-      // iteration
-      auto begin() const noexcept -> const_iterator;
-      auto end() const noexcept -> const_iterator;
-
-      auto cbegin() const noexcept -> const_iterator;
-      auto cend() const noexcept -> const_iterator;
-
-      auto rbegin() const noexcept -> const_reverse_iterator;
-      auto rend() const noexcept -> const_reverse_iterator;
-
-      auto crbegin() const noexcept -> const_reverse_iterator;
-      auto crend() const noexcept -> const_reverse_iterator;
-
-      bool is_null( const std::size_t column ) const;
-      auto get( const std::size_t column ) const -> const char*;
-
-      template< result_type_direct T >
-      auto get( const std::size_t column ) const -> T;
-
-      template< result_type_composite T >
-      auto get( const std::size_t column ) const -> T;
-
-      template< internal::optional_result_for< table_row > T >
-      auto optional( const std::size_t column ) const -> std::optional< T >;
-
-      template< result_type T >
-      auto as() const -> T;
-
-      template< typename T >  // registered aggregate with COPY result conversion
-      operator T() const;
-
-      template< internal::optional_result_for< table_row > T >
-      auto optional() const -> std::optional< T >;
-
-      template< internal::result_element T, internal::result_element U >
-         requires internal::result_type_for< std::pair< T, U >, table_row >
-      [[nodiscard]] auto pair() const -> std::pair< T, U >;
-
-      template< internal::result_element... Ts >
-         requires internal::result_type_for< std::tuple< Ts... >, table_row >
-      [[nodiscard]] auto tuple() const -> std::tuple< Ts... >;
-
-      auto at( const std::size_t column ) const -> table_field;
-      auto operator[]( const std::size_t column ) const noexcept -> table_field;
-   };
-
-   class table_field final
-   {
-   public:
-      auto index() const noexcept -> std::size_t;
-
-      bool is_null() const;
-      auto size() const -> std::size_t;
-      auto view() const -> std::string_view;
-      auto get() const -> const char*;
-
-      template< result_type T >
-         requires( result_traits_size< T > == 1 )
-      auto as() const -> T;
-
-      template< internal::optional_result_for< table_row > T >
-         requires( result_traits_size< T > == 1 )
-      auto optional() const -> std::optional< T >;
-
-      bool operator==( null_t ) const;
-   };
-}
-```
+## Related pages
+
+- <a name="migrating-earlier-copy-reader-code"></a>[Migrating earlier COPY reader code](Migration.md#migrating-earlier-copy-reader-code)
+- <a name="nonblocking-copy"></a>[Nonblocking COPY](Nonblocking-COPY.md#nonblocking-copy)
+- <a name="reading-without-waiting"></a>[Reading without waiting](Nonblocking-COPY.md#reading-without-waiting)
+- <a name="reading-in-batches"></a>[Reading in batches](Nonblocking-COPY.md#reading-in-batches)
+- <a name="writing-without-waiting"></a>[Writing without waiting](Nonblocking-COPY.md#writing-without-waiting)
+- <a name="copy-ownership-and-recovery"></a>[COPY ownership and recovery](Nonblocking-COPY.md#copy-ownership-and-recovery)
 
 ---
 
