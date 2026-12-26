@@ -392,6 +392,7 @@ connection->execute( "SELECT $1", params );  // Sends Tom.
 Capturing a view copies its data. You can transfer ownership of a large `std::string` by moving it into the list.
 [Binary parameters](Binary-Data.md#binary-parameters) always store an owned hexadecimal encoding, even when passed an rvalue byte vector.
 Dynamic parameters preserve the [SQL type and NULL behavior](Parameter-Type-Conversion.md#null) of the original conversion.
+For custom traits that borrow an implicit conversion temporary, see the [lifetime rules for direct and nested parameters](Parameter-Type-Conversion.md#taopqparameter_traits-t-).
 
 ## Multi-Query Commands
 

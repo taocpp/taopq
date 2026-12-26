@@ -142,12 +142,14 @@ namespace tao::pq
             internal::validate_parameter_lengths( sizeof...( Is ), values.data() + offset, lengths.data() + offset, formats.data() + offset );
          }
 
-         template< std::size_t Columns >
-         void capture_values()
+         template< std::size_t... Is >
+         void capture_values( const auto& traits, std::index_sequence< Is... > indices )
          {
-            auto storage = std::make_shared< std::array< std::string, Columns > >();
-            for( std::size_t i = 0; i < Columns; ++i ) {
-               const auto column = size() - Columns + i;
+            fill( traits, indices );
+            constexpr auto columns = sizeof...( Is );
+            auto storage = std::make_shared< std::array< std::string, columns > >();
+            for( std::size_t i = 0; i < columns; ++i ) {
+               const auto column = size() - columns + i;
                auto& value = values[ column ];
                if( value == nullptr ) {
                   continue;
@@ -187,9 +189,8 @@ namespace tao::pq
                owners.push_back( std::move( storage ) );
             }
             else {
-               const traits_t traits( input );
-               fill( traits, indices );
-               capture_values< columns >();
+               // Keep implicit conversion temporaries alive until the borrowed bytes are copied.
+               capture_values( traits_t( input ), indices );
             }
          }
       };

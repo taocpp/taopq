@@ -60,6 +60,59 @@ struct tao::pq::parameter_traits< custom_binary >
    }
 };
 
+struct binary_proxy
+{
+   char* data;
+
+   struct temporary
+   {
+      char* data;
+
+      ~temporary()
+      {
+         // Make late copies observable without invalidating the buffer.
+         if( data ) {
+            data[ 0 ] = 'X';
+         }
+      }
+   };
+
+   operator temporary() const
+   {
+      return { data };
+   }
+};
+
+template<>
+struct tao::pq::parameter_traits< binary_proxy >
+   : tao::pq::parameter_traits< custom_binary >
+{
+   const char* data;
+
+   explicit parameter_traits( const binary_proxy::temporary& v )
+      : tao::pq::parameter_traits< custom_binary >( custom_binary{ 3 } ),
+        data( v.data )
+   {}
+
+   template< std::size_t I >
+   [[nodiscard]] auto value() const noexcept -> const char*
+   {
+      return data;
+   }
+};
+
+struct owned_binary_proxy : binary_proxy
+{};
+
+template<>
+struct tao::pq::parameter_traits< owned_binary_proxy >
+   : tao::pq::parameter_traits< tao::pq::binary_view >
+{
+   explicit parameter_traits( const binary_proxy::temporary& v )
+      : tao::pq::parameter_traits< tao::pq::binary_view >( tao::pq::to_binary_view( v.data, 3 ) )
+   {}
+};
+
 namespace
 {
    struct record
@@ -171,6 +224,32 @@ namespace
          TEST_ASSERT( source.size() == 1 );
       }
       TEST_ASSERT( c.execute( "SELECT $1::int", source ).as< int >() == 42 );
+   }
+
+   void check_conversion_lifetime( tao::pq::connection& c )
+   {
+      char first[] = "a\0b";
+      char second[] = "c\0d";
+      tao::pq::parameter<> params;
+      params.bind( binary_proxy{ first } );
+      params.bind_range( std::array{ binary_proxy{ second }, binary_proxy{ nullptr } } );
+      TEST_ASSERT( first[ 0 ] == 'X' && second[ 0 ] == 'X' );
+      const auto sql = "SELECT encode($1, 'hex') = '610062' AND encode($2, 'hex') = '630064' AND $3 IS NULL";
+      TEST_ASSERT( c.execute( sql, params ).as< bool >() );
+
+      char replacement[] = "e\0f";
+      TEST_THROWS( params.reset( binary_proxy{ replacement }, throwing_parameter{} ) );
+      TEST_ASSERT( replacement[ 0 ] == 'X' );
+      TEST_ASSERT( c.execute( sql, params ).as< bool >() );
+      replacement[ 0 ] = 'e';
+      params.reset( binary_proxy{ replacement } );
+      TEST_ASSERT( c.execute( "SELECT encode($1, 'hex')", params ).as< std::string >() == "650066" );
+
+      // Nested traits must own the encoding before their constructor returns.
+      char nested[] = "g\0h";
+      params.reset( std::tuple{ std::optional{ owned_binary_proxy{ { nested } } } } );
+      TEST_ASSERT( nested[ 0 ] == 'X' );
+      TEST_ASSERT( c.execute( "SELECT encode($1, 'hex')", params ).as< std::string >() == "670068" );
    }
 
    void check_range_binding( tao::pq::connection& c )
@@ -359,6 +438,7 @@ namespace
       check_expansion( *conn );
       check_composite( *conn );
       check_snapshots( *conn );
+      check_conversion_lifetime( *conn );
       check_range_binding( *conn );
       check_placeholders( *conn );
       check_send_callbacks( *conn );

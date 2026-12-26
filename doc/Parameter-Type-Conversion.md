@@ -496,13 +496,26 @@ Return a value from a free `to_taopq()` function. That value can be a tuple of r
 
 If the above custom data type registration via `to_taopq()` is somehow not sufficient, you can specialize the `tao::pq::parameter_traits` class template.
 Declare `columns` as a positive `static constexpr std::size_t`. A specialization with zero columns fails the `parameter_type_direct` constraint at compile time, including for typed COPY inserts.
-For a direct argument in fixed-width SQL submission or typed COPY insertion, taoPQ constructs the traits object in place and accesses it by reference. The traits object need not be copyable or movable.
-If the traits borrow input storage, keep it alive and unchanged through the call, including during callbacks.
+For a direct argument in SQL submission, dynamic binding or typed COPY insertion, taoPQ constructs the traits object in place and accesses it by reference. The traits object need not be copyable or movable.
+Keep any storage the traits borrow from you alive and unchanged through the call, including during callbacks.
 
 Every specialization must declare `static constexpr bool self_contained`. Dynamic binding uses it to determine the lifetime of the encoded columns.
 
 * Set it to `true` if retaining the traits object alone keeps all values valid and unchanged, for example when it contains its own formatting buffer.
 * Set it to `false` if any column borrows input storage. taoPQ copies the encoded values of all columns in the binding before releasing the traits object.
+
+**Implicit conversions.** A conversion can bind a temporary to a reference parameter of the traits constructor.
+For direct bindings with `self_contained == false`, taoPQ keeps that temporary alive while it reads the metadata and copies the encoded bytes.
+This includes each directly bound element of [`bind_range()`](Statement.md#binding-a-range).
+
+Suppose `value` has type `T`, which converts to `std::string`, and the traits constructor takes `const std::string&`.
+
+* With `params.bind( value )`, the traits can borrow the temporary string.
+* With `params.bind( std::optional{ value } )`, the string can expire as soon as the optional constructs the inner traits.
+
+The same limitation applies inside pairs, tuples, registered aggregates and further implicit conversions of a `to_taopq()` result.
+Setting `self_contained` to `false` cannot extend the lifetime of temporaries created inside a wrapper or your own conversion code.
+To support composition, borrow stable input storage or store the converted value in the traits. For text, you can also return an owning `std::string` from `to_taopq()`.
 
 For each column `I` starting at zero, a const traits object must provide `type<I>()` returning `tao::pq::oid`, `value<I>()` returning `const char*`, and `format<I>()` and `length<I>()` returning `int`.
 Dynamic binding preserves the type, format and length.

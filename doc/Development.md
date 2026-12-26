@@ -385,6 +385,10 @@ A one-element tuple forwards `element()` for array serialization. Array elements
 [`parameter`](../include/tao/pq/parameter.hpp) shares immutable snapshots. Its private `append()` guards the destination and captures every dynamic argument before any conversion can change an aliased list.
 `build()` checks the total width before conversion. If the arguments add no positions, it returns the initial snapshot. For an append this preserves the bindings, while `reset()` starts with an empty snapshot.
 
+For borrowed columns, pass the temporary traits object to `parameter_storage::capture_values()` by const reference.
+Keep construction, `fill()` and the byte copy in one full-expression. An implicit conversion temporary can expire after `fill()` while the snapshot still holds pointers into it.
+The [parameter type test](../test/unit/parameter_type.cpp) checks the lifetime during `value()`. The [parameter test](../test/integration/parameter.cpp) checks the captured bytes after the temporary is destroyed.
+
 Skip placeholder formatting when the snapshot is unchanged. At the PostgreSQL limit even a request for zero placeholders starting at position 65,536 would throw.
 For a nonempty append, build the replacement privately and finish any placeholder formatting before publishing it.
 

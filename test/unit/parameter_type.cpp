@@ -97,7 +97,7 @@ struct tao::pq::parameter_traits< wide_parameter< Width > >
 };
 
 // Converting the input for the traits constructor creates a temporary owner.
-struct array_proxy
+struct conversion_proxy
 {
    int number;
 
@@ -108,9 +108,10 @@ struct array_proxy
 };
 
 template<>
-struct tao::pq::parameter_traits< array_proxy >
+struct tao::pq::parameter_traits< conversion_proxy >
    : tao::pq::parameter_traits< int >
 {
+   static constexpr bool self_contained = false;
    std::weak_ptr< int > owner;
 
    explicit parameter_traits( const std::shared_ptr< int >& input )
@@ -122,9 +123,15 @@ struct tao::pq::parameter_traits< array_proxy >
    parameter_traits( parameter_traits&& ) = delete;
 
    template< std::size_t I >
-   void element( std::string& data ) const&
+   [[nodiscard]] auto value() const& -> const char*
    {
       TEST_ASSERT( !owner.expired() );
+      return tao::pq::parameter_traits< int >::value< I >();
+   }
+
+   template< std::size_t I >
+   void element( std::string& data ) const&
+   {
       data += value< I >();
    }
 
@@ -681,7 +688,7 @@ namespace
       check_owned_text< oid::interval >( 1ms, "1000 microseconds" );
       check_owned_text< oid::invalid >( std::vector< int >{}, "{}" );
       check_owned_text< oid::invalid >( std::array< const int, 2 >{ 1, 2 }, "{1,2}" );
-      check_owned_text< oid::invalid >( std::array{ array_proxy{ 42 } }, "{42}" );
+      check_owned_text< oid::invalid >( std::array{ conversion_proxy{ 42 } }, "{42}" );
       check_owned_text< oid::invalid >( std::vector< bool >{ true, false }, "{TRUE,FALSE}" );
       using ids = std::array< const oid, 2 >;
       check_owned_text< oid::oid_array >( std::array< const ids, 1 >{ ids{ oid::int4, oid::text } }, "{{23,25}}" );
@@ -1232,8 +1239,8 @@ namespace
 
 auto main() -> int
 {
-   const tao::pq::parameter<> captured( const_input{} );
-   TEST_ASSERT( captured.size() == 1 );
+   const tao::pq::parameter<> captured( const_input{}, conversion_proxy{ 42 } );
+   TEST_ASSERT( captured.size() == 2 );
    const tao::pq::parameter_traits< std::tuple< rvalue_only > > forwarded( std::tuple< rvalue_only >{} );
    TEST_ASSERT( std::string_view( forwarded.value< 0 >() ) == "42" );
 
