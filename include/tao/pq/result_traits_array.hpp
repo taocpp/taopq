@@ -79,7 +79,8 @@ namespace tao::pq
             return input;
          }
          else {
-            return result_traits< T >::from( input.c_str() );
+            const char* value = input.c_str();
+            return result_traits< T >::from( value );
          }
       }
 

@@ -55,6 +55,21 @@ namespace example
       int value;
    };
 
+   struct field_value
+   {
+      int value;
+   };
+
+   struct wrapped_field
+   {
+      int value;
+
+      static auto from_taopq( const field_value input ) noexcept -> wrapped_field
+      {
+         return { input.value };
+      }
+   };
+
    struct row_value
    {
       int value;
@@ -117,6 +132,23 @@ struct tao::pq::result_traits< example::named_value >
    static auto from( const row& input ) -> example::named_value
    {
       return { input.name( 0 ), input.as< int >() };
+   }
+};
+
+template<>
+struct tao::pq::result_traits< example::field_value >
+{
+   static constexpr bool self_contained = true;
+
+   static auto from( const char*& text ) -> example::field_value
+   {
+      return { result_traits< int >::from( text ) };
+   }
+
+   // Passing get() directly would silently select this overload.
+   static auto from( const char*&& ) -> example::field_value
+   {
+      return { -1 };
    }
 };
 
@@ -262,12 +294,18 @@ namespace
       TEST_ASSERT( row.template optional< details >( 1 ).has_value() == data.has_value() );
       const auto sum = row.template optional< example::row_sum >( 1 );
       TEST_ASSERT( sum.has_value() == data.has_value() );
+      const auto field = row[ 1 ].template optional< example::field_value >();
+      TEST_ASSERT( field.has_value() == data.has_value() );
       TEST_ASSERT( row[ 1 ].template optional< example::user_id >().has_value() == data.has_value() );
       TEST_ASSERT( row[ 1 ].template optional< example::row_value >().has_value() == data.has_value() );
       TEST_ASSERT( row[ 1 ].template as< example::score >().value == ( data ? 42 : -1 ) );
       TEST_ASSERT( row[ 1 ].template as< example::bound_score >().value == ( data ? 42 : -2 ) );
       if( data ) {
          TEST_ASSERT( data->first.value == 42 );
+         TEST_ASSERT( field->value == 42 );
+         TEST_ASSERT( row[ 1 ].template as< example::field_value >().value == 42 );
+         TEST_ASSERT( std::get< 0 >( row[ 1 ].template as< std::tuple< example::field_value > >() ).value == 42 );
+         TEST_ASSERT( row[ 1 ].template as< example::wrapped_field >().value == 42 );
          TEST_ASSERT( data->second == ( first == 2 ? std::nullopt : std::optional( 7 ) ) );
          TEST_ASSERT( sum->value == ( first == 2 ? 42 : 49 ) );
          TEST_ASSERT( row.template get< example::row_sum >( 1 ).value == sum->value );

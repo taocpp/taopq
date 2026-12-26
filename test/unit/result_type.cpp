@@ -213,6 +213,14 @@ namespace example
    struct both_conversions
    {};
 
+   struct lvalue_only
+   {
+      int value;
+   };
+
+   struct rvalue_only
+   {};
+
    struct query_only
    {};
 
@@ -341,6 +349,25 @@ struct tao::pq::result_traits< example::both_conversions >
 };
 
 template<>
+struct tao::pq::result_traits< example::lvalue_only >
+{
+   static constexpr bool self_contained = true;
+
+   static auto from( const char*& text ) -> example::lvalue_only
+   {
+      return { result_traits< int >::from( text ) };
+   }
+
+   static auto from( const char*&& ) -> example::lvalue_only = delete;
+};
+
+template<>
+struct tao::pq::result_traits< example::rvalue_only >
+{
+   static auto from( const char*&& ) -> example::rvalue_only;
+};
+
+template<>
 struct tao::pq::result_traits< example::zero_columns >
 {
    static constexpr std::size_t size = 0;
@@ -451,6 +478,8 @@ using single = example::record< int >;
 using nested = std::tuple< std::pair< single, int > >;
 static_assert( tao::pq::result_type_direct< example::both_conversions > );
 static_assert( !tao::pq::result_type_composite< example::both_conversions > );
+static_assert( tao::pq::result_type_direct< example::lvalue_only > );
+static_assert( !tao::pq::result_type_direct< example::rvalue_only > );
 static_assert( tao::pq::result_type_direct< example::nullable > );
 static_assert( nullable_result< example::nullable > );
 static_assert( !nullable_result< example::immovable > );
@@ -714,6 +743,13 @@ auto main() -> int
 {
    for( const auto* input : { "", "-1", "+23", " 23", "23 ", "23x", "pg_class", "4294967296" } ) {
       check_invalid_conversion< tao::pq::oid >( input );
+   }
+
+   {
+      using values = std::vector< example::lvalue_only >;
+      const auto elements = tao::pq::result_traits< values >::from( "{42,7}" );
+      TEST_ASSERT( elements.size() == 2 && elements.front().value == 42 && elements.back().value == 7 );
+      check_invalid_conversion< values >( "{NULL}" );
    }
 
    {

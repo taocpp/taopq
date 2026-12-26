@@ -438,9 +438,17 @@ struct tao::pq::result_traits< label >
 `tao::pq::result_traits_size<T>` is the number of columns consumed by `T`. It defaults to one.
 Declare a positive `static constexpr std::size_t size` in the specialization to consume a different number.
 
-* `result_type_direct<T>` accepts a one-column conversion from `const char*`. This takes precedence when both forms are available.
+* `result_type_direct<T>` accepts a one-column conversion from a `const char*` lvalue. This takes precedence when both forms are available.
 * `result_type_composite<T>` accepts a conversion from a row slice of one or more columns when there is no direct conversion.
 * `result_type<T>` accepts either form for ordinary query results. Fields accept either form when the width is one. SQL array elements require a self-contained direct conversion.
+
+For direct conversions, taoPQ checks and calls `from()` with a local `const char*` variable.
+This applies to query and COPY fields, SQL array elements and conversions through wrappers such as `std::optional<T>`.
+An overload that accepts only `const char*&&` does not provide a direct conversion.
+
+If `from()` takes `const char*&`, reassigning the pointer affects only the local variable. Do not retain a reference to that variable.
+For fields, a copy of the pointer still borrows the text from the [query result](Result.md#temporary-results-and-borrowing) or [current COPY row](Bulk-Transfer.md#reading-rows).
+SQL array elements use temporary text storage and must produce [self-contained values](#self-contained-and-borrowed-results).
 
 For a row conversion, implement `from( const tao::pq::row& )` and add `from( const tao::pq::table_row& )` for COPY.
 Alternatively, constrain a shared template to the two row types. An unconstrained template can accidentally accept `const char*` during direct conversion detection.
@@ -471,7 +479,9 @@ The slice contains exactly `result_traits_size<T>` columns, numbered from zero.
 The example copies the integer. Do not retain a reference to the slice object after `from()` returns.
 A copy of the slice or a view into a field still borrows the [query result](Result.md#temporary-results-and-borrowing) or [current COPY row](Bulk-Transfer.md#reading-rows).
 
-**Migration.** If your specialization provides both `from( const Row& )` and `from( Row&& )`, taoPQ now selects the const reference overload consistently. Check the converted values if the overloads differ.
+**Migration.** If your specialization overloads `from()` for lvalue and rvalue pointers, taoPQ now selects the lvalue overload consistently.
+Previously, SQL array elements and fields whose traits omit `null()` could select the rvalue overload.
+If it provides both `from( const Row& )` and `from( Row&& )`, taoPQ now selects the const reference overload consistently. Check the converted values if the overloads differ.
 
 ### Checking conversion support
 

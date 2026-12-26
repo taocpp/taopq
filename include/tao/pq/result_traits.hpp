@@ -187,7 +187,9 @@ namespace tao::pq
             return result_traits< T >::null();
          }
          else {
-            return result_traits< T >::from( source.get( column ) );
+            // Pass a pointer lvalue so overload resolution matches result_type_direct.
+            const char* value = source.get( column );
+            return result_traits< T >::from( value );
          }
       }
 
