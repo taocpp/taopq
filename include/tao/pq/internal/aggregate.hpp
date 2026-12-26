@@ -8,7 +8,7 @@
 #include <tuple>
 #include <type_traits>
 
-#if !( ( __cpp_structured_bindings >= 202400L ) && ( __cplusplus >= 202400L ) )
+#if !( ( __cpp_structured_bindings >= 202411L ) && ( __cplusplus >= 202400L ) )
 #include <cstddef>
 #include <utility>
 #endif
@@ -42,7 +42,7 @@ namespace tao::pq::internal
 
 #define TAO_PQ_CAPTURE_TYPE( X ) aggregate_parameter< decltype( X ), requires { sizeof( X ); } >
 
-#if ( __cpp_structured_bindings >= 202400L ) && ( __cplusplus >= 202400L )
+#if ( __cpp_structured_bindings >= 202411L ) && ( __cplusplus >= 202400L )
 
    template< bool Types, typename T >
       requires( std::is_aggregate_v< T > && !std::is_empty_v< T > && !std::is_union_v< T > )
