@@ -89,11 +89,11 @@ namespace tao::pq
       [[nodiscard]] auto poll() -> bool;
       [[nodiscard]] auto columns() const -> std::size_t;
 
-      template< internal::copy_parameter... As >
-         requires( sizeof...( As ) >= 1 )
+      template< typename... As >
+         requires internal::copy_parameters< As... >
       void insert( As&&... as )
       {
-         auto [ c, buffer ] = begin_insert( ( parameter_traits< std::decay_t< As > >::columns + ... ) );
+         auto [ c, buffer ] = begin_insert( internal::copy_columns< As... > );
          {
             const internal::callback_guard guard( c );
             internal::serialize_copy_row( buffer, parameter_traits< std::decay_t< As > >( std::forward< As >( as ) )... );

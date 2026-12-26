@@ -45,6 +45,9 @@ tr->commit();
 A width mismatch throws `std::invalid_argument`. During binary COPY, any typed insert throws `std::logic_error`.
 Both checks precede parameter conversion and serialization. They send no data and leave the writer usable.
 
+For very wide rows, compiler and standard library limits can affect how many arguments you can pass to `insert()` on either writer.
+Each call must supply the entire row.
+
 `writer.commit()` finishes COPY and returns the row count from PostgreSQL's `COPY count` command tag. If you opened an explicit database transaction, commit it separately to keep the changes.
 An unexpected command tag or a count that cannot be represented as `std::size_t` throws `tao::pq::result_error`. The writer is finished and the server may already have applied the rows. Check the outcome before retrying.
 
@@ -685,8 +688,8 @@ namespace tao::pq
 
       void insert_raw( binary_view data );
 
-      template< internal::copy_parameter... As >
-         requires( sizeof...( As ) >= 1 )
+      template< typename... As >
+         requires internal::copy_parameters< As... >
       void insert( As&&... as );
 
       auto commit() -> std::size_t;

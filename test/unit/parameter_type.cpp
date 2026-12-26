@@ -643,6 +643,29 @@ namespace
       TEST_ASSERT( parameter_traits< std::decay_t< decltype( tied ) > >( tied ).value< 0 >() == "a"sv );
    }
 
+   template< std::size_t... Is >
+   void check_wide_arguments( tao::pq::connection& c,
+                              tao::pq::transaction& tr,
+                              tao::pq::table_writer& writer,
+                              tao::pq::nonblocking_table_writer& async_writer,
+                              std::index_sequence< Is... > )
+   {
+      // Instantiate the call bodies with more than 256 separate arguments.
+      const auto sql = "SELECT " + tao::pq::placeholders( sizeof...( Is ) );
+      const tao::pq::parameter<> empty;
+      c.execute( sql, Is... );
+      tr.send( sql, Is..., empty );
+      writer.insert( Is... );
+      async_writer.insert( Is... );
+
+      static_assert( !requires( tao::pq::parameter< sizeof...( Is ) + 1 >& p ) { p.bind( Is..., missing_value{} ); } );
+      static_assert( !requires { c.execute( sql, Is..., missing_value{} ); } );
+      static_assert( !requires { tr.send( sql, Is..., rvalue_only{}, empty ); } );
+      const example::number< false, false > sql_only{ 1 };
+      static_assert( !requires { writer.insert( Is..., sql_only ); } );
+      static_assert( !requires { async_writer.insert( Is..., sql_only ); } );
+   }
+
    // Signatures alone cannot detect lost forwarding or a copy or move of
    // immovable traits during column expansion.
    [[maybe_unused]] void check_parameter_forwarding( tao::pq::connection& c,
@@ -677,6 +700,7 @@ namespace
       // Two arguments expand to 257 fields, exceeding Clang 16's default fold limit.
       writer.insert( wide_parameter< 256 >{}, 42 );
       async_writer.insert( wide_parameter< 256 >{}, 42 );
+      check_wide_arguments( c, tr, writer, async_writer, std::make_index_sequence< 257 >() );
 
       // Mixing in a list must bind even a temporary through a const reference.
       const tao::pq::parameter<> params( optional_value{ 1 }, pair );

@@ -329,6 +329,12 @@ COPY consumes the remaining rows and requires self-contained elements because ea
 [`internal::gen`](../include/tao/pq/internal/gen.hpp) maps each output column to an argument and a column within that argument.
 For example, a scalar, a two-column pair and another scalar produce argument indices `0, 1, 1, 2` and column indices `0, 0, 1, 0`.
 
+Clang counts each operand of a fold expression against its expression nesting limit.
+This affects both a single trait with many columns and a call with many separate arguments.
+Constraining a template parameter pack directly introduces an implicit fold, so check the pack with a named concept and expand the individual checks into a Boolean initializer list.
+Use `internal::column_count()` to sum fixed widths and list initialization to sequence calls that must run in order.
+Keep the overflow-safe SQL limit check separate from the sum.
+
 `std::tie()` borrows the temporary traits objects by reference. An owning tuple would require copying or moving traits that can be immovable.
 Keep the tuple and any pointers into these objects within the call that constructs the traits.
 
@@ -350,7 +356,10 @@ The [parameter serialization test](../test/integration/parameter_serialization.c
 It also copies and moves dynamic lists and verifies the captured values after the original inputs and source list are destroyed.
 
 The [parameter type test](../test/unit/parameter_type.cpp) instantiates both SQL and both COPY paths with immovable traits.
+It also passes 257 separate scalars to SQL and both COPY writers, and adds a dynamic list in a second SQL call.
+To reproduce a nesting limit of 256 on newer Clang versions, compile the tests with `-fbracket-depth=256`.
 The [parameter test](../test/integration/parameter.cpp) checks ordinary and prepared SQL with a nullable pair and embedded binary zeros.
+It verifies that a wide binding checks capacity before conversion and preserves the previous values and argument order on retry.
 The [COPY stream test](../test/integration/copy_stream.cpp) checks the same mixed-width row with both writers after a conversion failure.
 
 ### Single-column parameters that own their text

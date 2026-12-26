@@ -98,12 +98,12 @@ namespace tao::pq
 
       void insert_raw( binary_view data );
 
-      template< internal::copy_parameter... As >
-         requires( sizeof...( As ) >= 1 )
+      template< typename... As >
+         requires internal::copy_parameters< As... >
       void insert( As&&... as )
       {
          const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
-         check_insert( ( parameter_traits< std::decay_t< As > >::columns + ... ) );
+         check_insert( internal::copy_columns< As... > );
          const auto end = m_transaction->operation_deadline();
          {
             const internal::callback_guard guard( *m_transaction->m_connection );

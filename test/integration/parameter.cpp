@@ -312,6 +312,23 @@ namespace
       TEST_ASSERT( c.execute( "SELECT encode($1, 'hex')", params ).as< std::string >() == "670068" );
    }
 
+   template< std::size_t... Is >
+   void check_wide_binding( tao::pq::connection& c, std::index_sequence< Is... > )
+   {
+      tao::pq::parameter< sizeof...( Is ) + 1 > params( -1 );
+      try {
+         // Even the first conversion must wait until the entire pack fits.
+         params.bind( throwing_parameter{}, Is... );
+         TEST_FAILED;
+      }
+      catch( const std::length_error& ) {
+      }
+      TEST_ASSERT( params.size() == 1 );
+      const auto sql = "SELECT ARRAY[$1, " + params.bind_placeholders( Is... ) + "]::int[]";
+      const std::vector< int > expected{ -1, static_cast< int >( Is )... };
+      TEST_ASSERT( c.execute( sql, params ).template as< std::vector< int > >() == expected );
+   }
+
    void check_range_binding( tao::pq::connection& c )
    {
       namespace pq = tao::pq;
@@ -500,6 +517,7 @@ namespace
       check_binding_access( *conn );
       check_snapshots( *conn );
       check_conversion_lifetime( *conn );
+      check_wide_binding( *conn, std::make_index_sequence< 257 >() );
       check_range_binding( *conn );
       check_placeholders( *conn );
       check_send_callbacks( *conn );

@@ -124,15 +124,15 @@ namespace tao::pq
          send_params( statement, 0, nullptr, nullptr, nullptr, nullptr );
       }
 
-      template< parameter_type_direct... As >
-         requires internal::valid_parameter_count< As... >
+      template< typename... As >
+         requires internal::direct_parameters< As... > && internal::valid_parameter_count< As... >
       void bind_and_send( const internal::statement statement, As&&... as )
       {
          send_traits( statement, parameter_traits< std::decay_t< As > >( std::forward< As >( as ) )... );
       }
 
       template< typename... As >
-         requires( parameter_type_dynamic< As > || ... )
+         requires internal::has_dynamic_parameter< As... >
       void bind_and_send( const internal::statement statement, As&&... as )
       {
          const parameter< PQ_QUERY_PARAM_MAX_LIMIT > p( std::forward< As >( as )... );

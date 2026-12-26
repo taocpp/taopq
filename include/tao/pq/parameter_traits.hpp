@@ -86,7 +86,7 @@ namespace tao::pq
       };
 
       // Clang counts the operands of a fold against its expression nesting limit.
-      [[nodiscard]] consteval auto all_columns( const std::initializer_list< bool > results ) noexcept -> bool
+      [[nodiscard]] consteval auto all_true( const std::initializer_list< bool > results ) noexcept -> bool
       {
          return std::find( results.begin(), results.end(), false ) == results.end();
       }
@@ -94,7 +94,7 @@ namespace tao::pq
       template< typename Traits, std::size_t... Is >
       consteval auto has_parameter_columns( std::index_sequence< Is... > ) -> bool
       {
-         return all_columns( { has_parameter_column< Traits, Is >... } );
+         return all_true( { has_parameter_column< Traits, Is >... } );
       }
 
    }  // namespace internal

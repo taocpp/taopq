@@ -166,6 +166,9 @@ For example, a pair of scalars fits alongside 65,533 fixed positions. Adding one
 Dynamic lists contribute their actual bound positions at runtime. Unused capacity does not count.
 If the combined count exceeds the limit, taoPQ throws `std::length_error` before sending the statement.
 
+Your compiler and standard library can limit how many separate C++ arguments you can pass in one call, even when the SQL parameter count fits.
+For a large range of values, use [`parameter::bind_range()`](#binding-a-range) to populate a dynamic list and pass that list as one argument.
+
 ### Generating placeholders
 
 Use `<tao/pq/placeholder.hpp>` or `<tao/pq.hpp>` to generate SQL positions independently of the values.

@@ -71,6 +71,16 @@ namespace tao::pq
       template< typename T >
       concept bindable = parameter_type_dynamic< T > || bindable_direct< T >;
 
+      // Constraining a template parameter pack directly would introduce an implicit fold.
+      template< typename... As >
+      concept bindable_parameters = all_true( { bindable< As >... } );
+
+      template< typename... As >
+      concept direct_parameters = all_true( { parameter_type_direct< As >... } );
+
+      template< typename... As >
+      concept has_dynamic_parameter = !all_true( { !parameter_type_dynamic< As >... } );
+
       // Preserve references and array bounds. A proxy such as vector<bool>::reference
       // can supply the declared value type when it has no direct binding.
       // clang-format off
@@ -85,7 +95,7 @@ namespace tao::pq
 
       // Mixing in a dynamic list routes the entire pack through parameter::bind().
       template< typename... As >
-      concept statement_parameters = ( ( parameter_type_dynamic< As > || ... ) ? ( bindable< As > && ... ) : ( parameter_type_direct< As > && ... ) ) && valid_parameter_count< As... >;
+      concept statement_parameters = ( has_dynamic_parameter< As... > ? bindable_parameters< As... > : direct_parameters< As... > ) && valid_parameter_count< As... >;
 
       // Only a private, unpublished storage object is ever modified.
       struct parameter_storage
@@ -240,21 +250,20 @@ namespace tao::pq
       {
          const auto available = Max - width( initial );
          auto remaining = available;
-         const auto count = [ & ]( const std::size_t n ) {
+         for( const auto n : std::initializer_list< std::size_t >{ width( as )... } ) {
             check_size( n, remaining );
             remaining -= n;
-         };
-         ( count( width( as ) ), ... );
+         }
          if( remaining == available ) {
             return initial;
          }
          auto pending = std::make_shared< internal::parameter_storage >( Max - remaining );
          pending->append( initial );
-         ( pending->append( std::forward< As >( as ) ), ... );
+         static_cast< void >( std::initializer_list< int >{ ( pending->append( std::forward< As >( as ) ), 0 )... } );
          return pending;
       }
 
-      template< bool WithPlaceholders, internal::bindable... As >
+      template< bool WithPlaceholders, typename... As >
       auto append( As&&... as ) noexcept( sizeof...( As ) == 0 ) -> std::string
       {
          if constexpr( sizeof...( As ) == 0 ) {
@@ -291,8 +300,8 @@ namespace tao::pq
    public:
       explicit parameter() noexcept = default;
 
-      template< internal::bindable... As >
-         requires( sizeof...( As ) > 0 && ( sizeof...( As ) != 1 || !( parameter_type_dynamic< As > && ... ) ) )
+      template< typename... As >
+         requires( sizeof...( As ) > 0 && ( sizeof...( As ) != 1 || !internal::has_dynamic_parameter< As... > ) && internal::bindable_parameters< As... > )
       explicit parameter( As&&... as )
       {
          reset( std::forward< As >( as )... );
@@ -370,7 +379,8 @@ namespace tao::pq
          return !m_storage;
       }
 
-      template< internal::bindable... As >
+      template< typename... As >
+         requires internal::bindable_parameters< As... >
       void bind( As&&... as ) noexcept( sizeof...( As ) == 0 )
       {
          (void)append< false >( std::forward< As >( as )... );
@@ -432,13 +442,15 @@ namespace tao::pq
          return bind_placeholders( std::forward< A >( a ) );
       }
 
-      template< internal::bindable... As >
+      template< typename... As >
+         requires internal::bindable_parameters< As... >
       [[nodiscard]] auto bind_placeholders( As&&... as ) noexcept( sizeof...( As ) == 0 ) -> std::string
       {
          return append< true >( std::forward< As >( as )... );
       }
 
-      template< internal::bindable... As >
+      template< typename... As >
+         requires internal::bindable_parameters< As... >
       void reset( As&&... as ) noexcept( sizeof...( As ) == 0 )
       {
          if constexpr( sizeof...( As ) == 0 ) {

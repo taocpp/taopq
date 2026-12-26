@@ -22,11 +22,17 @@ namespace tao::pq::internal
    template< typename Traits, std::size_t... Is >
    consteval auto has_copy_columns( std::index_sequence< Is... > ) -> bool
    {
-      return all_columns( { has_copy_to< Traits, Is >... } );
+      return all_true( { has_copy_to< Traits, Is >... } );
    }
 
    template< typename T >
    concept copy_parameter = parameter_type_direct< T > && has_copy_columns< parameter_traits< std::decay_t< T > > >( std::make_index_sequence< parameter_traits< std::decay_t< T > >::columns >() );
+
+   template< typename... As >
+   concept copy_parameters = ( sizeof...( As ) >= 1 ) && all_true( { copy_parameter< As >... } );
+
+   template< typename... As >
+   inline constexpr std::size_t copy_columns = column_count( { parameter_traits< std::decay_t< As > >::columns... } );
 
    template< std::size_t... Os, std::size_t... Is >
    void insert_indexed( std::string& buffer, std::index_sequence< Os... > /*unused*/, std::index_sequence< Is... > /*unused*/, const auto&... ts )
