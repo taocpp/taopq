@@ -174,30 +174,52 @@ namespace example
    struct copy_only
    {};
 
-   struct no_default
+   struct no_insertion
+   {
+      using value_type = int;
+   };
+
+   struct hinted_only
    {
       using value_type = int;
 
-      explicit no_default( int );
       auto end() -> int;
       void insert( int, int );
    };
 
-   struct immovable_container
+   struct no_default : hinted_only
    {
-      using value_type = int;
+      explicit no_default( int );
+      void push_back( int );
+   };
 
+   struct immovable_container : hinted_only
+   {
       immovable_container() = default;
       immovable_container( immovable_container&& ) = delete;
-      auto end() -> int;
-      void insert( int, int );
+      void push_back( int );
    };
 
    struct push_back_only
    {
       using value_type = int;
 
-      void push_back( int );
+      int total = 0;
+
+      explicit push_back_only() = default;
+
+      void push_back( const int value )
+      {
+         total += value;
+      }
+   };
+
+   struct both_insertions : push_back_only
+   {
+      void insert( int )
+      {
+         TEST_FAILED;
+      }
    };
 
    struct collection_probe
@@ -230,7 +252,22 @@ namespace example
       auto operator=( immovable&& ) -> immovable& = delete;
       auto operator<=>( const immovable& ) const = default;
 
-      static auto from_taopq( int ) -> immovable;
+      static auto from_taopq( int ) -> immovable
+      {
+         return {};
+      }
+   };
+
+   struct insert_only
+   {
+      using value_type = immovable;
+
+      std::size_t count = 0;
+
+      void insert( value_type )
+      {
+         ++count;
+      }
    };
 
    struct move_only
@@ -298,6 +335,27 @@ inline constexpr bool tao::pq::is_aggregate< example::record< T > > = true;
 
 template<>
 inline constexpr bool tao::pq::is_aggregate_result< example::mixed > = true;
+
+template<>
+inline constexpr bool tao::pq::is_array_result< example::no_insertion > = true;
+
+template<>
+inline constexpr bool tao::pq::is_array_result< example::hinted_only > = true;
+
+template<>
+inline constexpr bool tao::pq::is_array_result< example::no_default > = true;
+
+template<>
+inline constexpr bool tao::pq::is_array_result< example::immovable_container > = true;
+
+template<>
+inline constexpr bool tao::pq::is_array_result< example::push_back_only > = true;
+
+template<>
+inline constexpr bool tao::pq::is_array_result< example::both_insertions > = true;
+
+template<>
+inline constexpr bool tao::pq::is_array_result< example::insert_only > = true;
 
 template<>
 struct tao::pq::bind< example::invalid_binding >
@@ -842,6 +900,14 @@ namespace
    static_assert( collection_only< std::unordered_multimap< int, int > > );
    static_assert( collection_only< std::set< std::pair< int, double > > > );
    static_assert( collection_only< std::set< std::tuple< bool, int, double > > > );
+   static_assert( collection_only< example::hinted_only > );
+
+   static_assert( check_rejected_result< example::no_insertion >() );
+   static_assert( check_rejected_result< example::no_default >() );
+   static_assert( check_rejected_result< example::immovable_container >() );
+   static_assert( !result_type< std::vector< example::no_insertion > > );
+   static_assert( check_result< example::push_back_only, direct, self_contained >() );
+   static_assert( check_result< example::insert_only, direct, self_contained >() );
 
    static_assert( !result_type< std::array< int, 42 > > );
    static_assert( !result_type< std::array< std::string, 42 > > );
@@ -863,6 +929,18 @@ namespace
       TEST_ASSERT( result_traits< C >::from( "{2,1,1}" ) == C{ 2, 1, 1 } );
       check_invalid_conversion< C >( "{1,NULL}" );
       check_invalid_conversion< C >( "{1,x}" );
+   }
+
+   void check_array_containers()
+   {
+      using sum = example::push_back_only;
+      TEST_ASSERT( result_traits< sum >::from( "{}" ).total == 0 );
+      TEST_ASSERT( result_traits< sum >::from( "{13,29}" ).total == 42 );
+      TEST_ASSERT( result_traits< example::both_insertions >::from( "{13,29}" ).total == 42 );
+      TEST_ASSERT( result_traits< example::insert_only >::from( "{2,1,1}" ).count == 3 );
+
+      const auto rows = result_traits< std::vector< sum > >::from( "{{1,2},{3,4}}" );
+      TEST_ASSERT( rows.size() == 2 && rows[ 0 ].total == 3 && rows[ 1 ].total == 7 );
    }
 
    void check_array_syntax()
@@ -940,6 +1018,7 @@ auto main() -> int
    check_array< std::list< int > >();
    check_array< std::set< int > >();
    check_array< std::unordered_set< int > >();
+   check_array_containers();
    check_array_syntax();
    check_array_delimiters();
    TEST_ASSERT( result_traits< std::vector< bool > >::from( "{t,f,f}" ) == std::vector< bool >{ true, false, false } );

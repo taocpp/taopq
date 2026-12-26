@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 #include <tao/pq/exception.hpp>
@@ -26,8 +27,23 @@ namespace tao::pq
          requires pq::is_array_result< T >
       inline constexpr char array_result_delimiter< T > = array_result_delimiter< typename T::value_type >;
 
+      // Test insertion with a prvalue so a container can consume an immovable element by value.
       template< typename T >
-      concept array_result_type = pq::is_array_result< T > && result_type_direct< typename T::value_type > && result_traits_self_contained< typename T::value_type > && transferable_result_element< T >;
+      concept array_push_back = requires( T& container, const char* value ) {
+         container.push_back( result_traits< typename T::value_type >::from( value ) );
+      };
+
+      // clang-format off
+      template< typename T >
+      concept array_result_type = pq::is_array_result< T > &&
+                                  result_type_direct< typename T::value_type > &&
+                                  result_traits_self_contained< typename T::value_type > &&
+                                  transferable_result_element< T > &&
+                                  std::is_default_constructible_v< T > && std::is_convertible_v< T&&, T > &&
+                                  ( array_push_back< T > || requires( T& container, const char* value ) {
+                                     container.insert( result_traits< typename T::value_type >::from( value ) );
+                                  } );
+      // clang-format on
 
       struct array_element
       {
@@ -107,7 +123,7 @@ namespace tao::pq
             if( *value == '}' || *value == array_result_delimiter< T > ) {
                throw conversion_error( "missing array element" );
             }
-            if constexpr( requires { container.push_back( parse( value, shape.child ) ); } ) {
+            if constexpr( array_push_back< T > ) {
                container.push_back( parse( value, shape.child ) );
             }
             else {
@@ -140,7 +156,7 @@ namespace tao::pq
       {
          // Only the entire array can be empty, regardless of the requested rank.
          if( value[ 0 ] == '{' && value[ 1 ] == '}' && value[ 2 ] == '\0' ) {
-            return {};
+            return T();
          }
          internal::array_shape< T > shape;
          if( *value == '[' ) {

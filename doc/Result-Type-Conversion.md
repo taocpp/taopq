@@ -110,11 +110,26 @@ Only an unquoted, unescaped `NULL` denotes SQL NULL. Use a nullable element type
 
 For a nonempty array, use one level of C++ containers per dimension.
 For example, read `{{a,b},{c,d}}` as `std::vector< std::vector< std::string > >`.
-At each level, taoPQ applies the same [element construction check](Result.md#container-conversions) as for row collection.
-For example, if `T` cannot be constructed from `T&&`, `tao::pq::result_type< std::vector< T > >` is false even when a single field can be converted directly to `T`.
 All subarrays at the same depth must have the same number of elements. Each occurrence counts, even when the destination is a set that discards duplicates.
 
 The parser throws `tao::pq::conversion_error` for malformed array syntax, including missing elements (`{a,,b}`), incomplete escapes, unmatched quotes, unexpected nesting, empty subarrays and unequal dimensions (`{{a},{b,c}}`).
+
+### Array result containers
+
+To decode one SQL array into a custom container `C`, specialize `tao::pq::is_array_result<C>` as `true` before using `C` as a result type.
+See [`example::sum`](../test/integration/aggregate.cpp) for a container that consumes each element without storing it.
+
+The following requirements apply at every dimension.
+
+* `C` must have a default constructor, which can be explicit. For an empty array, taoPQ returns a default-constructed `C` without inserting any elements.
+* taoPQ returns the populated container by value. `C&&` must be implicitly convertible to `C` by moving or copying.
+* `C::value_type` must support a [direct conversion](#direct-and-row-conversions) and be [self-contained](#self-contained-and-borrowed-results).
+* taoPQ passes each converted value directly to `c.push_back(value)` if available, otherwise to `c.insert(value)`. It ignores the return value.
+  At least one call must be valid without an insertion hint. The container must not retain references to temporary elements or their input text.
+
+For the built-in array containers with `std::allocator`, taoPQ applies the same [element construction check](Result.md#container-conversions) as for row collection.
+For example, if `T` cannot be constructed from `T&&`, `tao::pq::result_type< std::vector< T > >` is false even when a single field can be converted directly to `T`.
+A custom container can consume an immovable element by value. The constraints cannot check requirements inside operation bodies, such as allocator construction, comparison or hashing.
 
 ### Explicit array bounds
 
