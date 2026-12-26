@@ -157,10 +157,10 @@ Use an explicit cast such as `$1::text` if the context does not determine the ty
 
 PostgreSQL accepts up to [65,535 parameters per statement](https://www.postgresql.org/docs/17/limits.html).
 The limit counts SQL parameter positions after expanding multi-column values such as pairs and tuples.
-It applies to ordinary SQL and prepared identifiers across all `execute()` overloads, transaction and pipeline `send()`, and both COPY constructors.
+It applies to ordinary SQL and prepared identifiers in `execute()`, `send()` and the COPY constructors and `start()` functions.
 
 If the fixed arguments alone exceed the limit, the call is rejected during overload resolution.
-Generic code can test this with a dependent `requires` expression or, for COPY, `std::constructible_from`.
+Generic code can test this with a dependent `requires` expression or, for COPY constructors, `std::constructible_from`.
 For example, a pair of scalars fits alongside 65,533 fixed positions. Adding one more scalar exceeds the limit.
 
 Dynamic lists contribute their actual bound positions at runtime. Unused capacity does not count.
@@ -226,6 +226,7 @@ It shares the original bindings without consuming the list, even when passed wit
 Keep ordinary arguments and their referenced data valid until conversion finishes. The snapshot rule applies only to dynamic lists.
 
 **Exception safety.** Except for [unsized ranges](#binding-a-range), taoPQ checks capacity before converting arguments and throws `std::length_error` if the complete list would exceed `Max`.
+For example, binding a pair of scalars to a `parameter< 1 >` compiles and throws `std::length_error` at runtime.
 If allocation, conversion or validation fails, `bind()`, `bind_range()` and `reset()` leave the destination unchanged and immediately reusable.
 An argument passed with `std::move` may already have been moved from. Side effects of user code on other objects persist.
 

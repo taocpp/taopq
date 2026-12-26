@@ -1,7 +1,7 @@
 # Parameter Type Conversion
 
-When [executing statements](Statement.md), you can pass any number of parameters after the statement itself to the `execute()`-method.
-Each parameter is converted through the parameter traits mechanism into one or more positional parameters for the SQL statement.
+Pass parameter values to `execute()` after the SQL statement or prepared identifier.
+Each fixed-width argument supplies 1 to 65,535 [positional parameters](Statement.md#positional-parameters), counting all columns of nested pairs, tuples and registered aggregates.
 Use `tao::pq::parameter_type<T>` to check a single argument at compile time. In a forwarding function taking `T&&`, use the deduced `T` without removing references or qualifiers.
 The concept accepts a fixed-width argument (`parameter_type_direct<T>`) or a non-volatile [dynamic parameter list](Statement.md#dynamic-parameters) (`parameter_type_dynamic<T>`).
 These concepts check SQL parameter support. [Array elements and typed COPY fields](#array-and-copy-serialization) have separate serialization requirements.
@@ -531,7 +531,9 @@ For helpers that read encoded columns, accept the adapter itself by const refere
 For reusable SQL bindings, bind the original values to a [`tao::pq::parameter<>` list](Statement.md#copying-and-combining-lists). You can copy or move the list and destroy the original values after binding.
 
 For direct control over the encoding, specialize the `tao::pq::parameter_traits` class template.
-Declare `columns` as a positive `static constexpr std::size_t`. A specialization with zero columns fails the `parameter_type_direct` constraint at compile time, including for typed COPY inserts.
+Declare `columns` as a `static constexpr std::size_t` between 1 and `PQ_QUERY_PARAM_MAX_LIMIT` (65,535), inclusive.
+If the expanded width falls outside this range, the type fails the `parameter_type_direct` constraint at compile time.
+
 For a direct argument in SQL submission, dynamic binding or typed COPY insertion, taoPQ constructs the traits object in place and accesses it by reference. The traits object need not be copyable or movable.
 Keep any storage the traits borrow from you alive and unchanged through the call, including during callbacks.
 

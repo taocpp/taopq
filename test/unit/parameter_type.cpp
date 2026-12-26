@@ -211,11 +211,23 @@ consteval void check_parameter_count()
 template< typename S >
 consteval void check_parameter_limits()
 {
+   using maximum = wide_parameter< PQ_QUERY_PARAM_MAX_LIMIT >;
+   using excessive = wide_parameter< PQ_QUERY_PARAM_MAX_LIMIT + 1 >;
+   using huge = wide_parameter< std::numeric_limits< std::size_t >::max() >;
    using wide = wide_parameter< PQ_QUERY_PARAM_MAX_LIMIT - 2 >;
+   static_assert( tao::pq::parameter_type_direct< maximum > );
+   static_assert( check_public_api< excessive, calls{} >() );
+   static_assert( check_argument< std::pair< maximum, int >, calls{} >() );
+   static_assert( check_argument< std::tuple< wide, std::pair< int, int >, int >, calls{} >() );
+   static_assert( check_argument< std::optional< excessive >, calls{} >() );
+   static_assert( check_argument< example::record< excessive >, calls{} >() );
+   static_assert( check_argument< example::converted< excessive >, calls{} >() );
+
    check_parameter_count< true, S >();
    check_parameter_count< true, S, wide, std::pair< int, int > >();
    check_parameter_count< false, S, wide, std::pair< int, int >, int >();
-   check_parameter_count< false, S, wide_parameter< std::numeric_limits< std::size_t >::max() >, int >();
+   check_parameter_count< false, S, huge, int >();
+   check_parameter_count< false, S, std::pair< huge, std::pair< int, int > > >();
    // A dynamic list can be partially filled, even when its capacity is the protocol limit.
    check_parameter_count< true, S, tao::pq::parameter< PQ_QUERY_PARAM_MAX_LIMIT >, int >();
    check_parameter_count< false, S, wide, tao::pq::parameter< 1 >, std::pair< int, int >, int >();
@@ -957,6 +969,8 @@ auto main() -> int
       TEST_THROWS( tao::pq::parameter< 1 >( source ) );
       TEST_THROWS( ( small = source ) );
       TEST_THROWS( small.bind( source ) );
+      expect_capacity_error( [ & ] { small.bind( std::pair( 1, 2 ) ); } );
+      TEST_ASSERT( small.empty() );
    }
    TEST_ASSERT( p.value.use_count() == 1 );
    return 0;

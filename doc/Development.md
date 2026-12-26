@@ -387,6 +387,7 @@ The [text input test](../test/integration/text_input.cpp) exercises bounded arra
 ### Pair and tuple parameters
 
 The [pair](../include/tao/pq/parameter_traits_pair.hpp) and [tuple](../include/tao/pq/parameter_traits_tuple.hpp) specializations share [`internal::composite_parameter_traits`](../include/tao/pq/internal/composite_parameter_traits.hpp).
+Check the combined width in the specialization constraints. Reading `columns` from the composite already instantiates `internal::gen` with the component widths.
 Each composite owns a pair or tuple of element traits by value. Keep references in the input type and decay each element type only when selecting its traits.
 An element can still borrow input storage. The composite is self-contained only when all its element traits are self-contained, so dynamic binding captures the encoded values if any element borrows.
 

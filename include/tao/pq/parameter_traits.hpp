@@ -7,6 +7,7 @@
 
 #include <concepts>
 #include <cstddef>
+#include <initializer_list>
 #include <limits>
 #include <span>
 #include <stdexcept>
@@ -15,6 +16,8 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+#include <libpq-fe.h>
 
 #include <tao/pq/binary.hpp>
 #include <tao/pq/bind.hpp>
@@ -80,6 +83,7 @@ namespace tao::pq
       parameter_traits< std::decay_t< T > >( std::declval< T >() );
       { parameter_traits< std::decay_t< T > >::columns } -> std::same_as< const std::size_t& >;
       requires( parameter_traits< std::decay_t< T > >::columns > 0 );
+      requires( parameter_traits< std::decay_t< T > >::columns <= PQ_QUERY_PARAM_MAX_LIMIT );
       { parameter_traits< std::decay_t< T > >::self_contained } -> std::same_as< const bool& >;
       { t.template type< 0 >() } -> std::same_as< oid >;
       { t.template value< 0 >() } -> std::same_as< const char* >;
@@ -91,6 +95,23 @@ namespace tao::pq
    {
       template< typename T >
       concept parameter_component = parameter_type_direct< const T& > || parameter_type_direct< T >;
+
+      // Subtract each width to avoid overflowing the sum.
+      [[nodiscard]] consteval auto fits_parameter_limit( const std::initializer_list< std::size_t > widths ) noexcept -> bool
+      {
+         std::size_t remaining = PQ_QUERY_PARAM_MAX_LIMIT;
+         for( const auto width : widths ) {
+            if( width > remaining ) {
+               return false;
+            }
+            remaining -= width;
+         }
+         return true;
+      }
+
+      // Check the total before instantiating the composite's column indices.
+      template< typename... Ts >
+      concept composite_parameter = ( sizeof...( Ts ) != 0 ) && ( parameter_component< Ts > && ... ) && fits_parameter_limit( { parameter_traits< std::decay_t< Ts > >::columns... } );
 
    }  // namespace internal
 

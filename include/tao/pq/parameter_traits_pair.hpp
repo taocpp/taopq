@@ -10,7 +10,8 @@
 #include <tao/pq/internal/composite_parameter_traits.hpp>
 #include <tao/pq/parameter_traits.hpp>
 
-template< tao::pq::internal::parameter_component T, tao::pq::internal::parameter_component U >
+template< typename T, typename U >
+   requires tao::pq::internal::composite_parameter< T, U >
 struct tao::pq::parameter_traits< std::pair< T, U > >
    : internal::composite_parameter_traits< std::pair, T, U >
 {
