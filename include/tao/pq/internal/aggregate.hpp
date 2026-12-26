@@ -30,12 +30,17 @@ namespace tao::pq::internal
    template< typename T, bool HasSize >
    using aggregate_parameter = std::conditional_t< HasSize || !std::is_scalar_v< T >, T&, std::remove_cv_t< T > >;
 
+   // Explicit Ts preserve ordinary references and copy bit-fields before
+   // the tuple's forwarding constructor can try to bind references to them.
+   template< typename... Ts >
+   constexpr auto make_aggregate_tuple( Ts... values ) noexcept -> std::tuple< Ts... >
+   {
+      return std::tuple< Ts... >( values... );
+   }
+
    // clang-format off
 
-// Specify the tuple elements explicitly. MSVC /permissive can deduce references
-// to the temporary values created by the casts for bit-fields.
 #define TAO_PQ_CAPTURE_TYPE( X ) aggregate_parameter< decltype( X ), requires { sizeof( X ); } >
-#define TAO_PQ_CAPTURE( X ) static_cast< TAO_PQ_CAPTURE_TYPE( X ) >( X )
 
 #if ( __cpp_structured_bindings >= 202400L ) && ( __cplusplus >= 202400L )
 
@@ -48,7 +53,7 @@ namespace tao::pq::internal
          return aggregate_types< decltype( values )... >{};
       }
       else {
-         return std::tuple< TAO_PQ_CAPTURE_TYPE( values )... >( TAO_PQ_CAPTURE( values )... );
+         return internal::make_aggregate_tuple< TAO_PQ_CAPTURE_TYPE( values )... >( values... );
       }
    }
 
@@ -132,8 +137,9 @@ namespace tao::pq::internal
          return aggregate_types< TAO_PQ_MEMBERS( decltype, T, U ) >{};              \
       }                                                                             \
       else {                                                                        \
-         using tuple_t = std::tuple< TAO_PQ_MEMBERS( TAO_PQ_CAPTURE_TYPE, T, U ) >; \
-         return tuple_t( TAO_PQ_MEMBERS( TAO_PQ_CAPTURE, T, U ) );                  \
+         return internal::make_aggregate_tuple<                                     \
+            TAO_PQ_MEMBERS( TAO_PQ_CAPTURE_TYPE, T, U )                             \
+         >( TAO_PQ_MEMBERS( TAO_PQ_NAME, T, U ) );                                  \
       }                                                                             \
    }
 
@@ -193,7 +199,6 @@ namespace tao::pq::internal
 
 #endif
 
-#undef TAO_PQ_CAPTURE
 #undef TAO_PQ_CAPTURE_TYPE
 
    // clang-format on

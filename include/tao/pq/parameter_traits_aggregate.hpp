@@ -5,9 +5,12 @@
 #ifndef TAO_PQ_PARAMETER_TRAITS_AGGREGATE_HPP
 #define TAO_PQ_PARAMETER_TRAITS_AGGREGATE_HPP
 
+#include <utility>
+
 #include <tao/pq/internal/aggregate.hpp>
 #include <tao/pq/is_aggregate.hpp>
 #include <tao/pq/parameter_traits.hpp>
+#include <tao/pq/parameter_traits_tuple.hpp>
 
 namespace tao::pq
 {

@@ -9,6 +9,28 @@ static_assert( tao::pq::parameter_type_direct< tao::pq::oid > );
 static_assert( tao::pq::parameter_traits< tao::pq::oid >::type< 0 >() == tao::pq::oid::oid );
 static_assert( tao::pq::parameter_traits< Oid >::type< 0 >() == tao::pq::oid::invalid );
 
+#include <tao/pq/parameter_traits_aggregate.hpp>
+
+#include <string>
+
+namespace example
+{
+   struct flags
+   {
+      int id;
+      unsigned int mode : 3;
+      const std::string& name;
+      mutable signed int offset : 5;
+   };
+
+}  // namespace example
+
+template<>
+inline constexpr bool tao::pq::is_aggregate_parameter< example::flags > = true;
+
+// The aggregate header must provide the tuple traits used by its implementation.
+static_assert( tao::pq::parameter_type_direct< example::flags > );
+
 #include "utils/macros.hpp"
 
 #include <array>
@@ -25,7 +47,6 @@ static_assert( tao::pq::parameter_traits< Oid >::type< 0 >() == tao::pq::oid::in
 #include <span>
 #include <sstream>
 #include <stdexcept>
-#include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
@@ -326,14 +347,6 @@ static_assert( tao::pq::parameter_type< std::set< std::vector< double > > > );
 // aggregate
 namespace example
 {
-   struct flags
-   {
-      int id;
-      unsigned int mode : 3;
-      const std::string& name;
-      mutable signed int offset : 5;
-   };
-
    struct references
    {
       int& id;
@@ -382,9 +395,6 @@ namespace example
 
 template<>
 inline constexpr bool tao::pq::is_aggregate< example::user > = true;
-
-template<>
-inline constexpr bool tao::pq::is_aggregate_parameter< example::flags > = true;
 
 template<>
 inline constexpr bool tao::pq::is_aggregate< example::references > = true;
