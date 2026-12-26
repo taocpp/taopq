@@ -23,9 +23,15 @@ jobs:
             compiler: apple-clang
           - runner: macos-26
             compiler: llvm@23
+          - runner: macos-26
+            compiler: gcc@16
+            # Optimization can mask the nested exception failure.
+            preset: dev
+            cmake_args: -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON -DTAOPQ_REPORT_VERSIONS=ON
 
     env:
       CMAKE_GENERATOR: Ninja
+      TAOPQ_PRESET: ${{ matrix.preset || 'ci' }}
       TAOPQ_TEST_LIBPQ_MAJOR: '17'
       TAOPQ_TEST_SERVER_MAJOR: '17'
       TAOPQ_TEST_DATABASE: host=localhost dbname=postgres user=postgres password=postgres
@@ -47,13 +53,19 @@ jobs:
           echo "LDFLAGS=-L$llvm/lib/c++ -Wl,-rpath,$llvm/lib/c++"
         } >> "$GITHUB_ENV"
 
+    - name: Select Homebrew GCC 16
+      if: matrix.compiler == 'gcc@16'
+      run: |
+        brew install gcc@16
+        echo "CXX=$(brew --prefix gcc@16)/bin/g++-16" >> "$GITHUB_ENV"
+
     - name: Configure CMake project
       run: |
-        cmake --preset ci \
+        cmake --preset "$TAOPQ_PRESET" ${{ matrix.cmake_args }} \
           -DTAOPQ_PG_CONFIG="$(brew --prefix "postgresql@$TAOPQ_TEST_LIBPQ_MAJOR")/bin/pg_config"
 
     - name: Build project files
-      run: cmake --build --preset ci
+      run: cmake --build --preset "$TAOPQ_PRESET"
 
     - name: Verify Homebrew libc++ linkage
       if: matrix.compiler == 'llvm@23'
@@ -63,7 +75,7 @@ jobs:
         [[ "$runtime" -ef "$(brew --prefix llvm@23)/lib/c++/libc++.1.dylib" ]]
 
     - name: Run tests
-      run: ctest --preset ci
+      run: ctest --preset "$TAOPQ_PRESET"
 
     - name: Install taoPQ
-      run: cmake --install build/ci --config Release --prefix "${{ runner.temp }}/taopq"
+      run: cmake --install "build/$TAOPQ_PRESET" --prefix "${{ runner.temp }}/taopq"

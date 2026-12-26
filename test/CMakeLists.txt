@@ -49,6 +49,7 @@ taopq_add_tests(unit
   log_header
   multiplexed_poll
   native_result
+  nested_exception
   parameter_type
   placeholder
   poll

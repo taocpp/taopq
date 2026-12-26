@@ -479,6 +479,7 @@ Only [`retry_transaction()`](Transaction.md#retrying-transactions) automatically
 | Parameter or result conversion error | Fix the input or conversion. Repeating the SQL can duplicate an already successful write. |
 
 Use `max_attempts` and [`deadline`](Transaction.md#one-deadline-across-attempts) together to bound retries.
+If you use GCC on macOS, check the [nested exception workaround](Installation.md#gcc-on-macos) before calling `std::rethrow_if_nested()`.
 If the deadline prevents an otherwise eligible retry after cleanup, catch `timeout_reached` and use `std::rethrow_if_nested()` to inspect the original `serialization_failure` or `deadlock_detected` and its diagnostics.
 An ordinary timeout can have no nested cause. A failed rollback propagates its own exception. When the last permitted attempt fails and cleanup succeeds, the original SQL error takes precedence.
 A [confirmed or uncertain commit](Transaction.md#committing-a-transaction) keeps its outcome regardless of deadline expiry.
@@ -550,7 +551,8 @@ It derives directly from `tao::pq::error`. A timeout, connection failure, missin
 A COMMIT error with a missing or malformed SQLSTATE leaves the outcome uncertain.
 The same applies to SQLSTATE class `08` (connection exceptions) and `40003` (statement completion unknown).
 
-The original exception is nested. For example, code that previously caught `tao::pq::timeout_reached` directly during commit must now handle the uncertain outcome first.
+The original exception is nested. With [GCC on macOS](Installation.md#gcc-on-macos), inspecting the cause can terminate the process unless both taoPQ and the application use the workaround.
+For example, code that previously caught `tao::pq::timeout_reached` directly during commit must now handle the uncertain outcome first.
 
 ```c++
 try {

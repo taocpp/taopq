@@ -3,6 +3,7 @@
 Install the [build requirements](Requirements.md), including the development files for libpq 17 or newer.
 CTest comes with CMake. The presets use CMake's default generator, typically Unix Makefiles on macOS and Linux or Visual Studio on Windows.
 To opt into Ninja, set `CMAKE_GENERATOR=Ninja` before the first configure.
+With [GCC on macOS](Installation.md#gcc-on-macos), add `-DCMAKE_VISIBILITY_INLINES_HIDDEN=ON` to the configure step. Use separate configure, build and test commands to pass this option.
 If you have several PostgreSQL installations, [select libpq](Installation.md#selecting-libpq) with `cmake --fresh --preset dev -DTAOPQ_PG_CONFIG=/path/to/pg_config` before running the workflow.
 
 ## Build and test
@@ -544,6 +545,9 @@ Use `clang-tidy --verify-config` to validate the configuration and `clang-tidy -
 CI treats findings as errors and runs the Clang Static Analyzer separately with `scan-build`.
 
 ## Checking toolchain versions
+
+The [macOS workflow](../.github/workflows/macos.yml) runs GCC in Debug mode because inlining can mask a conflict between libstdc++ and libc++.
+The [nested exception test](../test/unit/nested_exception.cpp) checks for a stored cause before rethrowing it. Run it without a database with `ctest --preset dev -R '^nested_exception$'`.
 
 The `ci` preset enables version reporting by default.
 For other presets, enable it at configure time with `-DTAOPQ_REPORT_VERSIONS=ON`.

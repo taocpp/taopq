@@ -4,6 +4,23 @@
 
 Building the current taoPQ source with CMake requires CMake 3.25 or newer, a C++23 toolchain, and the headers and library for libpq 17 or newer. See [Requirements](Requirements.md).
 
+### GCC on macOS
+
+With Homebrew GCC 16.2 on arm64 macOS, the dynamic loader can select Apple's libc++ implementation of `std::nested_exception` while libstdc++ handles the original exception.
+The nested cause can be lost and `std::rethrow_if_nested()` can terminate the process. Optimization can mask the problem.
+
+Use Apple Clang with libc++ or enable hidden inline symbols for **both taoPQ and the application** when using GCC.
+If you compare addresses of inline functions across shared libraries, review [GCC's visibility rules](https://gcc.gnu.org/onlinedocs/gcc/C_002b_002b-Dialect-Options.html#index-fvisibility-inlines-hidden) first.
+
+With CMake, add [`-DCMAKE_VISIBILITY_INLINES_HIDDEN=ON`](https://cmake.org/cmake/help/latest/variable/CMAKE_VISIBILITY_INLINES_HIDDEN.html) when configuring each project. For example, configure a fresh release build of taoPQ as follows.
+
+```sh
+CXX=g++-16 cmake --fresh --preset release -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON
+```
+
+With `FetchContent`, set the option when configuring the parent project. With other build systems, compile both with `-fvisibility-inlines-hidden`.
+The installed target and pkg-config metadata do not propagate this option. Rebuild both taoPQ and the application.
+
 ### Installing from source
 
 From the taoPQ checkout, build and install the static library and headers without tests or examples.
