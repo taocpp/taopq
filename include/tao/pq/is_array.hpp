@@ -83,8 +83,23 @@ namespace tao::pq
       template< typename T >
       using array_parameter_scalar_t = typename array_parameter_scalar< T >::type;
 
+      // Adding const to an owning parameter also changes the text rules for
+      // its buffers. Reference members already retain their own qualification.
       template< typename T >
-      inline constexpr bool has_character_buffer = std::is_bounded_array_v< array_parameter_scalar_t< T > > && std::is_same_v< std::decay_t< array_parameter_scalar_t< T > >, char* >;
+      inline constexpr bool has_character_buffer = std::is_bounded_array_v< T > && std::is_same_v< std::decay_t< T >, char* >;
+
+      template< typename T >
+         requires pq::is_array_parameter< T >
+      inline constexpr bool has_character_buffer< T > = has_character_buffer< typename T::value_type >;
+
+      template< typename T >
+      inline constexpr bool has_character_buffer< std::optional< T > > = has_character_buffer< T >;
+
+      template< typename T, typename U >
+      inline constexpr bool has_character_buffer< std::pair< T, U > > = has_character_buffer< T > || has_character_buffer< U >;
+
+      template< typename... Ts >
+      inline constexpr bool has_character_buffer< std::tuple< Ts... > > = ( has_character_buffer< Ts > || ... );
 
       template< typename T >
       inline constexpr bool is_array_result = pq::is_array< T >;

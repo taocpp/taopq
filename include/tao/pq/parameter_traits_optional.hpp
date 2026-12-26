@@ -11,6 +11,7 @@
 #include <type_traits>
 #include <utility>
 
+#include <tao/pq/is_array.hpp>
 #include <tao/pq/oid.hpp>
 #include <tao/pq/parameter_traits.hpp>
 
@@ -22,6 +23,11 @@ private:
    std::optional< U > m_forwarder;
 
 public:
+   explicit constexpr parameter_traits( std::optional< T >& v ) noexcept( std::is_nothrow_constructible_v< U, T& > )
+      requires( internal::has_character_buffer< T > && parameter_type_direct< T& > )
+      : m_forwarder( v.transform( []( T& value ) { return U( value ); } ) )
+   {}
+
    explicit constexpr parameter_traits( const std::optional< T >& v ) noexcept( std::is_nothrow_constructible_v< U, const T& > )
       requires parameter_type_direct< const T& >
       : m_forwarder( v.transform( []( const T& value ) { return U( value ); } ) )

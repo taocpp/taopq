@@ -342,6 +342,11 @@ Construct pairs directly to preserve the converting constructor's exception spec
 Use `std::make_from_tuple` for tuples so a single element's traits always receive the element, even if they can also accept the entire tuple.
 Return the storage directly from `make()` so copy elision supports immovable element traits.
 
+Adding `const` to a mutable `char[N]` changes [which terminators are valid](Parameter-Type-Conversion.md#zero-bytes-in-text).
+For lvalue composites, preserve mutable access only along paths to those buffers. Other value members still use const references.
+For registered aggregates, take buffer references from the original decomposition and read bit-field copies from the tuple stored in the traits.
+The [text input test](../test/integration/text_input.cpp) checks these rules through SQL, dynamic binding and COPY.
+
 At each nesting level, `internal::gen` selects an element and the column within it. Forward each operation to that column by reference and derive its exception specification from the selected accessor.
 Preserve static `type<I>()` and `format<I>()` independently for each column. A wrapper must not require an instance for metadata that its component supplies statically.
 [Empty optionals](Parameter-Type-Conversion.md#composite-parameter-metadata) use static accessors even when they can throw. [Array OID lookup](Parameter-Type-Conversion.md#array-parameter-types) requires a constant expression and never invokes runtime metadata functions.

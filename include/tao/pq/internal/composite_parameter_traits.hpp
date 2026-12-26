@@ -13,6 +13,7 @@
 #include <utility>
 
 #include <tao/pq/internal/gen.hpp>
+#include <tao/pq/is_array.hpp>
 #include <tao/pq/oid.hpp>
 #include <tao/pq/parameter_traits.hpp>
 
@@ -29,6 +30,17 @@ namespace tao::pq::internal
       using gen = internal::gen< traits< Ts >::columns... >;
 
       storage_t m_traits;
+
+      template< typename T, typename U >
+      [[nodiscard]] static auto member( T& input, U& stored ) noexcept -> auto&
+      {
+         if constexpr( has_character_buffer< T > ) {
+            return input;
+         }
+         else {
+            return stored;
+         }
+      }
 
       static constexpr bool unpack = std::same_as< input_t, std::tuple< Ts... > >;
 
@@ -60,7 +72,22 @@ namespace tao::pq::internal
          return std::get< gen::indices[ I ].outer >( m_traits );
       }
 
+   protected:
+      // Aggregate decomposition keeps bit-field copies in stored. Only
+      // buffer references need to come from the original mutable input.
+      template< typename V, std::size_t... Is >
+      composite_parameter_traits( V& input, const input_t& stored, std::index_sequence< Is... > /*unused*/ )
+         : m_traits( member( std::get< Is >( input ), std::get< Is >( stored ) )... )
+      {}
+
    public:
+      // Also handle rvalues when a sibling disables the input_t&& overload.
+      template< typename V >
+         requires( std::same_as< std::remove_reference_t< V >, input_t > && has_character_buffer< input_t > && ( parameter_type_direct< const Ts& > && ... ) )
+      explicit composite_parameter_traits( V&& v )
+         : composite_parameter_traits( v, v, std::index_sequence_for< Ts... >() )
+      {}
+
       explicit composite_parameter_traits( const input_t& v ) noexcept( noexcept( make( v ) ) )
          requires( parameter_type_direct< const Ts& > && ... )
          : m_traits( make( v ) )

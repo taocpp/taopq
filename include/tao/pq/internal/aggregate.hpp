@@ -46,9 +46,9 @@ namespace tao::pq::internal
 
    template< bool Types, typename T >
       requires( std::is_aggregate_v< T > && !std::is_empty_v< T > && !std::is_union_v< T > )
-   constexpr auto decompose_aggregate( const T& value ) noexcept
+   constexpr auto decompose_aggregate( T& value ) noexcept
    {
-      const auto& [ ...values ] = value;
+      auto& [ ...values ] = value;
       if constexpr( Types ) {
          return aggregate_types< decltype( values )... >{};
       }
@@ -132,7 +132,7 @@ namespace tao::pq::internal
 #define TAO_PQ_MEMBERS( F, T, U ) TAO_PQ_PREFIX_##T( F ) TAO_PQ_##U( F, x )
 #define TAO_PQ_TIE( T, U )                                                          \
    if constexpr( cnt == 10 * T + U ) {                                              \
-      const auto& [ TAO_PQ_MEMBERS( TAO_PQ_NAME, T, U ) ] = value;                  \
+      auto& [ TAO_PQ_MEMBERS( TAO_PQ_NAME, T, U ) ] = value;                        \
       if constexpr( Types ) {                                                       \
          return aggregate_types< TAO_PQ_MEMBERS( decltype, T, U ) >{};              \
       }                                                                             \
@@ -157,9 +157,9 @@ namespace tao::pq::internal
 
    template< bool Types, typename T >
       requires( std::is_aggregate_v< T > && !std::is_empty_v< T > && !std::is_union_v< T > )
-   constexpr auto decompose_aggregate( const T& value ) noexcept
+   constexpr auto decompose_aggregate( T& value ) noexcept
    {
-      constexpr auto cnt = count_aggregate_args< T >();
+      constexpr auto cnt = count_aggregate_args< std::remove_cv_t< T > >();
       TAO_PQ_TIE10( 0 )
       TAO_PQ_TIE10( 1 )
       TAO_PQ_TIE10( 2 )

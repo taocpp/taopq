@@ -7,9 +7,11 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <array>
 #include <concepts>
 #include <format>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -21,6 +23,14 @@
 
 namespace
 {
+   using buffers = std::array< char[ 4 ], 1 >;
+
+   struct buffer_row
+   {
+      unsigned id : 3;
+      std::optional< buffers > names;
+   };
+
    template< typename T >
    struct member_text
    {
@@ -38,6 +48,9 @@ namespace
       T& value;
    };
 }  // namespace
+
+template<>
+inline constexpr bool tao::pq::is_aggregate_parameter< buffer_row > = true;
 
 template< typename T >
 struct tao::pq::bind< bound_text< T > >
@@ -351,6 +364,47 @@ namespace
       tr->rollback();
    }
 
+   void check_composite_buffers( connection& conn )
+   {
+      const auto tr = conn.transaction();
+      const buffers names{ { { 'a', 'b', '\0', 'x' } } };
+      std::optional< buffers > opt( names );
+      std::tuple< buffers > tuple( names );
+      std::pair< int, buffers > pair( 1, names );
+      buffer_row row{ 1, opt };
+      const auto sql = "SELECT $1::integer = 1 AND ($2::text[])[1] = 'ab'";
+      TEST_ASSERT( tr->execute( sql, 1, opt ).as< bool >() );
+      TEST_ASSERT( tr->execute( sql, 1, tuple ).as< bool >() );
+      TEST_ASSERT( tr->execute( sql, pair ).as< bool >() );
+      TEST_ASSERT( tr->execute( sql, row ).as< bool >() );
+      check_invalid( [ & ] { tr->execute( sql, 1, std::as_const( opt ) ); } );
+      check_invalid( [ & ] { tr->execute( sql, std::as_const( row ) ); } );
+
+      parameter< 4 > params( 1 );
+      TEST_ASSERT( tr->execute( sql, params, tuple ).as< bool >() );
+      params.bind( std::optional< buffers >( names ) );
+      check_invalid( [ & ] { params.bind( std::as_const( pair ) ); } );
+      TEST_ASSERT( tr->execute( sql, params ).as< bool >() );
+      std::array rows{ row };
+      params.reset();
+      params.bind_range( rows );
+      rows[ 0 ].names->front()[ 0 ] = 'z';
+      check_invalid( [ & ] { params.bind_range( std::as_const( rows ) ); } );
+      TEST_ASSERT( tr->execute( sql, params ).as< bool >() );
+
+      tr->execute( "CREATE TEMP TABLE buffer_copy (id integer, names text[])" );
+      table_writer writer( tr, "COPY buffer_copy FROM STDIN" );
+      check_invalid( [ & ] { writer.insert( std::as_const( row ) ); } );
+      writer.insert( row );
+      row.names->front()[ 2 ] = 'c';
+      check_invalid( [ & ] { writer.insert( row ); } );
+      row.names.reset();
+      writer.insert( row );
+      TEST_ASSERT( writer.commit() == 2 );
+      TEST_ASSERT( tr->execute( "SELECT count(*) = 2 AND count(names) = 1 AND min(names[1]) = 'ab' FROM buffer_copy WHERE id = 1" ).as< bool >() );
+      tr->rollback();
+   }
+
    void check_prepared_names( connection& conn )
    {
       char buffer[ 16 ] = "prefix";
@@ -564,6 +618,7 @@ namespace
       check_copy_views( *conn );
       check_forwarding( *conn );
       check_character_parameters( *conn );
+      check_composite_buffers( *conn );
       check_prepared_names( *conn );
       check_aliased_prepare( *conn );
       check_pipeline( *conn );

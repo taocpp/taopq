@@ -150,7 +150,7 @@ This includes a zero byte at the end of the supplied range. The terminating zero
 The check also applies to values inside optionals, tuples and arrays.
 
 Validation happens before sending the statement or the row passed to `table_writer::insert()`.
-If validation fails during `parameter::bind()` or `parameter::reset()`, the existing parameters remain unchanged.
+If validation fails during `parameter::bind()`, `parameter::bind_range()` or `parameter::reset()`, the existing parameters remain unchanged.
 
 Character arrays follow the same [bounded checks as SQL text](Statement.md#text-arguments). A missing terminator throws `std::invalid_argument` before taoPQ reads past the array.
 
@@ -160,7 +160,19 @@ Character arrays follow the same [bounded checks as SQL text](Statement.md#text-
 | Mutable `char[N]` | The first NUL ends the text. Unused capacity after it is ignored. |
 | `char*` or `const char*` | A null pointer binds SQL NULL. Otherwise the caller must supply a valid NUL-terminated string. |
 
-Passing an array through a pointer loses its bound. Use forwarding references in wrappers to preserve the bound and mutability.
+These rules apply to the buffer as accessed through the parameter, including through nested optionals, pairs, tuples and [registered aggregates](Aggregate-Support.md).
+Passing a composite as const makes its ordinary value members const. Reference members retain the mutability of the referenced object.
+The same rules apply to SQL, dynamic binding, [array elements](#array-parameter-types) and typed COPY rows.
+
+```c++
+using names = std::array< char[ 8 ], 1 >;
+std::optional< names > value( names{ "Ada" } );
+connection->execute( "SELECT $1::text[]", value );  // One element, "Ada".
+tao::pq::parameter<> params( value );               // Captures the same array.
+// Passing std::as_const( value ) to either call throws std::invalid_argument.
+```
+
+Passing an array through a pointer loses its bound. Use forwarding references in your own wrappers to preserve the bound and mutability.
 A `const T&` wrapper makes a mutable buffer appear constant. A tuple made with `std::tie` preserves array references, while `std::make_tuple` converts arrays to pointers.
 Arrays of unknown bound, volatile character storage and a literal `nullptr` are rejected at compile time.
 
@@ -372,6 +384,7 @@ Custom data types can be registered in two different ways, by using a `to_taopq(
 
 Exceptions from custom parameter conversion and metadata functions propagate to the caller, including through optional parameters.
 The member and `bind<T>` adapters return by value. If your `to_taopq()` returns a reference, copying the referenced value can throw even when the function itself is `noexcept`.
+When the adapter stores a composite by value, mutable character buffers in that value retain their [bounded text rules](#zero-bytes-in-text).
 If it returns a reference to `char[N]` or `const char[N]`, the adapter applies the [bounded text checks](#zero-bytes-in-text) before returning a borrowed pointer.
 Invalid buffers throw `std::invalid_argument`. Character arrays of unknown bound and volatile character arrays are rejected at compile time.
 If the conversion itself returns a pointer, the bound is already lost. A null pointer still binds SQL NULL.

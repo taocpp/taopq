@@ -132,6 +132,10 @@ struct tao::pq::parameter_traits< const_input >
       : tao::pq::parameter_traits< int >( 42 )
    {}
 
+   explicit parameter_traits( const_input& )
+      : tao::pq::parameter_traits< int >( 13 )
+   {}
+
    parameter_traits( const_input&& ) = delete;
 };
 
@@ -850,6 +854,51 @@ namespace
       TEST_ASSERT( absent.value< 1 >() == nullptr && absent.length< 1 >() == 0 );
    }
 
+   void check_composite_buffers()
+   {
+      using namespace tao::pq;
+      using namespace std::string_view_literals;
+      using buffers = std::array< char[ 4 ], 1 >;
+      using pair = std::pair< const_input, buffers >;
+      std::optional< std::tuple< pair > > input( std::in_place );
+      auto& buffer = std::get< 0 >( *input ).second.front();
+      buffer[ 0 ] = 'a';
+      buffer[ 2 ] = 'x';
+
+      // Only the buffer needs mutable access. The sibling has a distinct mutable overload.
+      using traits = parameter_traits< decltype( input ) >;
+      const traits nested( input );
+      TEST_ASSERT( nested.value< 0 >() == "42"sv );
+      TEST_ASSERT( nested.value< 1 >() == R"({"a"})"sv );
+      TEST_ASSERT( traits( decltype( input )( input ) ).value< 1 >() == R"({"a"})"sv );
+      TEST_THROWS( (void)traits( std::as_const( input ) ) );
+      const auto tied = std::tie( buffer );
+      TEST_ASSERT( parameter_traits< std::decay_t< decltype( tied ) > >( tied ).value< 0 >() == "a"sv );
+
+      struct converted
+      {
+         [[nodiscard]] auto to_taopq() const -> std::tuple< buffers >
+         {
+            return std::tuple{ buffers{ "ab" } };
+         }
+      };
+      TEST_ASSERT( parameter_traits< converted >( converted{} ).value< 0 >() == R"({"ab"})"sv );
+
+      // A single-column composite can itself be an array element.
+      std::array< std::optional< std::tuple< char[ 4 ] > >, 2 > values;
+      auto& first = std::get< 0 >( values.front().emplace() );
+      first[ 0 ] = 'a';
+      using array_traits = parameter_traits< decltype( values ) >;
+      TEST_ASSERT( array_traits( values ).value< 0 >() == R"({"a",NULL})"sv );
+      const auto array = as_array( values );
+      TEST_ASSERT( parameter_traits< std::decay_t< decltype( array ) > >( array ).value< 0 >() == R"({"a",NULL})"sv );
+      TEST_THROWS( (void)array_traits( std::as_const( values ) ) );
+      TEST_THROWS( (void)as_array( std::as_const( values ) ) );
+      first[ 1 ] = first[ 2 ] = first[ 3 ] = 'b';
+      TEST_THROWS( (void)array_traits( values ) );
+      TEST_THROWS( (void)as_array( values ) );
+   }
+
    void check_composite_traits()
    {
       using tao::pq::parameter_traits;
@@ -1033,6 +1082,7 @@ auto main() -> int
       TEST_ASSERT( traits.value< 1 >() == std::string_view( "7" ) );
       TEST_ASSERT( traits.value< 3 >() == std::string_view( "-12" ) );
    }
+   check_composite_buffers();
    check_composite_traits();
    check_composite_metadata();
    check_range_binding();

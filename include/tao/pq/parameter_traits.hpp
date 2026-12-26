@@ -20,6 +20,7 @@
 #include <tao/pq/bind.hpp>
 #include <tao/pq/internal/integer_type.hpp>
 #include <tao/pq/internal/parameter_traits_helper.hpp>
+#include <tao/pq/is_array.hpp>
 #include <tao/pq/null.hpp>
 #include <tao/pq/oid.hpp>
 #include <tao/pq/text_type.hpp>
@@ -437,7 +438,7 @@ namespace tao::pq
       struct parameter_holder
       {
          using result_t = decltype( to_taopq( std::declval< const T& >() ) );
-         const result_t result;
+         std::conditional_t< has_character_buffer< result_t >, result_t, const result_t > result;
 
          explicit parameter_holder( const T& t ) noexcept( noexcept( result_t( to_taopq( t ) ) ) )
             : result( to_taopq( t ) )

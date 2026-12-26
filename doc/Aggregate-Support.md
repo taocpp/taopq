@@ -13,6 +13,7 @@ An aggregate data type `T` suitable for taoPQ support must meet the following re
 * `T` must not have more than 99 member variables. (this limit can be raised, open an [issue](https://github.com/taocpp/taopq/issues) if necessary)
 * For parameter conversion, every member must be a supported fixed-width parameter. Members can be references.
   When decomposing a parameter, taoPQ takes ordinary members by reference and copies bit-field values using their declared types.
+  The [bounded text rules](Parameter-Type-Conversion.md#zero-bytes-in-text) apply to character buffers in members such as `std::array<char[8], 2>`.
 * For result conversion, each member must be a supported result value. Members such as `const int` are fine.
   Reference members (`T&`, `const T&` and `T&&`) are rejected, including those inside nested aggregates, pairs and tuples.
   See [References in result types](Result-Type-Conversion.md#references-in-result-types) for alternatives.

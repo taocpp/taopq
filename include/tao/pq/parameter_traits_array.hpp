@@ -71,7 +71,7 @@ namespace tao::pq
             if constexpr( pq::is_array_parameter< element > ) {
                internal::to_array< array_element_type< element > >( data, value );
             }
-            else if constexpr( std::is_bounded_array_v< Element > ) {
+            else if constexpr( std::is_bounded_array_v< Element > || has_character_buffer< element > ) {
                parameter_traits< element >( value ).template element< 0 >( data );
             }
             else {
