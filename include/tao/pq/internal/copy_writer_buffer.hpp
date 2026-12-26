@@ -6,6 +6,7 @@
 #define TAO_PQ_INTERNAL_COPY_WRITER_BUFFER_HPP
 
 #include <cstddef>
+#include <initializer_list>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -32,7 +33,8 @@ namespace tao::pq::internal
    {
       buffer.clear();
       const auto tuple = std::tie( ts... );
-      ( ( std::get< Os >( tuple ).template copy_to< Is >( buffer ), buffer += '\t' ), ... );
+      // List initialization preserves column order without hitting Clang's fold nesting limit.
+      static_cast< void >( std::initializer_list< int >{ ( std::get< Os >( tuple ).template copy_to< Is >( buffer ), buffer += '\t', 0 )... } );
       buffer.back() = '\n';
    }
 

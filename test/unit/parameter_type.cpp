@@ -633,6 +633,10 @@ namespace
       writer.insert( optional_value{ 1 }, pair, rvalue{ std::in_place } );
       async_writer.insert( optional_value{ 1 }, pair, rvalue{ std::in_place } );
 
+      // Two arguments expand to 257 fields, exceeding Clang 16's default fold limit.
+      writer.insert( wide_parameter< 256 >{}, 42 );
+      async_writer.insert( wide_parameter< 256 >{}, 42 );
+
       // Mixing in a list must bind even a temporary through a const reference.
       const tao::pq::parameter<> params( optional_value{ 1 }, pair );
       tr.execute( sql, params, const_input{} );
