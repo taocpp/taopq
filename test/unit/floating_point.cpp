@@ -3,6 +3,7 @@
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
 #include "utils/macros.hpp"
+#include "utils/result_traits.hpp"
 #include "utils/run.hpp"
 
 #include <charconv>
@@ -73,6 +74,9 @@ namespace
    template< typename T >
    void check( const char* name )
    {
+      using namespace tao::pq::test;
+      static_assert( check_result< T, conversion::direct, lifetime::self_contained >() );
+
       using limits = std::numeric_limits< T >;
       using parameter = tao::pq::parameter_traits< T >;
       using result = tao::pq::result_traits< T >;
@@ -141,13 +145,7 @@ namespace
          "1e-10000"
       };
       for( const auto* input : invalid ) {
-         try {
-            (void)result::from( input );
-            TEST_FAILED;
-         }
-         catch( const tao::pq::conversion_error& ) {
-            continue;
-         }
+         check_invalid_conversion< T >( input );
       }
    }
 

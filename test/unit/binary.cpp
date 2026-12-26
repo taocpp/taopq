@@ -3,9 +3,11 @@
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
 #include "utils/macros.hpp"
+#include "utils/result_traits.hpp"
 
 #include <array>
 #include <cstddef>
+#include <initializer_list>
 #include <iterator>
 #include <list>
 #include <ranges>
@@ -20,6 +22,15 @@
 
 namespace
 {
+   using namespace tao::pq::test;
+
+   static_assert( check_result< tao::pq::binary, conversion::direct, lifetime::self_contained >() );
+   static_assert( check_vector< tao::pq::binary >() );
+   static_assert( !tao::pq::is_array_result< std::vector< std::byte > > );
+   static_assert( !tao::pq::result_type< std::span< std::byte > > );
+   static_assert( !tao::pq::result_type< std::span< std::byte, 42 > > );
+   static_assert( !tao::pq::result_type< std::span< const std::byte, 42 > > );
+
    template< typename... Ts >
    concept can_view = requires( Ts&&... args ) { tao::pq::to_binary_view( std::forward< Ts >( args )... ); };
 
@@ -163,8 +174,7 @@ int main()
    }
    TEST_ASSERT( traits::from( hex.c_str() ) == expected );
 
-   TEST_THROWS( traits::from( "00" ) );
-   TEST_THROWS( traits::from( "\\x0" ) );
-   TEST_THROWS( traits::from( "\\x00g0" ) );
-   TEST_THROWS( traits::from( "\\x000g" ) );
+   for( const auto* input : { "", "00", "0x00", "\\y00", "\\x0", "\\x00g0", "\\x000g" } ) {
+      check_invalid_conversion< tao::pq::binary >( input );
+   }
 }

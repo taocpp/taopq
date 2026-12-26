@@ -63,6 +63,7 @@ taopq_add_tests(unit
   prepared_name
   recursion_guard
   result_header
+  result_traits
   result_type
   row_header
   sqlstate

@@ -154,7 +154,6 @@ namespace
 
          using matrix = std::vector< std::vector< std::optional< box_text > > >;
          const matrix values{ { first, std::nullopt }, { second, first } };
-         TEST_ASSERT( connection->execute( "SELECT '[0:1]={(1,1),(0,0);(3,3),(2,2)}'::box[]" ).as< std::vector< box_text > >() == boxes );
          TEST_ASSERT( connection->execute( "SELECT $1::box[]", values ).as< matrix >() == values );
          TEST_ASSERT( connection->execute( "SELECT $1::box[]", tao::pq::as_array( values | std::views::reverse ) ).as< matrix >() == matrix{ values[ 1 ], values[ 0 ] } );
 
@@ -179,19 +178,17 @@ namespace
          connection->execute( "INSERT INTO tao_array_test VALUES ( $1 )", v2 );
 
          v2.clear();
-         connection->execute( "INSERT INTO tao_array_test VALUES ( $1 )", v2 );
+         connection->execute( "INSERT INTO tao_array_test VALUES ( $1 ), ( ARRAY[NULL::int] ), ( NULL )", v2 );
 
-         const auto r = connection->execute( "SELECT * FROM tao_array_test" ).vector< std::vector< int > >();
-         TEST_ASSERT( r.size() == 3 );
-         TEST_ASSERT( r[ 0 ].size() == 4 );
-         TEST_ASSERT( r[ 0 ][ 0 ] == 1 );
-         TEST_ASSERT( r[ 0 ][ 1 ] == 0 );
-         TEST_ASSERT( r[ 0 ][ 2 ] == 2 );
-         TEST_ASSERT( r[ 0 ][ 3 ] == 4 );
-         TEST_ASSERT( r[ 1 ].size() == 2 );
-         TEST_ASSERT( r[ 1 ][ 0 ] == 42 );
-         TEST_ASSERT( r[ 1 ][ 1 ] == 1701 );
-         TEST_ASSERT( r[ 2 ].empty() );
+         // Each row has its own array shape. An array with a NULL element,
+         // an empty array and a NULL array are three distinct results.
+         using array = std::vector< std::optional< int > >;
+         using value = std::optional< array >;
+         const std::vector< value > expected{ array{ 1, 0, 2, 4 }, array{ 42, 1701 }, array{ std::nullopt }, array{}, std::nullopt };
+         const std::string sql = "SELECT a FROM tao_array_test ORDER BY cardinality(a) DESC NULLS LAST";
+         TEST_ASSERT( connection->execute( sql ).vector< value >() == expected );
+         tao::pq::table_reader reader( connection->direct(), "COPY (" + sql + ") TO STDOUT" );
+         TEST_ASSERT( reader.vector< value >() == expected );
       }
 
       {
@@ -285,13 +282,6 @@ namespace
          TEST_ASSERT( connection->execute( "SELECT $1::text[]", nullable ).as< decltype( nullable ) >() == nullable );
       }
 
-      TEST_THROWS( connection->execute( "SELECT $1", "" ).as< std::vector< std::string > >() );
-      TEST_THROWS( connection->execute( "SELECT $1", "{" ).as< std::vector< std::string > >() );
-      TEST_THROWS( connection->execute( "SELECT $1", "{FOO" ).as< std::vector< std::string > >() );
-      TEST_THROWS( connection->execute( "SELECT $1", "{NULL}" ).as< std::vector< std::string > >() );
-      TEST_THROWS( connection->execute( "SELECT $1", "{\"FOO}" ).as< std::vector< std::string > >() );
-      TEST_THROWS( connection->execute( "SELECT $1", "{FOO}BAR" ).as< std::vector< std::string > >() );
-
       {
          connection->execute( "DROP TABLE IF EXISTS tao_array_test" );
          connection->execute( "CREATE TABLE tao_array_test ( a INTEGER NOT NULL )" );
@@ -305,7 +295,7 @@ namespace
          connection->execute( "INSERT INTO tao_array_test VALUES ( $1 )", 7 );
          connection->execute( "INSERT INTO tao_array_test VALUES ( $1 )", 8 );
 
-         const auto result = connection->execute( "SELECT * FROM tao_array_test WHERE a = ANY( $1 )", std::array{ 2, 3, 5, 6, 9 } );
+         const auto result = connection->execute( "SELECT * FROM tao_array_test WHERE a = ANY( $1 ) ORDER BY a", std::array{ 2, 3, 5, 6, 9 } );
          TEST_ASSERT( result.vector< int >() == std::vector< int >{ 2, 3, 5, 6 } );
       }
    }

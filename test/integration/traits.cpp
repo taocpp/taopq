@@ -4,6 +4,7 @@
 
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
+#include "utils/result_traits.hpp"
 #include "utils/run.hpp"
 
 #include <tuple>
@@ -85,11 +86,13 @@ struct tao::pq::bind< example::user2 >
    }
 };
 
-static_assert( tao::pq::self_contained_result_type< example::user > );
-static_assert( tao::pq::self_contained_result_type< example::user2 > );
-
 namespace
 {
+   using namespace tao::pq::test;
+
+   static_assert( check_result< example::user, conversion::composite, lifetime::self_contained, 4 >() );
+   static_assert( check_result< example::user2, conversion::composite, lifetime::self_contained, 4 >() );
+
    void run()
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::test_database() );

@@ -4,6 +4,7 @@
 
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
+#include "utils/result_traits.hpp"
 #include "utils/run.hpp"
 
 #include <cstddef>
@@ -85,11 +86,16 @@ namespace
 
    void check_row_errors( const auto& row )
    {
+      // The row contains 'bad', NULL and '{bad}'. Neither pair is entirely NULL.
+      using details = std::pair< int, std::optional< std::string > >;
       check_exception< tao::pq::result_error >( [ & ] { return row.template as< int >(); } );
       check_exception< tao::pq::conversion_error >( [ & ] { return row.template get< int >( 0 ); } );
+      check_exception< tao::pq::conversion_error >( [ & ] { return row.template optional< details >( 0 ); } );
+      check_exception< tao::pq::conversion_error >( [ & ] { return row.template optional< details >( 1 ); } );
       check_exception< tao::pq::conversion_error >( [ & ] { return row[ 1 ].template as< int >(); } );
       check_exception< tao::pq::conversion_error >( [ & ] { return row.template get< std::vector< int > >( 2 ); } );
       check_exception< std::invalid_argument >( [ & ] { return row.template get< example::rejected >( 0 ); } );
+      check_exception< std::invalid_argument >( [ & ] { return row.template optional< example::rejected >( 0 ); } );
       check_exception< std::invalid_argument >( [ & ] { return row.template get< std::vector< example::rejected > >( 2 ); } );
       check_exception< std::out_of_range >( [ & ] { return row.at( 3 ); } );
       TEST_ASSERT( !row[ 1 ].template optional< int >() );
@@ -97,10 +103,11 @@ namespace
 
    void check_optional_conversions( tao::pq::connection& connection )
    {
+      using namespace tao::pq::test;
       using scalar = example::explicit_move< int >;
       using composite = example::explicit_move< std::pair< int, int > >;
-      static_assert( tao::pq::result_type_direct< std::optional< scalar > > );
-      static_assert( tao::pq::result_type_composite< std::optional< composite > > );
+      static_assert( check_with_optional< scalar, conversion::direct, lifetime::self_contained >() );
+      static_assert( check_with_optional< composite, conversion::composite, lifetime::self_contained, 2 >() );
 
       const auto check_row = []( const auto& row ) {
          const auto first = row.template optional< scalar >( 0 );
@@ -167,12 +174,20 @@ namespace
       TEST_ASSERT( values.as_container< std::unordered_set< int > >().size() == 2 );
       TEST_ASSERT( values.as_container< std::unordered_multiset< int > >().count( 2 ) == 2 );
 
-      const auto pairs = connection.execute( "VALUES (1, 10), (1, 11), (2, 20) ORDER BY 1, 2" );
+      const std::string sql = "VALUES (1, 10), (1, 11), (2, 20) ORDER BY 1, 2";
+      const auto pairs = connection.execute( sql );
       TEST_ASSERT( pairs.columns() == 2 );
-      TEST_ASSERT( pairs.map< int, int >() == std::map< int, int >{ { 1, 10 }, { 2, 20 } } );
+      const std::map< int, int, std::greater<> > expected{ { 1, 10 }, { 2, 20 } };
+      TEST_ASSERT( pairs.map< int, int, std::greater<> >() == expected );
+      tao::pq::table_reader reader( connection.direct(), "COPY (" + sql + ") TO STDOUT" );
+      TEST_ASSERT( reader.map< int, int, std::greater<> >() == expected );
       TEST_ASSERT( pairs.as_container< std::multimap< int, int > >().count( 1 ) == 2 );
       TEST_ASSERT( pairs.as_container< std::unordered_map< int, int > >().at( 1 ) == 10 );
       TEST_ASSERT( pairs.as_container< std::unordered_multimap< int, int > >().count( 1 ) == 2 );
+
+      const auto views = pairs.map< std::string_view, std::string_view >();
+      TEST_ASSERT( views.size() == 2 && views.begin()->first.data() == pairs.get( 0, 0 ) );
+      TEST_ASSERT( views.at( "1" ).data() == pairs.get( 0, 1 ) );
 
       using rows = std::list< std::tuple< int, int, int, int > >;
       const auto collected = connection.execute( "VALUES (1, 2, 3, 4), (5, 6, 7, 8) ORDER BY 1" ).as_container< rows >();
@@ -457,7 +472,7 @@ namespace
       const auto text = numbers.as< std::string_view >();
       const auto views = numbers.vector< std::string_view >();
       TEST_ASSERT( text == "42" );
-      TEST_ASSERT( views.size() == 1 && views.front() == text );
+      TEST_ASSERT( views.size() == 1 && views.front() == text && views.front().data() == text.data() );
       TEST_ASSERT( numbers[ 0 ][ 0 ].as< std::string_view >() == text );
       TEST_ASSERT( connection->execute( "SELECT 42" ).as< std::string >() == "42" );
 

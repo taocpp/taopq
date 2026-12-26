@@ -4,6 +4,7 @@
 
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
+#include "utils/result_traits.hpp"
 #include "utils/run.hpp"
 
 #include <concepts>
@@ -115,6 +116,13 @@ namespace example
       using value_type = allocated_int;
 
       int total = 0;
+      std::size_t reserved = 0;
+
+      void reserve( const std::size_t rows )
+      {
+         TEST_ASSERT( total == 0 );
+         reserved = rows;
+      }
 
       auto end() const noexcept -> int
       {
@@ -139,10 +147,10 @@ namespace example
       int value;
    };
 
-   template< typename T >
+   template< typename T, typename Id = int >
    struct entry
    {
-      const int id;
+      const Id id;
       T name;
    };
 
@@ -271,11 +279,19 @@ struct tao::pq::result_traits< example::row_sum >
 template<>
 inline constexpr bool tao::pq::is_aggregate< example::user > = true;
 
-template< typename T >
-inline constexpr bool tao::pq::is_aggregate< example::entry< T > > = true;
+template< typename T, typename Id >
+inline constexpr bool tao::pq::is_aggregate< example::entry< T, Id > > = true;
 
 namespace
 {
+   using namespace tao::pq::test;
+   using enum conversion;
+   using enum lifetime;
+
+   static_assert( check_result< example::account, composite, self_contained >() );
+   static_assert( check_result< example::score, nullable_direct, self_contained >() );
+   static_assert( check_result< example::bound_score, nullable_direct, self_contained >() );
+
    static_assert( std::convertible_to< tao::pq::table_row, example::user > );
    static_assert( !std::convertible_to< tao::pq::table_field, example::user_id > );
    static_assert( std::convertible_to< tao::pq::table_row, example::entry< std::string_view > > );
@@ -285,7 +301,19 @@ namespace
    static_assert( !std::convertible_to< tao::pq::table_row, example::entry< example::named_value > > );
 
    using details = std::pair< example::user_id, std::optional< int > >;
-   using record = std::tuple< int, std::optional< details >, int >;
+   using optional_details = std::optional< details >;
+   using record = std::tuple< int, optional_details, int >;
+
+   struct details_view
+   {
+      optional_details data;
+      std::string_view tail;
+
+      static auto from_taopq( optional_details&& data, const std::string_view tail ) -> details_view
+      {
+         return { std::move( data ), tail };
+      }
+   };
 
    // A custom collection needs neither reserve() nor a range interface.
    struct totals
@@ -333,6 +361,8 @@ namespace
       using values = std::pmr::vector< value >;
       static_assert( !std::is_move_constructible_v< value > );
       static_assert( !tao::pq::result_type< std::vector< value > > );
+      static_assert( check_result< values, direct, self_contained >() );
+      static_assert( check_result< example::sum, direct, self_contained >() );
       const auto check = []( const values& v ) {
          TEST_ASSERT( v.size() == 2 && v[ 0 ].value == 13 && v[ 1 ].value == 29 );
       };
@@ -340,7 +370,8 @@ namespace
       const std::string sql = "VALUES (13), (29) ORDER BY 1";
       const auto rows = connection.execute( sql );
       const auto copy = [ & ] { return tao::pq::table_reader( connection.direct(), "COPY (" + sql + ") TO STDOUT" ); };
-      TEST_ASSERT( rows.as_container< example::sum >().total == 42 );
+      const auto collected = rows.as_container< example::sum >();
+      TEST_ASSERT( collected.reserved == rows.size() && collected.total == 42 );
       TEST_ASSERT( copy().as_container< example::sum >().total == 42 );
       check( rows.vector< value, value::allocator_type >() );
       check( copy().vector< value, value::allocator_type >() );
@@ -380,12 +411,27 @@ namespace
       TEST_ASSERT( reader.as_container< std::pmr::deque< entry > >().empty() );
    }
 
+   // Start at column 1, skip both columns of the optional even when it is
+   // disengaged, and borrow the final column from the original row.
+   template< typename T >
+   void check_nested( const auto& row, const optional_details& expected )
+   {
+      static_assert( check_result< T, composite, borrowed, 3 >() );
+      const auto [ data, tail ] = row.template get< T >( 1 );
+      TEST_ASSERT( data == expected );
+      TEST_ASSERT( tail == "99" && tail.data() == row.get( 3 ) );
+   }
+
    void check_row( const auto& row )
    {
       // Only the two middle columns belong to the optional.
       const auto [ first, data, last ] = row.template as< record >();
       TEST_ASSERT( last == 99 );
       TEST_ASSERT( data.has_value() == ( first != 1 ) );
+      check_nested< std::pair< optional_details, std::string_view > >( row, data );
+      check_nested< std::tuple< optional_details, std::string_view > >( row, data );
+      check_nested< example::entry< std::string_view, optional_details > >( row, data );
+      check_nested< details_view >( row, data );
       TEST_ASSERT( row.template optional< details >( 1 ).has_value() == data.has_value() );
       const auto sum = row.template optional< example::row_sum >( 1 );
       TEST_ASSERT( sum.has_value() == data.has_value() );
@@ -403,6 +449,9 @@ namespace
       TEST_ASSERT( row[ 1 ].template optional< nullable >().has_value() == data.has_value() );
       if( data ) {
          TEST_ASSERT( data->first.value == 42 );
+         // Aggregate initialization can consume an immovable result directly.
+         const auto item = row.template get< example::entry< example::allocated_int > >( 0 );
+         TEST_ASSERT( item.id == first && item.name.value == 42 );
          TEST_ASSERT( field->value == 42 );
          TEST_ASSERT( row[ 1 ].template as< example::field_value >().value == 42 );
          TEST_ASSERT( std::get< 0 >( row[ 1 ].template as< std::tuple< example::field_value > >() ).value == 42 );
@@ -427,7 +476,7 @@ namespace
       for( const auto& row : result ) {
          check_row( row );
       }
-      const auto values = result.iter< int, std::optional< details >, int >();
+      const auto values = result.iter< int, optional_details, int >();
       TEST_ASSERT( values.size() == 3 );
       TEST_ASSERT( !std::get< 1 >( values[ 0 ] ) );
       TEST_ASSERT( std::get< 1 >( values[ 1 ] ) == details{ { 42 }, std::nullopt } );
@@ -462,7 +511,7 @@ namespace
       TEST_ASSERT( std::get< 0 >( pair.tuple< details >() ).first.value == 42 );
       TEST_ASSERT( connection.execute( "SELECT $1::int", std::tuple{ 42 } ).as< example::account >().id == 42 );
       try {
-         std::ignore = connection.execute( "SELECT NULL::int, 7" ).as< std::optional< details > >();
+         std::ignore = connection.execute( "SELECT NULL::int, 7" ).as< optional_details >();
       }
       catch( const tao::pq::conversion_error& ) {
          return;

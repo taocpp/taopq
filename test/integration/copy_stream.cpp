@@ -173,6 +173,7 @@ namespace
       TEST_ASSERT( missing.size() == 0 );
       TEST_ASSERT( !slice.template optional< const char* >( 0 ) );
       TEST_ASSERT( !missing.template optional< std::string_view >() );
+      TEST_ASSERT( !missing.template optional< std::string >() );
       TEST_ASSERT( missing.template as< converted_text >().text == "missing" );
 
       const auto reject = [ & ]( const auto& operation ) {
@@ -191,14 +192,19 @@ namespace
       reject( [ & ] { return missing.get(); } );
       reject( [ & ] { return missing.view(); } );
       reject( [ & ] { return missing.template as< std::string >(); } );
+      reject( [ & ] { return missing.template as< std::string_view >(); } );
+      reject( [ & ] { return missing.template as< oid >(); } );
 
-      constexpr std::array< std::string_view, 6 > expected{ "", "Hello", "\xc3\xa4", "a\tb", "a\nb", "\\N" };
+      constexpr std::array< std::string_view, 7 > expected{ "", "NULL", "Hello", "\xc3\xa4", "a\tb", "a\nb", "\\N" };
       for( std::size_t i = 0; i < expected.size(); ++i ) {
          const auto f = slice.at( i + 1 );
          TEST_ASSERT( !f.is_null() && f.get() != nullptr );
          TEST_ASSERT( f.size() == expected[ i ].size() && f.view() == expected[ i ] );
          TEST_ASSERT( f.view().data() == slice.get( i + 1 ) );
-         TEST_ASSERT( f.template optional< std::string_view >() == expected[ i ] );
+         TEST_ASSERT( f.template as< const char* >() == f.get() );
+         const auto view = f.template optional< std::string_view >();
+         TEST_ASSERT( view == expected[ i ] && view->data() == f.get() );
+         TEST_ASSERT( f.template optional< std::string >() == expected[ i ] );
       }
       expect< std::out_of_range >( [ & ] { return slice.get( slice.columns() ); } );
       expect< std::out_of_range >( [ & ] { return slice[ slice.columns() ].size(); } );
@@ -214,7 +220,7 @@ namespace
 
    void check_null_access( connection& c )
    {
-      const std::string sql = "SELECT i, NULL::text AS missing, '', 'Hello', chr(228), E'a\\tb', E'a\\nb', chr(92) || 'N' FROM generate_series(1, 2) i ORDER BY i";
+      const std::string sql = "SELECT i, NULL::text AS missing, '', 'NULL', 'Hello', chr(228), E'a\\tb', E'a\\nb', chr(92) || 'N' FROM generate_series(1, 2) i ORDER BY i";
       const auto result = c.execute( sql );
       check_fields( result[ 0 ], "unexpected NULL value in row 0 column 1/'missing'" );
 
@@ -888,6 +894,7 @@ namespace
       };
       TEST_ASSERT( row[ 0 ].as< converted_text >().text == "original" );
       TEST_ASSERT( row.slice( 1, 1 )[ 0 ].as< converted_text >().text == "missing" );
+      TEST_ASSERT( !row[ 1 ].optional< converted_text >() );
       TEST_ASSERT( calls == 2 );
       on_conversion = [ & ] { std::ignore = reader.try_drain(); };
       expect( [ & ] { return row.get< converted_text >( 0 ); } );
