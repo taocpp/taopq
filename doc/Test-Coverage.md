@@ -58,6 +58,7 @@ For deterministic failures, this test target compiles its own copies of `connect
 The [test build](../test/CMakeLists.txt) redirects `PQflush`, `PQconsumeInput` and `PQisBusy` in the first file and `PQpipelineSync` in the second.
 The library and the test's forwarding functions call libpq directly. Keep each redirection on the source file that makes the native call.
 The test simulates pending output to check `try_flush()` and the native log status independently of socket buffer sizes.
+It also forces a pending or failed flush during synchronous COPY after several raw insertions. It checks that the writer waits before sending more data, preserves the row across retries and becomes unusable after a transport failure.
 It reports a failed sync after libpq has queued a real marker and checks that taoPQ closes the session.
 The test can delay the response separator after receiving a real PostgreSQL result, then fail the next read. It checks diagnostic lifetime, typed server errors, commit outcomes, logging order, attempt cleanup and pool capacity.
 
@@ -120,6 +121,7 @@ It also substitutes an extra result for the terminating null after a late error 
 ## COPY
 
 The `table_writer` test checks COPY startup for both directions, typed column counts, raw binary round trips and the final row count.
+It counts accepted payload bytes between completed flushes across typed and raw writes, including a split escape sequence.
 The `copy_stream` integration test rejects synchronous waits and uses advisory locks on a second session to force backpressure during an 8 MiB write, cancellation during a read and a delayed final response.
 It checks that moves preserve borrowed reader views and pending writer data, that overwriting an unfinished handle abandons its transfer and that callbacks cannot advance the reader during conversion.
 It checks that failed parameter conversion during synchronous and nonblocking COPY startup restores the current savepoint for both readers and writers.

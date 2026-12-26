@@ -8,6 +8,7 @@
 #include <format>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -42,6 +43,7 @@ namespace tao::pq
    void table_writer::abort_copy( const internal::deadline end )
    {
       const auto guard = std::move( m_transaction );
+      std::string().swap( m_buffer );
       const auto result = guard->m_connection->finish_copy( connection::copy_end::abort, end );
       internal::check_copy_abort( result.get() );
    }
@@ -107,7 +109,7 @@ namespace tao::pq
    {
       const auto& c = m_transaction->m_connection;
       try {
-         c->put_copy_data( data, end );
+         c->put_copy_data( data, m_queued, end );
       }
       catch( ... ) {
          // Earlier chunks may already have been accepted. Never commit a partial write.
@@ -121,6 +123,7 @@ namespace tao::pq
       const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
       check_active();
       const auto guard = std::move( m_transaction );
+      std::string().swap( m_buffer );
       const auto& c = guard->m_connection;
       const auto result = c->finish_copy( connection::copy_end::commit, c->operation_deadline() );
       return internal::check_copy_result( result.get() );

@@ -101,6 +101,36 @@ namespace
       c.set_log_handler( nullptr );
    }
 
+   void check_copy_flush( connection& c, const fault failure )
+   {
+      c.execute( "CREATE TEMP TABLE copy_flush (value text)" );
+      table_writer writer( c.direct(), "COPY copy_flush FROM STDIN" );
+      // The final block and its row terminator would exceed the 1 MiB budget.
+      const std::string block( 64 * 1024, 'x' );
+      for( int i = 0; i < 15; ++i ) {
+         writer.insert_raw( block );
+      }
+      inject = failure;
+      if( failure == fault::flush ) {
+         expect< connection_error >( [ & ] { writer.insert( block ); } );
+         TEST_ASSERT( inject == fault::none && !c.is_open() );
+         expect< std::logic_error >( [ & ] { return writer.commit(); } );
+         return;
+      }
+      bool waited = false;
+      c.set_poll_callback( [ &, poll = c.poll_callback() ]( int fd, bool write, int timeout ) {
+         TEST_ASSERT( write );
+         waited = true;
+         expect< std::logic_error >( [ & ] { writer.abort(); } );
+         return poll( fd, write, timeout );
+      } );
+      writer.insert( block );
+      c.reset_poll_callback();
+      TEST_ASSERT( inject == fault::none && waited );
+      TEST_ASSERT( writer.commit() == 1 );
+      TEST_ASSERT( c.execute( "SELECT value = repeat($1, 16) FROM copy_flush", block ).as< bool >() );
+   }
+
    void check_manual( connection_pool& pool, const fault failure )
    {
       auto c = pool.connection();
@@ -301,6 +331,8 @@ namespace
       const auto info = internal::test_database();
       const auto pool = connection_pool::create( info, { .max_connections = 1 } );
       check_try_flush( *connection::create( info ) );
+      check_copy_flush( *connection::create( info ), fault::flush_pending );
+      check_copy_flush( *connection::create( info ), fault::flush );
       check_manual( *pool, fault::flush );
       check_manual( *pool, fault::input );
       check_disconnect( *pool->connection(), *connection::create( info ) );

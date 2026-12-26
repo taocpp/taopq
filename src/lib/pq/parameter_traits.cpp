@@ -23,19 +23,17 @@ namespace tao::pq::internal
 {
    namespace
    {
-      void append_escaped( std::string& buffer, std::string_view data, const std::string_view special )
+      void append_escaped( std::string& buffer, const std::string_view data, const auto needs_escape )
       {
-         while( true ) {
-            const auto n = data.find_first_of( special );
-            if( n == std::string_view::npos ) {
-               buffer += data;
-               return;
+         std::size_t begin = 0;
+         for( std::size_t i = 0; i < data.size(); ++i ) {
+            if( needs_escape( data[ i ] ) ) {
+               buffer += data.substr( begin, i - begin );
+               buffer += '\\';
+               begin = i;
             }
-            buffer += data.substr( 0, n );
-            buffer += '\\';
-            buffer += data[ n ];
-            data.remove_prefix( n + 1 );
          }
+         buffer += data.substr( begin );
       }
 
    }  // namespace
@@ -111,13 +109,15 @@ namespace tao::pq::internal
    {
       // Quoting preserves whitespace and distinguishes every spelling of "NULL" from SQL NULL.
       buffer += '"';
-      append_escaped( buffer, data, "\\\"" );
+      append_escaped( buffer, data, []( const char c ) { return c == '\\' || c == '"'; } );
       buffer += '"';
    }
 
    void table_writer_append( std::string& buffer, const std::string_view data )
    {
-      append_escaped( buffer, data, "\b\f\n\r\t\v\\" );
+      append_escaped( buffer, data, []( const char c ) {
+         return c == '\b' || c == '\f' || c == '\n' || c == '\r' || c == '\t' || c == '\v' || c == '\\';
+      } );
    }
 
 }  // namespace tao::pq::internal

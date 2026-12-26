@@ -4,10 +4,13 @@
 
 #include <tao/pq/result_traits.hpp>
 
+#include <array>
+#include <climits>
 #include <cstddef>
 #include <cstring>
 #include <format>
 #include <string>
+#include <string_view>
 
 #include <tao/pq/binary.hpp>
 #include <tao/pq/exception.hpp>
@@ -19,13 +22,20 @@ namespace tao::pq
    {
       [[nodiscard]] auto unhex( const char c ) -> int
       {
-         if( ( c >= '0' ) && ( c <= '9' ) ) {
-            return c - '0';
+         static constexpr auto table = [] {
+            std::array< signed char, UCHAR_MAX + 1 > values;
+            values.fill( -1 );
+            signed char value = 0;
+            for( const char digit : std::string_view( "0123456789abcdef" ) ) {
+               values[ static_cast< unsigned char >( digit ) ] = value++;
+            }
+            return values;
+         }();
+         const auto value = table[ static_cast< unsigned char >( c ) ];
+         if( value < 0 ) {
+            throw conversion_error( "unhex failed" );
          }
-         if( ( c >= 'a' ) && ( c <= 'f' ) ) {
-            return c - 'a' + 10;
-         }
-         throw conversion_error( "unhex failed" );
+         return value;
       }
 
       [[nodiscard]] auto unescape_bytea( const char* value ) -> binary

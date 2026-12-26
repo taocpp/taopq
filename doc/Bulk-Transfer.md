@@ -80,6 +80,10 @@ Both checks precede parameter conversion and serialization. They send no data an
 For very wide rows, compiler and standard library limits can affect how many arguments you can pass to `insert()` on either writer.
 Each call must supply the entire row.
 
+The synchronous writer submits at most 1 MiB of COPY payload between flushes, counting both `insert()` and `insert_raw()` calls.
+If the next chunk would exceed this limit, the writer flushes libpq's output and waits for socket readiness as needed.
+Even a small insertion can therefore wait. The limit excludes protocol overhead, libpq's buffer capacity and the writer's own row buffer.
+
 `writer.commit()` finishes COPY and returns the row count from PostgreSQL's `COPY count` command tag. If you opened an explicit database transaction, commit it separately to keep the changes.
 An unexpected command tag or a count that cannot be represented as `std::size_t` throws `tao::pq::result_error`. The writer is finished and the server may already have applied the rows. Check the outcome before retrying.
 
@@ -124,7 +128,9 @@ An explicit transaction or savepoint needs a rollback after abort. In autocommit
 
 `insert()` first serializes the whole row into the writer's reusable buffer.
 If parameter conversion or serialization throws, the writer remains usable because it has sent no part of the row.
-The writer snapshots the timeout and absolute deadline before row conversion. All chunks, retries and any automatic abort after a write failure share that deadline.
+The synchronous writer releases this buffer when it starts committing or aborting COPY, even if completion fails.
+
+The writer snapshots the timeout and absolute deadline before row conversion. All chunks, flushes, retries and any automatic abort after a write failure share that deadline.
 If sending data throws, the writer attempts to abort COPY, releases its transaction guard and rethrows the original exception.
 Further writes and `commit()` on that writer fail with `std::logic_error`. This prevents committing a partially sent buffer.
 

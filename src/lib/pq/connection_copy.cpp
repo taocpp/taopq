@@ -181,12 +181,22 @@ namespace tao::pq
       return result == 1;
    }
 
-   void connection::put_copy_data( std::string_view data, const internal::deadline end )
+   void connection::put_copy_data( std::string_view data, std::size_t& queued, const internal::deadline end )
    {
       check_deadline( end );
       while( !data.empty() ) {
          const auto chunk = data.substr( 0, copy_chunk_size );
+         // libpq can keep accepting data while the socket is full. Count payload
+         // across insertions and finish flushing before exceeding the limit.
+         if( queued + chunk.size() > copy_chunk_size ) {
+            while( !try_flush_impl() ) {
+               wait( true, end );
+               check_deadline( end );
+            }
+            queued = 0;
+         }
          if( try_put_copy_data( chunk, &end ) ) {
+            queued += chunk.size();
             data.remove_prefix( chunk.size() );
          }
          else {

@@ -174,7 +174,7 @@ int main()
    }
    TEST_ASSERT( traits::from( hex.c_str() ) == expected );
 
-   for( const auto* input : { "", "00", "0x00", "\\y00", "\\x0", "\\x00g0", "\\x000g" } ) {
+   for( const auto* input : { "", "00", "0x00", "\\y00", "\\x0", "\\x00g0", "\\x000g", "\\xAF", "\\x0:", "\\x\x80\xff", "\\x0\xff" } ) {
       check_invalid_conversion< tao::pq::binary >( input );
    }
 }

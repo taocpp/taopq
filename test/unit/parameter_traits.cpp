@@ -117,9 +117,9 @@ namespace
    void check_text_escaping()
    {
       char escaped[] = "a\"\\";
-      char tab[] = "\t";
+      char controls[] = "\b\f\n\r\t\vtext";
       check_encoding( T{ escaped }, std::array{ column{ oid::invalid, 0, 0, "a\"\\", R"(a"\\)" } }, R"("a\"\\")" );
-      check_encoding( T{ tab }, std::array{ column{ oid::invalid, 0, 0, "\t", "\\\t" } }, "\"\t\"" );
+      check_encoding( T{ controls }, std::array{ column{ oid::invalid, 0, 0, controls, "\\\b\\\f\\\n\\\r\\\t\\\vtext" } }, "\"\b\f\n\r\t\vtext\"" );
    }
 
    static_assert( check_argument< std::nullptr_t, calls{} >() );

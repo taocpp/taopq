@@ -5,8 +5,6 @@
 #include <tao/pq/placeholder.hpp>
 
 #include <cstddef>
-#include <format>
-#include <iterator>
 #include <stdexcept>
 #include <string>
 
@@ -32,7 +30,8 @@ namespace tao::pq
          if( i != 0 ) {
             sql += ", ";
          }
-         std::format_to( std::back_inserter( sql ), "${}", first + i );
+         sql += '$';
+         sql += std::to_string( first + i );
       }
       return sql;
    }

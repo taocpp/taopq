@@ -174,6 +174,7 @@ namespace
       tao::pq::table_writer writer( connection->direct(), "COPY copy_chunks FROM STDIN" );
       std::vector< std::size_t > accepted;
       std::size_t requested = 0;
+      std::size_t queued = 0;
       const auto log = std::make_shared< tao::pq::log >();
       log->connection.put_copy_data.before = [ & ]( auto&, const std::size_t size ) {
          check_blocked( writer );
@@ -183,7 +184,14 @@ namespace
       };
       log->connection.put_copy_data.result = [ & ]( auto&, const int result ) {
          if( result == 1 ) {
+            queued += requested;
+            TEST_ASSERT( queued <= chunk_size );
             accepted.push_back( requested );
+         }
+      };
+      log->connection.flush.result = [ & ]( const auto&, const int result ) {
+         if( result == 0 ) {
+            queued = 0;
          }
       };
       connection->set_log_handler( log );

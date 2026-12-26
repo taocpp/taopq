@@ -31,6 +31,7 @@ namespace tao::pq
    private:
       std::shared_ptr< transaction > m_transaction;
       std::string m_buffer;
+      std::size_t m_queued = 0;
       std::size_t m_columns = 0;
       bool m_binary = false;
       bool m_busy = false;

@@ -53,7 +53,9 @@ For repeated execution with the same values, reuse the finished list.
 ## Bulk Transfer
 
 For loading or downloading large amounts of data row by row, use [bulk transfer](Bulk-Transfer.md) via `table_writer` and `table_reader`.
-These types transfer data in large chunks instead of issuing a separate round-trip per row, which can reduce network waits. Typed transfer still converts each field.
+COPY avoids a separate round trip per row. Typed transfer still converts each field.
+The [synchronous writer](Bulk-Transfer.md#writing-rows) periodically flushes output and reuses a buffer large enough for a whole encoded row.
+If you already have COPY data in the correct format, [`insert_raw()`](Bulk-Transfer.md#writing-raw-data) can send it in smaller pieces, even within a field.
 
 ## Pipeline Mode
 
