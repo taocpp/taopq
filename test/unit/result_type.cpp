@@ -246,6 +246,42 @@ namespace example
    struct two_column_direct
    {};
 
+   struct runtime_size
+   {};
+
+   struct runtime_ownership
+   {};
+
+   template< int Size >
+   struct signed_size
+   {};
+
+   struct integer_ownership
+   {};
+
+   struct reference_ownership
+   {};
+
+   struct integer_override
+   {
+      static auto from_taopq( int ) -> integer_override;
+   };
+
+   struct size_override
+   {
+      static auto from_taopq( int ) -> size_override;
+   };
+
+   struct ownership_override
+   {
+      static auto from_taopq( int ) -> ownership_override;
+   };
+
+   inline auto runtime_value( const auto value ) noexcept
+   {
+      return value;
+   }
+
    struct nullable
    {
       int value;
@@ -322,6 +358,16 @@ namespace example
       std::string_view text;
    };
 
+   struct length;
+
+}  // namespace example
+
+// Declaring the ownership override must not instantiate the conversion.
+template<>
+inline constexpr bool tao::pq::result_traits_self_contained< example::length > = true;
+
+namespace example
+{
    struct length
    {
       std::size_t value;
@@ -503,6 +549,51 @@ struct tao::pq::result_traits< example::two_column_direct >
 };
 
 template<>
+struct tao::pq::result_traits< example::runtime_size >
+{
+   static inline const std::size_t size = example::runtime_value( 1U );
+   static auto from( const row& ) -> example::runtime_size;
+};
+
+template<>
+struct tao::pq::result_traits< example::runtime_ownership >
+{
+   static inline const bool self_contained = example::runtime_value( true );
+   static auto from( const char* ) -> example::runtime_ownership;
+   static auto from( const row& ) -> example::runtime_ownership;
+};
+
+template< int Size >
+struct tao::pq::result_traits< example::signed_size< Size > >
+{
+   static constexpr auto size = Size;
+   static auto from( const row& ) -> example::signed_size< Size >;
+};
+
+template<>
+struct tao::pq::result_traits< example::integer_ownership >
+{
+   static constexpr int self_contained = 1;
+   static auto from( const char* ) -> example::integer_ownership;
+};
+
+template<>
+struct tao::pq::result_traits< example::reference_ownership >
+{
+   static constexpr auto& self_contained = result_traits< int >::self_contained;
+   static auto from( const char* ) -> example::reference_ownership;
+};
+
+template<>
+inline constexpr int tao::pq::result_traits_self_contained< example::integer_override > = 1;
+
+template<>
+inline const std::size_t tao::pq::result_traits_size< example::size_override > = example::runtime_value( 1U );
+
+template<>
+inline const bool tao::pq::result_traits_self_contained< example::ownership_override > = example::runtime_value( true );
+
+template<>
 inline constexpr char tao::pq::array_delimiter< example::label > = '|';
 
 template<>
@@ -525,9 +616,6 @@ struct tao::pq::result_traits< example::label_view >
    }
 };
 
-template<>
-inline constexpr bool tao::pq::result_traits_self_contained< example::length > = true;
-
 using tao::pq::self_contained_result_type;
 
 static_assert( !self_contained_result_type< void > );
@@ -544,6 +632,8 @@ consteval auto check_rejected_result() -> bool
    static_assert( !requires( const tao::pq::result& r ) { r.iter< T >(); } );
    static_assert( !requires( const tao::pq::result& r ) { r.iter< int, T >(); } );
    static_assert( !requires( const tao::pq::result& r ) { r.vector< T >(); } );
+   static_assert( !requires( const tao::pq::result& r ) { std::move( r ).vector< T >(); } );
+   static_assert( !requires( const tao::pq::result& r ) { std::move( r ).as_container< std::vector< T > >(); } );
    static_assert( !requires( const tao::pq::row& r ) { r.get< T >( 0 ); } );
    static_assert( !requires( const tao::pq::table_row& r ) { r.as< T >(); } );
    static_assert( !requires( tao::pq::table_reader& r ) { r.vector< T >(); } );
@@ -578,6 +668,17 @@ static_assert( check_rejected_result< tao::pq::binary_view >() );
 static_assert( check_rejected_result< example::recursive_conversion >() );
 static_assert( check_rejected_result< example::zero_columns >() );
 static_assert( check_rejected_result< example::two_column_direct >() );
+static_assert( check_rejected_result< example::runtime_size >() );
+static_assert( check_rejected_result< example::runtime_ownership >() );
+static_assert( check_rejected_result< example::signed_size< 1 > >() );
+static_assert( check_rejected_result< example::signed_size< -1 > >() );
+static_assert( check_rejected_result< example::integer_ownership >() );
+static_assert( check_rejected_result< example::reference_ownership >() );
+static_assert( check_rejected_result< example::integer_override >() );
+static_assert( check_rejected_result< example::size_override >() );
+static_assert( check_rejected_result< example::ownership_override >() );
+static_assert( !tao::pq::result_type< std::vector< example::runtime_ownership > > );
+static_assert( !tao::pq::result_type< std::pair< int, example::runtime_size > > );
 static_assert( check_rejected_result< std::optional< example::immovable > >() );
 static_assert( check_rejected_result< std::tuple< example::immovable > >() );
 static_assert( check_rejected_result< std::pair< int, example::immovable > >() );

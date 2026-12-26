@@ -224,7 +224,7 @@ namespace tao::pq
       }
 
       template< result_type T >
-         requires( !result_traits_self_contained< T > )
+         requires( !self_contained_result_type< T > )
       auto as() const&& = delete;
 
       template< internal::optional_result T >
@@ -244,7 +244,7 @@ namespace tao::pq
       }
 
       template< result_type T >
-         requires( !result_traits_self_contained< T > )
+         requires( !self_contained_result_type< T > )
       auto optional() const&& = delete;
 
       template< internal::result_element T, internal::result_element U >
@@ -255,7 +255,7 @@ namespace tao::pq
       }
 
       template< internal::result_element T, internal::result_element U >
-         requires( !result_traits_self_contained< std::pair< T, U > > )
+         requires( !self_contained_result_type< std::pair< T, U > > )
       auto pair() const&& = delete;
 
       template< internal::result_element... Ts >
@@ -266,7 +266,7 @@ namespace tao::pq
       }
 
       template< internal::result_element... Ts >
-         requires( !result_traits_self_contained< std::tuple< Ts... > > )
+         requires( !self_contained_result_type< std::tuple< Ts... > > )
       auto tuple() const&& = delete;
 
       template< typename T >
@@ -285,7 +285,7 @@ namespace tao::pq
       }
 
       template< typename T >
-         requires( !result_traits_self_contained< typename T::value_type > )
+         requires( !self_contained_result_type< typename T::value_type > )
       auto as_container() const&& = delete;
 
       template< internal::vector_element T, typename... Ts >
@@ -296,7 +296,7 @@ namespace tao::pq
       }
 
       template< internal::vector_element T, typename... Ts >
-         requires( !result_traits_self_contained< T > )
+         requires( !self_contained_result_type< T > )
       auto vector() const&& = delete;
 
       template< internal::container_object K, internal::mapped_element V, typename... Ts >
@@ -307,7 +307,7 @@ namespace tao::pq
       }
 
       template< internal::container_object K, internal::mapped_element V, typename... Ts >
-         requires( !result_traits_self_contained< typename std::map< K, V, Ts... >::value_type > )
+         requires( !self_contained_result_type< typename std::map< K, V, Ts... >::value_type > )
       auto map() const&& = delete;
 
       [[nodiscard]] auto underlying_raw_ptr() & noexcept -> PGresult*

@@ -427,7 +427,7 @@ template<>
 inline constexpr bool tao::pq::result_traits_self_contained< text_length > = true;
 ```
 
-The specialization takes precedence over the inferred value.
+The specialization takes precedence over the inferred value. Its value must be a `bool` constant expression.
 Only declare a conversion self-contained if every returned value is independent of the input.
 Never retain references to temporary arguments created during conversion.
 
@@ -436,8 +436,17 @@ Never retain references to temporary arguments created during conversion.
 If the above custom data type registration via `from_taopq()` is somehow not sufficient, you can specialize the `tao::pq::result_traits` class template.
 For a single field, implement `from( const char* )` to convert a non-null, zero-terminated value.
 To give SQL NULL a value of type `T`, also provide a static `null()` function. Both functions must return exactly `T`.
-A specialization without a `self_contained` member defaults to borrowed.
-If your existing specialization produces independent values, add `static constexpr bool self_contained = true;` to use it for direct conversions on temporary query results, SQL array elements or COPY collections.
+
+Both metadata members are optional.
+
+* `static constexpr std::size_t size` gives the number of columns consumed by the conversion. It must be positive and defaults to one.
+* `static constexpr bool self_contained` declares whether the returned value is independent of the input. It defaults to `false` (borrowed).
+
+The result concepts check the exact types and require constant expressions, including for explicit metadata overrides.
+An invalid member rejects both direct and row conversions. Only an omitted member receives its default.
+For example, `static constexpr auto size = 2;` deduces `int`. Use `static constexpr std::size_t size = 2;` instead.
+
+If your specialization produces independent values, declare `static constexpr bool self_contained = true;` to use it for direct conversions on temporary query results, SQL array elements or COPY collections.
 
 ```c++
 struct label
@@ -468,8 +477,9 @@ If you omit `null()`, reading SQL NULL as `label` throws `conversion_error`.
 
 ### Direct and row conversions
 
-`tao::pq::result_traits_size<T>` is the number of columns consumed by `T`. It defaults to one.
-Declare a positive `static constexpr std::size_t size` in the specialization to consume a different number.
+`tao::pq::result_traits_size<T>` gives the number of columns consumed by `T`.
+In generic code, check `tao::pq::result_type<T>` before reading `result_traits_size<T>` or `result_traits_self_contained<T>` directly.
+Reading these variables for malformed traits can cause a compilation error.
 
 * `result_type_direct<T>` requires a one-column conversion from a `const char*` lvalue. If `result_traits<T>::null()` is callable, it must return exactly `T`.
 * `result_type_composite<T>` accepts a conversion from a row slice of one or more columns when there is no direct conversion.

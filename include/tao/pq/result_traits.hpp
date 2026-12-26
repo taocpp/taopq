@@ -38,8 +38,36 @@ namespace tao::pq
       requires requires { result_traits< T >::size; }
    inline constexpr std::size_t result_traits_size< T > = result_traits< T >::size;
 
+   template< typename T >
+   inline constexpr bool result_traits_self_contained = false;
+
+   template< typename T >
+      requires requires { result_traits< T >::self_contained; }
+   inline constexpr bool result_traits_self_contained< T > = result_traits< T >::self_contained;
+
    namespace internal
    {
+      // Check supplied members before instantiating the variable templates, then
+      // check the effective values in case the caller specialized them directly.
+      // clang-format off
+      template< typename T >
+      concept valid_result_metadata =
+         ( !requires { result_traits< T >::size; } || requires {
+            requires std::same_as< decltype( result_traits< T >::size ), const std::size_t >;
+            typename std::integral_constant< std::size_t, result_traits< T >::size >;
+         } ) &&
+         ( !requires { result_traits< T >::self_contained; } || requires {
+            requires std::same_as< decltype( result_traits< T >::self_contained ), const bool >;
+            typename std::bool_constant< result_traits< T >::self_contained >;
+         } ) &&
+         requires {
+            requires std::same_as< decltype( result_traits_size< T > ), const std::size_t >;
+            typename std::integral_constant< std::size_t, result_traits_size< T > >;
+            requires std::same_as< decltype( result_traits_self_contained< T > ), const bool >;
+            typename std::bool_constant< result_traits_self_contained< T > >;
+         };
+      // clang-format on
+
       template< typename T >
       concept has_direct_from = ( result_traits_size< T > == 1 ) && requires( const char* s ) {
          { result_traits< T >::from( s ) } -> std::same_as< T >;
@@ -53,26 +81,19 @@ namespace tao::pq
    }  // namespace internal
 
    template< typename T >
-   concept result_type_direct = internal::has_direct_from< T > && internal::valid_result_null< T >;
+   concept result_type_direct = internal::valid_result_metadata< T > && internal::has_direct_from< T > && internal::valid_result_null< T >;
 
    class row;
    class table_row;
 
    // An invalid null() must not redirect a direct conversion to the row overload.
    template< typename T >
-   concept result_type_composite = ( result_traits_size< T > > 0 ) && !internal::has_direct_from< T > && requires( const row& r ) {
+   concept result_type_composite = internal::valid_result_metadata< T > && ( result_traits_size< T > > 0 ) && !internal::has_direct_from< T > && requires( const row& r ) {
       { result_traits< T >::from( r ) } -> std::same_as< T >;
    };
 
    template< typename T >
    concept result_type = result_type_direct< T > || result_type_composite< T >;
-
-   template< typename T >
-   inline constexpr bool result_traits_self_contained = false;
-
-   template< typename T >
-      requires requires { result_traits< T >::self_contained; }
-   inline constexpr bool result_traits_self_contained< T > = result_traits< T >::self_contained;
 
    template< typename T >
    concept self_contained_result_type = result_type< T > && result_traits_self_contained< T >;

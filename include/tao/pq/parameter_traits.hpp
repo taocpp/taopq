@@ -102,10 +102,12 @@ namespace tao::pq
    template< typename T >
    concept parameter_type_direct = ( !internal::character_pointer< std::decay_t< T > > || text_type< T > ) && requires {
       parameter_traits< std::decay_t< T > >( std::declval< T >() );
-      { parameter_traits< std::decay_t< T > >::columns } -> std::same_as< const std::size_t& >;
+      requires std::same_as< decltype( parameter_traits< std::decay_t< T > >::columns ), const std::size_t >;
+      typename std::integral_constant< std::size_t, parameter_traits< std::decay_t< T > >::columns >;
       requires( parameter_traits< std::decay_t< T > >::columns > 0 );
       requires( parameter_traits< std::decay_t< T > >::columns <= PQ_QUERY_PARAM_MAX_LIMIT );
-      { parameter_traits< std::decay_t< T > >::self_contained } -> std::same_as< const bool& >;
+      requires std::same_as< decltype( parameter_traits< std::decay_t< T > >::self_contained ), const bool >;
+      typename std::bool_constant< parameter_traits< std::decay_t< T > >::self_contained >;
       requires internal::has_parameter_columns< parameter_traits< std::decay_t< T > > >( std::make_index_sequence< parameter_traits< std::decay_t< T > >::columns >() );
    };
 

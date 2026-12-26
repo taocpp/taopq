@@ -104,6 +104,39 @@ struct tao::pq::parameter_traits< wrong_length >
    auto length() const -> std::conditional_t< I == 0, int, unsigned >;
 };
 
+struct runtime_columns
+{};
+
+template<>
+struct tao::pq::parameter_traits< runtime_columns >
+   : tao::pq::parameter_traits< int >
+{
+   explicit parameter_traits( runtime_columns );
+   static const std::size_t columns;
+};
+
+struct runtime_ownership
+{};
+
+template<>
+struct tao::pq::parameter_traits< runtime_ownership >
+   : tao::pq::parameter_traits< int >
+{
+   explicit parameter_traits( runtime_ownership );
+   static const bool self_contained;
+};
+
+struct reference_columns
+{};
+
+template<>
+struct tao::pq::parameter_traits< reference_columns >
+   : tao::pq::parameter_traits< int >
+{
+   explicit parameter_traits( reference_columns );
+   static constexpr auto& columns = parameter_traits< int >::columns;
+};
+
 // Converting the input for the traits constructor creates a temporary owner.
 struct conversion_proxy
 {
@@ -209,6 +242,12 @@ static_assert( check_public_api< std::optional< rvalue_only >, direct_calls >() 
 static_assert( check_public_api< const std::optional< example::mixed >&, sql_only_calls, 2 >() );
 static_assert( check_public_api< const example::number< false, false >&, sql_only_calls >() );
 static_assert( check_public_api< missing_value, calls{} >() );
+static_assert( check_public_api< runtime_columns, calls{} >() );
+static_assert( check_public_api< runtime_ownership, calls{} >() );
+static_assert( check_argument< reference_columns, calls{} >() );
+static_assert( check_argument< std::optional< runtime_columns >, calls{} >() );
+static_assert( check_argument< std::pair< int, runtime_ownership >, calls{} >() );
+static_assert( tao::pq::test::check_array< runtime_ownership, false >() );
 static_assert( check_argument< wrong_length, calls{} >() );
 static_assert( check_argument< std::optional< missing_value >, calls{} >() );
 static_assert( check_argument< std::pair< int, wrong_length >, calls{} >() );
@@ -231,6 +270,8 @@ static_assert( !range_argument< std::span< mutable_only > > );
 static_assert( range_argument< std::span< const std::tuple< mutable_only& > > > );
 static_assert( range_argument< char ( & )[ 2 ][ 8 ] > );
 static_assert( !range_argument< int > );
+static_assert( !range_argument< std::span< runtime_columns > > );
+static_assert( !range_argument< std::span< runtime_ownership > > );
 static_assert( !range_argument< std::vector< rvalue_only > > );
 static_assert( !range_argument< std::vector< tao::pq::parameter<> > > );
 static_assert( !range_argument< volatile std::string ( & )[ 2 ] > );

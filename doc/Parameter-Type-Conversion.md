@@ -539,16 +539,20 @@ For helpers that read encoded columns, accept the adapter itself by const refere
 For reusable SQL bindings, bind the original values to a [`tao::pq::parameter<>` list](Statement.md#copying-and-combining-lists). You can copy or move the list and destroy the original values after binding.
 
 For direct control over the encoding, specialize the `tao::pq::parameter_traits` class template.
-Declare `columns` as a `static constexpr std::size_t` between 1 and `PQ_QUERY_PARAM_MAX_LIMIT` (65,535), inclusive.
-If the expanded width falls outside this range, the type fails the `parameter_type_direct` constraint at compile time.
+Each specialization must declare or inherit two constants.
+
+* `static constexpr std::size_t columns` gives the expanded width, from 1 to `PQ_QUERY_PARAM_MAX_LIMIT` (65,535) inclusive.
+* `static constexpr bool self_contained` tells dynamic binding whether the traits object keeps all encoded values alive.
+
+`parameter_type_direct` checks the exact types and requires both values to be usable in constant expressions before it checks individual columns.
+References, runtime-initialized constants and values of other types fail the constraint.
+For example, `static constexpr auto columns = 1;` deduces `int`. Use `static constexpr std::size_t columns = 1;` instead.
 
 For a direct argument in SQL submission, dynamic binding or typed COPY insertion, taoPQ constructs the traits object in place and accesses it by reference. The traits object need not be copyable or movable.
 Keep any storage the traits borrow from you alive and unchanged through the call, including during callbacks.
 
-Every specialization must declare `static constexpr bool self_contained`. Dynamic binding uses it to determine the lifetime of the encoded columns.
-
-* Set it to `true` if retaining the traits object alone keeps all values valid and unchanged, for example when it contains its own formatting buffer.
-* Set it to `false` if any column borrows input storage. taoPQ copies the encoded values of all columns in the binding before releasing the traits object.
+Set `self_contained` to `true` if retaining the traits object alone keeps all values valid and unchanged, for example when it contains its own formatting buffer.
+Set it to `false` if any column borrows input storage. taoPQ copies the encoded values of all columns in the binding before releasing the traits object.
 
 **Implicit conversions.** A conversion can bind a temporary to a reference parameter of the traits constructor.
 For direct bindings with `self_contained == false`, taoPQ keeps that temporary alive while it reads the metadata and copies the encoded bytes.
@@ -565,6 +569,7 @@ To support composition, borrow stable input storage or store the converted value
 
 For each column `I` starting at zero, a const traits object must provide `type<I>()` returning `tao::pq::oid`, `value<I>()` returning `const char*`, and `format<I>()` and `length<I>()` returning `int`.
 The `parameter_type_direct` concept checks these calls and their exact return types for every column.
+The accessors need not be `constexpr`. [Array OID lookup](#array-parameter-types) uses `type<0>()` only when it is a static constant expression.
 If any check fails, the type and wrappers that depend on it are excluded during overload resolution.
 Dynamic binding preserves the type, format and length.
 A null pointer from `value<I>()` represents SQL NULL regardless of length.
