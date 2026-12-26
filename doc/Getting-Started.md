@@ -24,7 +24,7 @@ For an application outside this checkout, [install taoPQ](Installation.md#instal
 Include `<tao/pq.hpp>`. Replace the example's [`connection_info()` helper](../example/connection_info.hpp) with your own libpq connection string or [structured parameters](Connection.md#structured-connection-parameters).
 Keep credentials out of source code and logs.
 
-The following excerpts form the body of the [tested program](../example/tutorial/main.cpp).
+The [tested program](../example/tutorial/main.cpp) uses the savepoint below. The alternative insert shows how to ignore a duplicate.
 
 ## Bind a value
 
@@ -61,7 +61,9 @@ tr->execute( insert, "Grace", tao::pq::null ).expect_rows_affected( 1 );
 
 ## Recover from an expected error
 
-The next insert deliberately violates the primary key. Put it in a savepoint so that rolling it back preserves the earlier inserts.
+The next insert deliberately violates the primary key so you can practice recovering from a failed statement.
+Put it in a savepoint so that rolling it back preserves the earlier inserts.
+If a duplicate should simply leave the existing row unchanged, see [ignoring a duplicate](#ignoring-a-duplicate) below.
 
 <!-- source: example/tutorial/main.cpp -->
 ```c++
@@ -79,10 +81,24 @@ tr->commit();
 ```
 
 On the expected error, `rollback()` restores the parent transaction. The tutorial prints PostgreSQL's message so you can see which key conflicted.
-In this example, the detail can include `(name)=(Ada)`. A real application can handle an expected duplicate without logging the name.
+In this example, the detail can include `(name)=(Ada)`.
 The tutorial fails if PostgreSQL accepts the duplicate.
 `commit()` makes the first two inserts visible in this session's temporary table.
 For an unexpected error, consult the [outcome table](Error-Handling.md#transaction-outcomes) before retrying any write.
+
+### Ignoring a duplicate
+
+If the application should keep the existing city when a name is already present, let PostgreSQL handle that conflict.
+Use this statement **in place of the savepoint and its error handler**, before `tr->commit()`.
+
+```c++
+tr->execute( "INSERT INTO readers (name, city) VALUES ($1, $2) "
+             "ON CONFLICT (name) DO NOTHING", "Ada", "Paris" );
+```
+
+PostgreSQL skips the duplicate without raising an error. Ada's city remains `"London"`.
+If you need to distinguish a new row from a skipped duplicate, check [`rows_affected()`](Result.md#non-query-results) on the result.
+It returns one when PostgreSQL inserts a row and zero when it skips a duplicate. Other errors still propagate.
 
 ## Read the rows
 
@@ -110,6 +126,7 @@ Grace - unknown
 
 ## Next Steps
 
+- [Look up a reader by name](Result-Type-Conversion.md#composing-optional-results) on this connection before the program exits. Distinguish a missing reader from an unknown city.
 - [Choose a task](How-To.md) or [look up a type or operation](API.md).
 - <a name="choosing-headers"></a>[Choose individual headers](Headers.md#choosing-headers) or <a name="customizing-taopq"></a>[add a conversion](Headers.md#customizing-taopq).
 

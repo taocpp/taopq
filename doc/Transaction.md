@@ -364,6 +364,9 @@ A nonpositive chunk size throws `std::invalid_argument`. Both mode setters throw
 These checks run before the native mode call and its logging callbacks. You can correct the size and retry without resending the query.
 If libpq rejects a mode change for a pending query, taoPQ throws `tao::pq::error`.
 
+This example assumes `users.name` is non-null. The mode applies to this query only.
+If names can be NULL, use `result.as<std::optional<std::string>>()` for each row.
+
 ```c++
 auto tr = connection->direct();
 tr->send( "SELECT name FROM users ORDER BY name" );
@@ -378,7 +381,14 @@ while( true ) {
 }
 ```
 
-The mode applies to one query. A query can still fail after returning some rows, so wait for successful completion before treating the stream as complete. See [PostgreSQL's guide to retrieving results in chunks➚](https://www.postgresql.org/docs/17/libpq-single-row-mode.html).
+**Stopping before the final empty result leaves the response pending.** To reuse the connection after an early exit or a conversion failure, keep `tr` alive.
+For this query, continue calling `tr->get_result()` until it returns the final empty result. Discard any remaining rows without converting them, then release `tr`.
+Draining the response can block and a late server error can still propagate.
+
+Destroying the last owner of a [direct transaction](#direct-transactions) with unread results closes the connection.
+This applies even when only the final empty result remains. The [streaming test](../test/integration/single_row_mode.cpp) exercises both paths after a conversion failure.
+
+See [PostgreSQL's guide to retrieving results in chunks➚](https://www.postgresql.org/docs/17/libpq-single-row-mode.html).
 
 ### PostgreSQL cursors
 

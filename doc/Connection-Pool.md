@@ -347,14 +347,17 @@ The method returns `true` once the new connection has entered the idle list. Ano
 The pool starts no threads and performs no retries.
 
 Bound the number of additions per pass. Other threads can borrow new connections as fast as the worker creates them.
-Here `target_idle` is the desired idle count and the caller handles exceptions and schedules the next pass.
+Here `target_idle` is the desired idle count. The caller handles exceptions and schedules the next pass.
 
 ```c++
-pool->erase_invalid();
-constexpr std::size_t max_additions = 4;
-for( std::size_t i = 0; i < max_additions && pool->size() < target_idle; ++i ) {
-   if( !pool->add_connection() ) {
-      break;
+void replenish( tao::pq::connection_pool& pool, const std::size_t target_idle )
+{
+   pool.erase_invalid();
+   constexpr std::size_t max_additions = 4;
+   for( std::size_t i = 0; i < max_additions && pool.size() < target_idle; ++i ) {
+      if( !pool.add_connection() ) {
+         break;
+      }
    }
 }
 ```
@@ -374,24 +377,40 @@ Calling `connection()`, `connection_start()` or `pool->execute()` can still open
 ### Maintenance notifications
 
 Set `connection_pool_options::on_change` to wake an application-owned maintenance thread when the pool changes.
-For example, a single worker can use a shared flag to remember a wakeup that arrives before it starts waiting.
+**Run a maintenance pass before waiting.** A new pool is empty. If every request uses `try_borrow()`, an empty pool can stay empty indefinitely because a failed borrow alone produces no notification.
+
+One worker can use a shared flag to remember a change that arrives before it starts waiting. Include `<atomic>`, `<memory>` and `<stop_token>`.
 
 ```c++
 const auto pending = std::make_shared< std::atomic< bool > >( false );
-tao::pq::connection_pool_options options;
-options.on_change = [ pending ] {
+const auto wake = [ pending ] {
    pending->store( true );
    pending->notify_one();
 };
-const auto pool = tao::pq::connection_pool::create( connection_info, options );
-
-// In the worker, wait for a change and take a fresh snapshot.
-pending->wait( false );
-pending->store( false );
-const auto state = pool->snapshot();
+const auto pool = tao::pq::connection_pool::create(
+   connection_info, { .max_connections = 16, .on_change = wake } );
 ```
 
-The callback runs after the pool updates its counts and releases its locks.
+In the worker, use the [bounded maintenance pass](#application-managed-creation) above.
+The worker receives a `std::stop_token stop` and keeps copies of `pool`, `pending` and `wake`.
+Handle creation failures at the worker boundary. If you retry, apply a delay or a retry deadline even when a failure wakes the worker.
+
+```c++
+std::stop_callback wake_on_stop( stop, wake );
+while( true ) {
+   pending->store( false );
+   if( stop.stop_requested() ) {
+      break;
+   }
+   replenish( *pool, 4 );
+   pending->wait( false );
+}
+```
+
+Clear the flag **before** checking for shutdown and inspecting the pool. A change during the pass, including a successful addition, then causes another pass without sleeping.
+To shut down, request stop and join the worker. The stop callback wakes a waiting worker. If a maintenance pass is already in progress, shutdown waits for it to finish.
+
+The `on_change` callback runs after the pool updates its counts and releases its locks.
 It runs synchronously on the thread performing the operation, which can be the thread releasing the last shared pointer to a connection.
 Calls can overlap. Keep the callback thread-safe, short and nonblocking.
 It may inspect `statistics()` or `snapshot()`. Do not modify the same pool recursively from the callback.
@@ -399,13 +418,12 @@ Avoid capturing a shared pointer to the pool in its own callback.
 
 - Checkout, return, discard and successful addition trigger a notification.
 - Nonblocking creation or reset triggers a notification when the attempt starts with a reserved slot and another on checkout, failure or abandonment.
-- Failed creation also triggers a notification after releasing the reservations. Apply your retry deadline even when this wakes the worker.
+- Failed creation also triggers a notification after releasing the reservations.
 - An empty checkout attempt, a capacity refusal or a cleanup pass that retains every connection produces no notification by itself.
 - Changes within one operation can be combined. Other threads may already have changed the pool again when the callback runs.
 
 Treat each wakeup as a reason to check current state. Do not rely on notification counts or ordering.
 Time passing alone does not trigger a callback. For age-based replacement, arrange a timed wakeup as well, for example with a condition variable and a predicate protected by its mutex.
-The application controls startup, shutdown and retry scheduling.
 
 Maintenance notifications operate independently of logging. If the callback throws, the pool reports the exception through [`on_change_failed`](#pool-lifecycle-events) and preserves the original operation's result or exception.
 

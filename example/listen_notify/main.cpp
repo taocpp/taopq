@@ -1,0 +1,46 @@
+// Copyright (c) 2026 Daniel Frey and Dr. Colin Hirsch
+// Distributed under the Boost Software License, Version 1.0.
+// (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
+
+#include "../attempt.hpp"
+#include "../connection_info.hpp"
+
+#include <cstdlib>
+#include <exception>
+#include <iostream>
+#include <string>
+#include <string_view>
+
+#include <libpq-fe.h>
+
+#include <tao/pq.hpp>
+
+auto main() -> int
+try {
+   const auto info = connection_info();
+   bool ready = false;
+   const auto listener = tao::pq::connection::create( info );
+   const auto sender = tao::pq::connection::create( info );
+   const auto channel = "report_" + std::to_string( listener->backend_pid() );
+
+   listener->set_notification_handler( channel, [ &ready ]( const char* payload ) {
+      if( std::string_view( payload ) == "ready" ) {
+         ready = true;
+      }
+   } );
+   listener->listen( channel );
+   sender->notify( channel, "ready" );
+
+   const auto deadline = PQgetCurrentTimeUSec() + 5'000'000;
+   listener->dispatch_notifications();
+   while( !ready ) {
+      wait_for_socket( { listener->socket(), true, false }, deadline );
+      listener->read_and_dispatch_notifications();
+   }
+   std::cout << "Report ready\n";
+   return EXIT_SUCCESS;
+}
+catch( const std::exception& e ) {
+   std::cerr << e.what() << '\n';
+   return EXIT_FAILURE;
+}

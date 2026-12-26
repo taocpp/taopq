@@ -14,7 +14,9 @@ Use the [returned identifier](Statement.md#prepared-statements) to execute it. A
 `name` and `sql` each accept a [text argument](Statement.md#text-arguments). `id` accepts a name or `const prepared&`.
 The synchronous calls wait for a complete response. See [interrupted operations](Connection.md#interrupted-synchronous-operations) and [pending attempts](#nonblocking-prepared-statement-management).
 
-Prepared statements only last for the duration of a connection, and are bound to a connection, i.e. the set of prepared statements is independent for each connection.
+Each name must be unique among prepared statements on the current session.
+Preparing an existing name again, even with the same SQL, raises `tao::pq::duplicate_prepared_statement` (SQLSTATE `42P05`).
+Reuse the identifier or deallocate the old statement before preparing a replacement.
 
 Use `prepare()` to [register a statement](https://www.postgresql.org/docs/current/sql-prepare.html) on this session.
 
@@ -64,10 +66,12 @@ Executing a missing statement still throws `tao::pq::invalid_sql_statement_name`
 
 Call `describe()` on the connection that owns the statement to inspect its input types and output columns without executing it.
 Pass a prepared identifier or the exact statement name. As with [`deallocate()`](#prepared-statements), taoPQ borrows an identifier and copies a text name.
+This example releases the statement before inspecting the description to show that the result owns its metadata.
 
 ```c++
-const auto id = connection->prepare( "lookup", "SELECT $1::integer AS id, $2 AS label" );
+const auto id = connection->prepare( "labelled_id", "SELECT $1::integer AS id, $2 AS label" );
 const auto description = connection->describe( id );
+connection->deallocate( id );
 
 assert( description.parameters() == 2 );
 assert( description.parameter_type( 0 ) == tao::pq::oid::int4 );  // $1
@@ -107,7 +111,7 @@ Use the [example helpers](../example/attempt.hpp) to check the deadline before e
 
 ```c++
 check_deadline( deadline );
-const auto id = complete( connection->prepare_start( "lookup", "SELECT $1 AS id" ), deadline );
+const auto id = complete( connection->prepare_start( "echo_id", "SELECT $1 AS id" ), deadline );
 check_deadline( deadline );
 const auto description = complete( connection->describe_start( id ), deadline );
 description.expect_columns( 1 );

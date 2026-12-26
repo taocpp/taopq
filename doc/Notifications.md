@@ -80,6 +80,48 @@ These accessors are `noexcept`. Copy the text during delivery if you need it lat
 
 PostgreSQL provides a simple [interprocess communication mechanism➚](https://www.postgresql.org/docs/current/sql-notify.html) for a collection of applications accessing the same database.
 
+### Receiving a notification
+
+Use two connections to the same database. The listener registers a handler and subscribes before the sender publishes a message.
+An idle listener must process incoming data before its handler runs.
+
+To run the [complete example](../example/listen_notify/main.cpp), follow the [tutorial build instructions](Getting-Started.md#build-and-run) with target `taopq_example_listen_notify` and test name `listen_notify`.
+
+Both connections use the same connection string `info`. The example includes the listener's backend PID in the channel name so concurrent runs use different channels.
+The five-second deadline covers the wait for delivery. The [socket helper](../example/attempt.hpp) throws on timeout or a failed wait.
+
+<!-- source: example/listen_notify/main.cpp -->
+```c++
+bool ready = false;
+const auto listener = tao::pq::connection::create( info );
+const auto sender = tao::pq::connection::create( info );
+const auto channel = "report_" + std::to_string( listener->backend_pid() );
+
+listener->set_notification_handler( channel, [ &ready ]( const char* payload ) {
+   if( std::string_view( payload ) == "ready" ) {
+      ready = true;
+   }
+} );
+listener->listen( channel );
+sender->notify( channel, "ready" );
+
+const auto deadline = PQgetCurrentTimeUSec() + 5'000'000;
+listener->dispatch_notifications();
+while( !ready ) {
+   wait_for_socket( { listener->socket(), true, false }, deadline );
+   listener->read_and_dispatch_notifications();
+}
+```
+
+`dispatch_notifications()` delivers messages already buffered by libpq. If the expected message is still missing, wait for readability and call `read_and_dispatch_notifications()`.
+Readability alone does not establish that the expected message arrived. Check the flag after each dispatch and keep the original deadline.
+
+The handler runs synchronously during dispatch. Declaring `ready` before the listener keeps the flag alive until the listener releases the handler.
+The example closes both connections on scope exit. If you keep the listener, [unsubscribe and release the handler](#handling-messages) when finished.
+
+During queries, taoPQ [delivers notifications automatically](#asynchronous-notifications) and saves handler exceptions for later retrieval.
+Explicit dispatch propagates handler exceptions to the caller.
+
 ### Channel names
 
 Pass the channel name as text without SQL quoting. Names are case sensitive and may include spaces, punctuation, double quotes and non-ASCII characters.

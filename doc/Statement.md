@@ -29,13 +29,14 @@ It constrains the statement argument of `execute()`, transaction and pipeline `s
 * Only a [`tao::pq::prepared` identifier](#prepared-statements) selects prepared execution.
 
 The argument type determines how taoPQ sends the statement. Passing `id.name()` or a view of that name sends the text as ordinary SQL, even when a prepared statement with that name exists.
+For a single lookup, pass the SQL directly. For repeated lookups on one session, you can prepare it once and reuse the returned identifier.
+These are alternative ways to run the same query.
 
 ```c++
-using namespace tao::pq::literals;
+conn->execute( "SELECT name FROM users WHERE id = $1", 42 );
 
-conn->execute( "SELECT $1", 42 );
-conn->prepare( "lookup", "SELECT $1" );
-conn->execute( "lookup"_prepared, 42 );
+const auto by_id = conn->prepare( "user_by_id", "SELECT name FROM users WHERE id = $1" );
+conn->execute( by_id, 42 );
 ```
 
 taoPQ copies SQL supplied as a [string view](#string-views). It borrows other SQL text and prepared names for the duration of the call.
@@ -192,8 +193,7 @@ The functions return owning strings and have no connection or binding state. Sup
 
 ```c++
 const auto sql = "INSERT INTO users (name, age) VALUES (" + tao::pq::placeholders( 2 ) + ")";
-const auto insert = connection->prepare( "insert_user", sql );
-connection->execute( insert, "Morgan", 42 );
+connection->execute( sql, "Morgan", 42 );
 ```
 
 ## Dynamic parameters
@@ -405,7 +405,8 @@ Each call to `execute()` accepts a single SQL command, including when you pass z
 
 ## Prepared Statements
 
-**Strings always mean SQL.** To execute a prepared statement, pass its `prepared` identifier or a `_prepared` literal.
+**Strings always mean SQL.** Pass the identifier returned by `prepare()` to execute the statement.
+Prepare it once per session. To replace it, [deallocate the old statement](Prepared-Statements.md#prepared-statements) before reusing the name.
 Check [statement migration](Migration.md#statement-and-session-changes) when upgrading.
 
 ```c++
@@ -428,7 +429,7 @@ The return type of `name()` depends on the identifier.
 ```c++
 const auto& borrowed = insert_user.name();
 const auto copy = insert_user.name();
-const auto name = connection->prepare( "lookup", "SELECT $1" ).name();
+const auto name = tao::pq::prepared( "insert_user" ).name();
 ```
 
 Keep the identifier alive and unchanged while relying on a borrowed name. Calling `std::move(id).name()` consumes the name.
@@ -439,7 +440,8 @@ The identifier holds no connection or SQL text. Destroying it leaves the server-
 Execution resolves the name on the current connection, so the same identifier can refer to different statements in different sessions.
 After deallocation and preparation under the same name, an existing identifier refers to the new statement.
 
-If the statement already exists, construct an identifier explicitly or use the opt-in `_prepared` literal.
+If another part of the application already prepared the statement, construct an identifier explicitly or use the opt-in `_prepared` literal.
+For example, a [pool initializer](Connection-Pool.md#initializing-new-connections) can prepare the same statement on every session.
 Both forms validate the name at runtime and throw `std::invalid_argument` without including the supplied text in the diagnostic.
 The literal checks its entire range, including any embedded NUL. For example, `prepared( "bad\0name" )` and `"bad\0name"_prepared` both reject the embedded NUL.
 The constructor accepts [text arguments](#text-arguments) and validates the name before copying it or moving it from an rvalue `std::string`.

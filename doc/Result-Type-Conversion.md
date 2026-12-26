@@ -276,42 +276,45 @@ The following examples use C++23 `std::optional` operations. Include `<optional>
 Check for `__cpp_lib_optional >= 202110L` in `<version>` if you support multiple standard libraries.
 On older standard libraries, use `if` to test each optional and `value_or()` for a default value.
 
-For a lookup that returns zero or one row with a nullable column, use `optional<std::optional<T>>()`.
-The outer optional represents the row. The inner optional represents the column.
-With C++23 `transform()`, you can choose a label for SQL NULL separately from the label for a missing row.
+Use the [tutorial's temporary table](Getting-Started.md#insert-two-rows-together) on the same connection after committing the inserts.
+Try the lookup with `name` set to `"Ada"`, `"Grace"` and `"Morgan"`.
+The primary key guarantees at most one row. In `optional<std::optional<T>>()`, the outer optional represents the row and the inner optional represents the nullable city.
 
 ```c++
-using nickname = std::optional< std::string >;
-const auto rows = connection->execute( "SELECT $1 AS nickname", tao::pq::null );
-const auto user = rows.optional< nickname >();
-const auto label = user.transform( []( const nickname& name ) {
-   return name.value_or( "Anonymous" );
-} ).value_or( "Unknown user" );
+using city = std::optional< std::string >;
+const std::string name = "Grace";
+const auto reader = connection->execute(
+   "SELECT city FROM readers WHERE name = $1", name ).optional< city >();
 ```
 
-`transform()` calls the function only when the row exists. Here `label` is `"Anonymous"`.
-If your application treats a missing user and a NULL nickname alike, use `and_then()` on the same `user`.
-It returns the function's optional directly, without adding another layer.
+Use `transform()` to choose a label for an existing reader. The outer `value_or()` supplies the label for a missing reader.
 
 ```c++
-const auto name = user.and_then( []( const nickname& value ) { return value; } );
+const auto label = reader.transform( []( const city& value ) {
+   return value.value_or( "Unknown city" );
+} ).value_or( "Unknown reader" );
 ```
 
-| Query result | `label` | `name` |
-|---|---|---|
-| No row | `"Unknown user"` | `std::nullopt` |
-| One row with SQL NULL | `"Anonymous"` | `std::nullopt` |
-| One row with empty text | `""` | `""` |
-| One row with `Ada` | `"Ada"` | `"Ada"` |
+If both kinds of absence mean the same thing to the application, `and_then()` returns the inner optional directly.
+
+```c++
+const auto known_city = reader.and_then( []( const city& value ) { return value; } );
+```
+
+| `name` | Query result | `label` | `known_city` |
+|---|---|---|---|
+| `"Ada"` | One row with `London` | `"London"` | `"London"` |
+| `"Grace"` | One row with SQL NULL | `"Unknown city"` | `std::nullopt` |
+| `"Morgan"` | No row | `"Unknown reader"` | `std::nullopt` |
+
+An empty city string is a value. Both `label` and `known_city` would contain `""`.
 
 Use `or_else()` to compute a fallback only when an optional is empty.
-For a row with two nullable columns, this reads the given name only if the nickname is NULL.
+For example, if you already have a row with nullable columns `nickname` and `given_name`, read the given name only if the nickname is NULL.
 
 ```c++
-const auto rows = connection->execute( "SELECT $1 AS nickname, $2 AS given_name", tao::pq::null, "Ada" );
-const auto row = rows.at( 0 );
-const auto preferred = row.optional< std::string >( 0 )
-                          .or_else( [ & ] { return row.optional< std::string >( 1 ); } );  // "Ada"
+const auto preferred = row[ "nickname" ].optional< std::string >()
+                          .or_else( [ & ] { return row[ "given_name" ].optional< std::string >(); } );
 ```
 
 These operations do not catch exceptions. Row count, column count and conversion errors still propagate.

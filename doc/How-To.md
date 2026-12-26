@@ -34,6 +34,7 @@ For named fields, check [case and quoting](Result.md#basics). For a struct, [reg
 
 ## Recover from failure
 
+- **A duplicate should leave the existing row unchanged.** Use [a targeted `ON CONFLICT` clause](Getting-Started.md#ignoring-a-duplicate).
 - **One statement can fail inside a transaction.** [Create a savepoint first](Getting-Started.md#recover-from-an-expected-error). Catch the expected error and explicitly roll back the child before continuing through its parent.
 - **An operation throws.** [Choose the handler](Error-Handling.md#choosing-an-exception-handler). Inspect [diagnostics](Error-Handling.md#structured-diagnostics) and [what remains usable](Error-Handling.md#recovery-examples).
 - **Commit fails or the session closes.** [Determine the transaction outcome](Error-Handling.md#transaction-outcomes). Reconcile an unknown outcome before repeating a write.
@@ -53,7 +54,7 @@ For named fields, check [case and quoting](Result.md#basics). For a struct, [reg
 ## Observe a session
 
 - [Read server and TLS metadata](Session.md#connection-and-server-metadata) or [inspect connection readiness](Session.md#checking-status).
-- [Collect warnings](Notifications.md#server-notices-and-warnings) or [receive LISTEN/NOTIFY messages](Notifications.md#notification-framework). Decide who owns the [callback captures](Callbacks.md#callback-getter-ownership).
+- [Collect warnings](Notifications.md#server-notices-and-warnings) or [receive LISTEN/NOTIFY messages](Notifications.md#receiving-a-notification). Decide who owns the [callback captures](Callbacks.md#callback-getter-ownership).
 - [Redact parameters](Logging.md#logging-query-parameters) before enabling application logs. Check [native trace restrictions](Session.md#native-protocol-tracing) before recording protocol traffic.
 
 ---

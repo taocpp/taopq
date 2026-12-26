@@ -228,7 +228,7 @@ For a [stream](Transaction.md#streaming-query-results) or [pipeline](Pipeline.md
 
 ## Notifications and deadlines
 
-For an idle listening connection, process any buffered notifications with `dispatch_notifications()` before waiting.
+For an [idle listening connection](Notifications.md#receiving-a-notification), process any buffered notifications with `dispatch_notifications()` before waiting.
 On read readiness, call `read_and_dispatch_notifications()`, or call `consume_input()` followed by `dispatch_notifications()`.
 These explicit delivery calls propagate handler exceptions. During queries, `try_get_result()` uses [automatic delivery](Notifications.md#asynchronous-notifications) and saves handler failures separately.
 Callbacks, including logging and notice handlers, run synchronously. Keep them short and avoid blocking I/O.

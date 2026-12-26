@@ -13,9 +13,39 @@
 
 namespace
 {
+   void check_conversion_failure( const std::string& info )
+   {
+      for( const bool drain : { true, false } ) {
+         const auto connection = tao::pq::connection::create( info );
+         {
+            const auto tr = connection->direct();
+            tr->send( "SELECT $1 AS name", tao::pq::null );
+            tr->set_single_row_mode();
+            const auto row = tr->get_result();
+            try {
+               (void)row.as< std::string >();
+               TEST_FAILED;
+            }
+            catch( const tao::pq::conversion_error& ) {
+               // Only the final empty result is outstanding.
+               if( drain ) {
+                  TEST_ASSERT( tr->get_result().empty() );
+               }
+            }
+         }
+         if( drain ) {
+            TEST_ASSERT( connection->execute( "SELECT 1" ).as< int >() == 1 );
+         }
+         else {
+            TEST_ASSERT( !connection->is_open() );
+         }
+      }
+   }
+
    void run()
    {
       const auto connection_string = tao::pq::internal::test_database();
+      check_conversion_failure( connection_string );
 
       // open a connection to the database
       const auto conn = tao::pq::connection::create( connection_string );
