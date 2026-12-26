@@ -33,7 +33,7 @@ try {
    }
    return EXIT_SUCCESS;
 }
-catch( const std::exception& ) {
-   std::cerr << "Aggregate example failed.\n";
+catch( const std::exception& e ) {
+   std::cerr << e.what() << '\n';
    return EXIT_FAILURE;
 }

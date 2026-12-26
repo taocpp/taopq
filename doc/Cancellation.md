@@ -14,7 +14,7 @@ try {
    connection->execute( "SELECT pg_sleep($1)", 30 );
 }
 catch( const tao::pq::query_canceled& e ) {
-   // PostgreSQL reported SQLSTATE 57014.
+   std::cerr << "SQLSTATE " << e.sqlstate << ": " << e.what() << '\n';
 }
 ```
 

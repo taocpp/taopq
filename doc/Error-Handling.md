@@ -32,15 +32,30 @@ A handler for `tao::pq::error` covers the library exceptions above. Standard exc
 
 See [Recovery](#recovery) for what to do after catching an exception.
 
-**Choose what to log before handling failures.** Exception messages can contain SQL, connection details or the value that failed conversion.
-Use an application message and, for SQL errors, the SQLSTATE. Review and redact any additional [diagnostic fields](#structured-diagnostics).
+### Reporting errors
+
+Use `e.what()` to see why an operation failed. The [tutorial](Getting-Started.md) reports unexpected exceptions once, in the outer handler of `main()`.
+Handlers that only clean up and rethrow can leave reporting to the caller.
+
+**Review diagnostics before sharing output or writing production logs.** Messages can contain connection details, SQL or values such as the email address in a duplicate-key error.
+Omit or redact sensitive data.
+
+<!-- source: example/tutorial/main.cpp -->
+```c++
+catch( const std::exception& e ) {
+   std::cerr << e.what() << '\n';
+   return EXIT_FAILURE;
+}
+```
+
+Use the exception type, [SQLSTATE](#sqlstate) and [structured diagnostics](#structured-diagnostics) to decide how to respond. The wording of `what()` can vary by server and language.
 
 ## C++ source locations
 
 Every exception derived from `tao::pq::error` provides `location()`.
 It returns a `std::source_location` by value without allocating or changing the message returned by `what()`.
 
-Use the following output only for local debugging. File names can include build paths.
+When debugging, print the source location alongside the message. File names can include build paths.
 
 ```c++
 try {
@@ -49,7 +64,7 @@ try {
 catch( const tao::pq::error& e ) {
    const auto where = e.location();
    std::cerr << where.file_name() << ':' << where.line() << " in "
-             << where.function_name() << '\n';
+             << where.function_name() << ": " << e.what() << '\n';
    throw;
 }
 ```
@@ -140,12 +155,12 @@ For example, a function returning an integer ID can report the failure and prese
 try {
    return result.as< int >();
 }
-catch( const tao::pq::conversion_error& ) {
-   std::cerr << "Invalid integer or unexpected NULL.\n";
+catch( const tao::pq::conversion_error& e ) {
+   std::cerr << "Invalid ID. " << e.what() << '\n';
    throw;
 }
-catch( const tao::pq::result_error& ) {
-   std::cerr << "Expected one row and one column.\n";
+catch( const tao::pq::result_error& e ) {
+   std::cerr << "Expected one ID. " << e.what() << '\n';
    throw;
 }
 ```
@@ -202,6 +217,7 @@ try {
 catch( const tao::pq::unique_violation& e ) {
    if( e.diagnostics.table_name == "users" &&
        e.diagnostics.constraint_name == "users_email_key" ) {
+      // Avoid printing e.what() here. The duplicate key can include the email address.
       throw duplicate_email();
    }
    throw;
@@ -239,7 +255,7 @@ The two positions and `source_line` use `std::optional<std::size_t>`. Positions 
 Missing, malformed, zero or out-of-range numbers leave the corresponding field empty and preserve the original exception type.
 
 `e.what()` still returns the formatted libpq error message. Use `e.diagnostics.message_primary` for the primary message alone.
-Both the formatted message and individual fields can contain sensitive values or SQL fragments. Select and redact fields before logging them.
+Individual fields can contain the same [sensitive data as the formatted message](#reporting-errors).
 
 ### When diagnostics are available
 
@@ -386,7 +402,7 @@ try {
    tr->commit();
 }
 catch( const tao::pq::unique_violation& e ) {
-   std::cerr << "Commit rejected. SQLSTATE " << e.sqlstate << '\n';
+   std::cerr << "Commit rejected. SQLSTATE " << e.sqlstate << ": " << e.what() << '\n';
 }
 ```
 
@@ -401,8 +417,8 @@ connection->set_poll_callback( []( int, bool, int ) -> tao::pq::poll::status {
 try {
    tr->commit();
 }
-catch( const tao::pq::transaction_outcome_unknown& ) {
-   std::cerr << "Commit outcome unknown. Check the operation before retrying.\n";
+catch( const tao::pq::transaction_outcome_unknown& e ) {
+   std::cerr << e.what() << "\nCheck whether the transaction committed before retrying.\n";
    throw;  // The caller must reconcile the outcome.
 }
 ```
@@ -436,8 +452,8 @@ pl->sync();
 try {
    (void)pl->get_result();
 }
-catch( const tao::pq::division_by_zero& ) {
-   std::cerr << "First command failed\n";
+catch( const tao::pq::division_by_zero& e ) {
+   std::cerr << "First command failed. " << e.what() << '\n';
 }
 const auto second = pl->get_result();
 if( second.status() == tao::pq::result_status::pipeline_aborted ) {
@@ -525,25 +541,26 @@ A COMMIT error with a missing or malformed SQLSTATE leaves the outcome uncertain
 The same applies to SQLSTATE class `08` (connection exceptions) and `40003` (statement completion unknown).
 
 The original exception is nested. With [GCC on macOS](Installation.md#gcc-on-macos), inspecting the cause can terminate the process unless both taoPQ and the application use the workaround.
-Handle the uncertain outcome before inspecting a nested `timeout_reached`.
+Report the uncertain outcome first. The nested exception explains why confirmation failed, even when the cause is a timeout.
 
 ```c++
 try {
    tr->commit();
 }
 catch( const tao::pq::transaction_outcome_unknown& e ) {
+   std::cerr << e.what() << '\n';
    try {
       std::rethrow_if_nested( e );
    }
-   catch( const tao::pq::timeout_reached& ) {
-      std::cerr << "Timed out waiting for commit confirmation.\n";
-   }
    catch( const tao::pq::sql_error& cause ) {
-      std::cerr << "Commit outcome unknown. SQLSTATE " << cause.sqlstate << '\n';
+      std::cerr << "SQLSTATE " << cause.sqlstate << ": " << cause.what() << '\n';
+   }
+   catch( const std::exception& cause ) {
+      std::cerr << "Cause: " << cause.what() << '\n';
    }
    catch( ... ) {
-      // A custom polling callback can throw a non-standard exception.
-      std::cerr << "Commit outcome unknown.\n";
+      // A custom polling callback can throw a type without what().
+      std::cerr << "The nested exception does not derive from std::exception.\n";
    }
    throw;  // Preserve the uncertain outcome for the caller.
 }

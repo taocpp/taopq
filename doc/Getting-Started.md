@@ -8,7 +8,8 @@ On macOS, check the [GCC build instructions](Installation.md#gcc-on-macos) first
 
 ## Build and run
 
-Use a dedicated database where your role can create temporary tables. The example uses the default local connection settings for the host, port and user. The example uses one connection and leaves no permanent tables.
+Use a dedicated database where your role can create temporary tables. The tutorial uses one connection with the default local host, port and user. It leaves no permanent tables.
+It prints exception messages to help you diagnose failures. [Check for sensitive data](Error-Handling.md#reporting-errors) before sharing the output.
 Run these commands from a taoPQ checkout. Skip `createdb` if you already have a suitable database and change the connection string accordingly.
 
 ```sh
@@ -24,7 +25,6 @@ Include `<tao/pq.hpp>`. Replace the example's [`connection_info()` helper](../ex
 Keep credentials out of source code and logs.
 
 The following excerpts form the body of the [tested program](../example/tutorial/main.cpp).
-Its outer exception handler returns failure without printing potentially sensitive diagnostics.
 
 ## Bind a value
 
@@ -68,15 +68,19 @@ The next insert deliberately violates the primary key. Put it in a savepoint so 
 const auto child = tr->subtransaction();
 try {
    child->execute( insert, "Ada", "Paris" );
+   std::cerr << "Unexpectedly accepted a duplicate name.\n";
    return EXIT_FAILURE;
 }
-catch( const tao::pq::unique_violation& ) {
+catch( const tao::pq::unique_violation& e ) {
    child->rollback();
+   std::clog << "Expected duplicate name. " << e.what() << '\n';
 }
 tr->commit();
 ```
 
-The example treats an unexpected success as a failed test. On the expected error, `rollback()` restores the parent transaction.
+On the expected error, `rollback()` restores the parent transaction. The tutorial prints PostgreSQL's message so you can see which key conflicted.
+In this example, the detail can include `(name)=(Ada)`. A real application can handle an expected duplicate without logging the name.
+The tutorial fails if PostgreSQL accepts the duplicate.
 `commit()` makes the first two inserts visible in this session's temporary table.
 For an unexpected error, consult the [outcome table](Error-Handling.md#transaction-outcomes) before retrying any write.
 
@@ -95,7 +99,8 @@ for( const auto& row : rows ) {
 
 `name` is a `std::string_view` borrowing from `rows`. Keep the result alive and unchanged while using it.
 `city` owns a string when the column has a value. An empty optional means SQL NULL.
-The query orders the output by name.
+The query orders the output by name. Standard output contains the greeting and the two saved rows.
+The diagnostic for the expected duplicate goes to standard error. Its wording depends on the server.
 
 ```text
 Hello, Ada

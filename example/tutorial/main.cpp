@@ -24,10 +24,12 @@ try {
    const auto child = tr->subtransaction();
    try {
       child->execute( insert, "Ada", "Paris" );
+      std::cerr << "Unexpectedly accepted a duplicate name.\n";
       return EXIT_FAILURE;
    }
-   catch( const tao::pq::unique_violation& ) {
+   catch( const tao::pq::unique_violation& e ) {
       child->rollback();
+      std::clog << "Expected duplicate name. " << e.what() << '\n';
    }
    tr->commit();
 
@@ -40,7 +42,7 @@ try {
    }
    return EXIT_SUCCESS;
 }
-catch( const std::exception& ) {
-   std::cerr << "Tutorial failed. Check the connection settings and database permissions.\n";
+catch( const std::exception& e ) {
+   std::cerr << e.what() << '\n';
    return EXIT_FAILURE;
 }

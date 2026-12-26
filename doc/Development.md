@@ -64,7 +64,7 @@ The `ubsan` preset enables `TAOPQ_TEST_UBSAN` to verify that sanitizer errors te
 If many tests fail immediately, read the first error with `ctest --preset dev -L integration -V --stop-on-failure`.
 For `missing "=" after "taopq_test_db"`, the value is a bare database name.
 Use a connection string in the shell that starts CTest. The example below assumes an existing, dedicated UTF-8 test database.
-Keep connection strings out of logs.
+Keep connection strings out of logs. [Review diagnostics](Error-Handling.md#reporting-errors) before sharing test output.
 
 ```sh
 export TAOPQ_TEST_DATABASE='dbname=taopq_test_db'

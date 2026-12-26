@@ -97,8 +97,8 @@ auto main() -> int
       std::cout << written << " rows written, " << read << " rows read\n";
       return written == 100000 && written == read ? EXIT_SUCCESS : EXIT_FAILURE;
    }
-   catch( const std::exception& ) {
-      std::cerr << "Nonblocking COPY example failed.\n";
+   catch( const std::exception& e ) {
+      std::cerr << e.what() << '\n';
       return EXIT_FAILURE;
    }
 }

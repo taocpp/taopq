@@ -237,9 +237,13 @@ allowing justified trade-offs and avoiding disproportionate costs.
   callbacks can throw. Show how to recover or release the connection.
 - Distinguish socket waits from deadlines for the entire operation. Check
   deadlines before submitting work and while processing buffered data.
-- Keep raw exception messages, field values and notification payloads
-  out of example logs. Warn readers before showing potentially sensitive
-  output intended only for local debugging.
+- Use realistic examples. Simplify setup to focus on the lesson and
+  explain where application code would differ.
+- When reporting an exception, normally print `e.what()` so readers can
+  diagnose failures. Avoid reporting the same error at every layer.
+  Warn readers before sharing diagnostics or logging them in production.
+  If a message is likely to expose sensitive data, omit it and explain
+  why in a code comment.
 
 ## Compatibility
 

@@ -247,11 +247,11 @@ try {
    const auto conn = tao::pq::connection::create( info );
    conn->execute( "SELECT 1" );
 }
-catch( const tao::pq::connection_error& ) {
-   std::cerr << "Connection failed\n";
+catch( const tao::pq::connection_error& e ) {
+   std::cerr << e.what() << '\n';
 }
 catch( const tao::pq::sql_error& e ) {
-   std::cerr << e.sqlstate << '\n';
+   std::cerr << "SQLSTATE " << e.sqlstate << ": " << e.what() << '\n';
 }
 ```
 
