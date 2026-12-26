@@ -16,6 +16,7 @@
 #include <map>
 #include <memory_resource>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <span>
 #include <string>
@@ -497,6 +498,12 @@ struct tao::pq::result_traits< std::optional< example::nullable_immovable > >
    {
       return std::optional< example::nullable_immovable >( std::in_place );
    }
+};
+
+template<>
+struct tao::pq::result_traits< const example::immovable >
+{
+   static auto from( const char* ) -> const example::immovable;
 };
 
 template<>
@@ -1001,12 +1008,31 @@ static_assert( check_custom_optional< const example::immovable&, false >() );
 #endif
 
 template< typename T >
+consteval auto check_iteration_type() -> bool
+{
+   using query = decltype( std::declval< const tao::pq::result& >().iter< T >() );
+   using copy = decltype( std::declval< tao::pq::table_reader& >().iter< T >() );
+   static_assert( std::ranges::random_access_range< const query > );
+   static_assert( std::ranges::input_range< const copy > && !std::ranges::forward_range< copy > );
+   static_assert( std::same_as< std::ranges::range_reference_t< const query >, T > );
+   static_assert( std::same_as< std::ranges::range_reference_t< const copy >, T > );
+   static_assert( std::same_as< decltype( std::declval< const query& >()[ 0 ] ), T > );
+   static_assert( std::same_as< std::ranges::range_value_t< query >, std::remove_cvref_t< T > > );
+   static_assert( std::same_as< std::ranges::range_value_t< copy >, std::remove_cvref_t< T > > );
+   return true;
+}
+
+static_assert( check_iteration_type< example::immovable >() );
+static_assert( check_iteration_type< const example::immovable >() );
+static_assert( check_iteration_type< example::immovable& >() );
+static_assert( check_iteration_type< const example::immovable& >() );
+static_assert( check_iteration_type< example::immovable&& >() );
+
+template< typename T >
 consteval auto check_immovable() -> bool
 {
    using namespace tao::pq;
-   static_assert( requires( const result& r ) { r.iter< T >(); } );
    static_assert( !requires( const result& r ) { r.iter< int, T >(); } );
-   static_assert( requires( table_reader& reader ) { reader.iter< T >(); } );
    static_assert( !requires( table_reader& reader ) { reader.iter< int, T >(); } );
    static_assert( !requires( const field& f ) { f.optional< T >(); } );
    static_assert( !requires( const table_field& f ) { f.optional< T >(); } );

@@ -187,6 +187,12 @@ static_assert( !tao::pq::self_contained_result_type< std::pair< int, std::string
 
 ### References in result types
 
+A custom `result_traits<T>` can return a reference when `T` itself is a reference type.
+Register the exact type you request, such as `const widget&`. Registering `widget` alone does not provide that conversion.
+Both `as<T>()` and [typed iteration](Result.md#custom-conversions-returning-references) preserve the reference.
+The referenced object must remain alive throughout use. Never return a reference to a temporary argument or to the row slice passed to the conversion.
+For references into a [query result](Result.md#copying-moving-and-assigning-results) or the [current COPY row](Bulk-Transfer.md#typed-copy-iteration), follow the same lifetime rules as for borrowed text.
+
 The built-in conversions for pairs, tuples and [registered aggregates](Aggregate-Support.md) reject reference elements and members at compile time.
 This includes `T&`, `const T&` and `T&&`, even when the query result stays alive.
 For example, converting a field to `std::string` creates a temporary string. A reference to it would dangle as soon as the conversion returns.

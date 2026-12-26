@@ -183,7 +183,7 @@ namespace tao::pq
       [[nodiscard]] auto iter() const&
       {
          internal::check_columns< T >( m_columns, "result" );
-         return std::views::transform( *this, []( const row& r ) { return r.as< T >(); } );
+         return std::views::transform( *this, []( const row& r ) -> T { return r.as< T >(); } );
       }
 
       template< internal::result_element T, internal::result_element U, internal::result_element... Ts >

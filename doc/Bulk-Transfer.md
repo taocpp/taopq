@@ -192,11 +192,12 @@ The returned transform view is a single-pass input range. Keep the reader alive 
 A range-based loop keeps the temporary view alive through the loop.
 
 * Each call to `begin()` and each increment fetches the next unread row and can block or throw. All views share the same stream.
-* Dereferencing calls `table_row::as<T>()` and returns the converted object by value. Repeated dereferencing repeats conversion.
+* Dereferencing returns exactly what `table_row::as<T>()` returns, including [references and qualifiers](Result.md#custom-conversions-returning-references). Repeated dereferencing repeats conversion.
   If conversion throws, the exception propagates and the parsed row remains available. Inspect it with `reader.row()`, retry conversion or advance. See [recovering from read errors](#recovering-from-read-errors).
 * Reaching the end completes COPY. Breaking out of the loop or destroying the view leaves the reader where it is. [Finish the transfer](#finishing-a-transfer) before reusing the connection.
 
-**Borrowed values expire on the next read, cancellation or reader destruction.** This includes views inside tuples and custom types.
+**References and views into the current COPY row expire on the next read, cancellation or reader destruction.** This includes views inside tuples and custom types.
+References to independently owned objects follow the lifetime of those objects.
 Collecting `reader.iter<std::string_view>()` with `std::ranges::to<std::vector>()` leaves expired views.
 Use `reader.vector<std::string>()` to retain the strings or `reader.iter<std::string>()` to transform owning values before collection.
 

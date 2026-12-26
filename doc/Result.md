@@ -483,7 +483,7 @@ Use `std::ranges::distance` or subtract iterators for constant-time distances, a
 
 ### Typed iteration
 
-Use `iter<T>()` to read each row as a value of type `T`. With two or more types, `iter<T, U, ...>()` is shorthand for `iter<std::tuple<T, U, ...>>()`.
+Use `iter<T>()` to convert each row to `T` on demand. With two or more types, `iter<T, U, ...>()` is shorthand for `iter<std::tuple<T, U, ...>>()`.
 For example, `rows.iter< const int, std::string >()` yields `std::tuple< const int, std::string >` values.
 With a single type, `T` itself must be a result type. Use `iter<int>()` for integers or `iter<std::tuple<const int>>()` for one-element tuples with a const member.
 For a blocking COPY stream, [`table_reader::iter()`](Bulk-Transfer.md#typed-copy-iteration) uses the same syntax. Starting or advancing that view reads from the stream and can block.
@@ -495,7 +495,7 @@ for( const auto& [ id, name, age ] : rows.iter< int, std::string_view, std::opti
 }
 ```
 
-Each dereference uses [`row::as<T>()`](#row-data-conversion) and returns the converted value by value.
+Dereferencing and indexing return exactly what [`row::as<T>()`](#row-data-conversion) returns, including references and top-level `const` or `volatile` on class values.
 You can use a scalar, a pair, a tuple, an enabled aggregate or a type with custom [result traits](Result-Type-Conversion.md).
 Each type can consume multiple columns. For example, if `user` consumes the first two columns, `rows.iter< user, std::optional< int > >()` produces a tuple containing a user and their optional age.
 
@@ -515,7 +515,7 @@ for( const int id : ids | std::views::reverse | std::views::take( 10 ) ) {
 }
 ```
 
-**Lifetime.** The view borrows the original result. Keep that result alive and unchanged for the view and for any borrowed values such as `std::string_view`.
+**Lifetime.** The view borrows the original result. Keep that result alive and unchanged for the view and for values that borrow its storage, such as `std::string_view`.
 Calling `iter()` on a temporary result is rejected even for `int`, since the view needs the result later.
 Keep the view itself alive while using its iterators. A range-based loop keeps a temporary view alive through the loop.
 
@@ -537,6 +537,25 @@ const int one = numbers.front();    // The original range is still available.
 ```
 
 Use [`vector<T>()`](#container-conversions) to convert and store all values at once. Choose an owning type such as `std::string` if the values must outlive the result.
+
+#### Custom conversions returning references
+
+If you register a [reference result type](Result-Type-Conversion.md#references-in-result-types), both `result::iter<T>()` and [`table_reader::iter<T>()`](Bulk-Transfer.md#typed-copy-iteration) yield the original reference.
+For example, suppose `tao::pq::result_traits<const widget&>` uses the ID in each row to look up a widget in an application registry.
+Keep the referenced widgets alive at stable addresses while using the references. This example uses `<concepts>`, `<ranges>` and `<iostream>`.
+
+```c++
+const auto widgets = rows.iter< const widget& >();
+static_assert( std::same_as< std::ranges::range_reference_t< decltype( widgets ) >, const widget& > );
+static_assert( std::same_as< std::ranges::range_value_t< decltype( widgets ) >, widget > );
+
+for( const auto& item : widgets ) {
+   std::cout << item.name << '\n';
+}
+```
+
+**Migration.** Earlier versions copied or moved the referenced object on dereference. A mutable reference now lets you modify the original object, and moving from an rvalue reference can consume it.
+If you relied on a copy, use `for( auto item : widgets )` for a copyable widget. The view does not cache the conversion or extend the object's lifetime.
 
 ### Collecting a view with `std::ranges::to`
 

@@ -46,6 +46,16 @@ namespace example
 template<>
 inline constexpr bool tao::pq::is_aggregate< example::user > = true;
 
+// Borrow the first character directly from the field's text.
+template<>
+struct tao::pq::result_traits< const char& >
+{
+   static auto from( const char* text ) -> const char&
+   {
+      return *text;
+   }
+};
+
 template<>
 struct tao::pq::result_traits< example::counted >
 {
@@ -252,6 +262,24 @@ namespace
       TEST_ASSERT( values[ 2 ] == 3 && values.end() - values.begin() == 5 );
       auto even = values | std::views::reverse | std::views::filter( []( const int n ) { return n % 2 == 0; } );
       TEST_ASSERT( std::ranges::equal( even, std::array{ 4, 2 } ) );
+   }
+
+   void check_reference_identity( pq::connection& c )
+   {
+      const auto rows = c.execute( "VALUES ('Ada'), ('Grace') ORDER BY 1" );
+      const auto initials = rows.iter< const char& >();
+      const auto& first = *initials.begin();
+      const auto& second = initials[ 1 ];
+      TEST_ASSERT( &first == rows.get( 0, 0 ) );
+      TEST_ASSERT( &second == rows.get( 1, 0 ) );
+
+      pq::table_reader reader( c.direct(), "COPY (VALUES ('Ada'), ('Grace') ORDER BY 1) TO STDOUT" );
+      std::size_t count = 0;
+      for( const auto& initial : reader.iter< const char& >() ) {
+         TEST_ASSERT( &initial == reader.row().get( 0 ) );
+         ++count;
+      }
+      TEST_ASSERT( count == rows.size() );
    }
 
    void check_lazy_conversion( pq::connection& c )
@@ -463,6 +491,7 @@ namespace
    {
       const auto c = pq::connection::create( pq::internal::test_database() );
       check_typed_views( *c );
+      check_reference_identity( *c );
       check_lazy_conversion( *c );
       check_typed_copy( *c );
       check_copy_views( *c );

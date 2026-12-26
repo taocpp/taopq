@@ -182,7 +182,7 @@ namespace tao::pq
       {
          check_text_format();
          internal::check_columns< T >( m_columns, "table_reader" );
-         return std::views::transform( *this, []( const table_row& r ) { return r.as< T >(); } );
+         return std::views::transform( *this, []( const table_row& r ) -> T { return r.as< T >(); } );
       }
 
       template< internal::result_element T, internal::result_element U, internal::result_element... Ts >
