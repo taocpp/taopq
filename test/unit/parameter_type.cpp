@@ -326,6 +326,14 @@ static_assert( tao::pq::parameter_type< std::set< std::vector< double > > > );
 // aggregate
 namespace example
 {
+   struct flags
+   {
+      int id;
+      unsigned int mode : 3;
+      const std::string& name;
+      mutable signed int offset : 5;
+   };
+
    struct references
    {
       int& id;
@@ -374,6 +382,9 @@ namespace example
 
 template<>
 inline constexpr bool tao::pq::is_aggregate< example::user > = true;
+
+template<>
+inline constexpr bool tao::pq::is_aggregate_parameter< example::flags > = true;
 
 template<>
 inline constexpr bool tao::pq::is_aggregate< example::references > = true;
@@ -997,6 +1008,21 @@ auto main() -> int
 
    check_text_encoding();
    check_array_ranges();
+   {
+      const std::string name = "test";
+      example::flags input{ 42, 7, name, -12 };
+      const auto members = tao::pq::internal::tie_aggregate( input );
+      static_assert( std::same_as< decltype( members ), const std::tuple< const int&, unsigned int, const std::string&, int > > );
+      const tao::pq::parameter_traits< example::flags > traits( input );
+      input.mode = 0;
+      input.offset = 0;
+      TEST_ASSERT( &std::get< 0 >( members ) == &input.id );
+      TEST_ASSERT( std::get< 1 >( members ) == 7 );
+      TEST_ASSERT( &std::get< 2 >( members ) == &name );
+      TEST_ASSERT( std::get< 3 >( members ) == -12 );
+      TEST_ASSERT( traits.value< 1 >() == std::string_view( "7" ) );
+      TEST_ASSERT( traits.value< 3 >() == std::string_view( "-12" ) );
+   }
    check_composite_traits();
    check_composite_metadata();
    check_range_binding();

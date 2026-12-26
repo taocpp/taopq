@@ -25,7 +25,21 @@ namespace tao::pq::internal
    template< typename... Ts >
    using aggregate_types = aggregate_members< std::remove_cv_t< Ts >... >;
 
+   // sizeof rejects bit-fields without invoking an overloaded operator&.
+   // Incomplete types can also fail this check, but cannot be bit-fields.
+   template< typename T, bool HasSize >
+   using aggregate_parameter = std::conditional_t< HasSize || !std::is_scalar_v< T >, T&, std::remove_cv_t< T > >;
+
+   template< typename... Ts >
+   constexpr auto capture_aggregate( Ts&&... values ) noexcept -> std::tuple< Ts... >
+   {
+      return std::tuple< Ts... >( values... );
+   }
+
    // clang-format off
+
+// Cast bit-fields to values before binding any references, including for mutable members.
+#define TAO_PQ_CAPTURE( X ) static_cast< aggregate_parameter< decltype( X ), requires { sizeof( X ); } > >( X )
 
 #if ( __cpp_structured_bindings >= 202400L ) && ( __cplusplus >= 202400L )
 
@@ -38,7 +52,7 @@ namespace tao::pq::internal
          return aggregate_types< decltype( values )... >{};
       }
       else {
-         return std::tie( values... );
+         return capture_aggregate( TAO_PQ_CAPTURE( values )... );
       }
    }
 
@@ -122,7 +136,7 @@ namespace tao::pq::internal
          return aggregate_types< TAO_PQ_MEMBERS( decltype, T, U ) >{};     \
       }                                                                    \
       else {                                                               \
-         return std::tie( TAO_PQ_MEMBERS( TAO_PQ_NAME, T, U ) );           \
+         return capture_aggregate( TAO_PQ_MEMBERS( TAO_PQ_CAPTURE, T, U ) ); \
       }                                                                    \
    }
 
@@ -180,9 +194,11 @@ namespace tao::pq::internal
 #undef TAO_PQ_1
 #undef TAO_PQ_NAME
 
-   // clang-format on
-
 #endif
+
+#undef TAO_PQ_CAPTURE
+
+   // clang-format on
 
    template< typename T >
    constexpr auto tie_aggregate( const T& value ) noexcept
