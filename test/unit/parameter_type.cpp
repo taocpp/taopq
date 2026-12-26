@@ -357,6 +357,54 @@ namespace example
       const std::string& name;
    };
 
+   template< typename T, typename Id = int >
+   struct record
+   {
+      Id id;
+      T value;
+   };
+
+   struct buffers
+   {
+      char first[ 4 ];
+      int& id;
+      const char second[ 8 ];
+      std::tuple< int&, const std::string& > details;
+      unsigned int mode : 3;
+      char last[ 4 ];
+   };
+
+   struct default_reference
+   {
+      static inline int default_id;
+      int& id = default_id;
+      char label[ 128 ];
+   };
+
+   struct immovable
+   {
+      explicit immovable( int );
+      immovable( const immovable& ) = delete;
+      immovable( immovable&& ) = delete;
+
+      [[nodiscard]] auto to_taopq() const -> int;
+   };
+
+   struct wide_record
+   {
+      int a0, a1, a2, a3, a4, a5, a6, a7, a8, a9;
+      int b0, b1, b2, b3, b4, b5, b6, b7, b8, b9;
+      int c0, c1, c2, c3, c4, c5, c6, c7, c8, c9;
+      int d0, d1, d2, d3, d4, d5, d6, d7, d8, d9;
+      int e0, e1, e2, e3, e4, e5, e6, e7, e8, e9;
+      int f0, f1, f2, f3, f4, f5, f6, f7, f8, f9;
+      int g0, g1, g2, g3, g4, g5, g6, g7, g8, g9;
+      int h0, h1, h2, h3, h4, h5, h6, h7, h8, h9;
+      int i0, i1, i2, i3, i4, i5, i6, i7, i8, i9;
+      int j0, j1, j2, j3, j4, j5, j6, j7;
+      char label[ 128 ];
+   };
+
    struct user
    {
       std::string name;
@@ -403,6 +451,15 @@ inline constexpr bool tao::pq::is_aggregate< example::user > = true;
 template<>
 inline constexpr bool tao::pq::is_aggregate< example::references > = true;
 
+template< typename T, typename Id >
+inline constexpr bool tao::pq::is_aggregate< example::record< T, Id > > = true;
+
+template<>
+inline constexpr bool tao::pq::is_aggregate< example::buffers > = true;
+
+template<>
+inline constexpr bool tao::pq::is_aggregate_parameter< example::default_reference > = true;
+
 template<>
 inline constexpr bool tao::pq::is_aggregate_parameter< example::invalid_aggregate > = true;
 
@@ -414,6 +471,17 @@ struct tao::pq::bind< example::invalid_binding >
 
 static_assert( tao::pq::parameter_type< example::references > );
 static_assert( !tao::pq::result_type< example::references > );
+static_assert( tao::pq::parameter_type< example::record< char[ 8 ] >& > );
+static_assert( !tao::pq::result_type< example::record< char[ 8 ] > > );
+static_assert( tao::pq::parameter_traits< example::record< char[ 4096 ] > >::columns == 2 );
+static_assert( tao::pq::parameter_traits< example::record< const char[ 8 ] > >::columns == 2 );
+static_assert( !tao::pq::parameter_type< example::record< int[ 4 ] > > );
+static_assert( !tao::pq::result_type< example::record< int[ 4 ] > > );
+static_assert( tao::pq::parameter_traits< example::record< example::buffers > >::columns == 8 );
+static_assert( !tao::pq::result_type< example::buffers > );
+static_assert( tao::pq::parameter_traits< example::default_reference >::columns == 2 );
+static_assert( tao::pq::parameter_traits< example::record< char[ 8 ], example::immovable > >::columns == 2 );
+static_assert( std::tuple_size_v< decltype( tao::pq::internal::tie_aggregate( std::declval< const example::wide_record& >() ) ) > == 99 );
 static_assert( tao::pq::parameter_type< example::user > );
 static_assert( !tao::pq::parameter_type< example::user2 > );  // not registered
 static_assert( !tao::pq::parameter_type< std::optional< example::user2 > > );
@@ -1067,6 +1135,21 @@ auto main() -> int
 
    check_text_encoding();
    check_array_ranges();
+   {
+      int id = 42;
+      const std::string name = "test";
+      example::buffers input{ "a", id, "1234567", { id, name }, 5, "bc" };
+      using traits = tao::pq::parameter_traits< example::buffers >;
+      const traits values( input );
+      TEST_ASSERT( values.value< 0 >() == input.first );
+      TEST_ASSERT( values.value< 1 >() == std::string_view( "42" ) );
+      TEST_ASSERT( values.value< 2 >() == input.second );
+      TEST_ASSERT( values.value< 3 >() == std::string_view( "42" ) );
+      TEST_ASSERT( values.value< 4 >() == name );
+      TEST_ASSERT( values.value< 5 >() == std::string_view( "5" ) );
+      TEST_ASSERT( values.value< 6 >() == input.last );
+      TEST_THROWS( (void)traits( std::as_const( input ) ) );
+   }
    {
       const std::string name = "test";
       example::flags input{ 42, 7, name, -12 };

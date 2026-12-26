@@ -31,6 +31,12 @@ namespace
       std::optional< buffers > names;
    };
 
+   struct label_row
+   {
+      int id;
+      char label[ 8 ];
+   };
+
    template< typename T >
    struct member_text
    {
@@ -51,6 +57,9 @@ namespace
 
 template<>
 inline constexpr bool tao::pq::is_aggregate_parameter< buffer_row > = true;
+
+template<>
+inline constexpr bool tao::pq::is_aggregate_parameter< label_row > = true;
 
 template< typename T >
 struct tao::pq::bind< bound_text< T > >
@@ -405,6 +414,29 @@ namespace
       tr->rollback();
    }
 
+   void check_aggregate_buffer( connection& conn )
+   {
+      const auto tr = conn.transaction();
+      const auto sql = "SELECT $1::integer = 42 AND $2::text = 'abc'";
+      label_row row{ 42, "abc" };
+      row.label[ 7 ] = 'x';
+      TEST_ASSERT( tr->execute( sql, row ).as< bool >() );
+      check_invalid( [ & ] { tr->execute( sql, std::as_const( row ) ); } );
+
+      parameter< 2 > params( row );
+      row.label[ 0 ] = 'z';
+      check_invalid( [ & ] { params.reset( std::as_const( row ) ); } );
+      TEST_ASSERT( tr->execute( sql, params ).as< bool >() );
+
+      tr->execute( "CREATE TEMP TABLE label_copy (id integer, label text)" );
+      table_writer writer( tr, "COPY label_copy FROM STDIN" );
+      check_invalid( [ & ] { writer.insert( label_row{ 1, { 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h' } } ); } );
+      writer.insert( row );
+      TEST_ASSERT( writer.commit() == 1 );
+      TEST_ASSERT( tr->execute( "SELECT id = 42 AND label = 'zbc' FROM label_copy" ).as< bool >() );
+      tr->rollback();
+   }
+
    void check_prepared_names( connection& conn )
    {
       char buffer[ 16 ] = "prefix";
@@ -619,6 +651,7 @@ namespace
       check_forwarding( *conn );
       check_character_parameters( *conn );
       check_composite_buffers( *conn );
+      check_aggregate_buffer( *conn );
       check_prepared_names( *conn );
       check_aliased_prepare( *conn );
       check_pipeline( *conn );

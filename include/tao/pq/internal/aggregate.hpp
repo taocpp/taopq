@@ -88,17 +88,106 @@ namespace tao::pq::internal
       return requires { T{ indexed_convert_to_any< Is >{}... }; };
    }( std::make_index_sequence< N >() );
 
-   template< typename T, std::size_t N = 1 >
-   consteval auto count_aggregate_args() -> std::size_t
+   template< typename T, std::size_t N >
+   concept direct_aggregate_args = []< std::size_t... Is >( std::index_sequence< Is... > ) {
+      return requires { T( indexed_convert_to_any< Is >{}... ); };
+   }( std::make_index_sequence< N >() );
+
+   // Brace elision lets a built-in array consume multiple initializers.
+   // Replace one initializer with {} to consume the whole member. The
+   // number of remaining initializers tells us where the next member starts.
+   template< typename T, std::size_t Before, std::size_t After >
+   concept check_aggregate_member = []< std::size_t... L, std::size_t... R >( std::index_sequence< L... >, std::index_sequence< R... > ) {
+      return requires { T{ indexed_convert_to_any< L >{}..., {}, indexed_convert_to_any< R >{}... }; };
+   }( std::make_index_sequence< Before >(), std::make_index_sequence< After >() );
+
+   // A required trailing member can make only one length valid. Search
+   // in order, splitting the range to keep template depth logarithmic.
+   template< std::size_t First, std::size_t Last, typename Test >
+   consteval auto first_aggregate_match( Test test ) -> std::size_t
    {
-      if constexpr( N > 99 ) {
-         return 0;
-      }
-      else if constexpr( check_aggregate_args< T, N > && !check_aggregate_args< T, N + 1 > ) {
-         return N;
+      if constexpr( First == Last ) {
+         return test.template operator()< First >() ? First : 0;
       }
       else {
-         return count_aggregate_args< T, N + 1 >();
+         constexpr auto mid = First + ( Last - First ) / 2;
+         constexpr auto found = first_aggregate_match< First, mid >( test );
+         if constexpr( found != 0 ) {
+            return found;
+         }
+         else {
+            return first_aggregate_match< mid + 1, Last >( test );
+         }
+      }
+   }
+
+   template< typename T, std::size_t End, std::size_t I = 0, std::size_t Count = 0 >
+   consteval auto count_aggregate_members() -> std::size_t
+   {
+      if constexpr( I == End ) {
+         return Count;
+      }
+      else if constexpr( Count == 99 ) {
+         return 0;
+      }
+      else {
+         constexpr auto next = first_aggregate_match< I + 1, End >( []< std::size_t J > { return check_aggregate_member< T, I, End - J >; } );
+         // A reference or another member that cannot accept {} takes one slot.
+         return count_aggregate_members< T, End, next ? next : I + 1, Count + 1 >();
+      }
+   }
+
+   // Parenthesized aggregate initialization does not elide braces. A single
+   // explicit {} can therefore skip even a very large array between references.
+   template< typename T, std::size_t Before, std::size_t After >
+   concept complete_aggregate = []< std::size_t... L, std::size_t... R >( std::index_sequence< L... >, std::index_sequence< R... > ) {
+      constexpr bool fits = requires { T( indexed_convert_to_any< L >{}..., {}, indexed_convert_to_any< R >{}... ); };
+      constexpr bool more = requires { T( indexed_convert_to_any< L >{}..., {}, indexed_convert_to_any< R >{}..., {} ); };
+      constexpr bool more_with_value = requires { T( indexed_convert_to_any< L >{}..., {}, indexed_convert_to_any< R >{}..., convert_to_any{} ); };
+      return fits && !more && !more_with_value;
+   }( std::make_index_sequence< Before >(), std::make_index_sequence< After >() );
+
+   // Try one position per flat probe to avoid a quadratic search. Visit
+   // (before, after) in order (0,1), (1,0), (0,2), (1,1), (2,0), ...
+   // Skip (0,0) because T({}) can also invoke the copy constructor.
+   consteval auto aggregate_position( std::size_t n ) -> std::pair< std::size_t, std::size_t >
+   {
+      std::size_t size = 2;
+      while( n > size ) {
+         n -= size++;
+      }
+      return { n - 1, size - n };
+   }
+
+   template< typename T, std::size_t N >
+   inline constexpr std::size_t direct_aggregate_size = [] {
+      constexpr auto p = aggregate_position( N );
+      if constexpr( p.first + p.second < 99 && complete_aggregate< T, p.first, p.second > ) {
+         return p.first + 1 + p.second;
+      }
+      return std::size_t( 0 );
+   }();
+
+   template< typename T >
+   consteval auto count_aggregate_args() -> std::size_t
+   {
+      // Allow one slot per byte of array storage plus up to 99 other
+      // members, including bit-fields and overlapping empty members.
+      constexpr auto n = first_aggregate_match< 1, sizeof( T ) + 99 >( []< std::size_t N > {
+         return direct_aggregate_size< T, N > != 0 || ( check_aggregate_args< T, N > && !check_aggregate_args< T, N + 1 > );
+      } );
+      if constexpr( n == 0 ) {
+         return 0;
+      }
+      else if constexpr( direct_aggregate_size< T, n > != 0 ) {
+         return direct_aggregate_size< T, n >;
+      }
+      else if constexpr( direct_aggregate_args< T, n > ) {
+         // The same count works without brace elision. Avoid scanning every reference.
+         return n <= 99 ? n : 0;
+      }
+      else {
+         return count_aggregate_members< T, n >();
       }
    }
 
@@ -143,36 +232,67 @@ namespace tao::pq::internal
       }                                                                             \
    }
 
-#define TAO_PQ_TIE10( T )                                                  \
-   TAO_PQ_TIE( T, 1 )                                                      \
-   TAO_PQ_TIE( T, 2 )                                                      \
-   TAO_PQ_TIE( T, 3 )                                                      \
-   TAO_PQ_TIE( T, 4 )                                                      \
-   TAO_PQ_TIE( T, 5 )                                                      \
-   TAO_PQ_TIE( T, 6 )                                                      \
-   TAO_PQ_TIE( T, 7 )                                                      \
-   TAO_PQ_TIE( T, 8 )                                                      \
-   TAO_PQ_TIE( T, 9 )                                                      \
-   TAO_PQ_TIE( T, 10 )
+#define TAO_PQ_GROUP( F, T )                             \
+   F( T, 1 ) F( T, 2 ) F( T, 3 ) F( T, 4 ) F( T, 5 ) \
+   F( T, 6 ) F( T, 7 ) F( T, 8 ) F( T, 9 )
+
+#define TAO_PQ_EACH_ARITY( F ) \
+   TAO_PQ_GROUP( F, 0 ) F( 0, 10 ) \
+   TAO_PQ_GROUP( F, 1 ) F( 1, 10 ) \
+   TAO_PQ_GROUP( F, 2 ) F( 2, 10 ) \
+   TAO_PQ_GROUP( F, 3 ) F( 3, 10 ) \
+   TAO_PQ_GROUP( F, 4 ) F( 4, 10 ) \
+   TAO_PQ_GROUP( F, 5 ) F( 5, 10 ) \
+   TAO_PQ_GROUP( F, 6 ) F( 6, 10 ) \
+   TAO_PQ_GROUP( F, 7 ) F( 7, 10 ) \
+   TAO_PQ_GROUP( F, 8 ) F( 8, 10 ) \
+   TAO_PQ_GROUP( F, 9 )
+
+// Each {} initializes one direct member regardless of array extent. A
+// following member with a default initializer might still require a value.
+#define TAO_PQ_EMPTY( X ) {}
+#define TAO_PQ_COUNT( A, B )                                                                    \
+   if constexpr( requires { T{ TAO_PQ_MEMBERS( TAO_PQ_EMPTY, A, B ) }; } &&                     \
+                 !requires { T{ TAO_PQ_MEMBERS( TAO_PQ_EMPTY, A, B ), {} }; } &&               \
+                 !requires { T{ TAO_PQ_MEMBERS( TAO_PQ_EMPTY, A, B ), convert_to_any{} }; } ) { \
+      return 10 * A + B;                                                                       \
+   }                                                                                           \
+   else
+
+   template< typename T >
+   consteval auto aggregate_size() -> std::size_t
+   {
+      if constexpr( requires { T{}; } ) {
+         TAO_PQ_EACH_ARITY( TAO_PQ_COUNT )
+         if constexpr( requires { T{ TAO_PQ_MEMBERS( TAO_PQ_EMPTY, 9, 10 ) }; } ) {
+            return 0;
+         }
+         else {
+            return count_aggregate_args< T >();
+         }
+      }
+      else {
+         return count_aggregate_args< T >();
+      }
+   }
+
+#undef TAO_PQ_COUNT
+#undef TAO_PQ_EMPTY
 
    template< bool Types, typename T >
       requires( std::is_aggregate_v< T > && !std::is_empty_v< T > && !std::is_union_v< T > )
    constexpr auto decompose_aggregate( T& value ) noexcept
    {
-      constexpr auto cnt = count_aggregate_args< std::remove_cv_t< T > >();
-      TAO_PQ_TIE10( 0 )
-      TAO_PQ_TIE10( 1 )
-      TAO_PQ_TIE10( 2 )
-      TAO_PQ_TIE10( 3 )
-      TAO_PQ_TIE10( 4 )
-      TAO_PQ_TIE10( 5 )
-      TAO_PQ_TIE10( 6 )
-      TAO_PQ_TIE10( 7 )
-      TAO_PQ_TIE10( 8 )
-      TAO_PQ_TIE10( 9 )
+      constexpr auto cnt = aggregate_size< std::remove_cv_t< T > >();
+      TAO_PQ_EACH_ARITY( TAO_PQ_TIE )
+      if constexpr( cnt == 0 ) {
+         // Neither parameter nor result conversion accepts an empty tuple here.
+         return std::tuple<>();
+      }
    }
 
-#undef TAO_PQ_TIE10
+#undef TAO_PQ_EACH_ARITY
+#undef TAO_PQ_GROUP
 #undef TAO_PQ_TIE
 #undef TAO_PQ_MEMBERS
 #undef TAO_PQ_PREFIX_9

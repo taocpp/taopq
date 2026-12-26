@@ -10,10 +10,10 @@ An aggregate data type `T` suitable for taoPQ support must meet the following re
 * [`std::is_empty_v< T >`➚](https://en.cppreference.com/w/cpp/types/is_empty) must yield `false`.
 * [`std::is_union_v< T >`➚](https://en.cppreference.com/w/cpp/types/is_union) must yield `false`.
 * `T` must not have any base classes.
-* `T` must not have more than 99 member variables. (this limit can be raised, open an [issue](https://github.com/taocpp/taopq/issues) if necessary)
+* `T` must have at most 99 direct members. Each built-in array counts as one member regardless of its extent.
 * For parameter conversion, every member must be a supported fixed-width parameter. Members can be references.
   When decomposing a parameter, taoPQ takes ordinary members by reference and copies bit-field values using their declared types.
-  The [bounded text rules](Parameter-Type-Conversion.md#zero-bytes-in-text) apply to character buffers in members such as `std::array<char[8], 2>`.
+  The [bounded text rules](Parameter-Type-Conversion.md#zero-bytes-in-text) apply to `char[N]` members and to buffers inside members such as `std::array<char[8], 2>`.
 * For result conversion, each member must be a supported result value. Members such as `const int` are fine.
   Reference members (`T&`, `const T&` and `T&&`) are rejected, including those inside nested aggregates, pairs and tuples.
   See [References in result types](Result-Type-Conversion.md#references-in-result-types) for alternatives.
@@ -61,6 +61,32 @@ inline constexpr bool tao::pq::is_aggregate_parameter< user_input > = true;
 
 Registering this type for both directions with `is_aggregate` would still leave `tao::pq::result_type< user_input >` false.
 For results, store the name as a `std::string` to own it or a `std::string_view` to borrow it from a named result.
+
+## Character buffers
+
+A built-in `char[N]` member supplies one text parameter. For example, the following type has two members and supplies two parameters.
+
+```c++
+struct label_row
+{
+   int id;
+   char label[ 8 ];
+};
+
+template<>
+inline constexpr bool tao::pq::is_aggregate_parameter< label_row > = true;
+```
+
+In a mutable row, the first NUL ends the text. In a const row, the buffer must contain exactly one NUL in its last position.
+The same checks apply to [dynamic binding](Statement.md#dynamic-parameters) and typed COPY rows.
+
+```c++
+label_row row{ 42, "abc" };
+conn->execute( "SELECT $1::integer, $2::text", row );
+```
+
+Passing this row as const throws `std::invalid_argument` because the buffer has unused capacity after the first NUL.
+For result conversion, use a supported type such as `std::string`. taoPQ does not write query or COPY results into built-in character arrays.
 
 ## Direct Result Conversion
 

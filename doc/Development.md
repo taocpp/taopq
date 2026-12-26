@@ -332,6 +332,21 @@ Keep borrowed storage, SQL NULL handling and binary lengths in their respective 
 The [parameter type test](../test/unit/parameter_type.cpp) checks ownership after copying and moving, type metadata and escaping.
 The [chrono integration test](../test/integration/chrono_types.cpp) round-trips nullable timestamp arrays and checks that a failed conversion leaves the COPY writer ready for the next row.
 
+### Aggregate member counting
+
+[Aggregate decomposition](../include/tao/pq/internal/aggregate.hpp) uses a structured binding pack when the compiler and language mode support it.
+The C++23 fallback must select a structured binding with exactly the number of direct members. Apply the 99-member limit to that count.
+For example, `struct record { int id; char label[8]; };` has two members, although brace elision allows nine separate initializers.
+
+Try one empty braced initializer per member first. This keeps the probe independent of array bounds for ordinary value members.
+Some members, including mutable references, require a value. In that case, try conversion probes and replace one position at a time with `{}`.
+Parenthesized aggregate initialization prevents brace elision and can identify the count directly, including for a single large array between references.
+Otherwise, find the full initializer count and measure how many positions each `{}` consumes. A required trailing member can make only one initializer count valid, so failed probes cannot discard all shorter or longer counts.
+This last search can increase compilation time for aggregates combining multiple large arrays with required references.
+
+The [parameter type test](../test/unit/parameter_type.cpp) checks member counting, unsupported result types and the 99-member boundary.
+The [text input test](../test/integration/text_input.cpp) exercises bounded array members through SQL, dynamic binding and COPY.
+
 ### Pair and tuple parameters
 
 The [pair](../include/tao/pq/parameter_traits_pair.hpp) and [tuple](../include/tao/pq/parameter_traits_tuple.hpp) specializations share [`internal::composite_parameter_traits`](../include/tao/pq/internal/composite_parameter_traits.hpp).

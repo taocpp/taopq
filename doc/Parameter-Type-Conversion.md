@@ -376,7 +376,7 @@ template<>
 inline constexpr bool tao::pq::is_aggregate< my_aggregate > = true;
 ```
 
-See [Aggregate Support](Aggregate-Support.md) for more information.
+Each built-in `char[N]` member supplies one text parameter. See [Aggregate Support](Aggregate-Support.md) for registration requirements and [character buffers](Aggregate-Support.md#character-buffers) for the mutable and const cases.
 
 ## Custom Data Types
 
