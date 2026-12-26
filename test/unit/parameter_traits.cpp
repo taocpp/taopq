@@ -1,0 +1,307 @@
+// Copyright (c) 2026 Daniel Frey and Dr. Colin Hirsch
+// Distributed under the Boost Software License, Version 1.0.
+// (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
+
+#include "utils/parameter_traits.hpp"
+#include "utils/macros.hpp"
+
+#include <array>
+#include <cstddef>
+#include <limits>
+#include <memory_resource>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+#include <tao/pq/binary.hpp>
+#include <tao/pq/is_array.hpp>
+#include <tao/pq/parameter_traits.hpp>
+#include <tao/pq/parameter_traits_array.hpp>
+#include <tao/pq/result_traits.hpp>
+
+namespace
+{
+   using namespace tao::pq::test;
+   using tao::pq::oid;
+   using tao::pq::parameter_traits;
+
+   template< typename T, oid Type, bool SelfContained >
+   consteval auto check_leaf() -> bool
+   {
+      static_assert( check_scalar_arguments< T >() );
+      return check_text_traits< T, Type, SelfContained >();
+   }
+
+   static_assert( check_leaf< std::string, oid::invalid, false >() );
+   static_assert( check_leaf< std::string_view, oid::invalid, true >() );
+   static_assert( check_leaf< oid, oid::oid, true >() );
+
+   void check_null()
+   {
+      using tao::pq::null_t;
+      static_assert( check_leaf< null_t, oid::invalid, true >() );
+      static_assert( std::is_nothrow_constructible_v< parameter_traits< null_t >, null_t > );
+      check_encoding( tao::pq::null, untyped_null, "NULL" );
+   }
+
+   void check_bool()
+   {
+      static_assert( check_leaf< bool, oid::invalid, true >() );
+      static_assert( std::is_nothrow_constructible_v< parameter_traits< bool >, bool > );
+      check_plain_text( false, "FALSE" );
+      check_plain_text( true, "TRUE" );
+   }
+
+   void check_char()
+   {
+      static_assert( check_leaf< char, oid::invalid, true >() );
+      static_assert( !std::is_nothrow_constructible_v< parameter_traits< char >, char > );
+      constexpr parameter_traits< char > letter( 'A' );
+      static_assert( std::string_view( letter.value< 0 >() ) == "A" );
+
+      check_encoding( '\x01', std::array{ column{ oid::invalid, 0, 0, "\x01", "\x01" } }, "\"\x01\"" );
+      check_encoding( '\x7f', std::array{ column{ oid::invalid, 0, 0, "\x7f", "\x7f" } }, "\"\x7f\"" );
+      check_encoding( '"', std::array{ column{ oid::invalid, 0, 0, "\"", "\"" } }, R"("\"")" );
+      check_encoding( '\\', std::array{ column{ oid::invalid, 0, 0, "\\", "\\\\" } }, R"("\\")" );
+      check_encoding( '\t', std::array{ column{ oid::invalid, 0, 0, "\t", "\\\t" } }, "\"\t\"" );
+      check_invalid_text( '\0' );
+      check_invalid_text( '\x80' );
+      check_invalid_text( '\xff' );
+   }
+
+   template< typename T >
+   void check_integer()
+   {
+      using traits = parameter_traits< T >;
+      using result = tao::pq::result_traits< T >;
+      using limits = std::numeric_limits< T >;
+      static_assert( check_leaf< T, oid::invalid, true >() );
+      static_assert( std::is_nothrow_constructible_v< traits, T > );
+
+      constexpr traits low( limits::min() );
+      constexpr traits high( limits::max() );
+      static_assert( result::from( low.template value< 0 >() ) == limits::min() );
+      static_assert( result::from( high.template value< 0 >() ) == limits::max() );
+
+      if constexpr( std::is_signed_v< T > ) {
+         constexpr traits number( T{ -42 } );
+         static_assert( std::string_view( number.template value< 0 >() ) == "-42" );
+         check_plain_text( limits::min(), std::to_string( limits::min() ) );
+         check_plain_text( T{ -42 }, "-42" );
+      }
+      check_plain_text( T{ 0 }, "0" );
+      check_plain_text( T{ 42 }, "42" );
+      check_plain_text( limits::max(), std::to_string( limits::max() ) );
+   }
+
+   template< typename T >
+   void check_floating_point()
+   {
+      using limits = std::numeric_limits< T >;
+      static_assert( check_leaf< T, oid::invalid, true >() );
+      static_assert( !std::is_nothrow_constructible_v< parameter_traits< T >, T > );
+      check_plain_text( T{ 0 }, "0" );
+      check_plain_text( -T{ 0 }, "-0" );
+      check_plain_text( T{ 1.5 }, "1.5" );
+      check_plain_text( T{ -1.25 }, "-1.25" );
+      check_plain_text( limits::infinity(), "INF" );
+      check_plain_text( -limits::infinity(), "-INF" );
+      check_plain_text( limits::quiet_NaN(), "NAN" );
+   }
+
+   template< typename T >
+   void check_text_escaping()
+   {
+      char escaped[] = "a\"\\";
+      char tab[] = "\t";
+      check_encoding( T{ escaped }, std::array{ column{ oid::invalid, 0, 0, "a\"\\", R"(a"\\)" } }, R"("a\"\\")" );
+      check_encoding( T{ tab }, std::array{ column{ oid::invalid, 0, 0, "\t", "\\\t" } }, "\"\t\"" );
+   }
+
+   static_assert( check_argument< std::nullptr_t, calls{} >() );
+   static_assert( check_argument< volatile char*, calls{} >() );
+
+   template< typename P >
+   void check_pointer()
+   {
+      using traits = parameter_traits< P >;
+      static_assert( check_leaf< P, oid::invalid, false >() );
+      static_assert( check_argument< volatile P&, calls{} >() );
+      static_assert( std::is_nothrow_constructible_v< traits, P > );
+      static_assert( std::is_nothrow_constructible_v< traits, P& > );
+
+      P missing = nullptr;
+      check_encoding( missing, untyped_null, "NULL" );
+      char empty[] = "";
+      check_encoding( P{ empty }, empty_text, R"("")" );
+      char text[] = "NULL\0ignored";
+      P pointer = text;
+      TEST_ASSERT( traits( pointer ).template value< 0 >() == text );
+      check_encoding( pointer, literal_null, R"("NULL")" );
+      check_text_escaping< P >();
+   }
+
+   void check_buffers()
+   {
+      using buffer = char[ 8 ];
+      static_assert( check_argument< buffer&, all_calls >() );
+      static_assert( check_argument< const buffer&, all_calls >() );
+      static_assert( check_argument< buffer&&, all_calls >() );
+      static_assert( check_argument< const buffer&&, all_calls >() );
+      static_assert( check_argument< volatile buffer&, calls{} >() );
+      static_assert( check_argument< char ( & )[], calls{} >() );
+      static_assert( check_argument< const char ( & )[], calls{} >() );
+      static_assert( !std::is_constructible_v< parameter_traits< char* >, char ( & )[] > );
+      static_assert( !std::is_constructible_v< parameter_traits< const char* >, const char ( & )[] > );
+      static_assert( !std::is_nothrow_constructible_v< parameter_traits< char* >, buffer& > );
+      static_assert( !std::is_nothrow_constructible_v< parameter_traits< const char* >, const buffer& > );
+
+      char empty[ 1 ] = {};
+      check_encoding( empty, empty_text, R"("")" );
+      check_encoding( "", empty_text, R"("")" );
+      const char literal[] = "NULL";
+      TEST_ASSERT( parameter_traits< const char* >( literal ).value< 0 >() == literal );
+      check_encoding( literal, literal_null, R"("NULL")" );
+
+      // Only a mutable buffer may have unused capacity after the first terminator.
+      buffer padded = "NULL";
+      TEST_ASSERT( parameter_traits< char* >( padded ).value< 0 >() == padded );
+      check_encoding( padded, literal_null, R"("NULL")" );
+      check_invalid_text( std::as_const( padded ) );
+      padded[ 5 ] = 'x';
+      check_encoding( std::move( padded ), literal_null, R"("NULL")" );
+      check_invalid_text( "abc\0def" );
+      const char incomplete[] = { 'a', 'b' };
+      char unterminated[] = { 'x' };
+      check_invalid_text( incomplete );
+      check_invalid_text( unterminated );
+   }
+
+   template< typename T >
+   void check_text()
+   {
+      static_assert( check_argument< volatile T&, calls{} >() );
+      static_assert( !std::is_nothrow_constructible_v< parameter_traits< T >, const T& > );
+
+      check_encoding( T{}, empty_text, R"("")" );
+      check_encoding( T{ "" }, empty_text, R"("")" );
+      check_encoding( T{ "NULL" }, literal_null, R"("NULL")" );
+      check_encoding( T{ "1234suffix", 4 }, std::array{ column{ oid::invalid, 0, 0, "1234", "1234" } }, R"("1234")" );
+      check_text_escaping< T >();
+
+      for( const auto& input : { T{ "\0a", 2 }, T{ "a\0b", 3 }, T{ "a\0", 2 } } ) {
+         check_invalid_text( input );
+      }
+   }
+
+   void check_storage( const std::string& expected )
+   {
+      using borrowed = parameter_traits< std::string >;
+      using owned = parameter_traits< std::string_view >;
+      const borrowed ref( expected );
+      TEST_ASSERT( ref.value< 0 >() == expected.c_str() );
+      borrowed ref_copy( ref );
+      const borrowed ref_moved( std::move( ref_copy ) );
+      TEST_ASSERT( ref_moved.value< 0 >() == expected.c_str() );
+
+      std::optional< owned > original;
+      {
+         std::string source = expected;
+         original.emplace( std::string_view( source ) );
+         source.front() = '9';
+         TEST_ASSERT( original->value< 0 >() == expected );
+      }
+      TEST_ASSERT( original->value< 0 >() == expected );
+      std::optional< owned > copy( *original );
+      original.reset();
+      TEST_ASSERT( copy->value< 0 >() == expected );
+      const owned moved( std::move( *copy ) );
+      copy.reset();
+      TEST_ASSERT( moved.value< 0 >() == expected );
+   }
+
+   void check_oid()
+   {
+      constexpr auto maximum = static_cast< oid >( 4294967295U );
+      constexpr parameter_traits< oid > id( maximum );
+      static_assert( noexcept( parameter_traits< oid >( maximum ) ) );
+      static_assert( std::string_view( id.value< 0 >() ) == "4294967295" );
+
+      check_plain_text( oid::invalid, "0", oid::oid );
+      check_plain_text( oid::int4, "23", oid::oid );
+      check_plain_text( maximum, "4294967295", oid::oid );
+   }
+
+   void check_binary()
+   {
+      using tao::pq::binary;
+      using tao::pq::binary_view;
+      const auto check = []< typename T >( const T& input, const column& expected ) {
+         static_assert( check_leaf< T, oid::bytea, true >() );
+         static_assert( !std::is_nothrow_constructible_v< parameter_traits< T >, const T& > );
+         static_assert( !tao::pq::is_array_parameter< T > );
+         static_assert( parameter_traits< std::vector< T > >::template type< 0 >() == oid::bytea_array );
+         check_encoding( input, std::array{ expected }, expected.copy );
+      };
+
+      // Both array and COPY input consume one level of backslash escaping.
+      constexpr column empty{ oid::bytea, 0, 0, R"(\x)", R"(\\x)" };
+      check( binary_view{}, empty );
+      check( std::span< std::byte >{}, empty );
+      check( std::span< const std::byte, 0 >{}, empty );
+      check( std::span< std::byte, 0 >{}, empty );
+      binary bytes;
+      check( bytes, empty );
+      bytes.reserve( 1 );
+      check( bytes, empty );
+
+      constexpr column payload{ oid::bytea, 0, 0, R"(\x4100abff)", R"(\\x4100abff)" };
+      bytes = { std::byte{ 0x41 }, std::byte{ 0 }, std::byte{ 0xab }, std::byte{ 0xff } };
+      check( bytes, payload );
+      check( std::pmr::vector< std::byte >( bytes.begin(), bytes.end() ), payload );
+      check( binary_view( bytes ), payload );
+      check( binary_view( bytes ).first( 0 ), empty );
+      check( std::span( bytes ), payload );
+      check( std::span< const std::byte, 4 >( bytes ), payload );
+      const std::span< std::byte, 4 > fixed( bytes );
+      check( fixed, payload );
+
+      const parameter_traits< std::span< std::byte, 4 > > owned( fixed );
+      bytes.front() = std::byte{ 1 };
+      check_column< 0 >( owned, payload );
+      check_element( owned, payload.copy );
+   }
+}  // namespace
+
+auto main() -> int
+{
+   check_null();
+   check_bool();
+   check_char();
+   check_integer< signed char >();
+   check_integer< unsigned char >();
+   check_integer< short >();
+   check_integer< unsigned short >();
+   check_integer< int >();
+   check_integer< unsigned >();
+   check_integer< long >();
+   check_integer< unsigned long >();
+   check_integer< long long >();
+   check_integer< unsigned long long >();
+   check_floating_point< float >();
+   check_floating_point< double >();
+   check_floating_point< long double >();
+   check_pointer< char* >();
+   check_pointer< const char* >();
+   check_buffers();
+   check_text< std::string >();
+   check_text< std::string_view >();
+   check_storage( "1234" );
+   check_storage( std::string( 4096, 'a' ) );
+   check_oid();
+   check_binary();
+}

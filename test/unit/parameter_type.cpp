@@ -9,48 +9,24 @@ static_assert( tao::pq::parameter_type_direct< tao::pq::oid > );
 static_assert( tao::pq::parameter_traits< tao::pq::oid >::type< 0 >() == tao::pq::oid::oid );
 static_assert( tao::pq::parameter_traits< Oid >::type< 0 >() == tao::pq::oid::invalid );
 
-#include <tao/pq/parameter_traits_aggregate.hpp>
-
-#include <string>
-
-namespace example
-{
-   struct flags
-   {
-      int id;
-      unsigned int mode : 3;
-      const std::string& name;
-      mutable signed int offset : 5;
-   };
-
-}  // namespace example
-
-template<>
-inline constexpr bool tao::pq::is_aggregate_parameter< example::flags > = true;
-
-// The aggregate header must provide the tuple traits used by its implementation.
-static_assert( tao::pq::parameter_type_direct< example::flags > );
-
 #include "utils/macros.hpp"
+#include "utils/parameter_traits.hpp"
+#include "utils/parameter_types.hpp"
 
 #include <array>
-#include <chrono>
 #include <concepts>
 #include <cstddef>
 #include <limits>
-#include <list>
 #include <memory>
-#include <new>
 #include <optional>
 #include <ranges>
-#include <set>
 #include <span>
 #include <sstream>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -58,16 +34,19 @@ static_assert( tao::pq::parameter_type_direct< example::flags > );
 #include <tao/pq/internal/gen.hpp>
 #include <tao/pq/internal/parameter_traits_helper.hpp>
 
+using example::const_input;
+using example::optional_value;
+using example::rvalue_only;
+using example::throwing_metadata;
+using tao::pq::test::all_calls;
+using tao::pq::test::calls;
+using tao::pq::test::check_argument;
+using tao::pq::test::check_parameter_adapter;
+using tao::pq::test::direct_calls;
+using tao::pq::test::sql_only_calls;
+
 using tao::pq::internal::checked_bytea_length;
 using tao::pq::internal::checked_parameter_length;
-using tao::pq::internal::is_valid_array_delimiter;
-
-static_assert( is_valid_array_delimiter( ';' ) );
-static_assert( is_valid_array_delimiter( '\x7f' ) );
-static_assert( !is_valid_array_delimiter( '\0' ) );
-static_assert( !is_valid_array_delimiter( '\\' ) );
-static_assert( !is_valid_array_delimiter( '\x80' ) );
-static_assert( !is_valid_array_delimiter( '\xff' ) );
 
 static_assert( checked_parameter_length( 0 ) == 0 );
 static_assert( checked_parameter_length( 1 ) == 1 );
@@ -142,49 +121,6 @@ struct tao::pq::parameter_traits< conversion_proxy >
    void element( std::string& ) && = delete;
 };
 
-struct rvalue_only
-{};
-
-template<>
-struct tao::pq::parameter_traits< rvalue_only >
-   : tao::pq::parameter_traits< int >
-{
-   explicit parameter_traits( rvalue_only&& )
-      : tao::pq::parameter_traits< int >( 42 )
-   {}
-};
-
-struct converted_input
-{
-   auto to_taopq() const -> rvalue_only;
-};
-
-struct aggregate_input
-{
-   rvalue_only member;
-};
-
-template<>
-inline constexpr bool tao::pq::is_aggregate_parameter< aggregate_input > = true;
-
-struct const_input
-{};
-
-template<>
-struct tao::pq::parameter_traits< const_input >
-   : tao::pq::parameter_traits< int >
-{
-   explicit parameter_traits( const const_input& )
-      : tao::pq::parameter_traits< int >( 42 )
-   {}
-
-   explicit parameter_traits( const_input& )
-      : tao::pq::parameter_traits< int >( 13 )
-   {}
-
-   parameter_traits( const_input&& ) = delete;
-};
-
 struct mutable_only
 {};
 
@@ -197,43 +133,57 @@ struct tao::pq::parameter_traits< mutable_only >
    {}
 };
 
-template< typename T, bool Direct, bool Bind >
-consteval auto check_argument() -> bool
+template< bool Expected, typename S, typename... As >
+consteval void check_statement_parameters()
 {
    using namespace tao::pq;
-   static_assert( parameter_type_direct< T > == Direct );
-   static_assert( parameter_type< T > == Direct );
-   static_assert( requires( connection& c ) { c.execute( "", std::declval< T >() ); } == Direct );
-   static_assert( requires( transaction& tr ) { tr.send( "", std::declval< T >() ); } == Direct );
-   static_assert( requires( table_writer& w ) { w.insert( std::declval< T >() ); } == Direct );
-   static_assert( requires( nonblocking_table_writer& w ) { w.insert( std::declval< T >() ); } == Direct );
-   static_assert( std::constructible_from< table_reader, const std::shared_ptr< transaction >&, std::string, T > == Direct );
-   static_assert( requires( const std::shared_ptr< transaction >& tr ) { table_writer::start( tr, "", std::declval< T >() ); } == Direct );
-   static_assert( std::constructible_from< parameter<>, T > == Bind );
-   static_assert( requires( parameter<>& p ) { p.bind_placeholder( std::declval< T >() ); } == Bind );
-   static_assert( requires( parameter<>& p ) { p.bind( std::declval< T >() ); } == Bind );
-   static_assert( requires( parameter<>& p ) { p.reset( std::declval< T >() ); } == Bind );
-   static_assert( requires( parameter<>& p ) { p.bind_placeholders( std::declval< T >() ); } == Bind );
-   static_assert( requires( connection_pool& pool, parameter<>& p ) { pool.execute( "", p, std::declval< T >() ); } == Bind );
-   static_assert( requires( pipeline& pl, parameter<>& p ) { pl.send( "", std::declval< T >(), p ); } == Bind );
+   static_assert( requires( connection& c, const S& s ) {
+      { c.execute( s, std::declval< As >()... ) } -> std::same_as< result >;
+   } == Expected );
+   static_assert( requires( connection_pool& pool, const S& s ) {
+      { pool.execute( s, std::declval< As >()... ) } -> std::same_as< result >;
+   } == Expected );
+   static_assert( requires( transaction& tr, const S& s ) {
+      { tr.execute( s, std::declval< As >()... ) } -> std::same_as< result >;
+   } == Expected );
+   static_assert( requires( transaction& tr, const S& s ) { tr.send( s, std::declval< As >()... ); } == Expected );
+   static_assert( requires( pipeline& pl, const S& s ) { pl.send( s, std::declval< As >()... ); } == Expected );
+   using parent = const std::shared_ptr< transaction >&;
+   static_assert( std::constructible_from< table_reader, parent, const S&, As... > == Expected );
+   static_assert( std::constructible_from< table_writer, parent, const S&, As... > == Expected );
+   static_assert( requires( parent tr, const S& s ) { table_reader::start( tr, s, std::declval< As >()... ); } == Expected );
+   static_assert( requires( parent tr, const S& s ) { table_writer::start( tr, s, std::declval< As >()... ); } == Expected );
+}
+
+template< typename T, calls Expected, std::size_t Columns = 1 >
+consteval auto check_public_api() -> bool
+{
+   using namespace tao::pq;
+   static_assert( check_argument< T, Expected, Columns >() );
+   check_statement_parameters< Expected.direct, std::string, T >();
+   // A dynamic list anywhere in the pack changes how all arguments are bound.
+   check_statement_parameters< Expected.bind, std::string, parameter<>&, T >();
+   check_statement_parameters< Expected.bind, std::string, T, parameter<>& >();
+   static_assert( std::constructible_from< parameter<>, T > == Expected.bind );
+   static_assert( requires( parameter<>& p ) { p.reset( std::declval< T >() ); } == Expected.bind );
+   static_assert( requires( parameter<>& p ) { p.bind_placeholders( std::declval< T >() ); } == Expected.bind );
+   static_assert( requires( parameter<>& p ) { p.bind_placeholder( std::declval< T >() ); } == ( Expected.bind && Columns == 1 ) );
    return true;
 }
 
-static_assert( check_argument< volatile std::string&, false, false >() );
-static_assert( check_argument< const_input&, true, true >() );
-static_assert( check_argument< const_input, false, true >() );
-static_assert( check_argument< mutable_only&, true, false >() );
-static_assert( check_argument< const std::tuple< mutable_only& >&, true, true >() );
-static_assert( check_argument< std::tuple< const mutable_only& >, false, false >() );
-static_assert( check_argument< rvalue_only&, false, false >() );
-static_assert( check_argument< rvalue_only, true, false >() );
-static_assert( check_argument< std::optional< rvalue_only >, true, false >() );
-static_assert( check_argument< std::pair< int, rvalue_only >&, false, false >() );
-static_assert( check_argument< std::tuple< rvalue_only >, true, false >() );
-static_assert( check_argument< std::vector< rvalue_only >, false, false >() );
-static_assert( !tao::pq::parameter_type< converted_input > );
-static_assert( !tao::pq::parameter_type< aggregate_input > );
-static_assert( check_argument< char ( & )[ 8 ], true, true >() );
+static_assert( check_public_api< const std::string&&, all_calls >() );
+static_assert( check_public_api< const_input&, all_calls >() );
+static_assert( check_public_api< const_input, calls{ .direct = false, .bind = true, .copy = false } >() );
+static_assert( check_public_api< mutable_only&, direct_calls >() );
+static_assert( check_public_api< std::optional< rvalue_only >&, calls{} >() );
+static_assert( check_public_api< std::optional< rvalue_only >, direct_calls >() );
+static_assert( check_public_api< const std::optional< example::mixed >&, sql_only_calls, 2 >() );
+static_assert( check_public_api< const example::number< false, false >&, sql_only_calls >() );
+
+static_assert( check_argument< const std::tuple< mutable_only& >&, all_calls >() );
+static_assert( check_argument< std::tuple< const mutable_only& >, calls{} >() );
+static_assert( check_argument< rvalue_only&, calls{} >() );
+static_assert( check_argument< rvalue_only, direct_calls >() );
 static_assert( !tao::pq::parameter_type< volatile tao::pq::parameter<>& > );
 
 template< typename R >
@@ -252,40 +202,10 @@ static_assert( !range_argument< std::vector< rvalue_only > > );
 static_assert( !range_argument< std::vector< tao::pq::parameter<> > > );
 static_assert( !range_argument< volatile std::string ( & )[ 2 ] > );
 
-template< typename R >
-concept array_argument = requires( R&& r ) { tao::pq::as_array( std::forward< R >( r ) ); };
-
-static_assert( array_argument< std::vector< bool > > );
-static_assert( array_argument< char ( & )[ 2 ][ 8 ] > );
-static_assert( !array_argument< int > );
-static_assert( !array_argument< std::vector< rvalue_only > > );
-static_assert( !array_argument< std::vector< std::pair< int, int > > > );
-static_assert( !array_argument< std::vector< tao::pq::parameter<> > > );
-static_assert( !array_argument< tao::pq::binary > );
-using encoded_ids = decltype( tao::pq::as_array( std::views::empty< tao::pq::oid > ) );
-static_assert( std::same_as< encoded_ids, tao::pq::array_parameter< tao::pq::oid::oid_array > > );
-static_assert( std::copyable< encoded_ids > && !std::constructible_from< encoded_ids, std::string > );
-static_assert( tao::pq::parameter_type< encoded_ids > && !array_argument< std::vector< encoded_ids > > );
-static_assert( tao::pq::parameter_traits< std::optional< encoded_ids > >::type< 0 >() == tao::pq::oid::oid_array );
-static_assert( !tao::pq::parameter_type< decltype( std::views::iota( 0, 5 ) ) > );
-
 template< bool Expected, typename S, typename... As >
 consteval void check_parameter_count()
 {
-   using namespace tao::pq;
-   static_assert( requires( connection& c, const S& s, const As&... as ) {
-      { c.execute( s, as... ) } -> std::same_as< result >;
-   } == Expected );
-   static_assert( requires( connection_pool& pool, const S& s, const As&... as ) {
-      { pool.execute( s, as... ) } -> std::same_as< result >;
-   } == Expected );
-   static_assert( requires( transaction& tr, const S& s, const As&... as ) {
-      { tr.execute( s, as... ) } -> std::same_as< result >;
-   } == Expected );
-   static_assert( requires( transaction& tr, const S& s, const As&... as ) { tr.send( s, as... ); } == Expected );
-   static_assert( requires( pipeline& pl, const S& s, const As&... as ) { pl.send( s, as... ); } == Expected );
-   static_assert( std::constructible_from< table_reader, const std::shared_ptr< transaction >&, const S&, const As&... > == Expected );
-   static_assert( std::constructible_from< table_writer, const std::shared_ptr< transaction >&, const S&, const As&... > == Expected );
+   check_statement_parameters< Expected, S, const As&... >();
 }
 
 template< typename S >
@@ -324,56 +244,13 @@ static_assert( !noexcept( std::declval< tao::pq::parameter<>& >().reset( 42 ) ) 
 
 static_assert( !tao::pq::parameter_type< void > );
 
-static_assert( tao::pq::parameter_type< decltype( tao::pq::null ) > );
-
-static_assert( tao::pq::parameter_type< bool > );
-
-static_assert( tao::pq::parameter_type< char > );
-static_assert( tao::pq::parameter_type< signed char > );
-static_assert( tao::pq::parameter_type< unsigned char > );
 static_assert( !tao::pq::parameter_type< wchar_t > );
 static_assert( !tao::pq::parameter_type< char8_t > );
 static_assert( !tao::pq::parameter_type< char16_t > );
 static_assert( !tao::pq::parameter_type< char32_t > );
 
-static_assert( tao::pq::parameter_type< short > );
-static_assert( tao::pq::parameter_type< unsigned short > );
-static_assert( tao::pq::parameter_type< int > );
-static_assert( tao::pq::parameter_type< unsigned > );
-static_assert( tao::pq::parameter_type< long > );
-static_assert( tao::pq::parameter_type< unsigned long > );
-static_assert( tao::pq::parameter_type< long long > );
-static_assert( tao::pq::parameter_type< unsigned long long > );
-
-static_assert( tao::pq::parameter_type< float > );
-static_assert( tao::pq::parameter_type< double > );
-static_assert( tao::pq::parameter_type< long double > );
-
-static_assert( tao::pq::parameter_type< const char* > );
-static_assert( tao::pq::parameter_type< char* > );
-static_assert( tao::pq::parameter_type< char ( & )[ 8 ] > );
-static_assert( tao::pq::parameter_type< const char ( & )[ 8 ] > );
-static_assert( !tao::pq::parameter_type< char ( & )[] > );
-static_assert( !tao::pq::parameter_type< const char ( & )[] > );
-static_assert( !tao::pq::parameter_type< volatile char ( & )[ 8 ] > );
-static_assert( !tao::pq::parameter_type< volatile char* > );
-static_assert( !tao::pq::parameter_type< char* volatile& > );
-static_assert( !tao::pq::parameter_type< std::nullptr_t > );
-static_assert( tao::pq::parameter_type< std::string > );
-static_assert( tao::pq::parameter_type< std::string_view > );
-
-static_assert( tao::pq::parameter_type< tao::pq::binary > );
-static_assert( tao::pq::parameter_type< tao::pq::binary_view > );
-
-static_assert( tao::pq::parameter_type< std::span< std::byte > > );
-static_assert( tao::pq::parameter_type< std::span< std::byte, 42 > > );
-static_assert( tao::pq::parameter_type< std::span< const std::byte > > );
-static_assert( tao::pq::parameter_type< std::span< const std::byte, 42 > > );
-static_assert( tao::pq::parameter_type< std::vector< std::byte > > );
-
 // optional
 static_assert( tao::pq::parameter_type< std::optional< int > > );
-static_assert( tao::pq::parameter_type< std::optional< std::string > > );
 
 // pair
 static_assert( tao::pq::parameter_type< std::pair< bool, int > > );
@@ -381,112 +258,13 @@ static_assert( tao::pq::parameter_type< std::pair< int&, const std::string& > > 
 static_assert( tao::pq::parameter_type< std::pair< std::string, tao::pq::binary > > );
 
 // tuple
-static_assert( !tao::pq::parameter_type< std::tuple<> > );
 static_assert( tao::pq::parameter_type< std::tuple< int > > );
 static_assert( tao::pq::parameter_type< std::tuple< int&, const std::string& > > );
 static_assert( tao::pq::parameter_type< std::tuple< bool, int, float > > );
 static_assert( tao::pq::parameter_type< std::tuple< std::string, tao::pq::binary, unsigned > > );
 
-// array
-static_assert( tao::pq::parameter_type< std::array< const int, 2 > > );
-static_assert( tao::pq::parameter_type< std::array< char[ 4 ], 2 > > );
-static_assert( tao::pq::parameter_type< std::array< const char[ 4 ], 2 > > );
-static_assert( !tao::pq::parameter_type< std::array< volatile char[ 4 ], 2 > > );
-static_assert( !tao::pq::parameter_type< std::span< volatile char[ 4 ] > > );
-static_assert( !tao::pq::parameter_type< std::array< const std::pair< int, int >, 2 > > );
-static_assert( tao::pq::parameter_type< std::array< int, 42 > > );
-static_assert( tao::pq::parameter_type< std::array< std::string, 42 > > );
-static_assert( tao::pq::parameter_type< std::list< std::string_view > > );
-static_assert( tao::pq::parameter_type< std::set< double > > );
-static_assert( tao::pq::parameter_type< std::unordered_set< char > > );
-static_assert( !tao::pq::parameter_type< std::set< std::pair< int, double > > > );
-static_assert( !tao::pq::parameter_type< std::set< std::tuple<> > > );
-static_assert( tao::pq::parameter_type< std::set< std::tuple< int > > > );
-static_assert( !tao::pq::parameter_type< std::set< std::tuple< bool, int, double > > > );
-
-// note: vector<T> except for T == std::byte are registered as arrays by default
-static_assert( tao::pq::parameter_type< std::vector< bool > > );
-static_assert( tao::pq::parameter_type< std::vector< unsigned long long > > );
-
-static_assert( tao::pq::parameter_type< std::vector< std::set< double > > > );
-static_assert( tao::pq::parameter_type< std::set< std::vector< double > > > );
-
-// aggregate
 namespace example
 {
-   struct references
-   {
-      int& id;
-      const std::string& name;
-   };
-
-   enum class bit : unsigned
-   {
-      off,
-      on
-   };
-
-   struct bit_field
-   {
-      bit value : 1;
-   };
-
-   template< typename T, typename Id = int >
-   struct record
-   {
-      Id id;
-      T value;
-   };
-
-   struct buffers
-   {
-      char first[ 4 ];
-      int& id;
-      const char second[ 8 ];
-      std::tuple< int&, const std::string& > details;
-      unsigned int mode : 3;
-      char last[ 4 ];
-   };
-
-   struct default_reference
-   {
-      static inline int default_id;
-      int& id = default_id;
-      char label[ 128 ];
-   };
-
-   struct immovable
-   {
-      int value;
-
-      explicit immovable( const int v ) noexcept
-         : value( v )
-      {}
-
-      immovable( const immovable& ) = delete;
-      immovable( immovable&& ) = delete;
-
-      [[nodiscard]] auto to_taopq() const noexcept -> int
-      {
-         return value;
-      }
-   };
-
-   struct wide_record
-   {
-      int a0, a1, a2, a3, a4, a5, a6, a7, a8, a9;
-      int b0, b1, b2, b3, b4, b5, b6, b7, b8, b9;
-      int c0, c1, c2, c3, c4, c5, c6, c7, c8, c9;
-      int d0, d1, d2, d3, d4, d5, d6, d7, d8, d9;
-      int e0, e1, e2, e3, e4, e5, e6, e7, e8, e9;
-      int f0, f1, f2, f3, f4, f5, f6, f7, f8, f9;
-      int g0, g1, g2, g3, g4, g5, g6, g7, g8, g9;
-      int h0, h1, h2, h3, h4, h5, h6, h7, h8, h9;
-      int i0, i1, i2, i3, i4, i5, i6, i7, i8, i9;
-      int j0, j1, j2, j3, j4, j5, j6, j7;
-      char label[ 128 ];
-   };
-
    struct user
    {
       std::string name;
@@ -506,171 +284,16 @@ namespace example
       int id;
       user2 value;
    };
-
-   struct invalid_conversion
-   {
-      auto to_taopq() const -> std::tuple< int, user2 >;
-   };
-
-   struct invalid_binding
-   {};
-
-   struct invalid_free
-   {};
-
-   auto to_taopq( const invalid_free& ) -> user2;
-
-   struct recursive_conversion
-   {
-      auto to_taopq() const -> recursive_conversion;
-   };
-
-   struct explicit_copy
-   {
-      explicit explicit_copy( const explicit_copy& ) noexcept;
-      auto to_taopq() const -> int;
-   };
-
-   struct private_copy
-   {
-      auto to_taopq() const -> int;
-
-   private:
-      private_copy( const private_copy& );
-   };
-
-   struct move_only
-   {
-      move_only() = default;
-      move_only( move_only&& ) noexcept = default;
-      auto to_taopq() const -> int;
-   };
-
-   template< typename T >
-   struct member_result
-   {
-      auto to_taopq() const noexcept -> T;
-   };
-
-   template< typename T >
-   struct bound_result
-   {};
-
 }  // namespace example
 
 template<>
 inline constexpr bool tao::pq::is_aggregate< example::user > = true;
 
 template<>
-inline constexpr bool tao::pq::is_aggregate< example::references > = true;
-
-template<>
-inline constexpr bool tao::pq::is_aggregate_parameter< example::bit_field > = true;
-
-// Borrow the bit-field copy stored in the aggregate adapter.
-template<>
-struct tao::pq::parameter_traits< example::bit >
-   : tao::pq::parameter_traits< bool >
-{
-   static constexpr bool self_contained = false;
-   const example::bit& bit;
-
-   explicit parameter_traits( const example::bit& v )
-      : tao::pq::parameter_traits< bool >( v == example::bit::on ),
-        bit( v )
-   {}
-
-   template< std::size_t I >
-   [[nodiscard]] auto value() const noexcept -> const char*
-   {
-      return bit == example::bit::on ? "TRUE" : "FALSE";
-   }
-};
-
-template< typename T, typename Id >
-inline constexpr bool tao::pq::is_aggregate< example::record< T, Id > > = true;
-
-template<>
-inline constexpr bool tao::pq::is_aggregate< example::buffers > = true;
-
-template<>
-inline constexpr bool tao::pq::is_aggregate_parameter< example::default_reference > = true;
-
-template<>
 inline constexpr bool tao::pq::is_aggregate_parameter< example::invalid_aggregate > = true;
 
-template<>
-struct tao::pq::bind< example::invalid_binding >
-{
-   static auto to_taopq( const example::invalid_binding& ) -> example::user2;
-};
-
-template< typename T >
-struct tao::pq::bind< example::bound_result< T > >
-{
-   static auto to_taopq( const example::bound_result< T >& ) noexcept -> T;
-};
-
-template< template< typename > typename Adapter >
-consteval auto check_conversion_result() -> bool
-{
-   using namespace tao::pq;
-   using invalid = Adapter< const example::immovable& >;
-   static_assert( !requires( const invalid& input ) { tao::pq::to_taopq( input ); } );
-   static_assert( check_argument< invalid, false, false >() );
-   static_assert( !parameter_type< std::optional< invalid > > );
-   static_assert( !parameter_type< std::tuple< int, invalid > > );
-   static_assert( !parameter_type< std::vector< invalid > > );
-   static_assert( !parameter_type< Adapter< const example::private_copy& > > );
-   static_assert( !parameter_type< Adapter< const example::explicit_copy& > > );
-   static_assert( parameter_type< Adapter< const std::string& > > );
-   static_assert( !noexcept( tao::pq::to_taopq( Adapter< const std::string& >{} ) ) );
-   static_assert( parameter_type< Adapter< example::move_only&& > > );
-   static_assert( noexcept( tao::pq::to_taopq( Adapter< example::move_only&& >{} ) ) );
-   static_assert( parameter_type< Adapter< example::immovable > > );
-   static_assert( noexcept( tao::pq::to_taopq( Adapter< example::immovable >{} ) ) );
-   return true;
-}
-
-static_assert( check_conversion_result< example::member_result >() );
-static_assert( check_conversion_result< example::bound_result >() );
-
-template< typename T >
-consteval auto check_parameter_adapter() -> bool
-{
-   using traits = tao::pq::parameter_traits< T >;
-   static_assert( tao::pq::parameter_type_direct< const T& > );
-   static_assert( !std::is_copy_constructible_v< traits > );
-   static_assert( !std::is_move_constructible_v< traits > );
-   static_assert( !std::is_copy_assignable_v< traits > );
-   static_assert( !std::is_move_assignable_v< traits > );
-   return true;
-}
-
-static_assert( check_parameter_adapter< example::member_result< std::string > >() );
-static_assert( check_parameter_adapter< example::bound_result< int > >() );
-static_assert( check_parameter_adapter< example::member_result< std::tuple< std::string, int > > >() );
-static_assert( check_parameter_adapter< example::bound_result< example::member_result< std::string > > >() );
-static_assert( check_parameter_adapter< std::optional< example::member_result< std::string > > >() );
-static_assert( check_parameter_adapter< example::bit_field >() );
-// Assignment to a tuple of references can write through to the caller's inputs.
-static_assert( check_parameter_adapter< example::member_result< std::tuple< int& > > >() );
-static_assert( check_parameter_adapter< example::record< int&, int& > >() );
 static_assert( std::copyable< tao::pq::parameter_traits< const_input > > );
 
-static_assert( tao::pq::parameter_type< example::references > );
-static_assert( !tao::pq::result_type< example::references > );
-static_assert( tao::pq::parameter_type< example::record< char[ 8 ] >& > );
-static_assert( !tao::pq::result_type< example::record< char[ 8 ] > > );
-static_assert( tao::pq::parameter_traits< example::record< char[ 4096 ] > >::columns == 2 );
-static_assert( tao::pq::parameter_traits< example::record< const char[ 8 ] > >::columns == 2 );
-static_assert( !tao::pq::parameter_type< example::record< int[ 4 ] > > );
-static_assert( !tao::pq::result_type< example::record< int[ 4 ] > > );
-static_assert( tao::pq::parameter_traits< example::record< example::buffers > >::columns == 8 );
-static_assert( !tao::pq::result_type< example::buffers > );
-static_assert( tao::pq::parameter_traits< example::default_reference >::columns == 2 );
-static_assert( tao::pq::parameter_traits< example::record< char[ 8 ], example::immovable > >::columns == 2 );
-static_assert( std::tuple_size_v< decltype( tao::pq::internal::tie_aggregate( std::declval< const example::wide_record& >() ) ) > == 99 );
 static_assert( tao::pq::parameter_type< example::user > );
 static_assert( !tao::pq::parameter_type< example::user2 > );  // not registered
 static_assert( !tao::pq::parameter_type< std::optional< example::user2 > > );
@@ -678,165 +301,13 @@ static_assert( !tao::pq::parameter_type< std::pair< int, example::user2 > > );
 static_assert( !tao::pq::parameter_type< std::tuple< example::user2 > > );
 static_assert( !tao::pq::parameter_type< std::tuple< int, std::optional< example::user2 > > > );
 static_assert( !tao::pq::parameter_type< std::vector< std::vector< example::user2 > > > );
-static_assert( !tao::pq::parameter_type< std::vector< std::vector< std::pair< int, int > > > > );
 static_assert( !tao::pq::parameter_type< std::pair< int, wide_parameter< 0 > > > );
 static_assert( !tao::pq::parameter_type< std::tuple< wide_parameter< 0 > > > );
-static_assert( !tao::pq::parameter_type< std::pair< int, tao::pq::parameter<> > > );
-static_assert( !tao::pq::parameter_type< std::tuple< tao::pq::parameter<> > > );
 static_assert( !tao::pq::parameter_type< std::optional< tao::pq::parameter<> > > );
 static_assert( !tao::pq::parameter_type< example::invalid_aggregate > );
-static_assert( !tao::pq::parameter_type< example::invalid_conversion > );
-static_assert( !tao::pq::parameter_type< example::invalid_binding > );
-static_assert( !tao::pq::parameter_type< example::invalid_free > );
-static_assert( !tao::pq::parameter_type< example::recursive_conversion > );
 
 namespace
 {
-   template< tao::pq::oid Type, typename T >
-   void check_owned_text( const T& input, const std::string_view expected )
-   {
-      using traits = tao::pq::parameter_traits< T >;
-      static_assert( traits::columns == 1 && traits::self_contained );
-      static_assert( traits::template type< 0 >() == Type );
-      static_assert( traits::template length< 0 >() == 0 && traits::template format< 0 >() == 0 );
-      static_assert( noexcept( traits::template type< 0 >() ) && noexcept( traits::template length< 0 >() ) && noexcept( traits::template format< 0 >() ) );
-      static_assert( noexcept( std::declval< const traits& >().template value< 0 >() ) );
-      static_assert( !std::is_convertible_v< const T&, traits > && !std::is_nothrow_constructible_v< traits, const T& > );
-
-      // Check the destination after the source has been destroyed, including for short strings.
-      std::optional< traits > copy;
-      {
-         const traits original( input );
-         copy.emplace( original );
-      }
-      TEST_ASSERT( copy->template value< 0 >() == expected );
-      const traits moved( std::move( *copy ) );
-      copy.reset();
-      TEST_ASSERT( moved.template value< 0 >() == expected );
-      if constexpr( tao::pq::is_array_parameter< T > ) {
-         using array = decltype( tao::pq::as_array( input ) );
-         using encoded = tao::pq::parameter_traits< array >;
-         static_assert( encoded::columns == 1 && !encoded::self_contained );
-         static_assert( encoded::template type< 0 >() == Type );
-         std::optional< array > snapshot;
-         {
-            const auto original = tao::pq::as_array( input );
-            snapshot.emplace( original );
-         }
-         const array value( std::move( *snapshot ) );
-         snapshot.reset();
-         TEST_ASSERT( encoded( value ).template value< 0 >() == expected );
-      }
-   }
-
-   void check_array_ranges()
-   {
-      using namespace tao::pq;
-      const auto check = []( const auto& array, const std::string_view expected ) {
-         using traits = parameter_traits< std::decay_t< decltype( array ) > >;
-         TEST_ASSERT( traits( array ).template value< 0 >() == expected );
-      };
-      check( as_array( std::vector< bool >{ true, false } ), "{TRUE,FALSE}" );
-      check( as_array( std::views::empty< int > ), "{}" );
-      check( as_array( std::views::iota( 1, 4 ) ), "{1,2,3}" );
-      TEST_THROWS( (void)as_array( "abc" ) );
-
-      std::istringstream input( "1 2 3 4" );
-      int calls = 0;
-      auto values = std::views::istream< int >( input ) | std::views::transform( [ & ]( const int n ) {
-                       ++calls;
-                       if( n == 3 ) {
-                          throw std::runtime_error( "iterator failure" );
-                       }
-                       return n;
-                    } );
-      TEST_THROWS( (void)as_array( values ) );
-      TEST_ASSERT( calls == 3 );
-      const auto last = as_array( values );
-      check( last, "{4}" );
-      TEST_ASSERT( calls == 4 );
-   }
-
-   void check_text_encoding()
-   {
-      using namespace std::chrono;
-      using tao::pq::oid;
-      using tao::pq::parameter_traits;
-      const auto date = 2024y / February / 29;
-      const auto timestamp = sys_time< microseconds >( -1us );
-      using dates = std::vector< std::vector< std::optional< year_month_day > > >;
-      check_owned_text< oid::date >( date, "2024-02-29" );
-      check_owned_text< oid::timestamptz >( timestamp, "1969-12-31 23:59:59.999999+00" );
-      check_owned_text< oid::interval >( 1ms, "1000 microseconds" );
-      check_owned_text< oid::invalid >( std::vector< int >{}, "{}" );
-      check_owned_text< oid::invalid >( std::array< const int, 2 >{ 1, 2 }, "{1,2}" );
-      check_owned_text< oid::invalid >( std::array{ conversion_proxy{ 42 } }, "{42}" );
-      check_owned_text< oid::invalid >( std::vector< bool >{ true, false }, "{TRUE,FALSE}" );
-      using ids = std::array< const oid, 2 >;
-      check_owned_text< oid::oid_array >( std::array< const ids, 1 >{ ids{ oid::int4, oid::text } }, "{{23,25}}" );
-      check_owned_text< oid::invalid >( std::array< const char[ 4 ], 2 >{ "abc", "d,e" }, R"({"abc","d,e"})" );
-      check_owned_text< oid::date_array >( dates{ { date, std::nullopt } }, R"({{"2024-02-29",NULL}})" );
-
-      const parameter_traits< sys_time< microseconds > > instant( timestamp );
-      std::string data = "prefix";
-      instant.element< 0 >( data );
-      TEST_ASSERT( data == R"(prefix"1969-12-31 23:59:59.999999+00")" );
-      data.clear();
-      instant.copy_to< 0 >( data );
-      TEST_ASSERT( data == "1969-12-31 23:59:59.999999+00" );
-
-      std::vector< std::optional< std::string > > values{ "a\"", "b\\", "\t", "NULL", std::nullopt };
-      const parameter_traits< decltype( values ) > array( values );
-      values.clear();
-      TEST_ASSERT( std::string_view( array.value< 0 >() ) == R"({"a\"","b\\",")"
-                                                             "\t"
-                                                             R"(","NULL",NULL})" );
-      data.clear();
-      array.element< 0 >( data );
-      TEST_ASSERT( data == R"("{\"a\\\"\",\"b\\\\\",\")"
-                           "\t"
-                           R"(\",\"NULL\",NULL}")" );
-      data.clear();
-      array.copy_to< 0 >( data );
-      TEST_ASSERT( data == R"({"a\\"","b\\\\","\)"
-                           "\t"
-                           R"(","NULL",NULL})" );
-   }
-
-   template< typename T >
-   consteval auto check_integer() -> bool
-   {
-      constexpr tao::pq::parameter_traits< T > low( std::numeric_limits< T >::min() );
-      constexpr tao::pq::parameter_traits< T > high( std::numeric_limits< T >::max() );
-      return tao::pq::result_traits< T >::from( low.template value< 0 >() ) == std::numeric_limits< T >::min() && tao::pq::result_traits< T >::from( high.template value< 0 >() ) == std::numeric_limits< T >::max();
-   }
-
-   static_assert( check_integer< signed char >() );
-   static_assert( check_integer< unsigned char >() );
-   static_assert( check_integer< short >() );
-   static_assert( check_integer< unsigned short >() );
-   static_assert( check_integer< int >() );
-   static_assert( check_integer< unsigned >() );
-   static_assert( check_integer< long >() );
-   static_assert( check_integer< unsigned long >() );
-   static_assert( check_integer< long long >() );
-   static_assert( check_integer< unsigned long long >() );
-
-   struct optional_value
-   {
-      int number;
-   };
-
-   struct view_parameter
-   {
-      std::string text;
-
-      [[nodiscard]] auto to_taopq() const noexcept -> std::string_view
-      {
-         return text;
-      }
-   };
-
    struct throwing_parameter
    {
       [[nodiscard]] auto to_taopq() const -> int
@@ -866,51 +337,10 @@ namespace
       return std::tie( input.first, input.second );
    }
 
-   struct wrapped_oid
-   {
-      auto to_taopq() const -> std::tuple< tao::pq::oid >
-      {
-         return { tao::pq::oid::int4 };
-      }
-   };
-
-   struct throwing_metadata
+   struct invalid_length
    {};
 
-   struct throwing_copy
-   {
-      throwing_copy() = default;
-
-      // Direct initialization prefers this constructor. Returning by value ignores it.
-      explicit throwing_copy( throwing_copy& ) noexcept = default;
-
-      throwing_copy( const throwing_copy& )
-      {
-         throw std::bad_alloc();
-      }
-
-      [[nodiscard]] auto to_taopq() const noexcept -> int
-      {
-         return 42;
-      }
-   };
-
-   struct member_reference
-   {
-      throwing_copy& value;
-
-      [[nodiscard]] auto to_taopq() const noexcept -> throwing_copy&
-      {
-         return value;
-      }
-   };
-
-   struct bound_reference
-   {
-      throwing_copy& value;
-   };
-
-   struct invalid_length
+   struct throwing_serializer
    {};
 
    struct tracked_parameter
@@ -962,6 +392,27 @@ namespace
 }  // namespace
 
 template<>
+struct tao::pq::parameter_traits< throwing_serializer >
+   : tao::pq::parameter_traits< int >
+{
+   explicit parameter_traits( throwing_serializer )
+      : tao::pq::parameter_traits< int >( 42 )
+   {}
+
+   template< std::size_t I >
+   void element( std::string& ) const
+   {
+      throw std::invalid_argument( "element" );
+   }
+
+   template< std::size_t I >
+   void copy_to( std::string& ) const
+   {
+      throw std::invalid_argument( "copy_to" );
+   }
+};
+
+template<>
 struct tao::pq::parameter_traits< recursive_metadata >
    : tao::pq::parameter_traits< int >
 {
@@ -977,15 +428,6 @@ struct tao::pq::parameter_traits< recursive_metadata >
    {
       list.reset( 42 );
       return 0;
-   }
-};
-
-template<>
-struct tao::pq::bind< bound_reference >
-{
-   static auto to_taopq( const bound_reference& input ) noexcept -> throwing_copy&
-   {
-      return input.value;
    }
 };
 
@@ -1058,105 +500,26 @@ struct tao::pq::parameter_traits< runtime_format >
    }
 };
 
-template<>
-struct tao::pq::parameter_traits< throwing_metadata >
-   : tao::pq::parameter_traits< int >
-{
-   explicit parameter_traits( throwing_metadata /*unused*/ )
-      : tao::pq::parameter_traits< int >( 42 )
-   {}
-
-   template< std::size_t I >
-   static auto type() -> tao::pq::oid
-   {
-      throw std::invalid_argument( "type" );
-   }
-
-   template< std::size_t I >
-   static auto format() -> int
-   {
-      throw std::invalid_argument( "format" );
-   }
-};
-
-template<>
-struct tao::pq::parameter_traits< optional_value >
-   : tao::pq::parameter_traits< int >
-{
-   explicit parameter_traits( const optional_value& v ) noexcept
-      : tao::pq::parameter_traits< int >( v.number )
-   {}
-
-   explicit parameter_traits( optional_value&& v )
-      : tao::pq::parameter_traits< int >( v.number )
-   {
-      if( v.number < 0 ) {
-         throw std::invalid_argument( "negative value" );
-      }
-      v.number = 0;
-   }
-
-   // A singleton tuple must pass its element even when the whole tuple is accepted.
-   explicit parameter_traits( const std::tuple< optional_value >& /*unused*/ )
-      : tao::pq::parameter_traits< int >( -1 )
-   {}
-
-   parameter_traits( const parameter_traits& ) = delete;
-   parameter_traits( parameter_traits&& ) = delete;
-};
-
 namespace
 {
-   void check_conversion_traits()
-   {
-      using namespace tao::pq;
-      struct source
-      {
-         auto to_taopq() const noexcept -> example::immovable
-         {
-            return example::immovable( 42 );
-         }
-      };
-      static_assert( noexcept( parameter_traits< source >( source{} ) ) );
-      TEST_ASSERT( parameter_traits< source >( source{} ).value< 0 >() == std::string_view( "42" ) );
-
-      using number = typed_number< oid::int4 >;
-      using bound = example::bound_result< number >;
-      static_assert( check_parameter_adapter< bound >() );
-      static_assert( std::same_as< parameter_traits< bound >::result_t, number > );
-      static_assert( parameter_traits< std::optional< bound > >::type< 0 >() == oid::int4 );
-      static_assert( parameter_traits< std::vector< bound > >::type< 0 >() == oid::int4_array );
-
-      using traits = parameter_traits< wrapped_metadata >;
-      static_assert( traits::columns == 2 && traits::self_contained );
-      static_assert( traits::format< 0 >() == 1 && traits::type< 1 >() == oid::int4 );
-      const wrapped_metadata input{ { oid::bytea }, { 1 } };
-      const traits converted( input );
-      static_assert( noexcept( converted.type< 0 >() ) && !noexcept( converted.format< 1 >() ) );
-      TEST_ASSERT( converted.type< 0 >() == oid::bytea && converted.format< 1 >() == 1 );
-      TEST_ASSERT( converted.value< 0 >() == nullptr && converted.length< 1 >() == 0 );
-
-      using missing = parameter_traits< example::member_result< null_t > >;
-      static_assert( missing::value< 0 >() == nullptr && missing::length< 0 >() == 0 );
-      std::string data;
-      static_assert( noexcept( missing::value< 0 >() ) && !noexcept( missing::element< 0 >( data ) ) );
-      missing::element< 0 >( data );
-      TEST_ASSERT( data == "NULL" );
-      data.clear();
-      missing::copy_to< 0 >( data );
-      TEST_ASSERT( data == "\\N" );
-   }
-
    void check_composite_metadata()
    {
       using tao::pq::oid;
       using tao::pq::parameter_traits;
+      using adapted = parameter_traits< wrapped_metadata >;
+      static_assert( adapted::columns == 2 && adapted::self_contained );
+      static_assert( adapted::format< 0 >() == 1 && adapted::type< 1 >() == oid::int4 );
+      const wrapped_metadata metadata{ { oid::bytea }, { 1 } };
+      const adapted converted( metadata );
+      static_assert( noexcept( converted.type< 0 >() ) && !noexcept( converted.format< 1 >() ) );
+      TEST_ASSERT( converted.type< 0 >() == oid::bytea && converted.format< 1 >() == 1 );
+      TEST_ASSERT( converted.value< 0 >() == nullptr && converted.length< 1 >() == 0 );
+
       using input = std::pair< oid, std::tuple< runtime_type, runtime_format > >;
       using traits = parameter_traits< std::optional< input > >;
       static_assert( traits::type< 0 >() == oid::oid );
       static_assert( traits::format< 1 >() == 1 );
       static_assert( traits::type< 2 >() == oid::int4 );
-      static_assert( parameter_traits< wrapped_oid >::type< 0 >() == oid::oid );
 
       const traits present( std::optional< input >{ input{ oid::int4, { runtime_type{ oid::bytea }, runtime_format{ 1 } } } } );
       static_assert( noexcept( present.type< 1 >() ) && !noexcept( present.format< 2 >() ) );
@@ -1186,80 +549,43 @@ namespace
       TEST_THROWS( (void)traits( std::as_const( input ) ) );
       const auto tied = std::tie( buffer );
       TEST_ASSERT( parameter_traits< std::decay_t< decltype( tied ) > >( tied ).value< 0 >() == "a"sv );
-
-      struct converted
-      {
-         [[nodiscard]] auto to_taopq() const -> std::tuple< buffers >
-         {
-            return std::tuple{ buffers{ "ab" } };
-         }
-      };
-      TEST_ASSERT( parameter_traits< converted >( converted{} ).value< 0 >() == R"({"ab"})"sv );
-
-      // A single-column composite can itself be an array element.
-      std::array< std::optional< std::tuple< char[ 4 ] > >, 2 > values;
-      auto& first = std::get< 0 >( values.front().emplace() );
-      first[ 0 ] = 'a';
-      using array_traits = parameter_traits< decltype( values ) >;
-      TEST_ASSERT( array_traits( values ).value< 0 >() == R"({"a",NULL})"sv );
-      const auto array = as_array( values );
-      TEST_ASSERT( parameter_traits< std::decay_t< decltype( array ) > >( array ).value< 0 >() == R"({"a",NULL})"sv );
-      TEST_THROWS( (void)array_traits( std::as_const( values ) ) );
-      TEST_THROWS( (void)as_array( std::as_const( values ) ) );
-      first[ 1 ] = first[ 2 ] = first[ 3 ] = 'b';
-      TEST_THROWS( (void)array_traits( values ) );
-      TEST_THROWS( (void)as_array( values ) );
    }
 
-   void check_composite_traits()
+   // Signatures alone cannot detect lost forwarding or a copy or move of
+   // immovable traits during column expansion.
+   [[maybe_unused]] void check_parameter_forwarding( tao::pq::connection& c,
+                                                     tao::pq::transaction& tr,
+                                                     tao::pq::connection_pool& pool,
+                                                     const tao::pq::prepared& prepared,
+                                                     tao::pq::table_writer& writer,
+                                                     tao::pq::nonblocking_table_writer& async_writer )
    {
-      using tao::pq::parameter_traits;
-      using pair = std::pair< int, optional_value >;
-      using single = std::tuple< optional_value >;
-      using nested = std::tuple< pair >;
-      using borrowed = std::pair< std::tuple< int, const std::string& >, std::optional< pair > >;
-      static_assert( parameter_traits< nested >::columns == 2 && parameter_traits< nested >::self_contained );
-      static_assert( parameter_traits< borrowed >::columns == 4 && !parameter_traits< borrowed >::self_contained );
-      static_assert( parameter_traits< std::pair< int, std::string_view > >::self_contained );
-      static_assert( !tao::pq::parameter_type< std::vector< nested > > );
-
-      using pair_storage = std::pair< parameter_traits< int >, parameter_traits< optional_value > >;
-      using single_storage = std::tuple< parameter_traits< optional_value > >;
-      static_assert( std::is_nothrow_constructible_v< parameter_traits< pair >, const pair& > == std::is_nothrow_constructible_v< pair_storage, const pair& > );
-      static_assert( !std::is_nothrow_constructible_v< parameter_traits< pair >, pair&& > );
-      static_assert( std::is_nothrow_constructible_v< parameter_traits< single >, const single& > == noexcept( std::make_from_tuple< single_storage >( std::declval< const single& >() ) ) );
-      static_assert( !std::is_nothrow_constructible_v< parameter_traits< single >, single&& > );
-      static_assert( !std::is_convertible_v< pair, parameter_traits< pair > > );
-      static_assert( !std::is_convertible_v< single, parameter_traits< single > > );
-
-      const single input{ optional_value{ 11 } };
-      const parameter_traits< single > first( input );
-      const parameter_traits< single > second( single{ optional_value{ 22 } } );
-      std::string data;
-      first.element< 0 >( data );
-      second.copy_to< 0 >( data );
-      TEST_ASSERT( data == "1122" );
-
-      optional_value value{ 33 };
-      const parameter_traits< std::tuple< optional_value& > > ref( std::tie( value ) );
-      TEST_ASSERT( value.number == 33 && ref.value< 0 >() == std::string_view( "33" ) );
-      const parameter_traits< nested > composite( nested{ pair{ 44, optional_value{ 55 } } } );
-      TEST_ASSERT( composite.value< 0 >() == std::string_view( "44" ) );
-      TEST_ASSERT( composite.value< 1 >() == std::string_view( "55" ) );
-   }
-
-   // Instantiate the function bodies. Checking only the signatures would miss
-   // an accidental copy or move of the traits during column expansion.
-   [[maybe_unused]] void check_immovable_traits( tao::pq::transaction& tr,
-                                                 const tao::pq::prepared& prepared,
-                                                 tao::pq::table_writer& writer,
-                                                 tao::pq::nonblocking_table_writer& async_writer )
-   {
+      using rvalue = std::optional< rvalue_only >;
+      const auto sql = "SELECT $1::int, $2::int, $3::int, $4::int";
       const auto pair = std::pair( 2, 3 );
-      tr.send( "SELECT $1::int, $2::int, $3::int", optional_value{ 1 }, pair );
-      tr.send( prepared, optional_value{ 1 }, pair );
-      writer.insert( optional_value{ 1 }, pair );
-      async_writer.insert( optional_value{ 1 }, pair );
+      c.execute( sql, optional_value{ 1 }, pair, rvalue{ std::in_place } );
+      tr.execute( sql, optional_value{ 1 }, pair, rvalue{ std::in_place } );
+      tr.send( sql, optional_value{ 1 }, pair, rvalue{ std::in_place } );
+      tr.send( prepared, optional_value{ 1 }, pair, rvalue{ std::in_place } );
+      pool.execute( sql, optional_value{ 1 }, pair, rvalue{ std::in_place } );
+
+      // COPY statements accept SQL parameters even when they cannot be inserted as fields.
+      const auto parent = c.direct();
+      const example::number< false, false > sql_only{ 1 };
+      const auto copy_out = "COPY (SELECT $1::int, $2::int) TO STDOUT";
+      const auto copy_in = "COPY t FROM STDIN WHERE id BETWEEN $1 AND $2";
+      (void)tao::pq::table_reader( parent, copy_out, sql_only, rvalue{ std::in_place } );
+      (void)tao::pq::table_reader::start( parent, copy_out, sql_only, rvalue{ std::in_place } );
+      (void)tao::pq::table_writer( parent, copy_in, sql_only, rvalue{ std::in_place } );
+      (void)tao::pq::table_writer::start( parent, copy_in, sql_only, rvalue{ std::in_place } );
+
+      writer.insert( optional_value{ 1 }, pair, rvalue{ std::in_place } );
+      async_writer.insert( optional_value{ 1 }, pair, rvalue{ std::in_place } );
+
+      // Mixing in a list must bind even a temporary through a const reference.
+      const tao::pq::parameter<> params( optional_value{ 1 }, pair );
+      tr.execute( sql, params, const_input{} );
+      pool.execute( sql, const_input{}, params );
    }
 }  // namespace
 
@@ -1296,11 +622,76 @@ struct tao::pq::parameter_traits< invalid_length >
    }
 };
 
-static_assert( tao::pq::parameter_traits< view_parameter >::self_contained );
-static_assert( tao::pq::parameter_traits< std::optional< view_parameter > >::self_contained );
-
 namespace
 {
+   void check_trait_exceptions()
+   {
+      using tao::pq::parameter_traits;
+      const auto check = []( const auto operation, const std::string_view expected ) {
+         try {
+            (void)operation();
+            TEST_FAILED;
+         }
+         catch( const std::invalid_argument& e ) {
+            TEST_ASSERT( e.what() == expected );
+         }
+      };
+
+      using traits = parameter_traits< std::optional< throwing_metadata > >;
+      static_assert( !noexcept( traits::type< 0 >() ) );
+      static_assert( !noexcept( traits::format< 0 >() ) );
+      static_assert( noexcept( parameter_traits< std::optional< int > >::type< 0 >() ) );
+      static_assert( noexcept( parameter_traits< std::optional< int > >::format< 0 >() ) );
+      check( traits::type< 0 >, "type" );
+      check( traits::format< 0 >, "format" );
+
+      using converted = parameter_traits< example::converted< throwing_metadata > >;
+      static_assert( !noexcept( converted::type< 0 >() ) && !noexcept( converted::format< 0 >() ) );
+      check( converted::type< 0 >, "type" );
+      check( converted::format< 0 >, "format" );
+
+      using nested = std::pair< int, std::tuple< int, throwing_metadata > >;
+      const parameter_traits< nested > composite( nested{ 1, { 2, throwing_metadata{} } } );
+      static_assert( noexcept( composite.type< 1 >() ) && !noexcept( composite.type< 2 >() ) );
+      static_assert( noexcept( composite.format< 0 >() ) && !noexcept( composite.format< 2 >() ) );
+      static_assert( noexcept( composite.value< 2 >() ) && noexcept( composite.length< 2 >() ) );
+      check( [ & ] { return composite.type< 2 >(); }, "type" );
+      check( [ & ] { return composite.format< 2 >(); }, "format" );
+
+      using absent = parameter_traits< std::optional< nested > >;
+      static_assert( !noexcept( absent::type< 2 >() ) && !noexcept( absent::format< 2 >() ) );
+      check( absent::type< 2 >, "type" );
+      check( absent::format< 2 >, "format" );
+      const tracked_parameter original{ std::make_shared< int >( 42 ) };
+      tao::pq::parameter<> list( original );
+      check( [ & ] { list.bind( std::optional< nested >{} ); }, "type" );
+      TEST_ASSERT( list.size() == 1 && original.value.use_count() == 2 );
+      check( [ & ] { list.reset( std::optional< nested >{} ); }, "type" );
+      TEST_ASSERT( list.size() == 1 && original.value.use_count() == 2 );
+      list.bind( 43 );
+      TEST_ASSERT( list.size() == 2 );
+
+      std::string data;
+      const auto check_serializers = [ & ]< typename T >( const T& input ) {
+         const parameter_traits< T > wrapped( input );
+         static_assert( !noexcept( wrapped.template element< 0 >( data ) ) );
+         static_assert( !noexcept( wrapped.template copy_to< 0 >( data ) ) );
+         check( [ & ] { wrapped.template element< 0 >( data ); }, "element" );
+         check( [ & ] { wrapped.template copy_to< 0 >( data ); }, "copy_to" );
+      };
+      check_serializers( std::optional{ throwing_serializer{} } );
+      check_serializers( std::tuple{ throwing_serializer{} } );
+      check_serializers( example::record< throwing_serializer >{} );
+      check_serializers( example::converted< throwing_serializer >{} );
+
+      using pair = std::pair< int, throwing_serializer >;
+      check( [ & ] { parameter_traits< pair >( pair{} ).copy_to< 1 >( data ); }, "copy_to" );
+      using array = std::array< throwing_serializer, 1 >;
+      const array values{};
+      check( [ & ] { return tao::pq::as_array( values ); }, "element" );
+      check( [ & ] { return parameter_traits< array >( values ); }, "element" );
+   }
+
    void expect_capacity_error( const auto& operation )
    {
       try {
@@ -1374,51 +765,16 @@ auto main() -> int
 {
    const tao::pq::parameter<> captured( const_input{}, conversion_proxy{ 42 } );
    TEST_ASSERT( captured.size() == 2 );
-   const tao::pq::parameter_traits< std::tuple< rvalue_only > > forwarded( std::tuple< rvalue_only >{} );
-   TEST_ASSERT( std::string_view( forwarded.value< 0 >() ) == "42" );
 
-   check_text_encoding();
-   check_array_ranges();
    {
-      example::bit_field input{ example::bit::on };
-      const tao::pq::parameter_traits< example::bit_field > traits( input );
-      input.value = example::bit::off;
-      TEST_ASSERT( traits.value< 0 >() == std::string_view( "TRUE" ) );
-   }
-   {
-      int id = 42;
-      const std::string name = "test";
-      example::buffers input{ "a", id, "1234567", { id, name }, 5, "bc" };
-      using traits = tao::pq::parameter_traits< example::buffers >;
-      const traits values( input );
-      TEST_ASSERT( values.value< 0 >() == input.first );
-      TEST_ASSERT( values.value< 1 >() == std::string_view( "42" ) );
-      TEST_ASSERT( values.value< 2 >() == input.second );
-      TEST_ASSERT( values.value< 3 >() == std::string_view( "42" ) );
-      TEST_ASSERT( values.value< 4 >() == name );
-      TEST_ASSERT( values.value< 5 >() == std::string_view( "5" ) );
-      TEST_ASSERT( values.value< 6 >() == input.last );
-      TEST_THROWS( (void)traits( std::as_const( input ) ) );
-   }
-   {
-      const std::string name = "test";
-      example::flags input{ 42, 7, name, -12 };
-      const auto members = tao::pq::internal::tie_aggregate( input );
-      static_assert( std::same_as< decltype( members ), const std::tuple< const int&, unsigned int, const std::string&, int > > );
-      const tao::pq::parameter_traits< example::flags > traits( input );
-      input.mode = 0;
-      input.offset = 0;
-      TEST_ASSERT( &std::get< 0 >( members ) == &input.id );
-      TEST_ASSERT( std::get< 1 >( members ) == 7 );
-      TEST_ASSERT( &std::get< 2 >( members ) == &name );
-      TEST_ASSERT( std::get< 3 >( members ) == -12 );
-      TEST_ASSERT( traits.value< 1 >() == std::string_view( "7" ) );
-      TEST_ASSERT( traits.value< 3 >() == std::string_view( "-12" ) );
+      using namespace tao::pq::test;
+      const std::array proxies{ conversion_proxy{ 42 } };
+      check_owned_text< tao::pq::oid::invalid >( proxies, "{42}" );
+      check_encoding( tao::pq::as_array( proxies ), std::array{ plain_text_column( "{42}" ) } );
    }
    check_composite_buffers();
-   check_composite_traits();
-   check_conversion_traits();
    check_composite_metadata();
+   check_trait_exceptions();
    check_range_binding();
    check_parameter_limits< std::string >();
    check_parameter_limits< tao::pq::prepared >();
@@ -1467,74 +823,6 @@ auto main() -> int
 
    using tao::pq::parameter_traits;
    {
-      using traits = parameter_traits< std::optional< throwing_metadata > >;
-      static_assert( !noexcept( traits::type< 0 >() ) );
-      static_assert( !noexcept( traits::format< 0 >() ) );
-      static_assert( noexcept( parameter_traits< std::optional< int > >::type< 0 >() ) );
-      static_assert( noexcept( parameter_traits< std::optional< int > >::format< 0 >() ) );
-      const auto check = []( const auto operation, const std::string_view expected ) {
-         try {
-            (void)operation();
-            TEST_FAILED;
-         }
-         catch( const std::invalid_argument& e ) {
-            TEST_ASSERT( e.what() == expected );
-         }
-      };
-      check( traits::type< 0 >, "type" );
-      check( traits::format< 0 >, "format" );
-
-      struct wrapped
-      {
-         auto to_taopq() const noexcept -> throwing_metadata
-         {
-            return {};
-         }
-      };
-      using converted = parameter_traits< wrapped >;
-      static_assert( !noexcept( converted::type< 0 >() ) && !noexcept( converted::format< 0 >() ) );
-      check( converted::type< 0 >, "type" );
-      check( converted::format< 0 >, "format" );
-
-      using nested = std::pair< int, std::tuple< int, throwing_metadata > >;
-      const parameter_traits< nested > composite( nested{ 1, { 2, throwing_metadata{} } } );
-      static_assert( noexcept( composite.type< 1 >() ) && !noexcept( composite.type< 2 >() ) );
-      static_assert( noexcept( composite.format< 0 >() ) && !noexcept( composite.format< 2 >() ) );
-      static_assert( noexcept( composite.value< 2 >() ) && noexcept( composite.length< 2 >() ) );
-      check( [ & ] { return composite.type< 2 >(); }, "type" );
-      check( [ & ] { return composite.format< 2 >(); }, "format" );
-
-      using absent = parameter_traits< std::optional< nested > >;
-      static_assert( !noexcept( absent::type< 2 >() ) && !noexcept( absent::format< 2 >() ) );
-      check( absent::type< 2 >, "type" );
-      check( absent::format< 2 >, "format" );
-      const tracked_parameter original{ std::make_shared< int >( 42 ) };
-      tao::pq::parameter<> list( original );
-      check( [ & ] { list.bind( std::optional< nested >{} ); }, "type" );
-      TEST_ASSERT( list.size() == 1 && original.value.use_count() == 2 );
-      check( [ & ] { list.reset( std::optional< nested >{} ); }, "type" );
-      TEST_ASSERT( list.size() == 1 && original.value.use_count() == 2 );
-      list.bind( 43 );
-      TEST_ASSERT( list.size() == 2 );
-   }
-   {
-      static_assert( noexcept( tao::pq::to_taopq( throwing_copy{} ) ) );
-      const auto check = []( const auto& input ) {
-         static_assert( !noexcept( tao::pq::to_taopq( input ) ) );
-         tao::pq::parameter< 2 > params( 1 );
-         try {
-            params.bind( input );
-            TEST_FAILED;
-         }
-         catch( const std::bad_alloc& ) {
-            TEST_ASSERT( params.size() == 1 );
-         }
-      };
-      throwing_copy value;
-      check( member_reference{ value } );
-      check( bound_reference{ value } );
-   }
-   {
       // libpq ignores lengths for SQL NULL and zero-terminated text.
       const char* const values[] = { nullptr, "text" };
       const int lengths[] = { -1, -1 };
@@ -1566,210 +854,18 @@ auto main() -> int
    }
 
    {
-      const auto check_text = []< typename T >( const T& value ) {
-         using traits = parameter_traits< T >;
-         static_assert( traits::template type< 0 >() == tao::pq::oid::invalid );
-         static_assert( traits::template length< 0 >() == 0 );
-         static_assert( traits::template format< 0 >() == 0 );
-         const traits t( value );
-         TEST_ASSERT( t.template value< 0 >() != nullptr );
-         TEST_ASSERT( std::string_view( t.template value< 0 >() ) == value );
-      };
-      check_text( std::string{} );
-      check_text( std::string_view{} );
-      check_text( std::string_view( "" ) );
-      check_text( std::string_view( "1234suffix", 4 ) );
-
-      static_assert( !parameter_traits< std::string >::self_contained );
-      static_assert( parameter_traits< std::string_view >::self_contained );
-      std::string source = "1234";
-      const parameter_traits< std::string > borrowed( source );
-      TEST_ASSERT( borrowed.value< 0 >() == source.c_str() );
-      const parameter_traits< std::string_view > owned( source );
-      source.front() = '9';
-      TEST_ASSERT( owned.value< 0 >() == std::string_view( "1234" ) );
-   }
-
-   {
-      const auto check_empty = []< typename T >( const T& value ) {
-         const parameter_traits< T > traits( value );
-         TEST_ASSERT( traits.template type< 0 >() == tao::pq::oid::bytea );
-         TEST_ASSERT( traits.template value< 0 >() != nullptr );
-         TEST_ASSERT( traits.template length< 0 >() == 0 );
-         TEST_ASSERT( traits.template format< 0 >() == 0 );
-         TEST_ASSERT( std::string_view( traits.template value< 0 >() ) == "\\x" );
-         static_assert( parameter_traits< T >::self_contained );
-      };
-      check_empty( tao::pq::binary_view{} );
-      check_empty( std::span< std::byte, 0 >{} );
-      tao::pq::binary bytes;
-      check_empty( bytes );
-      bytes.reserve( 1 );
-      check_empty( bytes );
-
-      std::byte source[] = { std::byte{ 0 }, std::byte{ 0xff } };
-      const parameter_traits< std::span< std::byte, 2 > > owned{ std::span( source ) };
-      source[ 0 ] = std::byte{ 1 };
-      TEST_ASSERT( std::string_view( owned.value< 0 >() ) == "\\x00ff" );
-      std::string encoded = "prefix";
-      owned.element< 0 >( encoded );
-      owned.copy_to< 0 >( encoded );
-      TEST_ASSERT( encoded == "prefix\\\\x00ff\\\\x00ff" );
-   }
-
-   {
-      using mutable_traits = parameter_traits< char* >;
-      using const_traits = parameter_traits< const char* >;
-      static_assert( std::is_nothrow_constructible_v< mutable_traits, char* > );
-      static_assert( std::is_nothrow_constructible_v< const_traits, const char* > );
-      static_assert( !std::is_nothrow_constructible_v< const_traits, const char ( & )[ 4 ] > );
-      static_assert( !std::constructible_from< const_traits, const char ( & )[] > );
-
-      char buffer[ 8 ] = "abc";
-      const mutable_traits borrowed( buffer );
-      TEST_ASSERT( borrowed.value< 0 >() == buffer );
-      char* data = buffer;
-      TEST_ASSERT( mutable_traits( data ).value< 0 >() == data );
-      const char incomplete[] = { 'a', 'b' };
-      char unterminated[] = { 'x' };
-      TEST_THROWS( const_traits( incomplete ) );
-      TEST_THROWS( mutable_traits( unterminated ) );
-      TEST_THROWS( const_traits( "abc\0def" ) );
-      TEST_THROWS( const_traits( std::as_const( buffer ) ) );
-   }
-
-   {
-      const char* pointer = nullptr;
-      const parameter_traits< const char* > missing( pointer );
-      TEST_ASSERT( missing.value< 0 >() == nullptr );
-      std::string data;
-      missing.element< 0 >( data );
-      TEST_ASSERT( data == "NULL" );
-      data.clear();
-      missing.copy_to< 0 >( data );
-      TEST_ASSERT( data == "\\N" );
-   }
-
-   TEST_ASSERT( parameter_traits< bool >( true ).value< 0 >() == std::string_view( "TRUE" ) );
-   TEST_ASSERT( parameter_traits< signed char >( -42 ).value< 0 >() == std::string_view( "-42" ) );
-   TEST_ASSERT( parameter_traits< unsigned char >( 255 ).value< 0 >() == std::string_view( "255" ) );
-
-   {
-      constexpr parameter_traits< char > letter( 'A' );
-      static_assert( letter.columns == 1 );
-      static_assert( letter.self_contained );
-      static_assert( letter.type< 0 >() == tao::pq::oid::invalid );
-      static_assert( letter.length< 0 >() == 0 );
-      static_assert( letter.format< 0 >() == 0 );
-      static_assert( std::string_view( letter.value< 0 >() ) == "A" );
-
-      std::string data;
-      parameter_traits< char >( '"' ).element< 0 >( data );
-      constexpr std::string_view escaped_quote = R"("\"")";
-      TEST_ASSERT( data == escaped_quote );
-      data.clear();
-      parameter_traits< char >( '\t' ).copy_to< 0 >( data );
-      TEST_ASSERT( data == "\\\t" );
-   }
-
-   {
-      const auto check_invalid_text = []< typename T >( const T& value ) {
-         try {
-            (void)parameter_traits< T >( value );
-            TEST_FAILED;
-         }
-         catch( const std::invalid_argument& ) {
-         }
-      };
-      check_invalid_text( '\0' );
-      check_invalid_text( '\x80' );
-      check_invalid_text( '\xff' );
-      check_invalid_text( std::vector< char >{ '\xc3', '\xa9' } );
-      check_invalid_text( std::string_view( "\0a", 2 ) );
-      check_invalid_text( std::string( "a\0b", 3 ) );
-      check_invalid_text( std::string_view( "a\0", 2 ) );
-      check_invalid_text( std::optional< char >( '\0' ) );
-      check_invalid_text( std::vector< std::string >{ "ok", std::string( "a\0b", 3 ) } );
-   }
-
-   {
       using tao::pq::oid;
-      constexpr parameter_traits< oid > id( static_cast< oid >( 4294967295U ) );
-      static_assert( id.columns == 1 && id.self_contained );
-      static_assert( id.format< 0 >() == 0 && id.length< 0 >() == 0 );
-      static_assert( std::string_view( id.value< 0 >() ) == "4294967295" );
-      static_assert( parameter_traits< std::optional< oid > >::type< 0 >() == oid::oid );
-   }
-
-   {
-      using tao::pq::oid;
-      using ids = std::vector< oid >;
-      static_assert( noexcept( parameter_traits< ids >::type< 0 >() ) );
-      static_assert( parameter_traits< ids >::type< 0 >() == oid::oid_array );
-      static_assert( parameter_traits< ids >::format< 0 >() == 0 );
-      static_assert( parameter_traits< std::optional< ids > >::type< 0 >() == oid::oid_array );
-      static_assert( parameter_traits< std::vector< std::optional< oid > > >::type< 0 >() == oid::oid_array );
-      static_assert( parameter_traits< std::array< ids, 2 > >::type< 0 >() == oid::oid_array );
-      static_assert( parameter_traits< std::span< const oid > >::type< 0 >() == oid::oid_array );
-      static_assert( parameter_traits< std::list< oid > >::type< 0 >() == oid::oid_array );
-      static_assert( parameter_traits< std::set< oid > >::type< 0 >() == oid::oid_array );
-      static_assert( parameter_traits< std::unordered_set< oid > >::type< 0 >() == oid::oid_array );
-      static_assert( parameter_traits< std::vector< tao::pq::binary > >::type< 0 >() == oid::bytea_array );
-      static_assert( parameter_traits< std::vector< tao::pq::binary_view > >::type< 0 >() == oid::bytea_array );
-
-      using namespace std::chrono;
-      static_assert( parameter_traits< std::vector< year_month_day > >::type< 0 >() == oid::date_array );
-      static_assert( parameter_traits< std::vector< hh_mm_ss< seconds > > >::type< 0 >() == oid::time_array );
-      static_assert( parameter_traits< std::vector< sys_seconds > >::type< 0 >() == oid::timestamptz_array );
-      static_assert( parameter_traits< std::vector< local_seconds > >::type< 0 >() == oid::timestamp_array );
-      static_assert( parameter_traits< std::vector< seconds > >::type< 0 >() == oid::interval_array );
-
-      static_assert( parameter_traits< std::vector< int > >::type< 0 >() == oid::invalid );
-      static_assert( parameter_traits< std::vector< bool > >::type< 0 >() == oid::invalid );
-      static_assert( parameter_traits< std::vector< double > >::type< 0 >() == oid::invalid );
-      static_assert( parameter_traits< std::vector< std::string > >::type< 0 >() == oid::invalid );
       static_assert( parameter_traits< std::vector< typed_number< oid::int4 > > >::type< 0 >() == oid::int4_array );
       using unknown = typed_number< static_cast< oid >( 123456 ) >;
       static_assert( parameter_traits< std::vector< unknown > >::type< 0 >() == oid::invalid );
-      static_assert( parameter_traits< std::vector< throwing_metadata > >::type< 0 >() == oid::invalid );
-      static_assert( parameter_traits< std::vector< std::tuple< oid > > >::type< 0 >() == oid::oid_array );
-      static_assert( parameter_traits< std::vector< wrapped_oid > >::type< 0 >() == oid::oid_array );
-      static_assert( parameter_traits< std::vector< std::tuple< int > > >::type< 0 >() == oid::invalid );
+      using number = typed_number< oid::int4 >;
+      using bound = example::bound_reference< const number >;
+      static_assert( check_parameter_adapter< bound >() );
+      static_assert( std::same_as< parameter_traits< bound >::result_t, number > );
+      static_assert( parameter_traits< std::optional< bound > >::type< 0 >() == oid::int4 );
+      static_assert( parameter_traits< std::vector< bound > >::type< 0 >() == oid::int4_array );
       static_assert( parameter_traits< std::vector< std::tuple< unknown > > >::type< 0 >() == oid::invalid );
-      static_assert( parameter_traits< std::vector< std::tuple< throwing_metadata > > >::type< 0 >() == oid::invalid );
       static_assert( parameter_traits< std::vector< std::tuple< runtime_type > > >::type< 0 >() == oid::invalid );
-   }
-
-   {
-      constexpr parameter_traits< int > number( -42 );
-      static_assert( std::string_view( number.value< 0 >() ) == "-42" );
-      std::string data;
-      number.element< 0 >( data );
-      data += ',';
-      number.copy_to< 0 >( data );
-      TEST_ASSERT( data == "-42,-42" );
-   }
-
-   {
-      using input = std::optional< optional_value >;
-      using traits = parameter_traits< input >;
-      static_assert( std::is_nothrow_constructible_v< traits, const input& > );
-      static_assert( !std::is_nothrow_constructible_v< traits, input&& > );
-      TEST_ASSERT( traits( input{} ).value< 0 >() == nullptr );
-      input v{ optional_value{ 42 } };
-      TEST_ASSERT( traits( v ).value< 0 >() == std::string_view( "42" ) );
-      TEST_ASSERT( v->number == 42 );
-      TEST_ASSERT( traits( std::move( v ) ).value< 0 >() == std::string_view( "42" ) );
-      TEST_ASSERT( v->number == 0 );
-      TEST_THROWS( traits( input{ optional_value{ -1 } } ) );
-   }
-
-   {
-      constexpr std::optional< int > value = 42;
-      constexpr parameter_traits< std::optional< int > > present( value );
-      constexpr parameter_traits< std::optional< int > > absent( std::nullopt );
-      static_assert( std::string_view( present.value< 0 >() ) == "42" );
-      static_assert( absent.value< 0 >() == nullptr );
    }
 
    try {

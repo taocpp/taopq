@@ -95,11 +95,6 @@ namespace
       std::cout << name << " (" << limits::digits << " significand bits, max_exponent=" << limits::max_exponent
                 << ") to_chars=" << ( format ? format : "passed" ) << " from_chars=" << ( parse ? parse : "passed" ) << '\n';
 
-      TEST_ASSERT( std::string_view( parameter( T( 1.5 ) ).template value< 0 >() ) == "1.5" );
-      TEST_ASSERT( std::string_view( parameter( -T( 0 ) ).template value< 0 >() ) == "-0" );
-      TEST_ASSERT( std::string_view( parameter( limits::infinity() ).template value< 0 >() ) == "INF" );
-      TEST_ASSERT( std::string_view( parameter( -limits::infinity() ).template value< 0 >() ) == "-INF" );
-      TEST_ASSERT( std::string_view( parameter( limits::quiet_NaN() ).template value< 0 >() ) == "NAN" );
       TEST_ASSERT( result::from( "-1.25" ) == T( -1.25 ) );
       TEST_ASSERT( result::from( ".5" ) == T( 0.5 ) );
       TEST_ASSERT( result::from( "1." ) == T( 1 ) );

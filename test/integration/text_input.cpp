@@ -5,10 +5,10 @@
 #include "utils/attempt.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
+#include "utils/parameter_types.hpp"
 #include "utils/run.hpp"
 
 #include <array>
-#include <concepts>
 #include <format>
 #include <memory>
 #include <optional>
@@ -36,23 +36,6 @@ namespace
       int id;
       char label[ 8 ];
    };
-
-   template< typename T >
-   struct member_text
-   {
-      T& value;
-
-      auto to_taopq() const noexcept -> T&
-      {
-         return value;
-      }
-   };
-
-   template< typename T >
-   struct bound_text
-   {
-      T& value;
-   };
 }  // namespace
 
 template<>
@@ -61,20 +44,13 @@ inline constexpr bool tao::pq::is_aggregate_parameter< buffer_row > = true;
 template<>
 inline constexpr bool tao::pq::is_aggregate_parameter< label_row > = true;
 
-template< typename T >
-struct tao::pq::bind< bound_text< T > >
-{
-   static auto to_taopq( const bound_text< T >& input ) noexcept -> T&
-   {
-      return input.value;
-   }
-};
-
 namespace
 {
    using namespace tao::pq;
    using namespace std::string_literals;
    using namespace std::string_view_literals;
+   using example::bound_reference;
+   using example::member_reference;
 
    void check_invalid( const auto& operation )
    {
@@ -279,8 +255,6 @@ namespace
    template< template< typename > typename Text >
    void check_adapted_text( connection& conn )
    {
-      static_assert( !parameter_type< Text< const char[] > > );
-      static_assert( !parameter_type< Text< volatile char[ 4 ] > > );
       const auto sql = "SELECT $1::text";
       const char valid[] = "abc";
       char buffer[ 8 ] = "abc";
@@ -288,10 +262,6 @@ namespace
       char incomplete[] = { 'a', 'b', 'c' };
       const char* missing = nullptr;
 
-      static_assert( std::same_as< decltype( tao::pq::to_taopq( Text{ valid } ) ), const char* > );
-      static_assert( std::same_as< decltype( tao::pq::to_taopq( Text{ buffer } ) ), char* > );
-      static_assert( !noexcept( tao::pq::to_taopq( Text{ valid } ) ) );
-      static_assert( noexcept( tao::pq::to_taopq( Text{ missing } ) ) );
       TEST_ASSERT( conn.execute( sql, Text{ valid } ).template as< std::string >() == "abc" );
       TEST_ASSERT( conn.execute( sql, Text{ missing } ).is_null( 0, 0 ) );
       check_invalid( [ & ] { conn.execute( sql, Text{ "abc\0secret" } ); } );
@@ -307,8 +277,8 @@ namespace
 
    void check_character_parameters( connection& conn )
    {
-      check_adapted_text< member_text >( conn );
-      check_adapted_text< bound_text >( conn );
+      check_adapted_text< member_reference >( conn );
+      check_adapted_text< bound_reference >( conn );
       const auto sql = "SELECT $1::text";
       const auto id = conn.prepare( "character_parameter", sql );
       const char padded[ 8 ] = "abc";
@@ -364,10 +334,10 @@ namespace
       table_writer writer( tr, "COPY character_copy FROM STDIN" );
       check_invalid( [ & ] { writer.insert( incomplete ); } );
       check_invalid( [ & ] { writer.insert( "abc\0secret" ); } );
-      check_invalid( [ & ] { writer.insert( member_text{ padded } ); } );
-      check_invalid( [ & ] { writer.insert( bound_text{ incomplete } ); } );
+      check_invalid( [ & ] { writer.insert( member_reference{ padded } ); } );
+      check_invalid( [ & ] { writer.insert( bound_reference{ incomplete } ); } );
       writer.insert( trailing );
-      writer.insert( bound_text{ trailing } );
+      writer.insert( bound_reference{ trailing } );
       TEST_ASSERT( writer.commit() == 2 );
       TEST_ASSERT( tr->execute( "SELECT value FROM character_copy" ).vector< std::string >() == std::vector< std::string >{ "abc", "abc" } );
       tr->rollback();

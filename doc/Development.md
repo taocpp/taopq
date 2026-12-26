@@ -345,7 +345,8 @@ Construct both members in place. The returned type can be immovable and its trai
 Forward static and instance operations separately for each column. An empty optional still needs static metadata, and array OID lookup requires a constant expression.
 
 Keep the array and COPY checks local to the operations that use them. Constrain forwarding members too, since checking a call does not generally instantiate its body.
-The [parameter serialization test](../test/integration/parameter_serialization.cpp) checks these constraints through wrappers and exercises both writers with custom traits.
+The [shared conformance checks](../test/utils/parameter_traits.hpp) verify that single-column wrappers preserve array and COPY support independently.
+The [parameter serialization test](../test/integration/parameter_serialization.cpp) exercises both writers with custom traits.
 It also copies and moves dynamic lists and verifies the captured values after the original inputs and source list are destroyed.
 
 The [parameter type test](../test/unit/parameter_type.cpp) instantiates both SQL and both COPY paths with immovable traits.
@@ -365,7 +366,7 @@ Keep borrowed storage, SQL NULL handling and binary lengths in their respective 
 Pass each scalar's temporary traits object to `internal::serialize_array_element()` by const reference so overload resolution matches `internal::has_element`.
 Keep construction and serialization in one full-expression. A separate local declaration can destroy an implicit conversion temporary before `element<0>()` reads it.
 
-The [parameter type test](../test/unit/parameter_type.cpp) checks ownership after copying and moving, type metadata and escaping.
+The [chrono](../test/unit/parameter_traits_chrono.cpp) and [array](../test/unit/parameter_traits_array.cpp) unit tests check ownership after copying and moving, type metadata and escaping.
 The [chrono integration test](../test/integration/chrono_types.cpp) round-trips nullable timestamp arrays and checks that a failed conversion leaves the COPY writer ready for the next row.
 
 ### Aggregate member counting
@@ -380,7 +381,7 @@ Parenthesized aggregate initialization prevents brace elision and can identify t
 Otherwise, find the full initializer count and measure how many positions each `{}` consumes. A required trailing member can make only one initializer count valid, so failed probes cannot discard all shorter or longer counts.
 This last search can increase compilation time for aggregates combining multiple large arrays with required references.
 
-The [parameter type test](../test/unit/parameter_type.cpp) checks member counting, unsupported result types and the 99-member boundary.
+The [aggregate parameter test](../test/unit/parameter_traits_aggregate.cpp) checks member counting, unsupported result types and the 99-member boundary.
 The [text input test](../test/integration/text_input.cpp) exercises bounded array members through SQL, dynamic binding and COPY.
 
 ### Pair and tuple parameters

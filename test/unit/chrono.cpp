@@ -9,9 +9,7 @@
 
 #include <chrono>
 #include <cstdint>
-#include <stdexcept>
-#include <string>
-#include <string_view>
+#include <initializer_list>
 
 namespace
 {
@@ -37,44 +35,19 @@ namespace
       TEST_FAILED;
    }
 
-   template< typename T >
-   auto format_value( const T& value ) -> std::string
-   {
-      static_assert( parameter_type_direct< T > );
-      static_assert( parameter_traits< T >::self_contained );
-      static_assert( parameter_traits< T >::template format< 0 >() == 0 );
-      return parameter_traits< T >( value ).template value< 0 >();
-   }
-
-   void reject_parameter( const auto& value )
-   {
-      try {
-         (void)format_value( value );
-      }
-      catch( const std::invalid_argument& ) {
-         return;
-      }
-      TEST_FAILED;
-   }
-
    void run()
    {
       static_assert( !result_type< steady_clock::time_point > );
-      static_assert( !parameter_type_direct< steady_clock::time_point > );
       static_assert( !result_type< duration< double > > );
 
-      TEST_ASSERT( format_value( year( 0 ) / January / 1 ) == "0001-01-01 BC" );
       TEST_ASSERT( parse< year_month_day >( "0002-01-01 BC" ) == year( -1 ) / January / 1 );
       TEST_ASSERT( parse< year_month_day >( "32767-12-31" ) == year::max() / December / 31 );
-      reject_parameter( 2023y / February / 29 );
-      reject_parameter( year( -4713 ) / November / 23 );
       for( const auto* bad : { "", "0000-01-01", "32768-01-01", "4714-11-23 BC", "2000-13-01", "1900-02-29", "01/02/2000", "infinity", "-infinity", "2000-01-01x" } ) {
          reject< year_month_day >( bad );
       }
 
       using instant = sys_time< microseconds >;
       using local = local_time< microseconds >;
-      TEST_ASSERT( format_value( instant( -1us ) ) == "1969-12-31 23:59:59.999999+00" );
       TEST_ASSERT( parse< instant >( "1970-01-01 05:45:00+05:45" ) == instant{} );
       TEST_ASSERT( parse< instant >( "1969-12-31 23:50:39-00:09:21" ) == instant{} );
       TEST_ASSERT( parse< instant >( "1970-01-01 00:00:00.1+00" ) == instant( 100ms ) );
@@ -86,17 +59,9 @@ namespace
       reject< instant >( "infinity" );
       reject< sys_seconds >( "1970-01-01 00:00:00.000001+00" );
       reject< sys_time< nanoseconds > >( "2500-01-01 00:00:00+00" );
-      reject_parameter( sys_time< nanoseconds >( -1ns ) );
-      reject_parameter( sys_seconds::max() );
-      reject_parameter( instant::min() );
-      reject_parameter( instant::max() );
 
       using clock_time = hh_mm_ss< microseconds >;
       TEST_ASSERT( parse< clock_time >( "24:00:00" ).to_duration() == 24h );
-      TEST_ASSERT( format_value( clock_time( 1us ) ) == "00:00:00.000001" );
-      reject_parameter( clock_time( -1us ) );
-      reject_parameter( clock_time( 24h + 1us ) );
-      reject_parameter( hh_mm_ss( 1ns ) );
       for( const auto* bad : { "24:00:00.1", "25:00:00", "12:60:00", "12:00:60", "12:00:00.", "12:00:00.1234567", "12:00:00+00" } ) {
          reject< clock_time >( bad );
       }
@@ -120,10 +85,6 @@ namespace
       reject< seconds >( "-00:00:00.1" );
       reject< duration< unsigned > >( "-00:00:01" );
       reject< duration< std::int8_t > >( "00:02:08" );
-      reject_parameter( nanoseconds( 999 ) );
-      reject_parameter( weeks::max() );
-      reject_parameter( years::min() );
-      reject_parameter( hours::max() );
    }
 }  // namespace
 

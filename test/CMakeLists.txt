@@ -50,6 +50,13 @@ taopq_add_tests(unit
   multiplexed_poll
   native_result
   nested_exception
+  parameter_traits
+  parameter_traits_aggregate
+  parameter_traits_array
+  parameter_traits_chrono
+  parameter_traits_composite
+  parameter_traits_conversion
+  parameter_traits_optional
   parameter_type
   placeholder
   poll
