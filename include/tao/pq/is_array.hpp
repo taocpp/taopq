@@ -113,7 +113,7 @@ namespace tao::pq
    inline constexpr char array_delimiter = ',';
 
    template< typename T >
-   inline constexpr char array_delimiter< std::optional< T > > = array_delimiter< std::remove_cv_t< T > >;
+   inline constexpr char array_delimiter< std::optional< T > > = array_delimiter< std::decay_t< T > >;
 
    template< typename T >
    inline constexpr char array_delimiter< std::tuple< T > > = array_delimiter< std::decay_t< T > >;

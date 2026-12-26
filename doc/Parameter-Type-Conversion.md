@@ -300,8 +300,11 @@ template<>
 inline constexpr char tao::pq::array_delimiter< box_text > = ';';
 ```
 
-Declare the specialization alongside the type, before its first array conversion.
-The same delimiter applies at every dimension and passes through `std::optional<T>` and `std::tuple<T>`.
+Declare the specialization alongside the scalar type, before its first array conversion.
+The same delimiter applies at every dimension.
+Both `std::optional<T>` and `std::tuple<T>` use the delimiter of `std::decay_t<T>`.
+For example, the specialization for `box_text` also applies to `std::tuple<box_text&>` and, with C++26 library support, `std::optional<const box_text&>` parameters.
+
 The delimiter must be ASCII so it cannot split a multibyte UTF-8 character.
 Non-ASCII bytes, the zero byte, braces, double quote and backslash are rejected at compile time.
 

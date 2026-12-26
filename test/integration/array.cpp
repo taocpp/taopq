@@ -157,6 +157,12 @@ namespace
          TEST_ASSERT( connection->execute( "SELECT $1::box[]", values ).as< matrix >() == values );
          TEST_ASSERT( connection->execute( "SELECT $1::box[]", tao::pq::as_array( values | std::views::reverse ) ).as< matrix >() == matrix{ values[ 1 ], values[ 0 ] } );
 
+#if __cpp_lib_optional >= 202506L
+         using box_ref = std::optional< const box_text& >;
+         const std::vector< std::vector< box_ref > > refs{ { first, std::nullopt }, { second, first } };
+         TEST_ASSERT( connection->execute( "SELECT $1::box[]", refs ).as< matrix >() == values );
+#endif
+
          connection->execute( "CREATE TEMP TABLE tao_box_test ( boxes BOX[] )" );
          tao::pq::table_writer writer( connection->direct(), "COPY tao_box_test FROM STDIN" );
          writer.insert( values );

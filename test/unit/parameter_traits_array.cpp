@@ -169,6 +169,19 @@ namespace
       const matrix values{ { cell{ number{ 1 } }, std::nullopt }, { cell{ number{ 3 } }, cell{ number{ 4 } } } };
       check_array_encoding( values, "{{1;NULL};{3;4}}" );
       check_encoding( as_array( values | std::views::reverse ), std::array{ plain_text_column( "{{3;4};{1;NULL}}" ) } );
+
+#if __cpp_lib_optional >= 202506L
+      using reference = std::optional< number& >;
+      using const_reference = std::optional< const number& >;
+      static_assert( tao::pq::array_delimiter< reference > == ';' );
+      static_assert( tao::pq::array_delimiter< const_reference > == ';' );
+
+      number first{ 1 };
+      const number second{ 2 };
+      check_array_encoding( std::array< reference, 2 >{ first, std::nullopt }, "{1;NULL}" );
+      const std::array< std::tuple< const_reference >, 2 > row{ const_reference{ first }, const_reference{ second } };
+      check_array_encoding( std::array{ row, row }, "{{1;2};{1;2}}" );
+#endif
    }
 
    template< typename T >
