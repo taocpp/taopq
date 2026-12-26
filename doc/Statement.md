@@ -33,8 +33,8 @@ The argument type determines how taoPQ sends the statement. Passing `id.name()` 
 ```c++
 using namespace tao::pq::literals;
 
-conn->execute( "SELECT 42" );
-conn->prepare( "lookup", "SELECT $1::integer" );
+conn->execute( "SELECT $1", 42 );
+conn->prepare( "lookup", "SELECT $1" );
 conn->execute( "lookup"_prepared, 42 );
 ```
 
@@ -96,9 +96,9 @@ auto query( tao::pq::connection& conn, S&& sql )
 ```
 
 ```c++
-char buffer[ 32 ] = "SELECT 42";
+char buffer[ 32 ] = "SELECT 1";
 query( *conn, buffer );  // Uses the first NUL.
-query( *conn, std::string_view( buffer, sizeof( "SELECT 42" ) - 1 ) );
+query( *conn, std::string_view( buffer, sizeof( "SELECT 1" ) - 1 ) );
 query( *conn, std::as_const( buffer ) );  // Throws std::invalid_argument.
 ```
 
@@ -111,8 +111,8 @@ Passing `view.data()` loses the length and requires a valid NUL-terminated strin
 ```c++
 using namespace std::string_view_literals;
 
-const auto sql = "SELECT 42; SELECT 0"sv;
-conn->execute( sql.substr( 0, 9 ) );  // Sends only SELECT 42.
+const auto sql = "SELECT $1; SELECT 0"sv;
+conn->execute( sql.substr( 0, 9 ), 42 );  // Sends only SELECT $1 with one parameter.
 ```
 
 The view must refer to valid storage when passed to taoPQ. For SQL, the copy happens before pool checkout,
@@ -125,15 +125,16 @@ For types that only convert implicitly to a view, construct the view explicitly.
 
 ## Positional Parameters
 
-To reference the parameters you supplied in the statement, you use [positional parameters➚](https://www.postgresql.org/docs/current/sql-expressions.html).
-Positional parameters are of the form `$n` where `n` is a number starting at 1.
-This example inserts two values into the `users` table.
+To prevent SQL injection, never concatenate or format application values into SQL.
+Write unquoted [positional parameters➚](https://www.postgresql.org/docs/current/sql-expressions.html#SQL-EXPRESSIONS-PARAMETERS) starting at `$1`.
+Pass the original values in order, without SQL escaping.
 
 ```c++
 tr->execute( "INSERT INTO users ( name, age ) VALUES ( $1, $2 )", "Morgan", 42 );
 ```
 
-Write placeholders without quotes and pass the original values without SQL escaping. PostgreSQL treats the separately bound values as data even if they contain quotes or other SQL syntax.
+PostgreSQL treats bound values as data even when they contain quotes or other SQL syntax.
+You can bind values directly with `execute()` or `send()` without calling `prepare()`.
 
 ```c++
 auto find_user( tao::pq::connection& connection, const std::string& name )
@@ -142,15 +143,18 @@ auto find_user( tao::pq::connection& connection, const std::string& name )
 }
 ```
 
-Placeholders work where SQL expects a value. For dynamic table or column names, use [`connection::quote_identifier()`](Connection.md#quoting-identifiers).
+Use placeholders for values in commands that accept parameters. For dynamic table or column names, use [`connection::quote_identifier()`](Connection.md#quoting-identifiers).
 For SQL keywords such as `ASC` and `DESC`, select from fixed SQL fragments.
+Some commands need a different approach. See [COPY](Bulk-Transfer.md#copy-and-query-parameters) and [runtime timeout settings](Timeouts.md#combining-server-and-client-timeouts).
 
-PostgreSQL infers the type of [string parameters](Parameter-Type-Conversion.md#string-parameters) from the SQL, including when you use `std::string` or `std::string_view`.
-Use an explicit cast such as `$1::text` if the context does not determine the type.
+PostgreSQL infers the type of [string parameters](Parameter-Type-Conversion.md#string-parameters) and ordinary integers from the SQL.
+In `WHERE name = $1`, the column provides type information. In `SELECT $1`, PostgreSQL [defaults an unspecified output type to `text`➚](https://www.postgresql.org/docs/17/typeconv-select.html) since version 10.
+For example, `conn->execute( "SELECT $1", 42 ).as< int >()` converts the returned text to a C++ integer.
+Use a cast when the SQL needs a specific type. In `SELECT $1::text IS NULL`, the cast supplies a type that `IS NULL` alone cannot determine.
 
 PostgreSQL accepts up to [65,535 parameters per statement](https://www.postgresql.org/docs/17/limits.html).
 The limit counts SQL parameter positions after expanding multi-column values such as pairs and tuples.
-It applies to ordinary SQL and prepared identifiers in `execute()`, `send()` and the COPY constructors and `start()` functions.
+taoPQ checks the limit in `execute()`, `send()` and the COPY constructors and `start()` functions, for both ordinary SQL and prepared identifiers.
 
 If the fixed arguments alone exceed the limit, the call is rejected during overload resolution.
 Generic code can test this with a dependent `requires` expression or, for COPY constructors, `std::constructible_from`.
@@ -254,8 +258,10 @@ tao::pq::parameter<> params;
 params.bind( ids );        // $1 is one PostgreSQL array.
 params.bind_range( ids );  // $2 is 10 and $3 is 20.
 const bool same = connection->execute(
-   "SELECT $1::int[] = ARRAY[$2::int, $3::int]", params ).as< bool >();
+   "SELECT $1 = ARRAY[$2::int, $3]", params ).as< bool >();
 ```
+
+The cast on `$2` makes PostgreSQL compare integer arrays. Without it, PostgreSQL infers `text[]` for the array constructor.
 
 Pass an input range such as a vector, span, filtered view or [typed result view](Result.md#typed-iteration).
 Elements must support direct binding with a fixed number of columns. Use `bind()` to combine dynamic parameter lists.
@@ -269,12 +275,13 @@ Keep the range valid throughout traversal and any borrowed element data valid un
 
 With [typed COPY iteration](Bulk-Transfer.md#typed-copy-iteration), `bind_range()` can block while reading rows.
 It captures each name before the next read invalidates the string view. If binding fails partway through COPY, [finish the transfer](Bulk-Transfer.md#finishing-a-transfer) before reusing the connection.
+This example uses the [two-row temporary table](Bulk-Transfer.md#typed-copy-iteration) on the same connection.
 
 ```c++
-tao::pq::table_reader reader( connection->direct(), "COPY (VALUES (1, 'Ada'), (2, 'Grace') ORDER BY 1) TO STDOUT" );
+tao::pq::table_reader reader( connection->direct(), "COPY (SELECT id, name FROM people ORDER BY id) TO STDOUT" );
 tao::pq::parameter< 4 > params;
 params.bind_range( reader.iter< int, std::string_view >() );
-const auto rows = connection->execute( "VALUES ($1::int, $2::text), ($3::int, $4::text)", params );
+const auto rows = connection->execute( "VALUES ($1, $2), ($3, $4)", params );
 ```
 
 **Capacity and failure.** The limit counts SQL positions, including any previous bindings.
@@ -421,7 +428,7 @@ The return type of `name()` depends on the identifier.
 ```c++
 const auto& borrowed = insert_user.name();
 const auto copy = insert_user.name();
-const auto name = connection->prepare( "lookup", "SELECT 42" ).name();
+const auto name = connection->prepare( "lookup", "SELECT $1" ).name();
 ```
 
 Keep the identifier alive and unchanged while relying on a borrowed name. Calling `std::move(id).name()` consumes the name.

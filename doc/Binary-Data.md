@@ -34,7 +34,9 @@ The parameter traits read the input during conversion and own a NUL-terminated h
 The three bytes in this example become `\x610062`. Conversion can allocate and uses two characters per byte plus the two-character prefix.
 Keep the input valid and unchanged through conversion. [Dynamic parameters](Statement.md#dynamic-parameters) retain the encoded value at binding time.
 
-Ordinary SQL specifies the `bytea` type explicitly. For [prepared statements](Statement.md#prepared-statements), PostgreSQL uses the parameter type established during preparation. Use `$1::bytea` when the SQL context leaves the type unclear.
+For ordinary SQL, taoPQ supplies the `bytea` type, so `conn->execute( "SELECT $1", tao::pq::to_binary_view( input ) )` needs no cast.
+For [prepared statements](Statement.md#prepared-statements), PostgreSQL establishes parameter types before it receives any values.
+Use `$1::bytea` when the prepared SQL supplies no other type information.
 Arrays and typed COPY escape the leading backslash for their respective input formats. [Raw COPY](Bulk-Transfer.md#writing-raw-data) sends the supplied bytes directly.
 
 ## Passing Binary Data

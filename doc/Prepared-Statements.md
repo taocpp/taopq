@@ -66,7 +66,7 @@ Call `describe()` on the connection that owns the statement to inspect its input
 Pass a prepared identifier or the exact statement name. As with [`deallocate()`](#prepared-statements), taoPQ borrows an identifier and copies a text name.
 
 ```c++
-const auto id = connection->prepare( "lookup", "SELECT $1::integer AS id, $2::text AS label" );
+const auto id = connection->prepare( "lookup", "SELECT $1::integer AS id, $2 AS label" );
 const auto description = connection->describe( id );
 
 assert( description.parameters() == 2 );
@@ -103,7 +103,7 @@ Use `interest()` to watch for reading and, when requested, writing. Poll again o
 The attempt flushes output and consumes input internally. It needs the complete response before returning the identifier, description or `true`.
 
 ```c++
-auto attempt = connection->prepare_start( "lookup", "SELECT $1::integer AS id" );
+auto attempt = connection->prepare_start( "lookup", "SELECT $1 AS id" );
 std::optional< tao::pq::prepared > id;
 while( !( id = attempt.poll() ) ) {
    wait_for_socket( attempt.interest(), deadline );

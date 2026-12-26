@@ -27,10 +27,10 @@ See [GCC on macOS](Installation.md#gcc-on-macos) before building taoPQ or an app
 ## Language Requirements
 
 * We require [C++23➚](https://en.wikipedia.org/wiki/C%2B%2B23) or newer.
-* With libstdc++, taoPQ requires the C++11 ABI (`_GLIBCXX_USE_CXX11_ABI=1`).
-  The legacy ABI lacks `std::string::resize_and_overwrite()`.
 * We require exception support. The `-fno-exceptions` option is not supported.
 * We require RTTI support. The `-fno-rtti` option is not supported.
+
+The old libstdc++ ABI (`_GLIBCXX_USE_CXX11_ABI=0`) is not supported because it lacks `std::string::resize_and_overwrite()`.
 
 ## Compiler Options/Warnings
 

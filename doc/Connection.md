@@ -114,7 +114,7 @@ using namespace std::chrono_literals;
 
 const auto deadline = std::chrono::steady_clock::now() + 5s;
 const auto c = tao::pq::connection::create( connection_info, deadline );
-c->execute( "SELECT 42" );
+c->execute( "SELECT 1" );
 ```
 
 For a limit on establishment alone, call `c->reset_deadline()` after creation.
@@ -314,7 +314,7 @@ By default, taoPQ waits indefinitely for socket readiness. Use `set_timeout()` t
 
 ```c++
 connection->set_timeout( std::chrono::seconds( 5 ) );
-connection->execute( "SELECT 42" );
+connection->execute( "SELECT 1" );
 connection->reset_timeout();
 ```
 

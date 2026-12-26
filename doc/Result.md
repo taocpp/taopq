@@ -32,7 +32,7 @@ Container conversions such as `vector()` and `map()` check the column count agai
 A count mismatch throws [`tao::pq::result_error`](Error-Handling.md#result-errors).
 
 ```c++
-const auto rows = connection->execute( "SELECT 1, 2 WHERE FALSE" );
+const auto rows = connection->execute( "SELECT $1, $2 WHERE FALSE", 1, 2 );
 const auto pairs = rows.vector< std::pair< int, int > >();  // Empty vector.
 const auto value = rows.optional< int >();                  // Throws result_error.
 ```
@@ -107,10 +107,10 @@ Keep the result unchanged throughout iteration and conversion, including inside 
 To keep using the old data, copy the result **before** borrowing from it and take views from the retained copy.
 
 ```c++
-auto current = connection->execute( "SELECT 'Ada'" );
+auto current = connection->execute( "SELECT $1", "Ada" );
 const auto previous = current;
 const auto name = previous.as< std::string_view >();
-current = connection->execute( "SELECT 'Grace'" );
+current = connection->execute( "SELECT $1", "Grace" );
 // name still refers to "Ada" through previous.
 ```
 
@@ -120,18 +120,18 @@ You can use `operator[]` and `at()` on a temporary result to inspect a field or 
 Finish using borrowed data within the same full expression. In the following declarations the temporary result is destroyed at the semicolon.
 
 ```c++
-const auto name = connection->execute( "SELECT 'Ada' AS name" ).at( 0 ).at( "name" ).as< std::string >();
-const bool matches = connection->execute( "SELECT 'Ada'" )[ 0 ][ 0 ].view() == "Ada";
+const auto name = connection->execute( "SELECT $1 AS name", "Ada" ).at( 0 ).at( "name" ).as< std::string >();
+const bool matches = connection->execute( "SELECT $1", "Ada" )[ 0 ][ 0 ].view() == "Ada";
 
 // These compile, but both would dangle after the semicolon.
-// const auto row = connection->execute( "SELECT 'Ada'" )[ 0 ];
-// const auto text = connection->execute( "SELECT 'Ada'" )[ 0 ][ 0 ].view();
+// const auto row = connection->execute( "SELECT $1", "Ada" )[ 0 ];
+// const auto text = connection->execute( "SELECT $1", "Ada" )[ 0 ][ 0 ].view();
 ```
 
 Saving a row, field, slice or view does not extend the result's lifetime. To use one later, give the result a name.
 
 ```c++
-const auto rows = connection->execute( "VALUES ('Ada'), ('Grace')" );
+const auto rows = connection->execute( "VALUES ($1), ($2)", "Ada", "Grace" );
 const auto first = rows.at( 0 ).as< std::string_view >();
 const auto names = rows.vector< std::string_view >();
 ```
@@ -145,7 +145,7 @@ The same restrictions apply to `std::move( rows )`.
 A range-based loop keeps the result alive through the loop. Copy any data you want to keep afterwards.
 
 ```c++
-for( const auto row : connection->execute( "VALUES ('Ada'), ('Grace')" ) ) {
+for( const auto row : connection->execute( "VALUES ($1), ($2)", "Ada", "Grace" ) ) {
    const auto name = row.as< std::string_view >();
    // Use name here.
 }
@@ -189,7 +189,7 @@ The lookup borrows the name only for the call. Unquoted names fold to lower case
 **A returned name might need quoting for lookup.** These [tested lookups](../test/integration/row.cpp) select different columns.
 
 ```c++
-const auto rows = connection->execute( R"(SELECT 1 AS a, 2 AS B, 3 AS "C", 4 AS "A")" );
+const auto rows = connection->execute( R"(SELECT $1 AS a, $2 AS B, $3 AS "C", $4 AS "A")", 1, 2, 3, 4 );
 const auto row = rows.at( 0 );
 const auto first = row.index( "A" );     // 0, also row.index( row.name( 3 ) )
 const auto last = row.index( "\"A\"" );  // 3
@@ -249,7 +249,7 @@ Both SQL NULL and empty text have size zero. Use `is_null()` to distinguish them
 `view()` uses the length supplied by libpq and borrows the same storage as `get()`. Keep the [result alive](#temporary-results-and-borrowing) while using either value. The row and field objects can be temporary.
 
 ```c++
-const auto rows = connection->execute( "SELECT 'Ada'::text" );
+const auto rows = connection->execute( "SELECT $1", "Ada" );
 const auto name = rows[ 0 ][ 0 ].view();  // Borrows three bytes from rows.
 ```
 
@@ -380,7 +380,7 @@ Each field and field iterator stores a copy of the lightweight row or slice view
 Destroying or reassigning the source row or slice leaves those copies valid. A field's `index()` stays relative to the view that produced it.
 
 ```c++
-const auto result = connection->execute( "VALUES (1, 2), (3, 4)" );
+const auto result = connection->execute( "VALUES ($1, $2), ($3, $4)", 1, 2, 3, 4 );
 auto it = result.begin();
 const auto first = *it;
 ++it;
@@ -435,7 +435,7 @@ Calling `iter()` on a temporary result is rejected even for `int`, since the vie
 Keep the view itself alive while using its iterators. A range-based loop keeps a temporary view alive through the loop.
 
 ```c++
-const auto rows = connection->execute( "SELECT 42" );
+const auto rows = connection->execute( "SELECT $1", 42 );
 const auto ids = rows.iter< int >();
 auto it = ids.begin();                    // Valid while ids and rows live.
 // auto bad = rows.iter< int >().begin(); // The temporary view would expire here.
@@ -444,7 +444,7 @@ auto it = ids.begin();                    // Valid while ids and rows live.
 Skipping rows by position can avoid a conversion entirely. A filter on converted values must dereference the view to test each candidate and can convert a matching row again when you read it.
 
 ```c++
-const auto rows = connection->execute( "VALUES ('1'), ('reject'), ('3')" );
+const auto rows = connection->execute( "VALUES ($1), ($2), ($3)", "1", "reject", "3" );
 const auto numbers = rows.iter< int >();
 const auto last = numbers | std::views::drop( 2 );
 const int three = last.front();     // Skips 'reject' without converting it.
@@ -477,7 +477,7 @@ Check for `__cpp_lib_ranges_to_container >= 202202L` in `<version>` if you suppo
 For example, select the even IDs from a result you already have.
 
 ```c++
-const auto rows = connection->execute( "SELECT generate_series(1, 6) ORDER BY 1" );
+const auto rows = connection->execute( "SELECT generate_series(1, $1) ORDER BY 1", 6 );
 const auto ids = rows.iter< int >()
                  | std::views::filter( []( int id ) { return id % 2 == 0; } )
                  | std::ranges::to< std::vector >();  // { 2, 4, 6 }
@@ -541,7 +541,7 @@ std::cout << std::hex << std::showbase << oid::int4;  // 0x17
 ```
 
 ```c++
-const auto rows = connection->execute( "SELECT ARRAY[1, 2, 3]" );
+const auto rows = connection->execute( "SELECT $1::int[]", std::vector{ 1, 2, 3 } );
 if( rows.type( 0 ) == tao::pq::oid::int4_array ) {
    const auto values = rows.as< std::vector< int > >();
 }
@@ -602,7 +602,8 @@ using tao::pq::oid;
 static_assert( tao::pq::builtin_array_type( oid::int4 ) == oid::int4_array );
 static_assert( tao::pq::builtin_element_type( oid::int4_array ) == oid::int4 );
 
-const auto rows = connection->execute( "SELECT ARRAY[[1,2],[3,4]]" );
+const std::vector< std::vector< int > > matrix{ { 1, 2 }, { 3, 4 } };
+const auto rows = connection->execute( "SELECT $1::int[]", matrix );
 const auto element = tao::pq::builtin_element_type( rows.type( 0 ) );  // oid::int4
 ```
 

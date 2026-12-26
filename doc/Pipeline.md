@@ -24,8 +24,8 @@ Select single-row or chunked mode separately for each pipelined query. For the f
 
 ```c++
 auto pipeline = connection->pipeline();
-pipeline->send( "SELECT $1::integer", 42 );
-pipeline->send( "SELECT $1::integer", 43 );
+pipeline->send( "SELECT $1", 42 );
+pipeline->send( "SELECT $1", 43 );
 pipeline->sync();
 
 const auto first = pipeline->get_result().as< int >();
@@ -54,8 +54,8 @@ Here is the same query sequence with manual ownership.
 ```c++
 const auto tr = connection->direct();
 connection->enter_pipeline_mode();
-tr->send( "SELECT $1::integer", 42 );
-tr->send( "SELECT $1::integer", 43 );
+tr->send( "SELECT $1", 42 );
+tr->send( "SELECT $1", 43 );
 connection->pipeline_sync();
 
 const auto first = tr->get_result().as< int >();
@@ -133,11 +133,11 @@ Use `pipeline::send_flush_request()` to read intermediate results without ending
 
 ```c++
 const auto pl = connection->pipeline();
-pl->send( "SELECT 1" );
+pl->send( "SELECT $1", 1 );
 pl->send_flush_request();
 const auto first = pl->get_result().as< int >();
 
-pl->send( "SELECT $1::integer + 1", first );
+pl->send( "SELECT $1 + 1", first );
 pl->sync();
 const auto second = pl->get_result().as< int >();
 pl->consume_sync();

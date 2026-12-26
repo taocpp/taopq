@@ -153,9 +153,9 @@ This function reads the latest value on each attempt. The caller receives the ne
 namespace pq = tao::pq;
 
 const int updated = connection->retry_transaction(
-   []( const std::shared_ptr< pq::transaction >& tr ) {
-      const auto n = tr->execute( "SELECT n FROM counters WHERE id = 1" ).as< int >();
-      return tr->execute( "UPDATE counters SET n = $1 WHERE id = 1 RETURNING n", n + 1 ).as< int >();
+   [ id = 1 ]( const std::shared_ptr< pq::transaction >& tr ) {
+      const auto n = tr->execute( "SELECT n FROM counters WHERE id = $1", id ).as< int >();
+      return tr->execute( "UPDATE counters SET n = $1 WHERE id = $2 RETURNING n", n + 1, id ).as< int >();
    },
    { .isolation = pq::isolation_level::serializable } );
 ```
@@ -164,8 +164,8 @@ If you only need to increment a counter, PostgreSQL can also do it in a single s
 
 ```c++
 pool->retry_transaction(
-   []( const auto& tr ) {
-      tr->execute( "UPDATE counters SET n = n + 1 WHERE id = 1" );
+   [ id = 1 ]( const auto& tr ) {
+      tr->execute( "UPDATE counters SET n = n + 1 WHERE id = $1", id );
    },
    { .max_attempts = 5,
      .on_retry = []( std::size_t attempt, const tao::pq::sql_error& e ) {
@@ -214,8 +214,8 @@ using namespace std::chrono_literals;
 
 const auto deadline = std::chrono::steady_clock::now() + 2s;
 const auto updated = pool->retry_transaction(
-   []( const std::shared_ptr< tao::pq::transaction >& tr ) {
-      return tr->execute( "UPDATE counters SET n = n + 1 WHERE id = 1 RETURNING n" ).as< int >();
+   [ id = 1 ]( const std::shared_ptr< tao::pq::transaction >& tr ) {
+      return tr->execute( "UPDATE counters SET n = n + 1 WHERE id = $1 RETURNING n", id ).as< int >();
    },
    { .max_attempts = 5,
      .isolation = tao::pq::isolation_level::serializable,
@@ -318,7 +318,7 @@ Keep track of how many responses you expect, including pipeline synchronization 
 You can assign successive responses to the same optional. For an ordinary single-result query, the following loop uses the [example's socket wait helper](../example/attempt.hpp). It checks buffered input before waiting.
 
 ```c++
-tr->send( "SELECT 42" );
+tr->send( "SELECT $1", 42 );
 std::optional< tao::pq::result > response;
 while( !response ) {
    const bool write = !connection->try_flush();
@@ -551,7 +551,7 @@ Using `send()` leaves the transaction's normal destruction policy unchanged. For
 ```cpp
 {
    const auto tr = connection->transaction();
-   tr->send( "SELECT 42" );
+   tr->send( "SELECT $1", 42 );
    const auto value = tr->get_result().as< int >();
    // Use value here.
 }
@@ -576,7 +576,7 @@ Outside pipeline mode, keep the direct transaction alive from `send()` until you
 
 ```c++
 auto tr = connection->direct();
-tr->send( "SELECT 42" );
+tr->send( "SELECT $1", 42 );
 const auto answer = tr->get_result().as< int >();
 tr->commit();  // Optional. Releases the connection for the next transaction.
 ```
@@ -611,7 +611,7 @@ const auto tr = connection->transaction();
 const auto saved = tr->connection();
 tr->commit();
 // tr->connection() is now empty. saved still owns the connection.
-saved->execute( "SELECT 42" );
+saved->execute( "SELECT 1" );
 ```
 
 After the transaction ends or the pipeline finishes, subsequent calls return an empty pointer.

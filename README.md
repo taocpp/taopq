@@ -21,11 +21,12 @@ This excerpt uses the example's `connection_info()` helper to read the connectio
 <!-- source: example/tutorial/main.cpp -->
 ```c++
 const auto connection = tao::pq::connection::create( connection_info() );
-const auto greeting = connection->execute( "SELECT 'Hello, ' || $1::text", "Ada" ).as< std::string >();
+const auto greeting = connection->execute( "SELECT 'Hello, ' || $1", "Ada" ).as< std::string >();
 std::cout << greeting << '\n';
 ```
 
-`$1` binds a value. Keep SQL separate from data.
+To prevent SQL injection, [bind application values](doc/Statement.md#positional-parameters) as separate arguments.
+You can replace `"Ada"` with a variable and keep the SQL unchanged.
 For a prepared statement, pass the identifier returned by `prepare()`. A string always means SQL.
 The [complete program](example/tutorial/main.cpp) creates a temporary table, inserts rows, recovers from a duplicate key and reads a nullable column.
 

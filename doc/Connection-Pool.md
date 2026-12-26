@@ -431,12 +431,14 @@ These observations can change between calls in a multithreaded application. Use 
 
 Call [`discard_on_return()`](Connection.md#discard-on-return) before making session changes that should never reach another borrower.
 Marking the connection first also covers exceptions during subsequent operations.
+Choose an authorized schema before changing `search_path`. [Quote the schema name](Connection.md#quoting-identifiers) so PostgreSQL reads it as one entry in the path.
 
 ```c++
 {
    const auto conn = pool->connection();
    conn->discard_on_return();
-   conn->execute( "SET search_path TO tenant_a" );
+   const auto schema = conn->quote_identifier( "tenant_a" );
+   conn->execute( "SELECT set_config('search_path', $1, false)", schema );
    // Use this session for tenant-specific work.
 }
 ```

@@ -72,7 +72,7 @@ PostgreSQL [OID aliases](https://www.postgresql.org/docs/current/datatype-oid.ht
 
 ```c++
 const auto id = connection->execute(
-   "SELECT 'pg_catalog.pg_class'::regclass::oid" ).as< tao::pq::oid >();
+   "SELECT $1::regclass::oid", "pg_catalog.pg_class" ).as< tao::pq::oid >();
 ```
 
 taoPQ performs no catalog lookup. You can pass the returned value directly as an [object identifier parameter](Parameter-Type-Conversion.md#object-identifier-parameters).
@@ -143,7 +143,7 @@ taoPQ checks that the number of ranges matches the nesting depth and that each i
 Malformed bounds, reversed ranges and mismatched lengths throw `tao::pq::conversion_error`.
 
 ```c++
-const auto result = connection->execute( "SELECT '[-2:-1][0:1]={{10,20},{30,40}}'::int[]" );
+const auto result = connection->execute( "SELECT $1::int[]", "[-2:-1][0:1]={{10,20},{30,40}}" );
 const auto values = result.as< std::vector< std::vector< int > > >();
 // PostgreSQL element [-2][0] is values[0][0] (10).
 // PostgreSQL element [-1][1] is values[1][1] (40).
@@ -167,7 +167,7 @@ You can also select a row or field with `operator[]` or `at()`. Conversions thro
 const auto rows = connection->execute( "SELECT name FROM users" );
 const auto names = rows.vector< std::string_view >();  // Each view points into rows.
 
-const auto array = connection->execute( "SELECT ARRAY['Ada', 'Grace']" );
+const auto array = connection->execute( "SELECT ARRAY[$1, $2]", "Ada", "Grace" );
 const auto values = array.as< std::vector< std::string > >();
 ```
 
@@ -204,7 +204,7 @@ using invalid = std::pair< int, const std::string& >;
 static_assert( !tao::pq::result_type< invalid > );
 static_assert( !tao::pq::result_type< std::optional< invalid > > );
 
-const auto rows = connection->execute( "SELECT 42, 'Ada'" );
+const auto rows = connection->execute( "SELECT $1, $2", 42, "Ada" );
 const auto owned = rows.pair< const int, std::string >();
 const auto borrowed = rows.as< std::pair< int, std::string_view > >();
 ```
@@ -282,7 +282,7 @@ With C++23 `transform()`, you can choose a label for SQL NULL separately from th
 
 ```c++
 using nickname = std::optional< std::string >;
-const auto rows = connection->execute( "SELECT NULL::text AS nickname" );
+const auto rows = connection->execute( "SELECT $1 AS nickname", tao::pq::null );
 const auto user = rows.optional< nickname >();
 const auto label = user.transform( []( const nickname& name ) {
    return name.value_or( "Anonymous" );
@@ -308,7 +308,7 @@ Use `or_else()` to compute a fallback only when an optional is empty.
 For a row with two nullable columns, this reads the given name only if the nickname is NULL.
 
 ```c++
-const auto rows = connection->execute( "SELECT NULL::text AS nickname, 'Ada'::text AS given_name" );
+const auto rows = connection->execute( "SELECT $1 AS nickname, $2 AS given_name", tao::pq::null, "Ada" );
 const auto row = rows.at( 0 );
 const auto preferred = row.optional< std::string >( 0 )
                           .or_else( [ & ] { return row.optional< std::string >( 1 ); } );  // "Ada"
@@ -402,7 +402,7 @@ struct score
    }
 };
 
-const auto rows = connection->execute( "SELECT NULL::int" );
+const auto rows = connection->execute( "SELECT $1", tao::pq::null );
 const auto fallback = rows.as< score >();                    // score{ -1 }
 const auto absent = rows.as< std::optional< score > >();     // std::nullopt
 ```
@@ -625,7 +625,7 @@ With an open [connection](Getting-Started.md), read the same SQL NULL through th
 This also exercises the row conversion for `user_id` inside a pair.
 
 ```c++
-const auto rows = connection->execute( "SELECT 42, NULL::text" );
+const auto rows = connection->execute( "SELECT $1, $2", 42, tao::pq::null );
 const auto [ id, nickname ] = rows.as< named_user >();
 const auto fallback = rows[ 0 ][ 1 ].as< label >();
 if( id.value != 42 || nickname || fallback.text != "(unlabelled)" ) {
@@ -633,7 +633,7 @@ if( id.value != 42 || nickname || fallback.text != "(unlabelled)" ) {
 }
 ```
 
-Also test malformed input. Reading `SELECT 'bad', NULL::text` as `named_user` should throw [`tao::pq::conversion_error`](#conversion-errors) because `'bad'` cannot be read as an integer.
+Also test malformed input. Replace `42` with `"bad"` in the call to `execute()`. Reading the row as `named_user` throws [`tao::pq::conversion_error`](#conversion-errors) because `"bad"` cannot be read as an integer.
 For an [optional spanning several columns](#stdoptional-t-), test both an entirely NULL group and a partially NULL group.
 If you support COPY, run the same cases through [`table_reader`](Bulk-Transfer.md#reading-rows) to exercise the `table_row` overload.
 

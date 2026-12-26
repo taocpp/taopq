@@ -148,7 +148,7 @@ void trace_example( const std::string& info )
    const auto conn = tao::pq::connection::create( info );
    PQtrace( conn->underlying_raw_ptr(), stderr );
    PQsetTraceFlags( conn->underlying_raw_ptr(), PQTRACE_SUPPRESS_TIMESTAMPS );
-   conn->execute( "SELECT 42" );
+   conn->execute( "SELECT $1", 42 );
    PQuntrace( conn->underlying_raw_ptr() );
 }
 ```

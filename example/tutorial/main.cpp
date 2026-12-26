@@ -12,7 +12,7 @@
 auto main() -> int
 try {
    const auto connection = tao::pq::connection::create( connection_info() );
-   const auto greeting = connection->execute( "SELECT 'Hello, ' || $1::text", "Ada" ).as< std::string >();
+   const auto greeting = connection->execute( "SELECT 'Hello, ' || $1", "Ada" ).as< std::string >();
    std::cout << greeting << '\n';
 
    connection->execute( "CREATE TEMP TABLE readers (name text PRIMARY KEY, city text)" );

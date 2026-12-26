@@ -28,15 +28,20 @@ Its outer exception handler returns failure without printing potentially sensiti
 
 ## Bind a value
 
+Pass application data as separate arguments. Concatenating or formatting user input into SQL can cause SQL injection.
+
 <!-- source: example/tutorial/main.cpp -->
 ```c++
 const auto connection = tao::pq::connection::create( connection_info() );
-const auto greeting = connection->execute( "SELECT 'Hello, ' || $1::text", "Ada" ).as< std::string >();
+const auto greeting = connection->execute( "SELECT 'Hello, ' || $1", "Ada" ).as< std::string >();
 std::cout << greeting << '\n';
 ```
 
 `create()` opens a connection and returns a shared owner. `execute()` waits for a result.
-PostgreSQL receives the SQL and the value for `$1` separately. Use [identifier quoting](Connection.md#quoting-identifiers) for table or column names.
+PostgreSQL receives the SQL and the name for [`$1`](Statement.md#positional-parameters) separately.
+The SQL operator `||` joins the fixed greeting and the name when PostgreSQL runs the query.
+You can replace `"Ada"` with a variable without changing the SQL, even if the name contains an apostrophe.
+Use [identifier quoting](Connection.md#quoting-identifiers) for dynamic table or column names.
 `as<std::string>()` requires one row and one column. The string owns its contents, so it survives the temporary result.
 
 ## Insert two rows together

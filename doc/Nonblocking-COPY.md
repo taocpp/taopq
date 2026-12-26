@@ -9,7 +9,7 @@ The [runnable example](../example/nonblocking_copy/main.cpp) creates a temporary
 The example checks its [absolute deadline](Event-Loop.md#notifications-and-deadlines) before each insertion, each attempt to finish writing and each [batch of up to 64 rows](../example/nonblocking_copy/read_batch.hpp), even when all data is buffered.
 On expiry, destroying an unfinished transfer closes the connection without a cleanup grace period. In a direct transaction, losing the connection after sending the COPY end marker but before receiving confirmation can leave the write outcome unknown. Check the database before retrying.
 
-Both factories take the same current transaction, [statement and parameters](Statement.md#statement-types) as the corresponding constructor.
+Both factories take the same current transaction, [statement and parameters](Statement.md#statement-types) as the corresponding constructor. The same [PostgreSQL restrictions on COPY parameters](Bulk-Transfer.md#copy-and-query-parameters) apply.
 The transaction is retained. Statement text, prepared identifiers and borrowed parameter data need to stay valid and unchanged only until `start()` returns, including during conversion and logging callbacks.
 The usual [parameter ownership rules](Parameter-Type-Conversion.md) apply. Startup submits the command immediately.
 

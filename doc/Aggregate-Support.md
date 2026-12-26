@@ -85,7 +85,7 @@ The same checks apply to [dynamic binding](Statement.md#dynamic-parameters) and 
 
 ```c++
 label_row row{ 42, "abc" };
-conn->execute( "SELECT $1::integer, $2::text", row );
+conn->execute( "SELECT $1, $2", row );
 ```
 
 Passing this row as const throws `std::invalid_argument` because the buffer has unused capacity after the first NUL.

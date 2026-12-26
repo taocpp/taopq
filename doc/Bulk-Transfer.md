@@ -14,7 +14,15 @@ Start COPY with pipeline mode off and all pending results consumed. A direct tra
 Both constructors reject an invalid transaction or pipeline state with `std::logic_error` and a closed connection with `tao::pq::connection_error`.
 These checks run before converting statement parameters or sending SQL. Pending results remain available to the caller.
 
-The [statement parameter limit](Statement.md#positional-parameters) applies to arguments bound to the COPY command. Rows transferred by COPY do not count toward this limit.
+## COPY and query parameters
+
+PostgreSQL rejects query parameters in COPY, even inside `COPY (SELECT ...) TO STDOUT`.
+The reader and writer accept statement arguments and check the [parameter limit](Statement.md#positional-parameters) locally, before PostgreSQL sees the command.
+
+* To load data, pass values to [`writer.insert()`](#writing-rows). The transferred rows do not count toward the statement parameter limit.
+* To filter rows by a runtime value, bind it in a [streaming SELECT](Transaction.md#streaming-query-results).
+* If you need COPY output, populate a temporary table with a parameterized query on the same connection, then copy from that table.
+  See the [iteration examples](#typed-copy-iteration).
 
 ## Synopsis
 
@@ -53,7 +61,7 @@ Both the reader and writer detect binary COPY from PostgreSQL's initial response
 Pass the current transaction and the COPY statement to the writer. Each call to `insert()` serializes one row in the COPY column order. Pass one or more values directly to `insert()`. Dynamic `tao::pq::parameter< Max >` objects are unsupported. Use `tao::pq::null` for SQL `NULL`.
 
 Both writers require each argument to satisfy [`parameter_type_direct`](Parameter-Type-Conversion.md#parameter-type-conversion) and support [COPY serialization](Parameter-Type-Conversion.md#array-and-copy-serialization) for every column.
-Missing support excludes the call at compile time. Parameters passed to the COPY statement itself follow the [SQL parameter rules](Parameter-Type-Conversion.md#parameter-type-conversion).
+Missing support excludes the call at compile time. See [COPY and query parameters](#copy-and-query-parameters) for the distinction between row data and statement arguments.
 
 ```c++
 auto tr = connection->transaction();
@@ -203,8 +211,17 @@ As with [`result::iter()`](Result.md#typed-iteration), `iter<T, U, ...>()` is sh
 For example, `reader.iter< const int, std::string_view >()` preserves the const integer and borrows the text from the current COPY row.
 The complete type must support [`table_row::as<T>()`](Result-Type-Conversion.md#checking-conversion-support). A single type can consume several columns.
 
+You need permission to create temporary tables. Run this setup once on the same connection as the following examples.
+
 ```c++
-tao::pq::table_reader reader( connection->direct(), "COPY (VALUES (1, 'Ada'), (2, 'Grace')) TO STDOUT" );
+connection->execute( "CREATE TEMP TABLE people (id integer PRIMARY KEY, name text NOT NULL)" );
+connection->execute( "INSERT INTO people VALUES ($1, $2), ($3, $4)", 1, "Ada", 2, "Grace" );
+```
+
+Read the two columns in the order expected by `iter()`.
+
+```c++
+tao::pq::table_reader reader( connection->direct(), "COPY people (id, name) TO STDOUT" );
 for( const auto& [ id, name ] : reader.iter< int, std::string_view >() ) {
    std::cout << id << ' ' << name << '\n';
 }
@@ -235,22 +252,24 @@ An adaptor can read more rows than it yields. Each read can block, throw or inva
 Collecting `table_row` objects or `std::string_view` values from a transform view leaves you with expired views as the reader advances.
 Use owning values when collecting rows.
 
+The next two examples use the [temporary table above](#typed-copy-iteration).
 With [C++23 `std::ranges::to`](Result.md#collecting-a-view-with-stdrangesto), you can collect values computed from the current row.
 Here each string view is used only to count bytes. The vector stores the counts and remains valid after COPY finishes.
 
 ```c++
-tao::pq::table_reader reader( connection->direct(), "COPY (VALUES ('Ada'), ('Grace') ORDER BY 1) TO STDOUT" );
+tao::pq::table_reader reader( connection->direct(), "COPY (SELECT name FROM people ORDER BY id) TO STDOUT" );
 const auto lengths = reader.iter< std::string_view >()
                      | std::views::transform( []( std::string_view name ) { return name.size(); } )
                      | std::ranges::to< std::vector >();  // { 3, 5 }
 ```
 
 To send the values as one array, [`tao::pq::as_array()`](Parameter-Type-Conversion.md#explicit-array-conversion) encodes each view before the next read.
-The resulting parameter owns the complete array text. If conversion throws, the reader might be partway through the transfer.
+The resulting parameter owns the complete array text. Names such as `"a,b"` and `"NULL"` each remain one string element.
+If conversion throws, the reader might be partway through the transfer.
 See [finishing a transfer](#finishing-a-transfer) before reusing the connection.
 
 ```c++
-tao::pq::table_reader reader( connection->direct(), "COPY (VALUES ('a,b'), ('NULL')) TO STDOUT" );
+tao::pq::table_reader reader( connection->direct(), "COPY people (name) TO STDOUT" );
 const auto names = tao::pq::as_array( reader.iter< std::string_view >() );
 const auto rows = connection->execute( "SELECT $1::text[]", names );
 ```

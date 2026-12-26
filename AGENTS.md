@@ -222,6 +222,14 @@ allowing justified trade-offs and avoiding disproportionate costs.
 - Show recommended APIs in safe examples. State prerequisites, omissions
   and intentional misuse. Link to tested examples for complex workflows and
   recovery. Update documentation and examples with public behavior changes.
+- Model how callers would write the query. Bind values that applications
+  supply, such as names, IDs and timeouts, even when the example uses
+  constants. Keep fixed parts of the operation in SQL, such as the setting
+  name in `set_config('statement_timeout', $1, true)`.
+- Never concatenate or format application values into SQL. Quote dynamic
+  identifiers and choose keywords from a fixed set.
+- Omit SQL casts unless needed for type resolution, the intended database
+  type or the behavior being demonstrated.
 
 ## Compatibility
 

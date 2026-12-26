@@ -97,7 +97,7 @@ using namespace std::chrono_literals;
 const auto start = std::chrono::steady_clock::now();
 const auto c = pool->connection( start + 5s );
 const auto pl = c->pipeline();
-pl->send( "SELECT 42" );
+pl->send( "SELECT $1", 42 );
 pl->sync();
 const auto answer = pl->get_result().as< int >();
 pl->consume_sync();

@@ -11,7 +11,7 @@ For example, the database thread can hand the handle to a controller through a `
 ```c++
 ready.set_value( connection->make_cancel_handle() );
 try {
-   connection->execute( "SELECT pg_sleep(30)" );
+   connection->execute( "SELECT pg_sleep($1)", 30 );
 }
 catch( const tao::pq::query_canceled& e ) {
    // PostgreSQL reported SQLSTATE 57014.

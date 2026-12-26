@@ -48,7 +48,8 @@ namespace
       const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
       const auto [ a, b, c ] = connect_three( deadline );
       const auto owner = complete( b->transaction_start(), deadline );
-      owner->send( "SELECT pg_advisory_xact_lock(17427,pg_backend_pid())" );
+      constexpr int lock_group = 17427;
+      owner->send( "SELECT pg_advisory_xact_lock($1, pg_backend_pid())", lock_group );
       operation lock{ deadline };
       while( next_turn( { &lock } ) ) {
          (void)read_result( lock, *owner );
@@ -56,10 +57,12 @@ namespace
 
       // A waits for B. Keep servicing B and C until both streams finish.
       const auto waiter = a->direct();
-      waiter->send( "SELECT pg_advisory_xact_lock(17427,$1::integer)", b->backend_pid() );
-      owner->send( "SELECT generate_series(1,100000)" );
+      waiter->send( "SELECT pg_advisory_xact_lock($1, $2)", lock_group, b->backend_pid() );
+      constexpr int row_count = 100000;
+      owner->send( "SELECT generate_series(1, $1)", row_count );
       owner->set_chunk_mode( 128 );
-      auto reader = table_reader::start( c->direct(), "COPY (SELECT generate_series(1,100000)) TO STDOUT" );
+      // PostgreSQL does not accept query parameters inside COPY. Use a fixed test series.
+      auto reader = table_reader::start( c->direct(), "COPY (SELECT generate_series(1, 100000)) TO STDOUT" );
       operation blocked{ deadline };
       operation stream{ deadline };
       operation copy{ deadline };
@@ -118,7 +121,7 @@ namespace
          }
          (void)read_result( blocked, *waiter );
       }
-      if( streamed != 100000 || copied != 100000 ) {
+      if( streamed != row_count || copied != row_count ) {
          throw std::runtime_error( "incomplete transfer" );
       }
       std::cout << "Streamed " << streamed << " rows, copied " << copied << " rows and acquired the lock.\n";

@@ -39,7 +39,7 @@ Once connected, taoPQ waits indefinitely for socket readiness by default. To cha
 using namespace std::chrono_literals;
 
 connection->set_timeout( 5s );
-connection->execute( "SELECT 42" );
+connection->execute( "SELECT 1" );
 connection->reset_timeout();
 ```
 
@@ -53,7 +53,11 @@ Use `reset_timeout()` to remove the relative limit. A socket deadline cannot int
 
 ## Combining server and client timeouts
 
-Use an explicit database transaction to apply [`SET LOCAL`➚](https://www.postgresql.org/docs/17/sql-set.html) to the work that follows.
+Use an explicit database transaction to limit server settings to the work that follows.
+[`SET LOCAL`➚](https://www.postgresql.org/docs/17/sql-set.html) requires a fixed value in the SQL.
+To bind a timeout, use [`set_config()`➚](https://www.postgresql.org/docs/17/functions-admin.html#FUNCTIONS-ADMIN-SET) with `true` for transaction-local scope.
+Keep the setting name in the SQL and bind the duration as a string with explicit units.
+
 In this example, a short lock wait protects the update from contention. A longer statement limit also covers execution after the lock is acquired.
 The client allows extra time to receive PostgreSQL's response.
 
@@ -62,8 +66,8 @@ using namespace std::chrono_literals;
 
 connection->set_timeout( 5s );
 const auto tr = connection->transaction();
-tr->execute( "SET LOCAL lock_timeout = '250ms'" );
-tr->execute( "SET LOCAL statement_timeout = '2s'" );
+tr->execute( "SELECT set_config('lock_timeout', $1, true)", "250ms" );
+tr->execute( "SELECT set_config('statement_timeout', $1, true)", "2s" );
 tr->execute( "UPDATE accounts SET balance = balance + $1 WHERE id = $2", amount, id );
 tr->commit();
 ```
@@ -75,17 +79,14 @@ Keep the transaction in a scope where an exception releases its last owner, or [
 * PostgreSQL starts measuring the statement when it receives the relevant protocol messages. Each statement gets its own limit. A value of zero disables the corresponding server timeout.
 * Adjust these example limits for network latency, server scheduling and response size. The timers start independently, so the client can still time out before it receives a server error.
 
-For a value supplied at runtime, bind a string with explicit units. The final `true` argument to [`set_config()`➚](https://www.postgresql.org/docs/17/functions-admin.html#FUNCTIONS-ADMIN-SET) gives the setting transaction-local scope.
+If you have a `std::chrono::milliseconds` value, replace the `statement_timeout` call above with the following code before the update.
 
 ```c++
 using namespace std::chrono_literals;
 
 const auto timeout = 250ms;
-const auto tr = connection->transaction();
 tr->execute( "SELECT set_config('statement_timeout', $1, true)",
              std::to_string( timeout.count() ) + "ms" );
-tr->execute( "SELECT 42" );
-tr->commit();
 ```
 
 A direct transaction uses autocommit. A transaction-local setting made in a separate autocommit statement cannot govern the next statement.
@@ -129,7 +130,7 @@ Choose the scope of a setting before applying it to a [pool](Connection-Pool.md#
 | One database transaction | `SET LOCAL` or `set_config(..., true)` inside that transaction |
 
 The pool reapplies its client settings at checkout. It preserves PostgreSQL session state between borrowers unless [reset on checkout](Connection-Pool.md#resetting-sessions-on-checkout) is enabled.
-A committed session-level `SET statement_timeout = '2s'` can affect the next borrower of that session. Consecutive calls to `pool->execute()` can also use different sessions.
+A session-level change to `statement_timeout` can affect the next borrower of that session. Consecutive calls to `pool->execute()` can also use different sessions.
 Borrow once and use a database transaction for related work. An idle session timeout can close a pooled connection while no borrower is using it.
 
 The relative pool timeout applies to individual operations. To cover the whole checkout, use [`pool->connection(deadline)`](Connection-Pool.md#checkout-with-a-deadline).

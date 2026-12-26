@@ -176,9 +176,9 @@ For arbitrary bytes, use [binary data](Binary-Data.md).
 
 ```cpp
 const std::string input( "a\0b", 3 );
-conn->execute( "SELECT $1::text", input.c_str() );                      // Sends "a".
-conn->execute( "SELECT $1::bytea", tao::pq::to_binary_view( input ) );  // Sends all three bytes.
-conn->execute( "SELECT $1::text", input );                              // Throws std::invalid_argument.
+conn->execute( "SELECT $1", input.c_str() );                      // Sends "a".
+conn->execute( "SELECT $1", tao::pq::to_binary_view( input ) );  // Sends all three bytes.
+conn->execute( "SELECT $1", input );                              // Throws std::invalid_argument.
 ```
 
 ## Array parameter types
@@ -746,7 +746,7 @@ label name{ "Ada" };
 tao::pq::parameter<> params;
 params.bind( name );
 name.text.front() = 'E';
-if( connection->execute( "SELECT $1::text", params ).as< std::string >() != "Ada" ) {
+if( connection->execute( "SELECT $1", params ).as< std::string >() != "Ada" ) {
    throw std::runtime_error( "bound label changed with its input" );
 }
 ```

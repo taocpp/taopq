@@ -145,8 +145,8 @@ catch( const tao::pq::result_error& e ) {
 ```
 
 These exceptions describe client-side failures and have no SQLSTATE.
-For example, converting the text returned by `SELECT 'abc'` to `int` throws `conversion_error`.
-In contrast, PostgreSQL rejects `SELECT 'abc'::integer` with `invalid_text_representation` (SQLSTATE `22P02`).
+For example, `conn->execute( "SELECT $1", "abc" ).as< int >()` throws `conversion_error` when taoPQ converts the result.
+With `conn->execute( "SELECT $1::integer", "abc" )`, PostgreSQL rejects the input with `invalid_text_representation` (SQLSTATE `22P02`).
 
 ## SQL errors
 
@@ -351,7 +351,7 @@ try {
 catch( const tao::pq::division_by_zero& ) {
    tr->rollback();
 }
-connection->execute( "SELECT 42" );
+connection->execute( "SELECT 1" );
 ```
 
 **Keep the parent transaction.** Create the savepoint before the statement that can fail. The parent becomes current again after the child ends.
@@ -366,7 +366,7 @@ try {
 catch( const tao::pq::division_by_zero& ) {
    child->rollback();
 }
-parent->execute( "SELECT 42" );
+parent->execute( "SELECT 1" );
 parent->commit();
 ```
 
@@ -375,7 +375,7 @@ parent->commit();
 ```c++
 const auto tr = connection->transaction();
 tr->execute( "CREATE TEMP TABLE ids (id integer UNIQUE DEFERRABLE INITIALLY DEFERRED)" );
-tr->execute( "INSERT INTO ids VALUES (1), (1)" );
+tr->execute( "INSERT INTO ids VALUES ($1), ($1)", 1 );
 try {
    tr->commit();
 }
@@ -388,7 +388,7 @@ catch( const tao::pq::unique_violation& e ) {
 
 ```c++
 const auto tr = connection->transaction();
-tr->execute( "SELECT 42" );
+tr->execute( "SELECT 1" );
 connection->set_poll_callback( []( int, bool, int ) -> tao::pq::poll::status {
    throw std::runtime_error( "Interrupted wait" );
 } );
@@ -406,7 +406,7 @@ catch( const tao::pq::transaction_outcome_unknown& e ) {
 ```c++
 struct interrupted {};
 const auto tr = connection->direct();
-tr->send( "SELECT 42" );
+tr->send( "SELECT $1", 42 );
 connection->set_poll_callback( []( int, bool, int ) -> tao::pq::poll::status {
    throw interrupted{};
 } );
@@ -425,7 +425,7 @@ catch( const interrupted& ) {
 ```c++
 const auto pl = connection->pipeline();
 pl->send( "SELECT 1 / 0" );
-pl->send( "SELECT 42" );
+pl->send( "SELECT 1" );
 pl->sync();
 try {
    (void)pl->get_result();

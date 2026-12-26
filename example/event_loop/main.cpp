@@ -71,7 +71,7 @@ auto main() -> int
          throw std::runtime_error( "expected an idle connection" );
       }
       check_deadline( deadline );
-      const auto id = complete( connection->prepare_start( "sum_int", "SELECT $1::integer + $2::integer" ), deadline );
+      const auto id = complete( connection->prepare_start( "sum_int", "SELECT $1::integer + $2" ), deadline );
       check_deadline( deadline );
       const auto description = complete( connection->describe_start( id ), deadline );
       if( description.parameters() != 2 || description.columns() != 1 || description.type( 0 ) != tao::pq::oid::int4 ) {
