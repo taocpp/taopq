@@ -641,6 +641,7 @@ namespace
       const tao::pq::parameter<> params( optional_value{ 1 }, pair );
       tr.execute( sql, params, const_input{} );
       pool.execute( sql, const_input{}, params );
+      tr.send( prepared, params, wide_parameter< 257 >{} );
    }
 }  // namespace
 
@@ -757,6 +758,23 @@ namespace
       }
    }
 
+   void check_wide_binding()
+   {
+      // Expand more than Clang 16's default fold limit in a single binding.
+      constexpr std::size_t width = 257;
+      using wide = wide_parameter< width >;
+      tao::pq::parameter< 2 * width > params;
+      params.bind( wide{} );
+      TEST_ASSERT( params.size() == width );
+
+      const std::array< wide, 2 > values{};
+      expect_capacity_error( [ & ] { params.bind_range( values ); } );
+      TEST_ASSERT( params.size() == width );
+      params.reset();
+      params.bind_range( values );
+      TEST_ASSERT( params.size() == params.capacity() );
+   }
+
    void check_range_binding()
    {
       tao::pq::parameter< 5 > params( 1 );
@@ -830,6 +848,7 @@ auto main() -> int
    check_composite_buffers();
    check_composite_metadata();
    check_trait_exceptions();
+   check_wide_binding();
    check_range_binding();
    check_parameter_limits< std::string >();
    check_parameter_limits< tao::pq::prepared >();

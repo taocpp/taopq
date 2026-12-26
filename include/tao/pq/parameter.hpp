@@ -9,6 +9,7 @@
 #include <cassert>
 #include <concepts>
 #include <cstddef>
+#include <initializer_list>
 #include <memory>
 #include <ranges>
 #include <stdexcept>
@@ -125,10 +126,11 @@ namespace tao::pq
          void fill( const auto& t, std::index_sequence< Is... > /*unused*/ )
          {
             const auto offset = size();
-            ( types.push_back( std::to_underlying( t.template type< Is >() ) ), ... );
-            ( values.push_back( t.template value< Is >() ), ... );
-            ( lengths.push_back( t.template length< Is >() ), ... );
-            ( formats.push_back( t.template format< Is >() ), ... );
+            // List initialization preserves accessor order without hitting Clang's fold nesting limit.
+            static_cast< void >( std::initializer_list< int >{ ( types.push_back( std::to_underlying( t.template type< Is >() ) ), 0 )... } );
+            static_cast< void >( std::initializer_list< int >{ ( values.push_back( t.template value< Is >() ), 0 )... } );
+            static_cast< void >( std::initializer_list< int >{ ( lengths.push_back( t.template length< Is >() ), 0 )... } );
+            static_cast< void >( std::initializer_list< int >{ ( formats.push_back( t.template format< Is >() ), 0 )... } );
             internal::validate_parameter_lengths( sizeof...( Is ), values.data() + offset, lengths.data() + offset, formats.data() + offset );
          }
 
