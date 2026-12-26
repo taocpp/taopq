@@ -623,24 +623,21 @@ namespace tao::pq
             separator
          };
 
+         struct commit_confirmation
+         {
+            commit_outcome outcome;
+            native_result result;
+         };
+
          exclusive_operation m_access;
          std::shared_ptr< transaction > m_tr;
          phase m_phase = phase::local;
-         bool m_start = false;
          bool m_commit = false;
          bool m_write = false;
          transaction_status m_expected = transaction_status::in_transaction;
          // A savepoint owns its command strings for the lifetime of m_tr.
          const char* m_release = nullptr;
-         native_result m_result;
-         std::optional< commit_outcome > m_outcome;
-
-         void send( const char* sql )
-         {
-            m_phase = phase::command;
-            m_write = true;
-            m_access.get().send_params( { sql }, 0, nullptr, nullptr, nullptr, nullptr );
-         }
+         std::optional< commit_confirmation > m_confirmation;
 
          void send_finish( const bool commit )
          {
@@ -656,7 +653,7 @@ namespace tao::pq
             auto& c = m_access.get();
             c.invalidate();
             if( m_commit ) {
-               log_dispatch( c.log_handler(), &log::transaction ).cleanup( c, m_outcome ? &log::transaction_t::commit_cleanup_failed : &log::transaction_t::commit_outcome_unknown, *m_tr );
+               log_dispatch( c.log_handler(), &log::transaction ).cleanup( c, m_confirmation ? &log::transaction_t::commit_cleanup_failed : &log::transaction_t::commit_outcome_unknown, *m_tr );
             }
          }
 
@@ -711,8 +708,7 @@ namespace tao::pq
                }
                if( m_phase == phase::command ) {
                   if( m_commit ) {
-                     m_outcome = classify_commit( result.get() );
-                     m_result = std::move( result );
+                     m_confirmation = commit_confirmation{ classify_commit( result.get() ), std::move( result ) };
                   }
                   else {
                      check_control_result( result.get() );
@@ -728,6 +724,11 @@ namespace tao::pq
                }
                send( std::exchange( m_release, nullptr ) );
             }
+         }
+
+         [[nodiscard]] auto guard_poll() const -> operation_poll_guard
+         {
+            return m_access.guard_poll( "transaction poll during callback", "recursive transaction poll" );
          }
 
       public:
@@ -749,10 +750,11 @@ namespace tao::pq
          void operator=( const transaction_operation& ) = delete;
          void operator=( transaction_operation&& ) = delete;
 
-         void start( const char* statement )
+         void send( const char* statement )
          {
-            m_start = true;
-            send( statement );
+            m_phase = phase::command;
+            m_write = true;
+            m_access.get().send_params( { statement }, 0, nullptr, nullptr, nullptr, nullptr );
          }
 
          void finish( const bool commit )
@@ -792,31 +794,41 @@ namespace tao::pq
             return { m_access.get().socket(), true, m_write };
          }
 
-         auto poll() -> std::shared_ptr< transaction >
+         auto poll_start() -> std::shared_ptr< transaction >
          {
-            const auto guard = m_access.guard_poll( "transaction poll during callback", "recursive transaction poll" );
+            const auto guard = guard_poll();
             try {
                if( !advance( m_access.get() ) ) {
                   return nullptr;
                }
             }
             catch( ... ) {
-               if( !m_outcome ) {
+               fail();
+            }
+            m_tr->m_cleanup = transaction::cleanup_policy::abandon;
+            const auto cleanup = m_access.release();
+            return std::move( m_tr );
+         }
+
+         auto poll_finish() -> bool
+         {
+            const auto guard = guard_poll();
+            try {
+               if( !advance( m_access.get() ) ) {
+                  return false;
+               }
+            }
+            catch( ... ) {
+               if( !m_confirmation ) {
                   fail();
                }
                // Only cleanup failed. Preserve the first result across polls.
                invalidate();
             }
-            if( m_start ) {
-               m_tr->m_cleanup = transaction::cleanup_policy::abandon;
-               const auto cleanup = m_access.release();
-               return std::move( m_tr );
-            }
-            const auto tr = m_tr;
-            if( m_outcome ) {
-               const auto result = std::move( m_result );
+            if( m_confirmation ) {
+               const auto confirmation = std::move( *m_confirmation );
                try {
-                  report_commit( *tr, *m_outcome, result.get() );
+                  report_commit( *m_tr, confirmation.outcome, confirmation.result.get() );
                }
                catch( ... ) {
                   reset();
@@ -824,7 +836,7 @@ namespace tao::pq
                }
             }
             reset();
-            return tr;
+            return true;
          }
       };
    }  // namespace internal
@@ -832,7 +844,7 @@ namespace tao::pq
    transaction_attempt::transaction_attempt( const std::shared_ptr< transaction >& tr, const char* statement )
       : m_operation( std::make_shared< internal::transaction_operation >( tr ) )
    {
-      m_operation->start( statement );
+      m_operation->send( statement );
    }
 
    transaction_finish_attempt::transaction_finish_attempt( const std::shared_ptr< transaction >& tr, const bool commit )
@@ -864,7 +876,7 @@ namespace tao::pq
    {
       // A callback can move or destroy the public attempt.
       const auto operation = m_operation;
-      return internal::transaction_operation::active( operation ).poll();
+      return internal::transaction_operation::active( operation ).poll_start();
    }
 
    auto transaction_finish_attempt::interest() const -> socket_interest
@@ -875,7 +887,7 @@ namespace tao::pq
    auto transaction_finish_attempt::poll() -> bool
    {
       const auto operation = m_operation;
-      return internal::transaction_operation::active( operation ).poll() != nullptr;
+      return internal::transaction_operation::active( operation ).poll_finish();
    }
 
 }  // namespace tao::pq

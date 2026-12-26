@@ -4,6 +4,7 @@
 
 #include "../../example/event_loop/transaction.hpp"
 #include "utils/attempt.hpp"
+#include "utils/expect.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
@@ -14,7 +15,6 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <type_traits>
 #include <utility>
 
 #include <libpq-fe.h>
@@ -24,32 +24,17 @@
 namespace
 {
    using namespace tao::pq;
+   using internal::complete_attempt;
+   using internal::expect;
 
-   template< typename T >
-   constexpr bool valid_attempt = !std::is_default_constructible_v< T > && !std::is_copy_constructible_v< T > && !std::is_copy_assignable_v< T > && std::is_nothrow_move_constructible_v< T > && std::is_nothrow_move_assignable_v< T > && std::is_nothrow_destructible_v< T >;
-
-   static_assert( valid_attempt< transaction_attempt > );
-   static_assert( valid_attempt< transaction_finish_attempt > );
-
-   template< typename E = std::logic_error >
-   void expect( const auto& operation )
-   {
-      try {
-         (void)operation();
-      }
-      catch( const E& ) {
-         return;
-      }
-      TEST_FAILED;
-   }
+   static_assert( internal::valid_attempt< transaction_attempt > );
+   static_assert( internal::valid_attempt< transaction_finish_attempt > );
 
    void inactive( auto& attempt )
    {
       expect( [ & ] { return attempt.poll(); } );
       expect( [ & ] { return attempt.interest(); } );
    }
-
-   using internal::complete_attempt;
 
    void forbid_wait( connection& c )
    {
@@ -215,10 +200,23 @@ namespace
 
    void check_failure( connection& c )
    {
-      const auto tr = c.transaction();
-      TEST_THROWS( tr->execute( "SELECT 1 / 0" ) );
-      expect< commit_rolled_back >( [ & ] { complete_attempt( tr->commit_start() ); } );
-      TEST_ASSERT( c.is_idle() );
+      auto tr = c.transaction();
+      expect< division_by_zero >( [ & ] { tr->execute( "SELECT 1 / 0" ); } );
+      const std::weak_ptr owner = tr;
+      std::optional< transaction_finish_attempt > pending;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->transaction.commit_rolled_back = [ & ]( const auto& current ) {
+         expect( [ & ] { return pending->poll(); } );
+         pending.reset();
+         TEST_ASSERT( !owner.expired() && current.connection().get() == &c );
+      };
+      c.set_log_handler( logger );
+      pending.emplace( tr->commit_start() );
+      tr.reset();
+      expect< commit_rolled_back >( [ & ] { complete_attempt( *pending ); } );
+      TEST_ASSERT( !pending && owner.expired() && c.is_idle() );
+      c.reset_log_handler();
+
       const auto next = c.transaction();
       auto attempt = next->commit_start();
       c.close();

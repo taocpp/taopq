@@ -2,6 +2,7 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include "utils/expect.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
@@ -74,6 +75,7 @@ struct tao::pq::result_traits< example::counted >
 namespace
 {
    namespace pq = tao::pq;
+   using pq::internal::expect;
 
    // clang-format off
    template< typename Iterator >
@@ -201,18 +203,6 @@ namespace
    static_assert( !std::ranges::sized_range< copy_view > );
    static_assert( !std::ranges::borrowed_range< copy_view > );
    static_assert( std::same_as< std::ranges::range_reference_t< const copy_view >, std::tuple< int, std::string_view > > );
-
-   template< typename Exception >
-   void expect( const auto& operation )
-   {
-      try {
-         (void)operation();
-         TEST_FAILED;
-      }
-      catch( const Exception& ) {
-         return;
-      }
-   }
 
    void check_const_elements( const auto& source )
    {

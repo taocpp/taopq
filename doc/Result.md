@@ -914,7 +914,7 @@ auto tao::pq::field::as() const -> T;
 
 The conversion is handled by the `tao::pq::result_traits` class template, which is documented in the [result type conversion](Result-Type-Conversion.md) chapter.
 
-`field.optional<T>()` is shorthand for `field.as<std::optional<T>>()` when `T` consumes one column.
+`field.optional<T>()` is shorthand for `field.as<std::optional<T>>()` when `T` and `std::optional<T>` each consume one column.
 The [optional result requirements](Result-Type-Conversion.md#optional-result-requirements) apply to both fields and rows.
 
 ## Row Data Conversion

@@ -366,6 +366,11 @@ namespace example
       immovable value;
    };
 
+   struct tagged_value
+   {
+      static auto from_taopq( int ) -> tagged_value;
+   };
+
    struct label
    {
       std::string text;
@@ -520,6 +525,15 @@ struct tao::pq::result_traits< std::optional< example::nullable_immovable > >
    {
       return std::optional< example::nullable_immovable >( std::in_place );
    }
+};
+
+// The custom optional reads a separate presence tag alongside the value.
+template<>
+struct tao::pq::result_traits< std::optional< example::tagged_value > >
+{
+   static constexpr std::size_t size = 2;
+   static auto from( const row& ) -> std::optional< example::tagged_value >;
+   static auto from( const table_row& ) -> std::optional< example::tagged_value >;
 };
 
 template<>
@@ -1062,6 +1076,14 @@ static_assert( check_custom_optional< const example::immovable&, true >() );
 #else
 static_assert( check_custom_optional< const example::immovable&, false >() );
 #endif
+
+template< typename Source >
+concept reads_tagged_optional = requires( const Source& source ) { source.template optional< example::tagged_value >(); };
+
+static_assert( reads_tagged_optional< tao::pq::row > );
+static_assert( reads_tagged_optional< tao::pq::table_row > );
+static_assert( !reads_tagged_optional< tao::pq::field > );
+static_assert( !reads_tagged_optional< tao::pq::table_field > );
 
 template< typename T >
 consteval auto check_iteration_type() -> bool

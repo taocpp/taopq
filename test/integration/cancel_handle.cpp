@@ -5,6 +5,7 @@
 #include <tao/pq/cancel_handle.hpp>
 
 #include "utils/attempt.hpp"
+#include "utils/expect.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
@@ -27,6 +28,7 @@ namespace
 {
    using namespace tao::pq;
    using namespace std::chrono_literals;
+   using internal::expect;
 
    static_assert( !std::default_initializable< cancel_handle > );
    static_assert( !std::is_copy_constructible_v< cancel_handle > );
@@ -44,21 +46,10 @@ namespace
 
    constexpr auto sleep_sql = "SELECT pg_sleep(15)";
 
-   template< typename E >
-   void expect_exception( const auto& operation )
-   {
-      try {
-         operation();
-         TEST_FAILED;
-      }
-      catch( const E& ) {
-      }
-   }
-
    void check_inactive( cancel_attempt& attempt )
    {
-      expect_exception< std::logic_error >( [ & ] { (void)attempt.interest(); } );
-      expect_exception< std::logic_error >( [ & ] { (void)attempt.poll(); } );
+      expect< std::logic_error >( [ & ] { (void)attempt.interest(); } );
+      expect< std::logic_error >( [ & ] { (void)attempt.poll(); } );
    }
 
    void finish( cancel_attempt& attempt )
@@ -74,8 +65,8 @@ namespace
    void dispatch_nonblocking( cancel_handle& handle )
    {
       auto attempt = handle.cancel_start();
-      expect_exception< std::logic_error >( [ & ] { handle.cancel(); } );
-      expect_exception< std::logic_error >( [ & ] { (void)handle.cancel_start(); } );
+      expect< std::logic_error >( [ & ] { handle.cancel(); } );
+      expect< std::logic_error >( [ & ] { (void)handle.cancel_start(); } );
       const auto fd = attempt.interest().socket;
       auto moved = std::move( attempt );
       check_inactive( attempt );
@@ -91,14 +82,14 @@ namespace
       c->set_log_handler( logger );
       auto first = c->make_cancel_handle();
       auto second = std::move( first );
-      expect_exception< std::logic_error >( [ & ] { first.cancel(); } );
-      expect_exception< std::logic_error >( [ & ] { (void)first.cancel_start(); } );
+      expect< std::logic_error >( [ & ] { first.cancel(); } );
+      expect< std::logic_error >( [ & ] { (void)first.cancel_start(); } );
       auto third = c->make_cancel_handle();
       third = std::move( second );
-      expect_exception< std::logic_error >( [ & ] { second.cancel(); } );
+      expect< std::logic_error >( [ & ] { second.cancel(); } );
       third.cancel();
-      expect_exception< std::logic_error >( [ & ] { third.cancel(); } );
-      expect_exception< std::logic_error >( [ & ] { (void)third.cancel_start(); } );
+      expect< std::logic_error >( [ & ] { third.cancel(); } );
+      expect< std::logic_error >( [ & ] { (void)third.cancel_start(); } );
 
       auto nonblocking = c->make_cancel_handle();
       auto late = c->make_cancel_handle();
@@ -109,13 +100,13 @@ namespace
       dispatch_nonblocking( nonblocking );
       auto expired = c->make_cancel_handle();
       c.reset();
-      expect_exception< std::logic_error >( [ & ] { expired.cancel(); } );
+      expect< std::logic_error >( [ & ] { expired.cancel(); } );
 
       c = connection::create( info );
       c->set_poll_callback( []( int, bool, int ) { return poll::status::timeout; } );
-      expect_exception< timeout_reached >( [ & ] { c->execute( "SELECT pg_sleep(1)" ); } );
+      expect< timeout_reached >( [ & ] { c->execute( "SELECT pg_sleep(1)" ); } );
       TEST_ASSERT( !c->is_open() );
-      expect_exception< connection_error >( [ & ] { (void)c->make_cancel_handle(); } );
+      expect< connection_error >( [ & ] { (void)c->make_cancel_handle(); } );
    }
 
    void check_pool( const std::string& info )
@@ -128,11 +119,11 @@ namespace
       auto stale = c->make_cancel_handle();
       c.reset();
       TEST_ASSERT( pool->size() == 1 );
-      expect_exception< std::logic_error >( [ & ] { idle.cancel(); } );
-      expect_exception< std::logic_error >( [ & ] { (void)expired.cancel_start(); } );
+      expect< std::logic_error >( [ & ] { idle.cancel(); } );
+      expect< std::logic_error >( [ & ] { (void)expired.cancel_start(); } );
       c = pool->connection();
       TEST_ASSERT( c->underlying_raw_ptr() == raw );
-      expect_exception< std::logic_error >( [ & ] { stale.cancel(); } );
+      expect< std::logic_error >( [ & ] { stale.cancel(); } );
       TEST_ASSERT( c->execute( "SELECT 42" ).as< int >() == 42 );
    }
 
@@ -175,7 +166,7 @@ namespace
                std::this_thread::sleep_for( 5ms );
             }
             dispatch( handle );
-            expect_exception< std::logic_error >( [ & ] { handle.cancel(); } );
+            expect< std::logic_error >( [ & ] { handle.cancel(); } );
          } );
          try {
             operation();

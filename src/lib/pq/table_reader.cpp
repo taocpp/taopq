@@ -15,6 +15,7 @@
 #include <tao/pq/connection.hpp>
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/copy_parser.hpp>
+#include <tao/pq/internal/copy_reader_buffer.hpp>
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/result_status.hpp>
@@ -43,9 +44,7 @@ namespace tao::pq
          m_transaction->check_current_transaction();
       }
       if( const auto guard = std::move( m_transaction ) ) {
-         m_has_row = false;
-         m_buffer_size = 0;
-         m_buffer.reset();
+         clear_buffer();
          const auto& c = guard->m_connection;
          const auto result = c->finish_copy( connection::copy_end::cancel, c->operation_deadline() );
          try {
@@ -79,8 +78,8 @@ namespace tao::pq
 
    void table_reader::check_text_format() const
    {
-      if( m_binary && m_transaction ) {
-         throw std::logic_error( "typed COPY reading requires text format" );
+      if( m_transaction ) {
+         require_text();
       }
    }
 
@@ -102,21 +101,18 @@ namespace tao::pq
       if( read_data().empty() ) {
          return false;
       }
-      parse_buffer();
+      decode_row();
       return true;
    }
 
    auto table_reader::read_data() -> std::string_view
    {
-      if( m_transaction ) {
-         m_transaction->check_current_transaction();
-      }
-      m_has_row = false;
-      m_buffer_size = 0;
       if( !m_transaction ) {
-         m_buffer.reset();
+         clear_buffer();
          return {};
       }
+      m_transaction->check_current_transaction();
+      invalidate_row();
       const auto& c = m_transaction->m_connection;
       const auto end = c->operation_deadline();
       m_buffer_size = c->get_copy_data( m_buffer, end );
@@ -133,26 +129,30 @@ namespace tao::pq
    auto table_reader::parse_row() -> bool
    {
       const internal::recursion_guard operation( m_busy, "recursive COPY reader operation" );
+      return parse_if_buffered();
+   }
+
+   auto internal::copy_reader_buffer::parse_if_buffered() -> bool
+   {
       if( m_has_row ) {
          return true;
       }
       if( m_buffer_size == 0 ) {
          return false;
       }
-      check_text_format();
-      parse_buffer();
+      require_text();
+      decode_row();
       return true;
    }
 
-   void internal::copy_reader_buffer::parse_buffer()
+   void internal::copy_reader_buffer::decode_row()
    {
       try {
          internal::parse_copy_row( { m_buffer.get(), m_buffer_size }, { m_fields.get(), m_columns } );
       }
       catch( ... ) {
          // Decoding may already have modified the row. Never parse it a second time.
-         m_buffer_size = 0;
-         m_buffer.reset();
+         clear_buffer();
          throw;
       }
       m_has_row = true;

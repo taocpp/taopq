@@ -3,6 +3,7 @@
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
 #include "utils/attempt.hpp"
+#include "utils/expect.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
@@ -24,21 +25,10 @@
 namespace
 {
    using namespace tao::pq;
+   using internal::expect;
 
    static_assert( std::is_same_v< decltype( std::declval< transaction& >().try_get_result() ), std::optional< result > > );
    static_assert( std::is_same_v< decltype( std::declval< pipeline& >().try_get_result() ), std::optional< result > > );
-
-   template< typename E >
-   void expect( const auto& operation )
-   {
-      try {
-         (void)operation();
-      }
-      catch( const E& ) {
-         return;
-      }
-      TEST_FAILED;
-   }
 
    void forbid_wait( connection& c )
    {

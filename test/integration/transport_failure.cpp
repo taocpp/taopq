@@ -3,6 +3,7 @@
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
 #include "utils/attempt.hpp"
+#include "utils/expect.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
@@ -79,18 +80,7 @@ extern "C" auto taopq_test_busy( PGconn* c ) -> int
 namespace
 {
    using namespace tao::pq;
-
-   template< typename E >
-   void expect( const auto& operation )
-   {
-      try {
-         (void)operation();
-      }
-      catch( const E& ) {
-         return;
-      }
-      TEST_FAILED;
-   }
+   using internal::expect;
 
    void check_try_flush( connection& c )
    {

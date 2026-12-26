@@ -2,6 +2,7 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include "utils/expect.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
@@ -15,6 +16,7 @@
 namespace
 {
    using namespace tao::pq;
+   using internal::expect;
 
    struct interrupted
    {};
@@ -22,18 +24,6 @@ namespace
    auto interrupt( int, bool, int ) -> poll::status
    {
       throw interrupted{};
-   }
-
-   template< typename Exception >
-   void expect( const auto& operation )
-   {
-      try {
-         (void)operation();
-      }
-      catch( const Exception& ) {
-         return;
-      }
-      TEST_FAILED;
    }
 
    void check_synchronous( connection_pool& pool )

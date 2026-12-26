@@ -281,13 +281,11 @@ namespace tao::pq
             if( ( m_phase != phase::ready && m_phase != phase::reading_end ) || ( m_draining && !drain ) ) {
                throw std::logic_error( "COPY reader not ready" );
             }
-            if( typed && row.m_binary ) {
-               throw std::logic_error( "typed COPY reading requires text format" );
+            if( typed ) {
+               row.require_text();
             }
             m_draining = drain;
-            row.m_has_row = false;
-            row.m_buffer_size = 0;
-            row.m_buffer.reset();
+            row.clear_buffer();
             return transfer( [ this ]() -> std::optional< std::string_view > {
                bool consumed = false;
                while( m_phase == phase::ready ) {
@@ -317,17 +315,7 @@ namespace tao::pq
          auto parse() -> bool
          {
             check_active();
-            if( row.m_has_row ) {
-               return true;
-            }
-            if( !row.m_buffer_size ) {
-               return false;
-            }
-            if( row.m_binary ) {
-               throw std::logic_error( "typed COPY reading requires text format" );
-            }
-            row.parse_buffer();
-            return true;
+            return row.parse_if_buffered();
          }
 
          auto check_insert( const std::optional< std::size_t > columns ) const -> connection&
@@ -467,7 +455,7 @@ namespace tao::pq
       if( data->empty() ) {
          return copy_read_status::done;
       }
-      op.row.parse_buffer();
+      op.row.decode_row();
       return copy_read_status::row;
    }
 

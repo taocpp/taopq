@@ -24,7 +24,27 @@ namespace tao::pq::internal
       // Callbacks can run after libpq replaces the buffer but before we know its size.
       bool m_busy = true;
 
-      void parse_buffer();
+      void invalidate_row() noexcept
+      {
+         m_has_row = false;
+         m_buffer_size = 0;
+      }
+
+      void clear_buffer() noexcept
+      {
+         invalidate_row();
+         m_buffer.reset();
+      }
+
+      void require_text() const
+      {
+         if( m_binary ) {
+            throw std::logic_error( "typed COPY reading requires text format" );
+         }
+      }
+
+      [[nodiscard]] auto parse_if_buffered() -> bool;
+      void decode_row();
 
       void ensure_row() const
       {

@@ -231,8 +231,7 @@ namespace tao::pq
          return m_row.get< T >( m_column );
       }
 
-      template< internal::optional_result_for< row > T >
-         requires( result_traits_size< T > == 1 )
+      template< internal::optional_field_for< row > T >
       [[nodiscard]] auto optional() const
       {
          return as< std::optional< T > >();

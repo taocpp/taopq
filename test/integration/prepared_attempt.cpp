@@ -3,6 +3,7 @@
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
 #include "utils/attempt.hpp"
+#include "utils/expect.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
@@ -23,36 +24,21 @@
 namespace
 {
    using namespace tao::pq;
+   using internal::complete_attempt;
+   using internal::expect;
 
-   template< typename T >
-   constexpr bool valid_attempt = !std::is_default_constructible_v< T > && !std::is_copy_constructible_v< T > && !std::is_copy_assignable_v< T > && std::is_nothrow_move_constructible_v< T > && std::is_nothrow_move_assignable_v< T > && std::is_nothrow_destructible_v< T >;
-
-   static_assert( valid_attempt< prepare_attempt > );
-   static_assert( valid_attempt< describe_attempt > );
-   static_assert( valid_attempt< deallocate_attempt > );
+   static_assert( internal::valid_attempt< prepare_attempt > );
+   static_assert( internal::valid_attempt< describe_attempt > );
+   static_assert( internal::valid_attempt< deallocate_attempt > );
    static_assert( std::is_same_v< decltype( std::declval< prepare_attempt& >().poll() ), std::optional< prepared > > );
    static_assert( std::is_same_v< decltype( std::declval< describe_attempt& >().poll() ), std::optional< result > > );
    static_assert( std::is_same_v< decltype( std::declval< deallocate_attempt& >().poll() ), bool > );
-
-   template< typename E = std::logic_error >
-   void expect( const auto& operation )
-   {
-      try {
-         (void)operation();
-      }
-      catch( const E& ) {
-         return;
-      }
-      TEST_FAILED;
-   }
 
    void inactive( auto& attempt )
    {
       expect( [ & ] { return attempt.poll(); } );
       expect( [ & ] { return attempt.interest(); } );
    }
-
-   using internal::complete_attempt;
 
    void forbid_wait( connection& c )
    {

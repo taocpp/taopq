@@ -2,6 +2,7 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include "utils/expect.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
@@ -23,6 +24,7 @@ namespace
 {
    using namespace tao::pq;
    using namespace std::chrono_literals;
+   using internal::expect;
    using std::chrono::steady_clock;
    using time_point = steady_clock::time_point;
    constexpr auto expired = time_point::min();
@@ -52,18 +54,6 @@ namespace
    static_assert( !accepted< int&( const handle& ) > );
    static_assert( !accepted< int&&( const handle& ) > );
    static_assert( !accepted< throwing_move( const handle& ) > );
-
-   template< typename Exception >
-   void expect( const auto& operation )
-   {
-      try {
-         (void)operation();
-      }
-      catch( const Exception& ) {
-         return;
-      }
-      TEST_FAILED;
-   }
 
    constexpr auto fail = "DO $$ BEGIN RAISE EXCEPTION 'conflict' USING ERRCODE = '40001', DETAIL = 'retry test'; END $$";
 

@@ -252,6 +252,7 @@ Both require a non-reference result type `T` that can be constructed from `T&&`.
 
 `row.optional<T>()`, `row.optional<T>(column)` and `field.optional<T>()` use the registered conversion for `std::optional<T>`.
 They require `T` to be a result type and the optional conversion to support the corresponding [query or COPY row](#checking-conversion-support).
+`field.optional<T>()` also requires both `T` and `std::optional<T>` to consume exactly one column.
 A custom `result_traits<std::optional<T>>` can construct an immovable value in place. This does not enable `result.optional<T>()`.
 For a custom [direct conversion](#direct-and-row-conversions), provide `null()` returning an empty `std::optional<T>` if SQL NULL should produce an empty optional.
 
@@ -516,7 +517,7 @@ Reading these variables for malformed traits can cause a compilation error.
 
 For pairs, tuples, registered aggregates and both forms of `from_taopq()`, taoPQ adds the column counts of the components at compile time.
 The total must fit in `std::size_t`. If it overflows, `tao::pq::result_type<T>` is false and the conversion is unavailable for both query results and COPY rows.
-An optional consumes the same number of columns as its contained type.
+The built-in optional conversion consumes the same number of columns as its contained type.
 
 * `result_type_direct<T>` requires a one-column conversion from a `const char*` lvalue. If `result_traits<T>::null()` is callable, it must return exactly `T`.
 * `result_type_composite<T>` accepts a conversion from a row slice of one or more columns when there is no direct conversion.

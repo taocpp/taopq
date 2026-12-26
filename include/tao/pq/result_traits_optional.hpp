@@ -30,6 +30,9 @@ namespace tao::pq::internal
    template< typename T, typename Row >
    concept optional_result_for = result_type< T > && optional_reference_supported< T > && result_type_for< std::optional< T >, Row >;
 
+   template< typename T, typename Row >
+   concept optional_field_for = optional_result_for< T, Row > && ( result_traits_size< T > == 1 ) && ( result_traits_size< std::optional< T > > == 1 );
+
 }  // namespace tao::pq::internal
 
 template< tao::pq::internal::optional_result T >

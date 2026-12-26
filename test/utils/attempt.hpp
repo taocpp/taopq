@@ -15,6 +15,9 @@
 
 namespace tao::pq::internal
 {
+   template< typename T >
+   inline constexpr bool valid_attempt = !std::is_default_constructible_v< T > && !std::is_copy_constructible_v< T > && !std::is_copy_assignable_v< T > && std::is_nothrow_move_constructible_v< T > && std::is_nothrow_move_assignable_v< T > && std::is_nothrow_destructible_v< T >;
+
    inline void wait_for_interest( const socket_interest interest, const pg_usec_time_t deadline )
    {
       if( interest.socket < 0 || !( interest.read || interest.write ) ) {

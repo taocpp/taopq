@@ -4,6 +4,7 @@
 
 #include "../../example/nonblocking_copy/read_batch.hpp"
 #include "utils/attempt.hpp"
+#include "utils/expect.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
@@ -60,33 +61,18 @@ struct tao::pq::result_traits< converted_text >
 namespace
 {
    using namespace tao::pq;
-
-   template< typename T >
-   constexpr bool valid_attempt = !std::is_default_constructible_v< T > && !std::is_copy_constructible_v< T > && !std::is_copy_assignable_v< T > && std::is_nothrow_move_constructible_v< T > && std::is_nothrow_move_assignable_v< T > && std::is_nothrow_destructible_v< T >;
+   using internal::complete_attempt;
+   using internal::expect;
 
    static_assert( self_contained_result_type< converted_text > );
-   static_assert( valid_attempt< nonblocking_table_reader > );
-   static_assert( valid_attempt< nonblocking_table_writer > );
-
-   template< typename E = std::logic_error >
-   void expect( const auto& operation )
-   {
-      try {
-         (void)operation();
-      }
-      catch( const E& ) {
-         return;
-      }
-      TEST_FAILED;
-   }
+   static_assert( internal::valid_attempt< nonblocking_table_reader > );
+   static_assert( internal::valid_attempt< nonblocking_table_writer > );
 
    void inactive( auto& attempt )
    {
       expect( [ & ] { return attempt.poll(); } );
       expect( [ & ] { return attempt.interest(); } );
    }
-
-   using internal::complete_attempt;
 
    void forbid_wait( connection& c )
    {
@@ -485,6 +471,7 @@ namespace
       forbid_wait( c );
       auto reader = table_reader::start( c.direct(), "COPY (VALUES (7), (42)) TO STDOUT (FORMAT binary)" );
       ready( reader );
+      TEST_ASSERT( !reader.parse_row() );
       expect< std::logic_error >( [ & ] { return reader.try_get_row(); } );
       std::string bytes;
       for( auto data = raw( reader ); !data.empty(); data = raw( reader ) ) {
@@ -525,7 +512,8 @@ namespace
       expect< conversion_error >( [ & ] { return reader.row().as< int >(); } );
       TEST_ASSERT( reader.row().as< std::string >() == "bad" );
       expect< result_error >( [ & ] { return next( reader ); } );
-      TEST_ASSERT( !reader.has_row() && next( reader ) && reader.row().as< int >() == 42 );
+      TEST_ASSERT( !reader.has_row() && !reader.parse_row() );
+      TEST_ASSERT( next( reader ) && reader.row().as< int >() == 42 );
       drain( reader );
       auto invalid = table_writer::start( direct, "COPY nb_errors FROM STDIN" );
       ready( invalid );
