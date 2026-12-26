@@ -60,6 +60,14 @@ namespace tao::pq
                                 array_parameter_element< std::ranges::range_value_t< R > > ) );
       // clang-format on
 
+      // Match has_element's const lvalue and keep any temporaries borrowed
+      // by the traits alive until serialization finishes.
+      template< typename Traits >
+      void serialize_array_element( std::string& data, const Traits& traits )
+      {
+         traits.template element< 0 >( data );
+      }
+
       template< typename Element, bool Explicit = false, typename R >
       void to_array( std::string& data, R& range )
       {
@@ -72,10 +80,10 @@ namespace tao::pq
                internal::to_array< array_element_type< element > >( data, value );
             }
             else if constexpr( std::is_bounded_array_v< Element > || has_character_buffer< element > ) {
-               parameter_traits< element >( value ).template element< 0 >( data );
+               internal::serialize_array_element( data, parameter_traits< element >( value ) );
             }
             else {
-               parameter_traits< element >( std::as_const( value ) ).template element< 0 >( data );
+               internal::serialize_array_element( data, parameter_traits< element >( std::as_const( value ) ) );
             }
          };
 

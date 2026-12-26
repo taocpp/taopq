@@ -69,9 +69,16 @@ struct tao::pq::parameter_traits< example::number< Array, Copy > >
 
    template< std::size_t I >
       requires Array
-   void element( std::string& data ) const
+   void element( std::string& data ) const&
    {
       data += value< I >();
+   }
+
+   // An rvalue overload alone does not provide array support.
+   template< std::size_t I >
+   void element( std::string& data ) &&
+   {
+      data += "17";
    }
 
    template< std::size_t I >
@@ -178,8 +185,14 @@ namespace
       TEST_ASSERT( c->execute( sql, params ).as< int >() == 10 );
       TEST_ASSERT( c->execute( "SELECT $1::int + $2::int", incomplete_copy{} ).as< int >() == 3 );
 
-      const std::vector< std::optional< with_array > > values{ with_array{ 5 }, std::nullopt };
       using integers = std::vector< std::optional< int > >;
+      const std::vector< with_array > direct{ with_array{ 5 } };
+      TEST_ASSERT( c->execute( "SELECT $1::int[]", direct ).as< integers >() == integers{ 5 } );
+      TEST_ASSERT( c->execute( "SELECT $1::int[]", pq::as_array( direct ) ).as< integers >() == integers{ 5 } );
+      const std::vector< std::vector< with_array > > nested{ direct };
+      TEST_ASSERT( c->execute( "SELECT $1::int[]", nested ).as< std::vector< integers > >() == std::vector< integers >{ { 5 } } );
+
+      const std::vector< std::optional< with_array > > values{ with_array{ 5 }, std::nullopt };
       const integers expected{ 5, std::nullopt };
       TEST_ASSERT( c->execute( "SELECT $1::int[]", values ).as< integers >() == expected );
       TEST_ASSERT( c->execute( "SELECT $1::int[]", pq::as_array( values ) ).as< integers >() == expected );

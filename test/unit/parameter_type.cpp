@@ -96,6 +96,45 @@ struct tao::pq::parameter_traits< wide_parameter< Width > >
    static constexpr std::size_t columns = Width;
 };
 
+// Converting the input for the traits constructor creates a temporary owner.
+struct array_proxy
+{
+   int number;
+
+   operator std::shared_ptr< int >() const
+   {
+      return std::make_shared< int >( number );
+   }
+};
+
+template<>
+struct tao::pq::parameter_traits< array_proxy >
+   : tao::pq::parameter_traits< int >
+{
+   std::weak_ptr< int > owner;
+
+   explicit parameter_traits( const std::shared_ptr< int >& input )
+      : tao::pq::parameter_traits< int >( *input ),
+        owner( input )
+   {}
+
+   parameter_traits( const parameter_traits& ) = delete;
+   parameter_traits( parameter_traits&& ) = delete;
+
+   template< std::size_t I >
+   void element( std::string& data ) const&
+   {
+      TEST_ASSERT( !owner.expired() );
+      data += value< I >();
+   }
+
+   template< std::size_t I >
+   void element( std::string& ) & = delete;
+
+   template< std::size_t I >
+   void element( std::string& ) && = delete;
+};
+
 struct rvalue_only
 {};
 
@@ -581,6 +620,7 @@ namespace
       check_owned_text< oid::interval >( 1ms, "1000 microseconds" );
       check_owned_text< oid::invalid >( std::vector< int >{}, "{}" );
       check_owned_text< oid::invalid >( std::array< const int, 2 >{ 1, 2 }, "{1,2}" );
+      check_owned_text< oid::invalid >( std::array{ array_proxy{ 42 } }, "{42}" );
       check_owned_text< oid::invalid >( std::vector< bool >{ true, false }, "{TRUE,FALSE}" );
       using ids = std::array< const oid, 2 >;
       check_owned_text< oid::oid_array >( std::array< const ids, 1 >{ ids{ oid::int4, oid::text } }, "{{23,25}}" );

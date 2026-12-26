@@ -334,6 +334,9 @@ The helper represents one non-NULL text column. `value<0>()` borrows the current
 SQL uses the text directly, `element<0>()` quotes it as an array element and `copy_to<0>()` escapes it as a COPY field.
 Keep borrowed storage, SQL NULL handling and binary lengths in their respective traits.
 
+Pass each scalar's temporary traits object to `internal::serialize_array_element()` by const reference so overload resolution matches `internal::has_element`.
+Keep construction and serialization in one full-expression. A separate local declaration can destroy an implicit conversion temporary before `element<0>()` reads it.
+
 The [parameter type test](../test/unit/parameter_type.cpp) checks ownership after copying and moving, type metadata and escaping.
 The [chrono integration test](../test/integration/chrono_types.cpp) round-trips nullable timestamp arrays and checks that a failed conversion leaves the COPY writer ready for the next row.
 

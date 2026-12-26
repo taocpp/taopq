@@ -514,12 +514,16 @@ Specializations derived from the built-in byte span traits inherit text format a
 ### Array and COPY serialization
 
 A custom specialization can support SQL alone. Add either or both of these operations to the SQL traits as needed.
-Each operation must be callable on a const traits object and return `void`. It borrows the destination string for the call and must not retain references to its storage.
+taoPQ checks and calls each operation through a const lvalue reference to the traits object. Each operation must return `void`.
+It borrows the destination string for the call and must not retain references to its storage.
 
 | Use | Required operation | What to append |
 |---|---|---|
 | One value inside a PostgreSQL array | `element<0>(std::string&)` | One array element with [quoting and escaping](#array-delimiters), without a separator. Use unquoted `NULL` for SQL NULL. |
 | One argument to [typed COPY insertion](Bulk-Transfer.md#writing-rows) | `copy_to<I>(std::string&)` for every column `I` | One escaped field in the default COPY text format, without a separator or newline. Use `\N` for SQL NULL. |
+
+Direct array parameters and [`as_array()`](#explicit-array-conversion) follow this rule for scalar elements at every nesting depth.
+The element traits need not be copyable or movable.
 
 Optionals and single-element tuples forward the underlying serialization operations. Even a disengaged optional requires the corresponding operation at compile time.
 Pairs, tuples and registered aggregates support typed COPY when all their columns do. Only single-column values can be array elements.
@@ -529,7 +533,9 @@ For example, if `id` supports SQL and array serialization alone, you can insert 
 The array traits use `element<0>()` for each ID and escape the resulting array literal for COPY.
 Inserting an individual `id` requires `copy_to<0>()`.
 
-**Migration.** More specializations now satisfy `parameter_type_direct<T>`, which can change overload resolution in generic code.
+**Migration.** If your traits provide both `const &` and `&&` overloads of `element<0>()`, direct arrays and `as_array()` now use the `const &` overload. Check the encoding if the two overloads differ.
+
+More specializations now satisfy `parameter_type_direct<T>`, which can change overload resolution in generic code.
 If a function inserts a typed COPY row, check the intended call instead of relying on `parameter_type_direct<T>` alone.
 
 ```c++
