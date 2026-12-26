@@ -51,7 +51,7 @@ By default, the following C++ types are available for use as result types.
   * `std::list< T >`
   * `std::set< T >`
   * `std::unordered_set< T >`
-  * `std::vector< T >`
+  * `std::vector< T >` (except vectors of `std::byte`)
 
 Conversion to `char` requires exactly one byte in the range `0x01` through `0x7f`.
 For example, converting `é` to `char` throws `tao::pq::conversion_error`. Use `std::string` to retain the complete UTF-8 character.
@@ -115,6 +115,10 @@ All subarrays at the same depth must have the same number of elements. Each occu
 The parser throws `tao::pq::conversion_error` for malformed array syntax, including missing elements (`{a,,b}`), incomplete escapes, unmatched quotes, unexpected nesting, empty subarrays and unequal dimensions (`{{a},{b,c}}`).
 
 ### Array result containers
+
+If a recognized container `C` represents one scalar, specialize `tao::pq::is_array_result<C>` as `false` before registering the conversion.
+Otherwise the parser expects another array dimension and can bypass your scalar `result_traits<C>::from()`.
+See [using a container as a scalar](Parameter-Type-Conversion.md#using-a-container-as-a-scalar) for the shared defaults, parameter overrides and a complete `bytea[]` example.
 
 To decode one SQL array into a custom container `C`, specialize `tao::pq::is_array_result<C>` as `true` before using `C` as a result type.
 See [`example::sum`](../test/integration/aggregate.cpp) for a container that consumes each element without storing it.

@@ -593,6 +593,26 @@ inline const std::size_t tao::pq::result_traits_size< example::size_override > =
 template<>
 inline const bool tao::pq::result_traits_self_contained< example::ownership_override > = example::runtime_value( true );
 
+using characters = std::vector< char >;
+
+template<>
+inline constexpr bool tao::pq::is_array_result< characters > = false;
+
+template<>
+inline constexpr char tao::pq::array_delimiter< characters > = ';';
+
+template<>
+struct tao::pq::result_traits< characters >
+{
+   static constexpr bool self_contained = true;
+
+   static auto from( const char* text ) -> characters
+   {
+      const std::string_view value( text );
+      return { value.begin(), value.end() };
+   }
+};
+
 template<>
 inline constexpr char tao::pq::array_delimiter< example::label > = '|';
 
@@ -1159,6 +1179,12 @@ namespace
 
    void check_array_delimiters()
    {
+      // Only result conversion treats a vector of characters as one scalar.
+      static_assert( tao::pq::is_array_parameter< characters > );
+      using words = std::vector< characters >;
+      TEST_ASSERT( result_traits< words >::from( "[0:1]={a,b;cd}" ) == words{ { 'a', ',', 'b' }, { 'c', 'd' } } );
+      check_invalid_conversion< words >( "{{a,b},{c,d}}" );
+
       using strings = std::vector< std::string >;
       TEST_ASSERT( result_traits< strings >::from( "{a;b,c}" ) == strings{ "a;b", "c" } );
       check_invalid_conversion< strings >( "{\"a\";\"b\"}" );

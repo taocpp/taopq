@@ -70,7 +70,7 @@ If you used `std::string_view{}` or `tao::pq::binary_view{}` to indicate a missi
   * `std::set< T >`
   * `std::span< T, N >` (except byte spans, which bind as `bytea`)
   * `std::unordered_set< T >`
-  * `std::vector< T >`
+  * `std::vector< T >` (except vectors of `std::byte`, which bind as `bytea`)
   * [`tao::pq::as_array(range)`](#explicit-array-conversion) for input ranges and views
 
 A plain `char` represents one character in a single UTF-8 byte. Values outside `0x01` through `0x7f` throw `std::invalid_argument` before sending data.
@@ -190,7 +190,8 @@ conn->execute( "SELECT $1::text", input );                              // Throw
 
 ## Array parameter types
 
-Array parameters use the same traits as individual values. For example, `std::array<const int, 2>` and `std::span<const int, 2>` both use the traits for `int`.
+Array parameters use the same traits for scalar elements as for individual values. For example, `std::array<const int, 2>` and `std::span<const int, 2>` both use the traits for `int`.
+If a container represents one scalar, [disable its array classification](#using-a-container-as-a-scalar) before registering the conversion.
 Each scalar element must supply exactly one column and support [array serialization](#array-and-copy-serialization).
 Check the complete container type with `tao::pq::parameter_type<std::vector<T>>` when binding a vector of elements of type `T`.
 
@@ -223,6 +224,72 @@ Prepared statements use the parameter types established at preparation time. COP
 
 The array traits read the container during conversion and own the resulting text. Type selection is compile-time only, requires no catalog query and cannot throw.
 Element conversion and allocation can still throw during serialization.
+
+### Using a container as a scalar
+
+When taoPQ encounters a container inside an array, it uses the following variable templates from `<tao/pq/is_array.hpp>` to decide whether to descend into another dimension.
+The scalar element type determines the [delimiter](#array-delimiters) and the parameter array OID.
+
+| Variable template | Default |
+|---|---|
+| `tao::pq::is_array<T>` | `true` for `std::list`, `std::set`, `std::unordered_set` and `std::vector`, except vectors of `std::byte`. Otherwise `false`. |
+| `tao::pq::is_array_parameter<T>` | `is_array<T>`, except that `std::array` and `std::span` default to `true`. Spans of `std::byte` or `const std::byte` default to `false`. |
+| `tao::pq::is_array_result<T>` | `is_array<T>`. See [array result containers](Result-Type-Conversion.md#array-result-containers). |
+
+To use a recognized container as a scalar in both directions, specialize `tao::pq::is_array<T>` as `false` when both directions use that default.
+To change only one direction or override a parameter-specific default, specialize `tao::pq::is_array_parameter<T>` or `tao::pq::is_array_result<T>` directly.
+For example, to bind `std::array<std::byte, 16>` as a scalar UUID, set `is_array_parameter<T>` to `false` and supply the UUID conversion.
+
+A specialization of `parameter_traits<T>` or `result_traits<T>` alone can work for individual values while nested arrays bypass it.
+With [`bind<T>`](#binding-a-third-party-type), the array and scalar conversions can also be ambiguous.
+Put the classification and conversion specializations in the same header. Include it before the first use of the type with taoPQ in every translation unit.
+
+For example, suppose an application uses `std::vector<unsigned char>` for one PostgreSQL [`bytea`](Binary-Data.md#binary-parameters) value.
+Because `byte_buffer` is an alias, the specializations apply to every `std::vector<unsigned char>` in the program.
+If you also need its default array conversion, use a distinct wrapper type for the scalar.
+
+```c++
+#include <algorithm>
+#include <cstddef>
+#include <vector>
+#include <tao/pq.hpp>
+
+using byte_buffer = std::vector< unsigned char >;
+
+template<>
+inline constexpr bool tao::pq::is_array< byte_buffer > = false;
+
+template<>
+struct tao::pq::bind< byte_buffer >
+{
+   [[nodiscard]] static auto to_taopq( const byte_buffer& value ) -> tao::pq::binary_view
+   {
+      return tao::pq::to_binary_view( value );
+   }
+
+   [[nodiscard]] static auto from_taopq( const tao::pq::binary& value ) -> byte_buffer
+   {
+      byte_buffer result( value.size() );
+      std::ranges::transform( value, result.begin(), []( const std::byte b ) { return std::to_integer< unsigned char >( b ); } );
+      return result;
+   }
+};
+```
+
+Each buffer occupies one array element, even when the buffers have different lengths. The following example assumes an open `connection`.
+
+```c++
+const byte_buffer data{ 0, 255 };
+using batch = std::vector< byte_buffer >;
+const batch values{ data, {} };
+const auto rows = connection->execute( "SELECT $1, $2", data, values );
+const auto one = rows[ 0 ].get< byte_buffer >( 0 );  // bytea
+const auto many = rows[ 0 ].get< batch >( 1 );      // bytea[]
+```
+
+[`tao::pq::as_array(values)`](#explicit-array-conversion) also produces a `bytea[]`.
+Calling `tao::pq::as_array(data)` explicitly iterates the buffer itself. With `SELECT $1::int[]`, the result is `{0,255}`.
+See the [array integration test](../test/integration/array.cpp) for both calls.
 
 ### Explicit array conversion
 

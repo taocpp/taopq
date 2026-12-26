@@ -6,6 +6,7 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <optional>
@@ -41,8 +42,53 @@ struct box_text
 template<>
 inline constexpr char tao::pq::array_delimiter< box_text > = ';';
 
+using byte_buffer = std::vector< unsigned char >;
+
+template<>
+inline constexpr bool tao::pq::is_array< byte_buffer > = false;
+
+template<>
+struct tao::pq::bind< byte_buffer >
+{
+   [[nodiscard]] static auto to_taopq( const byte_buffer& value ) -> tao::pq::binary_view
+   {
+      return tao::pq::to_binary_view( value );
+   }
+
+   [[nodiscard]] static auto from_taopq( const tao::pq::binary& value ) -> byte_buffer
+   {
+      byte_buffer result( value.size() );
+      std::ranges::transform( value, result.begin(), []( const std::byte b ) { return std::to_integer< unsigned char >( b ); } );
+      return result;
+   }
+};
+
 namespace
 {
+   void check_scalar_buffers( tao::pq::connection& c )
+   {
+      namespace pq = tao::pq;
+      static_assert( !pq::is_array_parameter< byte_buffer > && !pq::is_array_result< byte_buffer > );
+      const byte_buffer data{ 0, 255 };
+      using batch = std::vector< byte_buffer >;
+      const batch values{ data, {} };
+      const auto rows = c.execute( "SELECT $1, $2, $3, $4::int[]", data, values, pq::as_array( values ), pq::as_array( data ) );
+      TEST_ASSERT( rows.type( 0 ) == pq::oid::bytea );
+      TEST_ASSERT( rows[ 0 ].get< byte_buffer >( 0 ) == data );
+      TEST_ASSERT( rows.type( 1 ) == pq::oid::bytea_array && rows.type( 2 ) == pq::oid::bytea_array );
+      TEST_ASSERT( rows[ 0 ].get< batch >( 1 ) == values );
+      TEST_ASSERT( rows[ 0 ].get< batch >( 2 ) == values );
+      TEST_ASSERT( rows[ 0 ].get< std::vector< int > >( 3 ) == std::vector< int >{ 0, 255 } );
+
+      using matrix = std::vector< batch >;
+      const matrix nested{ values, values };
+      const pq::parameter<> bound( nested );
+      const auto result = c.execute( "SELECT $1, array_ndims($1)", bound );
+      TEST_ASSERT( result.type( 0 ) == pq::oid::bytea_array );
+      TEST_ASSERT( result[ 0 ].get< matrix >( 0 ) == nested );
+      TEST_ASSERT( result[ 0 ].get< int >( 1 ) == 2 );
+   }
+
    void check_array_ranges( tao::pq::connection& c )
    {
       namespace pq = tao::pq;
@@ -90,6 +136,7 @@ namespace
    {
       const auto connection_string = tao::pq::internal::test_database();
       const auto connection = tao::pq::connection::create( connection_string );
+      check_scalar_buffers( *connection );
       check_array_ranges( *connection );
 
       {

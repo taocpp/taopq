@@ -37,6 +37,23 @@
 template<>
 inline constexpr char tao::pq::array_delimiter< example::number< true, false > > = ';';
 
+using code = std::array< char, 2 >;
+
+template<>
+inline constexpr bool tao::pq::is_array_parameter< code > = false;
+
+template<>
+inline constexpr char tao::pq::array_delimiter< code > = ';';
+
+template<>
+struct tao::pq::parameter_traits< code >
+   : parameter_traits< std::string_view >
+{
+   explicit parameter_traits( const code& value )
+      : parameter_traits< std::string_view >( std::string_view( value.data(), value.size() ) )
+   {}
+};
+
 namespace
 {
    using namespace tao::pq::test;
@@ -162,6 +179,12 @@ namespace
 
    void check_delimiters()
    {
+      // Each fixed-size code is one scalar, even inside a multidimensional array.
+      using codes = std::vector< code >;
+      const codes pair{ { 'A', 'B' }, { 'C', 'D' } };
+      check_array_encoding( std::vector< codes >{ pair, pair }, R"({{"AB";"CD"};{"AB";"CD"}})" );
+      check_encoding( as_array( pair.front() ), std::array{ plain_text_column( R"({"A","B"})" ) } );
+
       // Only the scalar provides the delimiter. Its traits are immovable and lack copy_to().
       using number = example::number< true, false >;
       using cell = std::optional< std::tuple< number > >;
