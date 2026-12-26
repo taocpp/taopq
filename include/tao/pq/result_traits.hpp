@@ -8,6 +8,8 @@
 #include <concepts>
 #include <cstddef>
 #include <deque>
+#include <initializer_list>
+#include <limits>
 #include <list>
 #include <map>
 #include <set>
@@ -344,19 +346,36 @@ namespace tao::pq
       template< typename T, typename R >
       concept result_argument = !std::same_as< std::decay_t< T >, R > && result_type< std::decay_t< T > > && ( !std::is_reference_v< T > || std::is_convertible_v< std::decay_t< T >, T > );
 
+      // Valid components have positive widths. Zero rejects an empty or overflowing
+      // composition before computing any column offsets.
+      [[nodiscard]] consteval auto checked_result_size( const std::initializer_list< std::size_t > widths ) noexcept -> std::size_t
+      {
+         std::size_t total = 0;
+         for( const auto width : widths ) {
+            if( width > std::numeric_limits< std::size_t >::max() - total ) {
+               return 0;
+            }
+            total += width;
+         }
+         return total;
+      }
+
+      template< typename... Ts >
+      inline constexpr std::size_t composite_result_size = checked_result_size( { result_traits_size< std::remove_cv_t< Ts > >... } );
+
       template< typename, typename, typename >
       struct from_taopq
       {};
 
       template< typename T, typename R, result_argument< R >... As >
-         requires( sizeof...( As ) > 0 )
+         requires( composite_result_size< std::decay_t< As >... > > 0 )
       struct from_taopq< T, R, R( As... ) >
       {
       private:
          static constexpr bool direct = sizeof...( As ) == 1 && ( result_type_direct< std::decay_t< As > > && ... );
 
       public:
-         static constexpr std::size_t size = ( 0 + ... + result_traits_size< std::decay_t< As > > );
+         static constexpr std::size_t size = composite_result_size< std::decay_t< As >... >;
          static constexpr bool self_contained = ( result_traits_self_contained< std::decay_t< As > > && ... );
 
          [[nodiscard]] static auto null() -> R

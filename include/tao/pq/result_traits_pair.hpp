@@ -12,12 +12,13 @@
 #include <tao/pq/result_traits.hpp>
 
 template< tao::pq::internal::storable_result_element T, tao::pq::internal::storable_result_element U >
+   requires( tao::pq::internal::composite_result_size< T, U > > 0 )
 struct tao::pq::result_traits< std::pair< T, U > >
 {
    using DT = std::remove_cv_t< T >;
    using DU = std::remove_cv_t< U >;
 
-   static constexpr std::size_t size = result_traits_size< DT > + result_traits_size< DU >;
+   static constexpr std::size_t size = internal::composite_result_size< T, U >;
    static constexpr bool self_contained = result_traits_self_contained< DT > && result_traits_self_contained< DU >;
 
    template< internal::result_row Row >

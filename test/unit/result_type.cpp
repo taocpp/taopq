@@ -12,6 +12,7 @@
 #include <deque>
 #include <forward_list>
 #include <functional>
+#include <limits>
 #include <list>
 #include <map>
 #include <memory_resource>
@@ -242,6 +243,27 @@ namespace example
    };
 
    struct zero_columns
+   {};
+
+   template< std::size_t Width >
+   struct wide_result
+   {};
+
+   using full_width = wide_result< std::numeric_limits< std::size_t >::max() >;
+
+   struct overflowing_record
+   {
+      full_width value;
+      int first;
+      int second;
+   };
+
+   struct overflowing_conversion
+   {
+      static auto from_taopq( const full_width&, int, int ) -> overflowing_conversion;
+   };
+
+   struct overflowing_binding
    {};
 
    struct two_column_direct
@@ -587,6 +609,24 @@ struct tao::pq::result_traits< example::zero_columns >
    static auto from( const row& ) -> example::zero_columns;
 };
 
+template< std::size_t Width >
+struct tao::pq::result_traits< example::wide_result< Width > >
+{
+   static constexpr std::size_t size = Width;
+   static constexpr bool self_contained = true;
+   static auto from( const row& ) -> example::wide_result< Width >;
+   static auto from( const table_row& ) -> example::wide_result< Width >;
+};
+
+template<>
+inline constexpr bool tao::pq::is_aggregate_result< example::overflowing_record > = true;
+
+template<>
+struct tao::pq::bind< example::overflowing_binding >
+{
+   static auto from_taopq( int, example::full_width, int ) noexcept -> example::overflowing_binding;
+};
+
 template<>
 struct tao::pq::result_traits< example::two_column_direct >
 {
@@ -701,7 +741,9 @@ consteval auto check_rejected_result() -> bool
    static_assert( !requires( const tao::pq::result& r ) { std::move( r ).vector< T >(); } );
    static_assert( !requires( const tao::pq::result& r ) { std::move( r ).as_container< std::vector< T > >(); } );
    static_assert( !requires( const tao::pq::row& r ) { r.get< T >( 0 ); } );
+   static_assert( !requires( const tao::pq::field& f ) { f.as< T >(); } );
    static_assert( !requires( const tao::pq::table_row& r ) { r.as< T >(); } );
+   static_assert( !requires( const tao::pq::table_field& f ) { f.as< T >(); } );
    static_assert( !requires( tao::pq::table_reader& r ) { r.vector< T >(); } );
    return true;
 }
@@ -767,6 +809,20 @@ namespace
    using namespace tao::pq::test;
    using enum conversion;
    using enum lifetime;
+
+   constexpr auto max_width = std::numeric_limits< std::size_t >::max();
+   using exact = std::pair< const example::wide_result< max_width - 1 >, int >;
+   static_assert( check_result< exact, composite, self_contained, max_width >() );
+   static_assert( check_result< std::tuple< std::optional< exact > >, composite, self_contained, max_width >() );
+
+   // A sum can wrap to zero or to a positive width that would even allow field access.
+   static_assert( check_rejected_result< std::pair< example::full_width, int > >() );
+   static_assert( check_rejected_result< std::pair< exact, std::pair< int, int > > >() );
+   static_assert( check_rejected_result< std::tuple< example::full_width, int, int > >() );
+   static_assert( check_rejected_result< std::tuple< int, std::optional< exact >, int, int > >() );
+   static_assert( check_rejected_result< example::overflowing_record >() );
+   static_assert( check_rejected_result< example::overflowing_conversion >() );
+   static_assert( check_rejected_result< example::overflowing_binding >() );
 
    static_assert( check_result< std::pair< const int, std::string >, composite, self_contained, 2 >() );
    static_assert( check_result< std::pair< std::string_view, std::pair< int, int > >, composite, borrowed, 3 >() );

@@ -22,9 +22,10 @@ namespace tao::pq
       {};
 
       template< typename T, result_element... Ts >
+         requires( composite_result_size< Ts... > > 0 )
       struct aggregate_result< T, aggregate_members< Ts... > >
       {
-         static constexpr std::size_t size = ( 0 + ... + result_traits_size< Ts > );
+         static constexpr std::size_t size = composite_result_size< Ts... >;
          static constexpr bool self_contained = ( result_traits_self_contained< Ts > && ... );
 
          template< typename Row, std::size_t... Ns >

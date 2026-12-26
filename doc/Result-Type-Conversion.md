@@ -514,6 +514,10 @@ If you omit `null()`, reading SQL NULL as `label` throws `conversion_error`.
 In generic code, check `tao::pq::result_type<T>` before reading `result_traits_size<T>` or `result_traits_self_contained<T>` directly.
 Reading these variables for malformed traits can cause a compilation error.
 
+For pairs, tuples, registered aggregates and both forms of `from_taopq()`, taoPQ adds the column counts of the components at compile time.
+The total must fit in `std::size_t`. If it overflows, `tao::pq::result_type<T>` is false and the conversion is unavailable for both query results and COPY rows.
+An optional consumes the same number of columns as its contained type.
+
 * `result_type_direct<T>` requires a one-column conversion from a `const char*` lvalue. If `result_traits<T>::null()` is callable, it must return exactly `T`.
 * `result_type_composite<T>` accepts a conversion from a row slice of one or more columns when there is no direct conversion.
 * `result_type<T>` accepts either form for ordinary query results. Fields accept either form when the width is one. SQL array elements require a self-contained direct conversion.
