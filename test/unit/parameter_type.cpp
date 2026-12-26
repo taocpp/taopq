@@ -247,8 +247,9 @@ consteval void check_parameter_limits()
    using excessive = wide_parameter< PQ_QUERY_PARAM_MAX_LIMIT + 1 >;
    using huge = wide_parameter< std::numeric_limits< std::size_t >::max() >;
    // Cross Clang's expression nesting limit and reuse one set of column checks.
-   using block = wide_parameter< ( PQ_QUERY_PARAM_MAX_LIMIT + 1 ) / 4 >;
-   static_assert( tao::pq::parameter_type_direct< block > );
+   constexpr std::size_t block_width = ( PQ_QUERY_PARAM_MAX_LIMIT + 1 ) / 4;
+   using block = wide_parameter< block_width >;
+   static_assert( check_argument< block, all_calls, block_width >() );
    static_assert( check_argument< std::tuple< block, block, block, block >, calls{} >() );
    static_assert( check_public_api< excessive, calls{} >() );
    static_assert( check_argument< std::optional< excessive >, calls{} >() );

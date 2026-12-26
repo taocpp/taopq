@@ -5,6 +5,7 @@
 #ifndef TAO_PQ_PARAMETER_TRAITS_HPP
 #define TAO_PQ_PARAMETER_TRAITS_HPP
 
+#include <algorithm>
 #include <concepts>
 #include <cstddef>
 #include <initializer_list>
@@ -84,16 +85,16 @@ namespace tao::pq
          { t.template format< I >() } -> std::same_as< int >;
       };
 
+      // Clang counts the operands of a fold against its expression nesting limit.
+      [[nodiscard]] consteval auto all_columns( const std::initializer_list< bool > results ) noexcept -> bool
+      {
+         return std::find( results.begin(), results.end(), false ) == results.end();
+      }
+
       template< typename Traits, std::size_t... Is >
       consteval auto has_parameter_columns( std::index_sequence< Is... > ) -> bool
       {
-         // Clang counts the operands of a fold against its expression nesting limit.
-         for( const bool valid : { has_parameter_column< Traits, Is >... } ) {
-            if( !valid ) {
-               return false;
-            }
-         }
-         return true;
+         return all_columns( { has_parameter_column< Traits, Is >... } );
       }
 
    }  // namespace internal

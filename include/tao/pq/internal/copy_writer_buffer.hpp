@@ -21,7 +21,7 @@ namespace tao::pq::internal
    template< typename Traits, std::size_t... Is >
    consteval auto has_copy_columns( std::index_sequence< Is... > ) -> bool
    {
-      return ( has_copy_to< Traits, Is > && ... );
+      return all_columns( { has_copy_to< Traits, Is >... } );
    }
 
    template< typename T >
