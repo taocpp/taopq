@@ -315,6 +315,7 @@ Both `size()` and `view()` scan the field in linear time without allocating or c
 The pointer and view borrow the current row. Copy any text you need to keep before the next read, cancellation or destruction of the reader.
 
 Use `row.optional<T>(column)` or `field.optional<T>()` to receive an empty optional for SQL NULL.
+The same [optional result requirements](Result-Type-Conversion.md#optional-result-requirements) apply to query and COPY helpers. The optional conversion must support COPY rows.
 Direct conversions to `T` honor a custom [`result_traits<T>::null()`](Result-Type-Conversion.md#direct-and-row-conversions), which must return exactly `T`.
 The low-level [`reader.fields()`](#accessing-copy-fields-directly) span represents SQL NULL as `nullptr`.
 
@@ -815,7 +816,7 @@ namespace tao::pq
       template< result_type_composite T >
       auto get( const std::size_t column ) const -> T;
 
-      template< result_type T >
+      template< internal::optional_result_for< table_row > T >
       auto optional( const std::size_t column ) const -> std::optional< T >;
 
       template< result_type T >
@@ -824,7 +825,7 @@ namespace tao::pq
       template< typename T >  // registered aggregate with COPY result conversion
       operator T() const;
 
-      template< result_type T >
+      template< internal::optional_result_for< table_row > T >
       auto optional() const -> std::optional< T >;
 
       template< internal::result_element T, internal::result_element U >
@@ -853,7 +854,7 @@ namespace tao::pq
          requires( result_traits_size< T > == 1 )
       auto as() const -> T;
 
-      template< result_type T >
+      template< internal::optional_result_for< table_row > T >
          requires( result_traits_size< T > == 1 )
       auto optional() const -> std::optional< T >;
 

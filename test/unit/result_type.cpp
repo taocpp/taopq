@@ -491,6 +491,45 @@ struct tao::pq::result_traits< example::nullable_immovable >
 };
 
 template<>
+struct tao::pq::result_traits< std::optional< example::nullable_immovable > >
+{
+   static auto from( const char* ) -> std::optional< example::nullable_immovable >
+   {
+      return std::optional< example::nullable_immovable >( std::in_place );
+   }
+};
+
+template<>
+struct tao::pq::result_traits< example::immovable& >
+{
+   static auto from( const char* ) -> example::immovable&;
+};
+
+template<>
+struct tao::pq::result_traits< const example::immovable& >
+{
+   static auto from( const char* ) -> const example::immovable&;
+};
+
+template<>
+struct tao::pq::result_traits< example::immovable&& >
+{
+   static auto from( const char* ) -> example::immovable&&;
+};
+
+#if __cpp_lib_optional >= 202506L
+template<>
+struct tao::pq::result_traits< std::optional< const example::immovable& > >
+{
+   static auto from( const char* ) -> std::optional< const example::immovable& >
+   {
+      static const example::immovable value;
+      return value;
+   }
+};
+#endif
+
+template<>
 struct tao::pq::result_traits< example::lvalue_only >
 {
    static constexpr bool self_contained = true;
@@ -934,6 +973,32 @@ consteval auto check_convenience() -> bool
 static_assert( check_convenience< tao::pq::result >() );
 static_assert( check_convenience< tao::pq::row >() );
 static_assert( check_convenience< tao::pq::table_row >() );
+
+// Row and field helpers use the registered optional conversion. A result
+// must be able to construct the optional from the converted value itself.
+template< typename T, bool Expected >
+consteval auto check_custom_optional() -> bool
+{
+   using namespace tao::pq;
+   static_assert( result_type_direct< T > );
+   static_assert( !requires( const result& r ) { r.optional< T >(); } );
+   static_assert( requires( const row& r ) { r.optional< T >(); } == Expected );
+   static_assert( requires( const row& r ) { r.optional< T >( 0 ); } == Expected );
+   static_assert( requires( const field& f ) { f.optional< T >(); } == Expected );
+   static_assert( requires( const table_row& r ) { r.optional< T >(); } == Expected );
+   static_assert( requires( const table_row& r ) { r.optional< T >( 0 ); } == Expected );
+   static_assert( requires( const table_field& f ) { f.optional< T >(); } == Expected );
+   return true;
+}
+
+static_assert( check_custom_optional< example::nullable_immovable, true >() );
+static_assert( check_custom_optional< example::immovable&, false >() );
+static_assert( check_custom_optional< example::immovable&&, false >() );
+#if __cpp_lib_optional >= 202506L
+static_assert( check_custom_optional< const example::immovable&, true >() );
+#else
+static_assert( check_custom_optional< const example::immovable&, false >() );
+#endif
 
 template< typename T >
 consteval auto check_immovable() -> bool

@@ -210,7 +210,7 @@ These rules apply to reading results. You can still pass a pair or tuple of refe
 
 ## `std::optional< T >`
 
-An optional consumes the same columns as `T`. It is empty when **all** of those columns are SQL NULL.
+The built-in optional conversion consumes the same columns as `T`. It returns an empty optional when **all** of those columns are SQL NULL.
 Otherwise taoPQ converts the entire group to `T`. A NULL in a required field still throws `conversion_error`.
 Only the columns belonging to the optional participate in this check.
 
@@ -238,6 +238,29 @@ Include a non-nullable key in the group when you need to distinguish them.
 
 [`result.optional<T>()`](Result.md#expected-rows-and-columns) checks whether a **row** exists. A single row is converted to `T` even when all its columns are NULL.
 Use `result.as< std::optional< T > >()` to require one row and check its **value** for NULL.
+
+### Optional result requirements
+
+`result.optional<T>()` and the built-in conversion to `std::optional<T>` construct the contained value from the converted `T`.
+Both require a non-reference result type `T` that can be constructed from `T&&`. An explicit move constructor is sufficient.
+
+`row.optional<T>()`, `row.optional<T>(column)` and `field.optional<T>()` use the registered conversion for `std::optional<T>`.
+They require `T` to be a result type and the optional conversion to support the corresponding [query or COPY row](#checking-conversion-support).
+A custom `result_traits<std::optional<T>>` can construct an immovable value in place. This does not enable `result.optional<T>()`.
+For a custom [direct conversion](#direct-and-row-conversions), provide `null()` returning an empty `std::optional<T>` if SQL NULL should produce an empty optional.
+
+With C++26 optional reference support (`__cpp_lib_optional >= 202506L`), the row and field helpers also accept `T = U&` or `const U&` if you register conversions for both `T` and `std::optional<T>`.
+The referenced object must outlive every use of the reference. Never return a reference to a temporary created during conversion.
+Without that library support, the helpers reject lvalue references. They always reject rvalue references.
+
+In generic code, check the intended call in a `requires` expression. The helper rejects unsupported references before instantiating `std::optional<T>`.
+
+```c++
+template< typename T >
+concept optional_field = requires( const tao::pq::field& f ) {
+   f.optional< T >();
+};
+```
 
 ### Composing optional results
 

@@ -17,6 +17,19 @@ namespace tao::pq::internal
    template< typename T >
    concept optional_result = result_type< T > && !std::is_reference_v< T > && std::is_constructible_v< T, T >;
 
+   // Instantiating std::optional with an unsupported reference can fail
+   // inside the standard library even in a requires expression.
+   template< typename T >
+#if __cpp_lib_optional >= 202506L
+   concept optional_reference_supported = !std::is_rvalue_reference_v< T >;
+#else
+   concept optional_reference_supported = !std::is_reference_v< T >;
+#endif
+
+   // A custom conversion can construct the optional without transferring a T.
+   template< typename T, typename Row >
+   concept optional_result_for = result_type< T > && optional_reference_supported< T > && result_type_for< std::optional< T >, Row >;
+
 }  // namespace tao::pq::internal
 
 template< tao::pq::internal::optional_result T >

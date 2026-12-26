@@ -157,8 +157,7 @@ namespace tao::pq
          return internal::convert_composite< T >( *this, column );
       }
 
-      template< result_type T >
-         requires internal::result_type_for< std::optional< T >, table_row >
+      template< internal::optional_result_for< table_row > T >
       [[nodiscard]] auto optional( const std::size_t column ) const
       {
          return get< std::optional< T > >( column );
@@ -178,8 +177,7 @@ namespace tao::pq
          return as< T >();
       }
 
-      template< result_type T >
-         requires internal::result_type_for< std::optional< T >, table_row >
+      template< internal::optional_result_for< table_row > T >
       [[nodiscard]] auto optional() const
       {
          return as< std::optional< T > >();
@@ -232,8 +230,8 @@ namespace tao::pq
          return m_row.get< T >( m_column );
       }
 
-      template< result_type T >
-         requires( result_traits_size< T > == 1 && internal::result_type_for< std::optional< T >, table_row > )
+      template< internal::optional_result_for< table_row > T >
+         requires( result_traits_size< T > == 1 )
       [[nodiscard]] auto optional() const
       {
          return as< std::optional< T > >();

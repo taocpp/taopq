@@ -247,7 +247,7 @@ namespace tao::pq
       template< typename T >
       auto as() const& -> T;
 
-      template< typename T >
+      template< internal::optional_result T >
       auto optional() const& -> std::optional< T >;
 
       // convenience conversions to pair/tuple
@@ -330,7 +330,7 @@ namespace tao::pq
       template< typename T >
       auto get( const std::size_t column ) const -> T;
 
-      template< typename T >
+      template< internal::optional_result_for< row > T >
       auto optional( const std::size_t column ) const
       {
          return get< std::optional< T > >( column );
@@ -339,7 +339,7 @@ namespace tao::pq
       template< typename T >
       auto as() const -> T;
 
-      template< typename T >
+      template< internal::optional_result_for< row > T >
       auto optional() const
       {
          return as< std::optional< T > >();
@@ -386,7 +386,8 @@ namespace tao::pq
       template< typename T >
       auto as() const -> T;
 
-      template< typename T >
+      template< internal::optional_result_for< row > T >
+         requires( result_traits_size< T > == 1 )
       auto optional() const
       {
          return as< std::optional< T > >();
@@ -894,15 +895,8 @@ auto tao::pq::field::as() const -> T;
 
 The conversion is handled by the `tao::pq::result_traits` class template, which is documented in the [result type conversion](Result-Type-Conversion.md) chapter.
 
-A field also has a convenience method to convert directly into a `std::optional<T>`.
-
-```c++
-template< typename T >
-auto tao::pq::field::optional() const
-{
-   return as< std::optional< T > >();
-}
-```
+`field.optional<T>()` is shorthand for `field.as<std::optional<T>>()` when `T` consumes one column.
+The [optional result requirements](Result-Type-Conversion.md#optional-result-requirements) apply to both fields and rows.
 
 ## Row Data Conversion
 
@@ -914,9 +908,8 @@ The same applies to field optionals, result pairs and tuples, and the tuple prod
 The [pair and tuple shortcuts](Result-Type-Conversion.md#stdpair-t-u-) preserve top-level `const` and `volatile` on value elements and reject reference elements.
 An empty tuple is unsupported. A value that cannot be copied or moved may still work with `as<T>()` even when it cannot be stored in a wrapper.
 
-`result.optional<T>()` handles [zero or one row](#expected-rows-and-columns).
-Both `result.optional<T>()` and the built-in conversion to `std::optional<T>` construct the contained value directly from the converted `T`.
-An explicit move constructor is sufficient.
+`result.optional<T>()` handles [zero or one row](#expected-rows-and-columns) and constructs the optional from the converted `T`.
+The [row and field helpers](Result-Type-Conversion.md#optional-result-requirements) use the registered conversion for `std::optional<T>`, which can support additional types.
 
 ## Container conversions
 
