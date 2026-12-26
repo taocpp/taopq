@@ -482,6 +482,37 @@ namespace example
       auto to_taopq() const -> recursive_conversion;
    };
 
+   struct explicit_copy
+   {
+      explicit explicit_copy( const explicit_copy& ) noexcept;
+      auto to_taopq() const -> int;
+   };
+
+   struct private_copy
+   {
+      auto to_taopq() const -> int;
+
+   private:
+      private_copy( const private_copy& );
+   };
+
+   struct move_only
+   {
+      move_only() = default;
+      move_only( move_only&& ) noexcept = default;
+      auto to_taopq() const -> int;
+   };
+
+   template< typename T >
+   struct member_result
+   {
+      auto to_taopq() const noexcept -> T;
+   };
+
+   template< typename T >
+   struct bound_result
+   {};
+
 }  // namespace example
 
 template<>
@@ -507,6 +538,36 @@ struct tao::pq::bind< example::invalid_binding >
 {
    static auto to_taopq( const example::invalid_binding& ) -> example::user2;
 };
+
+template< typename T >
+struct tao::pq::bind< example::bound_result< T > >
+{
+   static auto to_taopq( const example::bound_result< T >& ) noexcept -> T;
+};
+
+template< template< typename > typename Adapter >
+consteval auto check_conversion_result() -> bool
+{
+   using namespace tao::pq;
+   using invalid = Adapter< const example::immovable& >;
+   static_assert( !requires( const invalid& input ) { tao::pq::to_taopq( input ); } );
+   static_assert( check_argument< invalid, false, false >() );
+   static_assert( !parameter_type< std::optional< invalid > > );
+   static_assert( !parameter_type< std::tuple< int, invalid > > );
+   static_assert( !parameter_type< std::vector< invalid > > );
+   static_assert( !parameter_type< Adapter< const example::private_copy& > > );
+   static_assert( !parameter_type< Adapter< const example::explicit_copy& > > );
+   static_assert( parameter_type< Adapter< const std::string& > > );
+   static_assert( !noexcept( tao::pq::to_taopq( Adapter< const std::string& >{} ) ) );
+   static_assert( parameter_type< Adapter< example::move_only&& > > );
+   static_assert( noexcept( tao::pq::to_taopq( Adapter< example::move_only&& >{} ) ) );
+   static_assert( parameter_type< Adapter< example::immovable > > );
+   static_assert( noexcept( tao::pq::to_taopq( Adapter< example::immovable >{} ) ) );
+   return true;
+}
+
+static_assert( check_conversion_result< example::member_result >() );
+static_assert( check_conversion_result< example::bound_result >() );
 
 static_assert( tao::pq::parameter_type< example::references > );
 static_assert( !tao::pq::result_type< example::references > );
@@ -720,6 +781,9 @@ namespace
    {
       throwing_copy() = default;
 
+      // Direct initialization prefers this constructor. Returning by value ignores it.
+      explicit throwing_copy( throwing_copy& ) noexcept = default;
+
       throwing_copy( const throwing_copy& )
       {
          throw std::bad_alloc();
@@ -733,9 +797,9 @@ namespace
 
    struct member_reference
    {
-      throwing_copy value;
+      throwing_copy& value;
 
-      [[nodiscard]] auto to_taopq() const noexcept -> const throwing_copy&
+      [[nodiscard]] auto to_taopq() const noexcept -> throwing_copy&
       {
          return value;
       }
@@ -743,7 +807,7 @@ namespace
 
    struct bound_reference
    {
-      throwing_copy value;
+      throwing_copy& value;
    };
 
    struct invalid_length
@@ -819,7 +883,7 @@ struct tao::pq::parameter_traits< recursive_metadata >
 template<>
 struct tao::pq::bind< bound_reference >
 {
-   static auto to_taopq( const bound_reference& input ) noexcept -> const throwing_copy&
+   static auto to_taopq( const bound_reference& input ) noexcept -> throwing_copy&
    {
       return input.value;
    }
@@ -1307,8 +1371,9 @@ auto main() -> int
             TEST_ASSERT( params.size() == 1 );
          }
       };
-      check( member_reference{} );
-      check( bound_reference{} );
+      throwing_copy value;
+      check( member_reference{ value } );
+      check( bound_reference{ value } );
    }
    {
       // libpq ignores lengths for SQL NULL and zero-terminated text.

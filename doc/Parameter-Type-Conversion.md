@@ -382,12 +382,18 @@ Each built-in `char[N]` member supplies one text parameter. See [Aggregate Suppo
 
 Custom data types can be registered in two different ways, by using a `to_taopq()` function or method, or by specializing the `tao::pq::parameter_traits` class template.
 
-Exceptions from custom parameter conversion and metadata functions propagate to the caller, including through optional parameters.
-The member and `bind<T>` adapters return by value. If your `to_taopq()` returns a reference, copying the referenced value can throw even when the function itself is `noexcept`.
+The member and `bind<T>` adapters return by value. If `to_taopq()` returns a reference, the adapter must be able to initialize its return value implicitly from that reference.
+For example, the adapter ignores `explicit` constructors when copying from `const U&` or moving from `U&&`.
+If this initialization is ill-formed, the adapter does not participate in overload resolution. Without another way to bind `T`, `tao::pq::parameter_type<T>` is false.
+When `to_taopq()` returns `U` by value, the adapter requires neither a copy nor a move constructor for `U`.
+
 When the adapter stores a composite by value, mutable character buffers in that value retain their [bounded text rules](#zero-bytes-in-text).
-If it returns a reference to `char[N]` or `const char[N]`, the adapter applies the [bounded text checks](#zero-bytes-in-text) before returning a borrowed pointer.
+If `to_taopq()` returns a reference to `char[N]` or `const char[N]`, the adapter applies the [bounded text checks](#zero-bytes-in-text) before returning a borrowed pointer.
 Invalid buffers throw `std::invalid_argument`. Character arrays of unknown bound and volatile character arrays are rejected at compile time.
 If the conversion itself returns a pointer, the bound is already lost. A null pointer still binds SQL NULL.
+
+Exceptions from custom parameter conversion and metadata functions propagate to the caller, including through optional parameters.
+Copying or moving a referenced value can throw even when `to_taopq()` itself is `noexcept`.
 A failed `parameter::bind()` or `parameter::reset()` leaves the previous bindings intact.
 See [application exceptions](Error-Handling.md#application-exceptions) for the corresponding callback rules.
 

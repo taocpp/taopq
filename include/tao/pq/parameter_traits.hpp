@@ -390,6 +390,11 @@ namespace tao::pq
       template< typename T >
       concept adaptable_parameter = !character_array< T > || text_type< T >;
 
+      // In unevaluated expressions, passing by value models the adapters' return
+      // statements. Direct initialization with auto( expr ) also considers explicit constructors.
+      template< typename T >
+      void accept_parameter_value( T ) noexcept;
+
       // Check the original bound and mutability before the adapter decays
       // an array reference to a pointer. Actual pointers can still be NULL.
       template< text_type T >
@@ -402,8 +407,11 @@ namespace tao::pq
 
    // Both adapters return by value. Account for validation and copies from references.
    // default free function to detect member function to_taopq()
-   [[nodiscard]] auto to_taopq( const auto& t ) noexcept( !internal::character_array< decltype( t.to_taopq() ) > && noexcept( auto( t.to_taopq() ) ) )
-      requires requires { { t.to_taopq() } -> internal::adaptable_parameter; }
+   [[nodiscard]] auto to_taopq( const auto& t ) noexcept( !internal::character_array< decltype( t.to_taopq() ) > && noexcept( internal::accept_parameter_value( t.to_taopq() ) ) )
+      requires requires {
+         { t.to_taopq() } -> internal::adaptable_parameter;
+         internal::accept_parameter_value( t.to_taopq() );
+      }
    {
       if constexpr( internal::character_array< decltype( t.to_taopq() ) > ) {
          return internal::checked_parameter_buffer( t.to_taopq() );
@@ -415,8 +423,11 @@ namespace tao::pq
 
    // default free function to detect bind<T>::to_taopq()
    template< typename T >
-   [[nodiscard]] auto to_taopq( const T& t ) noexcept( !internal::character_array< decltype( bind< T >::to_taopq( t ) ) > && noexcept( auto( bind< T >::to_taopq( t ) ) ) )
-      requires requires { { bind< T >::to_taopq( t ) } -> internal::adaptable_parameter; }
+   [[nodiscard]] auto to_taopq( const T& t ) noexcept( !internal::character_array< decltype( bind< T >::to_taopq( t ) ) > && noexcept( internal::accept_parameter_value( bind< T >::to_taopq( t ) ) ) )
+      requires requires {
+         { bind< T >::to_taopq( t ) } -> internal::adaptable_parameter;
+         internal::accept_parameter_value( bind< T >::to_taopq( t ) );
+      }
    {
       if constexpr( internal::character_array< decltype( bind< T >::to_taopq( t ) ) > ) {
          return internal::checked_parameter_buffer( bind< T >::to_taopq( t ) );
