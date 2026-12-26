@@ -60,12 +60,15 @@ template< typename T >
 inline constexpr bool tao::pq::is_aggregate_parameter< example::record< T > > = true;
 
 template< bool Array, bool Copy >
-struct tao::pq::parameter_traits< example::number< Array, Copy > >
+struct tao::pq::parameter_traits< example::number< Array, Copy > > final
    : tao::pq::parameter_traits< int >
 {
    explicit parameter_traits( const example::number< Array, Copy > v )
       : tao::pq::parameter_traits< int >( v.value )
    {}
+
+   parameter_traits( const parameter_traits& ) = delete;
+   parameter_traits( parameter_traits&& ) = delete;
 
    template< std::size_t I >
       requires Array
@@ -172,7 +175,9 @@ namespace
    static_assert( check_number< true, true >() );
    static_assert( check_scalar< invalid, false, false >() );
    static_assert( check_scalar< std::optional< invalid >, false, false >() );
+   static_assert( check_scalar< converted< invalid >, false, false >() );
    static_assert( check_copy< incomplete_copy, false >() );
+   static_assert( check_copy< converted< incomplete_copy >, false >() );
    static_assert( check_copy< std::optional< incomplete_copy >, false >() );
    static_assert( check_copy< std::pair< int, incomplete_copy >, false >() );
 
@@ -206,7 +211,14 @@ namespace
       TEST_ASSERT( c->execute( sql, params ).as< int >() == 10 );
       TEST_ASSERT( c->execute( "SELECT $1::int + $2::int", incomplete_copy{} ).as< int >() == 3 );
 
+      using chained = converted< converted< both > >;
+      const chained number{ converted< both >{ both{ 42 } } };
+      TEST_ASSERT( c->execute( "SELECT $1::int", number ).as< int >() == 42 );
+      const pq::parameter<> bound( number );
+      TEST_ASSERT( c->execute( "SELECT $1::int", bound ).as< int >() == 42 );
+
       using integers = std::vector< std::optional< int > >;
+      TEST_ASSERT( c->execute( "SELECT $1::int[]", std::vector{ number } ).as< integers >() == integers{ 42 } );
       const std::vector< with_array > direct{ with_array{ 5 } };
       TEST_ASSERT( c->execute( "SELECT $1::int[]", direct ).as< integers >() == integers{ 5 } );
       TEST_ASSERT( c->execute( "SELECT $1::int[]", pq::as_array( direct ) ).as< integers >() == integers{ 5 } );
@@ -225,7 +237,7 @@ namespace
       const auto copy = "COPY custom_fields FROM STDIN";
       const auto insert = []( auto& writer, const auto& array ) {
          const record< with_copy > first{ with_copy{ 1 } };
-         const converted< both > second{ both{ 2 } };
+         const chained second{ converted< both >{ both{ 2 } } };
          writer.insert( std::pair{ first, std::optional{ second } }, array );
       };
       pq::table_writer blocking( c->direct(), copy );

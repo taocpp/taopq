@@ -331,9 +331,13 @@ Keep the tuple and any pointers into these objects within the call that construc
 * Both COPY writers call `copy_to<I>()` in column order. The writer owns the serialized bytes, so it can finish sending them after the traits have been destroyed.
 
 Keep the [conversion](../include/tao/pq/parameter_traits.hpp) and [aggregate](../include/tao/pq/parameter_traits_aggregate.hpp) adapters immovable.
-The inherited traits can borrow a stored conversion result or a bit-field copy. A default copy or move would leave those references pointing into the source adapter.
+The underlying traits can borrow a stored conversion result or a bit-field copy. A default copy or move would leave those references pointing into the source adapter.
 Assigning a tuple of references can also write through to the caller's inputs.
 `self_contained` tells dynamic binding whether retaining the adapter keeps the encoded columns valid. It gives no guarantee about copying or moving the adapter.
+
+The `to_taopq()` adapter stores the converted value before its traits so the value outlives any borrows by the traits.
+Construct both members in place. The returned type can be immovable and its traits can be `final`.
+Forward static and instance operations separately for each column. An empty optional still needs static metadata, and array OID lookup requires a constant expression.
 
 Keep the array and COPY checks local to the operations that use them. Constrain forwarding members too, since checking a call does not generally instantiate its body.
 The [parameter serialization test](../test/integration/parameter_serialization.cpp) checks these constraints through wrappers and exercises both writers with custom traits.

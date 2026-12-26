@@ -440,11 +440,19 @@ namespace example
 
    struct immovable
    {
-      explicit immovable( int );
+      int value;
+
+      explicit immovable( const int v ) noexcept
+         : value( v )
+      {}
+
       immovable( const immovable& ) = delete;
       immovable( immovable&& ) = delete;
 
-      [[nodiscard]] auto to_taopq() const -> int;
+      [[nodiscard]] auto to_taopq() const noexcept -> int
+      {
+         return value;
+      }
    };
 
    struct wide_record
@@ -830,6 +838,17 @@ namespace
       int format;
    };
 
+   struct wrapped_metadata
+   {
+      runtime_type first;
+      runtime_format second;
+   };
+
+   auto to_taopq( const wrapped_metadata& input ) noexcept
+   {
+      return std::tie( input.first, input.second );
+   }
+
    struct wrapped_oid
    {
       auto to_taopq() const -> std::tuple< tao::pq::oid >
@@ -960,7 +979,7 @@ struct typed_number
 };
 
 template< tao::pq::oid Type >
-struct tao::pq::parameter_traits< typed_number< Type > >
+struct tao::pq::parameter_traits< typed_number< Type > > final
    : tao::pq::parameter_traits< int >
 {
    explicit parameter_traits( const typed_number< Type >& input )
@@ -1071,6 +1090,46 @@ struct tao::pq::parameter_traits< optional_value >
 
 namespace
 {
+   void check_conversion_traits()
+   {
+      using namespace tao::pq;
+      struct source
+      {
+         auto to_taopq() const noexcept -> example::immovable
+         {
+            return example::immovable( 42 );
+         }
+      };
+      static_assert( noexcept( parameter_traits< source >( source{} ) ) );
+      TEST_ASSERT( parameter_traits< source >( source{} ).value< 0 >() == std::string_view( "42" ) );
+
+      using number = typed_number< oid::int4 >;
+      using bound = example::bound_result< number >;
+      static_assert( check_parameter_adapter< bound >() );
+      static_assert( std::same_as< parameter_traits< bound >::result_t, number > );
+      static_assert( parameter_traits< std::optional< bound > >::type< 0 >() == oid::int4 );
+      static_assert( parameter_traits< std::vector< bound > >::type< 0 >() == oid::int4_array );
+
+      using traits = parameter_traits< wrapped_metadata >;
+      static_assert( traits::columns == 2 && traits::self_contained );
+      static_assert( traits::format< 0 >() == 1 && traits::type< 1 >() == oid::int4 );
+      const wrapped_metadata input{ { oid::bytea }, { 1 } };
+      const traits converted( input );
+      static_assert( noexcept( converted.type< 0 >() ) && !noexcept( converted.format< 1 >() ) );
+      TEST_ASSERT( converted.type< 0 >() == oid::bytea && converted.format< 1 >() == 1 );
+      TEST_ASSERT( converted.value< 0 >() == nullptr && converted.length< 1 >() == 0 );
+
+      using missing = parameter_traits< example::member_result< null_t > >;
+      static_assert( missing::value< 0 >() == nullptr && missing::length< 0 >() == 0 );
+      std::string data;
+      static_assert( noexcept( missing::value< 0 >() ) && !noexcept( missing::element< 0 >( data ) ) );
+      missing::element< 0 >( data );
+      TEST_ASSERT( data == "NULL" );
+      data.clear();
+      missing::copy_to< 0 >( data );
+      TEST_ASSERT( data == "\\N" );
+   }
+
    void check_composite_metadata()
    {
       using tao::pq::oid;
@@ -1341,6 +1400,7 @@ auto main() -> int
    }
    check_composite_buffers();
    check_composite_traits();
+   check_conversion_traits();
    check_composite_metadata();
    check_range_binding();
    check_parameter_limits< std::string >();
@@ -1406,6 +1466,18 @@ auto main() -> int
       };
       check( traits::type< 0 >, "type" );
       check( traits::format< 0 >, "format" );
+
+      struct wrapped
+      {
+         auto to_taopq() const noexcept -> throwing_metadata
+         {
+            return {};
+         }
+      };
+      using converted = parameter_traits< wrapped >;
+      static_assert( !noexcept( converted::type< 0 >() ) && !noexcept( converted::format< 0 >() ) );
+      check( converted::type< 0 >, "type" );
+      check( converted::format< 0 >, "format" );
 
       using nested = std::pair< int, std::tuple< int, throwing_metadata > >;
       const parameter_traits< nested > composite( nested{ 1, { 2, throwing_metadata{} } } );

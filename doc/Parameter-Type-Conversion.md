@@ -490,6 +490,7 @@ You can return a view into the input object or a tuple of references to its memb
 The referenced data must remain valid until binding finishes. Never return a view into a local variable destroyed when `to_taopq()` returns.
 
 The conversion can return another registered custom type. Its result must eventually expand into supported fixed-width parameters.
+Each step can use a `final` specialization of `parameter_traits`. Neither the returned value nor its traits need to be movable when the conversion returns a value directly.
 Return a value from a free `to_taopq()` function. That value can be a tuple of references as shown above.
 
 ### `tao::pq::parameter_traits< T >`
@@ -499,7 +500,12 @@ The adapter can hold references into its own storage, even when `self_contained`
 You cannot copy, move or assign generated adapters. The same restriction applies to optional, pair and tuple traits that contain them.
 Registration leaves the copy and move semantics of `T` unchanged. Your own traits specializations can support copying and moving.
 
+For a `to_taopq()` conversion, `parameter_traits<T>::result_t` names the stored conversion result type.
+The adapter constructs the result and its traits in place. It forwards each column's operations, preserving static access, [type and format](#composite-parameter-metadata) and [array and COPY support](#array-and-copy-serialization).
+
 **Migration.** If you use generated traits directly, construct them in place and pass them by const reference.
+The `to_taopq()` adapter no longer derives from `parameter_traits<result_t>`. Code that upcasts to that base or uses additional inherited members must change.
+For helpers that read encoded columns, accept the adapter itself by const reference and use the column operations below.
 For reusable SQL bindings, bind the original values to a [`tao::pq::parameter<>` list](Statement.md#copying-and-combining-lists). You can copy or move the list and destroy the original values after binding.
 
 For direct control over the encoding, specialize the `tao::pq::parameter_traits` class template.
@@ -554,7 +560,7 @@ The element traits need not be copyable or movable.
 
 Optionals and single-element tuples forward the underlying serialization operations. Even a disengaged optional requires the corresponding operation at compile time.
 Pairs, tuples and registered aggregates support typed COPY when all their columns do. Only single-column values can be array elements.
-A `to_taopq()` conversion inherits the serialization support of its return type.
+A `to_taopq()` conversion forwards the serialization operations supported by its return type.
 
 For example, if `id` supports SQL and array serialization alone, you can insert a `std::vector<id>` as one COPY field.
 The array traits use `element<0>()` for each ID and escape the resulting array literal for COPY.

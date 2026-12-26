@@ -49,6 +49,12 @@ namespace tao::pq
       concept has_static_type = requires { Traits::template type< I >(); };
 
       template< typename Traits, std::size_t I >
+      concept has_static_value = requires { Traits::template value< I >(); };
+
+      template< typename Traits, std::size_t I >
+      concept has_static_length = requires { Traits::template length< I >(); };
+
+      template< typename Traits, std::size_t I >
       concept has_static_format = requires { Traits::template format< I >(); };
 
       template< typename Traits, std::size_t I >
@@ -60,6 +66,12 @@ namespace tao::pq
       concept has_copy_to = requires( const Traits& t, std::string& s ) {
          { t.template copy_to< I >( s ) } -> std::same_as< void >;
       };
+
+      template< typename Traits, std::size_t I >
+      concept has_static_element = requires( std::string& s ) { Traits::template element< I >( s ); };
+
+      template< typename Traits, std::size_t I >
+      concept has_static_copy_to = requires( std::string& s ) { Traits::template copy_to< I >( s ); };
 
    }  // namespace internal
 
@@ -441,20 +453,9 @@ namespace tao::pq
 
    namespace internal
    {
-      // The adapter stores the conversion result and inherits its exact traits.
+      // The adapter stores the conversion result and constructs its traits in place.
       template< typename R, typename T >
       concept parameter_conversion_result = !std::same_as< R, T > && std::same_as< R, std::decay_t< R > > && parameter_type_direct< const R& >;
-
-      template< typename T >
-      struct parameter_holder
-      {
-         using result_t = decltype( to_taopq( std::declval< const T& >() ) );
-         std::conditional_t< has_character_buffer< result_t >, result_t, const result_t > result;
-
-         explicit parameter_holder( const T& t ) noexcept( noexcept( result_t( to_taopq( t ) ) ) )
-            : result( to_taopq( t ) )
-         {}
-      };
 
    }  // namespace internal
 
@@ -463,25 +464,115 @@ namespace tao::pq
          { to_taopq( t ) } -> internal::parameter_conversion_result< T >;
       }
    struct parameter_traits< T >
-      : private internal::parameter_holder< T >,
-        public parameter_traits< typename internal::parameter_holder< T >::result_t >
    {
-      using typename internal::parameter_holder< T >::result_t;
+      using result_t = decltype( to_taopq( std::declval< const T& >() ) );
+
+   private:
+      using traits_t = parameter_traits< result_t >;
+
+      // The traits can borrow the stored result, which must outlive them.
+      std::conditional_t< internal::has_character_buffer< result_t >, result_t, const result_t > m_result;
+      traits_t m_traits;
+
+   public:
+      static constexpr std::size_t columns = traits_t::columns;
 
       // Storing a conversion result by value does not extend the lifetime of a view.
-      static constexpr bool self_contained = parameter_traits< result_t >::self_contained || std::same_as< result_t, std::string >;
+      static constexpr bool self_contained = traits_t::self_contained || std::same_as< result_t, std::string >;
 
-      explicit parameter_traits( const T& t ) noexcept( noexcept( internal::parameter_holder< T >( t ),
-                                                                  parameter_traits< result_t >( internal::parameter_holder< T >::result ) ) )
-         : internal::parameter_holder< T >( t ),
-           parameter_traits< result_t >( internal::parameter_holder< T >::result )
+      explicit parameter_traits( const T& t ) noexcept( noexcept( result_t( to_taopq( t ) ) ) && noexcept( traits_t( m_result ) ) )
+         : m_result( to_taopq( t ) ),
+           m_traits( m_result )
       {}
 
-      // The inherited traits can borrow this adapter's stored conversion result.
       parameter_traits( const parameter_traits& ) = delete;
       parameter_traits( parameter_traits&& ) = delete;
       auto operator=( const parameter_traits& ) -> parameter_traits& = delete;
       auto operator=( parameter_traits&& ) -> parameter_traits& = delete;
+
+      template< std::size_t I >
+         requires internal::has_static_type< traits_t, I >
+      [[nodiscard]] static constexpr auto type() noexcept( noexcept( traits_t::template type< I >() ) ) -> oid
+      {
+         return traits_t::template type< I >();
+      }
+
+      template< std::size_t I >
+         requires( !internal::has_static_type< traits_t, I > )
+      [[nodiscard]] constexpr auto type() const noexcept( noexcept( m_traits.template type< I >() ) ) -> oid
+      {
+         return m_traits.template type< I >();
+      }
+
+      template< std::size_t I >
+         requires internal::has_static_value< traits_t, I >
+      [[nodiscard]] static constexpr auto value() noexcept( noexcept( traits_t::template value< I >() ) ) -> const char*
+      {
+         return traits_t::template value< I >();
+      }
+
+      template< std::size_t I >
+         requires( !internal::has_static_value< traits_t, I > )
+      [[nodiscard]] constexpr auto value() const noexcept( noexcept( m_traits.template value< I >() ) ) -> const char*
+      {
+         return m_traits.template value< I >();
+      }
+
+      template< std::size_t I >
+         requires internal::has_static_length< traits_t, I >
+      [[nodiscard]] static constexpr auto length() noexcept( noexcept( traits_t::template length< I >() ) ) -> int
+      {
+         return traits_t::template length< I >();
+      }
+
+      template< std::size_t I >
+         requires( !internal::has_static_length< traits_t, I > )
+      [[nodiscard]] constexpr auto length() const noexcept( noexcept( m_traits.template length< I >() ) ) -> int
+      {
+         return m_traits.template length< I >();
+      }
+
+      template< std::size_t I >
+         requires internal::has_static_format< traits_t, I >
+      [[nodiscard]] static constexpr auto format() noexcept( noexcept( traits_t::template format< I >() ) ) -> int
+      {
+         return traits_t::template format< I >();
+      }
+
+      template< std::size_t I >
+         requires( !internal::has_static_format< traits_t, I > )
+      [[nodiscard]] constexpr auto format() const noexcept( noexcept( m_traits.template format< I >() ) ) -> int
+      {
+         return m_traits.template format< I >();
+      }
+
+      template< std::size_t I >
+         requires( internal::has_element< traits_t, I > && internal::has_static_element< traits_t, I > )
+      static constexpr void element( std::string& data ) noexcept( noexcept( traits_t::template element< I >( data ) ) )
+      {
+         traits_t::template element< I >( data );
+      }
+
+      template< std::size_t I >
+         requires( internal::has_element< traits_t, I > && !internal::has_static_element< traits_t, I > )
+      constexpr void element( std::string& data ) const noexcept( noexcept( m_traits.template element< I >( data ) ) )
+      {
+         m_traits.template element< I >( data );
+      }
+
+      template< std::size_t I >
+         requires( internal::has_copy_to< traits_t, I > && internal::has_static_copy_to< traits_t, I > )
+      static constexpr void copy_to( std::string& data ) noexcept( noexcept( traits_t::template copy_to< I >( data ) ) )
+      {
+         traits_t::template copy_to< I >( data );
+      }
+
+      template< std::size_t I >
+         requires( internal::has_copy_to< traits_t, I > && !internal::has_static_copy_to< traits_t, I > )
+      constexpr void copy_to( std::string& data ) const noexcept( noexcept( m_traits.template copy_to< I >( data ) ) )
+      {
+         m_traits.template copy_to< I >( data );
+      }
    };
 
 }  // namespace tao::pq
