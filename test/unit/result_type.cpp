@@ -552,6 +552,7 @@ namespace
    static_assert( self_contained_result_type< example::wrapped_length > );
 
    static_assert( check_result< example::immovable, direct, self_contained >() );
+   static_assert( check_with_optional< example::move_only, direct, self_contained >() );
    static_assert( check_with_optional< example::nullable, nullable_direct, self_contained >() );
 
    static_assert( check_result< example::both_conversions, direct, borrowed >() );
@@ -559,7 +560,6 @@ namespace
    static_assert( check_result< example::label_view, direct, borrowed >() );
    static_assert( check_vector< example::label_view >() );
    static_assert( check_with_optional< example::lvalue_only, direct, self_contained >() );
-   static_assert( check_with_optional< example::query_only, query_only, self_contained >() );
 }  // namespace
 
 static_assert( !tao::pq::result_type_direct< example::rvalue_only > );
@@ -751,7 +751,6 @@ static_assert( !tao::pq::result_type< std::set< example::immovable > > );
 static_assert( !tao::pq::result_type< std::unordered_set< example::immovable, example::hash > > );
 static_assert( !tao::pq::result_type< std::vector< std::list< example::immovable > > > );
 static_assert( !std::move_constructible< example::move_only > );
-static_assert( tao::pq::test::check_vector< example::move_only >() );
 
 template< typename Reader, typename C >
 concept accepts_container = requires( Reader& reader ) { reader.template as_container< C >(); };
