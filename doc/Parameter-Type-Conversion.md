@@ -11,8 +11,9 @@ For example, if the constructor accepts only `value&&`, then `parameter_type_dir
 Optionals, pairs, nonempty tuples and registered aggregates also check whether each component can construct its traits as supplied by the wrapper.
 Dynamic parameter lists cannot be nested inside a fixed-width parameter.
 
-Dynamic binding reads custom values through const lvalue references. This also applies to every fixed-width argument in a statement that includes a dynamic list.
-A traits constructor accepting only `value&&` cannot be used in either case. Mutable character buffers retain their [bounded text rules](#zero-bytes-in-text).
+[Dynamic binding](#argument-access-during-dynamic-binding) normally passes each fixed-width argument to its traits constructor as a const lvalue.
+This also applies to the fixed-width arguments in a statement that includes a dynamic list, even an empty one.
+A traits constructor accepting only `value&&` cannot bind a `value` directly in either case.
 To check a particular combination of arguments, use a `requires` expression with the intended call.
 
 By default, the following C++ types are available for use as parameters.
@@ -161,7 +162,7 @@ Character arrays follow the same [bounded checks as SQL text](Statement.md#text-
 | `char*` or `const char*` | A null pointer binds SQL NULL. Otherwise the caller must supply a valid NUL-terminated string. |
 
 These rules apply to the buffer as accessed through the parameter, including through nested optionals, pairs, tuples and [registered aggregates](Aggregate-Support.md).
-Passing a composite as const makes its ordinary value members const. Reference members retain the mutability of the referenced object.
+Passing a composite as const makes its ordinary value members const. A `char (&)[N]` member still refers to a mutable buffer even through a const wrapper.
 The same rules apply to SQL, dynamic binding, [array elements](#array-parameter-types) and typed COPY rows.
 
 ```c++
@@ -396,6 +397,26 @@ Exceptions from custom parameter conversion and metadata functions propagate to 
 Copying or moving a referenced value can throw even when `to_taopq()` itself is `noexcept`.
 A failed `parameter::bind()` or `parameter::reset()` leaves the previous bindings intact.
 See [application exceptions](Error-Handling.md#application-exceptions) for the corresponding callback rules.
+
+### Argument access during dynamic binding
+
+When taoPQ binds a pair, tuple or [registered aggregate](#aggregates) through a const reference, ordinary value members are const.
+Reference members keep their declared qualification. A `T&` remains a `T&` and a `const T&` remains a `const T&`.
+Aggregate members declared `mutable` remain mutable. Mutable character buffers retain their [bounded text rules](#zero-bytes-in-text).
+
+Suppose `x` is a mutable object of copyable type `T` and `parameter_traits<T>` has constructors taking `T&` and `const T&`.
+
+```c++
+tao::pq::parameter<> params;
+params.bind( x );                              // const T&
+params.bind( std::tuple{ x } );                // const T& to the stored copy
+params.bind( std::tie( x ) );                  // T& to x
+params.bind( std::tie( std::as_const( x ) ) ); // const T& to x
+```
+
+Use `std::as_const(x)` when forming the reference if you want the const overload. Making the tuple itself const leaves a `T&` element unchanged.
+If the only constructor takes `T&`, `params.bind( x )` fails to compile and `params.bind( std::tie( x ) )` still works.
+After binding, the list holds the [captured values](Statement.md#copying-and-combining-lists) even when you used `std::tie()`.
 
 ### `to_taopq()`
 

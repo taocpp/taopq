@@ -394,7 +394,8 @@ Use `std::make_from_tuple` for tuples so a single element's traits always receiv
 Return the storage directly from `make()` so copy elision supports immovable element traits.
 
 Adding `const` to a mutable `char[N]` changes [which terminators are valid](Parameter-Type-Conversion.md#zero-bytes-in-text).
-For lvalue composites, preserve mutable access only along paths to those buffers. Other value members still use const references.
+For lvalue composites, preserve mutable access along paths to those buffers. Other ordinary value members use const references.
+The [dynamic binding rules](Parameter-Type-Conversion.md#argument-access-during-dynamic-binding) preserve the qualification of reference members and mutable access to members declared `mutable`.
 For registered aggregates, take buffer references from the original decomposition and read bit-field copies from the tuple stored in the traits.
 The [text input test](../test/integration/text_input.cpp) checks these rules through SQL, dynamic binding and COPY.
 

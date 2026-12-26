@@ -185,6 +185,18 @@ struct tao::pq::parameter_traits< const_input >
    parameter_traits( const_input&& ) = delete;
 };
 
+struct mutable_only
+{};
+
+template<>
+struct tao::pq::parameter_traits< mutable_only >
+   : tao::pq::parameter_traits< int >
+{
+   explicit parameter_traits( mutable_only& )
+      : tao::pq::parameter_traits< int >( 42 )
+   {}
+};
+
 template< typename T, bool Direct, bool Bind >
 consteval auto check_argument() -> bool
 {
@@ -210,6 +222,9 @@ consteval auto check_argument() -> bool
 static_assert( check_argument< volatile std::string&, false, false >() );
 static_assert( check_argument< const_input&, true, true >() );
 static_assert( check_argument< const_input, false, true >() );
+static_assert( check_argument< mutable_only&, true, false >() );
+static_assert( check_argument< const std::tuple< mutable_only& >&, true, true >() );
+static_assert( check_argument< std::tuple< const mutable_only& >, false, false >() );
 static_assert( check_argument< rvalue_only&, false, false >() );
 static_assert( check_argument< rvalue_only, true, false >() );
 static_assert( check_argument< std::optional< rvalue_only >, true, false >() );
@@ -229,6 +244,8 @@ concept range_argument = requires( tao::pq::parameter<>& p, R&& r ) {
 static_assert( range_argument< const std::vector< int >& > );
 static_assert( range_argument< std::vector< bool > > );
 static_assert( range_argument< std::span< const_input > > );
+static_assert( !range_argument< std::span< mutable_only > > );
+static_assert( range_argument< std::span< const std::tuple< mutable_only& > > > );
 static_assert( range_argument< char ( & )[ 2 ][ 8 ] > );
 static_assert( !range_argument< int > );
 static_assert( !range_argument< std::vector< rvalue_only > > );

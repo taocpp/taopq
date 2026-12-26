@@ -23,6 +23,33 @@
 
 #include <tao/pq.hpp>
 
+struct binding_probe
+{};
+
+template<>
+struct tao::pq::parameter_traits< binding_probe >
+   : tao::pq::parameter_traits< const char* >
+{
+   explicit parameter_traits( binding_probe& )
+      : tao::pq::parameter_traits< const char* >( "T&" )
+   {}
+
+   explicit parameter_traits( const binding_probe& )
+      : tao::pq::parameter_traits< const char* >( "const T&" )
+   {}
+};
+
+struct binding_record
+{
+   binding_probe stored;
+   binding_probe& reference;
+   const binding_probe& const_reference;
+   mutable binding_probe writable;
+};
+
+template<>
+inline constexpr bool tao::pq::is_aggregate_parameter< binding_record > = true;
+
 struct custom_binary
 {
    int length = -1;
@@ -186,6 +213,39 @@ namespace
       writer.insert( input );
       TEST_ASSERT( writer.commit() == 1 );
       TEST_ASSERT( c.execute( "SELECT a, b, c, d, encode(e, 'hex') FROM composite_copy" ).as< row >() == after );
+   }
+
+   void check_binding_access( tao::pq::connection& c )
+   {
+      using signatures = std::vector< std::string >;
+      tao::pq::parameter<> params;
+      const auto check = [ & ]( const signatures& expected ) {
+         TEST_ASSERT( c.execute( "SELECT ARRAY[" + params.placeholders() + "]::text[]", params ).as< signatures >() == expected );
+      };
+
+      binding_probe x;
+      params.bind( x );
+      params.bind( std::tuple{ x } );
+      params.bind( std::tie( x ) );
+      params.bind( std::tie( std::as_const( x ) ) );
+      check( { "const T&", "const T&", "T&", "const T&" } );
+
+      const binding_record record{ x, x, x, x };
+      params.reset( record );
+      check( { "const T&", "T&", "const T&", "T&" } );
+
+      const std::pair< binding_probe&, const binding_probe& > refs{ x, x };
+      params.reset( refs );
+      std::array values{ x };
+      params.bind_range( values );
+      params.bind_range( std::array{ std::tie( x ) } );
+      check( { "T&", "const T&", "const T&", "T&" } );
+
+      // Even an empty list selects dynamic binding for the other arguments.
+      params.reset();
+      const auto sql = "SELECT ARRAY[$1::text, $2::text]";
+      TEST_ASSERT( c.execute( sql, x, std::tie( x ) ).as< signatures >() == signatures{ "T&", "T&" } );
+      TEST_ASSERT( c.execute( sql, params, x, std::tie( x ) ).as< signatures >() == signatures{ "const T&", "T&" } );
    }
 
    void check_snapshots( tao::pq::connection& c )
@@ -437,6 +497,7 @@ namespace
       const auto conn = tao::pq::connection::create( connection_string );
       check_expansion( *conn );
       check_composite( *conn );
+      check_binding_access( *conn );
       check_snapshots( *conn );
       check_conversion_lifetime( *conn );
       check_range_binding( *conn );

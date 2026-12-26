@@ -207,6 +207,7 @@ The static `capacity()` method returns this limit at compile time.
 `bind()` appends values in order. Appending only empty lists leaves the bindings unchanged, even at full capacity.
 Use [`bind_range()`](#binding-a-range) to append each element of a range in one operation.
 `reset()` replaces the current bindings. It clears the destination when called without arguments or with only empty lists.
+The [argument access rules](Parameter-Type-Conversion.md#argument-access-during-dynamic-binding) explain which traits constructor taoPQ selects for values and references.
 
 ```c++
 tao::pq::parameter< 4 > params;
@@ -247,7 +248,7 @@ template< std::ranges::input_range R >  // directly bindable elements
 void bind_range( R&& range );
 ```
 
-`bind_range()` appends the elements in iteration order. Each element expands exactly as a separate argument to `bind()`.
+`bind_range()` appends the elements in iteration order. Each element expands exactly as a separate argument to `bind()`, with the same [argument access rules](Parameter-Type-Conversion.md#argument-access-during-dynamic-binding).
 For example, a pair of integers contributes two positions. A SQL NULL occupies a position. An empty range leaves the list unchanged even at capacity.
 
 ```c++
