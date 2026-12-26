@@ -185,14 +185,14 @@ namespace tao::pq
          return as< std::optional< T > >();
       }
 
-      template< result_type T, result_type U >
+      template< internal::result_element T, internal::result_element U >
          requires internal::result_type_for< std::pair< T, U >, table_row >
       [[nodiscard]] auto pair() const
       {
          return as< std::pair< T, U > >();
       }
 
-      template< result_type... Ts >
+      template< internal::result_element... Ts >
          requires internal::result_type_for< std::tuple< Ts... >, table_row >
       [[nodiscard]] auto tuple() const
       {

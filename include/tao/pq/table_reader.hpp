@@ -177,18 +177,19 @@ namespace tao::pq
          return end();
       }
 
-      template< internal::result_type_for< table_row > T, internal::result_type_for< table_row >... Ts >
-         requires( sizeof...( Ts ) == 0 || internal::result_type_for< std::tuple< T, Ts... >, table_row > )
+      template< internal::result_type_for< table_row > T >
       [[nodiscard]] auto iter() &
       {
-         if constexpr( sizeof...( Ts ) == 0 ) {
-            check_text_format();
-            internal::check_columns< T >( m_columns, "table_reader" );
-            return std::views::transform( *this, []( const table_row& r ) { return r.as< T >(); } );
-         }
-         else {
-            return iter< std::tuple< T, Ts... > >();
-         }
+         check_text_format();
+         internal::check_columns< T >( m_columns, "table_reader" );
+         return std::views::transform( *this, []( const table_row& r ) { return r.as< T >(); } );
+      }
+
+      template< internal::result_element T, internal::result_element U, internal::result_element... Ts >
+         requires internal::result_type_for< std::tuple< T, U, Ts... >, table_row >
+      [[nodiscard]] auto iter() &
+      {
+         return iter< std::tuple< T, U, Ts... > >();
       }
 
       template< typename T >

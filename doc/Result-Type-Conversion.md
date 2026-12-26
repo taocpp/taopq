@@ -177,7 +177,7 @@ static_assert( !tao::pq::result_type< invalid > );
 static_assert( !tao::pq::result_type< std::optional< invalid > > );
 
 const auto rows = connection->execute( "SELECT 42, 'Ada'" );
-const auto owned = rows.as< std::pair< const int, std::string > >();
+const auto owned = rows.pair< const int, std::string >();
 const auto borrowed = rows.as< std::pair< int, std::string_view > >();
 ```
 
@@ -266,12 +266,17 @@ These operations do not catch exceptions. Row count, column count and conversion
 
 ## `std::pair< T, U >`
 
-Returns a `std::pair< T, U >`, hence converts two (or more) neighboring fields from the result's row.
-It can read more than two fields when `T` or `U` themselves read more than one field, i.e. converting to `std::pair<int,std::pair<int,int>>` will read three fields from the result's row.
+`pair<T, U>()` calls `as<std::pair<T, U>>()` on a result, row or COPY row.
+Each element can consume multiple columns. For example, `std::pair<int, std::pair<int, int>>` reads three columns.
+
+For each element, taoPQ ignores top-level `const` and `volatile` when selecting the conversion and preserves them in the returned pair or tuple.
+For example, `rows.pair< const int, std::string >()` converts the first column as `int` and stores a `const int` key.
+Each element must be constructible from its converted value. [Reference elements](#references-in-result-types) are rejected.
 
 ## `std::tuple< Ts... >`
 
-As a generalisation of pairs, tuples read all fields for their individual elements, in order.
+`tuple<Ts...>()` calls `as<std::tuple<Ts...>>()` on a result, row or COPY row.
+The [same element rules as for pairs](#stdpair-t-u-) apply to tuples, including those produced by [multi-argument iteration](Result.md#typed-iteration).
 A one-element tuple preserves its element's conversion mechanism and column count.
 For example, `rows.tuple< std::pair< int, int > >()` reads two columns and returns a tuple containing one pair.
 An empty tuple is not a result type. Pairs, tuples and optionals must be able to construct their elements from the converted values.

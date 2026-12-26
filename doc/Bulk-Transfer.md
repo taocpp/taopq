@@ -172,6 +172,7 @@ The copies still borrow the current COPY buffer. All row and field views and fie
 
 Use `reader.iter<T>()` on a named, non-const blocking reader to convert each row on demand.
 As with [`result::iter()`](Result.md#typed-iteration), `iter<T, U, ...>()` is shorthand for `iter<std::tuple<T, U, ...>>()`.
+For example, `reader.iter< const int, std::string_view >()` preserves the const integer and borrows the text from the current COPY row.
 The complete type must support [`table_row::as<T>()`](Result-Type-Conversion.md#checking-conversion-support). A single type can consume several columns.
 
 ```c++
@@ -751,9 +752,12 @@ namespace tao::pq
       auto cbegin() & -> const_iterator;
       auto cend() noexcept -> const_iterator;
 
-      template< internal::result_type_for< table_row > T, internal::result_type_for< table_row >... Ts >
-         requires( sizeof...( Ts ) == 0 || internal::result_type_for< std::tuple< T, Ts... >, table_row > )
-      auto iter() &;  // Single-pass transform view.
+      template< internal::result_type_for< table_row > T >
+      [[nodiscard]] auto iter() &;
+
+      template< internal::result_element T, internal::result_element U, internal::result_element... Ts >
+         requires internal::result_type_for< std::tuple< T, U, Ts... >, table_row >
+      [[nodiscard]] auto iter() &;
 
       template< typename T >
          requires self_contained_result_type< typename T::value_type >
@@ -821,11 +825,13 @@ namespace tao::pq
       template< result_type T >
       auto optional() const -> std::optional< T >;
 
-      template< result_type T, result_type U >
-      auto pair() const -> std::pair< T, U >;
+      template< internal::result_element T, internal::result_element U >
+         requires internal::result_type_for< std::pair< T, U >, table_row >
+      [[nodiscard]] auto pair() const -> std::pair< T, U >;
 
-      template< result_type... Ts >
-      auto tuple() const -> std::tuple< Ts... >;
+      template< internal::result_element... Ts >
+         requires internal::result_type_for< std::tuple< Ts... >, table_row >
+      [[nodiscard]] auto tuple() const -> std::tuple< Ts... >;
 
       auto at( const std::size_t column ) const -> table_field;
       auto operator[]( const std::size_t column ) const noexcept -> table_field;

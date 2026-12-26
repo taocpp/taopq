@@ -214,7 +214,11 @@ namespace tao::pq
       auto size() const noexcept -> std::size_t;
 
       // iteration
-      template< result_type T, result_type... Ts >
+      template< result_type T >
+      [[nodiscard]] auto iter() const&;
+
+      template< internal::result_element T, internal::result_element U, internal::result_element... Ts >
+         requires result_type< std::tuple< T, U, Ts... > >
       [[nodiscard]] auto iter() const&;
 
       auto begin() const& noexcept -> const_iterator;
@@ -247,14 +251,16 @@ namespace tao::pq
       auto optional() const& -> std::optional< T >;
 
       // convenience conversions to pair/tuple
-      template< typename T, typename U >
-      auto pair() const&
+      template< internal::result_element T, internal::result_element U >
+         requires result_type< std::pair< T, U > >
+      [[nodiscard]] auto pair() const&
       {
          return as< std::pair< T, U > >();
       }
 
-      template< typename... Ts >
-      auto tuple() const&
+      template< internal::result_element... Ts >
+         requires result_type< std::tuple< Ts... > >
+      [[nodiscard]] auto tuple() const&
       {
          return as< std::tuple< Ts... > >();
       }
@@ -342,14 +348,16 @@ namespace tao::pq
          return as< std::optional< T > >();
       }
 
-      template< typename T, typename U >
-      auto pair() const
+      template< internal::result_element T, internal::result_element U >
+         requires result_type< std::pair< T, U > >
+      [[nodiscard]] auto pair() const
       {
          return as< std::pair< T, U > >();
       }
 
-      template< typename... Ts >
-      auto tuple() const
+      template< internal::result_element... Ts >
+         requires result_type< std::tuple< Ts... > >
+      [[nodiscard]] auto tuple() const
       {
          return as< std::tuple< Ts... > >();
       }
@@ -478,6 +486,8 @@ Use `std::ranges::distance` or subtract iterators for constant-time distances, a
 ### Typed iteration
 
 Use `iter<T>()` to read each row as a value of type `T`. With two or more types, `iter<T, U, ...>()` is shorthand for `iter<std::tuple<T, U, ...>>()`.
+For example, `rows.iter< const int, std::string >()` yields `std::tuple< const int, std::string >` values.
+With a single type, `T` itself must be a result type. Use `iter<int>()` for integers or `iter<std::tuple<const int>>()` for one-element tuples with a const member.
 For a blocking COPY stream, [`table_reader::iter()`](Bulk-Transfer.md#typed-copy-iteration) uses the same syntax. Starting or advancing that view reads from the stream and can block.
 
 ```c++
@@ -904,6 +914,7 @@ The [conversion traits](Result-Type-Conversion.md#checking-conversion-support) d
 
 `row.optional<T>()`, `row.pair<T, U>()` and `row.tuple<Ts...>()` require the corresponding optional, pair or tuple to be a valid result type.
 The same applies to field optionals, result pairs and tuples, and the tuple produced by [multi-argument iteration](#typed-iteration).
+The [pair and tuple shortcuts](Result-Type-Conversion.md#stdpair-t-u-) preserve top-level `const` and `volatile` on value elements and reject reference elements.
 An empty tuple is unsupported. A value that cannot be copied or moved may still work with `as<T>()` even when it cannot be stored in a wrapper.
 
 `result.optional<T>()` handles [zero or one row](#expected-rows-and-columns).

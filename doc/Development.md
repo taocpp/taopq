@@ -294,6 +294,11 @@ The `result_type_direct` concept checks a pointer lvalue. Passing `get()` or `c_
 `internal::convert_composite<T>()` passes a named const slice to `result_traits<T>::from()` so overload resolution matches `result_type_for` for both row types.
 The [aggregate integration test](../test/integration/aggregate.cpp) covers deleted and competing overloads for query and COPY rows.
 
+For `pair()`, `tuple()` and multi-argument `iter()`, check `internal::result_element` before checking the complete pair or tuple for the source row.
+This accepts const value elements and rejects invalid arguments such as `void` before instantiating the standard library wrapper.
+Keep the element constraints on the deleted rvalue overloads of `pair()` and `tuple()` in sync so borrowed values still require a named result.
+Single-type iteration converts directly to `T`, which can be immovable.
+
 Keep `table_row::conversion_guard` active across the entire direct or composite conversion, including callbacks in `from()` and `null()`.
 The guard borrows the reader's busy flag and restores its previous value even on exceptions. A nested field conversion must leave the outer conversion protected.
 
