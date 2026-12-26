@@ -54,24 +54,15 @@ After each incomplete poll, retrieve a fresh `interest()`. The descriptor can ch
 Apply the [readiness and rearming rules](Event-Loop.md#readiness-and-event-triggering) independently to the cancellation socket and the original connection.
 The descriptor is borrowed. Never close it yourself, and remove any event registration before polling or abandoning the attempt.
 
-This example takes ownership of a handle and uses a blocking socket wait with a five-second deadline.
-In an event loop, use readiness and timer callbacks in place of `PQsocketPoll()`.
+This example takes ownership of a handle. The [example helpers](../example/attempt.hpp) check a five-second dispatch deadline before submission, before each poll and around each blocking socket wait.
+In an event loop, use readiness and timer callbacks.
 
 ```c++
 void request_cancel( tao::pq::cancel_handle handle )
 {
    const auto deadline = PQgetCurrentTimeUSec() + 5'000'000;
-   auto attempt = handle.cancel_start();
-   while( !attempt.poll() ) {
-      const auto [ socket, read, write ] = attempt.interest();
-      const auto ready = PQsocketPoll( socket, read, write, deadline );
-      if( ready < 0 ) {
-         throw std::runtime_error( "cancellation socket wait failed" );
-      }
-      if( ready == 0 || PQgetCurrentTimeUSec() >= deadline ) {
-         throw std::runtime_error( "cancellation dispatch timed out" );
-      }
-   }
+   check_deadline( deadline );
+   complete( handle.cancel_start(), deadline );
 }
 ```
 

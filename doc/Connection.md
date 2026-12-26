@@ -81,14 +81,16 @@ const auto connection = tao::pq::connection::create( {
 ```
 
 For conditional settings or reuse, build a `tao::pq::connection_parameters` object. Include `<tao/pq/connection_parameters.hpp>` or `<tao/pq.hpp>`.
+A report that must run on a standby can ask libpq to select a suitable host from a configured host list.
 
 ```c++
 tao::pq::connection_parameters params = {
+   { "host", hosts },
    { "dbname", database },
    { "application_name", "report worker" }
 };
-if( require_ssl ) {
-   params.add( "sslmode", "require" );
+if( require_standby ) {
+   params.add( "target_session_attrs", "standby" );
 }
 const auto connection = tao::pq::connection::create( params );
 ```
@@ -138,27 +140,18 @@ After each incomplete poll, read `interest()` again. The descriptor can change a
 Follow the [readiness and rearming rules](Event-Loop.md#readiness-and-event-triggering) even when the descriptor stays the same.
 The descriptor is borrowed. Never close it yourself or keep it registered after a polling step or abandonment.
 
-This example uses libpq's `PQsocketPoll()` to wait with a single five-second deadline.
-In an event loop, replace that blocking wait with your readiness and timer callbacks.
+The [example helpers](../example/attempt.hpp) drive the connection with a five-second deadline.
+They check the clock before each poll and around each blocking socket wait. The final check discards a connection that finished late.
+In an event loop, use readiness and timer callbacks.
 
 ```c++
 auto open_connection( const std::string& info ) -> std::shared_ptr< tao::pq::connection >
 {
    const auto deadline = PQgetCurrentTimeUSec() + 5'000'000;
-   auto attempt = tao::pq::connection::connect_start( info );
-   while( true ) {
-      if( auto connection = attempt.poll() ) {
-         return connection;
-      }
-      const auto [ socket, read, write ] = attempt.interest();
-      const auto ready = PQsocketPoll( socket, read, write, deadline );
-      if( ready < 0 ) {
-         throw std::runtime_error( "socket wait failed" );
-      }
-      if( ready == 0 || PQgetCurrentTimeUSec() >= deadline ) {
-         throw std::runtime_error( "connection timed out" );
-      }
-   }
+   check_deadline( deadline );
+   auto connection = complete( tao::pq::connection::connect_start( info ), deadline );
+   check_deadline( deadline );
+   return connection;
 }
 ```
 

@@ -14,7 +14,7 @@ try {
    std::cout << "PostgreSQL version: " << result.as< std::string >() << std::endl;
    return EXIT_SUCCESS;
 }
-catch( const std::exception& e ) {
-   std::cerr << e.what() << '\n';
+catch( const std::exception& ) {
+   std::cerr << "Could not read the PostgreSQL version. Check the connection settings.\n";
    return EXIT_FAILURE;
 }

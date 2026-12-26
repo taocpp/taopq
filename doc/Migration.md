@@ -99,9 +99,10 @@ const auto c = pool->connection( start + 5s );
 const auto pl = c->pipeline();
 pl->send( "SELECT $1", 42 );
 pl->sync();
-const auto answer = pl->get_result().as< int >();
+const auto result = pl->get_result();
 pl->consume_sync();
 pl->finish();
+const auto answer = result.as< int >();
 ```
 
 For an existing connection, use `c->set_deadline( start + 5s )` if you want to set or replace its limit. The setting persists until changed, reset or returned to the pool.

@@ -141,37 +141,39 @@ Keep a parent alive while finishing its child. If finishing the child releases t
 
 ## Retrying Transactions
 
-Use `retry_transaction()` on a connection or pool when the **entire operation is safe to repeat**.
+First check whether one SQL statement can do the work. To increment a counter, let PostgreSQL update the row and return its new value in one round trip.
+This example assumes a unique `id` and a non-null integer `n`. If no counter matches, `as<int>()` throws [`result_error`](Result.md#expected-rows-and-columns).
+
+```c++
+const auto updated = conn->execute(
+   "UPDATE counters SET n = n + 1 WHERE id = $1 RETURNING n", 1 ).as< int >();
+```
+
+Use `retry_transaction()` on a connection or pool only when the **entire operation is safe to repeat**.
 Each attempt starts a new top-level database transaction, calls your function and commits if the function returns normally.
 A serialization failure or deadlock can cause taoPQ to run the function again, including all reads and decisions that determine what to write.
 Ordinary `execute()`, `transaction()` and `commit()` calls never opt you into retries.
 
-Assume `counters` has a row with primary key `1` and its integer value can be incremented without overflow.
-This function reads the latest value on each attempt. The caller receives the new value only after a confirmed commit.
+Suppose at least one member must remain on call for each shift. The table `on_call` has primary key `(shift_id, member_id)`.
+For this approach to work, every operation that removes a member must enforce the rule under [serializable isolation](https://www.postgresql.org/docs/17/transaction-iso.html#XACT-SERIALIZABLE).
+Otherwise two members could each see the other on duty and both leave.
 
+<!-- source: test/integration/retry_transaction.cpp -->
 ```c++
-namespace pq = tao::pq;
-
-const int updated = connection->retry_transaction(
-   [ id = 1 ]( const std::shared_ptr< pq::transaction >& tr ) {
-      const auto n = tr->execute( "SELECT n FROM counters WHERE id = $1", id ).as< int >();
-      return tr->execute( "UPDATE counters SET n = $1 WHERE id = $2 RETURNING n", n + 1, id ).as< int >();
-   },
-   { .isolation = pq::isolation_level::serializable } );
+const auto leave_shift = [ shift = 7, member = 42 ]( const std::shared_ptr< tao::pq::transaction >& tr ) {
+   const auto count = tr->execute( "SELECT count(*) FROM on_call WHERE shift_id = $1", shift ).as< long long >();
+   if( count < 2 ) {
+      return false;
+   }
+   return tr->execute( "DELETE FROM on_call WHERE shift_id = $1 AND member_id = $2", shift, member ).rows_affected() == 1;
+};
+const bool removed = conn->retry_transaction( leave_shift, { .isolation = tao::pq::isolation_level::serializable } );
 ```
 
-If you only need to increment a counter, PostgreSQL can also do it in a single statement. The pool version accepts the same options and supports a function returning `void`.
-
-```c++
-pool->retry_transaction(
-   [ id = 1 ]( const auto& tr ) {
-      tr->execute( "UPDATE counters SET n = n + 1 WHERE id = $1", id );
-   },
-   { .max_attempts = 5,
-     .on_retry = []( std::size_t attempt, const tao::pq::sql_error& e ) {
-        std::cerr << "Attempt " << attempt << " failed with SQLSTATE " << e.sqlstate << '\n';
-     } } );
-```
+If two members try to leave a two-person shift concurrently, PostgreSQL can reject one transaction.
+On retry, `leave_shift` counts again and can decide to keep the last member on duty.
+The caller receives `true` only after a confirmed removal. A result of `false` means no row was removed, either because too few members remained or because the member was absent.
+Notify the member of a removal only if the call returns `true`.
 
 ### Options and ownership
 
@@ -206,17 +208,16 @@ A later attempt can use another session. Avoid relying on temporary tables, sess
 
 ### One deadline across attempts
 
-Compute the deadline once before calling `retry_transaction()`. This example allows up to five attempts in two seconds, including checkout and backoff.
+As an alternative to the connection call above, pass the same `leave_shift` function to a pool.
+Compute one deadline for up to five attempts, including checkout and backoff.
 The callback uses `std::min` from `<algorithm>` and `std::this_thread::sleep_until` from `<thread>`.
 
 ```c++
 using namespace std::chrono_literals;
 
 const auto deadline = std::chrono::steady_clock::now() + 2s;
-const auto updated = pool->retry_transaction(
-   [ id = 1 ]( const std::shared_ptr< tao::pq::transaction >& tr ) {
-      return tr->execute( "UPDATE counters SET n = n + 1 WHERE id = $1 RETURNING n", id ).as< int >();
-   },
+const bool removed = pool->retry_transaction(
+   leave_shift,
    { .max_attempts = 5,
      .isolation = tao::pq::isolation_level::serializable,
      .on_retry = [ deadline ]( std::size_t, const tao::pq::sql_error& ) {
@@ -315,12 +316,15 @@ The [event loop](Event-Loop.md#event-loop) drives outgoing data with `try_flush(
 Both `get_result()` and `try_get_result()` throw `std::logic_error` if no result or sync marker is pending or the transaction is finished or out of order.
 Keep track of how many responses you expect, including pipeline synchronization markers.
 
-You can assign successive responses to the same optional. For an ordinary single-result query, the following loop uses the [example's socket wait helper](../example/attempt.hpp). It checks buffered input before waiting.
+You can assign successive responses to the same optional. For an ordinary single-result query, the following loop uses the [example's socket wait helper](../example/attempt.hpp). It checks buffered input before waiting. Here `tr` belongs to `connection`, and `deadline` is an absolute time in libpq microseconds.
+If the deadline expires with a response pending, [recover or close the connection](Event-Loop.md#notifications-and-deadlines) before reuse.
 
 ```c++
+check_deadline( deadline );
 tr->send( "SELECT $1", 42 );
 std::optional< tao::pq::result > response;
 while( !response ) {
+   check_deadline( deadline );
    const bool write = !connection->try_flush();
    response = tr->try_get_result();
    if( !response ) {
@@ -383,13 +387,15 @@ Choose a PostgreSQL cursor when you want to run other statements on the same con
 change the batch size as you go, or stop early without reading the remaining rows.
 Each `FETCH` is a separate SQL command and adds a round trip when executed synchronously.
 
+The example lists active users after a previously processed ID, `last_id`.
+The [cursor integration test](../test/integration/cursor.cpp) exercises this query across multiple batches.
 Open a database transaction with `transaction()`. The default cursor lasts only for that transaction,
 so `direct()` cannot keep it open between statements. Use `NO SCROLL` for forward-only reading.
 
 ```c++
 auto tr = connection->transaction();
 tr->execute( "DECLARE active_users NO SCROLL CURSOR FOR "
-             "SELECT id, name FROM users WHERE active = $1 ORDER BY id", true );
+             "SELECT id, name FROM users WHERE active AND id > $1 ORDER BY id", last_id );
 
 while( true ) {
    const auto batch = tr->execute( "FETCH FORWARD 100 FROM active_users" );

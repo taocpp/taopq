@@ -22,17 +22,30 @@ Use `connection->pipeline()` to open a pipeline directly or `tr->pipeline()` to 
 
 Select single-row or chunked mode separately for each pipelined query. For the first query, call `pipeline->set_single_row_mode()` or `pipeline->set_chunk_mode(rows)` before reading results. For the next query, call it immediately after reading the previous query's final result (the empty result in single-row mode). If a synchronization point separates the queries, consume the sync marker first. Do this before checking `is_busy()` or reading any more input.
 
+For a small group of independent queries, keep the results until you have consumed the marker and left pipeline mode.
+Then even a [conversion failure](Error-Handling.md#result-errors) leaves the connection ready for the next command.
+
+<!-- source: test/integration/pipeline_mode.cpp -->
 ```c++
-auto pipeline = connection->pipeline();
+const auto pipeline = connection->pipeline();
 pipeline->send( "SELECT $1", 42 );
 pipeline->send( "SELECT $1", 43 );
 pipeline->sync();
 
-const auto first = pipeline->get_result().as< int >();
-const auto second = pipeline->get_result().as< int >();
+const auto first_result = pipeline->get_result();
+const auto second_result = pipeline->get_result();
 pipeline->consume_sync();
 pipeline->finish();
+
+const auto first = first_result.as< int >();
+const auto second = second_result.as< int >();
 ```
+
+Each retained result keeps its rows in memory. For larger transfers, use smaller groups with a sync after each group.
+If you process results as they arrive, a conversion or callback can throw with work still pending.
+To resume ordinary queries, consume all pending results, including [skipped commands and synchronization markers](#consuming-synchronization-markers), then leave pipeline mode.
+If you cannot complete recovery, close the connection.
+For writes, establish the [transaction outcome](Error-Handling.md#transaction-outcomes) before retrying.
 
 ## Pipeline ownership
 
@@ -49,8 +62,10 @@ Repeated manual entry leaves the current manual pipeline unchanged. Manual exit 
 These rules also apply while recovering from a failed command.
 
 In manual mode the connection owns the queue. Use the current transaction to submit commands and read results.
-Here is the same query sequence with manual ownership.
+If a send or read throws, releasing the direct transaction alone does not exit manual pipeline mode.
+Follow the [recovery rules](#consuming-synchronization-markers) or close the connection. Here is the same successful sequence with manual ownership.
 
+<!-- source: test/integration/pipeline_mode.cpp -->
 ```c++
 const auto tr = connection->direct();
 connection->enter_pipeline_mode();
@@ -58,11 +73,14 @@ tr->send( "SELECT $1", 42 );
 tr->send( "SELECT $1", 43 );
 connection->pipeline_sync();
 
-const auto first = tr->get_result().as< int >();
-const auto second = tr->get_result().as< int >();
+const auto first_result = tr->get_result();
+const auto second_result = tr->get_result();
 tr->consume_pipeline_sync();
 connection->exit_pipeline_mode();
 tr->commit();
+
+const auto first = first_result.as< int >();
+const auto second = second_result.as< int >();
 ```
 
 `connection->pipeline_sync()` and `connection->send_flush_request()` work with either owner.
@@ -130,6 +148,8 @@ If the stream failed inside a database transaction, [roll back](Transaction.md#a
 ## Pipeline flush requests
 
 Use `pipeline::send_flush_request()` to read intermediate results without ending the current group of commands.
+The second command below depends on the first value, so the first conversion must happen while the group is open.
+If that conversion fails, send a sync and consume it before finishing, or close the connection.
 
 ```c++
 const auto pl = connection->pipeline();
@@ -139,9 +159,10 @@ const auto first = pl->get_result().as< int >();
 
 pl->send( "SELECT $1 + 1", first );
 pl->sync();
-const auto second = pl->get_result().as< int >();
+const auto second_result = pl->get_result();
 pl->consume_sync();
 pl->finish();
+const auto second = second_result.as< int >();
 ```
 
 | Operation | Effect |

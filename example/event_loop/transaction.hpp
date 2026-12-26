@@ -71,10 +71,10 @@ namespace
       try {
          complete( c.deallocate_start( id ), deadline );
       }
-      catch( const std::exception& e ) {
+      catch( const std::exception& ) {
          // Optional cleanup cannot change the confirmed commit.
          c.close();
-         std::cerr << "Prepared statement cleanup failed: " << e.what() << '\n';
+         std::cerr << "Prepared statement cleanup failed after commit. Session closed.\n";
       }
    }
 }  // namespace

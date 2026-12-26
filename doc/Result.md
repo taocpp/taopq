@@ -420,13 +420,24 @@ Dereferencing or indexing converts just that row. Repeating the access repeats t
 A bad value can throw `tao::pq::conversion_error` at that point. Exceptions from custom conversions propagate unchanged. The result remains available after either failure.
 
 The returned `std::views::transform` view is a sized, common, random-access range and supports const iteration.
-Use standard range adaptors to select which rows to convert.
+If you only need the ten highest IDs, let PostgreSQL sort and limit the result before transferring rows.
+These examples assume `users.id` is an integer primary key and `process_id()` handles one ID.
 
 ```c++
-const auto rows = connection->execute( "SELECT id FROM users ORDER BY id" );
+const auto rows = connection->execute( "SELECT id FROM users ORDER BY id DESC LIMIT $1", 10 );
+for( const int id : rows.iter< int >() ) {
+   process_id( id );
+}
+```
+
+If another operation already needs **all** IDs in ascending order, reuse that result instead of running a second query.
+The following adaptors limit conversions. The full result has already crossed the network and stays in memory.
+
+```c++
+// rows contains the result of SELECT id FROM users ORDER BY id.
 const auto ids = rows.iter< int >();
 for( const int id : ids | std::views::reverse | std::views::take( 10 ) ) {
-   // Visit up to ten IDs in descending order.
+   process_id( id );
 }
 ```
 

@@ -58,7 +58,8 @@ Use an explicit database transaction to limit server settings to the work that f
 To bind a timeout, use [`set_config()`➚](https://www.postgresql.org/docs/17/functions-admin.html#FUNCTIONS-ADMIN-SET) with `true` for transaction-local scope.
 Keep the setting name in the SQL and bind the duration as a string with explicit units.
 
-In this example, a short lock wait protects the update from contention. A longer statement limit also covers execution after the lock is acquired.
+Assume `accounts.id` is unique and `balance` is non-null. Set both limits in one round trip and check that exactly one account changed before committing.
+A short lock timeout limits the wait for a conflicting lock. A longer statement limit also covers execution after the lock is acquired.
 The client allows extra time to receive PostgreSQL's response.
 
 ```c++
@@ -66,9 +67,10 @@ using namespace std::chrono_literals;
 
 connection->set_timeout( 5s );
 const auto tr = connection->transaction();
-tr->execute( "SELECT set_config('lock_timeout', $1, true)", "250ms" );
-tr->execute( "SELECT set_config('statement_timeout', $1, true)", "2s" );
-tr->execute( "UPDATE accounts SET balance = balance + $1 WHERE id = $2", amount, id );
+tr->execute( "SELECT set_config('lock_timeout', $1, true), "
+             "set_config('statement_timeout', $2, true)",
+             "250ms", "2s" );
+tr->execute( "UPDATE accounts SET balance = balance + $1 WHERE id = $2", amount, id ).expect_rows_affected( 1 );
 tr->commit();
 ```
 
@@ -79,14 +81,15 @@ Keep the transaction in a scope where an exception releases its last owner, or [
 * PostgreSQL starts measuring the statement when it receives the relevant protocol messages. Each statement gets its own limit. A value of zero disables the corresponding server timeout.
 * Adjust these example limits for network latency, server scheduling and response size. The timers start independently, so the client can still time out before it receives a server error.
 
-If you have a `std::chrono::milliseconds` value, replace the `statement_timeout` call above with the following code before the update.
+If the statement timeout is a `std::chrono::milliseconds` value, use the following call in place of the first `tr->execute()` above.
 
 ```c++
 using namespace std::chrono_literals;
 
-const auto timeout = 250ms;
-tr->execute( "SELECT set_config('statement_timeout', $1, true)",
-             std::to_string( timeout.count() ) + "ms" );
+const auto timeout = 2000ms;
+tr->execute( "SELECT set_config('lock_timeout', $1, true), "
+             "set_config('statement_timeout', $2, true)",
+             "250ms", std::to_string( timeout.count() ) + "ms" );
 ```
 
 A direct transaction uses autocommit. A transaction-local setting made in a separate autocommit statement cannot govern the next statement.

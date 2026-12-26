@@ -38,7 +38,7 @@ namespace
    auto write_rows( const std::shared_ptr< tao::pq::transaction >& tr, const pg_usec_time_t deadline ) -> std::size_t
    {
       check_deadline( deadline );
-      auto writer = tao::pq::table_writer::start( tr, "COPY samples FROM STDIN" );
+      auto writer = tao::pq::table_writer::start( tr, "COPY samples (id, label) FROM STDIN" );
       complete( writer, deadline );
       // Produce one small row at a time. For insert_raw(), use bounded input
       // buffers too. Each call copies the entire buffer before it returns.
@@ -97,8 +97,8 @@ auto main() -> int
       std::cout << written << " rows written, " << read << " rows read\n";
       return written == 100000 && written == read ? EXIT_SUCCESS : EXIT_FAILURE;
    }
-   catch( const std::exception& e ) {
-      std::cerr << e.what() << '\n';
+   catch( const std::exception& ) {
+      std::cerr << "Nonblocking COPY example failed.\n";
       return EXIT_FAILURE;
    }
 }

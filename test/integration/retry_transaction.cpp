@@ -202,6 +202,27 @@ namespace
       c.execute( "DROP TABLE tao_retry_test" );
    }
 
+   void check_shift_example( const std::shared_ptr< connection >& conn )
+   {
+      conn->execute( "CREATE TEMP TABLE on_call (shift_id integer, member_id integer, PRIMARY KEY (shift_id, member_id))" );
+      conn->execute( "INSERT INTO on_call (shift_id, member_id) VALUES ($1, $2), ($1, $3)", 7, 42, 43 );
+
+      const auto leave_shift = [ shift = 7, member = 42 ]( const std::shared_ptr< tao::pq::transaction >& tr ) {
+         const auto count = tr->execute( "SELECT count(*) FROM on_call WHERE shift_id = $1", shift ).as< long long >();
+         if( count < 2 ) {
+            return false;
+         }
+         return tr->execute( "DELETE FROM on_call WHERE shift_id = $1 AND member_id = $2", shift, member ).rows_affected() == 1;
+      };
+      const bool removed = conn->retry_transaction( leave_shift, { .isolation = tao::pq::isolation_level::serializable } );
+
+      TEST_ASSERT( removed );
+      TEST_ASSERT( conn->execute( "SELECT member_id FROM on_call" ).as< int >() == 43 );
+      conn->execute( "UPDATE on_call SET member_id = $1 WHERE member_id = $2", 42, 43 );
+      TEST_ASSERT( !conn->retry_transaction( leave_shift, { .isolation = isolation_level::serializable } ) );
+      TEST_ASSERT( conn->execute( "SELECT member_id FROM on_call" ).as< int >() == 42 );
+   }
+
    void check_pool( const std::string& info )
    {
       int initialized = 0;
@@ -597,6 +618,7 @@ namespace
       check_options( *c );
       check_failures( *c, *other );
       check_conflict( *c, *other );
+      check_shift_example( c );
       check_pool( info );
       check_commit( info );
       check_interruption( info );

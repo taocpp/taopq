@@ -84,15 +84,33 @@ static auto tao::pq::large_object::create( const std::shared_ptr<tao::pq::transa
 
 Omit `desired_id` to let PostgreSQL select the OID. An existing OID causes a [large object error](#exception-guarantees).
 
-You can store the returned identifier directly in an SQL `oid` column and read it back as `tao::pq::oid`.
-This example assumes a table `documents(id integer primary key, content oid)` and a current transaction `tr`.
+Assume a table `documents(id integer primary key, content oid not null)` and a sequence of binary buffers named `chunks`.
+Use the returned identifier directly for writing and store it in the document row.
+Keep both changes in one transaction so a rollback undoes both.
 
 ```c++
+const auto tr = connection->transaction();
 const auto id = tao::pq::large_object::create( tr );
-tr->execute( "INSERT INTO documents VALUES ($1, $2)", 42, id );
-const auto stored = tr->execute( "SELECT content FROM documents WHERE id = $1", 42 )
+tr->execute( "INSERT INTO documents (id, content) VALUES ($1, $2)", document_id, id ).expect_rows_affected( 1 );
+tao::pq::large_object object( tr, id, std::ios::out );
+for( const auto& chunk : chunks ) {
+   object.write( chunk );
+}
+object.close();
+tr->commit();
+```
+
+Later, in a separate transaction, look up the document by ID to read its first 4096 bytes or fewer.
+This example expects one matching row. For the entire document, [read in a loop](#reading-data-from-a-large-object).
+
+```c++
+const auto tr = connection->transaction();
+const auto stored = tr->execute( "SELECT content FROM documents WHERE id = $1", document_id )
                        .as< tao::pq::oid >();
 tao::pq::large_object object( tr, stored, std::ios::in );
+const auto prefix = object.read( 4096 );
+object.close();
+tr->commit();
 ```
 
 ## Removing a Large Object

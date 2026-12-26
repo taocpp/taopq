@@ -16,7 +16,7 @@ try {
    std::cout << greeting << '\n';
 
    connection->execute( "CREATE TEMP TABLE readers (name text PRIMARY KEY, city text)" );
-   const auto insert = connection->prepare( "add_reader", "INSERT INTO readers VALUES ($1, $2)" );
+   const auto insert = connection->prepare( "add_reader", "INSERT INTO readers (name, city) VALUES ($1, $2)" );
    const auto tr = connection->transaction();
    tr->execute( insert, "Ada", "London" ).expect_rows_affected( 1 );
    tr->execute( insert, "Grace", tao::pq::null ).expect_rows_affected( 1 );

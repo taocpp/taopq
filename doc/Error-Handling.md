@@ -32,10 +32,15 @@ A handler for `tao::pq::error` covers the library exceptions above. Standard exc
 
 See [Recovery](#recovery) for what to do after catching an exception.
 
+**Choose what to log before handling failures.** Exception messages can contain SQL, connection details or the value that failed conversion.
+Use an application message and, for SQL errors, the SQLSTATE. Review and redact any additional [diagnostic fields](#structured-diagnostics).
+
 ## C++ source locations
 
 Every exception derived from `tao::pq::error` provides `location()`.
 It returns a `std::source_location` by value without allocating or changing the message returned by `what()`.
+
+Use the following output only for local debugging. File names can include build paths.
 
 ```c++
 try {
@@ -44,7 +49,7 @@ try {
 catch( const tao::pq::error& e ) {
    const auto where = e.location();
    std::cerr << where.file_name() << ':' << where.line() << " in "
-             << where.function_name() << ": " << e.what() << '\n';
+             << where.function_name() << '\n';
    throw;
 }
 ```
@@ -63,8 +68,7 @@ To forward an earlier location, pass it as the final constructor argument, for e
 `tao::pq::error( "failed", where )` or `tao::pq::sql_error( "failed", "P0001", {}, where )`.
 The empty braces supply empty diagnostics.
 
-Treat location details as debugging information. File names can include build paths, and function names and column information
-depend on the compiler. Rebuild the library and its consumers together when upgrading because the exception layout has changed.
+Function names and column information depend on the compiler. Rebuild the library and its consumers together when upgrading because the exception layout has changed.
 
 ## Standard exceptions
 
@@ -130,17 +134,19 @@ An unexpected command tag or invalid row count on [COPY completion](Bulk-Transfe
 Its subclass `tao::pq::conversion_error` covers failures to convert individual values, including array elements and COPY fields.
 For [COPY recovery](Bulk-Transfer.md#recovering-from-read-errors), a failed field conversion leaves the parsed row available for inspection. A malformed text row is discarded.
 Catch the subclass first if you handle these failures differently.
+For example, a function returning an integer ID can report the failure and preserve the original exception.
 
 ```c++
 try {
-   const auto id = result.as< int >();
-   std::cout << id << '\n';
+   return result.as< int >();
 }
-catch( const tao::pq::conversion_error& e ) {
-   std::cerr << "Invalid integer or unexpected NULL. " << e.what() << '\n';
+catch( const tao::pq::conversion_error& ) {
+   std::cerr << "Invalid integer or unexpected NULL.\n";
+   throw;
 }
-catch( const tao::pq::result_error& e ) {
-   std::cerr << "Expected one row and one column. " << e.what() << '\n';
+catch( const tao::pq::result_error& ) {
+   std::cerr << "Expected one row and one column.\n";
+   throw;
 }
 ```
 
@@ -375,7 +381,7 @@ parent->commit();
 ```c++
 const auto tr = connection->transaction();
 tr->execute( "CREATE TEMP TABLE ids (id integer UNIQUE DEFERRABLE INITIALLY DEFERRED)" );
-tr->execute( "INSERT INTO ids VALUES ($1), ($1)", 1 );
+tr->execute( "INSERT INTO ids (id) VALUES ($1), ($1)", 1 );
 try {
    tr->commit();
 }
@@ -395,8 +401,8 @@ connection->set_poll_callback( []( int, bool, int ) -> tao::pq::poll::status {
 try {
    tr->commit();
 }
-catch( const tao::pq::transaction_outcome_unknown& e ) {
-   std::cerr << e.what() << '\n';
+catch( const tao::pq::transaction_outcome_unknown& ) {
+   std::cerr << "Commit outcome unknown. Check the operation before retrying.\n";
    throw;  // The caller must reconcile the outcome.
 }
 ```
@@ -529,11 +535,15 @@ catch( const tao::pq::transaction_outcome_unknown& e ) {
    try {
       std::rethrow_if_nested( e );
    }
-   catch( const std::exception& cause ) {
-      std::cerr << cause.what() << '\n';
+   catch( const tao::pq::timeout_reached& ) {
+      std::cerr << "Timed out waiting for commit confirmation.\n";
+   }
+   catch( const tao::pq::sql_error& cause ) {
+      std::cerr << "Commit outcome unknown. SQLSTATE " << cause.sqlstate << '\n';
    }
    catch( ... ) {
       // A custom polling callback can throw a non-standard exception.
+      std::cerr << "Commit outcome unknown.\n";
    }
    throw;  // Preserve the uncertain outcome for the caller.
 }

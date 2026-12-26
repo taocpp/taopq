@@ -102,6 +102,47 @@ namespace
       TEST_ASSERT( c.is_idle() );
    }
 
+   void check_conversion_after_exit( const std::shared_ptr< tao::pq::connection >& connection )
+   {
+      {
+         const auto pipeline = connection->pipeline();
+         pipeline->send( "SELECT $1", 42 );
+         pipeline->send( "SELECT $1", 43 );
+         pipeline->sync();
+
+         const auto first_result = pipeline->get_result();
+         const auto second_result = pipeline->get_result();
+         pipeline->consume_sync();
+         pipeline->finish();
+
+         const auto first = first_result.as< int >();
+         const auto second = second_result.as< int >();
+         TEST_ASSERT( first == 42 && second == 43 );
+         reject< tao::pq::conversion_error >( [ & ] { return first_result.as< char >(); } );
+         TEST_ASSERT( connection->is_idle() );
+      }
+      {
+         const auto tr = connection->direct();
+         connection->enter_pipeline_mode();
+         tr->send( "SELECT $1", 42 );
+         tr->send( "SELECT $1", 43 );
+         connection->pipeline_sync();
+
+         const auto first_result = tr->get_result();
+         const auto second_result = tr->get_result();
+         tr->consume_pipeline_sync();
+         connection->exit_pipeline_mode();
+         tr->commit();
+
+         const auto first = first_result.as< int >();
+         const auto second = second_result.as< int >();
+         TEST_ASSERT( first == 42 && second == 43 );
+         reject< tao::pq::conversion_error >( [ & ] { return first_result.as< char >(); } );
+         TEST_ASSERT( connection->is_idle() );
+      }
+      TEST_ASSERT( connection->execute( "SELECT 1" ).as< int >() == 1 );
+   }
+
    void check_groups( tao::pq::connection& c )
    {
       const auto id = c.prepare( "pipeline_series", "SELECT generate_series(1, 3)" );
@@ -268,6 +309,7 @@ namespace
       TEST_ASSERT( connection->pipeline_status() == tao::pq::pipeline_status::off );
 
       check_ownership( *connection );
+      check_conversion_after_exit( connection );
       check_groups( *connection );
       check_open_group( *connection );
       check_flush_request( *connection );

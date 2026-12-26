@@ -273,19 +273,22 @@ Use `pool->connection_start()` when the application drives socket waits. Call `p
 The [event-loop example](../example/event_loop/main.cpp) uses the [common polling protocol](Event-Loop.md#polling-an-attempt) for both a new session and an idle checkout.
 If checkout needs I/O, follow the [readiness and rearming rules](Event-Loop.md#readiness-and-event-triggering) for each fresh interest.
 
+The [example helpers](../example/attempt.hpp) check the caller's deadline before submission, before polling and around each wait.
+Check once more before passing the connection to the caller. Initialization or validation can consume the remaining time.
+
 ```c++
 auto checkout( tao::pq::connection_pool& pool, const pg_usec_time_t deadline )
    -> std::shared_ptr< tao::pq::connection >
 {
-   auto attempt = pool.connection_start();
-   while( true ) {
-      if( auto c = attempt.poll() ) {
-         return c;
-      }
-      wait_for_socket( attempt.interest(), deadline );
-   }
+   check_deadline( deadline );
+   auto c = complete( pool.connection_start(), deadline );
+   check_deadline( deadline );
+   return c;
 }
 ```
+
+The last check releases a late checkout through normal pool return on expiry.
+This application deadline does not set a deadline on the returned connection.
 
 - **Idle connection.** `connection_start()` validates idle entries, most recently returned first, skipping rejected entries.
   When no reset is required, it checks out the first suitable connection immediately. The connection already counts as `borrowed` and the first `poll()` transfers it to the caller.
@@ -343,10 +346,13 @@ Existing idle connections remain available to borrowers.
 The method returns `true` once the new connection has entered the idle list. Another thread can immediately borrow it.
 The pool starts no threads and performs no retries.
 
+Bound the number of additions per pass. Other threads can borrow new connections as fast as the worker creates them.
+Here `target_idle` is the desired idle count and the caller handles exceptions and schedules the next pass.
+
 ```c++
-// One maintenance pass. Handle exceptions in the calling application.
 pool->erase_invalid();
-while( pool->size() < target_idle ) {
+constexpr std::size_t max_additions = 4;
+for( std::size_t i = 0; i < max_additions && pool->size() < target_idle; ++i ) {
    if( !pool->add_connection() ) {
       break;
    }

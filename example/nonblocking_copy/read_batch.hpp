@@ -19,9 +19,9 @@ namespace
 {
    auto read_batch( tao::pq::nonblocking_table_reader& reader, std::size_t& count, const pg_usec_time_t deadline ) -> tao::pq::copy_read_status
    {
-      check_deadline( deadline );
       constexpr std::size_t row_budget = 64;
       for( std::size_t i = 0; i < row_budget; ++i ) {
+         check_deadline( deadline );
          const auto status = reader.try_get_row();
          if( status != tao::pq::copy_read_status::row ) {
             return status;

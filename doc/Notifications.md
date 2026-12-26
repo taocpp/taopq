@@ -225,15 +225,17 @@ A handler can remove or replace itself or another handler. The getters reflect t
 The current notification keeps its original selection. The next notification uses the updated registrations, even during the same commit.
 This rule also applies to changes made by the notification logger.
 
-For example, a one-shot handler can unregister itself before processing its payload.
+For example, a one-shot handler can unregister itself before scheduling a refresh.
+It uses the notification as a signal and ignores the payload. Keep payloads out of logs unless you have checked what they contain.
 
 ```c++
+const std::string channel = "events";
 connection->set_notification_handler(
-   "events",
-   [ weak = std::weak_ptr( connection ), prefix = std::string( "Event " ) ]( const char* payload ) {
+   channel,
+   [ weak = std::weak_ptr( connection ), channel ]( const char* ) {
       if( const auto c = weak.lock() ) {
-         c->reset_notification_handler( "events" );
-         std::cout << prefix << payload << '\n';
+         c->reset_notification_handler( channel );
+         // Schedule a refresh on the application event loop.
       }
    } );
 ```

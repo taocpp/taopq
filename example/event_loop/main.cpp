@@ -82,8 +82,12 @@ auto main() -> int
       std::cout << answer << '\n';
       return answer == 42 ? EXIT_SUCCESS : EXIT_FAILURE;
    }
-   catch( const std::exception& e ) {
-      std::cerr << e.what() << '\n';
+   catch( const tao::pq::transaction_outcome_unknown& ) {
+      std::cerr << "Could not determine whether the transaction committed.\n";
+      return EXIT_FAILURE;
+   }
+   catch( const std::exception& ) {
+      std::cerr << "Event loop example failed.\n";
       return EXIT_FAILURE;
    }
 }

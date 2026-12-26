@@ -20,18 +20,13 @@ If you yield after a batch, schedule a continuation to resume reading even if no
 The handles flush and consume input internally. They never wait for socket readiness, use a synchronous timeout or call the configured polling callback.
 Callbacks, serialization, parsing and memory allocation run on the calling thread.
 
-The examples below use a blocking helper to simulate an external wait. In an event loop register the same interests and your own timer.
+The following examples use the [polling helpers](../example/attempt.hpp) with one absolute `deadline` in libpq microseconds.
+`complete()` checks the clock before each poll. `wait_for_socket()` checks before and after each blocking wait.
+Check before submission and between rows too. A transfer can make progress entirely from buffered data.
+In an event loop register the same interests and your own timer.
 
-```c++
-void wait_for_copy( const auto& transfer, pg_usec_time_t deadline )
-{
-   const auto [ socket, read, write ] = transfer.interest();
-   if( PQgetCurrentTimeUSec() >= deadline ||
-       PQsocketPoll( socket, read, write, deadline ) != 1 ) {
-      throw std::runtime_error( "COPY wait failed or timed out" );
-   }
-}
-```
+On expiry these examples let the exception unwind through the active handle.
+[Abandoning unfinished COPY](#copy-ownership-and-recovery) closes the connection. In autocommit mode, a write can have an unknown outcome after submission of the COPY end marker.
 
 ## Operations
 
@@ -55,18 +50,18 @@ The [borrowed field rules](Bulk-Transfer.md#accessing-copy-fields-directly) appl
 ## Reading without waiting
 
 ```c++
+check_deadline( deadline );
 auto reader = tao::pq::table_reader::start( tr, "COPY users (name, age) TO STDOUT" );
-while( !reader.poll() ) {
-   wait_for_copy( reader, deadline );
-}
+complete( reader, deadline );
 
 while( true ) {
+   check_deadline( deadline );
    const auto status = reader.try_get_row();
    if( status == tao::pq::copy_read_status::done ) {
       break;
    }
    if( status == tao::pq::copy_read_status::pending ) {
-      wait_for_copy( reader, deadline );
+      wait_for_socket( reader.interest(), deadline );
       continue;
    }
    const auto [ name, age ] = reader.row().pair< std::string, int >();
@@ -102,10 +97,12 @@ Draining raises `query_canceled` if cancellation takes effect and can succeed if
 
 To share the event loop with other work, limit how many rows a callback processes. The [runnable example](../example/nonblocking_copy/main.cpp) reads up to 64 rows per batch.
 In this pseudocode, the application retains the reader across callbacks and schedules the same callback again on readiness or after yielding.
+Arm a timer as well so the deadline can expire while the socket is quiet. On expiry, remove pending callbacks before [abandoning the reader](#copy-ownership-and-recovery).
 
 ```text
 read_batch():
     repeat up to 64 times:
+        check_deadline(deadline)
         status = reader.try_get_row()
         if status == pending:
             watch_once(reader.interest(), read_batch)
@@ -127,19 +124,21 @@ Keep reading through the final response so that late server errors propagate. Di
 ## Writing without waiting
 
 ```c++
+check_deadline( deadline );
 auto writer = tao::pq::table_writer::start( tr, "COPY users (name, age) FROM STDIN" );
-while( !writer.poll() ) {
-   wait_for_copy( writer, deadline );
-}
+complete( writer, deadline );
 for( const auto& user : users ) {
+   check_deadline( deadline );
    writer.insert( user.name, user.age );
-   while( !writer.poll() ) {
-      wait_for_copy( writer, deadline );
-   }
+   complete( writer, deadline );
 }
 std::optional< std::size_t > count;
-while( !( count = writer.try_commit() ) ) {
-   wait_for_copy( writer, deadline );
+while( !count ) {
+   check_deadline( deadline );
+   count = writer.try_commit();
+   if( !count ) {
+      wait_for_socket( writer.interest(), deadline );
+   }
 }
 ```
 

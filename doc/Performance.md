@@ -29,7 +29,10 @@ conn->execute( insert_user, "Morgan", 42 );
 conn->execute( insert_user, "Tom", 41 );
 ```
 
-See also the [Statement](Statement.md) chapter for details on positional parameters.
+Each `execute()` still waits for a response and commits independently here.
+Use a [transaction](Transaction.md#creating-transactions) when the writes must succeed together.
+For a batch, consider a [multi-row insert](Statement.md#binding-and-generating-placeholders) or [COPY](#bulk-transfer).
+For independent commands, [pipeline mode](#pipeline-mode) can reduce waits.
 
 ## Building Dynamic Parameter Lists
 

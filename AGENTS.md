@@ -230,6 +230,16 @@ allowing justified trade-offs and avoiding disproportionate costs.
   identifiers and choose keywords from a fixed set.
 - Omit SQL casts unless needed for type resolution, the intended database
   type or the behavior being demonstrated.
+- Express the operation directly in SQL. Explain the purpose and cost of
+  extra round trips, client-side processing and retained results.
+  Name the columns when an example depends on their order.
+- Where practical, finish protocol work before unrelated conversions or
+  callbacks can throw. Show how to recover or release the connection.
+- Distinguish socket waits from deadlines for the entire operation. Check
+  deadlines before submitting work and while processing buffered data.
+- Keep raw exception messages, field values and notification payloads
+  out of example logs. Warn readers before showing potentially sensitive
+  output intended only for local debugging.
 
 ## Compatibility
 

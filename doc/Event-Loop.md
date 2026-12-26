@@ -49,17 +49,29 @@ namespace tao::pq
 | [Connection](Connection.md#nonblocking-connection-establishment), [pool checkout](Connection-Pool.md#nonblocking-checkout), [cancellation](Cancellation.md#nonblocking-query-cancellation) | Write initially, then read or write for establishment and cancellation. An idle checkout completes immediately unless [reset](Connection-Pool.md#resetting-sessions-on-checkout) is required. Reset requests read, plus write while output needs flushing. |
 | [Transaction control](Transaction.md#nonblocking-transaction-control), [prepared statements](Prepared-Statements.md#nonblocking-prepared-statement-management), [COPY](Nonblocking-COPY.md#nonblocking-copy) | Read, plus write while output needs flushing. |
 
-This helper borrows an ordinary attempt and returns its original completion type. The [runnable version](../example/attempt.hpp) defines `check_deadline()` and `wait_for_socket()` and also unwraps the optional values returned by prepared statement operations.
+The [example helpers](../example/attempt.hpp) use one absolute deadline. `check_deadline()` throws `std::runtime_error` on expiry.
+`wait_for_socket()` checks the deadline before and after the blocking `PQsocketPoll()` call.
+`complete()` polls immediately and checks the deadline even when no wait is needed.
+It unwraps a successful optional and returns other completion values directly.
+
+Check the deadline **before** calling a start function. It can submit work before `complete()` gets control.
 Use [separate handling for an in-flight commit](Transaction.md#ownership-and-recovery) to preserve its outcome.
 
+<!-- source: example/attempt.hpp -->
 ```c++
 auto complete( auto&& attempt, const pg_usec_time_t deadline )
 {
    while( true ) {
       check_deadline( deadline );
-      if( auto value = attempt.poll() ) {
-         return value;
+      if( auto&& value = attempt.poll() ) {
+         if constexpr( requires { value.has_value(); } ) {
+            return std::move( *value );
+         }
+         else {
+            return std::move( value );
+         }
       }
+      // Refresh both the descriptor and the flags after every incomplete poll.
       wait_for_socket( attempt.interest(), deadline );
    }
 }
@@ -93,11 +105,13 @@ Never read the borrowed socket directly. [`PQconsumeInput()`](https://www.postgr
 ### One-shot adapter
 
 This pseudocode assumes a one-shot watch that checks current readiness and queues callbacks for later dispatch. Call `advance()` once immediately. Keep the attempt and a deadline timer in the operation's state.
+Use this pattern for attempts that can be abandoned on expiry. Handle [a submitted commit](Transaction.md#ownership-and-recovery) separately.
 
 ```text
 advance():
     disable_previous_watch()
     try:
+        check_deadline(deadline)
         value = attempt.poll()
         if complete(value):
             finish(value)
@@ -181,7 +195,7 @@ It returns `true` when the output buffer is empty, including when it was already
 An empty buffer does not confirm that PostgreSQL received, executed or committed a command.
 
 1. Obtain a connection, optionally through [nonblocking connection establishment](Connection.md#nonblocking-connection-establishment). Keep the connection and transaction alive for the entire query.
-2. Call `tr->send(...)` once. Advance immediately, before waiting for a socket event.
+2. Check the submission deadline and call `tr->send(...)` once. Advance immediately, before waiting for a socket event.
 3. Call `connection->try_flush()`. Try [`tr->try_get_result()`](Transaction.md#nonblocking-result-retrieval) even if no socket event has fired.
 4. If more input is needed, watch for **reading at all times** and **writing only while output remains**. When readable, call `consume_input()` before advancing again. When writable, advance again to retry the flush.
 5. Process each result. Stop when you have consumed the full response or all expected pipeline groups. If you expect more results, try the buffered input again before waiting.

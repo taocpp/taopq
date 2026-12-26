@@ -16,11 +16,8 @@ namespace
       if( tao::pq::internal::getenv( "TAOPQ_REQUIRE_TEST_DATABASE", "" ) == "1" ) {
          return tao::pq::internal::test_database();
       }
-      auto database = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "" );
-      if( database.empty() ) {
-         database = tao::pq::internal::getenv( "PGDATABASE", "" );
-      }
-      return database;
+      // An empty connection string lets libpq read its own environment.
+      return tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "" );
    }
 }  // namespace
 

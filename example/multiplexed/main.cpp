@@ -24,12 +24,17 @@ namespace
    auto connect_three( const pg_usec_time_t deadline )
    {
       const auto info = connection_info();
-      std::array attempts{ connection::connect_start( info ), connection::connect_start( info ), connection::connect_start( info ) };
+      const auto start = [ & ] {
+         check_deadline( deadline );
+         return connection::connect_start( info );
+      };
+      std::array attempts{ start(), start(), start() };
       std::array< std::shared_ptr< connection >, 3 > sessions;
       std::array opening{ operation{ deadline }, operation{ deadline }, operation{ deadline } };
       while( next_turn( { &opening[ 0 ], &opening[ 1 ], &opening[ 2 ] } ) ) {
          for( std::size_t i = 0; i < opening.size(); ++i ) {
             if( opening[ i ].ready() ) {
+               check_deadline( deadline );
                sessions[ i ] = attempts[ i ].poll();
                if( sessions[ i ] ) {
                   opening[ i ].finish();
@@ -47,8 +52,10 @@ namespace
    {
       const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
       const auto [ a, b, c ] = connect_three( deadline );
+      check_deadline( deadline );
       const auto owner = complete( b->transaction_start(), deadline );
       constexpr int lock_group = 17427;
+      check_deadline( deadline );
       owner->send( "SELECT pg_advisory_xact_lock($1, pg_backend_pid())", lock_group );
       operation lock{ deadline };
       while( next_turn( { &lock } ) ) {
@@ -57,11 +64,14 @@ namespace
 
       // A waits for B. Keep servicing B and C until both streams finish.
       const auto waiter = a->direct();
+      check_deadline( deadline );
       waiter->send( "SELECT pg_advisory_xact_lock($1, $2)", lock_group, b->backend_pid() );
       constexpr int row_count = 100000;
+      check_deadline( deadline );
       owner->send( "SELECT generate_series(1, $1)", row_count );
       owner->set_chunk_mode( 128 );
       // PostgreSQL does not accept query parameters inside COPY. Use a fixed test series.
+      check_deadline( deadline );
       auto reader = table_reader::start( c->direct(), "COPY (SELECT generate_series(1, 100000)) TO STDOUT" );
       operation blocked{ deadline };
       operation stream{ deadline };
@@ -82,6 +92,7 @@ namespace
          }
          if( copy.ready() ) {
             if( !started ) {
+               check_deadline( deadline );
                started = reader.poll();
                if( !started ) {
                   copy.wait( reader.interest() );
@@ -90,6 +101,7 @@ namespace
             }
             // Yield after a bounded batch, even if libpq still has rows.
             for( int i = 0; i < 128; ++i ) {
+               check_deadline( deadline );
                const auto status = reader.try_get_row();
                if( status == copy_read_status::pending ) {
                   copy.wait( reader.interest() );
@@ -134,8 +146,8 @@ auto main() -> int
       run();
       return EXIT_SUCCESS;
    }
-   catch( const std::exception& e ) {
-      std::cerr << e.what() << '\n';
+   catch( const std::exception& ) {
+      std::cerr << "Multiplexed query and COPY example failed.\n";
       return EXIT_FAILURE;
    }
 }

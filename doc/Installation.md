@@ -69,7 +69,8 @@ The package locates libpq automatically. See [Development](Development.md) for r
 
 ### Using FetchContent
 
-To build taoPQ alongside your application, put the following in `CMakeLists.txt` next to `main.cpp`.
+`FetchContent` downloads taoPQ during configuration. For reproducible builds, replace `<full-commit-hash>` with the full hash of a published commit that matches these instructions.
+Put the following in `CMakeLists.txt` next to `main.cpp`.
 
 ```cmake
 cmake_minimum_required(VERSION 3.25)
@@ -79,7 +80,7 @@ include(FetchContent)
 FetchContent_Declare(
    taocpp-taopq
    GIT_REPOSITORY https://github.com/taocpp/taopq
-   GIT_TAG main
+   GIT_TAG <full-commit-hash>
 )
 FetchContent_MakeAvailable(taocpp-taopq)
 
@@ -94,7 +95,6 @@ cmake -S . -B build
 cmake --build build --parallel 4
 ```
 
-`FetchContent` downloads taoPQ during configuration. Pin `GIT_TAG` to a commit for reproducible builds.
 The `taocpp::taopq` target propagates libpq and the C++23 requirement to the application.
 
 ---

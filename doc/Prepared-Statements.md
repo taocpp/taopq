@@ -102,29 +102,24 @@ Call `poll()` immediately. An empty optional or `false` means the operation is i
 Use `interest()` to watch for reading and, when requested, writing. Poll again on either event.
 The attempt flushes output and consumes input internally. It needs the complete response before returning the identifier, description or `true`.
 
+Use the [example helpers](../example/attempt.hpp) to check the deadline before each submission, before each poll and around each socket wait.
+`complete()` unwraps the optional returned by a successful preparation or description.
+
 ```c++
-auto attempt = connection->prepare_start( "lookup", "SELECT $1 AS id" );
-std::optional< tao::pq::prepared > id;
-while( !( id = attempt.poll() ) ) {
-   wait_for_socket( attempt.interest(), deadline );
-}
+check_deadline( deadline );
+const auto id = complete( connection->prepare_start( "lookup", "SELECT $1 AS id" ), deadline );
+check_deadline( deadline );
+const auto description = complete( connection->describe_start( id ), deadline );
+description.expect_columns( 1 );
 
-auto inspect = connection->describe_start( *id );
-std::optional< tao::pq::result > description;
-while( !( description = inspect.poll() ) ) {
-   wait_for_socket( inspect.interest(), deadline );
-}
-description->expect_columns( 1 );
+// Execute on this session and read the complete response before deallocation.
 
-// Execute on this session with tr->send( *id, 42 ) and tr->try_get_result().
-
-auto close = connection->deallocate_start( *id );
-while( !close.poll() ) {
-   wait_for_socket( close.interest(), deadline );
-}
+check_deadline( deadline );
+complete( connection->deallocate_start( id ), deadline );
 ```
 
-The [runnable example](../example/event_loop/main.cpp) uses the [shared wait helper](../example/attempt.hpp), checks the description and executes the statement in a transaction.
+The [runnable example](../example/event_loop/main.cpp) executes the statement in a transaction.
+It [handles deallocation separately](../example/event_loop/transaction.hpp) so optional cleanup cannot change the confirmed commit outcome.
 The application supplies the deadline. The attempts never wait for socket readiness or use the connection timeout or polling callback.
 Logging, notice and notification callbacks still run synchronously.
 

@@ -18,10 +18,11 @@ namespace
    {
       const auto tr = c.transaction();
       tr->execute( "CREATE TEMP TABLE users (id integer, name text, active boolean) ON COMMIT DROP" );
-      tr->execute( "INSERT INTO users SELECT i, 'user' || i, i <> 102 FROM generate_series(1, 102) AS i" );
+      tr->execute( "INSERT INTO users (id, name, active) SELECT i, 'user' || i, i <> 102 FROM generate_series(0, 102) AS i" );
+      const int last_id = 0;
       tr->execute( "DECLARE active_users NO SCROLL CURSOR FOR "
-                   "SELECT id, name FROM users WHERE active = $1 ORDER BY id",
-                   true );
+                   "SELECT id, name FROM users WHERE active AND id > $1 ORDER BY id",
+                   last_id );
 
       int expected = 1;
       while( true ) {
@@ -36,7 +37,7 @@ namespace
             TEST_ASSERT( name == "user" + std::to_string( id ) );
             ++expected;
          }
-         TEST_ASSERT( tr->execute( "SELECT count(*) FROM users" ).as< int >() == 102 );
+         TEST_ASSERT( tr->execute( "SELECT count(*) FROM users" ).as< int >() == 103 );
       }
       TEST_ASSERT( expected == 102 );
       tr->execute( "CLOSE active_users" );

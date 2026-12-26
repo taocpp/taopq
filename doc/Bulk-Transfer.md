@@ -215,7 +215,7 @@ You need permission to create temporary tables. Run this setup once on the same 
 
 ```c++
 connection->execute( "CREATE TEMP TABLE people (id integer PRIMARY KEY, name text NOT NULL)" );
-connection->execute( "INSERT INTO people VALUES ($1, $2), ($3, $4)", 1, "Ada", 2, "Grace" );
+connection->execute( "INSERT INTO people (id, name) VALUES ($1, $2), ($3, $4)", 1, "Ada", 2, "Grace" );
 ```
 
 Read the two columns in the order expected by `iter()`.
@@ -308,9 +308,10 @@ The compiler rejects these calls on a temporary or on `std::move( reader )`. The
 
 For example, calling `table_reader( tr, sql ).get_raw_data()` would leave a view into a destroyed buffer.
 Keep the reader alive and copy the bytes if you need them after the next read.
+The example below retains the entire export in memory. For larger transfers, process each chunk as it arrives.
 
 ```c++
-tao::pq::table_reader reader( tr, "COPY users TO STDOUT" );
+tao::pq::table_reader reader( tr, "COPY users (name, age) TO STDOUT" );
 std::vector< std::string > chunks;
 for( auto chunk = reader.get_raw_data(); !chunk.empty(); chunk = reader.get_raw_data() ) {
    chunks.emplace_back( chunk );

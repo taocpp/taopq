@@ -43,7 +43,9 @@ ctest --preset dev --rerun-failed
 With `TAOPQ_BUILD_EXAMPLES=ON` (the default), the integration suite includes the `get_version`, [`tutorial`](../example/tutorial/main.cpp), [`aggregate_users`](../example/aggregate_users/main.cpp), [`event_loop`](../example/event_loop/main.cpp), [`nonblocking_copy`](../example/nonblocking_copy/main.cpp) and [`multiplexed`](../example/multiplexed/main.cpp) examples.
 The event-loop and COPY examples share a [polling helper](../example/attempt.hpp). The [integration test helper](../test/utils/attempt.hpp) checks the `interest()` return type at compile time and validates the descriptor and requested events before waiting.
 CTest requires `TAOPQ_TEST_DATABASE` for these examples too. Use `-V` to see CTest output.
-When run directly, each example reads `TAOPQ_TEST_DATABASE` first and falls back to `PGDATABASE`. The example interprets either value as a connection string or URI, for example `PGDATABASE='dbname=taopq_test'`.
+When run directly, each example uses `TAOPQ_TEST_DATABASE` if set to a nonempty connection string or URI.
+Otherwise it passes an empty connection string to libpq, which reads its [environment variables](https://www.postgresql.org/docs/17/libpq-envars.html).
+For example, set `PGDATABASE=taopq_test` to select a database by name.
 
 With `BUILD_TESTING=ON` (the default), unit tests are always built.
 Set `TAOPQ_BUILD_INTEGRATION_TESTS=OFF` to build only unit tests or `BUILD_TESTING=OFF` to disable all tests.
@@ -85,6 +87,7 @@ python3 test/check_docs.py
 The check validates local links and heading targets, manual navigation, public header coverage and marked C++ excerpts against their source files.
 Keep the [SQLSTATE index](SQLSTATE.md) aligned with the [dispatch tests](../test/unit/sqlstate.cpp). The check compares both class prefixes and full codes.
 Keep a complete example in `example/` and register it in [CMake](../example/CMakeLists.txt).
+Use the [shared connection helper](../example/connection_info.hpp) so CTest requires a dedicated database and standalone runs honor libpq defaults.
 Place `<!-- source: example/tutorial/main.cpp -->` immediately above a `c++` fence for a contiguous excerpt. Use the same convention for a regression test.
 Build the examples and run `ctest --preset dev -L example -V` with a dedicated database. Run any integration tests referenced by excerpts too.
 Review the surrounding prose, overload constraints, defaults, lifetime requirements and failure paths separately. The check does not validate remote links or unmarked fragments.
@@ -615,7 +618,7 @@ Align package version matching with the compatibility policy. For 0.x releases, 
 3. Check minimum and representative supported configurations. [Compile public headers independently](#testing-public-headers).
    Record the [toolchain](#checking-toolchain-versions), standard library, build-time and runtime libpq and [server versions](#postgresql-version-coverage). Distinguish prerequisites, supported environments and actual test coverage.
 4. [Install into a clean prefix](#test-an-installation) and relocate it. Check the library, public and generated headers, license and dependency metadata.
-   Build, link and run independent CMake and pkg-config consumers without relying on the source or build tree. Test [FetchContent](Installation.md#using-fetchcontent) pinned to the candidate.
+   Build, link and run independent CMake and pkg-config consumers without relying on the source or build tree. Test [FetchContent](Installation.md#using-fetchcontent) pinned to the candidate's published commit hash.
 5. Check the tag and release artifacts against the [version metadata](#versioning). Verify that CMake accepts compatible version requests and rejects incompatible ones.
 6. Rebuild and run unchanged clients from the comparison release against the installed package. Include generic code and customizations.
    Check for silent changes in behavior or data interpretation. For intentional breaks, follow the [migration instructions](Migration.md) and verify the result.
