@@ -324,6 +324,11 @@ For example, an empty `std::optional< std::pair< int, int > >` binds two NULLs a
 An empty optional retains [static metadata for each column](#composite-parameter-metadata). When an accessor requires an instance, the corresponding default is `oid::invalid` for the type or `0` (text) for the format.
 An empty optional always supplies a null value pointer and a length of zero.
 
+With C++26 library support (`__cpp_lib_optional >= 202506L`), an engaged `std::optional<T&>` borrows the referenced object.
+Keep that object alive and unchanged during conversion.
+taoPQ passes it to the parameter traits as `T&` even when the optional is const or passed with `std::move`.
+Use `std::optional<const T&>` for const access.
+
 ## `std::pair< T, U >`
 
 Generates all parameters from `T`, then all parameters from `U`, in that order.

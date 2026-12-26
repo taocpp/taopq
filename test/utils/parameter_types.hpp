@@ -133,6 +133,7 @@ struct tao::pq::parameter_traits< example::const_input >
    {}
 
    parameter_traits( example::const_input&& ) = delete;
+   parameter_traits( const example::const_input&& ) = delete;
 };
 
 template<>

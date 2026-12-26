@@ -136,6 +136,29 @@ namespace
       }
    }
 
+#if __cpp_lib_optional >= 202506L
+   void check_references()
+   {
+      // Both rvalue constructors of the referent's traits are deleted.
+      using input = std::optional< example::const_input& >;
+      static_assert( check_scalar_arguments< input >() );
+      example::const_input x;
+      const input ref{ x };
+      check_plain_text( ref, "13" );
+      check_plain_text( input{ x }, "13" );
+      check_plain_text( std::optional< const example::const_input& >{ x }, "42" );
+      check_encoding( input{}, untyped_null, "NULL" );
+
+      // Only the lvalue conversion is non-throwing and preserves the value.
+      using reference = std::optional< example::optional_value& >;
+      static_assert( std::is_nothrow_constructible_v< parameter_traits< reference >, reference&& > );
+      example::optional_value v{ 42 };
+      reference r{ v };
+      check_plain_text( std::move( r ), "42" );
+      TEST_ASSERT( v.number == 42 );
+   }
+#endif
+
    static_assert( check_single_component< std::optional, example::throwing_metadata >() );
    constexpr std::optional< int > value = 42;
    constexpr parameter_traits< std::optional< int > > present( value );
@@ -155,4 +178,7 @@ auto main() -> int
    check_serialization< true, true >();
    check_mixed();
    check_construction();
+#if __cpp_lib_optional >= 202506L
+   check_references();
+#endif
 }

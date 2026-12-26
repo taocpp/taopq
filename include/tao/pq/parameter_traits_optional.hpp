@@ -35,7 +35,7 @@ public:
 
    explicit constexpr parameter_traits( std::optional< T >&& v ) noexcept( std::is_nothrow_constructible_v< U, T&& > )
       requires parameter_type_direct< T >
-      : m_forwarder( std::move( v ).transform( []( T&& value ) { return U( std::move( value ) ); } ) )
+      : m_forwarder( std::move( v ).transform( []( T&& value ) { return U( std::forward< T >( value ) ); } ) )
    {}
 
    static constexpr std::size_t columns = U::columns;
