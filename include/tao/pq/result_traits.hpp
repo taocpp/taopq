@@ -33,16 +33,29 @@ namespace tao::pq
       requires requires { result_traits< T >::size; }
    inline constexpr std::size_t result_traits_size< T > = result_traits< T >::size;
 
+   namespace internal
+   {
+      template< typename T >
+      concept has_direct_from = ( result_traits_size< T > == 1 ) && requires( const char* s ) {
+         { result_traits< T >::from( s ) } -> std::same_as< T >;
+      };
+
+      template< typename T >
+      concept valid_result_null = !requires { result_traits< T >::null(); } || requires {
+         { result_traits< T >::null() } -> std::same_as< T >;
+      };
+
+   }  // namespace internal
+
    template< typename T >
-   concept result_type_direct = ( result_traits_size< T > == 1 ) && requires( const char* s ) {
-      { result_traits< T >::from( s ) } -> std::same_as< T >;
-   };
+   concept result_type_direct = internal::has_direct_from< T > && internal::valid_result_null< T >;
 
    class row;
    class table_row;
 
+   // An invalid null() must not redirect a direct conversion to the row overload.
    template< typename T >
-   concept result_type_composite = ( result_traits_size< T > > 0 ) && !result_type_direct< T > && requires( const row& r ) {
+   concept result_type_composite = ( result_traits_size< T > > 0 ) && !internal::has_direct_from< T > && requires( const row& r ) {
       { result_traits< T >::from( r ) } -> std::same_as< T >;
    };
 

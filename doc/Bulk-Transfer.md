@@ -314,7 +314,8 @@ Both `size()` and `view()` scan the field in linear time without allocating or c
 The pointer and view borrow the current row. Copy any text you need to keep before the next read, cancellation or destruction of the reader.
 
 Use `row.optional<T>(column)` or `field.optional<T>()` to receive an empty optional for SQL NULL.
-Typed conversions still honor a custom `result_traits<T>::null()`. The low-level [`reader.fields()`](#accessing-copy-fields-directly) span still represents SQL NULL as `nullptr`.
+Direct conversions to `T` honor a custom [`result_traits<T>::null()`](Result-Type-Conversion.md#direct-and-row-conversions), which must return exactly `T`.
+The low-level [`reader.fields()`](#accessing-copy-fields-directly) span represents SQL NULL as `nullptr`.
 
 ### Recovering from read errors
 

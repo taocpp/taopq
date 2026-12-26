@@ -60,11 +60,17 @@ namespace example
       int value;
    };
 
+   struct nullable_field
+   {
+      int value;
+   };
+
+   template< typename T >
    struct wrapped_field
    {
       int value;
 
-      static auto from_taopq( const field_value input ) noexcept -> wrapped_field
+      static auto from_taopq( const T input ) noexcept -> wrapped_field
       {
          return { input.value };
       }
@@ -149,6 +155,22 @@ struct tao::pq::result_traits< example::field_value >
    static auto from( const char*&& ) -> example::field_value
    {
       return { -1 };
+   }
+};
+
+template<>
+struct tao::pq::result_traits< example::nullable_field >
+{
+   static constexpr bool self_contained = true;
+
+   static auto from( const char* text ) -> example::nullable_field
+   {
+      return { result_traits< int >::from( text ) };
+   }
+
+   static auto null() -> example::nullable_field
+   {
+      return { -3 };
    }
 };
 
@@ -300,12 +322,18 @@ namespace
       TEST_ASSERT( row[ 1 ].template optional< example::row_value >().has_value() == data.has_value() );
       TEST_ASSERT( row[ 1 ].template as< example::score >().value == ( data ? 42 : -1 ) );
       TEST_ASSERT( row[ 1 ].template as< example::bound_score >().value == ( data ? 42 : -2 ) );
+      using nullable = example::nullable_field;
+      const auto expected = data ? 42 : -3;
+      TEST_ASSERT( row[ 1 ].template as< nullable >().value == expected );
+      TEST_ASSERT( std::get< 0 >( row[ 1 ].template as< std::tuple< nullable > >() ).value == expected );
+      TEST_ASSERT( row[ 1 ].template as< example::wrapped_field< nullable > >().value == expected );
+      TEST_ASSERT( row[ 1 ].template optional< nullable >().has_value() == data.has_value() );
       if( data ) {
          TEST_ASSERT( data->first.value == 42 );
          TEST_ASSERT( field->value == 42 );
          TEST_ASSERT( row[ 1 ].template as< example::field_value >().value == 42 );
          TEST_ASSERT( std::get< 0 >( row[ 1 ].template as< std::tuple< example::field_value > >() ).value == 42 );
-         TEST_ASSERT( row[ 1 ].template as< example::wrapped_field >().value == 42 );
+         TEST_ASSERT( row[ 1 ].template as< example::wrapped_field< example::field_value > >().value == 42 );
          TEST_ASSERT( data->second == ( first == 2 ? std::nullopt : std::optional( 7 ) ) );
          TEST_ASSERT( sum->value == ( first == 2 ? 42 : 49 ) );
          TEST_ASSERT( row.template get< example::row_sum >( 1 ).value == sum->value );
@@ -346,8 +374,16 @@ namespace
       TEST_ASSERT( score && score->value == -1 );
       TEST_ASSERT( !missing.as< std::optional< example::score > >() );
       TEST_ASSERT( !connection.execute( "SELECT 1 WHERE FALSE" ).optional< example::score >() );
-      const auto scores = connection.execute( "SELECT ARRAY[NULL, 4]" ).as< std::vector< example::score > >();
+      const auto field = missing.optional< example::nullable_field >();
+      TEST_ASSERT( field && field->value == -3 );
+      TEST_ASSERT( !missing.as< std::optional< example::nullable_field > >() );
+      const auto array = connection.execute( "SELECT ARRAY[NULL, 4]" );
+      const auto scores = array.as< std::vector< example::score > >();
       TEST_ASSERT( scores.size() == 2 && scores[ 0 ].value == -1 && scores[ 1 ].value == 4 );
+      const auto fields = array.as< std::vector< example::nullable_field > >();
+      TEST_ASSERT( fields.size() == 2 && fields[ 0 ].value == -3 && fields[ 1 ].value == 4 );
+      const auto tuples = array.as< std::vector< std::tuple< example::nullable_field > > >();
+      TEST_ASSERT( tuples.size() == fields.size() && std::get< 0 >( tuples[ 0 ] ).value == fields[ 0 ].value );
 
       const auto pair = connection.execute( "SELECT $1::int, $2::int", std::tuple< details >{ details{ { 42 }, 7 } } );
       TEST_ASSERT( std::get< 0 >( pair.tuple< details >() ).first.value == 42 );

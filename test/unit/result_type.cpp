@@ -213,6 +213,24 @@ namespace example
    struct both_conversions
    {};
 
+   struct wrong_null
+   {
+      // Copy-initialization and direct-initialization from short select different constructors.
+      wrong_null( int );
+      explicit wrong_null( short );
+   };
+
+   struct wrapped_wrong_null
+   {
+      static auto from_taopq( wrong_null ) -> wrapped_wrong_null;
+   };
+
+   struct reference_null
+   {};
+
+   struct wrong_null_with_row
+   {};
+
    struct lvalue_only
    {
       int value;
@@ -272,6 +290,11 @@ namespace example
       static auto from_taopq( int ) -> immovable;
    };
 
+   struct nullable_immovable
+   {
+      immovable value;
+   };
+
    struct label
    {
       std::string text;
@@ -324,6 +347,7 @@ template<>
 struct tao::pq::result_traits< example::query_only >
 {
    static constexpr bool self_contained = true;
+   static void null();  // Row conversions handle NULL themselves.
    static auto from( const row& ) -> example::query_only;
    // An rvalue overload alone does not provide COPY support.
    static auto from( table_row&& ) -> example::query_only;
@@ -346,6 +370,36 @@ struct tao::pq::result_traits< example::both_conversions >
 {
    static auto from( const char* ) -> example::both_conversions;
    static auto from( const row& ) -> example::both_conversions;
+};
+
+template<>
+struct tao::pq::result_traits< example::wrong_null >
+{
+   static constexpr bool self_contained = true;
+   static auto from( const char* ) -> example::wrong_null;
+   static auto null() -> short;
+};
+
+template<>
+struct tao::pq::result_traits< example::reference_null >
+{
+   static auto from( const char* ) -> example::reference_null;
+   static auto null() -> const example::reference_null&;
+};
+
+template<>
+struct tao::pq::result_traits< example::wrong_null_with_row >
+{
+   static auto from( const char* ) -> example::wrong_null_with_row;
+   static auto from( const row& ) -> example::wrong_null_with_row;
+   static void null();
+};
+
+template<>
+struct tao::pq::result_traits< example::nullable_immovable >
+{
+   static auto from( const char* ) -> example::nullable_immovable;
+   static auto null() -> example::nullable_immovable;
 };
 
 template<>
@@ -450,6 +504,13 @@ static_assert( check_rejected_result< example::no_arguments >() );
 static_assert( check_rejected_result< example::mutable_argument >() );
 static_assert( check_rejected_result< example::invalid_binding >() );
 static_assert( check_rejected_result< example::wrong_return >() );
+static_assert( std::convertible_to< short, example::wrong_null > );
+static_assert( check_rejected_result< example::wrong_null >() );
+static_assert( check_rejected_result< example::wrapped_wrong_null >() );
+static_assert( check_rejected_result< example::reference_null >() );
+static_assert( check_rejected_result< example::wrong_null_with_row >() );
+static_assert( !tao::pq::result_type< std::tuple< example::wrong_null > > );
+static_assert( !tao::pq::result_type< std::vector< example::wrong_null > > );
 static_assert( check_rejected_result< example::copy_only >() );
 static_assert( check_rejected_result< tao::pq::binary_view >() );
 static_assert( check_rejected_result< example::recursive_conversion >() );
@@ -483,6 +544,8 @@ static_assert( !tao::pq::result_type_direct< example::rvalue_only > );
 static_assert( tao::pq::result_type_direct< example::nullable > );
 static_assert( nullable_result< example::nullable > );
 static_assert( !nullable_result< example::immovable > );
+static_assert( !std::convertible_to< example::nullable_immovable, example::nullable_immovable > );
+static_assert( tao::pq::result_type_direct< example::nullable_immovable > );
 static_assert( tao::pq::result_type_composite< single > );
 static_assert( tao::pq::result_type_composite< std::optional< single > > );
 static_assert( tao::pq::result_type_composite< std::tuple< single > > );

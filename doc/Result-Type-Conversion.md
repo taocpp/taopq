@@ -417,6 +417,7 @@ Never retain references to temporary arguments created during conversion.
 
 If the above custom data type registration via `from_taopq()` is somehow not sufficient, you can specialize the `tao::pq::result_traits` class template.
 For a single field, implement `from( const char* )` to convert a non-null, zero-terminated value.
+To give SQL NULL a value of type `T`, also provide a static `null()` function. Both functions must return exactly `T`.
 A specialization without a `self_contained` member defaults to borrowed.
 If your existing specialization produces independent values, add `static constexpr bool self_contained = true;` to use it for direct conversions on temporary query results, SQL array elements or COPY collections.
 
@@ -435,17 +436,30 @@ struct tao::pq::result_traits< label >
    {
       return { text };
    }
+
+   static auto null() -> label
+   {
+      return { "(unlabelled)" };
+   }
 };
 ```
+
+For SQL NULL, `as< label >()` returns the fallback label.
+`as< std::optional< label > >()` returns an empty optional without calling `result_traits< label >::null()`.
+If you omit `null()`, reading SQL NULL as `label` throws `conversion_error`.
 
 ### Direct and row conversions
 
 `tao::pq::result_traits_size<T>` is the number of columns consumed by `T`. It defaults to one.
 Declare a positive `static constexpr std::size_t size` in the specialization to consume a different number.
 
-* `result_type_direct<T>` accepts a one-column conversion from a `const char*` lvalue. This takes precedence when both forms are available.
+* `result_type_direct<T>` requires a one-column conversion from a `const char*` lvalue. If `result_traits<T>::null()` is callable, it must return exactly `T`.
 * `result_type_composite<T>` accepts a conversion from a row slice of one or more columns when there is no direct conversion.
 * `result_type<T>` accepts either form for ordinary query results. Fields accept either form when the width is one. SQL array elements require a self-contained direct conversion.
+
+The direct `from()` takes precedence when both forms are available.
+A mismatched `null()` return type rejects the conversion at compile time, even for non-null input. There is no fallback to the row overload.
+Row-only conversions handle SQL NULL in `from()` and ignore `null()`.
 
 For direct conversions, taoPQ checks and calls `from()` with a local `const char*` variable.
 This applies to query and COPY fields, SQL array elements and conversions through wrappers such as `std::optional<T>`.
@@ -484,7 +498,10 @@ The slice contains exactly `result_traits_size<T>` columns, numbered from zero.
 The example copies the integer. Do not retain a reference to the slice object after `from()` returns.
 A copy of the slice or a view into a field still borrows the [query result](Result.md#temporary-results-and-borrowing) or [current COPY row](Bulk-Transfer.md#reading-rows).
 
-**Migration.** If your specialization overloads `from()` for lvalue and rvalue pointers, taoPQ now selects the lvalue overload consistently.
+**Migration.** If `null()` returns a reference or another type convertible to `T`, change its return type to `T` and construct the intended value in `null()`.
+Previously, a field and a single-element tuple could select different constructors for the same SQL NULL.
+
+If your specialization overloads `from()` for lvalue and rvalue pointers, taoPQ now selects the lvalue overload consistently.
 Previously, SQL array elements and fields whose traits omit `null()` could select the rvalue overload.
 If it provides both `from( const Row& )` and `from( Row&& )`, taoPQ now selects the const reference overload consistently. Check the converted values if the overloads differ.
 
