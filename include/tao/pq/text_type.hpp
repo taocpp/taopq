@@ -6,6 +6,7 @@
 #define TAO_PQ_TEXT_TYPE_HPP
 
 #include <concepts>
+#include <cstddef>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -26,19 +27,31 @@ namespace tao::pq
 
    namespace internal
    {
+      struct text_buffer_check
+      {
+         std::size_t size;
+         const char* error;
+      };
+
+      template< typename C, std::size_t N >
+      [[nodiscard]] constexpr auto check_text_buffer( C ( &value )[ N ] ) noexcept -> text_buffer_check
+      {
+         const auto* end = std::char_traits< char >::find( value, N, '\0' );
+         if( !end ) {
+            return { 0, "unterminated text buffer" };
+         }
+         // Only mutable buffers may have unused capacity after the terminator.
+         if( std::is_const_v< C > && end != value + N - 1 ) {
+            return { 0, "embedded NUL in text" };
+         }
+         return { static_cast< std::size_t >( end - value ), nullptr };
+      }
+
       template< text_type T >
       [[nodiscard]] constexpr auto text_error( T& value ) noexcept -> const char*
       {
          if constexpr( std::is_array_v< T > ) {
-            constexpr auto size = std::extent_v< T >;
-            const auto* end = std::char_traits< char >::find( value, size, '\0' );
-            if( !end ) {
-               return "unterminated text buffer";
-            }
-            // Only mutable buffers may have unused capacity after the terminator.
-            if( std::is_const_v< T > && end != value + size - 1 ) {
-               return "embedded NUL in text";
-            }
+            return check_text_buffer( value ).error;
          }
          else if constexpr( std::is_pointer_v< T > ) {
             if( !value ) {

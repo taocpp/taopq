@@ -19,7 +19,8 @@ It also blocks allocation during a successful integer conversion to detect eager
 The `parameter_type` unit test checks range constraints, capacity checks before and during traversal, single-pass consumption and rollback after iterator failure.
 The `placeholder` unit test checks compile-time constraints, numbering and range limits. The `parameter` integration test executes generated SQL with repeated positions, multi-row inserts, optional multi-column values and aliased lists.
 The `parameter` test checks that a list passed with `std::move` remains usable during checkout and after execution. It also executes a copy saved by a logging callback.
-The `parameter_traits` test checks that the traits for `binary_parameter` borrow the input, reject implicit conversions and exclude array and typed COPY serialization.
+The `parameter_traits` test checks the pointers and byte counts returned by text parameter validation, including a substring, a partially used buffer, an empty view and a null pointer.
+It also checks that the traits for `binary_parameter` borrow the input, reject implicit conversions and exclude array and typed COPY serialization.
 The `prepared` integration test checks all 256 byte values, dynamic snapshots and the distinction between empty and NULL.
 It also checks that changing and destroying the input after a direct `send()` leaves the pipelined value intact.
 The `log` test checks hexadecimal text and binary byte counts for ordinary and prepared statements.

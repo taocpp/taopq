@@ -202,6 +202,33 @@ namespace
    static_assert( !std::is_constructible_v< parameter_traits< std::string >, std::string_view > );
    static_assert( !std::is_constructible_v< parameter_traits< std::string_view >, std::string > );
 
+   void check_text_parameters()
+   {
+      using tao::pq::internal::check_text_parameter;
+
+      const auto check = []( auto& input, const char* data, const int size ) {
+         const auto value = check_text_parameter( input );
+         TEST_ASSERT( value.data == data && value.size == size );
+      };
+      const std::string text = "1234suffix";
+      const std::string_view prefix( text.data(), 4 );
+      check( text, text.data(), 10 );
+      check( prefix, text.data(), 4 );
+
+      const char literal[] = "1234";
+      char buffer[] = "12\0suffix";
+      const char* pointer = buffer;
+      check( literal, literal, 4 );
+      check( buffer, buffer, 2 );
+      check( pointer, buffer, 2 );
+      pointer = nullptr;
+      check( pointer, nullptr, 0 );
+
+      const std::string_view empty;
+      const auto value = check_text_parameter( empty );
+      TEST_ASSERT( value.data != nullptr && value.size == 0 );
+   }
+
    template< typename T >
    void check_text()
    {
@@ -375,6 +402,7 @@ auto main() -> int
    check_pointer< char* >();
    check_pointer< const char* >();
    check_buffers();
+   check_text_parameters();
    check_text< std::string >();
    check_text< std::string_view >();
    check_storage( "1234" );

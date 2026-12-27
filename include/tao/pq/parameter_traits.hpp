@@ -272,6 +272,39 @@ namespace tao::pq
       }
    };
 
+   namespace internal
+   {
+      struct checked_text_parameter
+      {
+         const char* data;
+         int size;
+      };
+
+      template< text_type T >
+      [[nodiscard]] constexpr auto check_text_parameter( T& value ) -> checked_text_parameter
+      {
+         if constexpr( std::is_array_v< T > ) {
+            const auto buffer = check_text_buffer( value );
+            if( buffer.error ) {
+               throw std::invalid_argument( buffer.error );
+            }
+            return { value, checked_parameter_length( buffer.size ) };
+         }
+         else if constexpr( std::is_pointer_v< T > ) {
+            // A null parameter pointer denotes SQL NULL.
+            return { value, value ? checked_parameter_length( std::char_traits< char >::length( value ) ) : 0 };
+         }
+         else {
+            if( text_error( value ) ) {
+               throw std::invalid_argument( "zero byte in text parameter" );
+            }
+            // A default-constructed view represents empty text, even when data() is null.
+            return { value.empty() ? "" : value.data(), checked_parameter_length( value.size() ) };
+         }
+      }
+
+   }  // namespace internal
+
    template< internal::character_pointer P >
    struct parameter_traits< P >
       : internal::char_pointer_helper
@@ -280,21 +313,8 @@ namespace tao::pq
       template< text_type T >
          requires internal::character_pointer< std::decay_t< T > >
       explicit parameter_traits( T&& input )
-         : internal::char_pointer_helper( input )
-      {
-         using U = std::remove_reference_t< T >;
-         if constexpr( std::is_bounded_array_v< U > ) {
-            internal::check_text( input );
-            // The terminator leaves at most N - 1 bytes of text.
-            if constexpr( std::in_range< int >( std::extent_v< U > - 1 ) ) {
-               return;
-            }
-         }
-         // libpq stores the result of strlen() in an int for text parameters.
-         if( m_p ) {
-            static_cast< void >( internal::checked_parameter_length( std::char_traits< char >::length( m_p ) ) );
-         }
-      }
+         : internal::char_pointer_helper( internal::check_text_parameter( input ).data )
+      {}
 
       template< std::size_t I >
       void element( std::string& data ) const
@@ -329,10 +349,7 @@ namespace tao::pq
 
       [[nodiscard]] static auto checked( const T& v ) -> const T&
       {
-         if( v.find( '\0' ) != std::string_view::npos ) {
-            throw std::invalid_argument( "zero byte in text parameter" );
-         }
-         static_cast< void >( internal::checked_parameter_length( v.size() ) );
+         static_cast< void >( internal::check_text_parameter( v ) );
          // The constructor borrows the caller's string or immediately copies the view.
          return v;  // NOLINT(bugprone-return-const-ref-from-parameter)
       }
