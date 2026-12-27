@@ -120,10 +120,33 @@ namespace
       TEST_ASSERT( pool->execute( "SELECT 42" ).as< int >() == 42 && initialized == 3 );
    }
 
+   struct reset_poller
+   {
+      const bool& resetting;
+
+      explicit reset_poller( const bool& active ) noexcept
+         : resetting( active )
+      {}
+
+      reset_poller( const reset_poller& other )
+         : resetting( other.resetting )
+      {
+         if( resetting ) {
+            throw std::domain_error( "copying polling callback during reset" );
+         }
+      }
+
+      auto operator()( int, bool, int ) const -> poll::status
+      {
+         TEST_FAILED;
+      }
+   };
+
    void check_failures( const std::string& info, const bool async )
    {
       enum class failure
       {
+         poll_copy,
          initialization,
          validation,
          retained,
@@ -131,8 +154,9 @@ namespace
          encoding,
          reject_sql
       };
-      for( const auto mode : { failure::initialization, failure::validation, failure::retained, failure::blocking, failure::encoding, failure::reject_sql } ) {
+      for( const auto mode : { failure::poll_copy, failure::initialization, failure::validation, failure::retained, failure::blocking, failure::encoding, failure::reject_sql } ) {
          int calls = 0;
+         bool resetting = false;
          std::shared_ptr< connection > retained;
          connection_pool_options options;
          options.reset = session_reset::discard_all;
@@ -159,11 +183,16 @@ namespace
          };
          const auto pool = connection_pool::create( info, std::move( options ) );
          const auto pid = pool->connection()->backend_pid();
+         if( mode == failure::poll_copy ) {
+            pool->set_poll_callback( reset_poller( resetting ) );
+         }
          std::string events;
          const auto logger = std::make_shared< tao::pq::log >();
          logger->connection_pool.reset.before = [ & ]( const auto& p, const connection& c ) {
             TEST_ASSERT( p.statistics().processing == 1 );
             events += 'R';
+            // Let the checkout snapshot succeed and fail the copy into the selected session.
+            resetting = true;
             if( mode == failure::reject_sql ) {
                // Introduce a transaction after the reuse check to force PostgreSQL to reject DISCARD ALL.
                auto* raw = const_cast< PGconn* >( c.underlying_raw_ptr() );
@@ -179,7 +208,7 @@ namespace
          };
          pool->set_log_handler( logger );
          const auto checkout = [ & ] { return borrow( *pool, async ); };
-         if( mode == failure::initialization ) {
+         if( mode == failure::poll_copy || mode == failure::initialization ) {
             reject< std::domain_error >( checkout );
          }
          else if( mode == failure::reject_sql ) {
@@ -191,6 +220,7 @@ namespace
          TEST_ASSERT( events == "RDF" && pool->statistics().total() == 0 );
          TEST_ASSERT( !retained || !retained->is_open() );
          pool->reset_log_handler();
+         pool->reset_poll_callback();
          TEST_ASSERT( pool->connection()->backend_pid() != pid );
       }
    }

@@ -173,7 +173,7 @@ On reuse, `connection()`, `connection_start()` and implicit checkouts such as `p
 4. Check ownership and validate again, clear initializer callbacks and apply checkout defaults before delivering the connection. SQL and callbacks run outside the pool mutex.
 
 A reset failure discards the candidate, releases capacity and propagates the exception without trying another session.
-This includes SQL errors, transport errors, synchronous [polling timeouts](Timeouts.md#client-side-waits) and initializer exceptions.
+This includes failures while copying the polling callback to the selected connection, SQL errors, transport errors, synchronous [polling timeouts](Timeouts.md#client-side-waits) and initializer exceptions.
 An unexpected command response, retained owner or failed post-reset check raises a `tao::pq::error` or subclass.
 The [logging callbacks](#pool-lifecycle-events) distinguish failure from abandonment. The pool cannot undo previously committed work.
 
@@ -239,8 +239,8 @@ auto tao::pq::connection_pool::add_connection() -> bool;
 Borrowing a second connection while holding the first can open another session, subject to the [connection limits](#connection-limits).
 
 Each checkout copies the pool timeout and polling callback and shares the current logger before removing an idle entry or reserving capacity.
-If copying the callback throws, the pool keeps its idle entries and the exception propagates.
-Creation and session reset use the captured defaults for initialization. The borrower receives the same defaults even if the initializer changed them on the connection or the pool settings changed during checkout.
+If copying the callback into this initial snapshot throws, the pool keeps its idle entries and the exception propagates.
+Creation and [session reset](#resetting-sessions-on-checkout) use the captured defaults for initialization. The borrower receives the same defaults even if the initializer changed them on the connection or the pool settings changed during checkout.
 
 ### Checkout with a deadline
 
@@ -264,7 +264,7 @@ A valid idle connection under `preserve` still requires no database round trip. 
   If a final callback consumes the remaining time after attachment, checkout throws and releases the healthy connection through the normal return path.
 * A deadline cannot interrupt blocking work in libpq or application callbacks. The pool checks the time again after initialization and before returning.
 
-Use [nonblocking checkout](#nonblocking-checkout) for caller-managed socket waits. The no-argument `connection()`, `try_borrow()` and `add_connection()` retain their existing behaviour.
+Use [nonblocking checkout](#nonblocking-checkout) for caller-managed socket waits.
 Code taking the address of the overloaded `connection` member needs a target member function pointer type or a lambda.
 
 ### Nonblocking checkout
@@ -673,7 +673,7 @@ A missing name raises `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`). 
 
 For a replayable unit of work, [`pool->retry_transaction()`](Transaction.md#retrying-transactions) borrows a connection for each attempt and releases it before the retry callback.
 With a [retry deadline](Transaction.md#one-deadline-across-attempts), every attempt passes the same time point to [checkout](#checkout-with-a-deadline). Time spent in the retry callback counts even while no connection is borrowed.
-The next attempt can use a different session. Pool exhaustion, reset errors, initialization errors and validation failures propagate without retry.
+The next attempt can use a different session. The usual [validation rules](#custom-validation) apply. If checkout throws, `retry_transaction()` propagates the exception without retrying.
 
 ## Cleanup
 

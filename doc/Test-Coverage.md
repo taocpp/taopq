@@ -93,6 +93,7 @@ The `connection_pool` and `connection_pool_attempt` tests disable libpq's nonblo
 The `session_reset` integration test checks that default idle checkout sends no SQL and that opt-in reset reuses the backend while removing session state and restoring the initializer.
 It injects a native `BEGIN` after validation to force reset rejection and substitutes a blocked response after `DISCARD ALL` to test timeout, abandonment, callback lifetime and concurrent progress.
 It changes pool defaults during reset and checks that the borrower receives the original settings.
+It also makes the polling callback throw on copy after reset begins. For both synchronous and nonblocking checkout, it checks that the pool discards the session, reports reset failure and can lend a replacement.
 It checks that recursive access from the initializer or a reset logger fails and that abandoning a pending reset between polls releases the slot.
 One case uses a second connection to terminate its own blocked test backend. The `pool_allocation` test injects failure during synchronous and nonblocking reset submission.
 

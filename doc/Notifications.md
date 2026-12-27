@@ -58,7 +58,7 @@ taoPQ copies each notice while libpq processes input and delivers the batch in o
 This can happen during polling, result retrieval, COPY, pipeline processing or commit. There is no separate queue to drain or guaranteed association with a particular result.
 
 For each notice taoPQ selects the handler, calls `log->connection.notice` if installed, then calls the selected handler.
-Registration changes affect the next notice. If both listeners are removed, remaining notices already captured in that batch go to standard error.
+Handler changes affect the next notice. If the handler unregisters itself and no notice logger is installed, remaining notices already captured in that batch go to standard error.
 The [same connection restrictions](#using-a-connection-during-notification-delivery) as for notification handlers apply.
 Keep active objects and borrowed buffers alive and unchanged through the operation. Use another connection for SQL in a callback.
 

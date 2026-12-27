@@ -331,7 +331,8 @@ A final polling timeout closes the connection and normally throws `tao::pq::time
 ## Interrupted synchronous operations
 
 After successfully submitting a command, `execute()`, `prepare()`, `describe()` and `deallocate()` take responsibility for reading its complete response.
-If the wait throws or the response cannot be fully consumed, taoPQ closes the connection and propagates the original exception.
+If the wait throws or the response cannot be fully consumed, taoPQ closes the connection and normally propagates the original exception.
+If taoPQ has already received a server error with a valid SQLSTATE for that response, it preserves the server error and its diagnostics despite a subsequent [transport failure](Error-Handling.md#transport-failures).
 This applies to `execute()` through a pool, a connection, a transaction or a savepoint. Any surrounding transaction loses its connection and the pool discards the checkout.
 
 A failure before submission, such as a parameter conversion exception, leaves any earlier pending command alone.

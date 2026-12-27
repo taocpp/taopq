@@ -534,7 +534,7 @@ If taoPQ has already received a server error with a valid SQLSTATE for the respo
 libpq can defer a write error to receive a more informative server response. Continue reading results after a successful flush. taoPQ does not issue extra reads to search for diagnostics after an explicit I/O failure.
 
 Check `is_open()` before attempting recovery. A complete SQL error response can leave the connection usable. Check the transaction status to determine whether rollback is needed.
-Failures from the default operating-system polling function still raise `network_error`. Application polling exceptions and [commit outcomes](#taopqtransaction_outcome_unknown) retain their existing handling.
+Failures from the default operating-system polling function raise `network_error`. See [custom polling exceptions](#application-exceptions) and [commit outcomes](#taopqtransaction_outcome_unknown).
 
 ## Other Exceptions
 

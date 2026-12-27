@@ -74,7 +74,9 @@ If the absolute deadline expires during a submission's `before` callback, taoPQ 
 
 `log->connection.is_busy.before` receives the connection just before each `PQisBusy` call, including checks while waiting for a query result. `is_busy.result` receives the connection and the raw integer returned by libpq. Zero means the next native result retrieval would not block. See [Checking Status](Session.md#checking-status) for the distinction between readiness and a pending result.
 
-The following `.before` callbacks on `log->connection` run just before the corresponding libpq call. Each receives a `const tao::pq::connection&` first. The matching `.result` callback receives the connection and the integer returned by libpq, including a zero on failure. When taoPQ rejects an operation before calling libpq, neither callback runs.
+The following `.before` callbacks on `log->connection` run just before the corresponding libpq call. Each receives a `const tao::pq::connection&` first.
+The matching `.result` callback receives the connection and the integer returned by libpq, including a zero on failure.
+Neither callback runs if the initial checks reject the operation.
 
 | Operation | libpq call | Additional arguments |
 | --- | --- | --- |
@@ -97,7 +99,10 @@ When a pending response prevents query submission, prepared statement management
 `connection.flush.result` receives the native `PQflush` status. A status of `0` means the output buffer is empty, `1` means output remains and `-1` indicates failure.
 On a native I/O failure, `flush.result` receives `-1` or `consume_input.result` receives `0` before `connection.invalidated` runs. Repeated cleanup does not emit another invalidation.
 
-A successful `send_prepare.result`, `send_describe_prepared.result`, `send_close_prepared.result` or `cancel.result` means libpq sent the request. The server's response arrives separately through `get_result.result`. Executing a prepared statement triggers `send_query_prepared`.
+A successful `send_prepare.result`, `send_describe_prepared.result` or `send_close_prepared.result` means libpq sent the request. The server's response arrives separately through `get_result.result`. Executing a prepared statement triggers `send_query_prepared`.
+
+A successful `cancel.result` confirms only that libpq dispatched the [cancellation request](Cancellation.md#query-cancellation).
+`get_result.result` reports the original command's response. The command can still succeed.
 
 The SQL text and prepared names passed to `.before` callbacks are borrowed. Copy them into a `std::string` to retain them.
 Leave [borrowed statement storage](Statement.md#statement-types) unchanged, even if the callback has a mutable reference to it.
