@@ -237,7 +237,9 @@ namespace tao::pq
    struct parameter_traits< T >
       : internal::to_chars_helper
    {
-      using internal::to_chars_helper::to_chars_helper;
+      explicit constexpr parameter_traits( const std::same_as< T > auto v ) noexcept
+         : internal::to_chars_helper( v )
+      {}
    };
 
    template<>

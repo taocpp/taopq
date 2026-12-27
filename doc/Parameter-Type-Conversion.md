@@ -32,6 +32,11 @@ An engaged optional passes its contained value, even when that value is empty.
 
 These distinctions also apply to prepared statements, dynamic parameters, array elements and `COPY` via `table_writer::insert()`.
 
+To send arrays with SQL NULL elements, keep PostgreSQL's [`array_nulls`➚](https://www.postgresql.org/docs/current/runtime-config-compatible.html#GUC-ARRAY-NULLS) set to `on` (the default).
+With `array_nulls` set to `off`, PostgreSQL treats the unquoted `NULL` marker as element text.
+For example, a `text[]` receives the string `"NULL"`, while an `integer[]` rejects the input.
+This setting does not affect a SQL NULL sent for the entire array.
+
 ## Fundamental Types
 
 * Booleans
@@ -74,6 +79,9 @@ These distinctions also apply to prepared statements, dynamic parameters, array 
 
 A plain `char` represents one character in a single UTF-8 byte. Values outside `0x01` through `0x7f` throw `std::invalid_argument` before sending data.
 For a multibyte character, pass its complete UTF-8 representation as a string or string view. Use `signed char` or `unsigned char` for integers.
+
+If you construct `parameter_traits<T>` directly for a signed or unsigned integer type, the argument must have type `T` after removing cv-qualifiers and references.
+Ordinary binding selects the matching specialization automatically.
 
 ## Object identifier parameters
 
@@ -182,6 +190,8 @@ conn->execute( "SELECT $1", input );                              // Throws std:
 ```
 
 ## Array parameter types
+
+For arrays with SQL NULL elements, check the [`array_nulls` requirement](#null).
 
 Array parameters use the same traits for scalar elements as for individual values. For example, `std::array<const int, 2>` and `std::span<const int, 2>` both use the traits for `int`.
 If a container represents one scalar, [disable its array classification](#using-a-container-as-a-scalar) before registering the conversion.

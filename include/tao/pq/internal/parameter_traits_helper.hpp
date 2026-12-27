@@ -5,7 +5,6 @@
 #ifndef TAO_PQ_INTERNAL_PARAMETER_TRAITS_HELPER_HPP
 #define TAO_PQ_INTERNAL_PARAMETER_TRAITS_HELPER_HPP
 
-#include <algorithm>
 #include <cassert>
 #include <charconv>
 #include <cstddef>
@@ -15,9 +14,9 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <type_traits>
 #include <utility>
 
+#include <tao/pq/internal/integer_type.hpp>
 #include <tao/pq/oid.hpp>
 
 namespace tao::pq::internal
@@ -141,7 +140,8 @@ namespace tao::pq::internal
    struct buffer_helper
    {
    protected:
-      char m_buffer[ Size ];
+      // Copies and moves include the unused tail of the buffer.
+      char m_buffer[ Size ]{};
 
    public:
       static constexpr std::size_t columns = 1;
@@ -187,15 +187,14 @@ namespace tao::pq::internal
    struct to_chars_helper
       : buffer_helper<>
    {
-      explicit constexpr to_chars_helper( const auto v ) noexcept
+      template< integer_type T >
+      explicit constexpr to_chars_helper( const T v ) noexcept
       {
-         const auto [ ptr, ec ] = std::to_chars( std::begin( m_buffer ), std::end( m_buffer ), v );
+         // Allow one more digit than digits10, a possible minus sign and the terminator.
+         static_assert( std::numeric_limits< T >::digits10 + 3 <= sizeof( m_buffer ) );
+         const auto [ ptr, ec ] = std::to_chars( std::begin( m_buffer ), std::end( m_buffer ) - 1, v );
          assert( ec == std::errc() );
          *ptr = '\0';
-         if( std::is_constant_evaluated() ) {
-            // A constexpr object cannot contain uninitialized buffer elements.
-            std::fill( ptr + 1, std::end( m_buffer ), '\0' );
-         }
       }
    };
 

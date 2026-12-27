@@ -173,6 +173,10 @@ Loggers that print text parameters and count bytes for binary parameters now pri
 
 ### Trait and buffer changes
 
+Direct construction of [integer parameter traits](Parameter-Type-Conversion.md#fundamental-types) now requires the matching integer type.
+For example, change `parameter_traits<unsigned>(42)` to `parameter_traits<unsigned>(42u)`.
+Previously the constructor formatted the argument in its original type, even when it differed from the specialization.
+
 Floating-point parameter constructors can throw. [SQL parameter constraints](Parameter-Type-Conversion.md#array-and-copy-serialization) accept SQL-only specializations and check every column accessor.
 Check typed COPY separately. Pass the size explicitly when [writing a mutable character array](Large-Object.md#writing-data-to-a-large-object) as a binary buffer.
 

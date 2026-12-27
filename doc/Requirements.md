@@ -45,6 +45,7 @@ Applications can choose their own warning options.
 * We require libpq 17 or newer at build time and at runtime. All builds support [chunked results➚](https://www.postgresql.org/docs/17/libpq-single-row-mode.html), single-row mode and pipelines.
 * This minimum applies to the client library. Chunk mode works with older PostgreSQL servers over protocol version 3.
 * Both the database and the client connection must use [UTF-8](#text-encoding).
+* To send [arrays with SQL NULL elements](Parameter-Type-Conversion.md#null), keep `array_nulls` set to `on` (the default).
 * For [chrono result conversions](Chrono.md), use ISO date and timestamp output and `IntervalStyle = postgres` for intervals.
 * We expect the database to send `BYTEA` data in [`bytea` hex format➚](https://www.postgresql.org/docs/current/datatype-binary.html).
 * We expect the database connection to use [protocol version 3➚](https://www.postgresql.org/docs/current/protocol.html).

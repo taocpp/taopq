@@ -18,6 +18,7 @@
 #include <vector>
 
 #include <tao/pq/binary.hpp>
+#include <tao/pq/internal/parameter_traits_helper.hpp>
 #include <tao/pq/is_array.hpp>
 #include <tao/pq/parameter_traits.hpp>
 #include <tao/pq/parameter_traits_array.hpp>
@@ -39,6 +40,16 @@ namespace
    static_assert( check_leaf< std::string, oid::invalid, false >() );
    static_assert( check_leaf< std::string_view, oid::invalid, true >() );
    static_assert( check_leaf< oid, oid::oid, true >() );
+
+   // A memberwise copy includes every byte after the terminator.
+   consteval auto check_buffer_copy() -> bool
+   {
+      tao::pq::internal::buffer_helper< 4 > buffer;
+      const auto copy = buffer;
+      return copy.value< 0 >()[ 3 ] == '\0';
+   }
+
+   static_assert( check_buffer_copy() );
 
    void check_null()
    {
@@ -72,6 +83,10 @@ namespace
       check_invalid_text( '\x80' );
       check_invalid_text( '\xff' );
    }
+
+   static_assert( !std::is_constructible_v< parameter_traits< int >, double > );
+   static_assert( !std::is_constructible_v< parameter_traits< int >, std::string > );
+   static_assert( !std::is_constructible_v< parameter_traits< unsigned >, int > );
 
    template< typename T >
    void check_integer()
