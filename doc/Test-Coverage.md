@@ -20,8 +20,9 @@ The `parameter` test changes input lists during pool checkout, conversion and lo
 
 ## Result conversions
 
-The `result_traits` and `strtox` unit tests check [conversion diagnostics](Result-Type-Conversion.md#conversion-errors), including numeric failure reasons, array positions and truncated value previews.
-The [result integration test](../test/integration/result.cpp) checks structured field positions in aggregates, slices and COPY rows, the original source location and propagation of exceptions from custom converters.
+The [result traits unit test](../test/unit/result_traits.cpp) checks [conversion diagnostics](Result-Type-Conversion.md#conversion-errors), including numeric failure reasons, array positions and truncated value previews.
+The [floating-point unit test](../test/unit/floating_point.cpp) checks parsing and rounding near the smallest normal and subnormal values.
+The [result integration test](../test/integration/result.cpp) checks structured field positions in aggregates, slices and COPY rows, the original source location and preservation of diagnostics supplied by custom converters.
 It also checks that diagnostics outlive the result and still identify the original field when an array element converter reassigns the caller's row view.
 
 ## Cancellation and callbacks

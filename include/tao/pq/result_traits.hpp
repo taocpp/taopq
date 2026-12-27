@@ -54,8 +54,10 @@ namespace tao::pq
       template< typename T >
       struct builtin_result;
 
+      // Inheritance opts direct conversions into deferred diagnostics. Wrappers
+      // can also inherit builtin_result when they only support row conversion.
       template< typename T >
-      concept has_builtin_result_parser = std::is_base_of_v< builtin_result< T >, result_traits< T > >;
+      concept uses_builtin_result = std::is_base_of_v< builtin_result< T >, result_traits< T > >;
 
       struct result_parser
       {
@@ -63,7 +65,7 @@ namespace tao::pq
          template< typename T >
          [[nodiscard]] static constexpr auto convert( const char* value ) -> T
          {
-            if constexpr( has_builtin_result_parser< T > ) {
+            if constexpr( uses_builtin_result< T > ) {
                return result_traits< T >::parse( value );
             }
             else {
@@ -79,8 +81,6 @@ namespace tao::pq
       template< typename T >
       struct builtin_result
       {
-         static constexpr bool self_contained = true;
-
          [[nodiscard]] static constexpr auto from( const char* value ) -> T
          {
             try {
@@ -169,6 +169,8 @@ namespace tao::pq
    struct result_traits< bool >
       : internal::builtin_result< bool >
    {
+      static constexpr bool self_contained = true;
+
    private:
       friend struct internal::result_parser;
       [[nodiscard]] static auto parse( const char* value ) -> bool;
@@ -178,6 +180,8 @@ namespace tao::pq
    struct result_traits< char >
       : internal::builtin_result< char >
    {
+      static constexpr bool self_contained = true;
+
    private:
       friend struct internal::result_parser;
       [[nodiscard]] static auto parse( const char* value ) -> char;
@@ -187,6 +191,8 @@ namespace tao::pq
    struct result_traits< T >
       : internal::builtin_result< T >
    {
+      static constexpr bool self_contained = true;
+
    private:
       friend struct internal::result_parser;
 
@@ -200,6 +206,8 @@ namespace tao::pq
    struct result_traits< oid >
       : internal::builtin_result< oid >
    {
+      static constexpr bool self_contained = true;
+
    private:
       friend struct internal::result_parser;
 
@@ -213,6 +221,8 @@ namespace tao::pq
    struct result_traits< float >
       : internal::builtin_result< float >
    {
+      static constexpr bool self_contained = true;
+
    private:
       friend struct internal::result_parser;
       [[nodiscard]] static auto parse( const char* value ) -> float;
@@ -222,6 +232,8 @@ namespace tao::pq
    struct result_traits< double >
       : internal::builtin_result< double >
    {
+      static constexpr bool self_contained = true;
+
    private:
       friend struct internal::result_parser;
       [[nodiscard]] static auto parse( const char* value ) -> double;
@@ -231,6 +243,8 @@ namespace tao::pq
    struct result_traits< long double >
       : internal::builtin_result< long double >
    {
+      static constexpr bool self_contained = true;
+
    private:
       friend struct internal::result_parser;
       [[nodiscard]] static auto parse( const char* value ) -> long double;
@@ -251,6 +265,8 @@ namespace tao::pq
    struct result_traits< binary >
       : internal::builtin_result< binary >
    {
+      static constexpr bool self_contained = true;
+
    private:
       friend struct internal::result_parser;
       [[nodiscard]] static auto parse( const char* value ) -> binary;

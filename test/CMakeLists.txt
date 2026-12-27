@@ -67,7 +67,6 @@ taopq_add_tests(unit
   result_type
   row_header
   sqlstate
-  strtox
   table_field_header
   table_reader_header
   table_row_header

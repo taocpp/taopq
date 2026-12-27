@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <climits>
 #include <cstddef>
 #include <cstring>
@@ -48,6 +49,7 @@ namespace tao::pq::internal
    {
       std::string text;
       if( diagnostics.row ) {
+         assert( diagnostics.column && diagnostics.column_name );
          text = std::format( "row {}, column {} ({}): ", *diagnostics.row, *diagnostics.column, diagnostic_text( *diagnostics.column_name ) );
       }
       else if( diagnostics.column ) {

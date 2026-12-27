@@ -183,6 +183,8 @@ namespace tao::pq
    struct result_traits< T >
       : internal::builtin_result< T >
    {
+      static constexpr bool self_contained = true;
+
    private:
       friend struct internal::result_parser;
 

@@ -143,8 +143,30 @@ namespace
       }
    }
 
+   template< typename T >
+   void check_floating_point_diagnostics( const std::string_view type )
+   {
+      const auto check = [ type ]( const char* input, const std::string_view reason ) {
+         const auto message = failure< T >( input );
+         TEST_ASSERT( message.contains( type ) && message.contains( input ) && message.ends_with( reason ) );
+      };
+      for( const auto* input : { "", " ", "+", "-", " 1" } ) {
+         check( input, "invalid number" );
+      }
+      check( "1 ", "trailing characters" );
+      check( "1e-45x", "trailing characters" );
+      check( "0x", "unexpected hexadecimal prefix" );
+      for( const auto* input : { "1e10000", "-1e10000", "1e-10000", "-1e-10000" } ) {
+         check( input, "number out of range" );
+      }
+   }
+
    void check_diagnostics()
    {
+      check_floating_point_diagnostics< float >( "float" );
+      check_floating_point_diagnostics< double >( "double" );
+      check_floating_point_diagnostics< long double >( "long double" );
+
       TEST_ASSERT( failure< int >( "" ) == "cannot convert '' to int: invalid number" );
       TEST_ASSERT( failure< int >( "12x" ) == "cannot convert '12x' to int: trailing characters" );
       TEST_ASSERT( failure< int >( "999999999999999999999" ).ends_with( "number out of range" ) );

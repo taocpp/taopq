@@ -92,7 +92,7 @@ namespace tao::pq
             }
          }
          // Only the built-in optional conversion can be replaced by moving the text.
-         constexpr bool builtin_optional_string = std::same_as< T, std::optional< std::string > > && has_builtin_result_parser< T >;
+         constexpr bool builtin_optional_string = std::same_as< T, std::optional< std::string > > && uses_builtin_result< T >;
          if constexpr( std::same_as< T, std::string > || builtin_optional_string ) {
             return input;
          }
@@ -158,6 +158,8 @@ namespace tao::pq
    struct result_traits< T >
       : internal::builtin_result< T >
    {
+      static constexpr bool self_contained = true;
+
       static auto from( const char* value ) -> T
       {
          return internal::builtin_result< T >::from( value );

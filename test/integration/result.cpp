@@ -67,7 +67,9 @@ namespace example
          if( input == "delegate" ) {
             (void)tao::pq::result_traits< int >::from( input.c_str() );
          }
-         throw tao::pq::conversion_error( "custom conversion" );
+         tao::pq::conversion_error error( "custom conversion" );
+         error.diagnostics = { .row = 4, .column = 2, .column_name = "source", .array_indices = { 3, 1 } };
+         throw error;
       }
    };
 
@@ -197,16 +199,27 @@ namespace
       };
       const auto failure = check_conversion( read_counts, { .row = 0, .column = 1, .column_name = "counts", .array_indices = { 1, 0 } } );
       TEST_ASSERT( std::string_view( failure.what() ) == "row 0, column 1 ('counts'): array element [1][0]: cannot convert '3x' to int: trailing characters" );
-      TEST_ASSERT( std::string_view( failure.location().file_name() ).ends_with( "from_chars.hpp" ) );
+
+      const auto origin = check_conversion( [] { return tao::pq::result_traits< int >::from( "3x" ); }, {} ).location();
+      TEST_ASSERT( origin.line() != 0 );
+      TEST_ASSERT( std::string_view( failure.location().file_name() ) == origin.file_name() );
+      TEST_ASSERT( failure.location().line() == origin.line() );
+
       auto snapshot = failure.diagnostics;
       snapshot.column_name.reset();
       snapshot.array_indices.clear();
       TEST_ASSERT( failure.diagnostics.column_name == "counts" && failure.diagnostics.array_indices.size() == 2 );
 
+      using checked_array = std::vector< example::checked >;
+      const auto inputs = connection.execute( "SELECT $1 AS delegated, $2 AS custom", "{delegate}", "{custom}" );
+
       // The public from() inside user code already produced a complete exception.
-      const auto delegated = connection.execute( "SELECT $1 AS input", "{delegate}" );
-      const auto nested = check_conversion( [ & ] { return delegated.as< std::vector< example::checked > >(); }, {} );
+      const auto nested = check_conversion( [ & ] { return inputs[ 0 ][ 0 ].as< checked_array >(); }, {} );
       TEST_ASSERT( std::string_view( nested.what() ).contains( "invalid number" ) );
+
+      // Neither the array nor the field may overwrite the application's coordinates.
+      const auto supplied = check_conversion( [ & ] { return inputs[ 0 ][ 1 ].as< checked_array >(); }, { .row = 4, .column = 2, .column_name = "source", .array_indices = { 3, 1 } } );
+      TEST_ASSERT( std::string_view( supplied.what() ) == "custom conversion" );
 
       tao::pq::table_reader reader( connection.direct(), "COPY (SELECT NULL, '{{1,2},{3x,4}}') TO STDOUT" );
       TEST_ASSERT( reader.get_row() );
