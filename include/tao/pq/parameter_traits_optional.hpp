@@ -12,6 +12,7 @@
 #include <utility>
 
 #include <tao/pq/is_array.hpp>
+#include <tao/pq/null.hpp>
 #include <tao/pq/oid.hpp>
 #include <tao/pq/parameter_traits.hpp>
 
@@ -19,90 +20,100 @@ template< tao::pq::internal::parameter_component T >
 struct tao::pq::parameter_traits< std::optional< T > >
 {
 private:
-   using U = parameter_traits< std::decay_t< T > >;
-   std::optional< U > m_forwarder;
+   using traits_t = parameter_traits< std::decay_t< T > >;
+
+   std::optional< traits_t > m_traits;
 
 public:
-   explicit constexpr parameter_traits( std::optional< T >& v ) noexcept( std::is_nothrow_constructible_v< U, T& > )
-      requires( internal::has_character_buffer< T > && parameter_type_direct< T& > )
-      : m_forwarder( v ? std::optional< U >( std::in_place, *v ) : std::nullopt )
-   {}
+   static constexpr std::size_t columns = traits_t::columns;
+   static constexpr bool self_contained = traits_t::self_contained;
 
-   explicit constexpr parameter_traits( const std::optional< T >& v ) noexcept( std::is_nothrow_constructible_v< U, const T& > )
+   explicit constexpr parameter_traits( const std::optional< T >& v ) noexcept( noexcept( traits_t( *v ) ) )
       requires parameter_type_direct< const T& >
-      : m_forwarder( v ? std::optional< U >( std::in_place, *v ) : std::nullopt )
-   {}
+   {
+      if( v ) {
+         m_traits.emplace( *v );
+      }
+   }
 
-   explicit constexpr parameter_traits( std::optional< T >&& v ) noexcept( std::is_nothrow_constructible_v< U, T&& > )
+   // Adding const to an owning optional would also make its character buffers const.
+   explicit constexpr parameter_traits( std::optional< T >& v ) noexcept( noexcept( traits_t( *v ) ) )
+      requires( internal::has_character_buffer< T > && parameter_type_direct< T& > )
+   {
+      if( v ) {
+         m_traits.emplace( *v );
+      }
+   }
+
+   explicit constexpr parameter_traits( std::optional< T >&& v ) noexcept( noexcept( traits_t( *std::move( v ) ) ) )
       requires parameter_type_direct< T >
-      : m_forwarder( v ? std::optional< U >( std::in_place, *std::move( v ) ) : std::nullopt )
-   {}
-
-   static constexpr std::size_t columns = U::columns;
-   static constexpr bool self_contained = U::self_contained;
-
-   // Only instance-dependent metadata falls back to the defaults for pq::null.
-   template< std::size_t I >
-      requires internal::has_static_type< U, I >
-   [[nodiscard]] static constexpr auto type() noexcept( noexcept( U::template type< I >() ) ) -> oid
    {
-      return U::template type< I >();
+      if( v ) {
+         m_traits.emplace( *std::move( v ) );
+      }
    }
 
    template< std::size_t I >
-      requires( !internal::has_static_type< U, I > )
-   [[nodiscard]] constexpr auto type() const noexcept( noexcept( m_forwarder->template type< I >() ) ) -> oid
+      requires internal::has_static_type< traits_t, I >
+   [[nodiscard]] static constexpr auto type() noexcept( noexcept( traits_t::template type< I >() ) ) -> oid
    {
-      return m_forwarder ? m_forwarder->template type< I >() : oid::invalid;
+      return traits_t::template type< I >();
    }
 
    template< std::size_t I >
-   [[nodiscard]] constexpr auto value() const noexcept( noexcept( m_forwarder ? m_forwarder->template value< I >() : nullptr ) ) -> const char*
+      requires( !internal::has_static_type< traits_t, I > )
+   [[nodiscard]] constexpr auto type() const noexcept( noexcept( m_traits->template type< I >() ) ) -> oid
    {
-      return m_forwarder ? m_forwarder->template value< I >() : nullptr;
+      return m_traits ? m_traits->template type< I >() : oid::invalid;
    }
 
    template< std::size_t I >
-   [[nodiscard]] constexpr auto length() const noexcept( noexcept( m_forwarder ? m_forwarder->template length< I >() : 0 ) ) -> int
+   [[nodiscard]] constexpr auto value() const noexcept( noexcept( m_traits->template value< I >() ) ) -> const char*
    {
-      return m_forwarder ? m_forwarder->template length< I >() : 0;
+      return m_traits ? m_traits->template value< I >() : nullptr;
    }
 
    template< std::size_t I >
-      requires internal::has_static_format< U, I >
-   [[nodiscard]] static constexpr auto format() noexcept( noexcept( U::template format< I >() ) ) -> int
+   [[nodiscard]] constexpr auto length() const noexcept( noexcept( m_traits->template length< I >() ) ) -> int
    {
-      return U::template format< I >();
+      return m_traits ? m_traits->template length< I >() : 0;
    }
 
    template< std::size_t I >
-      requires( !internal::has_static_format< U, I > )
-   [[nodiscard]] constexpr auto format() const noexcept( noexcept( m_forwarder->template format< I >() ) ) -> int
+      requires internal::has_static_format< traits_t, I >
+   [[nodiscard]] static constexpr auto format() noexcept( noexcept( traits_t::template format< I >() ) ) -> int
    {
-      return m_forwarder ? m_forwarder->template format< I >() : 0;
+      return traits_t::template format< I >();
    }
 
    template< std::size_t I >
-      requires internal::has_element< U, I >
+      requires( !internal::has_static_format< traits_t, I > )
+   [[nodiscard]] constexpr auto format() const noexcept( noexcept( m_traits->template format< I >() ) ) -> int
+   {
+      return m_traits ? m_traits->template format< I >() : 0;
+   }
+
+   template< std::size_t I >
+      requires internal::has_element< traits_t, I >
    void element( std::string& data ) const
    {
-      if( m_forwarder ) {
-         m_forwarder->template element< I >( data );
+      if( m_traits ) {
+         m_traits->template element< I >( data );
       }
       else {
-         data += "NULL";
+         parameter_traits< null_t >::element< I >( data );
       }
    }
 
    template< std::size_t I >
-      requires internal::has_copy_to< U, I >
+      requires internal::has_copy_to< traits_t, I >
    void copy_to( std::string& data ) const
    {
-      if( m_forwarder ) {
-         m_forwarder->template copy_to< I >( data );
+      if( m_traits ) {
+         m_traits->template copy_to< I >( data );
       }
       else {
-         data += "\\N";
+         parameter_traits< null_t >::copy_to< I >( data );
       }
    }
 };
