@@ -182,6 +182,10 @@ If a custom specialization delegates to `parameter_traits<std::string_view>`, pa
 If it delegates to `parameter_traits<std::string>`, pass a string that outlives the borrowing traits.
 Ordinary binding still accepts string literals and character pointers.
 
+Constructing `parameter_traits<char*>` or `parameter_traits<const char*>` from a pointer is no longer `noexcept`.
+The constructor throws `std::length_error` if the [text length](Parameter-Type-Conversion.md#parameter-lengths) exceeds `INT_MAX` bytes.
+Review `noexcept` on custom constructors that delegate to these traits.
+
 Floating-point parameter constructors can throw. [SQL parameter constraints](Parameter-Type-Conversion.md#array-and-copy-serialization) accept SQL-only specializations and check every column accessor.
 Check typed COPY separately. Pass the size explicitly when [writing a mutable character array](Large-Object.md#writing-data-to-a-large-object) as a binary buffer.
 

@@ -274,16 +274,23 @@ namespace tao::pq
    {
       // Deduce the original argument before array-to-pointer conversion.
       template< text_type T >
-         requires std::is_bounded_array_v< std::remove_reference_t< T > >
-      explicit parameter_traits( T&& buffer )
-         : internal::char_pointer_helper( internal::checked_c_str( buffer ) )
-      {}
-
-      template< text_type T >
-         requires std::is_pointer_v< std::remove_reference_t< T > >
-      explicit parameter_traits( T&& pointer ) noexcept
-         : internal::char_pointer_helper( pointer )
-      {}
+         requires internal::character_pointer< std::decay_t< T > >
+      explicit parameter_traits( T&& input )
+         : internal::char_pointer_helper( input )
+      {
+         using U = std::remove_reference_t< T >;
+         if constexpr( std::is_bounded_array_v< U > ) {
+            internal::check_text( input );
+            // The terminator leaves at most N - 1 bytes of text.
+            if constexpr( std::in_range< int >( std::extent_v< U > - 1 ) ) {
+               return;
+            }
+         }
+         // libpq stores the result of strlen() in an int for text parameters.
+         if( m_p ) {
+            static_cast< void >( internal::checked_parameter_length( std::char_traits< char >::length( m_p ) ) );
+         }
+      }
 
       template< std::size_t I >
       void element( std::string& data ) const

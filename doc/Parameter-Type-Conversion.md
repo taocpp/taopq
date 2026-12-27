@@ -140,16 +140,17 @@ A temporary string passed directly to `execute()` or `bind()` is safe.
 ## Parameter lengths
 
 libpq takes an `int` byte count for custom binary-format parameters.
-taoPQ also checks the size of `std::string` and `std::string_view` before passing zero-terminated text to libpq.
-If the byte count exceeds `INT_MAX`, taoPQ throws `std::length_error` before sending the statement.
+taoPQ checks the byte count of character arrays, C strings, `std::string` and `std::string_view` before passing text to libpq.
+For character arrays and C strings, the count excludes the terminating NUL and any unused buffer capacity.
+If the count exceeds `INT_MAX`, taoPQ throws `std::length_error` before sending the statement.
 PostgreSQL may impose smaller limits on individual values or the complete message.
 
 [Byte vectors and spans](Binary-Data.md#binary-parameters) use hexadecimal text. The encoded length is `2 + 2 * size`.
 Inputs larger than `( INT_MAX - 2 ) / 2` bytes throw `std::length_error` before encoding or allocating the hexadecimal buffer.
-The same per-value check applies to array elements and typed COPY fields.
+The same per-value checks apply to array elements and typed COPY fields.
 
-Dynamic parameters perform this check when binding the value.
-If the check fails, `parameter::bind()` and `parameter::reset()` leave the existing bindings unchanged.
+Dynamic parameters perform these checks when binding the value.
+If a check fails, `parameter::bind()` and `parameter::reset()` leave the existing bindings unchanged.
 
 ## Zero bytes in text
 

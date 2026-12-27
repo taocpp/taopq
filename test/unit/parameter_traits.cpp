@@ -146,8 +146,10 @@ namespace
       using traits = parameter_traits< P >;
       static_assert( check_leaf< P, oid::invalid, false >() );
       static_assert( check_argument< volatile P&, calls{} >() );
-      static_assert( std::is_nothrow_constructible_v< traits, P > );
-      static_assert( std::is_nothrow_constructible_v< traits, P& > );
+      static_assert( !std::is_nothrow_constructible_v< traits, P > );
+      static_assert( !std::is_nothrow_constructible_v< traits, P& > );
+      static_assert( !std::is_constructible_v< traits, std::string > );
+      static_assert( !std::is_constructible_v< traits, std::string_view > );
 
       P missing = nullptr;
       check_encoding( missing, untyped_null, "NULL" );
