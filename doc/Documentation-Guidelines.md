@@ -1,0 +1,94 @@
+# Documentation and example guidelines
+
+[Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
+
+Use these guidelines when writing or reviewing taoPQ documentation and examples.
+See [Checking documentation](Development.md#checking-documentation) for registering examples, linking excerpts to source files and verifying changes.
+
+## Audience and organization
+
+- Review structure and coverage before individual pages. Support lookup by
+  task and API name. Reconsider APIs that make simple tasks hard to explain.
+- Orient readers, teach through tutorials, solve tasks in how-to guides and
+  explain design choices. Separate migration and contributor guidance from
+  current usage.
+- Write each section for its intended audience. Keep information that helps
+  readers make decisions, perform tasks or diagnose problems. Put maintenance
+  rationale and verification procedures in contributor documentation.
+  Omit details that serve neither audience.
+- Before removing or merging instructions, check that the remaining guidance
+  covers the same tasks, supported setups and failure cases. Keep distinct
+  prerequisites, alternatives and recovery steps.
+- Describe current behavior and its rationale in documentation and code
+  comments. Avoid narrating implementation history. Keep comparisons with
+  earlier taoPQ versions in the [migration guide](Migration.md).
+- Document the conclusions of experiments where they affect usage or
+  maintenance. Leave discarded designs and one-off measurements in Git
+  history or review reports.
+
+## API reference
+
+- Keep the API reference authoritative and complete. Humans and AI assistants
+  should be able to determine whether a call is valid, what it does and what
+  it guarantees afterward without reading the implementation.
+- Group related operations. Specify accepted inputs, defaults, preconditions,
+  results, effects, blocking, availability and limitations. State what APIs
+  borrow, copy, retain or consume. Define lifetimes and invalidation.
+- Explain pending work, completion, cancellation and abandonment. Describe
+  exception guarantees, what remains usable and how to recover.
+- State which operations, types and conditions each rule covers. Preserve
+  that scope in tables, summaries and examples. Link to shared rules and
+  state exceptions locally. Distinguish taoPQ guarantees from implementation
+  details and PostgreSQL or libpq behavior.
+
+## Language and instructions
+
+- Prefer short, active sentences with explicit subjects and consistent
+  technical terms. Avoid idioms and ambiguous references.
+- Use `must` and `must not` for obligations and prohibitions, `should` for
+  advice, `may` for permission, `can` for capability and `might` for
+  possibility. State guarantees in the present tense. Distinguish a
+  requirement from a recommended way to meet it.
+- Put conditions and warnings before actions. Explain restrictions and
+  consequences. Prefer one instruction per step.
+
+## Examples
+
+- Show realistic tasks using the recommended APIs safely. State prerequisites
+  and expected results. Simplify setup, explain omitted steps and identify
+  intentional misuse. Link to tested examples for complex workflows and
+  recovery.
+
+### SQL
+
+- Model how callers would write the query. Bind values that applications
+  supply, such as names, IDs and timeouts, even when the example uses
+  constants. Keep fixed parts of the operation in SQL, such as the setting
+  name in `set_config('statement_timeout', $1, true)`.
+- Never concatenate or format application values into SQL. Quote dynamic
+  identifiers and choose keywords from a fixed set.
+- Omit SQL casts unless needed for type resolution, the intended database
+  type or the behavior being demonstrated.
+- Express the operation directly in SQL. Explain the purpose and cost of
+  extra round trips, client-side processing and retained results.
+  Name the columns when an example depends on their order.
+
+### Deadlines and error handling
+
+- Where practical, finish protocol work before unrelated conversions or
+  callbacks can throw. Show how to recover or release the connection.
+- Distinguish socket waits from deadlines for the entire operation. Check
+  deadlines before submitting work and while processing buffered data.
+- When reporting an exception, normally print `e.what()` so readers can
+  diagnose failures. Avoid reporting the same error at every layer.
+  Warn readers before sharing diagnostics or logging them in production.
+  If a message is likely to expose sensitive data, omit it and explain
+  why in a code comment.
+
+---
+
+This document is part of [taoPQ](https://github.com/taocpp/taopq).
+
+Copyright (c) 2021-2026 Daniel Frey and Dr. Colin Hirsch<br>
+Distributed under the Boost Software License, Version 1.0<br>
+See accompanying file [LICENSE_1_0.txt](../LICENSE_1_0.txt) or copy at https://www.boost.org/LICENSE_1_0.txt

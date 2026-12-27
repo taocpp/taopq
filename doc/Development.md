@@ -94,7 +94,8 @@ Review the surrounding prose, overload constraints, defaults, lifetime requireme
 
 ## Contributor resources
 
-- [Review roadmap](#release-review-roadmap) and [release checklist](#release-checklist)
+- [Documentation and example guidelines](Documentation-Guidelines.md) and [documentation checks](#checking-documentation)
+- [Review roadmap](#release-review-roadmap), [compatibility](#compatibility), [versioning](#versioning) and [release checklist](#release-checklist)
 - [Formatting](#formatting), [static analysis](#static-analysis) and [public headers](#testing-public-headers)
 - [Toolchains](#checking-toolchain-versions), [PostgreSQL versions](#postgresql-version-coverage) and [installation tests](#test-an-installation)
 - [Implementation notes](#connection-implementation)
@@ -622,9 +623,35 @@ Keep findings and decisions in the review report. When assumptions, contracts, e
 | 5 | Performance | Identify unnecessary work, resource consumption and scaling problems. Assess complete operations and their costs to callers. Measure performance-sensitive trade-offs before accepting additional complexity. |
 | 6 | Compatibility and release readiness | Assess source, behavioral, binary and build compatibility. Verify [supported environments, upgrades, release artifacts and independent consumers](#release-checklist). Resolve release blockers and document remaining limitations. |
 
+## Compatibility
+
+- Before 1.0, favor design corrections over compatibility. Keep compatibility
+  aliases only for concrete migration needs.
+- From 1.0, preserve source, behavioral and build compatibility within each
+  stable major version. Cover public headers, APIs, customization points,
+  version macros and documented build interfaces.
+- Exclude `tao::pq::internal` and internal headers. Transitive includes and
+  exact diagnostic wording can change unless guaranteed. Investigate gaps
+  before classifying undocumented interfaces as private.
+- Documented public requirements and guarantees are commitments. Stronger
+  preconditions, weaker guarantees, higher minimum requirements and dropped
+  support break compatibility, even through documentation alone.
+- Assess source, behavioral, binary and build effects separately. Check
+  overload resolution, constraints, defaults, exception specifications,
+  lifetimes and silent changes to data interpretation, even in fixes.
+- Avoid needless ABI changes. We do not guarantee binary compatibility
+  across versions. Rebuild taoPQ and dependent code with matching headers.
+- Weigh migration costs. Prefer documented replacements and deprecation
+  before removal. Consider builds that treat deprecation warnings as errors.
+- If correctness conflicts with a public contract, prioritize correctness.
+  Discuss alternatives, compatibility, migration and versioning with the
+  maintainer before changing the contract. Never redefine valid usage as
+  misuse to accommodate an implementation limitation.
+
 ## Versioning
 
 Apply [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html) to taoPQ's public API, documented behavior and build requirements.
+Use the [compatibility policy](#compatibility) to classify changes.
 From 1.0, use patch releases for compatible fixes, minor releases for compatible additions and deprecations, and major releases for breaking changes.
 Distinguish development builds and prereleases from stable releases. Never replace a published release under the same version.
 
@@ -637,7 +664,7 @@ An explicit `EXACT` request requires the specified version. An unversioned reque
 
 ## Release checklist
 
-1. Identify the candidate revision and the previous release used for comparison. Review changes to public contracts and [requirements](Requirements.md).
+1. Identify the candidate revision and the previous release used for comparison. Assess changes to public contracts and [requirements](Requirements.md) against the [compatibility policy](#compatibility).
 2. [Build and test](#build-and-test) from a clean checkout. If distributing a source archive, verify its sources, build files and license and test the unpacked archive.
 3. Check minimum and representative supported configurations. [Compile public headers independently](#testing-public-headers).
    Record the [toolchain](#checking-toolchain-versions), standard library, build-time and runtime libpq and [server versions](#postgresql-version-coverage). Distinguish prerequisites, supported environments and actual test coverage.
@@ -647,8 +674,10 @@ An explicit `EXACT` request requires the specified version. An unversioned reque
 6. Rebuild and run unchanged clients from the comparison release against the installed package. Include generic code and customizations.
    Check for silent changes in behavior or data interpretation. For intentional breaks, follow the [migration instructions](Migration.md) and verify the result.
 7. Prepare version-specific release notes covering user-visible changes, fixes, deprecations, support changes, migration and rebuild steps, and known limitations.
-8. Resolve defects affecting supported use, public contract violations and broken project packages. For 1.0, confirm the public API, ownership, compatibility and support decisions.
-   Record the release decision and explain any accepted regressions, limitations or gaps in verification.
+8. Resolve defects affecting supported use, public contract violations and broken project packages before release.
+   Settle API, ownership, compatibility and support decisions before 1.0 and confirm them for the 1.0 release.
+9. For remaining regressions, limitations and verification gaps, base the release decision on the affected users, severity, available workarounds and uncertainty.
+   Optional improvements and third-party packaging can wait. Record the decision and explain any accepted regressions, limitations or gaps in verification.
 
 ---
 

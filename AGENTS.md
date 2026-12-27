@@ -179,7 +179,9 @@ order with evidence of the costs and benefits.
   Apply these rules to tests, examples and documentation snippets too.
 - Use brief comments to explain non-obvious constraints and invariants.
   If correct code looks like a mistake, explain what the apparent fix
-  would break. Correct or remove stale comments. Omit obvious restatements.
+  would break. Explain current behavior and rationale without narrating
+  implementation history. Correct or remove stale comments. Omit obvious
+  restatements.
 - Prefer ordinary functions and concrete types when equally expressive.
   Keep type-independent logic outside templates where practical. Consider
   readability, diagnostics, debugging, compile times and code size.
@@ -235,97 +237,14 @@ order with evidence of the costs and benefits.
 - Check documentation with every change, including refactoring and changes
   to requirements, tests or tooling. Update all affected documentation,
   examples and comments in the same change, even when the API is unchanged.
-- Review structure and coverage before individual pages. Support lookup by
-  task and API name. Reconsider APIs that make simple tasks hard to explain.
-- Orient readers, teach through tutorials, solve tasks in how-to guides and
-  explain design choices. Separate migration and contributor guidance from
-  current usage.
-- Write each section for its intended audience. Keep information that helps
-  readers make decisions, perform tasks or diagnose problems. Put maintenance
-  rationale and verification procedures in contributor documentation.
-  Omit details that serve neither audience.
-- Before removing or merging instructions, check that the remaining guidance
-  covers the same tasks, supported setups and failure cases. Keep distinct
-  prerequisites, alternatives and recovery steps.
-- Describe current behavior and its rationale in documentation and code
-  comments. Avoid narrating implementation history. Keep comparisons with
-  earlier taoPQ versions in the [migration guide](doc/Migration.md).
-- Document the conclusions of experiments where they affect usage or
-  maintenance. Leave discarded designs and one-off measurements in Git
-  history or review reports.
-- Keep the API reference authoritative and complete. Humans and AI assistants
-  should be able to determine whether a call is valid, what it does and what
-  it guarantees afterward without reading the implementation.
-- Group related operations. Specify accepted inputs, defaults, preconditions,
-  results, effects, blocking, availability and limitations. State what APIs
-  borrow, copy, retain or consume. Define lifetimes and invalidation.
-- Explain pending work, completion, cancellation and abandonment. Describe
-  exception guarantees, what remains usable and how to recover.
-- State which operations, types and conditions each rule covers. Preserve
-  that scope in tables, summaries and examples. Link to shared rules and
-  state exceptions locally. Distinguish taoPQ guarantees from implementation
-  details and PostgreSQL or libpq behavior.
-- Prefer short, active sentences with explicit subjects and consistent
-  technical terms. Avoid idioms and ambiguous references.
-- Use `must` and `must not` for obligations and prohibitions, `should` for
-  advice, `may` for permission, `can` for capability and `might` for
-  possibility. State guarantees in the present tense. Distinguish a
-  requirement from a recommended way to meet it.
-- Put conditions and warnings before actions. Explain restrictions and
-  consequences. Prefer one instruction per step.
-
-### Examples
-
-- Show realistic tasks using the recommended APIs safely. State prerequisites
-  and expected results. Simplify setup, explain omitted steps and identify
-  intentional misuse. Link to tested examples for complex workflows and
-  recovery.
-- Model how callers would write the query. Bind values that applications
-  supply, such as names, IDs and timeouts, even when the example uses
-  constants. Keep fixed parts of the operation in SQL, such as the setting
-  name in `set_config('statement_timeout', $1, true)`.
-- Never concatenate or format application values into SQL. Quote dynamic
-  identifiers and choose keywords from a fixed set.
-- Omit SQL casts unless needed for type resolution, the intended database
-  type or the behavior being demonstrated.
-- Express the operation directly in SQL. Explain the purpose and cost of
-  extra round trips, client-side processing and retained results.
-  Name the columns when an example depends on their order.
-- Where practical, finish protocol work before unrelated conversions or
-  callbacks can throw. Show how to recover or release the connection.
-- Distinguish socket waits from deadlines for the entire operation. Check
-  deadlines before submitting work and while processing buffered data.
-- When reporting an exception, normally print `e.what()` so readers can
-  diagnose failures. Avoid reporting the same error at every layer.
-  Warn readers before sharing diagnostics or logging them in production.
-  If a message is likely to expose sensitive data, omit it and explain
-  why in a code comment.
+- Read and follow the [documentation and example guidelines](doc/Documentation-Guidelines.md)
+  when writing or reviewing documentation or examples.
 
 ## Compatibility
 
-- Follow [Semantic Versioning](doc/Development.md#versioning). Before 1.0,
-  favor design corrections over compatibility. Keep compatibility aliases
-  only for concrete migration needs.
-- From 1.0, preserve source, behavioral and build compatibility within each
-  stable major version. Cover public headers, APIs, customization points,
-  version macros and documented build interfaces.
-- Exclude `tao::pq::internal` and internal headers. Transitive includes and
-  exact diagnostic wording can change unless guaranteed. Investigate gaps
-  before classifying undocumented interfaces as private.
-- Documented public requirements and guarantees are commitments. Stronger
-  preconditions, weaker guarantees, higher minimum requirements and dropped
-  support break compatibility, even through documentation alone.
-- Assess source, behavioral, binary and build effects separately. Check
-  overload resolution, constraints, defaults, exception specifications,
-  lifetimes and silent changes to data interpretation, even in fixes.
-- Avoid needless ABI changes. We do not guarantee binary compatibility
-  across versions. Rebuild taoPQ and dependent code with matching headers.
-- Weigh migration costs. Prefer documented replacements and deprecation
-  before removal. Consider builds that treat deprecation warnings as errors.
-- If correctness conflicts with a public contract, prioritize correctness.
-  Discuss alternatives, compatibility, migration and versioning with the
-  maintainer before changing the contract. Never redefine valid usage as
-  misuse to accommodate an implementation limitation.
+- Follow the [compatibility](doc/Development.md#compatibility) and
+  [versioning](doc/Development.md#versioning) policies. Check for changes
+  to public contracts even in fixes and documentation-only changes.
 
 ## Verification
 
@@ -384,9 +303,4 @@ order with evidence of the costs and benefits.
 ## Release Readiness
 
 - Follow the [release checklist](doc/Development.md#release-checklist).
-  Resolve correctness defects under supported usage, contract violations
-  and broken project packages before release.
-- Settle API, ownership, compatibility and support decisions before 1.0.
-- For remaining regressions, limitations and verification gaps, base the
-  release decision on the affected users, severity, available workarounds
-  and uncertainty. Optional improvements and third-party packaging can wait.
+  Resolve blockers before release and record the release decision.
