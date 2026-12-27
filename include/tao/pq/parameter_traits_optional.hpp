@@ -93,7 +93,7 @@ public:
          m_traits->template element< I >( data );
       }
       else {
-         parameter_traits< null_t >::element< I >( data );
+         parameter_traits< null_t >::element< 0 >( data );
       }
    }
 
@@ -105,7 +105,7 @@ public:
          m_traits->template copy_to< I >( data );
       }
       else {
-         parameter_traits< null_t >::copy_to< I >( data );
+         parameter_traits< null_t >::copy_to< 0 >( data );
       }
    }
 };

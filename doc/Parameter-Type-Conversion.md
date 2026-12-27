@@ -11,7 +11,7 @@ These concepts check SQL parameter support. [Array elements and typed COPY field
 For fixed-width statements and typed COPY inserts, taoPQ forwards each argument to its traits constructor.
 For example, if the constructor accepts only `value&&`, then `parameter_type_direct<value>` holds and `parameter_type_direct<value&>` does not.
 Optionals, pairs, nonempty tuples and registered aggregates also check whether each component can construct its traits as supplied by the wrapper.
-See [pair and tuple element access](#pair-and-tuple-element-access) for the forwarding rules.
+See the forwarding rules for [optionals](#stdoptional-t-) and [pairs and tuples](#pair-and-tuple-element-access).
 Dynamic parameter lists cannot be nested inside a fixed-width parameter.
 
 [Dynamic binding](#argument-access-during-dynamic-binding) normally passes each fixed-width argument to its traits constructor as a const lvalue.
@@ -407,12 +407,16 @@ If you implement `parameter_traits<T>::element()` yourself, quote and escape ele
 
 Represents a [nullable➚](https://en.wikipedia.org/wiki/Nullable_type) type.
 
-If the optional is not empty, then the parameters from `T` are generated.
-If the optional is empty, taoPQ sends SQL NULL for each column.
-The number of NULL values generated depends on the number of parameters that `T` would generate.
+An engaged optional supplies the columns of `T`. An empty optional supplies one SQL NULL per column.
 For example, an empty `std::optional< std::pair< int, int > >` binds two NULLs and [generates two placeholders](Statement.md#binding-and-generating-placeholders).
 An empty optional retains [static metadata for each column](#composite-parameter-metadata). When an accessor requires an instance, the corresponding default is `oid::invalid` for the type or `0` (text) for the format.
 An empty optional always supplies a null value pointer and a length of zero.
+
+When the optional owns its value, taoPQ normally passes the value to its parameter traits as `const T&`, even for a mutable lvalue.
+For fixed-width statements and typed COPY inserts, taoPQ forwards the value of a non-const rvalue optional as `T&&` if the traits can be constructed that way.
+Otherwise, taoPQ falls back to `const T&`.
+[Dynamic binding](#argument-access-during-dynamic-binding) uses lvalue access even for temporaries.
+For mutable optionals, taoPQ preserves mutable access to character buffers for the [bounded text checks](#zero-bytes-in-text).
 
 With C++26 library support (`__cpp_lib_optional >= 202506L`), an engaged `std::optional<T&>` borrows the referenced object.
 Keep that object alive and unchanged during conversion.
