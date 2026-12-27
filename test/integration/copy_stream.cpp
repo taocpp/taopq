@@ -866,7 +866,7 @@ namespace
       c.reset_log_handler();
    }
 
-   void check_conversion_reentrancy( connection& c )
+   void check_conversion_callbacks( connection& c )
    {
       forbid_wait( c );
       auto reader = table_reader::start( c.direct(), "COPY (SELECT 'original', NULL::text) TO STDOUT" );
@@ -876,21 +876,18 @@ namespace
       unsigned calls = 0;
       on_conversion = [ & ] {
          ++calls;
+         TEST_ASSERT( reader.interest().socket == c.socket() );
          TEST_ASSERT( row.get< std::string >( 0 ) == "original" );
          expect< conversion_error >( [ & ] { return row.get< int >( 0 ); } );
-         expect( [ & ] { return reader.try_get_row(); } );
-         expect( [ & ] { return reader.try_get_raw_data(); } );
-         expect( [ & ] { return reader.parse_row(); } );
-         expect( [ & ] { return reader.try_drain(); } );
       };
       TEST_ASSERT( row[ 0 ].as< converted_text >().text == "original" );
       TEST_ASSERT( row.slice( 1, 1 )[ 0 ].as< converted_text >().text == "missing" );
       TEST_ASSERT( !row[ 1 ].optional< converted_text >() );
       TEST_ASSERT( calls == 2 );
-      on_conversion = [ & ] { std::ignore = reader.try_drain(); };
-      expect( [ & ] { return row.get< converted_text >( 0 ); } );
+      on_conversion = [] { throw std::runtime_error( "conversion failed" ); };
+      expect< std::runtime_error >( [ & ] { return row.get< converted_text >( 0 ); } );
       on_conversion = {};
-      TEST_ASSERT( row.get< std::string >( 0 ) == "original" );
+      TEST_ASSERT( reader.row().get< converted_text >( 0 ).text == "original" );
       TEST_ASSERT( !next( reader ) && c.is_idle() );
    }
 
@@ -954,7 +951,7 @@ namespace
       check_parent_release( *connection::create( info ) );
       check_abandon( *connection_pool::create( info ) );
       check_callbacks( *connection::create( info ) );
-      check_conversion_reentrancy( *connection::create( info ) );
+      check_conversion_callbacks( *connection::create( info ) );
       check_command_tag( *connection::create( info ) );
       const auto other = connection::create( info );
       check_cancellation( *connection::create( info ), *other );

@@ -101,9 +101,9 @@ namespace
       }
    }
 
-   void check_nested_operations( tao::pq::table_reader& reader, const std::size_t columns = 1 )
+   void check_nested_operations( tao::pq::table_reader& reader )
    {
-      TEST_ASSERT( reader.columns() == columns );
+      TEST_ASSERT( reader.columns() == 1 );
       expect_exception< std::logic_error >( [ & ] { reader.cancel(); } );
       expect_exception< std::logic_error >( [ & ] { std::ignore = reader.get_raw_data(); } );
       expect_exception< std::logic_error >( [ & ] { std::ignore = reader.parse_row(); } );
@@ -123,8 +123,6 @@ namespace
          TEST_ASSERT( reader.fields().size() == 2 );
          TEST_ASSERT( reader.row().get< int >( 0 ) == 1 );
          expect_exception< tao::pq::conversion_error >( [ & ] { std::ignore = reader.row().get< bool >( 1 ); } );
-         check_nested_operations( reader, 2 );
-         expect_exception< std::logic_error >( [ & ] { ++it; } );
       };
       TEST_ASSERT( ( *it )[ 0 ].as< converted_text >().text == "1" );
       TEST_ASSERT( it->as< converted_pair >().sum == 3 );
@@ -132,28 +130,25 @@ namespace
 
       ++it;
       const auto missing = it->slice( 1, 1 )[ 0 ];
-      callback = [ & ] { check_nested_operations( reader, 2 ); };
+      callback = [ & ] { TEST_ASSERT( it->get< int >( 0 ) == 3 ); };
       TEST_ASSERT( missing.as< converted_text >().text == "null" );
-      callback = [ & ] { reader.cancel(); };
-      expect_exception< std::logic_error >( [ & ] { std::ignore = it->get< converted_text >( 1 ); } );
+      callback = [] { throw std::runtime_error( "conversion failed" ); };
+      expect_exception< std::runtime_error >( [ & ] { std::ignore = it->get< converted_text >( 1 ); } );
       TEST_ASSERT( it->is_null( 1 ) );
       TEST_ASSERT( it->get< int >( 0 ) == 3 );
-      callback = [ & ] { std::ignore = reader.get_row(); };
-      expect_exception< std::logic_error >( [ & ] { std::ignore = it->get< converted_text >( 0 ); } );
+      expect_exception< std::runtime_error >( [ & ] { std::ignore = it->get< converted_text >( 0 ); } );
       TEST_ASSERT( it->get< int >( 0 ) == 3 );
       ++it;
-      expect_exception< std::logic_error >( [ & ] { std::ignore = it->as< converted_pair >(); } );
+      expect_exception< std::runtime_error >( [ & ] { std::ignore = it->as< converted_pair >(); } );
       TEST_ASSERT( it->pair< int, int >() == std::pair( 4, 5 ) );
-      callback = {};
       ++it;
       TEST_ASSERT( it == reader.end() );
 
       tao::pq::table_reader typed( connection.direct(), "COPY (SELECT 1, 2) TO STDOUT" );
       const auto pairs = typed.iter< converted_pair >();
       auto current = pairs.begin();
-      callback = [ & ] { ++current; };
-      expect_exception< std::logic_error >( [ & ] { std::ignore = *current; } );
-      callback = [ & ] { check_nested_operations( typed, 2 ); };
+      expect_exception< std::runtime_error >( [ & ] { std::ignore = *current; } );
+      callback = [ & ] { TEST_ASSERT( typed.row().get< int >( 1 ) == 2 ); };
       TEST_ASSERT( ( *current ).sum == 3 );
       callback = {};
       TEST_ASSERT( ++current == pairs.end() );

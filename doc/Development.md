@@ -156,8 +156,8 @@ Transaction and prepared statement polls call `guard_poll()` before entering the
 The guard retains the connection until it has restored the recursion flag.
 
 Each nonblocking COPY handle owns its operation through a `unique_ptr`. Moving the handle between calls leaves the operation at the same address, so borrowed rows and the writer's view of unsent bytes remain valid.
-The caller keeps the handle alive and in place during calls and borrowed conversions. The row buffer's busy flag rejects recursive transfers before they can change the current row.
-The operation destructor asserts that this flag is clear. This catches destruction during I/O or row conversion in debug builds. Moving the handle alone bypasses the destructor, and the flag is clear during parameter serialization.
+The caller keeps the handle alive and in place during calls and borrowed conversions. The busy flag guards transfer I/O.
+The operation destructor asserts that this flag is clear. Moving the handle alone bypasses the destructor. Parameter serialization and row or field conversion do not set the flag.
 
 When the operation finishes, keep the guard returned by `release()` in scope while dropping the retained owners.
 This ends exclusive access immediately and keeps the connection alive with blocking destructor rollback disabled.
@@ -246,9 +246,6 @@ For `pair()`, `tuple()` and multi-argument `iter()`, check `internal::result_ele
 This accepts const value elements and rejects invalid arguments such as `void` before instantiating the standard library wrapper.
 Keep the element constraints on the deleted rvalue overloads of `pair()` and `tuple()` in sync so borrowed values still require a named result.
 Single-type iteration converts directly to `T`, which can be immovable.
-
-Keep `table_row::conversion_guard` active across the entire direct or composite conversion, including callbacks in `from()` and `null()`.
-The guard borrows the reader's busy flag and restores its previous value even on exceptions. A nested field conversion must leave the outer conversion protected.
 
 ### Result conversion diagnostics
 

@@ -576,6 +576,7 @@ An overload that accepts only `const char*&&` does not provide a direct conversi
 
 If `from()` takes `const char*&`, reassigning the pointer affects only the local variable. Do not retain a reference to that variable.
 For fields, a copy of the pointer still borrows the text from the [query result](Result.md#temporary-results-and-borrowing) or [current COPY row](Bulk-Transfer.md#reading-rows).
+Custom row and field conversions may inspect other columns but must leave the [COPY reader](Bulk-Transfer.md#reader-callbacks) alive and unchanged, including for [nonblocking COPY](Nonblocking-COPY.md#copy-ownership-and-recovery).
 SQL array elements use temporary text storage and must produce [self-contained values](#self-contained-and-borrowed-results).
 
 For a row conversion, implement `from( const tao::pq::row& )` and add `from( const tao::pq::table_row& )` for COPY.

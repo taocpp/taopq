@@ -41,26 +41,6 @@ namespace tao::pq
       template< result_type_direct T, internal::result_row Row >
       friend auto internal::convert_field( Row, std::size_t ) -> T;
 
-      // Conversions may nest inside another conversion or a container collection.
-      class conversion_guard
-      {
-         bool& m_busy;
-         const bool m_previous;
-
-      public:
-         explicit conversion_guard( internal::copy_reader_buffer& reader ) noexcept;
-
-         ~conversion_guard()
-         {
-            m_busy = m_previous;
-         }
-
-         conversion_guard( const conversion_guard& ) = delete;
-         conversion_guard( conversion_guard&& ) = delete;
-         void operator=( const conversion_guard& ) = delete;
-         void operator=( conversion_guard&& ) = delete;
-      };
-
       internal::copy_reader_buffer* m_reader = nullptr;
       std::size_t m_offset = 0;
       std::size_t m_columns = 0;
@@ -145,7 +125,6 @@ namespace tao::pq
       template< result_type_direct T >
       [[nodiscard]] auto get( const std::size_t column ) const -> T
       {
-         const conversion_guard operation( *m_reader );
          return internal::convert_field< T >( *this, column );
       }
 
@@ -153,7 +132,6 @@ namespace tao::pq
          requires internal::result_type_for< T, table_row >
       [[nodiscard]] auto get( const std::size_t column ) const -> T
       {
-         const conversion_guard operation( *m_reader );
          return internal::convert_composite< T >( *this, column );
       }
 

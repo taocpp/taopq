@@ -5,7 +5,6 @@
 #include <tao/pq/table_row.hpp>
 
 #include <cstddef>
-#include <utility>
 
 #include <tao/pq/internal/check_columns.hpp>
 #include <tao/pq/internal/conversion.hpp>
@@ -13,11 +12,6 @@
 
 namespace tao::pq
 {
-   table_row::conversion_guard::conversion_guard( internal::copy_reader_buffer& reader ) noexcept
-      : m_busy( reader.m_busy ),
-        m_previous( std::exchange( m_busy, true ) )
-   {}
-
    void table_row::ensure_column( const std::size_t column ) const
    {
       internal::check_column( m_columns, column );

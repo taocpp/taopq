@@ -135,7 +135,7 @@ The `table_writer` test checks COPY startup for both directions, typed column co
 It counts accepted payload bytes between completed flushes across typed and raw writes, including a split escape sequence.
 
 The [`copy_stream` integration test](../test/integration/copy_stream.cpp) rejects synchronous waits and uses advisory locks on a second session to force backpressure during a large write, cancellation during a read and a delayed final response.
-It checks that moves preserve borrowed reader views and pending writer data, that overwriting an unfinished handle abandons its transfer and that callbacks cannot advance the reader during conversion.
+It checks that moves preserve borrowed reader views and pending writer data and that overwriting an unfinished handle abandons its transfer.
 It checks that failed parameter conversion during synchronous and nonblocking COPY startup restores the current savepoint for both readers and writers.
 For both writer APIs it checks abort after a trigger raises SQLSTATE `57014` and after a cancellation handle interrupts a blocked insert.
 It observes the advisory lock wait in `pg_locks` before dispatch and waits for it to disappear before aborting. The blocking session holds the lock throughout.
@@ -143,6 +143,9 @@ The test checks the logged result, rollback and connection reuse. It also checks
 It round-trips raw COPY data across writes that split fields and rows.
 When discarding raw chunks in batches, it verifies connection reuse after successful completion and after a late division-by-zero error.
 It terminates its own blocked test backend in one case to verify connection loss during completion.
+
+Both `copy_stream` and `table_reader` exercise nested field conversions, SQL NULL and recovery after a custom conversion throws.
+The `table_reader` test also checks that recursive reads fail throughout container collection, including during element conversion.
 
 The `copy_parser` unit test covers COPY command tags, including malformed and overflowing counts.
 The `table_writer` and `table_reader` tests substitute a successful `DELETE` response for the final COPY result.

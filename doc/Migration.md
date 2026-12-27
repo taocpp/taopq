@@ -273,6 +273,9 @@ Use `as_container<C>()` to collect rows and [`as<C>()`](Result-Type-Conversion.m
 The layouts of `table_reader`, `nonblocking_table_reader` and `nonblocking_table_writer` changed with exclusive ownership of nonblocking COPY state.
 Rebuild the library and applications together. Check callbacks against the [handle lifetime requirements](Nonblocking-COPY.md#copy-ownership-and-recovery).
 
+Earlier development versions rejected recursive reader operations during standalone COPY row and field conversions with `std::logic_error`.
+Keep the reader [alive and unchanged during conversion](Bulk-Transfer.md#reader-callbacks). Defer advancing, cancelling or draining it until the conversion returns or unwinds.
+
 **Behavior change for SQL NULL.** Earlier versions returned `nullptr` from `table_row::get(column)` and `table_field::get()` for SQL NULL. Both now throw `tao::pq::conversion_error`.
 Replace checks such as `if( const auto* text = row.get( 0 ) )` with an explicit nullable conversion.
 

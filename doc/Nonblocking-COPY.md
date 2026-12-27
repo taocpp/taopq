@@ -170,9 +170,13 @@ Keep the handle alive and in place throughout each call and while converting a b
 This includes callbacks such as logging, parameter serialization and result conversion. A callback must not move, overwrite or destroy the active handle.
 If a callback needs to stop the transfer, record that decision and act on it after the call returns.
 
+During row or field conversion, you may inspect the current row and perform nested conversions.
+You must not poll, read, parse, drain or otherwise modify the reader until the conversion returns or unwinds.
+The conversion borrows the row buffer. Violations can invalidate its input without an exception.
+
 The handle retains exclusive access to the connection, including any pool checkout, until completion.
-Competing commands, manual socket I/O, pipeline operations and recursive transfer operations throw `std::logic_error`.
-This includes reading, parsing or draining the reader during row or field conversion. Nested reads of the current row's fields are allowed.
+Competing commands, manual socket I/O and pipeline operations throw `std::logic_error`.
+Calling a transfer operation recursively from another transfer operation also throws `std::logic_error`.
 As with other [nonblocking operations](Transaction.md#ownership-and-recovery), keep an explicit transaction alive and finish it separately to avoid [destructor cleanup](Transaction.md#transaction-destruction).
 If transfer completion releases its last owner, taoPQ closes the connection to avoid a blocking rollback.
 After completion, use the transaction or connection for further work. Polling, reading, writing or finishing again throws `std::logic_error`.

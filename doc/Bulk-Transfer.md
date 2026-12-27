@@ -398,21 +398,21 @@ After a successful drain you can continue using the same transaction. A later se
 
 ### Reader callbacks
 
-While a reader is reading, parsing, converting, collecting, cancelling or draining COPY, keep that reader alive and let the operation finish.
-Recursive calls to `get_raw_data()`, `parse_row()`, `get_row()` or `cancel()` on the same reader throw `std::logic_error` before changing its state.
-The same applies to `begin()`, `cbegin()`, advancing a reader iterator and starting another container conversion.
-The guard covers the entire collection, including container construction, insertion and cleanup during exception handling.
+During row or field conversion, you must keep the reader alive and must not advance, parse, cancel, drain or otherwise modify it.
+This includes advancing an iterator from a custom conversion. Replacing the row buffer can invalidate data still in use.
+You may inspect the current row and perform nested conversions, including conversions of other columns.
+If conversion throws, you can inspect the same row, retry the conversion, advance or cancel once the outer operation has unwound.
 
-Row and field conversions may inspect the current row and perform nested conversions, including conversions of other columns.
-For example, a custom `from_taopq()` can read another field through an alias of the reader, but calling `reader.get_row()` would throw before replacing the buffer.
-If the exception escapes a conversion, you can inspect the same row, retry the conversion, advance or cancel once the outer operation has unwound.
-Borrowed values still expire on the next read, cancellation or destruction of the reader.
+When converting a row or field directly or dereferencing a typed iterator, do not rely on an exception to prevent recursive reader use.
+While the reader is reading, parsing, collecting, cancelling or draining COPY, recursive calls to `get_raw_data()`, `parse_row()`, `get_row()` or `cancel()` throw `std::logic_error` before changing its state.
+The same applies to `begin()`, `cbegin()`, advancing a reader iterator and starting another container conversion.
+For `as_container()`, `vector()` and `map()`, this check covers container construction, element conversion, insertion and cleanup during exception handling.
 
 You can still inspect `columns()`, `has_row()` and `fields()`. A row being read becomes available only after parsing succeeds.
 
 The [logging mechanism](Logging.md#logging) suppresses uncaught exceptions from logging callbacks, so the outer operation continues.
 An exception escaping a custom polling callback propagates to the caller during a read. The reader releases its reentrancy guard even when an exception escapes.
-The guard does not synchronize threads or protect against destroying the reader from a callback.
+Keep the reader [alive throughout each call](Callbacks.md#lifetime-during-calls). The guard does not synchronize threads.
 
 ### Finishing a transfer
 
