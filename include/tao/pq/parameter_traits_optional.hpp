@@ -91,6 +91,8 @@ public:
       return m_traits ? m_traits->template format< I >() : 0;
    }
 
+   // T can span multiple columns. Each missing column maps to
+   // column zero of the single-column null_t traits.
    template< std::size_t I >
       requires internal::has_element< traits_t, I >
    void element( std::string& data ) const

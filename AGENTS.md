@@ -156,8 +156,11 @@ allowing justified trade-offs and avoiding disproportionate costs.
 
 ## Implementation and Portability
 
-- Follow project style. Use clear names and explain non-obvious constraints
-  and invariants in comments. Prefer standard C++ and minimal dependencies.
+- Follow project style. Use clear names. Prefer standard C++ and minimal
+  dependencies.
+- Use brief comments to explain non-obvious constraints and invariants,
+  especially when correct code could look like a mistake. Avoid restating
+  what the code already makes clear.
 - Prefer ordinary functions and concrete types when equally expressive.
   Keep type-independent logic outside templates where practical. Consider
   readability, diagnostics, debugging, compile times and code size.
