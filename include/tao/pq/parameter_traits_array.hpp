@@ -68,10 +68,11 @@ namespace tao::pq
          traits.template element< 0 >( data );
       }
 
-      template< typename Element, bool Explicit = false, typename R >
+      template< typename Element, typename R >
       void to_array( std::string& data, R& range )
       {
          using element = std::decay_t< Element >;
+         using reference = std::ranges::range_reference_t< R >;
          // For recognized containers, preserve the declared scalar type even
          // when iteration adds const to a bounded character buffer.
          using key = array_parameter_key< std::conditional_t< pq::is_array_parameter< std::remove_cv_t< R > >, R, Element > >;
@@ -95,7 +96,8 @@ namespace tao::pq
             return;
          }
          do {
-            if constexpr( Explicit && !array_parameter_element< array_reference< R > > ) {
+            // Convert proxies to the selected element type before constructing its traits.
+            if constexpr( !std::is_reference_v< reference > && !std::same_as< std::decay_t< reference >, element > ) {
                append( static_cast< Element >( *it ) );
             }
             else {
@@ -130,7 +132,7 @@ namespace tao::pq
       using reference = internal::array_reference< R >;
       using element = std::conditional_t< internal::array_parameter_element< reference >, reference, std::ranges::range_value_t< R > >;
       std::string text;
-      internal::to_array< element, true >( text, range );
+      internal::to_array< element >( text, range );
       return array_parameter< internal::array_parameter_oid< element > >( std::move( text ) );
    }
 

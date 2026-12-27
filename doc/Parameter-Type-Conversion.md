@@ -214,6 +214,10 @@ If a container represents one scalar, [disable its array classification](#using-
 Each scalar element must supply exactly one column and support [array serialization](#array-and-copy-serialization).
 Check the complete container type with `tao::pq::parameter_type<std::vector<T>>` when binding a vector of elements of type `T`.
 
+When a registered array container yields proxy values, taoPQ converts each proxy to the container's `value_type` before serialization.
+For example, a container of `std::tuple<int>` can yield `std::tuple<const int&>` by value.
+[`as_array()`](#explicit-array-conversion) uses the proxy's own traits when they support array serialization.
+
 A built-in `char[N]` element represents one text value. The [bounded text checks](#zero-bytes-in-text) apply to each buffer, including during dynamic binding.
 For example, a mutable `std::array<char[8], 2>` can hold two shorter strings. Passing the container as const makes both buffers const, so each must have its only NUL in the last position.
 

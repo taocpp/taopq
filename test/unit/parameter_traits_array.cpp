@@ -29,6 +29,7 @@
 #include <tao/pq/binary.hpp>
 #include <tao/pq/chrono.hpp>
 #include <tao/pq/is_array.hpp>
+#include <tao/pq/parameter.hpp>
 #include <tao/pq/parameter_traits_array.hpp>
 #include <tao/pq/parameter_traits_optional.hpp>
 #include <tao/pq/parameter_traits_pair.hpp>
@@ -53,6 +54,51 @@ struct tao::pq::parameter_traits< code >
       : parameter_traits< std::string_view >( std::string_view( value.data(), value.size() ) )
    {}
 };
+
+// Dereferencing yields a proxy tuple of references, as in a zip view.
+struct tuple_array
+{
+   using value_type = std::tuple< int >;
+
+   struct iterator
+   {
+      using value_type = tuple_array::value_type;
+      using difference_type = std::ptrdiff_t;
+
+      int value;
+
+      auto operator*() const noexcept
+      {
+         return std::tie( value );
+      }
+
+      auto operator++() noexcept -> iterator&
+      {
+         ++value;
+         return *this;
+      }
+
+      void operator++( int ) noexcept
+      {
+         ++value;
+      }
+
+      auto operator==( const iterator& ) const noexcept -> bool = default;
+   };
+
+   auto begin() const noexcept -> iterator
+   {
+      return { 1 };
+   }
+
+   auto end() const noexcept -> iterator
+   {
+      return { 3 };
+   }
+};
+
+template<>
+inline constexpr bool tao::pq::is_array_parameter< tuple_array > = true;
 
 namespace
 {
@@ -141,6 +187,12 @@ namespace
       std::array< example::const_input, 1 > values;
       check_array_encoding( std::span{ values }, "{42}" );
       check_array_encoding( std::span< const example::const_input >( values ), "{42}" );
+
+      const tuple_array tuples;
+      check_array_encoding( tuples, "{1,2}" );
+      tao::pq::parameter<> params;
+      params.bind( tuples );
+      TEST_ASSERT( params.size() == 1 );
    }
 
    void check_types()
