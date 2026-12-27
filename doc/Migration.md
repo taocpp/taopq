@@ -81,6 +81,9 @@ Paired operations have two independent callbacks, `.before` and `.result`. If yo
 Replace attempt-level `socket()` and `wait_for_write()` with `interest()`. For connection and cancellation attempts, move the first `poll()` ahead of the first wait.
 Manual queries and pipelines still use `connection::socket()`, `try_flush()`, `consume_input()` and `try_get_result()`.
 
+If a callback moves, replaces or destroys a pool checkout, transaction or prepared statement attempt during `poll()`, defer that action until the call returns.
+Earlier development versions kept the operation alive independently of its handle. Follow the [attempt lifetime rules](Event-Loop.md#attempt-lifetime) and rebuild code that stores these handles.
+
 `try_flush()` replaces `flush()` and reverses its return value. Change `watch_write = c->flush();` to `watch_write = !c->try_flush();`. Renaming alone reverses when the event loop watches for writes.
 
 Replace `listen(channel, handler)` with [registration followed by subscription](Notifications.md#per-channel-handlers).

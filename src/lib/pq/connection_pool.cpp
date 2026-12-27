@@ -27,7 +27,6 @@
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/poll.hpp>
-#include <tao/pq/internal/recursion_guard.hpp>
 
 namespace tao::pq
 {
@@ -623,25 +622,27 @@ namespace tao::pq
 
    struct connection_pool_attempt::state
    {
-      std::optional< connection_pool::checkout_state > request;
-      bool polling = false;
+      connection_pool::checkout_state request;
+
+      explicit state( std::shared_ptr< connection_pool > pool )
+         : request( std::move( pool ) )
+      {}
    };
 
    auto connection_pool::connection_start() -> connection_pool_attempt
    {
-      auto s = std::make_shared< connection_pool_attempt::state >();
-      auto& request = s->request.emplace( shared_from_this() );
+      auto s = std::make_unique< connection_pool_attempt::state >( shared_from_this() );
       try {
-         request.start();
+         s->request.start();
       }
       catch( ... ) {
-         request.fail();
+         s->request.fail();
          throw;
       }
       return connection_pool_attempt( std::move( s ) );
    }
 
-   connection_pool_attempt::connection_pool_attempt( std::shared_ptr< state > s ) noexcept
+   connection_pool_attempt::connection_pool_attempt( std::unique_ptr< state > s ) noexcept
       : m_state( std::move( s ) )
    {}
 
@@ -651,30 +652,28 @@ namespace tao::pq
 
    auto connection_pool_attempt::interest() const -> socket_interest
    {
-      if( !m_state || m_state->polling || !m_state->request ) {
+      if( !m_state ) {
          throw std::logic_error( "inactive connection pool attempt" );
       }
-      return m_state->request->interest();
+      return m_state->request.interest();
    }
 
    auto connection_pool_attempt::poll() -> std::shared_ptr< connection >
    {
-      // Reset I/O callbacks can move or destroy the handle even on a pending poll.
-      const auto s = m_state;
-      if( !s || !s->request ) {
+      // Leave the handle empty during callbacks so recursive poll() and interest() fail.
+      auto s = std::move( m_state );
+      if( !s ) {
          throw std::logic_error( "inactive connection pool attempt" );
       }
-      const internal::recursion_guard guard( s->polling, "recursive pool checkout poll" );
       try {
-         auto c = s->request->poll();
-         if( c ) {
-            s->request.reset();
+         auto c = s->request.poll();
+         if( !c ) {
+            m_state = std::move( s );
          }
          return c;
       }
       catch( ... ) {
-         s->request->fail();
-         s->request.reset();
+         s->request.fail();
          throw;
       }
    }

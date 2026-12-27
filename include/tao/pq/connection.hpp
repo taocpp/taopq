@@ -77,8 +77,11 @@ namespace tao::pq
    private:
       friend class connection_attempt;
       friend class connection_pool;
+      friend class deallocate_attempt;
+      friend class describe_attempt;
       friend class large_object;
       friend class pipeline;
+      friend class prepare_attempt;
       friend class table_reader;
       friend class table_writer;
       friend class transaction;
@@ -396,7 +399,7 @@ namespace tao::pq
 
       void check_prepared_command( const prepared& id ) const;
       void send_prepared_command( prepared_command command, const prepared& id, const char* statement, const internal::deadline* end = nullptr );
-      [[nodiscard]] auto start_prepared_command( prepared_command command, prepared id, const char* statement = nullptr ) -> std::shared_ptr< internal::prepared_operation >;
+      [[nodiscard]] auto start_prepared_command( prepared_command command, prepared&& id, const char* statement = nullptr ) -> std::unique_ptr< internal::prepared_operation >;
       auto execute_prepared_command( prepared_command command, const prepared& id, const char* statement = nullptr ) -> internal::native_result;
 
       [[nodiscard]] auto ssl_attribute_impl( const char* name ) const -> std::optional< std::string >;
@@ -717,29 +720,29 @@ namespace tao::pq
       {
          const auto sql = internal::checked_text( statement );
          // As in prepare(), copy the name before submission without moving from aliased SQL.
-         return prepare_attempt( start_prepared_command( prepared_command::prepare, prepared( name ), sql.c_str() ) );
+         return prepare_attempt( *this, prepared( name ), sql.c_str() );
       }
 
       template< text_type T >
       [[nodiscard]] auto describe_start( T&& name ) -> describe_attempt
       {
-         return describe_attempt( start_prepared_command( prepared_command::describe, prepared( name ) ) );
+         return describe_attempt( *this, prepared( name ) );
       }
 
       [[nodiscard]] auto describe_start( const prepared& id ) -> describe_attempt
       {
-         return describe_attempt( start_prepared_command( prepared_command::describe, id ) );
+         return describe_attempt( *this, id );
       }
 
       template< text_type T >
       [[nodiscard]] auto deallocate_start( T&& name ) -> deallocate_attempt
       {
-         return deallocate_attempt( start_prepared_command( prepared_command::deallocate, prepared( name ) ) );
+         return deallocate_attempt( *this, prepared( name ) );
       }
 
       [[nodiscard]] auto deallocate_start( const prepared& id ) -> deallocate_attempt
       {
-         return deallocate_attempt( start_prepared_command( prepared_command::deallocate, id ) );
+         return deallocate_attempt( *this, id );
       }
 
       template< statement_type S, typename... As >

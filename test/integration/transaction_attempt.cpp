@@ -12,7 +12,6 @@
 #include <chrono>
 #include <exception>
 #include <memory>
-#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -203,18 +202,19 @@ namespace
       auto tr = c.transaction();
       expect< division_by_zero >( [ & ] { tr->execute( "SELECT 1 / 0" ); } );
       const std::weak_ptr owner = tr;
-      std::optional< transaction_finish_attempt > pending;
+      auto pending = tr->commit_start();
+      bool reported = false;
       const auto logger = std::make_shared< tao::pq::log >();
       logger->transaction.commit_rolled_back = [ & ]( const auto& current ) {
-         expect( [ & ] { return pending->poll(); } );
-         pending.reset();
+         expect( [ & ] { return pending.poll(); } );
+         reported = true;
          TEST_ASSERT( !owner.expired() && current.connection().get() == &c );
       };
       c.set_log_handler( logger );
-      pending.emplace( tr->commit_start() );
       tr.reset();
-      expect< commit_rolled_back >( [ & ] { complete_attempt( *pending ); } );
-      TEST_ASSERT( !pending && owner.expired() && c.is_idle() );
+      expect< commit_rolled_back >( [ & ] { complete_attempt( pending ); } );
+      inactive( pending );
+      TEST_ASSERT( reported && owner.expired() && c.is_idle() );
       c.reset_log_handler();
 
       const auto next = c.transaction();
@@ -272,24 +272,19 @@ namespace
    void check_callback( connection& c )
    {
       forbid_wait( c );
-      std::optional< transaction_attempt > attempt( c.transaction_start() );
+      auto attempt = c.transaction_start();
+      bool checked = false;
       const auto logger = std::make_shared< tao::pq::log >();
       logger->connection.is_busy.before = [ & ]( const auto& ) {
-         if( attempt ) {
-            expect( [ & ] { return attempt->poll(); } );
-            attempt.reset();
-         }
+         expect( [ & ] { return attempt.poll(); } );
+         checked = true;
       };
       c.set_log_handler( logger );
-      const auto tr = attempt->poll();
-      TEST_ASSERT( !attempt );
-      if( tr ) {
-         TEST_ASSERT( complete_attempt( tr->rollback_start() ) );
-      }
-      else {
-         TEST_ASSERT( !c.is_open() );
-      }
+      const auto tr = complete_attempt( attempt );
       c.reset_log_handler();
+      TEST_ASSERT( checked );
+      inactive( attempt );
+      TEST_ASSERT( complete_attempt( tr->rollback_start() ) );
    }
 
    void check_deadlines( connection& c )

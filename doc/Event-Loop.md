@@ -79,7 +79,15 @@ auto complete( auto&& attempt, const pg_usec_time_t deadline )
 
 Only the example's `wait_for_socket()` waits for readiness. In an event loop, retain the attempt and resume from a readiness callback. Manage your own deadline.
 Never close the borrowed descriptor yourself. Remove registrations before abandonment or closing the connection.
-Serialize access to each attempt. Moving transfers ownership. Success and terminal failures consume single-operation attempts.
+
+### Attempt lifetime
+
+Each attempt exclusively owns its operation. Serialize access to the handle.
+You can move it between calls, including after `poll()` returns pending. Continue polling through the new owner.
+Keep the handle alive and in place throughout each call. Callbacks must not move, overwrite or destroy the active handle.
+If a callback requests abandonment, record the request and let `poll()` finish. Handle any result or exception. If the operation is still pending, remove its registrations before destroying the handle.
+
+Success and terminal failures consume single-operation attempts.
 Calling `poll()` or `interest()` on a moved-from or consumed attempt throws `std::logic_error`.
 For COPY, successful startup leaves the handle ready for transfer. When a later step needs I/O, use `interest()` and repeat that step.
 Keeping a completed prepared statement attempt, transaction attempt or COPY handle alive does not retain a pool checkout. A transaction returned by a successful start still owns its connection.

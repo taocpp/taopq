@@ -90,7 +90,8 @@ The `pool_allocation` test fails the copy of the polling callback before idle se
 The `connection_pool` and `connection_pool_attempt` tests disable libpq's nonblocking mode during initialization and checkout. They verify rejection, capacity recovery and replacement. The synchronous test also verifies reuse after the borrower restores nonblocking mode.
 The `session_reset` integration test checks that default idle checkout sends no SQL and that opt-in reset reuses the backend while removing session state and restoring the initializer.
 It injects a native `BEGIN` after validation to force reset rejection and substitutes a blocked response after `DISCARD ALL` to test timeout, abandonment, callback lifetime and concurrent progress.
-It also changes pool defaults during reset and destroys the attempt in the initializer, checking that the borrower still receives the original settings.
+It changes pool defaults during reset and checks that the borrower receives the original settings.
+It checks that recursive access from the initializer or a reset logger fails and that abandoning a pending reset between polls releases the slot.
 One case uses a second connection to terminate its own blocked test backend. The `pool_allocation` test injects failure during synchronous and nonblocking reset submission.
 
 ## Transactions, retries and prepared statements
@@ -103,7 +104,7 @@ The timed cases exercise a retry inside a pool initializer, deadline restoration
 
 The `prepared_attempt` test drives preparation, description and deallocation with an external socket wait. It checks SQL errors, exclusive access, callback lifetimes, pool return and abandonment.
 The `prepared_attempt` and `text_input` tests reuse SQL that shares storage with the name after `prepare_start()` returns and before polling.
-It substitutes a blocked query for the end of a response, then either releases an advisory lock or terminates its own blocked backend to check recovery.
+The `prepared_attempt` test substitutes a blocked query for the end of a response and moves the pending attempt. It then releases an advisory lock or terminates its own blocked backend to check recovery.
 The `pool_allocation` test fails allocations before submission of all three prepared statement operations inside a transaction.
 It also blocks allocation up to the send callback for synchronous `describe()` and `deallocate()` with an existing identifier.
 

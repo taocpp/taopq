@@ -205,6 +205,7 @@ namespace
          TEST_ASSERT( c.timeout() == 5s && c.log_handler() == logger );
          TEST_ASSERT( c.poll_callback().target_type() == typeid( forbid_wait ) );
       };
+      bool initialized = false;
       const auto initialize = [ & ]( connection& c ) {
          if( attempt ) {
             check_defaults( c );
@@ -213,7 +214,7 @@ namespace
             c.reset_log_handler();
             reject< std::logic_error >( [ & ] { return attempt->interest(); } );
             reject< std::logic_error >( [ & ] { return attempt->poll(); } );
-            attempt.reset();
+            initialized = true;
          }
       };
       const auto pool = connection_pool::create( info, { .initialize = initialize, .reset = session_reset::discard_all } );
@@ -226,7 +227,7 @@ namespace
       pool->reset_poll_callback();
       pool->reset_log_handler();
       auto c = complete_attempt( *attempt );
-      TEST_ASSERT( !attempt && c->backend_pid() == pid && pool->borrowed() == 1 );
+      TEST_ASSERT( initialized && c->backend_pid() == pid && pool->borrowed() == 1 );
       check_defaults( *c );
       c.reset();
       TEST_ASSERT( pool->size() == 1 );
@@ -309,7 +310,6 @@ namespace
             if( mode == interruption::destroy ) {
                reject< std::logic_error >( [ & ] { return attempt->poll(); } );
                reject< std::logic_error >( [ & ] { return attempt->interest(); } );
-               attempt.reset();
             }
          }
       };
@@ -336,7 +336,8 @@ namespace
             }
          }
          if( mode == interruption::destroy ) {
-            TEST_ASSERT( !attempt );
+            TEST_ASSERT( pool->statistics().processing == 1 );
+            attempt.reset();
          }
          else {
             TEST_ASSERT( !attempt->poll() && attempt->interest().read && !attempt->interest().write );

@@ -7,15 +7,15 @@
 
 #include <memory>
 #include <optional>
-#include <utility>
 
 #include <tao/pq/prepared.hpp>
 #include <tao/pq/result.hpp>
-
 #include <tao/pq/socket_interest.hpp>
 
 namespace tao::pq
 {
+   class connection;
+
    namespace internal
    {
       class prepared_operation;
@@ -25,18 +25,16 @@ namespace tao::pq
    {
       friend class connection;
 
-      std::shared_ptr< internal::prepared_operation > m_operation;
+      std::unique_ptr< internal::prepared_operation > m_operation;
 
-      explicit prepare_attempt( std::shared_ptr< internal::prepared_operation > operation ) noexcept
-         : m_operation( std::move( operation ) )
-      {}
+      prepare_attempt( connection& c, prepared id, const char* statement );
 
    public:
       prepare_attempt( const prepare_attempt& ) = delete;
-      prepare_attempt( prepare_attempt&& ) noexcept = default;
+      prepare_attempt( prepare_attempt&& ) noexcept;
       auto operator=( const prepare_attempt& ) -> prepare_attempt& = delete;
-      auto operator=( prepare_attempt&& ) noexcept -> prepare_attempt& = default;
-      ~prepare_attempt() = default;
+      auto operator=( prepare_attempt&& ) noexcept -> prepare_attempt&;
+      ~prepare_attempt();
 
       [[nodiscard]] auto interest() const -> socket_interest;
       [[nodiscard]] auto poll() -> std::optional< prepared >;
@@ -46,18 +44,16 @@ namespace tao::pq
    {
       friend class connection;
 
-      std::shared_ptr< internal::prepared_operation > m_operation;
+      std::unique_ptr< internal::prepared_operation > m_operation;
 
-      explicit describe_attempt( std::shared_ptr< internal::prepared_operation > operation ) noexcept
-         : m_operation( std::move( operation ) )
-      {}
+      describe_attempt( connection& c, prepared id );
 
    public:
       describe_attempt( const describe_attempt& ) = delete;
-      describe_attempt( describe_attempt&& ) noexcept = default;
+      describe_attempt( describe_attempt&& ) noexcept;
       auto operator=( const describe_attempt& ) -> describe_attempt& = delete;
-      auto operator=( describe_attempt&& ) noexcept -> describe_attempt& = default;
-      ~describe_attempt() = default;
+      auto operator=( describe_attempt&& ) noexcept -> describe_attempt&;
+      ~describe_attempt();
 
       [[nodiscard]] auto interest() const -> socket_interest;
       [[nodiscard]] auto poll() -> std::optional< result >;
@@ -67,18 +63,16 @@ namespace tao::pq
    {
       friend class connection;
 
-      std::shared_ptr< internal::prepared_operation > m_operation;
+      std::unique_ptr< internal::prepared_operation > m_operation;
 
-      explicit deallocate_attempt( std::shared_ptr< internal::prepared_operation > operation ) noexcept
-         : m_operation( std::move( operation ) )
-      {}
+      deallocate_attempt( connection& c, prepared id );
 
    public:
       deallocate_attempt( const deallocate_attempt& ) = delete;
-      deallocate_attempt( deallocate_attempt&& ) noexcept = default;
+      deallocate_attempt( deallocate_attempt&& ) noexcept;
       auto operator=( const deallocate_attempt& ) -> deallocate_attempt& = delete;
-      auto operator=( deallocate_attempt&& ) noexcept -> deallocate_attempt& = default;
-      ~deallocate_attempt() = default;
+      auto operator=( deallocate_attempt&& ) noexcept -> deallocate_attempt&;
+      ~deallocate_attempt();
 
       [[nodiscard]] auto interest() const -> socket_interest;
       [[nodiscard]] auto poll() -> bool;

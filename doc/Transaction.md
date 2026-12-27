@@ -113,8 +113,8 @@ You can inspect status, change handlers or timeouts, use an existing cancellatio
 A moved-from or completed attempt rejects `poll()` and `interest()` with `std::logic_error`.
 Recursive polling from a callback also throws `std::logic_error` and leaves the outer operation in progress.
 
-Moving an attempt transfers ownership. For both start and finish attempts, a running `poll()` retains the original operation even if a callback moves, overwrites or destroys the handle.
-If the operation remains pending, resume it through the handle that now owns it. If no handle remains, taoPQ abandons the pending operation as `poll()` returns.
+For both start and finish attempts, [move the handle only between calls](Event-Loop.md#attempt-lifetime).
+Callbacks must keep the active handle alive and in place, including during commit logging.
 
 The usual [construction](#construction-and-failure-guarantees) and [termination](#terminating-a-transaction) checks apply.
 Order errors, pending results on commit, pipeline mode and local allocation failures leave the original owner in place. A [retry callback](#retrying-transactions) cannot finish its managed transaction.
@@ -132,7 +132,7 @@ Once a commit is in flight, the final poll preserves a success or rejection alre
 The same rule applies to [transport failures](Error-Handling.md#transport-failures). A failed flush or read before confirmation leaves the connection error nested in `transaction_outcome_unknown`. After confirmation, cleanup can invalidate the connection and report `transaction.commit_cleanup_failed` without changing the outcome.
 After a successful commit, the example skips deallocation on a closed connection. If time runs out or deallocation fails, it discards the session and keeps the confirmed success.
 
-Outside `poll()`, destroying or overwriting an unfinished attempt abandons it immediately.
+Destroying or overwriting an unfinished attempt between calls abandons it immediately.
 Abandonment closes the connection without waiting for a response, cancelling the query or issuing rollback.
 An abandoned top-level commit logs `commit_outcome_unknown` before confirmation or `commit_cleanup_failed` after confirmation. Destruction cannot return an outcome.
 After a successful start, **abandoning the transaction closes the connection**. To keep the session, drive `commit_start()` or `rollback_start()` to completion before releasing the transaction.

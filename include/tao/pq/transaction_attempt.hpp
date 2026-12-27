@@ -23,16 +23,16 @@ namespace tao::pq
       friend class transaction;
       friend class connection;
 
-      std::shared_ptr< internal::transaction_operation > m_operation;
+      std::unique_ptr< internal::transaction_operation > m_operation;
 
       transaction_attempt( const std::shared_ptr< transaction >& tr, const char* statement );
 
    public:
       transaction_attempt( const transaction_attempt& ) = delete;
-      transaction_attempt( transaction_attempt&& ) noexcept = default;
+      transaction_attempt( transaction_attempt&& ) noexcept;
       auto operator=( const transaction_attempt& ) -> transaction_attempt& = delete;
-      auto operator=( transaction_attempt&& ) noexcept -> transaction_attempt& = default;
-      ~transaction_attempt() = default;
+      auto operator=( transaction_attempt&& ) noexcept -> transaction_attempt&;
+      ~transaction_attempt();
 
       [[nodiscard]] auto interest() const -> socket_interest;
       [[nodiscard]] auto poll() -> std::shared_ptr< transaction >;
@@ -42,16 +42,16 @@ namespace tao::pq
    {
       friend class transaction;
 
-      std::shared_ptr< internal::transaction_operation > m_operation;
+      std::unique_ptr< internal::transaction_operation > m_operation;
 
       transaction_finish_attempt( const std::shared_ptr< transaction >& tr, bool commit );
 
    public:
       transaction_finish_attempt( const transaction_finish_attempt& ) = delete;
-      transaction_finish_attempt( transaction_finish_attempt&& ) noexcept = default;
+      transaction_finish_attempt( transaction_finish_attempt&& ) noexcept;
       auto operator=( const transaction_finish_attempt& ) -> transaction_finish_attempt& = delete;
-      auto operator=( transaction_finish_attempt&& ) noexcept -> transaction_finish_attempt& = default;
-      ~transaction_finish_attempt() = default;
+      auto operator=( transaction_finish_attempt&& ) noexcept -> transaction_finish_attempt&;
+      ~transaction_finish_attempt();
 
       [[nodiscard]] auto interest() const -> socket_interest;
       [[nodiscard]] auto poll() -> bool;

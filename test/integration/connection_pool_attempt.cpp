@@ -272,14 +272,14 @@ namespace
       std::optional< connection_pool_attempt > attempt;
       auto pool = connection_pool::create( info, { .initialize = [ & ]( connection& ) {
                                               check_inactive( *attempt );
-                                              attempt.reset();
                                            } } );
       const std::weak_ptr weak = pool;
       attempt.emplace( pool->connection_start() );
       pool.reset();
       TEST_ASSERT( !weak.expired() );
       const auto c = internal::complete_attempt( *attempt );
-      TEST_ASSERT( weak.expired() && !attempt );
+      check_inactive( *attempt );
+      TEST_ASSERT( weak.expired() );
       TEST_ASSERT( c->execute( "SELECT 42" ).as< int >() == 42 );
 
       pool = connection_pool::create( info, { .max_connections = 1 } );

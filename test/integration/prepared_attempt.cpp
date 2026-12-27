@@ -234,18 +234,19 @@ namespace
    void check_callback( connection& c )
    {
       forbid_wait( c );
-      std::optional< prepare_attempt > attempt( c.prepare_start( "p", "SELECT 1" ) );
+      auto attempt = c.prepare_start( "p", "SELECT 1" );
+      bool checked = false;
       const auto logger = std::make_shared< tao::pq::log >();
       logger->connection.is_busy.before = [ & ]( const auto& ) {
-         if( attempt ) {
-            expect( [ & ] { return attempt->poll(); } );
-            attempt.reset();
-         }
+         expect( [ & ] { return attempt.poll(); } );
+         checked = true;
       };
       c.set_log_handler( logger );
-      const auto id = attempt->poll();
-      TEST_ASSERT( !attempt && ( id ? id->name() == "p" : !c.is_open() ) );
+      const auto id = complete_attempt( attempt );
       c.reset_log_handler();
+      TEST_ASSERT( checked && id.name() == "p" );
+      inactive( attempt );
+      TEST_ASSERT( complete_attempt( c.describe_start( id ) ).columns() == 1 );
    }
 
    void check_failure( connection& c )
@@ -283,16 +284,19 @@ namespace
             internal::wait_for_interest( attempt.interest(), deadline );
          }
       }
-      TEST_ASSERT( !attempt.poll() );
-      TEST_ASSERT( attempt.interest().read && !attempt.interest().write );
+      // The new owner must resume with the first result still buffered.
+      auto resumed = std::move( attempt );
+      inactive( attempt );
+      TEST_ASSERT( !resumed.poll() );
+      TEST_ASSERT( resumed.interest().read && !resumed.interest().write );
       if( disconnect ) {
          TEST_ASSERT( blocker->execute( "SELECT pg_terminate_backend($1)", c.backend_pid() ).as< bool >() );
       }
       else {
          blocker->rollback();
       }
-      expect< error >( [ & ] { complete_attempt( attempt ); } );
-      inactive( attempt );
+      expect< error >( [ & ] { complete_attempt( resumed ); } );
+      inactive( resumed );
       TEST_ASSERT( injected && !c.is_open() );
    }
 

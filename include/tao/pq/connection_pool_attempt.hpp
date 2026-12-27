@@ -18,9 +18,9 @@ namespace tao::pq
       friend class connection_pool;
 
       struct state;
-      std::shared_ptr< state > m_state;
+      std::unique_ptr< state > m_state;
 
-      explicit connection_pool_attempt( std::shared_ptr< state > s ) noexcept;
+      explicit connection_pool_attempt( std::unique_ptr< state > s ) noexcept;
 
    public:
       connection_pool_attempt( const connection_pool_attempt& ) = delete;

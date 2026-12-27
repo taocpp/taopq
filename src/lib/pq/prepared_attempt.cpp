@@ -168,7 +168,7 @@ namespace tao::pq
          void operator=( const prepared_operation& ) = delete;
          void operator=( prepared_operation&& ) = delete;
 
-         static auto active( const std::shared_ptr< prepared_operation >& op ) -> prepared_operation&
+         static auto active( const std::unique_ptr< prepared_operation >& op ) -> prepared_operation&
          {
             if( !op || !op->m_access.active() ) {
                throw std::logic_error( "inactive prepared statement attempt" );
@@ -220,15 +220,25 @@ namespace tao::pq
       };
    }  // namespace internal
 
-   auto connection::start_prepared_command( const prepared_command command, prepared id, const char* statement ) -> std::shared_ptr< internal::prepared_operation >
+   auto connection::start_prepared_command( const prepared_command command, prepared&& id, const char* statement ) -> std::unique_ptr< internal::prepared_operation >
    {
       check_prepared_command( id );
       const auto c = shared_from_this();
       const internal::nonblocking_guard cleanup( c );
-      auto op = std::make_shared< internal::prepared_operation >( c, std::move( id ) );
+      auto op = std::make_unique< internal::prepared_operation >( c, std::move( id ) );
       send_prepared_command( command, op->id(), statement );
       return op;
    }
+
+   prepare_attempt::prepare_attempt( connection& c, prepared id, const char* statement )
+      : m_operation( c.start_prepared_command( connection::prepared_command::prepare, std::move( id ), statement ) )
+   {}
+
+   prepare_attempt::prepare_attempt( prepare_attempt&& ) noexcept = default;
+
+   auto prepare_attempt::operator=( prepare_attempt&& ) noexcept -> prepare_attempt& = default;
+
+   prepare_attempt::~prepare_attempt() = default;
 
    auto prepare_attempt::interest() const -> socket_interest
    {
@@ -237,13 +247,21 @@ namespace tao::pq
 
    auto prepare_attempt::poll() -> std::optional< prepared >
    {
-      // Pin the operation across callbacks that move or destroy the public attempt.
-      const auto op = m_operation;
-      if( internal::prepared_operation::active( op ).poll() ) {
-         return std::move( op->id() );
+      if( internal::prepared_operation::active( m_operation ).poll() ) {
+         return std::move( m_operation->id() );
       }
       return std::nullopt;
    }
+
+   describe_attempt::describe_attempt( connection& c, prepared id )
+      : m_operation( c.start_prepared_command( connection::prepared_command::describe, std::move( id ) ) )
+   {}
+
+   describe_attempt::describe_attempt( describe_attempt&& ) noexcept = default;
+
+   auto describe_attempt::operator=( describe_attempt&& ) noexcept -> describe_attempt& = default;
+
+   describe_attempt::~describe_attempt() = default;
 
    auto describe_attempt::interest() const -> socket_interest
    {
@@ -252,12 +270,21 @@ namespace tao::pq
 
    auto describe_attempt::poll() -> std::optional< result >
    {
-      const auto op = m_operation;
-      if( auto response = internal::prepared_operation::active( op ).poll() ) {
+      if( auto response = internal::prepared_operation::active( m_operation ).poll() ) {
          return pq::result( std::move( response ) );
       }
       return std::nullopt;
    }
+
+   deallocate_attempt::deallocate_attempt( connection& c, prepared id )
+      : m_operation( c.start_prepared_command( connection::prepared_command::deallocate, std::move( id ) ) )
+   {}
+
+   deallocate_attempt::deallocate_attempt( deallocate_attempt&& ) noexcept = default;
+
+   auto deallocate_attempt::operator=( deallocate_attempt&& ) noexcept -> deallocate_attempt& = default;
+
+   deallocate_attempt::~deallocate_attempt() = default;
 
    auto deallocate_attempt::interest() const -> socket_interest
    {
@@ -266,8 +293,7 @@ namespace tao::pq
 
    auto deallocate_attempt::poll() -> bool
    {
-      const auto op = m_operation;
-      return internal::prepared_operation::active( op ).poll() != nullptr;
+      return internal::prepared_operation::active( m_operation ).poll() != nullptr;
    }
 
 }  // namespace tao::pq

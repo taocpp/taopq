@@ -149,7 +149,8 @@ An active reservation owns a shared connection reference, including any pool che
 | [Transaction control](../src/lib/pq/transaction.cpp) | During construction, including a direct finish that completes locally on its first poll | The transaction and its parents. A successful start transfers the live transaction to the caller. A finish detaches it. |
 | [COPY](../src/lib/pq/nonblocking_copy.cpp) | After successful submission | The COPY guard and its parent. If conversion fails before submission, drop the guard under nonblocking protection without releasing a reservation. |
 
-For transaction and prepared statement attempts, keep a local copy of the operation's `shared_ptr` across calls that can run callbacks. A callback can move or destroy those handles.
+Transaction and prepared statement attempts own their operation through a `unique_ptr`. The [handle lifetime rules](Event-Loop.md#attempt-lifetime) allow `poll()` to borrow it through callbacks.
+Define move operations and destructors where the operation type is complete.
 Transaction and prepared statement polls call `guard_poll()` before entering their error handlers so a rejected recursive call leaves the outer poll intact.
 The guard retains the connection until it has restored the recursion flag.
 
@@ -215,7 +216,8 @@ Attachment commits the reservation and moves the candidate into the ready phase 
 
 On failure, call `fail()` while handling the exception so the logger can inspect it. Destruction cancels any remaining creation or reset as abandoned.
 Both paths close detached resources and release the reservation before notifying observers. A cancelled request is empty, so its destructor cannot report abandonment again.
-The nonblocking handle shares its state with a running `poll()` across callbacks. Clear the request on either terminal outcome so a consumed handle cannot retain the pool.
+During `poll()`, move the checkout state out of the handle so recursive `poll()` and `interest()` calls see an inactive handle.
+Restore ownership only for a pending checkout. On either terminal outcome the local owner releases the pool before control returns to the caller.
 
 ## Row and field views
 

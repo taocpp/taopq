@@ -316,7 +316,8 @@ Returning a connection or propagating an error from checkout consumes the attemp
 Calls on a consumed or moved-from attempt throw `std::logic_error`. Serialize access to each attempt.
 Calling `poll()` or `interest()` recursively during `poll()` throws `std::logic_error` and leaves the outer call in control.
 
-A move transfers ownership. The attempt keeps the pool alive until completion or abandonment. A running `poll()` retains the checkout state through callbacks, even if a callback moves or destroys the handle.
+You can [move the handle between calls](Event-Loop.md#attempt-lifetime). Callbacks, including initialization, validation and logging, must not move, overwrite or destroy the active handle.
+The attempt keeps the pool alive until completion or abandonment.
 The returned [checkout](#ownership-and-return) holds only a weak reference to the pool.
 Destroying or overwriting a pending attempt closes the connection and frees its slot, including during reset. No reset or rollback SQL is run by the destructor.
 Destroying or overwriting a ready attempt returns its checkout through the usual reuse checks.

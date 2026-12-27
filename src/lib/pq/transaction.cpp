@@ -782,7 +782,7 @@ namespace tao::pq
             }
          }
 
-         static auto active( const std::shared_ptr< transaction_operation >& op ) -> transaction_operation&
+         static auto active( const std::unique_ptr< transaction_operation >& op ) -> transaction_operation&
          {
             if( !op || !op->m_access.active() ) {
                throw std::logic_error( "inactive transaction attempt" );
@@ -843,13 +843,13 @@ namespace tao::pq
    }  // namespace internal
 
    transaction_attempt::transaction_attempt( const std::shared_ptr< transaction >& tr, const char* statement )
-      : m_operation( std::make_shared< internal::transaction_operation >( tr ) )
+      : m_operation( std::make_unique< internal::transaction_operation >( tr ) )
    {
       m_operation->send( statement );
    }
 
    transaction_finish_attempt::transaction_finish_attempt( const std::shared_ptr< transaction >& tr, const bool commit )
-      : m_operation( std::make_shared< internal::transaction_operation >( tr ) )
+      : m_operation( std::make_unique< internal::transaction_operation >( tr ) )
    {
       m_operation->finish( commit );
    }
@@ -868,6 +868,12 @@ namespace tao::pq
       return { std::static_pointer_cast< transaction >( shared_from_this() ), false };
    }
 
+   transaction_attempt::transaction_attempt( transaction_attempt&& ) noexcept = default;
+
+   auto transaction_attempt::operator=( transaction_attempt&& ) noexcept -> transaction_attempt& = default;
+
+   transaction_attempt::~transaction_attempt() = default;
+
    auto transaction_attempt::interest() const -> socket_interest
    {
       return internal::transaction_operation::active( m_operation ).interest();
@@ -875,10 +881,14 @@ namespace tao::pq
 
    auto transaction_attempt::poll() -> std::shared_ptr< transaction >
    {
-      // A callback can move or destroy the public attempt.
-      const auto operation = m_operation;
-      return internal::transaction_operation::active( operation ).poll_start();
+      return internal::transaction_operation::active( m_operation ).poll_start();
    }
+
+   transaction_finish_attempt::transaction_finish_attempt( transaction_finish_attempt&& ) noexcept = default;
+
+   auto transaction_finish_attempt::operator=( transaction_finish_attempt&& ) noexcept -> transaction_finish_attempt& = default;
+
+   transaction_finish_attempt::~transaction_finish_attempt() = default;
 
    auto transaction_finish_attempt::interest() const -> socket_interest
    {
@@ -887,8 +897,7 @@ namespace tao::pq
 
    auto transaction_finish_attempt::poll() -> bool
    {
-      const auto operation = m_operation;
-      return internal::transaction_operation::active( operation ).poll_finish();
+      return internal::transaction_operation::active( m_operation ).poll_finish();
    }
 
 }  // namespace tao::pq
