@@ -242,27 +242,23 @@ params.reset( 42 );               // size() == 1
 params.reset();                   // empty() == true
 ```
 
-**Snapshots.** Before converting any values, taoPQ takes a snapshot of every dynamic list passed to construction, `bind()`, `reset()` or statement execution.
-Each occurrence of a list supplies the same original values, even if a conversion changes that list through another reference.
-This includes the destination itself. For example, `params.reset( params )` preserves the bindings.
-Changing a list in a logging callback affects future calls only.
-[`connection_pool::execute()`](Connection-Pool.md#executing-statements) takes these snapshots before any checkout callback runs, including initialization and validation.
-It shares the original bindings without consuming the list, even when passed with `std::move`.
-Keep ordinary arguments and their referenced data valid until conversion finishes. The snapshot rule applies only to dynamic lists.
+**Input lists.** When binding parameters or submitting a statement, you must keep each input list alive and unchanged until the call returns.
+This includes [pool checkout](Connection-Pool.md#executing-statements), conversion and logging callbacks.
+Binding or submitting a list leaves its bindings available even if you pass it with `std::move`. [Move construction and move assignment](#copying-and-combining-lists) transfer the bindings.
+Keep ordinary arguments and their referenced data valid until conversion finishes.
+
+**Self-binding.** You can pass the destination itself to `bind()`, `bind_placeholders()` or `reset()`.
+Each occurrence supplies the bindings from the start of the call. For example, `params.reset( params )` preserves the bindings.
+
+**Reentrancy.** While an operation modifies a list, you must not recursively modify it, move from it or destroy it.
+This includes code that runs during conversion, range traversal and destruction of old bindings.
+During conversion you can inspect or copy the destination and see its previous bindings.
+On success the new bindings are visible before taoPQ releases the previous ones.
 
 **Exception safety.** Except for [unsized ranges](#binding-a-range), taoPQ checks capacity before converting arguments and throws `std::length_error` if the complete list would exceed `Max`.
 For example, binding a pair of scalars to a `parameter< 1 >` compiles and throws `std::length_error` at runtime.
 If allocation, conversion or validation fails, `bind()`, `bind_range()` and `reset()` leave the destination unchanged and immediately reusable.
-An argument passed with `std::move` may already have been moved from. Side effects of user code on other objects persist.
-
-**Recursive mutation.** During conversion you can inspect or copy the destination and see its previous bindings.
-After success, the new bindings are visible before taoPQ releases the previous ones.
-While modifying a list, do not recursively modify it, move from it or destroy it. This also applies to code that runs when old bindings are released.
-
-During a binding or replacement with arguments, a recursive call to `bind()`, `bind_range()`, `bind_placeholder()`, `bind_placeholders()` or `reset()` on the same list with one or more arguments throws `std::logic_error`.
-This includes calls from range operations such as finding the first matching element of a filtered view. Even an empty list or range counts as an argument.
-Assigning to the active list, moving from it or clearing it with `reset()` can trigger a debug assertion. These operations do not throw to diagnose recursion.
-The checks do not synchronize concurrent access.
+An ordinary argument passed with `std::move` might already have been moved from. Side effects of user code on other objects persist.
 
 Default construction, same-capacity copy and move construction and assignment, and calls to `bind()`, `bind_placeholders()` and `reset()` without arguments are `noexcept`.
 Self-assignment and zero-argument `bind()` and `bind_placeholders()` do nothing.
@@ -385,8 +381,8 @@ if( !params.empty() ) {
 
 Here the list holds at most 512 two-column rows. For larger transfers, consider [COPY](Bulk-Transfer.md).
 
-`bind_placeholder()` and `bind_placeholders()` capture values like `bind()`, including its snapshot, ownership and recursive mutation rules.
-Capacity, conversion, validation or formatting failures leave the destination unchanged. Moved arguments may already have been consumed.
+`bind_placeholder()` and `bind_placeholders()` capture values like `bind()`, with the same [ownership and reentrancy rules](#dynamic-parameters).
+Capacity, conversion, validation or formatting failures leave the destination unchanged. Ordinary arguments passed with `std::move` might already have been consumed.
 Once the method returns, the binding is complete. A subsequent failure while appending SQL to your own string cannot undo it.
 All three methods return owning `std::string` values. They survive changes to the list and its destruction. If you replace or reorder the bindings, check that the SQL still refers to the intended values.
 

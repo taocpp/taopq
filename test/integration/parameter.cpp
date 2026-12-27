@@ -164,17 +164,6 @@ namespace
       }
    };
 
-   struct replace_source
-   {
-      tao::pq::parameter< 2 >& source;
-
-      [[nodiscard]] auto to_taopq() const -> int
-      {
-         source.reset( 7, 8 );
-         return 2;
-      }
-   };
-
    void check_expansion( tao::pq::connection& c )
    {
       using row = std::tuple< int, std::optional< int >, std::optional< int >, std::string, std::string >;
@@ -251,20 +240,14 @@ namespace
 
    void check_snapshots( tao::pq::connection& c )
    {
-      tao::pq::parameter< 2 > source;
-      const replace_source replace{ source };
-      const tao::pq::parameter< 1 > combined( replace, source );
-      TEST_ASSERT( source.size() == 2 );
-      TEST_ASSERT( c.execute( "SELECT $1::int", combined ).as< int >() == 2 );
-
       const auto sql = "SELECT $1::int * 100 + $2::int * 10 + $3::int";
-      source.reset( 1 );
+      tao::pq::parameter< 2 > source( 1 );
       tao::pq::parameter< 3 > result;
-      result.bind( source, replace, source );
-      TEST_ASSERT( c.execute( sql, result ).as< int >() == 121 );
+      result.bind( source, 2, std::move( source ) );
+      TEST_ASSERT( source.size() == 1 );
       source.reset( 3 );
-      result.reset( replace, source, source );
-      TEST_ASSERT( c.execute( sql, result ).as< int >() == 233 );
+      TEST_ASSERT( c.execute( sql, result ).as< int >() == 121 );
+      result.reset( 2, source, source );
       source.reset( 4 );
       try {
          source.reset( std::move( result ) );
@@ -273,7 +256,7 @@ namespace
       catch( const std::length_error& ) {
          TEST_ASSERT( c.execute( sql, result ).as< int >() == 233 );
       }
-      TEST_ASSERT( c.execute( sql, source, replace, source ).as< int >() == 424 );
+      TEST_ASSERT( c.execute( sql, source, 2, std::as_const( source ) ).as< int >() == 424 );
 
       const tao::pq::parameter<> empty;
       result.bind( empty );
@@ -281,17 +264,6 @@ namespace
       TEST_ASSERT( c.execute( sql, result ).as< int >() == 233 );
       result.reset( empty );
       TEST_ASSERT( result.empty() );
-
-      // The outer destination is protected, including on an escaping exception.
-      source.reset( 42 );
-      try {
-         source.bind( replace );
-         TEST_FAILED;
-      }
-      catch( const std::logic_error& ) {
-         TEST_ASSERT( source.size() == 1 );
-      }
-      TEST_ASSERT( c.execute( "SELECT $1::int", source ).as< int >() == 42 );
    }
 
    struct counting_resource final : std::pmr::memory_resource
@@ -473,19 +445,11 @@ namespace
       TEST_ASSERT( c.execute( "SELECT ARRAY[" + params.placeholders() + "]::int[] = ARRAY[1,2,NULL,NULL]", params ).as< bool >() );
 
       pq::parameter< 2 > source( 1 );
-      const replace_source replace{ source };
       params.reset();
-      TEST_ASSERT( params.bind_placeholders( source, replace, source ) == "$1, $2, $3" );
+      TEST_ASSERT( params.bind_placeholders( source, 2, source ) == "$1, $2, $3" );
       TEST_ASSERT( c.execute( "SELECT ARRAY[" + params.placeholders() + "]::int[] = ARRAY[1,2,1]", params ).as< bool >() );
 
       source.reset( 42 );
-      try {
-         (void)source.bind_placeholder( replace );
-         TEST_FAILED;
-      }
-      catch( const std::logic_error& ) {
-         TEST_ASSERT( source.size() == 1 );
-      }
       try {
          (void)source.bind_placeholder( throwing_parameter{} );
          TEST_FAILED;
@@ -503,68 +467,51 @@ namespace
       const auto id = c.prepare( "parameter_snapshot", sql );
       const std::string original( 4096, 'a' );
       tao::pq::parameter<> params( original );
+      tao::pq::parameter<> saved;
       const auto log = std::make_shared< tao::pq::log >();
-      log->connection.send_query.before = [ & ]( const auto&... ) { params.reset(); };
-      log->connection.send_query_prepared.before = [ & ]( const auto&... ) { params.reset( "changed", 2 ); };
+      log->connection.send_query.before = [ & ]( const auto&... ) { saved = params; };
       c.set_log_handler( log );
-      TEST_ASSERT( c.execute( sql, params ).as< std::string >() == original );
-      TEST_ASSERT( params.empty() );
-      params.bind( original );
-      TEST_ASSERT( c.execute( id, params ).as< std::string >() == original );
-      TEST_ASSERT( params.size() == 2 );
-      params.reset( original );
+      TEST_ASSERT( c.execute( sql, std::move( params ) ).as< std::string >() == original );
+      c.reset_log_handler();
+      TEST_ASSERT( params.size() == 1 );
+      params.reset( "changed" );
+      TEST_ASSERT( c.execute( id, saved ).as< std::string >() == original );
+
       const auto pipeline = c.pipeline();
-      pipeline->send( id, params );
+      pipeline->send( id, saved );
+      saved.reset();
       pipeline->sync();
       TEST_ASSERT( pipeline->get_result().as< std::string >() == original );
       pipeline->consume_sync();
       pipeline->finish();
-      TEST_ASSERT( params.size() == 2 );
-      params.reset();
-      log->connection.send_query.before = [ & ]( const auto&... ) { params.bind( 1 ); };
-      tao::pq::table_reader reader( c.direct(), "COPY (SELECT 42) TO STDOUT", params );
-      TEST_ASSERT( params.size() == 1 );
+
+      tao::pq::table_reader reader( c.direct(), "COPY (SELECT 42) TO STDOUT", saved );
       TEST_ASSERT( reader.get_row() && reader.row().as< int >() == 42 );
       TEST_ASSERT( !reader.get_row() );
-      c.reset_log_handler();
    }
 
-   void check_pool_snapshots( const std::string& info )
+   void check_pool_parameters( const std::string& info )
    {
       namespace pq = tao::pq;
-      pq::parameter< 2 > params( 42 );
-      const auto pool = pq::connection_pool::create( info, { .initialize = [ & ]( auto& ) { params.reset( 99 ); }, .max_connections = 1 } );
-      const auto sql = "SELECT $1::int";
-      TEST_ASSERT( pool->execute( sql, params ).as< int >() == 42 );
-      TEST_ASSERT( pool->execute( sql, params ).as< int >() == 99 );
-
+      pq::parameter< 2 > params( 4 );
+      const auto pool = pq::connection_pool::create( info, { .initialize = [ & ]( auto& ) { TEST_ASSERT( params.size() == 1 ); }, .max_connections = 1 } );
       const auto log = std::make_shared< pq::log >();
-      log->connection_pool.borrow = [ & ]( const auto&, const auto& ) { params.reset( 9 ); };
+      log->connection_pool.borrow = [ & ]( const auto&, const auto& ) { TEST_ASSERT( params.size() == 1 ); };
       pool->set_log_handler( log );
-      params.reset();
-      TEST_ASSERT( pool->execute( "SELECT 1", params ).as< int >() == 1 );
+      const auto sql = "SELECT $1::int";
+      TEST_ASSERT( pool->execute( sql, std::move( params ) ).as< int >() == 4 );
       TEST_ASSERT( params.size() == 1 );
+      TEST_ASSERT( pool->execute( "SELECT $1::int * 100 + $2::int * 10 + $3::int", params, 2, std::as_const( params ) ).as< int >() == 424 );
 
-      // Capture both occurrences before checkout. Convert replace_source afterwards.
-      params.reset( 4 );
-      TEST_ASSERT( pool->execute( "SELECT $1::int * 100 + $2::int * 10 + $3::int", params, replace_source{ params }, std::as_const( params ) ).as< int >() == 424 );
-      TEST_ASSERT( params.size() == 2 );
-
-      pool->reset_log_handler();
-      {
-         const auto checkout = pool->connection();
-         try {
-            pool->execute( sql, params, throwing_parameter{} );
-            TEST_FAILED;
-         }
-         catch( const pq::pool_exhausted& ) {
-            TEST_ASSERT( checkout->is_open() );
-         }
+      // A failed checkout must precede argument conversion.
+      const auto checkout = pool->connection();
+      try {
+         pool->execute( sql, params, throwing_parameter{} );
+         TEST_FAILED;
       }
-      // Passing a list as an rvalue must leave its bindings available during checkout.
-      log->connection_pool.borrow = [ & ]( const auto&, const auto& ) { TEST_ASSERT( params.size() == 2 ); };
-      pool->set_log_handler( log );
-      TEST_ASSERT( pool->execute( "SELECT $1::int + $2::int", std::move( params ) ).as< int >() == 15 );
+      catch( const pq::pool_exhausted& ) {
+         TEST_ASSERT( checkout->is_open() );
+      }
    }
 
    void run()
@@ -582,7 +529,7 @@ namespace
       check_range_binding( *conn );
       check_placeholders( *conn );
       check_send_callbacks( *conn );
-      check_pool_snapshots( connection_string );
+      check_pool_parameters( connection_string );
 
       {
          const auto params = std::make_unique< tao::pq::parameter< PQ_QUERY_PARAM_MAX_LIMIT > >( 41 );

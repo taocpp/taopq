@@ -660,9 +660,9 @@ Use separate pools for different security contexts unless your application relia
 
 `connection_pool::execute()` [borrows a connection](#borrowing-connections) for one statement and releases its owner after execution.
 
-`connection_pool::execute()` validates SQL, copies [string views](Statement.md#string-views) and takes a snapshot of each [dynamic parameter list](Statement.md#dynamic-parameters) before checkout.
-It borrows ordinary parameter arguments during checkout and converts them only after the transaction checks succeed.
-Keep [borrowed SQL text](Statement.md#statement-types) and [prepared statement identifiers](Statement.md#prepared-statements) unchanged throughout the call, including during initialization.
+`connection_pool::execute()` validates SQL and copies SQL [string views](Statement.md#string-views) before checkout.
+It borrows parameter arguments during checkout and converts them only after the transaction checks succeed.
+Keep [borrowed SQL text](Statement.md#statement-types), [prepared statement identifiers](Statement.md#prepared-statements) and [dynamic parameter lists](Statement.md#dynamic-parameters) alive and unchanged throughout the call, including during initialization and validation.
 A prepared name resolves on whichever session the pool lends for that call. Use [initialization](#initializing-new-connections) to provide the same definition on every session, or borrow a single connection for both preparation and execution.
 A missing name raises `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`). This `execute()` call never retries on a different session.
 

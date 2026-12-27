@@ -6,7 +6,6 @@
 #define TAO_PQ_PARAMETER_HPP
 
 #include <array>
-#include <cassert>
 #include <concepts>
 #include <cstddef>
 #include <initializer_list>
@@ -21,7 +20,6 @@
 #include <libpq-fe.h>
 
 #include <tao/pq/internal/parameter_traits_helper.hpp>
-#include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/is_array.hpp>
 #include <tao/pq/parameter_traits.hpp>
 #include <tao/pq/placeholder.hpp>
@@ -209,9 +207,6 @@ namespace tao::pq
 
       using snapshot = std::shared_ptr< const internal::parameter_storage >;
       snapshot m_storage;
-      bool m_busy = false;
-
-      static constexpr const char* recursive_mutation = "recursive parameter mutation";
 
       static void check_size( const std::size_t width, const std::size_t remaining )
       {
@@ -221,10 +216,10 @@ namespace tao::pq
       }
 
       template< internal::bindable A >
-      [[nodiscard]] static auto capture( A&& a ) noexcept -> decltype( auto )
+      [[nodiscard]] static auto binding_argument( A&& a ) noexcept -> decltype( auto )
       {
          if constexpr( parameter_type_dynamic< A > ) {
-            return snapshot( a.m_storage );
+            return std::as_const( a.m_storage );
          }
          else {
             return std::forward< A >( a );
@@ -267,9 +262,7 @@ namespace tao::pq
             return {};
          }
          else {
-            const internal::recursion_guard guard( m_busy, recursive_mutation );
-            // Snapshot every list before a conversion can change a later argument.
-            auto pending = build( m_storage, capture( std::forward< As >( as ) )... );
+            auto pending = build( m_storage, binding_argument( std::forward< As >( as ) )... );
             // At PostgreSQL's parameter limit, even pq::placeholders( 0, size() + 1 ) would throw.
             if( pending == m_storage ) {
                return {};
@@ -288,7 +281,6 @@ namespace tao::pq
       template< std::size_t N >
       void move_from( parameter< N >& source ) noexcept( N <= Max )
       {
-         assert( !m_busy && !source.m_busy );
          if constexpr( N > Max ) {
             check_size( source.size(), Max );
          }
@@ -306,15 +298,6 @@ namespace tao::pq
          reset( std::forward< As >( as )... );
       }
 
-      parameter( const parameter& p ) noexcept
-         : m_storage( p.m_storage )
-      {}
-
-      parameter( parameter&& p ) noexcept
-      {
-         move_from( p );
-      }
-
       template< std::size_t N >
       explicit parameter( const parameter< N >& p )
       {
@@ -328,29 +311,9 @@ namespace tao::pq
          move_from( p );
       }
 
-      ~parameter() = default;
-
-      auto operator=( const parameter& p ) noexcept -> parameter&
-      {
-         if( this != &p ) {
-            assert( !m_busy );
-            m_storage = p.m_storage;
-         }
-         return *this;
-      }
-
-      auto operator=( parameter&& p ) noexcept -> parameter&
-      {
-         if( this != &p ) {
-            move_from( p );
-         }
-         return *this;
-      }
-
       template< std::size_t N >
       auto operator=( const parameter< N >& p ) -> parameter&
       {
-         assert( !m_busy );
          check_size( p.size(), Max );
          m_storage = p.m_storage;
          return *this;
@@ -388,7 +351,6 @@ namespace tao::pq
       template< internal::bindable_range R >
       void bind_range( R&& range )
       {
-         const internal::recursion_guard guard( m_busy, recursive_mutation );
          using reference = std::ranges::range_reference_t< R >;
          constexpr bool direct = internal::bindable_direct< reference >;
          using element = std::conditional_t< direct, reference, std::ranges::range_value_t< R > >;
@@ -453,20 +415,14 @@ namespace tao::pq
       void reset( As&&... as ) noexcept( sizeof...( As ) == 0 )
       {
          if constexpr( sizeof...( As ) == 0 ) {
-            assert( !m_busy );
             m_storage.reset();
          }
+         else if constexpr( sizeof...( As ) == 1 && internal::has_dynamic_parameter< As... > ) {
+            // Copy even an rvalue list so the caller can reuse its bindings.
+            operator=( as... );
+         }
          else {
-            const internal::recursion_guard guard( m_busy, recursive_mutation );
-            if constexpr( sizeof...( As ) == 1 && internal::has_dynamic_parameter< As... > ) {
-               // Even an rvalue list supplies its bindings without transferring ownership.
-               auto source = capture( as... );
-               check_size( width( source ), Max );
-               m_storage = std::move( source );
-            }
-            else {
-               m_storage = build( {}, capture( std::forward< As >( as ) )... );
-            }
+            m_storage = build( {}, binding_argument( std::forward< As >( as ) )... );
          }
       }
    };

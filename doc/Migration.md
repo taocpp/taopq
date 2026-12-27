@@ -140,6 +140,10 @@ Manual `send()` and `sync()` leave timing to the caller. Check the budget before
 Changing its characters in place could change the next execution. A [`parameter<>` list](Statement.md#dynamic-parameters) now keeps the original value.
 To send updated values, call `params.reset( name, age )` before the next execution or pass the values directly to `execute()`.
 
+If you used development versions that allowed callbacks to replace input lists, defer changes until the binding or statement call returns.
+Alternatively, pass a separate [copy of the list](Statement.md#copying-and-combining-lists) and keep that copy unchanged throughout the call.
+Remove recursive mutations of the destination during binding. You can no longer rely on `std::logic_error` to detect them.
+
 Earlier versions treated empty views with a null `data()` pointer as SQL `NULL` in statement parameters.
 If you used `std::string_view{}` or `tao::pq::binary_view{}` to indicate a missing value, pass `tao::pq::null` or a disengaged optional instead.
 

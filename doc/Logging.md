@@ -98,7 +98,7 @@ Leave [borrowed statement storage](Statement.md#statement-types) unchanged, even
 **Redact parameter data before logging.** Text logs can include complete strings and binary values encoded as hexadecimal.
 
 The `send_query.before` and `send_query_prepared.before` callbacks receive parameter buffers that are valid only during the callback. Check `values[i]` first. A null pointer represents SQL `NULL` in either format.
-The send retains a [snapshot](Statement.md#dynamic-parameters) of dynamic bindings. Resetting the caller's list in a callback cannot change the pending query.
+You must keep [parameter lists supplied to the statement](Statement.md#dynamic-parameters) alive and unchanged. Resetting a list can invalidate buffers that libpq still needs.
 
 For a non-null value, `formats[i] == 0` indicates a zero-terminated text string. Ignore `lengths[i]` in this case.
 This includes [string parameters](Parameter-Type-Conversion.md#string-parameters) supplied as character arrays, `char*`, `const char*`, `std::string` or `std::string_view`.

@@ -440,45 +440,18 @@ namespace
       std::shared_ptr< int > value;
    };
 
-   void expect_recursive_mutation( const auto& operation )
+   struct inspect_bindings
    {
-      try {
-         operation();
-         TEST_FAILED;
-      }
-      catch( const std::logic_error& e ) {
-         TEST_ASSERT( std::string_view( e.what() ) == "recursive parameter mutation" );
-      }
-   }
-
-   struct recursive_binding
-   {
-      tao::pq::parameter< 2 >& list;
+      const tao::pq::parameter< 2 >& list;
 
       [[nodiscard]] auto to_taopq() const -> int
       {
          TEST_ASSERT( list.size() == 1 );
          auto copy = list;
          copy.bind( 3 );
-         TEST_ASSERT( copy.size() == 2 );
-         const tao::pq::parameter<> empty;
-         list.bind();
-         TEST_ASSERT( list.bind_placeholders().empty() );
-         expect_recursive_mutation( [ & ] { list.bind( empty ); } );
-         expect_recursive_mutation( [ & ] { list.bind_range( std::span< int >{} ); } );
-         expect_recursive_mutation( [ & ] { (void)list.bind_placeholders( empty ); } );
-         expect_recursive_mutation( [ & ] { list.bind( 2 ); } );
-         expect_recursive_mutation( [ & ] { (void)list.bind_placeholder( 2 ); } );
-         expect_recursive_mutation( [ & ] { list.reset( empty ); } );
-         expect_recursive_mutation( [ & ] { list.reset( 1, 2 ); } );
          TEST_ASSERT( list.size() == 1 && copy.size() == 2 );
          return 2;
       }
-   };
-
-   struct recursive_metadata
-   {
-      tao::pq::parameter< 2 >& list;
    };
 
 }  // namespace
@@ -501,25 +474,6 @@ struct tao::pq::parameter_traits< throwing_serializer >
    void copy_to( std::string& ) const
    {
       throw std::invalid_argument( "copy_to" );
-   }
-};
-
-template<>
-struct tao::pq::parameter_traits< recursive_metadata >
-   : tao::pq::parameter_traits< int >
-{
-   tao::pq::parameter< 2 >& list;
-
-   explicit parameter_traits( const recursive_metadata& input )
-      : tao::pq::parameter_traits< int >( 42 ),
-        list( input.list )
-   {}
-
-   template< std::size_t I >
-   [[nodiscard]] auto length() const -> int
-   {
-      list.reset( 42 );
-      return 0;
    }
 };
 
@@ -881,9 +835,9 @@ namespace
       input >> next;
       TEST_ASSERT( next == 7 );
 
-      // Iteration can run user code before any element is bound.
+      // The original bindings remain visible throughout traversal.
       auto filtered = std::views::iota( 0, 3 ) | std::views::filter( [ & ]( const int i ) {
-                         expect_recursive_mutation( [ & ] { params.bind( 42 ); } );
+                         TEST_ASSERT( params.size() == 1 );
                          return i != 1;
                       } );
       params.bind_range( filtered );
@@ -925,15 +879,13 @@ auto main() -> int
 
    {
       tao::pq::parameter< 2 > list( 1 );
-      expect_recursive_mutation( [ & ] { list.bind( recursive_metadata{ list } ); } );
-      TEST_ASSERT( list.size() == 1 );
-      list.bind( recursive_binding{ list } );
+      list.bind( inspect_bindings{ list } );
       TEST_ASSERT( list.size() == 2 );
       list.reset( 1 );
-      list.bind_range( std::array{ recursive_binding{ list } } );
+      list.bind_range( std::array{ inspect_bindings{ list } } );
       TEST_ASSERT( list.size() == 2 );
       list.reset( 1 );
-      list.reset( recursive_binding{ list }, list );
+      list.reset( inspect_bindings{ list }, list );
       TEST_ASSERT( list.size() == 2 );
    }
    {

@@ -143,8 +143,7 @@ namespace tao::pq
       template< parameter_type_dynamic A >
       void bind_and_send( const internal::statement statement, A&& p )
       {
-         // Logging callbacks may reset or replace the caller's list before libpq reads it.
-         if( const auto storage = p.m_storage ) {
+         if( const auto& storage = p.m_storage ) {
             send_params( statement, static_cast< int >( storage->size() ), storage->types.data(), storage->values.data(), storage->lengths.data(), storage->formats.data() );
          }
          else {

@@ -14,7 +14,6 @@
 #include <mutex>
 #include <optional>
 #include <string>
-#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -112,18 +111,6 @@ namespace tao::pq
       void initialize_session( const std::shared_ptr< pq::connection >& c ) const;
       static void configure( pq::connection& c, checkout_settings settings );
       [[nodiscard]] auto borrow( checkout mode, std::optional< std::chrono::steady_clock::time_point > deadline = std::nullopt ) -> std::shared_ptr< pq::connection >;
-
-      template< typename A >
-      [[nodiscard]] static auto capture_for_checkout( A&& a ) noexcept -> decltype( auto )
-      {
-         if constexpr( parameter_type_dynamic< A > ) {
-            // Share the current bindings without consuming even an rvalue list.
-            return std::decay_t< A >( a );
-         }
-         else {
-            return std::forward< A >( a );
-         }
-      }
 
       // pass-key idiom
       class private_key final
@@ -224,11 +211,7 @@ namespace tao::pq
       auto execute( S&& statement, As&&... as ) -> result
       {
          const internal::checked_statement checked( statement );
-         // Checkout can invoke callbacks. Capture every list before it starts.
-         const auto submit = [ & ]< typename... Ts >( Ts&&... args ) {
-            return connection()->direct()->execute_impl( checked.get(), std::forward< Ts >( args )... );
-         };
-         return submit( capture_for_checkout( std::forward< As >( as ) )... );
+         return connection()->direct()->execute_impl( checked.get(), std::forward< As >( as )... );
       }
    };
 

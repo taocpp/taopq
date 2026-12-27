@@ -16,7 +16,8 @@ It compares the allocation count for a sized range with one equivalent variadic 
 It also blocks allocation during a successful integer conversion to detect eager copying of a long column name for diagnostics.
 The `parameter_type` unit test checks range constraints, capacity checks before and during traversal, single-pass consumption and rollback after iterator failure.
 The `placeholder` unit test checks compile-time constraints, numbering and range limits. The `parameter` integration test executes generated SQL with repeated positions, multi-row inserts, optional multi-column values and aliased lists.
-The `parameter` test changes input lists during pool checkout, conversion and logging and checks the values received by PostgreSQL.
+The `parameter_type` test checks that conversions and range operations see the original bindings.
+The `parameter` test checks that a list passed with `std::move` remains usable during checkout and after execution. It also executes a copy saved by a logging callback.
 
 ## Result conversions
 

@@ -382,7 +382,8 @@ A one-element tuple forwards `element()` for array serialization. Array elements
 
 ## Dynamic parameter snapshots
 
-[`parameter`](../include/tao/pq/parameter.hpp) shares immutable snapshots. Its private `append()` guards the destination and captures every dynamic argument before any conversion can change an aliased list.
+[`parameter`](../include/tao/pq/parameter.hpp) shares immutable snapshots. Binding and submission borrow [input lists](Statement.md#dynamic-parameters), including during checkout and callbacks.
+Build replacements separately so self-binding and copies made during conversion see the original bindings.
 `build()` checks the total width before conversion. If the arguments add no positions, it returns the initial snapshot. For an append this preserves the bindings, while `reset()` starts with an empty snapshot.
 
 For borrowed columns, pass the temporary traits object to `parameter_storage::capture_values()` by const reference.
@@ -392,9 +393,8 @@ The [parameter type test](../test/unit/parameter_type.cpp) checks the lifetime d
 Skip placeholder formatting when the snapshot is unchanged. At the PostgreSQL limit even a request for zero placeholders starting at position 65,536 would throw.
 For a nonempty append, build the replacement privately and finish any placeholder formatting before publishing it.
 
-Guard `append()` and `reset()` when they receive arguments, including empty lists. Keep the guard active through publication so recursive binding or replacement throws before changing the destination.
-Copies made during conversion share the previous bindings and start with their own inactive guard.
-Use assertions for assignment to an active list, moving from it or clearing it with `reset()`. Same-capacity moves and assignments and zero-argument `reset()` must remain nonthrowing.
+For `reset(list)`, share the source snapshot even when the caller passes an rvalue. Only move construction and move assignment consume a list.
+Same-capacity copies and moves and zero-argument `reset()` must remain nonthrowing.
 Check that the bindings fit before moving from a larger list so a capacity failure preserves both lists.
 
 ## Testing public headers
