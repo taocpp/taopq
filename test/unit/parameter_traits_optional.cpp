@@ -42,8 +42,18 @@ namespace
    void check_text()
    {
       using input = std::optional< T >;
+      using traits = parameter_traits< input >;
       static_assert( check_scalar_arguments< input >() );
       static_assert( check_argument< volatile input&, calls{} >() );
+      static_assert( std::is_nothrow_constructible_v< traits, std::nullopt_t > );
+      static_assert( std::is_copy_constructible_v< traits > && std::is_move_constructible_v< traits > );
+
+      // An implicit optional can hide a temporary string or lose the array bound.
+      static_assert( !std::is_constructible_v< traits, T& > );
+      static_assert( !std::is_constructible_v< traits, const T& > );
+      static_assert( !std::is_constructible_v< traits, decltype( "a\0b" ) > );
+      static_assert( !std::is_constructible_v< traits, std::optional< const char* > > );
+
       check_optional( input{ T{} }, empty_text, untyped_null, R"("")" );
       check_optional( input{ "NULL" }, literal_null, untyped_null, R"("NULL")" );
       check_invalid_text( input( std::in_place, "a\0b", 3 ) );
@@ -153,16 +163,19 @@ namespace
       using reference = std::optional< example::optional_value& >;
       static_assert( std::is_nothrow_constructible_v< parameter_traits< reference >, reference&& > );
       example::optional_value v{ 42 };
-      reference r{ v };
-      check_plain_text( std::move( r ), "42" );
+      check_plain_text( reference{ v }, "42" );
       TEST_ASSERT( v.number == 42 );
    }
 #endif
 
    static_assert( check_single_component< std::optional, example::throwing_metadata >() );
+
+   using int_traits = parameter_traits< std::optional< int > >;
+   static_assert( !std::is_constructible_v< int_traits, double > );
+   static_assert( !std::is_constructible_v< int_traits, std::optional< double > > );
    constexpr std::optional< int > value = 42;
-   constexpr parameter_traits< std::optional< int > > present( value );
-   constexpr parameter_traits< std::optional< int > > absent( std::nullopt );
+   constexpr int_traits present( value );
+   constexpr int_traits absent( std::nullopt );
    static_assert( std::string_view( present.value< 0 >() ) == "42" );
    static_assert( absent.value< 0 >() == nullptr );
 }  // namespace

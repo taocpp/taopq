@@ -185,6 +185,10 @@ If a custom specialization delegates to `parameter_traits<std::string_view>`, pa
 If it delegates to `parameter_traits<std::string>`, pass a string that outlives the borrowing traits.
 Ordinary binding still accepts string literals and character pointers.
 
+Direct construction of [optional parameter traits](Parameter-Type-Conversion.md#stdoptional-t-) no longer converts arguments implicitly to `std::optional<T>`.
+For example, passing a string lvalue to `parameter_traits<std::optional<std::string>>` could leave the traits borrowing a copy in a temporary optional.
+Use `parameter_traits<std::string>` for a plain string. For a nullable string, pass a named `std::optional<std::string>` or `std::nullopt` to the optional traits.
+
 If a custom specialization passes a byte span to `parameter_traits<binary>`, delegate to `parameter_traits<binary_view>` instead.
 The [byte-vector traits](Binary-Data.md#binary-parameters) now take the vector by const reference so they also work with allocators whose vectors cannot convert to a span.
 

@@ -423,6 +423,10 @@ Keep that object alive and unchanged during conversion.
 taoPQ passes it to the parameter traits as `T&` even when the optional is const or passed with `std::move`.
 Use `std::optional<const T&>` for const access.
 
+If you construct `parameter_traits<std::optional<T>>` directly, pass a matching `std::optional<T>` or `std::nullopt`.
+Construction from `std::nullopt` is `noexcept` and skips construction of the inner traits.
+If the traits borrow the contained value, keep it alive and unchanged while the traits or their copies use it.
+
 ## `std::pair< T, U >`
 
 A pair supplies the columns of `T` followed by the columns of `U`.

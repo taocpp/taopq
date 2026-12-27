@@ -5,6 +5,7 @@
 #ifndef TAO_PQ_PARAMETER_TRAITS_OPTIONAL_HPP
 #define TAO_PQ_PARAMETER_TRAITS_OPTIONAL_HPP
 
+#include <concepts>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -20,6 +21,7 @@ template< tao::pq::internal::parameter_component T >
 struct tao::pq::parameter_traits< std::optional< T > >
 {
 private:
+   using input_t = std::optional< T >;
    using traits_t = parameter_traits< std::decay_t< T > >;
 
    std::optional< traits_t > m_traits;
@@ -28,20 +30,24 @@ public:
    static constexpr std::size_t columns = traits_t::columns;
    static constexpr bool self_contained = traits_t::self_contained;
 
-   explicit constexpr parameter_traits( const std::optional< T >& v ) noexcept( std::is_nothrow_constructible_v< traits_t, const T& > )
+   explicit constexpr parameter_traits( std::nullopt_t ) noexcept
+   {}
+
+   // An implicit conversion to input_t could leave the traits borrowing a temporary.
+   explicit constexpr parameter_traits( const std::same_as< input_t > auto& v ) noexcept( std::is_nothrow_constructible_v< traits_t, const T& > )
       requires parameter_type_direct< const T& >
       : m_traits( v ? std::optional< traits_t >( std::in_place, *v ) : std::nullopt )
    {}
 
    // Adding const to an owning optional would also make its character buffers const.
-   explicit constexpr parameter_traits( std::optional< T >& v ) noexcept( std::is_nothrow_constructible_v< traits_t, T& > )
+   explicit constexpr parameter_traits( std::same_as< input_t > auto& v ) noexcept( std::is_nothrow_constructible_v< traits_t, T& > )
       requires( internal::has_character_buffer< T > && parameter_type_direct< T& > )
       : m_traits( v ? std::optional< traits_t >( std::in_place, *v ) : std::nullopt )
    {}
 
-   explicit constexpr parameter_traits( std::optional< T >&& v ) noexcept( std::is_nothrow_constructible_v< traits_t, T&& > )
+   explicit constexpr parameter_traits( std::same_as< input_t > auto&& v ) noexcept( std::is_nothrow_constructible_v< traits_t, T&& > )
       requires parameter_type_direct< T >
-      : m_traits( v ? std::optional< traits_t >( std::in_place, *std::move( v ) ) : std::nullopt )
+      : m_traits( v ? std::optional< traits_t >( std::in_place, std::forward< T >( *v ) ) : std::nullopt )
    {}
 
    // Only instance-dependent metadata falls back to the defaults for pq::null.
