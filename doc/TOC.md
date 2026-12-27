@@ -43,7 +43,7 @@ The [API index](API.md) maps public names and headers to their contracts. Use th
 
 ## Development
 
-- [Build, test and contribute](Development.md) · [Test coverage](Test-Coverage.md) · [Diagnostics design](Diagnostics-Experiment.md)
+- [Build, test and contribute](Development.md) · [Test coverage](Test-Coverage.md)
 - [Review roadmap](Development.md#release-review-roadmap) · [Version policy](Development.md#versioning) · [Release checklist](Development.md#release-checklist)
 
 ---

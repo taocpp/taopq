@@ -233,9 +233,11 @@ catch( const tao::pq::unique_violation& e ) {
 ```
 
 `tao::pq::sql_diagnostics` is an owning aggregate available from `<tao/pq/sql_diagnostics.hpp>` and `<tao/pq.hpp>`.
-taoPQ copies the text and parses numeric fields before throwing. The exception retains no libpq result or connection.
-Reading its public members requires no allocation or parsing. Constructing or copying the exception can allocate.
-Copy `e.diagnostics` to keep an independent snapshot after the handler returns.
+For server errors, taoPQ copies the text fields and parses the numeric fields before throwing.
+The exception retains no libpq result or connection. Reading the fields in place requires no allocation or parsing.
+
+Catch SQL exceptions by `const` reference. Constructing or copying a SQL exception can allocate and throw.
+Copies of the exception or of `e.diagnostics` own independent field values.
 
 When constructing an exception manually, use designated initializers to supply only the fields you need.
 Omitted fields are absent. Passing just the message and SQLSTATE leaves all fields absent.
@@ -246,7 +248,6 @@ throw tao::pq::unique_violation( "duplicate email address", "23505",
 ```
 
 Passing an existing `sql_diagnostics` lvalue copies its fields. Use `std::move` to transfer them from a mutable value.
-See the [design decision and measurements](Diagnostics-Experiment.md) for the rationale.
 
 | Members | Meaning |
 |---|---|
@@ -262,7 +263,8 @@ Each field is independently optional. Text fields use `std::optional<std::string
 The two positions and `source_line` use `std::optional<std::size_t>`. Positions count characters starting at one, even for multibyte text.
 Missing, malformed, zero or out-of-range numbers leave the corresponding field empty and preserve the original exception type.
 
-`e.what()` returns the formatted libpq error message. Use `e.diagnostics.message_primary` for the primary message alone.
+For server errors, `e.what()` returns the formatted libpq error message. Use `e.diagnostics.message_primary` for the primary message alone.
+For manually constructed exceptions, `e.what()` returns the message supplied to the constructor.
 Individual fields can contain the same [sensitive data as the formatted message](#reporting-errors).
 
 ### When diagnostics are available

@@ -97,7 +97,7 @@ Review the surrounding prose, overload constraints, defaults, lifetime requireme
 - [Review roadmap](#release-review-roadmap) and [release checklist](#release-checklist)
 - [Formatting](#formatting), [static analysis](#static-analysis) and [public headers](#testing-public-headers)
 - [Toolchains](#checking-toolchain-versions), [PostgreSQL versions](#postgresql-version-coverage) and [installation tests](#test-an-installation)
-- [Implementation notes](#connection-implementation) and [diagnostics design](Diagnostics-Experiment.md)
+- [Implementation notes](#connection-implementation)
 
 ## Connection implementation
 
