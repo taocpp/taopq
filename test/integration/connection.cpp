@@ -176,13 +176,9 @@ namespace
 
       const auto connection_string = tao::pq::internal::test_database();
 
-      // connection_string must be valid
       TEST_THROWS( tao::pq::connection::create( "=" ) );
-
-      // connection_string must reference an existing and accessible database
       TEST_THROWS( tao::pq::connection::create( "dbname=DOES_NOT_EXIST" ) );
 
-      // open a connection
       check_encodings( connection_string );
       const auto connection = tao::pq::connection::create( connection_string );
       check_metadata( *connection );
@@ -190,47 +186,31 @@ namespace
 
       check_error_message( connection_string );
 
-      // execute an SQL statement
       connection->execute( "DROP TABLE IF EXISTS tao_connection_test" );
 
       TEST_THROWS( connection->direct()->get_result() );
-
-      // execution of empty statements fails
       TEST_THROWS( connection->execute( "" ) );
-
-      // execution of invalid statements fails
       TEST_THROWS( connection->execute( "FOO BAR BAZ" ) );
 
-      // a prepared statement's name must be a valid C++ identifier
+      // taoPQ restricts prepared statement names to [A-Za-z_][A-Za-z0-9_]*.
       TEST_THROWS( connection->prepare( "", "DROP TABLE IF EXISTS tao_connection_test" ) );
       TEST_THROWS( connection->prepare( "0drop_table", "DROP TABLE IF EXISTS tao_connection_test" ) );
       TEST_THROWS( connection->prepare( "drop table", "DROP TABLE IF EXISTS tao_connection_test" ) );
 
-      // prepare a statement
       const auto drop_table = connection->prepare( "drop_table", "DROP TABLE IF EXISTS tao_connection_test" );
-
-      // execute a prepared statement
       connection->execute( drop_table );
-
-      // statements must consume all parameters
       TEST_THROWS( connection->execute( drop_table, 42 ) );
-
-      // a statement which is not a query does not return "affected rows"
       TEST_ASSERT( connection->execute( drop_table ).columns() == 0 );
 
-      // deallocate a prepared statement
       connection->deallocate( drop_table );
-
-      // no longer possible
       TEST_THROWS( connection->execute( drop_table ) );
 
       // Closing an already closed statement succeeds.
       connection->deallocate( drop_table );
 
-      // deallocate must get a valid name
       TEST_THROWS( connection->deallocate( "FOO BAR" ) );
 
-      // test that prepared statement names are case sensitive
+      // A prepared handle refers to a case-sensitive name, even after the name is reused.
       const auto lower = connection->prepare( "a", "SELECT 1" );
       const auto upper = connection->prepare( "A", "SELECT 2" );
 
@@ -256,23 +236,17 @@ namespace
       TEST_ASSERT_MESSAGE( "checking prepared statement 'a'", connection->execute( lower ).as< int >() == 3 );
       TEST_ASSERT_MESSAGE( "checking prepared statement 'A'", connection->execute( upper ).as< int >() == 4 );
 
-      // create a test table
       connection->execute( "CREATE TABLE tao_connection_test ( a INTEGER PRIMARY KEY, b INTEGER )" );
-
-      // a DELETE statement does not yield a result set
       TEST_ASSERT( connection->execute( "DELETE FROM tao_connection_test" ).columns() == 0 );
 
-      // out of range access throws
       const auto empty_result = connection->execute( "SELECT * FROM tao_connection_test" );
       TEST_THROWS( empty_result.at( 0 ) );
 
-      // insert some data
       connection->execute( "INSERT INTO tao_connection_test VALUES ( 1, 42 )" );
 
       TEST_THROWS( connection->execute( "COPY tao_connection_test ( a, b ) TO STDOUT" ) );
       TEST_THROWS( connection->execute( "COPY tao_connection_test ( a, b ) FROM STDIN" ) );
 
-      // read data
       const auto selected = connection->execute( "SELECT b FROM tao_connection_test WHERE a = 1" );
       TEST_ASSERT( selected[ 0 ][ 0 ].get() == std::string( "42" ) );
 

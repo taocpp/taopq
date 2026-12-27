@@ -179,6 +179,7 @@ namespace tao::pq
          throw_connection_error( "PQflush()", pending );
       }
       const auto result = internal::connection_log( m_log ).call( &events::flush, *this, [ & ] {
+         // A logging callback can trigger cleanup that closes the connection.
          if( !m_pgconn ) {
             throw_connection_error( "PQflush()", pending );
          }
@@ -210,6 +211,7 @@ namespace tao::pq
       }
       try {
          const auto result = internal::connection_log( m_log ).call( &events::consume_input, *this, [ this, pending ] {
+            // A logging callback can trigger cleanup that closes the connection.
             if( !m_pgconn ) {
                throw_connection_error( "PQconsumeInput()", pending );
             }

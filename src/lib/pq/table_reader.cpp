@@ -51,7 +51,7 @@ namespace tao::pq
             std::ignore = internal::check_copy_result( result.get() );
          }
          catch( const pq::query_canceled& ) {
-            // Cancellation reached the server before COPY completed.
+            // Accept query_canceled regardless of what caused it.
             return;
          }
       }

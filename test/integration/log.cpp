@@ -946,7 +946,6 @@ namespace
       check_interrupted_results( tao::pq::connection_pool::create( connection_string ) );
       check_recursive_logging( tao::pq::connection_pool::create( connection_string ) );
 
-      // open a connection to the database
       const auto conn = tao::pq::connection::create( connection_string );
       check_log_operation( conn );
       check_is_busy_logging( *conn );
@@ -957,7 +956,6 @@ namespace
       check_copy_events( conn );
       check_throwing_logger( tao::pq::connection::create( connection_string ) );
 
-      // attach a log receiver
       const auto log = std::make_shared< tao::pq::log >();
 
       set_query_logging( *log, std::cout );
@@ -1008,18 +1006,14 @@ namespace
 
       conn->set_log_handler( log );
 
-      // execute statements
       conn->execute( "DROP TABLE IF EXISTS tao_log_example" );
       conn->execute( "CREATE TABLE tao_log_example ( name TEXT PRIMARY KEY, age INTEGER NOT NULL )" );
 
-      // prepare statements
       const auto insert_user = conn->prepare( "insert_user", "INSERT INTO tao_log_example ( name, age ) VALUES ( $1, $2 )" );
 
       {
-         // begin transaction
          const auto tr = conn->transaction();
 
-         // execute previously prepared statements
          const auto insert = [ &tr, &insert_user ]( const char* name, int age ) {
             const auto result = tr->execute( insert_user, name, age );
             std::cout << std::format( "  rows_affected={}", result.rows_affected() ) << '\n';
@@ -1028,14 +1022,11 @@ namespace
          insert( "Tom", 41 );
          insert( "Jerry", 29 );
 
-         // commit transaction
          tr->commit();
       }
 
-      // query data
       const auto users = conn->execute( "SELECT name, age FROM tao_log_example WHERE age >= $1", 40 );
 
-      // iterate and convert results
       for( const auto& row : users ) {
          std::cout << row[ "name" ].as< std::string >() << " is "
                    << row[ "age" ].as< unsigned >() << " years old.\n";

@@ -476,7 +476,6 @@ namespace tao::pq
    }  // namespace internal
 
    // Both adapters return by value. Account for validation and copies from references.
-   // default free function to detect member function to_taopq()
    [[nodiscard]] auto to_taopq( const auto& t ) noexcept( !internal::character_array< decltype( t.to_taopq() ) > && noexcept( internal::accept_parameter_value( t.to_taopq() ) ) )
       requires requires {
          { t.to_taopq() } -> internal::adaptable_parameter;
@@ -491,7 +490,6 @@ namespace tao::pq
       }
    }
 
-   // default free function to detect bind<T>::to_taopq()
    template< typename T >
    [[nodiscard]] auto to_taopq( const T& t ) noexcept( !internal::character_array< decltype( bind< T >::to_taopq( t ) ) > && noexcept( internal::accept_parameter_value( bind< T >::to_taopq( t ) ) ) )
       requires requires {

@@ -5,8 +5,6 @@
 #ifndef SRC_TEST_MACROS_HPP
 #define SRC_TEST_MACROS_HPP
 
-// This is an internal header used for unit-tests.
-
 #include <cstdlib>
 #include <iostream>
 

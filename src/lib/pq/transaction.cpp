@@ -82,8 +82,7 @@ namespace tao::pq
         m_previous( std::move( previous ) ),
         m_savepoint( std::move( savepoint ) )
    {
-      // Registration is the last step of construction. Only a confirmed start
-      // can make the destructor responsible for a database transaction.
+      // Registration reserves the connection. Cleanup stays detached until the server confirms the start.
       c->m_current_transaction = this;
    }
 

@@ -15,7 +15,7 @@ namespace tao::pq::internal
 {
    [[nodiscard]] auto parse_copy_count( std::string_view tag ) -> std::size_t;
 
-   // Borrow the fully consumed response returned by connection::finish_copy().
+   // Borrow the final PGresult after the entire COPY response has been consumed.
    [[nodiscard]] auto check_copy_result( PGresult* result ) -> std::size_t;
 
    // Decode one complete default text COPY row in place. Discard both spans' contents on failure.

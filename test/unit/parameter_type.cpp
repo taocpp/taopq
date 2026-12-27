@@ -689,7 +689,7 @@ namespace
       tr.send( prepared, optional_value{ 1 }, pair, rvalue{ std::in_place } );
       pool.execute( sql, optional_value{ 1 }, pair, rvalue{ std::in_place } );
 
-      // COPY statements accept SQL parameters even when they cannot be inserted as fields.
+      // Check C++ argument forwarding only. PostgreSQL rejects placeholders in COPY.
       const auto parent = c.direct();
       const example::number< false, false > sql_only{ 1 };
       const auto copy_out = "COPY (SELECT $1::int, $2::int) TO STDOUT";

@@ -46,10 +46,8 @@ namespace tao::pq::internal
       }
    }
 
-   // helper for arrays
    void array_append( std::string& buffer, std::string_view data );
 
-   // helper for table_writer
    void table_writer_append( std::string& buffer, std::string_view data );
 
    struct owned_text_helper

@@ -36,7 +36,7 @@ namespace tao::pq
          }
       }();
 
-      // Use the declared value type for proxies such as vector<bool>::const_reference.
+      // Preserve array bounds and cv-qualifiers for references. Use value_type for values and proxies.
       template< typename T, typename R = std::ranges::range_reference_t< const T > >
       using array_element_type = std::conditional_t< std::is_reference_v< R >, std::remove_reference_t< R >, typename T::value_type >;
 
@@ -96,7 +96,7 @@ namespace tao::pq
             return;
          }
          do {
-            // Convert proxies to the selected element type before constructing its traits.
+            // Traits may require the exact element type even when a proxy converts implicitly.
             if constexpr( !std::is_reference_v< reference > && !std::same_as< std::decay_t< reference >, element > ) {
                append( static_cast< Element >( *it ) );
             }

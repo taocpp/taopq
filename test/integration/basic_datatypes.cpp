@@ -150,7 +150,7 @@ namespace
       check_null( "BOOLEAN" );
       check< bool >( "BOOLEAN", false );
 
-      // single characters in PostgreSQL are stored in a column of type "char", note the quotes are part of the type's name!
+      // Quoting "char" selects PostgreSQL's one-byte internal type.
       check_null( "\"char\"" );
       check< char >( "\"char\"", 'a' );
       check_null( "\"char\"" );
@@ -189,7 +189,7 @@ namespace
       check< long long >( "NUMERIC" );
       check< unsigned long long >( "NUMERIC" );
 
-      // this allows precise floating point values
+      // Request enough output digits to round-trip REAL and DOUBLE PRECISION.
       my_connection->execute( "SET extra_float_digits=3" );
 
       check_floating_point( "REAL", 1e-37F, 0.123456F, 1e37F );

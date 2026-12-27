@@ -5,8 +5,6 @@
 #ifndef SRC_TEST_COMPARE_HPP
 #define SRC_TEST_COMPARE_HPP
 
-// This is an internal header used for unit-tests.
-
 #include <cstddef>
 
 namespace tao::pq::internal

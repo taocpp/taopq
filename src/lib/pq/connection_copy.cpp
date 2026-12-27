@@ -42,6 +42,7 @@ namespace tao::pq
             result = finish_copy( copy_end::abort, end );
          }
          else if( status == result_status::copy_out ) {
+            // Preserve the original COPY OUT status to report the direction mismatch.
             static_cast< void >( finish_copy( copy_end::cancel, end ) );
          }
          else {

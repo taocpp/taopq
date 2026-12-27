@@ -564,7 +564,6 @@ namespace
    {
       const auto connection_string = tao::pq::internal::test_database();
 
-      // open a connection to the database
       const auto conn = tao::pq::connection::create( connection_string );
       check_expansion( *conn );
       check_composite( *conn );
@@ -799,18 +798,14 @@ namespace
          TEST_ASSERT( conn->execute( "SELECT $1::int * 10 + $2::int", smaller ).as< int >() == 42 );
       }
 
-      // execute statements
       conn->execute( "DROP TABLE IF EXISTS tao_parameter_test" );
       conn->execute( "CREATE TABLE tao_parameter_test ( name TEXT PRIMARY KEY, age INTEGER NOT NULL )" );
 
-      // prepare statements
       const auto insert_user = conn->prepare( "insert_user", "INSERT INTO tao_parameter_test ( name, age ) VALUES ( $1, $2 )" );
 
       {
-         // begin transaction
          const auto tr = conn->transaction();
 
-         // execute previously prepared statements
          {
             tao::pq::parameter p( "Morgan", 42 );
             tr->execute( insert_user, p );
@@ -838,14 +833,11 @@ namespace
             tr->execute( insert_user, p, 44 );
          }
 
-         // commit transaction
          tr->commit();
       }
 
-      // query data
       const auto users = conn->execute( "SELECT name, age FROM tao_parameter_test WHERE age >= $1", 40 );
 
-      // iterate and convert results
       for( const auto& row : users ) {
          std::cout << row[ "name" ].as< std::string >() << " is "
                    << row[ "age" ].as< unsigned >() << " years old.\n";

@@ -265,6 +265,7 @@ namespace tao::pq
                }
                else {
                   using value_type = std::remove_cv_t< internal::retry_result< F > >;
+                  // Preserve cv-qualifiers so construction after COMMIT matches the noexcept check in retry_value.
                   auto&& value = std::invoke( f, tr );
                   commit();
                   return value_type( std::move( value ) );

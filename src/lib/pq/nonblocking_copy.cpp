@@ -167,6 +167,7 @@ namespace tao::pq
             release();
             if( aborting ) {
                check_copy_abort( result.get() );
+               // try_abort() needs an engaged optional to signal completion. The count is unused.
                return 0;
             }
             return check_copy_result( result.get() );
