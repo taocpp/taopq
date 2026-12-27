@@ -74,7 +74,7 @@ You can still use unsigned durations directly for [intervals](#intervals).
 Use PostgreSQL's default `DateStyle = ISO` for date and timestamp results.
 The date ordering setting (`MDY`, `DMY` or `YMD`) does not affect ISO output.
 taoPQ leaves session settings unchanged and parses the text returned by the server.
-You can inspect the reported setting with [`parameter_status("DateStyle")`](Connection.md#connection-and-server-metadata).
+You can inspect the reported setting with [`parameter_status("DateStyle")`](Session.md#connection-and-server-metadata).
 
 * `sys_time` parameters include the UTC offset `+00`. Results require a numeric offset. taoPQ applies it, including any offset minutes or seconds, so the session's time zone need not be UTC.
   The result parser accepts offsets from `-168` through `+169` hours to cover [POSIX session time zones](https://www.postgresql.org/docs/17/datetime-posix-timezone-specs.html), including daylight saving time.

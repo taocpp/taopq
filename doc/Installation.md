@@ -2,26 +2,16 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
+Use the installed library with [CMake](#using-the-installed-package) or [pkg-config](#using-pkg-config).
+To build taoPQ as part of your CMake project, use [FetchContent](#using-fetchcontent).
+
 ## Using CMake
 
-Building the current taoPQ source with CMake requires CMake 3.25 or newer, a C++23 toolchain, and the headers and library for libpq 17 or newer. See [Requirements](Requirements.md).
+You need CMake 3.25 or newer, a [C++23 toolchain](Requirements.md) and the headers and library for libpq 17 or newer.
+If you use GCC on macOS, [configure both builds for nested exceptions](#gcc-on-macos).
+If you have multiple PostgreSQL installations, [select the matching libpq](#selecting-libpq) for both builds.
 
-### GCC on macOS
-
-With Homebrew GCC 16.2 on arm64 macOS, the dynamic loader can select Apple's libc++ implementation of `std::nested_exception` while libstdc++ handles the original exception.
-The nested cause can be lost and `std::rethrow_if_nested()` can terminate the process. Optimization can mask the problem.
-
-Use Apple Clang with libc++ or enable hidden inline symbols for **both taoPQ and the application** when using GCC.
-If you compare addresses of inline functions across shared libraries, review [GCC's visibility rules](https://gcc.gnu.org/onlinedocs/gcc/C_002b_002b-Dialect-Options.html#index-fvisibility-inlines-hidden) first.
-
-With CMake, add [`-DCMAKE_VISIBILITY_INLINES_HIDDEN=ON`](https://cmake.org/cmake/help/latest/variable/CMAKE_VISIBILITY_INLINES_HIDDEN.html) when configuring each project. For example, configure a fresh release build of taoPQ as follows.
-
-```sh
-CXX=g++-16 cmake --fresh --preset release -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON
-```
-
-With `FetchContent`, set the option when configuring the parent project. With other build systems, compile both with `-fvisibility-inlines-hidden`.
-The installed target and pkg-config metadata do not propagate this option. Rebuild both taoPQ and the application.
+Ubuntu 24.04 ships libpq 16. Use the [PostgreSQL apt repository➚](https://www.postgresql.org/download/linux/ubuntu/) to install a newer `libpq-dev`.
 
 ### Installing from source
 
@@ -33,7 +23,84 @@ cmake --build --preset release
 cmake --install build/release --config Release --prefix "$HOME/.local"
 ```
 
-Ubuntu 24.04 ships libpq 16. Use the [PostgreSQL apt repository➚](https://www.postgresql.org/download/linux/ubuntu/) to install a newer `libpq-dev`.
+### Using the installed package
+
+In your application directory, put the following in `CMakeLists.txt` alongside [`main.cpp`](#run-a-first-query).
+
+```cmake
+cmake_minimum_required(VERSION 3.25)
+project(example LANGUAGES CXX)
+
+find_package(taopq CONFIG REQUIRED)
+add_executable(example main.cpp)
+target_link_libraries(example PRIVATE taocpp::taopq)
+```
+
+The `taocpp::taopq` target supplies the include paths, libpq and the C++23 requirement.
+
+For a specific pre-1.0 release, give all three version components, for example `find_package(taopq 0.10.0 EXACT CONFIG REQUIRED)`.
+The [version policy](Development.md#versioning) explains which versions CMake accepts. Pin a commit when you need a specific development revision.
+
+### Run a first query
+
+Save this program as `main.cpp` next to the [application's `CMakeLists.txt`](#using-the-installed-package). It needs a [UTF-8 database](Requirements.md#text-encoding) and creates no tables.
+An empty connection string uses [libpq defaults and environment variables](Connection.md#creating-a-connection).
+[Check diagnostics for sensitive data](Error-Handling.md#reporting-errors) before sharing error output.
+
+```c++
+#include <cstdlib>
+#include <exception>
+#include <iostream>
+#include <string>
+
+#include <tao/pq.hpp>
+
+auto main() -> int
+try {
+   const auto connection = tao::pq::connection::create( "" );
+   const auto greeting = connection->execute( "SELECT 'Hello, ' || $1", "Ada" ).as< std::string >();
+   std::cout << greeting << '\n';
+   return EXIT_SUCCESS;
+}
+catch( const std::exception& e ) {
+   std::cerr << e.what() << '\n';
+   return EXIT_FAILURE;
+}
+```
+
+Build from the application directory. Set `CMAKE_PREFIX_PATH` to your [installation prefix](#installing-from-source).
+The last command assumes a local database named `taopq_demo`. Substitute your own database name.
+
+```sh
+cmake -S . -B build -DCMAKE_PREFIX_PATH="$HOME/.local"
+cmake --build build --config Release
+PGDATABASE=taopq_demo ./build/example
+```
+
+With a multi-configuration generator, look under `build/Release`. With [pkg-config](#using-pkg-config), run `PGDATABASE=taopq_demo ./example`.
+The program prints `Hello, Ada`. The [tutorial](Getting-Started.md) continues with inserts, transactions and nullable results.
+
+### Using FetchContent
+
+To build without installing taoPQ separately, replace the `find_package` line in the [application's `CMakeLists.txt`](#using-the-installed-package) with the following block.
+Replace `<full-commit-hash>` with the full hash of a published commit that matches these instructions.
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(
+   taocpp-taopq
+   GIT_REPOSITORY https://github.com/taocpp/taopq
+   GIT_TAG <full-commit-hash>
+)
+FetchContent_MakeAvailable(taocpp-taopq)
+```
+
+CMake downloads taoPQ during configuration. Run these commands from the application directory.
+
+```sh
+cmake -S . -B build
+cmake --build build --config Release
+```
 
 ### Selecting libpq
 
@@ -56,59 +123,36 @@ Use a fresh build directory or `--fresh` when switching installations because CM
 Setting `PostgreSQL_ROOT` or supplying `PostgreSQL_INCLUDE_DIR` and `PostgreSQL_LIBRARY` directly takes precedence over `pg_config`.
 Cross-compilation skips `pg_config` entirely. Use your toolchain's search paths or point CMake at the target installation.
 
-### Using the installed package
+### GCC on macOS
 
-In your application, link the installed target after defining your executable.
+With Homebrew GCC 16.2 on arm64 macOS, the dynamic loader can select Apple's libc++ implementation of `std::nested_exception` while libstdc++ handles the original exception.
+The nested cause can be lost and `std::rethrow_if_nested()` can terminate the process. Optimization can mask the problem.
 
-```cmake
-find_package(taopq CONFIG REQUIRED)
-target_link_libraries(example PRIVATE taocpp::taopq)
-```
+Use Apple Clang with libc++ or enable hidden inline symbols for **both taoPQ and the application** when using GCC.
+If you compare addresses of inline functions across shared libraries, review [GCC's visibility rules](https://gcc.gnu.org/onlinedocs/gcc/C_002b_002b-Dialect-Options.html#index-fvisibility-inlines-hidden) first.
 
-Configure the application with `cmake -S . -B build -DCMAKE_PREFIX_PATH="$HOME/.local"`.
-The package locates libpq automatically. See [Development](Development.md) for running the tests.
-
-For a specific pre-1.0 release, give all three version components, for example `find_package(taopq 0.10.0 EXACT CONFIG REQUIRED)`.
-The [version policy](Development.md#versioning) explains which versions CMake accepts. Pin a commit when you need a specific development revision.
-
-### Using FetchContent
-
-`FetchContent` downloads taoPQ during configuration. For reproducible builds, replace `<full-commit-hash>` with the full hash of a published commit that matches these instructions.
-Put the following in `CMakeLists.txt` next to `main.cpp`.
-
-```cmake
-cmake_minimum_required(VERSION 3.25)
-project(example LANGUAGES CXX)
-
-include(FetchContent)
-FetchContent_Declare(
-   taocpp-taopq
-   GIT_REPOSITORY https://github.com/taocpp/taopq
-   GIT_TAG <full-commit-hash>
-)
-FetchContent_MakeAvailable(taocpp-taopq)
-
-add_executable(example main.cpp)
-target_link_libraries(example PRIVATE taocpp::taopq)
-```
-
-Configure and build from the application directory.
+With CMake, add [`-DCMAKE_VISIBILITY_INLINES_HIDDEN=ON`](https://cmake.org/cmake/help/latest/variable/CMAKE_VISIBILITY_INLINES_HIDDEN.html) when configuring each project. For example, configure a fresh release build of taoPQ as follows.
 
 ```sh
-cmake -S . -B build
-cmake --build build --parallel 4
+CXX=g++-16 cmake --fresh --preset release -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON
 ```
 
-The `taocpp::taopq` target propagates libpq and the C++23 requirement to the application.
-
----
+With `FetchContent`, set the option when configuring the parent project. With other build systems, compile both with `-fvisibility-inlines-hidden`.
+The installed target and pkg-config metadata do not propagate this option. Rebuild both taoPQ and the application.
 
 ## Using pkg-config
 
 [Installing from source](#installing-from-source) also installs `taopq.pc` under `<libdir>/pkgconfig`.
 Building and installing taoPQ does not require pkg-config.
 
-For the local prefix above and the default `lib` directory, use the following commands to compile a C++23 application.
+Run `pkg-config --modversion libpq`. If it fails or reports a version below 17, add the directory containing the desired `libpq.pc` to `PKG_CONFIG_PATH`.
+For example, if that file is under `$(pg_config --libdir)/pkgconfig`, run
+
+```sh
+export PKG_CONFIG_PATH="$(pg_config --libdir)/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+```
+
+For the local prefix above, compile [`main.cpp`](#run-a-first-query) as follows. If you set `CMAKE_INSTALL_LIBDIR`, substitute that directory for `lib`.
 
 ```sh
 export PKG_CONFIG_PATH="$HOME/.local/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
@@ -116,17 +160,8 @@ pkg-config --modversion taopq
 c++ -std=c++23 main.cpp $(pkg-config --cflags --libs taopq) -o example
 ```
 
-If you set `CMAKE_INSTALL_LIBDIR`, substitute that directory for `lib`.
-pkg-config must also be able to find `libpq.pc`. For Homebrew's libpq, add its directory to the search path before running the commands above.
-
-```sh
-export PKG_CONFIG_PATH="$(brew --prefix libpq)/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
-```
-
 For static linking, use `pkg-config --static --cflags --libs taopq` to include private dependencies.
 The `--static` option supplies additional linker flags. Your linker determines which archives or shared libraries to use.
-
----
 
 ## Using Conan
 
@@ -136,6 +171,7 @@ Check the [community Conan recipe](https://github.com/conan-io/conan-center-inde
 conan install --requires="taocpp-taopq/[*]" --build=missing
 ```
 
+---
 
 This document is part of [taoPQ](https://github.com/taocpp/taopq).
 

@@ -19,29 +19,33 @@ See [GCC on macOS](Installation.md#gcc-on-macos) before building taoPQ or an app
 
 ## Language Requirements
 
-* We require C++23 or newer.
-* We require exception support. The `-fno-exceptions` option is not supported.
-* We require RTTI support. The `-fno-rtti` option is not supported.
-
+Use C++23 or newer with exceptions and RTTI enabled. The options `-fno-exceptions` and `-fno-rtti` are unsupported.
 The old libstdc++ ABI (`_GLIBCXX_USE_CXX11_ABI=0`) is not supported because it lacks `std::string::resize_and_overwrite()`.
 
 ## Compiler Options/Warnings
 
-* We support Clang's [`-fms-extensions`➚](https://clang.llvm.org/docs/MSVCCompatibility.html) option.
-* We support the `/W4` option on [Visual Studio➚](https://docs.microsoft.com/en-us/cpp/build/reference/compiler-option-warning-level).
-* We support the `-pedantic`, `-Wall`, and `-Wextra` options on [GCC➚](https://gcc.gnu.org/onlinedocs/gcc/Warning-Options.html) and [Clang➚](https://clang.llvm.org/docs/DiagnosticsReference.html).
-
 Applications can choose their own warning options.
+
+| Compiler | Options supported by taoPQ |
+|---|---|
+| [Visual Studio➚](https://docs.microsoft.com/en-us/cpp/build/reference/compiler-option-warning-level) | `/W4` |
+| [GCC➚](https://gcc.gnu.org/onlinedocs/gcc/Warning-Options.html) | `-pedantic`, `-Wall`, `-Wextra` |
+| [Clang➚](https://clang.llvm.org/docs/DiagnosticsReference.html) | `-pedantic`, `-Wall`, `-Wextra`, [`-fms-extensions`➚](https://clang.llvm.org/docs/MSVCCompatibility.html) |
 
 ## Database Requirements
 
-* We require libpq 17 or newer at build time and at runtime. All builds support [chunked results➚](https://www.postgresql.org/docs/17/libpq-single-row-mode.html), single-row mode and pipelines.
-* This minimum applies to the client library. Chunk mode works with older PostgreSQL servers over protocol version 3.
-* Both the database and the client connection must use [UTF-8](#text-encoding).
-* To send [arrays with SQL NULL elements](Parameter-Type-Conversion.md#null), keep `array_nulls` set to `on` (the default).
-* For [chrono result conversions](Chrono.md), use ISO date and timestamp output and `IntervalStyle = postgres` for intervals.
-* We expect the database to send `BYTEA` data in [`bytea` hex format➚](https://www.postgresql.org/docs/current/datatype-binary.html).
-* We expect the database connection to use [protocol version 3➚](https://www.postgresql.org/docs/current/protocol.html).
+Use **libpq 17 or newer** at build time and at runtime with [protocol version 3➚](https://www.postgresql.org/docs/current/protocol.html).
+The version requirement applies to the client library. All builds support single-row mode, pipelines and [chunked results](Transaction.md#streaming-query-results). Chunk mode also works with older PostgreSQL servers.
+
+Check the settings below on the session that runs your query. For example, run `SHOW bytea_output` if decoding a binary result fails.
+
+| When | Setting | Required value |
+|---|---|---|
+| [Every connection](#text-encoding) | `server_encoding`, `client_encoding` | `UTF8` for both |
+| Reading [binary data](Binary-Data.md#receiving-binary-data) | `bytea_output` | [`hex`➚](https://www.postgresql.org/docs/current/datatype-binary.html) |
+| Sending [arrays with NULL elements](Parameter-Type-Conversion.md#null) | `array_nulls` | `on` (the default) |
+| Reading [dates and timestamps](Chrono.md#dates-and-time-zones) | `DateStyle` | `ISO` with any date ordering |
+| Reading [intervals](Chrono.md#intervals) | `IntervalStyle` | `postgres` |
 
 ### Text encoding
 

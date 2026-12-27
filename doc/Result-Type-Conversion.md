@@ -3,7 +3,29 @@
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
 Use [result and row operations](Result.md#synopsis) such as `row.as<T>()` to read PostgreSQL values as C++ types.
-This chapter covers [conversion errors](#conversion-errors), [built-in types](#fundamental-types) and [custom conversions](#custom-data-types).
+Choose a [built-in type](#built-in-types), [register an aggregate](#aggregates) or [define a conversion](#custom-data-types). For a failed conversion, [find the row and column](#find-the-failing-row).
+
+<a name="fundamental-types"></a>
+
+## Built-in types
+
+| Value to read | C++ result type |
+|---|---|
+| Boolean | `bool` |
+| One non-NUL ASCII character | `char` |
+| Integer | `signed char`, `unsigned char`, and the signed and unsigned forms of `short`, `int`, `long` and `long long` |
+| [Floating-point number](#floating-point-results) | `float`, `double`, `long double` |
+| Text to keep | `std::string` |
+| [Borrowed text](#self-contained-and-borrowed-results) | `std::string_view` or `const char*` |
+| [Nullable value](#stdoptional-t-) | `std::optional<T>` |
+| [Binary data](Binary-Data.md#receiving-binary-data) | `tao::pq::binary` (`std::vector<std::byte>`) |
+| [Array](#array-syntax-and-dimensions) | `std::vector`, `std::list`, `std::set` or `std::unordered_set` of [self-contained elements](#array-result-containers). Byte vectors represent `bytea`. |
+| [Object identifier](#object-identifier-results) | `tao::pq::oid` |
+| [Date, time or interval](Chrono.md) | Supported `std::chrono` types |
+| Multiple columns | [`std::pair`](#stdpair-t-u-), a [nonempty tuple](#stdtuple-ts-) or a [registered aggregate](#aggregates) |
+
+Conversion to `char` requires exactly one byte in the range `0x01` through `0x7f`.
+For example, converting `é` to `char` throws `tao::pq::conversion_error`. Use `std::string` to retain the complete UTF-8 character.
 
 ## Conversion errors
 
@@ -92,46 +114,6 @@ If your code calls `result_traits<int>::from(text)` itself, the exception carrie
 Exceptions thrown by your own `result_traits<T>` or `from_taopq()` propagate unchanged.
 You can throw `tao::pq::conversion_error` or a subclass to use the same handlers as built-in conversions.
 taoPQ preserves any diagnostics you supply and leaves missing fields empty.
-
-## Fundamental Types
-
-By default, the following C++ types are available for use as result types.
-
-* Booleans
-  * `bool`
-* Character
-  * `char` (one non-NUL ASCII character)
-* Integral Types
-  * `signed char` (8-bit signed integer)
-  * `unsigned char` (8-bit unsigned integer)
-  * `short`
-  * `unsigned short`
-  * `int`
-  * `unsigned int`
-  * `long`
-  * `unsigned long`
-  * `long long`
-  * `unsigned long long`
-* [Object identifiers](#object-identifier-results) (`tao::pq::oid`)
-* Floating Point Types
-  * `float`
-  * `double`
-  * `long double`
-* Strings
-  * `const char*`
-  * `std::string`
-  * `std::string_view`
-* [Dates, times and intervals](Chrono.md) using `std::chrono`
-* [Binary](Binary-Data.md) ([`BYTEA`➚](https://www.postgresql.org/docs/current/datatype-binary.html))
-  * `std::vector< std::byte >`
-* [`ARRAY`➚](https://www.postgresql.org/docs/current/arrays.html)
-  * `std::list< T >`
-  * `std::set< T >`
-  * `std::unordered_set< T >`
-  * `std::vector< T >` (except vectors of `std::byte`)
-
-Conversion to `char` requires exactly one byte in the range `0x01` through `0x7f`.
-For example, converting `é` to `char` throws `tao::pq::conversion_error`. Use `std::string` to retain the complete UTF-8 character.
 
 ## Object identifier results
 
@@ -414,22 +396,8 @@ An empty tuple is not a result type. Pairs, tuples and optionals must be able to
 
 ## Aggregates
 
-Any suitable aggregate data type can be used as a result type when registered with taoPQ.
-
-```c++
-struct my_aggregate
-{
-   std::string name;
-   unsigned age;
-   std::string address;
-   bool is_pet_owner;
-};
-
-template<>
-inline constexpr bool tao::pq::is_aggregate< my_aggregate > = true;
-```
-
-See [Aggregate Support](Aggregate-Support.md) for more information.
+A [registered aggregate](Aggregate-Support.md#registration) reads its members in declaration order. List the columns in that order in the query.
+The [complete example](Aggregate-Support.md#example) uses the same type for inserting and reading users.
 
 ## Custom Data Types
 

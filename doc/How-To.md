@@ -2,15 +2,28 @@
 
 [Manual](TOC.md) · [By API](API.md)
 
-For a first application, [build the tutorial](Getting-Started.md). For an existing call, [find the public name](API.md).
-The recipes below assume the [supported database settings](Requirements.md#database-requirements).
+[Run a first query](Installation.md#run-a-first-query) or [work through the tutorial](Getting-Started.md).
+Check the [database settings](Requirements.md#database-requirements) for the types you use.
 
 ## Build a query with optional filters
 
-1. Write fixed SQL with one position per value. Use [`quote_identifier()`](Connection.md#quoting-identifiers) for each dynamic identifier and choose keywords from a fixed set.
-2. Start a [`parameter<>` list](Statement.md#dynamic-parameters). Use [`bind_placeholder()`](Statement.md#binding-and-generating-placeholders) for each filter present. Reuse a returned placeholder to use the same value twice.
-3. For many values, [bind a range](Statement.md#binding-a-range) or pass a [single SQL array](Parameter-Type-Conversion.md#explicit-array-conversion). Choose how an empty input affects the query before generating SQL.
-4. Pass the SQL and the list separately to [`execute()`](Statement.md#execute). For repeated SQL on the same session, [prepare it once](Prepared-Statements.md).
+Pass values separately to [`execute()`](Statement.md#execute). Choose the SQL according to what an absent or empty input means.
+
+| What the caller wants | How to write the query |
+|---|---|
+| Match one value | Use [`WHERE name = $1`](Statement.md#positional-parameters). Pass the original text, including any quotes. |
+| Match NULL when the input is absent | Use [`WHERE city IS NOT DISTINCT FROM $1`](Parameter-Type-Conversion.md#null) with `std::optional`. |
+| Skip a filter when the input is absent | Add the condition and [bind its placeholder](Statement.md#binding-and-generating-placeholders) only when the input is present. |
+| Match any value in a list | Pass a vector to [`WHERE name = ANY($1)`](Statement.md#matching-a-list-of-values). An empty vector matches no rows. |
+| Choose a table, column or sort direction | [Quote each identifier](Connection.md#quoting-identifiers) and choose keywords such as `ASC` and `DESC` from a fixed set. |
+
+For repeated SQL on one session, [prepare it once](Prepared-Statements.md). For a pool, [prepare it on each connection](Connection-Pool.md#initializing-new-connections).
+
+## Write rows
+
+- [Read a generated ID](Result.md#reading-a-generated-id) with `INSERT … RETURNING`. Use [`ON CONFLICT`](Getting-Started.md#ignoring-a-duplicate) to skip a specific kind of duplicate.
+- [Check an update with `expect_rows_affected(n)`](Result.md#explicit-result-assertions) before committing so you can roll back an unexpected change.
+- [Insert several rows in one statement](Statement.md#binding-and-generating-placeholders) or [load a table with COPY](Bulk-Transfer.md#writing-rows).
 
 ## Choose a result conversion
 
@@ -20,7 +33,7 @@ The recipes below assume the [supported database settings](Requirements.md#datab
 | Zero or one row with a non-null integer | `r.optional<int>()` | An empty optional means no row. A NULL field throws. |
 | One row with a nullable integer | `r.as<std::optional<int>>()` | An empty optional means SQL NULL. |
 | Either kind of absence | `r.optional<std::optional<int>>()` | [Test the outer optional first](Result-Type-Conversion.md#composing-optional-results). |
-| A known number of updated rows | `r.expect_rows_affected(n)` | [Check before committing](Result.md#explicit-result-assertions). |
+| One row containing an integer array | `r.as<std::vector<int>>()` | [Decode one array](Result-Type-Conversion.md#array-syntax-and-dimensions). Use `r.vector<int>()` for one integer per row. |
 | Many rows | `r.iter<T>()` or `r.vector<T>()` | [Convert on demand](Result.md#typed-iteration) or [collect a container](Result.md#container-conversions). Check [nested borrows](Concepts.md#what-must-stay-alive). |
 
 For named fields, check [case and quoting](Result.md#basics). For a struct, [register an aggregate](Aggregate-Support.md#example) or supply [custom conversions](Headers.md#customizing-taopq).
@@ -34,8 +47,9 @@ For named fields, check [case and quoting](Result.md#basics). For a struct, [reg
 
 ## Recover from failure
 
-- **A duplicate should leave the existing row unchanged.** Use [a targeted `ON CONFLICT` clause](Getting-Started.md#ignoring-a-duplicate).
+- **PostgreSQL cannot determine a parameter type (`42P18`).** [Cast the placeholder](Statement.md#parameter-types) where SQL provides no type information.
 - **One statement can fail inside a transaction.** [Create a savepoint first](Getting-Started.md#recover-from-an-expected-error). Catch the expected error and explicitly roll back the child before continuing through its parent.
+- **PostgreSQL says the transaction is aborted (`25P02`).** [Find the original error and roll back](Error-Handling.md#recovery) before sending more work.
 - **A result conversion fails.** Use `conversion_error::diagnostics` to [find the failing row](Result-Type-Conversion.md#find-the-failing-row) without repeating the query. Check [what you can still inspect](Result-Type-Conversion.md#after-a-conversion-failure).
 - **An operation throws.** [Choose the handler](Error-Handling.md#choosing-an-exception-handler) and check [what remains usable](Error-Handling.md#recovery). For a server error, inspect the [SQL diagnostics](Error-Handling.md#structured-diagnostics).
 - **Commit fails or the session closes.** [Determine the transaction outcome](Error-Handling.md#transaction-outcomes). Reconcile an unknown outcome before repeating a write.
@@ -46,7 +60,7 @@ For named fields, check [case and quoting](Result.md#basics). For a struct, [reg
 
 | Goal | Procedure |
 |---|---|
-| Bound memory for a sequential query | [Stream rows or chunks](Transaction.md#streaming-query-results). For server-side positioning, [use a cursor](Transaction.md#postgresql-cursors). |
+| Limit the number of rows held at once | [Stream rows or chunks](Transaction.md#streaming-query-results). To stop early or run other commands between batches, [use a cursor](Transaction.md#postgresql-cursors). |
 | Queue independent commands | [Enter a pipeline](Pipeline.md), then [handle errors and markers](Pipeline.md#consuming-synchronization-markers). |
 | Load or extract a table | Check the [COPY format](Bulk-Transfer.md#copy-format-and-encoding). [Write](Bulk-Transfer.md#writing-rows) or [read](Bulk-Transfer.md#reading-rows), then [finish](Bulk-Transfer.md#finishing-a-transfer). |
 | Transfer binary data | [Bind a byte buffer](Binary-Data.md) for a single value, [handle a binary COPY stream](Bulk-Transfer.md#reading-binary-copy-data) or [open a large object](Large-Object.md#opening-an-existing-large-object) for seekable access. |

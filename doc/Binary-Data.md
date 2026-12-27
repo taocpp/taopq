@@ -89,6 +89,7 @@ Exceptions from range accessors propagate to the caller. Copying can also throw 
 ## Receiving Binary Data
 
 Read a `bytea` result as an owning `tao::pq::binary`. Decoding the text representation requires separate storage.
+If conversion fails, check [`bytea_output`](Requirements.md#database-requirements) on the same connection. The decoder expects hex output with a `\x` prefix.
 
 ---
 

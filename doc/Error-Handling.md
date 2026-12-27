@@ -30,7 +30,7 @@ Choose a more specific handler when your application can respond to that failure
 
 A handler for `tao::pq::error` covers the library exceptions above. Standard exceptions and exceptions propagated from application code can also reach the caller.
 
-See [Recovery](#recovery) for what to do after catching an exception.
+After catching an exception, check [what remains usable](#recovery) and [whether a retry is safe](#retry-decisions).
 
 ### Reporting errors
 
@@ -299,11 +299,10 @@ A client polling timeout normally throws `timeout_reached`. During top-level com
 
 ### Class of Error
 
-The first two characters of the error code denote the class of errors, while the last three characters indicate a specific condition within that class.
-Thus, an application that does not recognize the specific error code might still be able to infer what to do from the error class.
-
+The first two characters identify the class and the last three identify the condition.
 Each recognized class derives from `tao::pq::sql_error`.
-For example, a handler for `tao::pq::xquery_error` catches both `invalid_argument_for_xquery` and unknown conditions in class `10`.
+Catch a specific condition before its class, then catch `tao::pq::sql_error` for other SQL errors.
+For example, `tao::pq::integrity_constraint_violation` catches both `unique_violation` (`23505`) and `foreign_key_violation` (`23503`).
 An unknown condition in a recognized class throws the class exception itself. An unknown class throws `tao::pq::sql_error`.
 In both cases, `sqlstate` preserves the full five-character code.
 
@@ -325,6 +324,10 @@ After an exception, answer three questions separately.
 1. **Can I reuse the connection?** If taoPQ closed it, obtain another one. Otherwise finish any outstanding response or transfer. [Connection status](Session.md#checking-status) alone cannot establish that the connection is ready for new work.
 2. **Can I continue the transaction?** A server error can leave the connection open with the database transaction in `transaction_status::error`. Roll back the current savepoint or the transaction before continuing.
 3. **Did the operation take effect?** A conversion can fail after a write succeeds. A confirmed commit stands even if cleanup closes the connection. Losing the response to an autocommit write can leave the outcome unknown.
+
+**If you see `in_failed_sql_transaction` (`25P02`), look for the first error in the transaction.**
+PostgreSQL has rejected a later command because the transaction is already aborted.
+Keep the original [SQL diagnostics](#structured-diagnostics). [Roll back](#recovery-examples) to a savepoint created before the failure or roll back the transaction.
 
 The table assumes an ordinary SQL error with a complete response and successful cleanup unless stated otherwise. A connection failure or a second error during cleanup can change what remains usable.
 

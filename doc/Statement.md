@@ -3,6 +3,7 @@
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
 Use [positional parameters](#positional-parameters) to pass values separately from the SQL command text.
+For a variable number of values, [match a list with one array](#matching-a-list-of-values) or [build a query with optional filters](#binding-and-generating-placeholders).
 
 ## `execute()`
 
@@ -16,7 +17,7 @@ All three accept ordinary SQL or a [prepared statement identifier](#prepared-sta
 | `pool.execute(statement, args...)` | [Checks out a session](Connection-Pool.md#executing-statements) for this call. |
 
 Pass the statement first, followed by its [positional parameters](#positional-parameters).
-The [parameter constraints](Parameter-Type-Conversion.md#parameter-type-conversion) depend on whether any argument is a dynamic list.
+The [parameter constraints](Parameter-Type-Conversion.md#checking-parameter-support) depend on whether any argument is a dynamic list.
 `execute()` returns a [`tao::pq::result`](Result.md).
 [Recovery](Error-Handling.md#recovery) depends on whether submission, execution or result conversion failed.
 
@@ -148,10 +149,34 @@ Use placeholders for values in commands that accept parameters. For dynamic tabl
 For SQL keywords such as `ASC` and `DESC`, select from fixed SQL fragments.
 Some commands need a different approach. See [COPY](Bulk-Transfer.md#copy-and-query-parameters) and [runtime timeout settings](Timeouts.md#combining-server-and-client-timeouts).
 
+### Parameter types
+
 PostgreSQL infers the type of [string parameters](Parameter-Type-Conversion.md#string-parameters) and ordinary integers from the SQL.
 In `WHERE name = $1`, the column provides type information. In `SELECT $1`, PostgreSQL [defaults an unspecified output type to `text`➚](https://www.postgresql.org/docs/17/typeconv-select.html) since version 10.
 For example, `conn->execute( "SELECT $1", 42 ).as< int >()` converts the returned text to a C++ integer.
-Use a cast when the SQL needs a specific type. In `SELECT $1::text IS NULL`, the cast supplies a type that `IS NULL` alone cannot determine.
+If PostgreSQL cannot infer a type (`indeterminate_datatype`, SQLSTATE `42P18`), cast the placeholder in SQL.
+For example, `SELECT $1::text IS NULL` supplies the type that `IS NULL` alone cannot determine. The C++ result type in `as<bool>()` only affects conversion after execution.
+
+### Matching a list of values
+
+Use `= ANY($1)` to compare a column with the elements of one [array parameter](Parameter-Type-Conversion.md#array-parameter-types).
+The SQL stays the same for any list length, so you can [prepare it once](#prepared-statements).
+This example uses the [tutorial's readers](Getting-Started.md#read-the-rows) on the same connection.
+
+```c++
+const std::vector< std::string > names{ "Grace", "Ada", "Ada" };
+const auto matches = connection->execute(
+   "SELECT name FROM readers WHERE name = ANY($1) ORDER BY name", names
+).vector< std::string >();  // "Ada", "Grace"
+```
+
+An empty vector matches no rows. Repeating a name does not duplicate a matching row. The `ORDER BY` clause determines the output order.
+For a filtered view, pass [`tao::pq::as_array(view)`](Parameter-Type-Conversion.md#explicit-array-conversion).
+
+`IN ($1)` compares against one value. PostgreSQL does not expand the parameter into a list.
+If your SQL needs a separate position for each element, use [`bind_range()`](#binding-a-range) and [`params.placeholders()`](#binding-and-generating-placeholders). Handle an empty range before generating SQL because `IN ()` is invalid.
+
+### Parameter limits
 
 PostgreSQL accepts up to [65,535 parameters per statement](https://www.postgresql.org/docs/17/limits.html).
 The limit counts SQL parameter positions after expanding multi-column values such as pairs and tuples.
@@ -165,7 +190,7 @@ Dynamic lists contribute their actual bound positions at runtime. Unused capacit
 If the combined count exceeds the limit, taoPQ throws `std::length_error` before sending the statement.
 
 Your compiler and standard library can limit how many separate C++ arguments you can pass in one call, even when the SQL parameter count fits.
-For a large range of values, use [`parameter::bind_range()`](#binding-a-range) to populate a dynamic list and pass that list as one argument.
+For a large range of values, [`parameter::bind_range()`](#binding-a-range) lets you pass one C++ argument. Each bound position still counts toward the SQL limit.
 
 ### Generating placeholders
 
@@ -306,6 +331,9 @@ const auto rows = connection->execute( "SELECT $1::int[]", params );  // {10,11,
 Use `bind_placeholder(value)` to append a single value and get its position in one call.
 This method accepts only direct parameter types that supply exactly one SQL position. The constraint is checked at compile time.
 
+Here `pattern` has type `std::optional<std::string>` and `min_age` has type `std::optional<int>`. An empty optional omits that filter.
+The pattern uses PostgreSQL's `ILIKE` syntax. For example, `"Ad%"` matches names or email addresses starting with `Ad`, ignoring case.
+
 ```c++
 tao::pq::parameter<> params;
 std::string sql = "SELECT name FROM users WHERE TRUE";
@@ -322,6 +350,7 @@ const auto users = connection->execute( sql, params );
 
 Reusing `search` binds the pattern just once. The age gets `$2` when a pattern is present and `$1` otherwise.
 Only placeholder text goes into the SQL. Pass values separately, including strings containing quotes.
+Binding preserves the wildcard meaning of `%` and `_`. For an exact match, use `=`.
 
 Use `bind_placeholders(args...)` for a group of arguments, multi-column values or other dynamic lists.
 It returns only the newly appended positions, separated by a comma and space. Calling `placeholders()` on the list returns all its positions without changing it.
@@ -406,7 +435,7 @@ Each call to `execute()` accepts a single SQL command, including when you pass z
 ## Prepared Statements
 
 **Strings always mean SQL.** Pass the identifier returned by `prepare()` to execute the statement.
-Prepare it once per session. To replace it, [deallocate the old statement](Prepared-Statements.md#prepared-statements) before reusing the name.
+Prepare it once per session. To replace it, [deallocate the old statement](Prepared-Statements.md#preparing-and-deallocating) before reusing the name.
 Check [statement migration](Migration.md#statement-and-session-changes) when upgrading.
 
 ```c++
@@ -442,7 +471,7 @@ After deallocation and preparation under the same name, an existing identifier r
 
 If another part of the application already prepared the statement, construct an identifier explicitly or use the opt-in `_prepared` literal.
 For example, a [pool initializer](Connection-Pool.md#initializing-new-connections) can prepare the same statement on every session.
-Both forms validate the name at runtime and throw `std::invalid_argument` without including the supplied text in the diagnostic.
+Both forms [validate the name](Prepared-Statements.md#choosing-a-name) at runtime and throw `std::invalid_argument` without including the supplied text in the diagnostic.
 The literal checks its entire range, including any embedded NUL. For example, `prepared( "bad\0name" )` and `"bad\0name"_prepared` both reject the embedded NUL.
 The constructor accepts [text arguments](#text-arguments) and validates the name before copying it or moving it from an rvalue `std::string`.
 If validation fails, the original string remains unchanged.

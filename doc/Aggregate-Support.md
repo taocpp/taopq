@@ -2,19 +2,18 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
-taoPQ allows the direct use of "simple" aggregates as parameters and result types.
+[Register a struct](#registration) to pass it as a query argument or read a row into it.
+taoPQ matches members to SQL positions in declaration order. List the columns explicitly, especially when two members have the same type.
+The [complete example](#example) uses one struct for inserts and queries.
 
 ## Requirements
 
-An aggregate data type `T` suitable for taoPQ support must meet the following requirements:
+Use a [C++ aggregate](https://en.cppreference.com/w/cpp/types/is_aggregate) with no base classes and at most 99 direct members.
+Both `std::is_empty_v<T>` and `std::is_union_v<T>` must be false. Each built-in array counts as one member regardless of its extent.
 
-* [`std::is_aggregate_v< T >`➚](https://en.cppreference.com/w/cpp/types/is_aggregate) must yield `true`.
-* [`std::is_empty_v< T >`➚](https://en.cppreference.com/w/cpp/types/is_empty) must yield `false`.
-* [`std::is_union_v< T >`➚](https://en.cppreference.com/w/cpp/types/is_union) must yield `false`.
-* `T` must not have any base classes.
-* `T` must have at most 99 direct members. Each built-in array counts as one member regardless of its extent.
 * For parameter conversion, every member must be a supported fixed-width parameter. Members can be references.
   When decomposing a parameter, taoPQ takes ordinary members by reference and copies bit-field values using their declared types.
+  The [generated parameter traits](Parameter-Type-Conversion.md#taopqparameter_traits-t-) are immovable because member traits can borrow those copies.
   The [bounded text rules](Parameter-Type-Conversion.md#zero-bytes-in-text) apply to `char[N]` members and to buffers inside members such as `std::array<char[8], 2>`.
 * For result conversion, each member must be a supported result value. Members such as `const int` are fine.
   Reference members (`T&`, `const T&` and `T&&`) are rejected, including those inside nested aggregates, pairs and tuples.
@@ -29,29 +28,15 @@ The same rules apply to COPY fields. SQL array results require [direct conversio
 
 ## Registration
 
-taoPQ requires explicit registration for aggregate conversion to avoid conflicts with other conversions.
+Specialize the variable template for the directions you need. Place the specialization in a header visible before the first conversion or compile-time check.
 
-A data type `T` can be registered as both a parameter and a result type by specializing `tao::pq::is_aggregate` as follows:
+| Direction | Set to `true` for your type `T` |
+|---|---|
+| [Both](#example) | `tao::pq::is_aggregate<T>` |
+| Parameters only | `tao::pq::is_aggregate_parameter<T>` |
+| Results only | `tao::pq::is_aggregate_result<T>` |
 
-```c++
-template<>
-inline constexpr bool tao::pq::is_aggregate< T > = true;
-```
-
-If necessary, you can control independently whether a data type is suitable as a parameter or a result type by specializing `tao::pq::is_aggregate_parameter` and `tao::pq::is_aggregate_result` as follows:
-
-```c++
-template<>
-inline constexpr bool tao::pq::is_aggregate_parameter< T > = true;
-
-template<>
-inline constexpr bool tao::pq::is_aggregate_result< T > = true;
-```
-
-Registration alone does not guarantee that conversion is possible.
-For example, an aggregate can borrow a string from the caller when used as a parameter.
-The caller must keep that string alive and unchanged while taoPQ uses it.
-The [generated parameter traits](Parameter-Type-Conversion.md#taopqparameter_traits-t-) are immovable because member traits can borrow bit-field copies stored in the adapter.
+For example, `user_input` borrows a string. Register it for parameters only and keep the string alive and unchanged during conversion.
 
 ```c++
 struct user_input

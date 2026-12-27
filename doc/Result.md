@@ -43,6 +43,24 @@ An empty result and a row containing SQL NULL are different. For example, `resul
 Use `result::as<std::optional<int>>()` for exactly one row with a nullable integer.
 If the row and its value can both be absent, see [composing optional results](Result-Type-Conversion.md#composing-optional-results).
 
+### Reading a generated ID
+
+Use `RETURNING` to read a generated value in the same command that inserts the row.
+Suppose `users` has a generated `bigint` primary key `id` and a unique `email` column. Pass the email address as a `std::string`.
+If a duplicate email should leave the existing row unchanged, use a [targeted conflict clause](Getting-Started.md#ignoring-a-duplicate).
+
+```c++
+const auto id = connection->execute(
+   "INSERT INTO users (email) VALUES ($1) "
+   "ON CONFLICT (email) DO NOTHING RETURNING id", email
+).optional< std::int64_t >();
+```
+
+A successful insert returns the new ID. A skipped duplicate returns no row, so `id` is empty. To require an insert, omit the conflict clause and use `as<std::int64_t>()`.
+
+The example uses autocommit. A [conversion failure](Result-Type-Conversion.md#after-a-conversion-failure) can occur after the insert commits.
+If the write depends on successful conversion, run the statement through a [transaction](Transaction.md#creating-transactions) and convert the result before committing.
+
 ## Explicit result assertions
 
 Use these checks when processing rows manually or verifying how many rows a statement affected.

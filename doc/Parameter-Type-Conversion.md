@@ -4,22 +4,32 @@
 
 Pass parameter values to `execute()` after the SQL statement or prepared identifier.
 Each fixed-width argument supplies 1 to 65,535 [positional parameters](Statement.md#positional-parameters), counting all columns of nested pairs, tuples and registered aggregates.
-Use `tao::pq::parameter_type<T>` to check a single argument at compile time. In a forwarding function taking `T&&`, use the deduced `T` without removing references or qualifiers.
-The concept accepts a fixed-width argument (`parameter_type_direct<T>`) or a non-volatile [dynamic parameter list](Statement.md#dynamic-parameters) (`parameter_type_dynamic<T>`).
-These concepts check SQL parameter support. [Array elements and typed COPY fields](#array-and-copy-serialization) have separate serialization requirements.
+A [PostgreSQL array](#array-parameter-types) occupies one position regardless of its length. To give each element separate positions, use [`bind_range()`](Statement.md#binding-a-range).
+For generic code, [check parameter support](#checking-parameter-support) for the argument types you pass.
 
-For fixed-width statements and typed COPY inserts, taoPQ forwards each argument to its traits constructor.
-For example, if the constructor accepts only `value&&`, then `parameter_type_direct<value>` holds and `parameter_type_direct<value&>` does not.
-Optionals, pairs, nonempty tuples and registered aggregates also check whether each component can construct its traits as supplied by the wrapper.
-See the forwarding rules for [optionals](#stdoptional-t-) and [pairs and tuples](#pair-and-tuple-element-access).
-Dynamic parameter lists cannot be nested inside a fixed-width parameter.
+<a name="fundamental-types"></a>
 
-[Dynamic binding](#argument-access-during-dynamic-binding) normally passes each fixed-width argument to its traits constructor as a const lvalue.
-This also applies to the fixed-width arguments in a statement that includes a dynamic list, even an empty one.
-A traits constructor accepting only `value&&` cannot bind a `value` directly in either case.
-To check a particular combination of arguments, use a `requires` expression with the intended call.
+## Built-in types
 
-By default, the following C++ types are available for use as parameters.
+| Value to bind | C++ argument |
+|---|---|
+| Boolean | `bool` |
+| One non-NUL ASCII character | `char` |
+| Integer | `signed char`, `unsigned char`, and the signed and unsigned forms of `short`, `int`, `long` and `long long` |
+| [Floating-point number](#floating-point-parameters) | `float`, `double`, `long double` |
+| [Text](#string-parameters) | `std::string`, `std::string_view`, `char*`, `const char*`, bounded character arrays including string literals |
+| [SQL NULL](#null) | `tao::pq::null` or a disengaged [`std::optional<T>`](#stdoptional-t-) |
+| [Binary data](Binary-Data.md#binary-parameters) | `std::vector<std::byte>` with any allocator, `std::span<std::byte>` or `std::span<const std::byte>` of any extent |
+| [Array](#array-parameter-types) | `std::array`, `std::list`, `std::set`, `std::span`, `std::unordered_set`, `std::vector` or [`as_array(range)`](#explicit-array-conversion). Byte vectors and byte spans bind as `bytea`. |
+| [Object identifier](#object-identifier-parameters) | `tao::pq::oid` |
+| [Date, time or interval](Chrono.md) | Supported `std::chrono` types |
+| Multiple positions | [`std::pair`](#stdpair-t-u-), a [nonempty tuple](#stdtuple-ts-), a [registered aggregate](#aggregates) or a [dynamic list](Statement.md#dynamic-parameters) |
+
+A plain `char` represents one character in a single UTF-8 byte. Values outside `0x01` through `0x7f` throw `std::invalid_argument` before sending data.
+For a multibyte character, pass its complete UTF-8 representation as a string or string view. Use `signed char` or `unsigned char` for integers.
+
+If you construct `parameter_traits<T>` directly for a signed or unsigned integer type, the argument must have type `T` after removing cv-qualifiers and references.
+Ordinary binding selects the matching specialization automatically.
 
 ## NULL
 
@@ -33,56 +43,22 @@ An engaged optional passes its contained value, even when that value is empty.
 
 These distinctions also apply to prepared statements, dynamic parameters, array elements and `COPY` via `table_writer::insert()`.
 
+To match a nullable column, decide what an empty optional means. With `WHERE city = $1`, a NULL parameter matches no rows.
+Use `IS NOT DISTINCT FROM` to match equal values or two NULLs. This query finds Grace in the [tutorial's table](Getting-Started.md#read-the-rows).
+
+```c++
+const std::optional< std::string > city;
+const auto names = connection->execute(
+   "SELECT name FROM readers WHERE city IS NOT DISTINCT FROM $1", city
+).vector< std::string >();
+```
+
+If an empty optional should include **all** cities, [omit the filter](Statement.md#binding-and-generating-placeholders).
+
 To send arrays with SQL NULL elements, keep PostgreSQL's [`array_nulls`➚](https://www.postgresql.org/docs/current/runtime-config-compatible.html#GUC-ARRAY-NULLS) set to `on` (the default).
 With `array_nulls` set to `off`, PostgreSQL treats the unquoted `NULL` marker as element text.
 For example, a `text[]` receives the string `"NULL"`, while an `integer[]` rejects the input.
 This setting does not affect a SQL NULL sent for the entire array.
-
-## Fundamental Types
-
-* Booleans
-  * `bool`
-* Character
-  * `char` (one non-NUL ASCII character)
-* Integral Types
-  * `signed char` (8-bit signed integer)
-  * `unsigned char` (8-bit unsigned integer)
-  * `short`
-  * `unsigned short`
-  * `int`
-  * `unsigned int`
-  * `long`
-  * `unsigned long`
-  * `long long`
-  * `unsigned long long`
-* [Object identifiers](#object-identifier-parameters) (`tao::pq::oid`)
-* Floating Point Types
-  * `float`
-  * `double`
-  * `long double`
-* Strings
-  * `char*`, `const char*` and bounded character arrays, including string literals
-  * `std::string`
-  * `std::string_view`
-* [Dates, times and intervals](Chrono.md) using `std::chrono`
-* [Binary](Binary-Data.md) ([`BYTEA`➚](https://www.postgresql.org/docs/current/datatype-binary.html))
-  * `std::vector< std::byte, Allocator >` with the default or a custom allocator
-  * `std::span< std::byte >`
-  * `std::span< const std::byte >`
-* [`ARRAY`➚](https://www.postgresql.org/docs/current/arrays.html)
-  * `std::array< T, N >`
-  * `std::list< T >`
-  * `std::set< T >`
-  * `std::span< T, N >` (except byte spans, which bind as `bytea`)
-  * `std::unordered_set< T >`
-  * `std::vector< T >` (except vectors of `std::byte`, which bind as `bytea`)
-  * [`tao::pq::as_array(range)`](#explicit-array-conversion) for input ranges and views
-
-A plain `char` represents one character in a single UTF-8 byte. Values outside `0x01` through `0x7f` throw `std::invalid_argument` before sending data.
-For a multibyte character, pass its complete UTF-8 representation as a string or string view. Use `signed char` or `unsigned char` for integers.
-
-If you construct `parameter_traits<T>` directly for a signed or unsigned integer type, the argument must have type `T` after removing cv-qualifiers and references.
-Ordinary binding selects the matching specialization automatically.
 
 ## Object identifier parameters
 
@@ -312,7 +288,6 @@ const auto many = rows[ 0 ].get< batch >( 1 );      // bytea[]
 
 [`tao::pq::as_array(values)`](#explicit-array-conversion) also produces a `bytea[]`.
 Calling `tao::pq::as_array(data)` explicitly iterates the buffer itself. With `SELECT $1::int[]`, the result is `{0,255}`.
-See the [array integration test](../test/integration/array.cpp) for both calls.
 
 ### Explicit array conversion
 
@@ -409,8 +384,6 @@ If you implement `parameter_traits<T>::element()` yourself, quote and escape ele
 
 ## `std::optional< T >`
 
-Represents a [nullable➚](https://en.wikipedia.org/wiki/Nullable_type) type.
-
 An engaged optional supplies the columns of `T`. An empty optional supplies one SQL NULL per column.
 For example, an empty `std::optional< std::pair< int, int > >` binds two NULLs and [generates two placeholders](Statement.md#binding-and-generating-placeholders).
 An empty optional retains [static metadata for each column](#composite-parameter-metadata). When an accessor requires an instance, the corresponding default is `oid::invalid` for the type or `0` (text) for the format.
@@ -485,22 +458,26 @@ A static accessor can run at runtime and throw. Even for an empty optional, taoP
 
 ## Aggregates
 
-Any suitable aggregate data type can be used as a parameter when registered with taoPQ.
+A [registered aggregate](Aggregate-Support.md#registration) supplies parameters in member order.
+Match the SQL positions to the members, as in the [insert and query example](Aggregate-Support.md#example).
+Each built-in [`char[N]` member](Aggregate-Support.md#character-buffers) supplies one text parameter.
 
-```c++
-struct my_aggregate
-{
-   std::string name;
-   unsigned age;
-   std::string address;
-   bool is_pet_owner;
-};
+## Checking parameter support
 
-template<>
-inline constexpr bool tao::pq::is_aggregate< my_aggregate > = true;
-```
+Use `tao::pq::parameter_type<T>` to check a single argument at compile time. In a forwarding function taking `T&&`, use the deduced `T` without removing references or qualifiers.
+The concept accepts a fixed-width argument (`parameter_type_direct<T>`) or a non-volatile [dynamic parameter list](Statement.md#dynamic-parameters) (`parameter_type_dynamic<T>`).
+These concepts check SQL parameter support. [Array elements and typed COPY fields](#array-and-copy-serialization) have separate serialization requirements.
 
-Each built-in `char[N]` member supplies one text parameter. See [Aggregate Support](Aggregate-Support.md) for registration requirements and [character buffers](Aggregate-Support.md#character-buffers) for the mutable and const cases.
+For fixed-width statements and typed COPY inserts, taoPQ forwards each argument to its traits constructor.
+For example, if the constructor accepts only `value&&`, then `parameter_type_direct<value>` holds and `parameter_type_direct<value&>` does not.
+Optionals, pairs, nonempty tuples and registered aggregates also check whether each component can construct its traits as supplied by the wrapper.
+See the forwarding rules for [optionals](#stdoptional-t-) and [pairs and tuples](#pair-and-tuple-element-access).
+Dynamic parameter lists cannot be nested inside a fixed-width parameter.
+
+[Dynamic binding](#argument-access-during-dynamic-binding) normally passes each fixed-width argument to its traits constructor as a const lvalue.
+This also applies to the fixed-width arguments in a statement that includes a dynamic list, even an empty one.
+A traits constructor accepting only `value&&` cannot bind a `value` directly in either case.
+To check a particular combination of arguments, use a `requires` expression with the intended call.
 
 ## Custom Data Types
 

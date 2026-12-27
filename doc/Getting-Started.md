@@ -2,13 +2,14 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
-Build a small program that inserts two readers and recovers from a duplicate name.
+This tutorial builds a [program](../example/tutorial/main.cpp) from a taoPQ checkout. It inserts two readers and recovers from a duplicate name.
+For a standalone application, start with [a first query in your own project](Installation.md#run-a-first-query).
 You need a [C++23 toolchain, CMake and libpq](Requirements.md) and access to a UTF-8 PostgreSQL database.
 On macOS, check the [GCC build instructions](Installation.md#gcc-on-macos) first.
 
 ## Build and run
 
-Use a dedicated database where your role can create temporary tables. The tutorial uses one connection with the default local host, port and user. It leaves no permanent tables.
+Use a dedicated database where your role can create temporary tables. The tutorial leaves no permanent tables.
 It prints exception messages to help you diagnose failures. [Check for sensitive data](Error-Handling.md#reporting-errors) before sharing the output.
 Run these commands from a taoPQ checkout. Skip `createdb` if you already have a suitable database and change the connection string accordingly.
 
@@ -20,11 +21,8 @@ cmake --build --preset dev --target taopq_example_tutorial
 ctest --preset dev -R '^tutorial$' -V
 ```
 
-For an application outside this checkout, [install taoPQ](Installation.md#installing-from-source) and [link the CMake target](Installation.md#using-the-installed-package).
-Include `<tao/pq.hpp>`. Replace the example's [`connection_info()` helper](../example/connection_info.hpp) with your own libpq connection string or [structured parameters](Connection.md#structured-connection-parameters).
+The tutorial's [`connection_info()` helper](../example/connection_info.hpp) reads `TAOPQ_TEST_DATABASE`. In your own code, pass a [libpq connection string](Connection.md#creating-a-connection) or [structured parameters](Connection.md#structured-connection-parameters) directly to `create()`.
 Keep credentials out of source code and logs.
-
-The [tested program](../example/tutorial/main.cpp) uses the savepoint below. The alternative insert shows how to ignore a duplicate.
 
 ## Bind a value
 
@@ -129,10 +127,7 @@ Grace - unknown
 - [Look up a reader by name](Result-Type-Conversion.md#composing-optional-results) on this connection before the program exits. Distinguish a missing reader from an unknown city.
 - [Choose a task](How-To.md) or [look up a type or operation](API.md).
 - <a name="choosing-headers"></a>[Choose individual headers](Headers.md#choosing-headers) or <a name="customizing-taopq"></a>[add a conversion](Headers.md#customizing-taopq).
-
-## Advanced Topics
-
-See [ownership and failure rules](Concepts.md) before introducing pooling, callbacks or nonblocking work.
+- <a name="advanced-topics"></a>Check [ownership and failure rules](Concepts.md) before introducing pooling, callbacks or nonblocking work.
 
 ---
 

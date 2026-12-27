@@ -3,16 +3,13 @@
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
 Measure the complete operation, including conversion, network waits and server execution. For large results, compare peak memory and time to the first row as well as total time.
-The choices below depend on the workload.
 
 ## Reuse Connections
 
-Opening a new connection to the database server typically consists of several time-consuming steps (network round-trips, authentication, TLS negotiation).
-If your application performs many short-lived operations, this overhead can dominate the runtime.
-
-* Keep connections open and reuse them instead of opening a new one for every statement.
-* For concurrent workloads, use a [connection pool](Connection-Pool.md).
-  Pools keep a set of active connections alive and hand them out on demand, so the cost of opening a connection is amortized over many operations instead of being paid on each one.
+Reuse a connection for sequential commands to avoid repeated connection setup, authentication and TLS negotiation.
+For concurrent work, [borrow separate connections](Connection-Pool.md#borrowing-connections).
+By default, reusing a valid idle connection needs no round trip and preserves [session state](Connection-Pool.md#session-state).
+If borrowers need a clean session, include the cost of [reset and reinitialization](Connection-Pool.md#resetting-sessions-on-checkout) in your measurements.
 
 ## Use Prepared Statements
 
@@ -58,7 +55,8 @@ If you already have COPY data in the correct format, [`insert_raw()`](Bulk-Trans
 
 ## Pipeline Mode
 
-When many independent requests can be sent without waiting for each response, a pipeline reduces the time spent waiting on separate network round trips. See [Pipeline Mode](Pipeline.md#pipeline-mode) for the order in which to send commands and consume their results.
+Use a [pipeline](Pipeline.md) when you can send several commands before reading the first response.
+PostgreSQL still executes them in order on one connection. If a command fails, it skips later commands until the next [synchronization marker](Pipeline.md#consuming-synchronization-markers).
 
 ## Type Conversion
 

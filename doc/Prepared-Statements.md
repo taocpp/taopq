@@ -2,7 +2,7 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
-A prepared statement belongs to one session. Keep the same [pool checkout](Connection-Pool.md#borrowing-connections) for preparation and execution.
+A prepared statement belongs to one session. Keep the same [pool checkout](Connection-Pool.md#borrowing-connections) for preparation and execution or [prepare it on every session](Connection-Pool.md#initializing-new-connections).
 Use the [returned identifier](Statement.md#prepared-statements) to execute it. A plain string means SQL.
 
 | Synchronous call | Nonblocking start | Completed `poll()` |
@@ -14,9 +14,20 @@ Use the [returned identifier](Statement.md#prepared-statements) to execute it. A
 `name` and `sql` each accept a [text argument](Statement.md#text-arguments). `id` accepts a name or `const prepared&`.
 The synchronous calls wait for a complete response. See [interrupted operations](Connection.md#interrupted-synchronous-operations) and [pending attempts](#nonblocking-prepared-statement-management).
 
-Each name must be unique among prepared statements on the current session.
+Finish pending commands and leave pipeline mode before preparing, describing or deallocating a statement.
+In pipeline mode, these calls throw `std::logic_error` without sending a command or reading queued results.
+
+## Choosing a name
+
+Names are case-sensitive. Start with an ASCII letter or underscore, then use only ASCII letters, digits and underscores.
 Preparing an existing name again, even with the same SQL, raises `tao::pq::duplicate_prepared_statement` (SQLSTATE `42P05`).
 Reuse the identifier or deallocate the old statement before preparing a replacement.
+
+The `prepared` constructor, `prepare()`, `describe()` and `deallocate()` validate names before sending any command.
+For example, `deallocate( "lookup\0suffix" )` throws `std::invalid_argument` and leaves `lookup` available.
+As with other [text arguments](Statement.md#text-arguments), a raw pointer supplies only the text up to its first NUL.
+
+## Preparing and deallocating
 
 Use `prepare()` to [register a statement](https://www.postgresql.org/docs/current/sql-prepare.html) on this session.
 
@@ -30,14 +41,6 @@ Both `prepare()` and `prepare_start()` borrow SQL for the call, copying a [strin
 Both copy the name even when passed an rvalue `std::string`. This keeps the SQL valid if it uses the same string or a pointer into it.
 The [standalone identifier constructor](Statement.md#prepared-statements) can still move from an rvalue string.
 You may ignore the return value and later use `tao::pq::prepared( "name" )` or `"name"_prepared` with `using namespace tao::pq::literals;`.
-Prepare, describe and deallocate statements before entering pipeline mode or after leaving it.
-In pipeline mode, calling any of these methods throws `std::logic_error` without sending a command or reading queued results.
-taoPQ limits the name to classic C-style identifiers, i.e. a non-empty sequence of digits, underscores, and lowercase and uppercase Latin letters.
-A valid identifier must begin with a non-digit character.
-Identifiers are case-sensitive (lowercase and uppercase letters are distinct).
-The `prepared` constructor, `prepare()`, `describe()` and `deallocate()` validate names before sending any command.
-For example, `deallocate( "lookup\0suffix" )` throws `std::invalid_argument` and leaves `lookup` available.
-As with other [text arguments](Statement.md#text-arguments), a raw pointer supplies only the text up to its first NUL.
 
 Use `deallocate()` to release a prepared statement before the session ends.
 
@@ -65,7 +68,7 @@ Executing a missing statement still throws `tao::pq::invalid_sql_statement_name`
 ## Describing Prepared Statements
 
 Call `describe()` on the connection that owns the statement to inspect its input types and output columns without executing it.
-Pass a prepared identifier or the exact statement name. As with [`deallocate()`](#prepared-statements), taoPQ borrows an identifier and copies a text name.
+Pass a prepared identifier or the exact statement name. As with [`deallocate()`](#preparing-and-deallocating), taoPQ borrows an identifier and copies a text name.
 This example releases the statement before inspecting the description to show that the result owns its metadata.
 
 ```c++

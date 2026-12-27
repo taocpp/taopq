@@ -399,7 +399,6 @@ change the batch size as you go, or stop early without reading the remaining row
 Each `FETCH` is a separate SQL command and adds a round trip when executed synchronously.
 
 The example lists active users after a previously processed ID, `last_id`.
-The [cursor integration test](../test/integration/cursor.cpp) exercises this query across multiple batches.
 Open a database transaction with `transaction()`. The default cursor lasts only for that transaction,
 so `direct()` cannot keep it open between statements. Use `NO SCROLL` for forward-only reading.
 

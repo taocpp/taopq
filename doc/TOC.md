@@ -7,7 +7,7 @@
 ## Getting started
 
 - [Requirements](Requirements.md) covers compilers, the standard library, libpq and server settings.
-- [Installation](Installation.md) covers CMake, pkg-config and packaging.
+- [Install taoPQ](Installation.md) and [run a first query in your own project](Installation.md#run-a-first-query).
 - [Getting started](Getting-Started.md) walks through binding, SQL NULL, savepoints and reading results.
 
 ## How-to guides

@@ -14,7 +14,7 @@ Check [error types](Error-Handling.md#choosing-an-exception-handler), [recovery]
 
 ### Enum output
 
-Use `std::format` with a narrow format string or insert an enum into `std::ostream`. The [formatting tests](../test/unit/enum_format.cpp) show both forms.
+Use `std::format` with a narrow format string or insert an enum into `std::ostream`.
 `taopq_format_as(value)` is a `constexpr`, `noexcept` overload in the enum's namespace, including `tao::pq::poll` for `poll::status`.
 It returns a `std::string_view` of the enum label, or `"<unknown>"` for an unknown status or option.
 For `oid` it returns the numeric libpq `Oid`. Use [`builtin_type_name`](Result.md#postgresql-type-oids) for a built-in type name.
@@ -48,7 +48,7 @@ For `oid` it returns the numeric libpq `Oid`. Use [`builtin_type_name`](Result.m
 | `statement_type.hpp`, `text_type.hpp` | [`statement_type`](Statement.md#statement-types), [`text_type`](Statement.md#text-arguments) |
 | `prepared.hpp` | [`prepared::name`, `literals::operator""_prepared`](Statement.md#prepared-statements), [`prepare`, `describe`, `deallocate`](Prepared-Statements.md) |
 | `prepared_attempt.hpp` | [`prepare_start`, `describe_start`, `deallocate_start`, `prepare_attempt`, `describe_attempt`, `deallocate_attempt`](Prepared-Statements.md#nonblocking-prepared-statement-management) |
-| `parameter.hpp` | [`parameter<Max = 16>`, `capacity`, `empty`, `size`, `bind`, `reset`](Statement.md#dynamic-parameters), [`bind_range`](Statement.md#binding-a-range), [`bind_placeholder`, `bind_placeholders`, `placeholders`](Statement.md#binding-and-generating-placeholders), [`parameter_type`, `parameter_type_dynamic`](Parameter-Type-Conversion.md) |
+| `parameter.hpp` | [`parameter<Max = 16>`, `capacity`, `empty`, `size`, `bind`, `reset`](Statement.md#dynamic-parameters), [`bind_range`](Statement.md#binding-a-range), [`bind_placeholder`, `bind_placeholders`, `placeholders`](Statement.md#binding-and-generating-placeholders), [`parameter_type`, `parameter_type_dynamic`](Parameter-Type-Conversion.md#checking-parameter-support) |
 | `placeholder.hpp` | [`placeholder(position)`, `placeholders(count, first = 1)`](Statement.md#generating-placeholders) |
 | `access_mode.hpp`, `isolation_level.hpp` | [`access_mode`, `isolation_level`, `direct`, `transaction`](Connection.md#creating-transactions) |
 | `transaction.hpp` | [`transaction`, `subtransaction`, `execute`](Transaction.md#synopsis), [`commit`, `rollback`](Transaction.md#terminating-a-transaction), [destruction](Transaction.md#transaction-destruction) |
