@@ -46,8 +46,6 @@ namespace tao::pq
                                        const int lengths[],
                                        const int formats[] )
    {
-      // Binding may run user code. Recheck ownership while the conversion guard is active.
-      check_order();
       m_connection->send_params( statement, n_params, types, values, lengths, formats );
    }
 

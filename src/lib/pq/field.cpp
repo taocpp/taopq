@@ -50,12 +50,14 @@ namespace tao::pq
 
    auto field::size() const -> std::size_t
    {
-      return m_row.field_size( m_column );
+      m_row.ensure_column( m_column );
+      return m_row.field_size_unchecked( m_column );
    }
 
    auto field::view() const -> std::string_view
    {
-      return { get(), size() };
+      const auto* value = get();
+      return { value, m_row.field_size_unchecked( m_column ) };
    }
 
    auto field::get() const -> const char*

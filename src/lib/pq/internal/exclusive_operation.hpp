@@ -79,9 +79,8 @@ namespace tao::pq::internal
       [[nodiscard]] auto release() noexcept -> nonblocking_guard
       {
          assert( active() );
-         const auto c = std::move( m_connection );
-         c->end_exclusive_operation();
-         return nonblocking_guard( c );
+         m_connection->end_exclusive_operation();
+         return nonblocking_guard( std::move( m_connection ) );
       }
    };
 

@@ -54,7 +54,7 @@ namespace tao::pq
 
       void ensure_column( const std::size_t column ) const;
       [[nodiscard]] auto index_impl( const char* in_name ) const -> std::size_t;
-      [[nodiscard]] auto field_size( std::size_t column ) const -> std::size_t;
+      [[nodiscard]] auto field_size_unchecked( std::size_t column ) const noexcept -> std::size_t;
       [[nodiscard]] auto get_nullable( std::size_t column ) const -> const char*;
 
    public:

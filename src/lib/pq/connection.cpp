@@ -40,9 +40,9 @@ namespace tao::pq
            m_previous( std::exchange( m_active, true ) )
       {}
 
-      nonblocking_guard::nonblocking_guard( const std::shared_ptr< connection >& c ) noexcept
-         : m_connection( c ),
-           m_previous( c && std::exchange( c->m_nonblocking_cleanup, true ) )
+      nonblocking_guard::nonblocking_guard( std::shared_ptr< connection > c ) noexcept
+         : m_connection( std::move( c ) ),
+           m_previous( m_connection && std::exchange( m_connection->m_nonblocking_cleanup, true ) )
       {}
 
       nonblocking_guard::~nonblocking_guard()

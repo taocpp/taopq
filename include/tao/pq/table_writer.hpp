@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -40,7 +41,7 @@ namespace tao::pq
       void abort_copy( internal::deadline end );
       void abort_noexcept( internal::deadline end ) noexcept;
       void check_active() const;
-      void check_insert( std::size_t columns ) const;
+      [[nodiscard]] auto insert_deadline( std::optional< std::size_t > columns = std::nullopt ) const -> internal::deadline;
       void write_data( std::string_view data, internal::deadline end );
 
       template< statement_type S, typename... As >
@@ -87,8 +88,7 @@ namespace tao::pq
       void insert_raw( T&& data )
       {
          const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
-         check_active();
-         const auto end = m_transaction->operation_deadline();
+         const auto end = insert_deadline();
          if constexpr( std::is_pointer_v< std::decay_t< T > > ) {
             write_data( internal::checked_text_view( data ), end );
          }
@@ -104,8 +104,7 @@ namespace tao::pq
       void insert( As&&... as )
       {
          const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
-         check_insert( internal::copy_columns< As... > );
-         const auto end = m_transaction->operation_deadline();
+         const auto end = insert_deadline( internal::copy_columns< As... > );
          {
             const internal::callback_guard guard( *m_transaction->m_connection );
             internal::serialize_copy_row( m_buffer, parameter_traits< std::decay_t< As > >( std::forward< As >( as ) )... );

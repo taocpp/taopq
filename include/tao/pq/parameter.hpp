@@ -279,12 +279,11 @@ namespace tao::pq
       }
 
       template< std::size_t N >
-      void move_from( parameter< N >& source ) noexcept( N <= Max )
+      static void check_capacity( const parameter< N >& source ) noexcept( N <= Max )
       {
          if constexpr( N > Max ) {
             check_size( source.size(), Max );
          }
-         m_storage = std::move( source.m_storage );
       }
 
    public:
@@ -301,20 +300,21 @@ namespace tao::pq
       template< std::size_t N >
       explicit parameter( const parameter< N >& p )
       {
-         check_size( p.size(), Max );
+         check_capacity( p );
          m_storage = p.m_storage;
       }
 
       template< std::size_t N >
       explicit parameter( parameter< N >&& p )
       {
-         move_from( p );
+         check_capacity( p );
+         m_storage = std::move( p.m_storage );
       }
 
       template< std::size_t N >
       auto operator=( const parameter< N >& p ) -> parameter&
       {
-         check_size( p.size(), Max );
+         check_capacity( p );
          m_storage = p.m_storage;
          return *this;
       }
@@ -322,7 +322,8 @@ namespace tao::pq
       template< std::size_t N >
       auto operator=( parameter< N >&& p ) -> parameter&
       {
-         move_from( p );
+         check_capacity( p );
+         m_storage = std::move( p.m_storage );
          return *this;
       }
 

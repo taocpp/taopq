@@ -10,7 +10,10 @@
 #include <stdexcept>
 #include <string>
 
+#include <libpq-fe.h>
+
 #include <tao/pq/internal/check_columns.hpp>
+#include <tao/pq/internal/conversion.hpp>
 #include <tao/pq/oid.hpp>
 #include <tao/pq/result.hpp>
 
@@ -89,28 +92,29 @@ namespace tao::pq
    {
       ensure_column( column );
       assert( m_result );
-      return m_result->is_null( m_row, m_offset + column );
+      return PQgetisnull( m_result->m_pgresult.get(), static_cast< int >( m_row ), static_cast< int >( m_offset + column ) ) != 0;
    }
 
-   auto row::field_size( const std::size_t column ) const -> std::size_t
+   auto row::field_size_unchecked( const std::size_t column ) const noexcept -> std::size_t
    {
-      ensure_column( column );
-      assert( m_result );
-      return m_result->field_size( m_row, m_offset + column );
+      assert( m_result && column < m_columns );
+      return static_cast< std::size_t >( PQgetlength( m_result->m_pgresult.get(), static_cast< int >( m_row ), static_cast< int >( m_offset + column ) ) );
    }
 
    auto row::get_nullable( const std::size_t column ) const -> const char*
    {
-      ensure_column( column );
-      assert( m_result );
-      return m_result->get_nullable( m_row, m_offset + column );
+      if( is_null( column ) ) {
+         return nullptr;
+      }
+      return PQgetvalue( m_result->m_pgresult.get(), static_cast< int >( m_row ), static_cast< int >( m_offset + column ) );
    }
 
    auto row::get( const std::size_t column ) const -> const char*
    {
-      ensure_column( column );
-      assert( m_result );
-      return m_result->get( m_row, m_offset + column );
+      if( const auto* value = get_nullable( column ) ) {
+         return value;
+      }
+      internal::conversion_failure{ .message = "unexpected NULL value", .diagnostics = { .row = m_row, .column = m_offset + column, .column_name = name( column ) } }.raise();
    }
 
    auto row::at( const std::size_t column ) const -> field

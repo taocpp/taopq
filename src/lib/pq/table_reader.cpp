@@ -92,12 +92,12 @@ namespace tao::pq
    auto table_reader::get_row() -> bool
    {
       const internal::recursion_guard operation( m_busy, "recursive COPY reader operation" );
+      check_text_format();
       return get_row_impl();
    }
 
    auto table_reader::get_row_impl() -> bool
    {
-      check_text_format();
       if( read_data().empty() ) {
          return false;
       }

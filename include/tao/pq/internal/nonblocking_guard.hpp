@@ -20,7 +20,7 @@ namespace tao::pq
          const bool m_previous;
 
       public:
-         explicit nonblocking_guard( const std::shared_ptr< connection >& c ) noexcept;
+         explicit nonblocking_guard( std::shared_ptr< connection > c ) noexcept;
 
          ~nonblocking_guard();
 

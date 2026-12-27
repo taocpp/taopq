@@ -23,7 +23,6 @@
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/native_result.hpp>
-#include <tao/pq/internal/nonblocking_guard.hpp>
 #include <tao/pq/isolation_level.hpp>
 #include <tao/pq/pipeline_status.hpp>
 
@@ -235,10 +234,8 @@ namespace tao::pq
    auto connection::transaction_start( const isolation_level il, const access_mode am ) -> transaction_attempt
    {
       pq::transaction::check_root( *this );
-      const auto c = shared_from_this();
-      const internal::nonblocking_guard cleanup( c );
       std::string statement;
-      const auto tr = pq::transaction::make_top_level( c, il, am, statement );
+      const auto tr = pq::transaction::make_top_level( shared_from_this(), il, am, statement );
       return { tr, statement.c_str() };
    }
 
@@ -252,7 +249,6 @@ namespace tao::pq
 
    auto transaction::subtransaction_start() -> transaction_attempt
    {
-      const internal::nonblocking_guard cleanup( m_connection );
       std::string statement;
       const auto tr = make_child( statement );
       return { tr, statement.c_str() };
@@ -854,14 +850,12 @@ namespace tao::pq
 
    auto transaction::commit_start() -> transaction_finish_attempt
    {
-      const internal::nonblocking_guard cleanup( m_connection );
       check_commit();
       return { std::static_pointer_cast< transaction >( shared_from_this() ), true };
    }
 
    auto transaction::rollback_start() -> transaction_finish_attempt
    {
-      const internal::nonblocking_guard cleanup( m_connection );
       check_finish();
       return { std::static_pointer_cast< transaction >( shared_from_this() ), false };
    }

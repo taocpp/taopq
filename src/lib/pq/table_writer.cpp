@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <format>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -89,15 +90,18 @@ namespace tao::pq
       m_transaction->check_current_transaction();
    }
 
-   void table_writer::check_insert( const std::size_t columns ) const
+   auto table_writer::insert_deadline( const std::optional< std::size_t > columns ) const -> internal::deadline
    {
       check_active();
-      if( m_binary ) {
-         throw std::logic_error( "typed COPY writing requires text format" );
+      if( columns ) {
+         if( m_binary ) {
+            throw std::logic_error( "typed COPY writing requires text format" );
+         }
+         if( *columns != m_columns ) {
+            throw std::invalid_argument( std::format( "COPY expected {} columns, got {}", m_columns, *columns ) );
+         }
       }
-      if( columns != m_columns ) {
-         throw std::invalid_argument( std::format( "COPY expected {} columns, got {}", m_columns, columns ) );
-      }
+      return m_transaction->m_connection->operation_deadline();
    }
 
    void table_writer::insert_raw( const binary_view data )

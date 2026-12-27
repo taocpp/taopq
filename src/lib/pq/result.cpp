@@ -15,7 +15,6 @@
 
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/check_columns.hpp>
-#include <tao/pq/internal/conversion.hpp>
 #include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/oid.hpp>
 #include <tao/pq/result_traits.hpp>
@@ -165,32 +164,12 @@ namespace tao::pq
 
    auto result::is_null( const std::size_t row, const std::size_t column ) const -> bool
    {
-      check_row( row );
-      check_column( column );
-      return PQgetisnull( m_pgresult.get(), static_cast< int >( row ), static_cast< int >( column ) ) != 0;
-   }
-
-   auto result::field_size( const std::size_t row, const std::size_t column ) const -> std::size_t
-   {
-      check_row( row );
-      check_column( column );
-      return static_cast< std::size_t >( PQgetlength( m_pgresult.get(), static_cast< int >( row ), static_cast< int >( column ) ) );
-   }
-
-   auto result::get_nullable( const std::size_t row, const std::size_t column ) const -> const char*
-   {
-      if( is_null( row, column ) ) {
-         return nullptr;
-      }
-      return PQgetvalue( m_pgresult.get(), static_cast< int >( row ), static_cast< int >( column ) );
+      return at( row ).is_null( column );
    }
 
    auto result::get( const std::size_t row, const std::size_t column ) const& -> const char*
    {
-      if( const auto* value = get_nullable( row, column ) ) {
-         return value;
-      }
-      internal::conversion_failure{ .message = "unexpected NULL value", .diagnostics = { .row = row, .column = column, .column_name = name( column ) } }.raise();
+      return at( row ).get( column );
    }
 
    auto result::at( const std::size_t row ) const& -> pq::row

@@ -17,7 +17,6 @@
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/native_result.hpp>
-#include <tao/pq/internal/nonblocking_guard.hpp>
 #include <tao/pq/internal/poll.hpp>
 #include <tao/pq/prepared.hpp>
 
@@ -222,9 +221,7 @@ namespace tao::pq
    auto connection::start_prepared_command( const prepared_command command, prepared&& id, const char* statement ) -> std::unique_ptr< internal::prepared_operation >
    {
       check_prepared_command( id );
-      const auto c = shared_from_this();
-      const internal::nonblocking_guard cleanup( c );
-      auto op = std::make_unique< internal::prepared_operation >( c, std::move( id ) );
+      auto op = std::make_unique< internal::prepared_operation >( shared_from_this(), std::move( id ) );
       send_prepared_command( command, op->id(), statement );
       return op;
    }

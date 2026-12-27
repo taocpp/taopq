@@ -54,9 +54,7 @@ namespace tao::pq
 
       void check_row( const std::size_t row ) const;
       void check_column( std::size_t column ) const;
-      [[nodiscard]] auto field_size( std::size_t row, std::size_t column ) const -> std::size_t;
       [[nodiscard]] auto index_impl( const char* in_name ) const -> std::size_t;
-      [[nodiscard]] auto get_nullable( std::size_t row, std::size_t column ) const -> const char*;
 
       // Consumes a nonempty native result after protocol accounting is complete.
       explicit result( internal::native_result pgresult );
