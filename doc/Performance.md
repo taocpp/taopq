@@ -34,17 +34,20 @@ For independent commands, [pipeline mode](#pipeline-mode) can reduce waits.
 
 The capacity of a [dynamic parameter list](Statement.md#dynamic-parameters) limits the number of SQL positions.
 It does not determine the size of the C++ object. An empty list needs no heap allocation.
-Copying a list takes constant time, and sending a single list reuses its arrays without copying the bindings.
 
-Appending only empty lists reuses the current snapshot. The work depends only on the number of input lists, regardless of how many positions are already bound.
-Each append that adds positions builds fresh arrays for libpq and copies the ownership handles for the existing bindings.
-The captured values themselves stay in place. Building a list one position at a time therefore takes quadratic time.
-When the values are available together, pass them to one constructor, `bind()` or `reset()` call.
-For a runtime-sized batch, use [`bind_range()`](Statement.md#binding-a-range) once instead of calling `bind()` in a loop.
-It copies the existing metadata once and captures each new element once. A sized range allows taoPQ to reserve space for all positions up front.
-For an unsized range the arrays grow during traversal. In both cases the work on the arrays is linear in the final number of positions.
-Converting elements, traversing the input and generating SQL have their own costs.
-For repeated execution with the same values, reuse the finished list.
+Appending one position with `bind()` or `bind_placeholder()` takes amortized constant time for the parameter arrays.
+Growing the arrays can take linear time in the number of positions already bound. The captured values stay in place.
+Starting with an empty list, the total work on the arrays is linear in the number of positions appended individually.
+Appending only empty lists allocates nothing and takes time proportional to the number of input lists.
+
+When values are available together, pass them to one constructor, `bind()` or `reset()` call.
+Use [`bind_range()`](Statement.md#binding-a-range) for a runtime-sized batch.
+A sized range allows taoPQ to reserve space for all positions up front. For an unsized range the arrays grow during traversal.
+Converting values, traversing inputs and generating SQL have their own costs.
+
+Copying a list or calling `reset(other)` takes linear time in the number of source positions, plus the cost of releasing any old bindings.
+Copies share the captured values. Moving a list transfers its arrays in constant time, plus any cleanup of the destination.
+For repeated execution with the same values, reuse the finished list. Sending a single list reuses its arrays without copying the bindings.
 
 ## Bulk Transfer
 

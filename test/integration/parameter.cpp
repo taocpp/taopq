@@ -264,6 +264,12 @@ namespace
       TEST_ASSERT( c.execute( sql, result ).as< int >() == 233 );
       result.reset( empty );
       TEST_ASSERT( result.empty() );
+
+      tao::pq::parameter< 4 > list( 1 );
+      const auto copy = list;
+      list.bind( 2, std::as_const( list ), std::move( list ) );
+      TEST_ASSERT( c.execute( "SELECT ARRAY[$1, $2, $3, $4]::int[] = ARRAY[1, 2, 1, 1]", list ).as< bool >() );
+      TEST_ASSERT( c.execute( "SELECT $1::int", copy ).as< int >() == 1 );
    }
 
    struct counting_resource final : std::pmr::memory_resource

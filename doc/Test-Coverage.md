@@ -10,8 +10,9 @@ The `pool_allocation` integration test injects allocation failures while opening
 It checks that failed additions and copy assignments preserve existing connection parameters and that failed structured connection attempts release pool reservations.
 It also fails allocations during construction of direct transactions, top-level transactions and savepoints up to the send callback. A failed allocation must send no SQL and leave the connection idle or the parent transaction usable.
 It fails successive notice capture allocations and checks that the command succeeds and `take_notice_exception()` reports the failure.
-For dynamic parameters it fails successive allocations in `bind()`, `bind_range()`, `reset()` and `bind_placeholders()`, including allocation of the SQL string, and executes the original bindings after each failure.
+For dynamic parameters it fails successive allocations in copy assignment, `bind()`, `bind_range()`, `reset()` and `bind_placeholders()`, including allocation of the SQL string, and executes the original bindings after each failure.
 It also checks that allocation failures during `as_array()` and subsequent binding preserve the original list.
+It bounds the number of allocations when appending one existing binding at a time to detect repeated array reconstruction.
 It compares the allocation count for a sized range with one equivalent variadic bind and blocks the next allocation while appending empty lists and ranges.
 It also blocks allocation during a successful integer conversion to detect eager copying of a long column name for diagnostics.
 The `parameter_type` unit test checks range constraints, capacity checks before and during traversal, single-pass consumption and rollback after iterator failure.

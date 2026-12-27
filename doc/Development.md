@@ -380,22 +380,21 @@ Preserve static `type<I>()` and `format<I>()` independently for each column. A w
 [Empty optionals](Parameter-Type-Conversion.md#composite-parameter-metadata) use static accessors even when they can throw. [Array OID lookup](Parameter-Type-Conversion.md#array-parameter-types) requires a constant expression and never invokes runtime metadata functions.
 A one-element tuple forwards `element()` for array serialization. Array elements must still expand to exactly one column, even when wrapped in a tuple.
 
-## Dynamic parameter snapshots
+## Dynamic parameter storage
 
-[`parameter`](../include/tao/pq/parameter.hpp) shares immutable snapshots. Binding and submission borrow [input lists](Statement.md#dynamic-parameters), including during checkout and callbacks.
-Build replacements separately so self-binding and copies made during conversion see the original bindings.
-`build()` checks the total width before conversion. If the arguments add no positions, it returns the initial snapshot. For an append this preserves the bindings, while `reset()` starts with an empty snapshot.
+Each [`parameter`](../include/tao/pq/parameter.hpp) owns its libpq arrays and shares the captured values with copies and combined lists.
+Binding and submission borrow [input lists](Statement.md#dynamic-parameters), including during checkout and callbacks.
+Only move construction and move assignment consume a list. Check capacity before moving from a larger list so failure preserves both lists.
+
+Check the total width before conversion when it is known. Grow the arrays geometrically for incremental binds.
+Roll back an in-place append on any failure, including iterator and placeholder exceptions.
+Save the column count and the owner count separately because one binding can supply several columns.
+Build replacements separately for `reset()` and explicit self-binding so every occurrence of the destination supplies the original values.
+Skip formatting for empty appends. At the PostgreSQL limit even a request for zero placeholders starting at position 65,536 would throw.
 
 For borrowed columns, pass the temporary traits object to `parameter_storage::capture_values()` by const reference.
-Keep construction, `fill()` and the byte copy in one full-expression. An implicit conversion temporary can expire after `fill()` while the snapshot still holds pointers into it.
+Keep construction, `fill()` and the byte copy in one full-expression. An implicit conversion temporary can expire after `fill()` while the arrays still hold pointers into it.
 The [parameter type test](../test/unit/parameter_type.cpp) checks the lifetime during `value()`. The [parameter test](../test/integration/parameter.cpp) checks the captured bytes after the temporary is destroyed.
-
-Skip placeholder formatting when the snapshot is unchanged. At the PostgreSQL limit even a request for zero placeholders starting at position 65,536 would throw.
-For a nonempty append, build the replacement privately and finish any placeholder formatting before publishing it.
-
-For `reset(list)`, share the source snapshot even when the caller passes an rvalue. Only move construction and move assignment consume a list.
-Same-capacity copies and moves and zero-argument `reset()` must remain nonthrowing.
-Check that the bindings fit before moving from a larger list so a capacity failure preserves both lists.
 
 ## Testing public headers
 

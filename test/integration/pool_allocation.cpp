@@ -201,7 +201,7 @@ namespace
 
    void check_parameter_allocation( tao::pq::connection& c )
    {
-      // Appending empty lists must reuse the existing snapshot.
+      // Empty appends and self-assignment must not allocate.
       tao::pq::parameter<> original( 42 );
       const tao::pq::parameter<> empty;
       auto filtered = std::views::iota( 0, 1 ) | std::views::filter( []( int ) { return false; } );
@@ -210,18 +210,40 @@ namespace
       original.bind_range( std::views::empty< int > );
       original.bind_range( filtered );
       const auto no_sql = original.bind_placeholders( empty, empty );
+      original.reset( original );
       allocations_before_failure = -1;
       TEST_ASSERT( no_sql.empty() && original.size() == 1 );
       TEST_ASSERT( c.execute( "SELECT $1::int", original ).as< int >() == 42 );
 
-      // Replacing a list with one snapshot needs no new parameter arrays.
-      tao::pq::parameter< 1 > replacement( 7 );
-      allocations_before_failure = 0;
-      original.reset( original );
-      replacement.reset( std::move( original ) );
+      // Reusing a bound value isolates array growth from conversion allocations.
+      tao::pq::parameter< 1024 > many;
+      allocations_before_failure = 100;
+      for( std::size_t i = 0; i < many.capacity(); ++i ) {
+         many.bind( original );
+      }
       allocations_before_failure = -1;
-      TEST_ASSERT( original.size() == 1 );
-      TEST_ASSERT( c.execute( "SELECT $1::int", replacement ).as< int >() == 42 );
+      TEST_ASSERT( many.size() == many.capacity() );
+
+      const auto check_copy = [ & ]( auto& destination, const auto& assign ) {
+         for( int i = 0;; ++i ) {
+            allocations_before_failure = i;
+            try {
+               assign();
+               allocations_before_failure = -1;
+               TEST_ASSERT( c.execute( "SELECT $1::int", destination ).template as< int >() == 42 );
+               break;
+            }
+            catch( const std::bad_alloc& ) {
+               TEST_ASSERT( allocations_before_failure == -1 );
+               TEST_ASSERT( c.execute( "SELECT $1::int", destination ).template as< int >() == 7 );
+            }
+         }
+         TEST_ASSERT( c.execute( "SELECT $1::int", original ).as< int >() == 42 );
+      };
+      tao::pq::parameter<> assigned( 7 );
+      check_copy( assigned, [ & ] { assigned = original; } );
+      tao::pq::parameter< 1 > replacement( 7 );
+      check_copy( replacement, [ & ] { replacement.reset( std::move( original ) ); } );
 
       // A sized range should allocate no more than one equivalent variadic bind.
       auto reference = original;
@@ -229,8 +251,9 @@ namespace
       reference.bind( 1, 2, 3, 4 );
       const auto budget = 100 - allocations_before_failure;
       allocations_before_failure = -1;
-      auto ranged = original;
       for( int i = 0;; ++i ) {
+         // A failed append can retain capacity. Start each attempt with the same arrays.
+         auto ranged = original;
          allocations_before_failure = i;
          try {
             ranged.bind_range( std::array{ 1, 2, 3, 4 } );
@@ -248,17 +271,18 @@ namespace
       // through formatting and verify that the original binding remains usable.
       const tao::pq::parameter<> more( 2, 3, 4, 5, 6, 7, 8, 9 );
       for( int i = 0;; ++i ) {
+         auto params = original;
          allocations_before_failure = i;
          try {
-            const auto sql = original.bind_placeholders( more );
+            const auto sql = params.bind_placeholders( more );
             allocations_before_failure = -1;
-            TEST_ASSERT( sql == "$2, $3, $4, $5, $6, $7, $8, $9" && original.size() == 9 );
+            TEST_ASSERT( sql == "$2, $3, $4, $5, $6, $7, $8, $9" && params.size() == 9 );
             break;
          }
          catch( const std::bad_alloc& ) {
             TEST_ASSERT( allocations_before_failure == -1 );
-            TEST_ASSERT( original.size() == 1 );
-            TEST_ASSERT( c.execute( "SELECT $1::int", original ).as< int >() == 42 );
+            TEST_ASSERT( params.size() == 1 );
+            TEST_ASSERT( c.execute( "SELECT $1::int", params ).as< int >() == 42 );
          }
       }
 
@@ -282,8 +306,8 @@ namespace
       TEST_ASSERT( c.execute( "SELECT length(array_to_string($1::text[], ''))", array ).as< int >() == 8192 );
 
       for( const bool replace : { false, true } ) {
-         tao::pq::parameter< 3 > params( 42 );
          for( int i = 0;; ++i ) {
+            tao::pq::parameter< 3 > params( 42 );
             allocations_before_failure = i;
             try {
                if( replace ) {
@@ -293,6 +317,8 @@ namespace
                   params.bind( 7, text );
                }
                allocations_before_failure = -1;
+               TEST_ASSERT( params.size() == ( replace ? 2U : 3U ) );
+               TEST_ASSERT( c.execute( replace ? "SELECT $1::int + length($2::text)" : "SELECT $1::int + $2::int + length($3::text)", params ).as< int >() == ( replace ? 4103 : 4145 ) );
                break;
             }
             catch( const std::bad_alloc& ) {
@@ -301,8 +327,6 @@ namespace
                TEST_ASSERT( c.execute( "SELECT $1::int", params ).as< int >() == 42 );
             }
          }
-         TEST_ASSERT( params.size() == ( replace ? 2U : 3U ) );
-         TEST_ASSERT( c.execute( replace ? "SELECT $1::int + length($2::text)" : "SELECT $1::int + $2::int + length($3::text)", params ).as< int >() == ( replace ? 4103 : 4145 ) );
       }
    }
 

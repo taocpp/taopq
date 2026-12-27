@@ -5,6 +5,7 @@
 #ifndef TAO_PQ_PARAMETER_HPP
 #define TAO_PQ_PARAMETER_HPP
 
+#include <algorithm>
 #include <array>
 #include <concepts>
 #include <cstddef>
@@ -92,7 +93,6 @@ namespace tao::pq
       template< typename... As >
       concept statement_parameters = ( has_dynamic_parameter< As... > ? bindable_parameters< As... > : direct_parameters< As... > ) && valid_parameter_count< As... >;
 
-      // Only a private, unpublished storage object is ever modified.
       struct parameter_storage
       {
          // One owner per binding, which may supply several libpq columns.
@@ -102,13 +102,28 @@ namespace tao::pq
          std::vector< int > lengths;
          std::vector< int > formats;
 
-         explicit parameter_storage( const std::size_t columns )
+         void reserve( const std::size_t columns, const std::size_t limit )
          {
-            owners.reserve( columns );
-            types.reserve( columns );
-            values.reserve( columns );
-            lengths.reserve( columns );
-            formats.reserve( columns );
+            // Reserving exactly one more slot on each bind would defeat geometric growth.
+            const auto grow = [ columns, limit ]( auto& array ) {
+               if( columns > array.capacity() ) {
+                  array.reserve( std::clamp( 2 * array.capacity(), columns, limit ) );
+               }
+            };
+            grow( owners );
+            grow( types );
+            grow( values );
+            grow( lengths );
+            grow( formats );
+         }
+
+         void rollback( const std::size_t columns, const std::size_t bindings ) noexcept
+         {
+            types.resize( columns );
+            values.resize( columns );
+            lengths.resize( columns );
+            formats.resize( columns );
+            owners.resize( bindings );
          }
 
          [[nodiscard]] auto size() const noexcept -> std::size_t
@@ -116,7 +131,7 @@ namespace tao::pq
             return values.size();
          }
 
-         void append( const std::shared_ptr< const parameter_storage >& source )
+         void append( const std::unique_ptr< parameter_storage >& source )
          {
             if( source ) {
                owners.insert( owners.end(), source->owners.begin(), source->owners.end() );
@@ -205,8 +220,13 @@ namespace tao::pq
 
       friend class transaction_base;
 
-      using snapshot = std::shared_ptr< const internal::parameter_storage >;
-      snapshot m_storage;
+      using storage = std::unique_ptr< internal::parameter_storage >;
+      storage m_storage;
+
+      [[nodiscard]] static auto copy( const storage& source ) -> storage
+      {
+         return source ? std::make_unique< internal::parameter_storage >( *source ) : nullptr;
+      }
 
       static void check_size( const std::size_t width, const std::size_t remaining )
       {
@@ -226,33 +246,29 @@ namespace tao::pq
          }
       }
 
-      [[nodiscard]] static auto width( const snapshot& p ) noexcept -> std::size_t
+      template< typename F >
+      void extend( const std::size_t columns, const bool self, F fill )
       {
-         return p ? p->size() : 0;
-      }
-
-      template< internal::bindable_direct A >
-      [[nodiscard]] static constexpr auto width( A&& ) noexcept -> std::size_t
-      {
-         return parameter_traits< std::decay_t< A > >::columns;
-      }
-
-      template< typename... As >
-      [[nodiscard]] static auto build( const snapshot& initial, As&&... as ) -> snapshot
-      {
-         const auto available = Max - width( initial );
-         auto remaining = available;
-         for( const auto n : std::initializer_list< std::size_t >{ width( as )... } ) {
-            check_size( n, remaining );
-            remaining -= n;
+         if( !m_storage || self ) {
+            // Every occurrence of the destination must read the original bindings.
+            auto pending = std::make_unique< internal::parameter_storage >();
+            pending->reserve( columns, Max );
+            pending->append( m_storage );
+            fill( *pending );
+            m_storage = std::move( pending );
+            return;
          }
-         if( remaining == available ) {
-            return initial;
+
+         const auto previous = size();
+         const auto bindings = m_storage->owners.size();
+         m_storage->reserve( columns, Max );
+         try {
+            fill( *m_storage );
          }
-         auto pending = std::make_shared< internal::parameter_storage >( Max - remaining );
-         pending->append( initial );
-         static_cast< void >( std::initializer_list< int >{ ( pending->append( std::forward< As >( as ) ), 0 )... } );
-         return pending;
+         catch( ... ) {
+            m_storage->rollback( previous, bindings );
+            throw;
+         }
       }
 
       template< bool with_placeholders, typename... As >
@@ -262,18 +278,34 @@ namespace tao::pq
             return {};
          }
          else {
-            auto pending = build( m_storage, binding_argument( std::forward< As >( as ) )... );
+            const auto previous = size();
+            auto remaining = Max - previous;
+            bool self = false;
+            const auto check = [ & ]< typename A >( A& a ) {
+               std::size_t n;
+               if constexpr( parameter_type_dynamic< A > ) {
+                  n = a.size();
+                  self = self || m_storage == a.m_storage;
+               }
+               else {
+                  n = parameter_traits< std::decay_t< A > >::columns;
+               }
+               check_size( n, remaining );
+               remaining -= n;
+            };
+            static_cast< void >( std::initializer_list< int >{ ( check( as ), 0 )... } );
+            const auto columns = Max - remaining;
             // At PostgreSQL's parameter limit, even pq::placeholders( 0, size() + 1 ) would throw.
-            if( pending == m_storage ) {
+            if( columns == previous ) {
                return {};
             }
-            // Formatting can throw. Publish the new bindings only once the SQL is ready.
             std::string sql;
-            if constexpr( with_placeholders ) {
-               const auto previous = size();
-               sql = pq::placeholders( width( pending ) - previous, previous + 1 );
-            }
-            m_storage = std::move( pending );
+            extend( columns, self, [ & ]( internal::parameter_storage& target ) {
+               static_cast< void >( std::initializer_list< int >{ ( target.append( binding_argument( std::forward< As >( as ) ) ), 0 )... } );
+               if constexpr( with_placeholders ) {
+                  sql = pq::placeholders( columns - previous, previous + 1 );
+               }
+            } );
             return sql;
          }
       }
@@ -289,6 +321,22 @@ namespace tao::pq
    public:
       explicit parameter() noexcept = default;
 
+      parameter( const parameter& p )
+         : m_storage( copy( p.m_storage ) )
+      {}
+
+      parameter( parameter&& ) noexcept = default;
+
+      auto operator=( const parameter& p ) -> parameter&
+      {
+         if( this != &p ) {
+            m_storage = copy( p.m_storage );
+         }
+         return *this;
+      }
+
+      auto operator=( parameter&& ) noexcept -> parameter& = default;
+
       // A forwarding reference would beat the copy constructor for a mutable parameter list.
       template< typename... As >
          requires( sizeof...( As ) > 0 && ( sizeof...( As ) != 1 || !internal::has_dynamic_parameter< As... > ) && internal::bindable_parameters< As... > )
@@ -301,7 +349,7 @@ namespace tao::pq
       explicit parameter( const parameter< N >& p )
       {
          check_capacity( p );
-         m_storage = p.m_storage;
+         m_storage = copy( p.m_storage );
       }
 
       template< std::size_t N >
@@ -315,7 +363,7 @@ namespace tao::pq
       auto operator=( const parameter< N >& p ) -> parameter&
       {
          check_capacity( p );
-         m_storage = p.m_storage;
+         m_storage = copy( p.m_storage );
          return *this;
       }
 
@@ -329,7 +377,7 @@ namespace tao::pq
 
       [[nodiscard]] auto size() const noexcept -> std::size_t
       {
-         return width( m_storage );
+         return m_storage ? m_storage->size() : 0;
       }
 
       [[nodiscard]] static constexpr auto capacity() noexcept -> std::size_t
@@ -378,18 +426,17 @@ namespace tao::pq
             reserve += columns;
          }
 
-         auto pending = std::make_shared< internal::parameter_storage >( reserve );
-         pending->append( m_storage );
-         do {
-            check_size( columns, Max - pending->size() );
-            if constexpr( direct ) {
-               pending->append( *it );
-            }
-            else {
-               pending->append( static_cast< element >( *it ) );
-            }
-         } while( ++it != end );
-         m_storage = std::move( pending );
+         extend( reserve, false, [ & ]( internal::parameter_storage& target ) {
+            do {
+               check_size( columns, Max - target.size() );
+               if constexpr( direct ) {
+                  target.append( *it );
+               }
+               else {
+                  target.append( static_cast< element >( *it ) );
+               }
+            } while( ++it != end );
+         } );
       }
 
       [[nodiscard]] auto placeholders() const -> std::string
@@ -419,11 +466,13 @@ namespace tao::pq
             m_storage.reset();
          }
          else if constexpr( sizeof...( As ) == 1 && internal::has_dynamic_parameter< As... > ) {
-            // Copy even an rvalue list so the caller can reuse its bindings.
+            // Binding a list never consumes it, even when passed as an rvalue.
             operator=( as... );
          }
          else {
-            m_storage = build( {}, binding_argument( std::forward< As >( as ) )... );
+            parameter pending;
+            pending.bind( std::forward< As >( as )... );
+            m_storage = std::move( pending.m_storage );
          }
       }
    };

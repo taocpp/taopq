@@ -250,17 +250,16 @@ Keep ordinary arguments and their referenced data valid until conversion finishe
 **Self-binding.** You can pass the destination itself to `bind()`, `bind_placeholders()` or `reset()`.
 Each occurrence supplies the bindings from the start of the call. For example, `params.reset( params )` preserves the bindings.
 
-**Reentrancy.** While an operation modifies a list, you must not recursively modify it, move from it or destroy it.
-This includes code that runs during conversion, range traversal and destruction of old bindings.
-During conversion you can inspect or copy the destination and see its previous bindings.
-On success the new bindings are visible before taoPQ releases the previous ones.
+**Reentrancy.** While an operation modifies a list, you must keep the destination alive. Your code must not access it, even to inspect or copy it.
+This applies during conversion, range traversal and cleanup, including destruction of old bindings.
+You may still pass the destination itself as an explicit binding argument as described above.
 
 **Exception safety.** Except for [unsized ranges](#binding-a-range), taoPQ checks capacity before converting arguments and throws `std::length_error` if the complete list would exceed `Max`.
 For example, binding a pair of scalars to a `parameter< 1 >` compiles and throws `std::length_error` at runtime.
 If allocation, conversion or validation fails, `bind()`, `bind_range()` and `reset()` leave the destination unchanged and immediately reusable.
 An ordinary argument passed with `std::move` might already have been moved from. Side effects of user code on other objects persist.
 
-Default construction, same-capacity copy and move construction and assignment, and calls to `bind()`, `bind_placeholders()` and `reset()` without arguments are `noexcept`.
+Default construction, same-capacity move construction and move assignment, and calls to `bind()`, `bind_placeholders()` and `reset()` without arguments are `noexcept`.
 Self-assignment and zero-argument `bind()` and `bind_placeholders()` do nothing.
 
 ### Binding a range
@@ -398,7 +397,9 @@ copy.reset();
 connection->execute( "INSERT INTO users ( name, age, active ) VALUES ( $1, $2, $3 )", combined );
 ```
 
-Copies share an immutable snapshot. Combined lists share ownership of the captured values and build their own [parameter arrays](Performance.md#building-dynamic-parameter-lists).
+Copying or combining lists shares the captured values without converting them again.
+Each list owns its [parameter arrays](Performance.md#building-dynamic-parameter-lists).
+Copy construction, copy assignment and `reset(other)` can allocate and throw. If copying fails, the source and any existing destination remain unchanged.
 You can append to, reset or destroy the original list without invalidating the other lists.
 Move construction and move assignment transfer the list and leave the source empty and reusable.
 

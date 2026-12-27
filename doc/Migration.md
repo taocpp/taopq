@@ -154,7 +154,13 @@ To send updated values, call `params.reset( name, age )` before the next executi
 
 If you used development versions that allowed callbacks to replace input lists, defer changes until the binding or statement call returns.
 Alternatively, pass a separate [copy of the list](Statement.md#copying-and-combining-lists) and keep that copy unchanged throughout the call.
-Remove recursive mutations of the destination during binding. You can no longer rely on `std::logic_error` to detect them.
+
+During binding, remove all access to the destination from conversions, range operations and cleanup code.
+Do not rely on `std::logic_error` to detect recursive changes.
+If a conversion needs the original bindings, copy them before the call. Explicit self-binding such as `params.bind( params )` remains valid.
+
+If you relied on constant-time, nonthrowing copies of `parameter<>`, review exception specifications and copies in loops.
+Copying a list or calling `reset(other)` copies the parameter arrays and can allocate. Pass a const reference to borrow a list, or move it to transfer ownership.
 
 Earlier versions treated empty views with a null `data()` pointer as SQL `NULL` in statement parameters.
 If you used `std::string_view{}` or `tao::pq::binary_view{}` to indicate a missing value, pass `tao::pq::null` or a disengaged optional instead.
