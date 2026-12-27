@@ -266,6 +266,13 @@ namespace
       result.reset( replace, source, source );
       TEST_ASSERT( c.execute( sql, result ).as< int >() == 233 );
       source.reset( 4 );
+      try {
+         source.reset( std::move( result ) );
+         TEST_FAILED;
+      }
+      catch( const std::length_error& ) {
+         TEST_ASSERT( c.execute( sql, result ).as< int >() == 233 );
+      }
       TEST_ASSERT( c.execute( sql, source, replace, source ).as< int >() == 424 );
 
       const tao::pq::parameter<> empty;

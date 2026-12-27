@@ -458,7 +458,15 @@ namespace tao::pq
          }
          else {
             const internal::recursion_guard guard( m_busy, recursive_mutation );
-            m_storage = build( {}, capture( std::forward< As >( as ) )... );
+            if constexpr( sizeof...( As ) == 1 && internal::has_dynamic_parameter< As... > ) {
+               // Even an rvalue list supplies its bindings without transferring ownership.
+               auto source = capture( as... );
+               check_size( width( source ), Max );
+               m_storage = std::move( source );
+            }
+            else {
+               m_storage = build( {}, capture( std::forward< As >( as ) )... );
+            }
          }
       }
    };

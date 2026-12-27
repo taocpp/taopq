@@ -153,6 +153,11 @@ namespace tao::pq
       check_pipeline();
       const auto keep_alive = shared_from_this();
       const auto owner = m_pipeline->managed() ? m_current_transaction->shared_from_this() : nullptr;
+      send_flush_request_impl();
+   }
+
+   void connection::send_flush_request_impl()
+   {
       const auto result = internal::connection_log( m_log ).call( &events::send_flush_request, *this, [ this ] { return PQsendFlushRequest( m_pgconn.get() ); } );
       if( result == 0 ) {
          throw pq::connection_error( error_message_raw() );
@@ -164,6 +169,11 @@ namespace tao::pq
       check_pipeline();
       const auto keep_alive = weak_from_this().lock();
       const auto owner = m_pipeline->managed() ? m_current_transaction->shared_from_this() : nullptr;
+      pipeline_sync_impl();
+   }
+
+   void connection::pipeline_sync_impl()
+   {
       m_pipeline->prepare_sync();
       const auto result = internal::connection_log( m_log ).call( &events::pipeline_sync, *this, [ this ] {
          if( !m_pgconn ) {
@@ -220,16 +230,18 @@ namespace tao::pq
    {
       const internal::nonblocking_guard cleanup( m_connection );
       const auto keep_alive = shared_from_this();
-      check_current_transaction();
-      m_connection->send_flush_request();
+      check_order();
+      m_connection->check_pipeline();
+      m_connection->send_flush_request_impl();
    }
 
    void pipeline::sync()
    {
       const internal::nonblocking_guard cleanup( m_connection );
       const auto keep_alive = shared_from_this();
-      check_current_transaction();
-      m_connection->pipeline_sync();
+      check_order();
+      m_connection->check_pipeline();
+      m_connection->pipeline_sync_impl();
    }
 
    void pipeline::consume_sync()

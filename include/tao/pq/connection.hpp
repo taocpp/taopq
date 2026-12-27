@@ -322,6 +322,8 @@ namespace tao::pq
       void enter_pipeline_mode_impl( bool managed );
       void exit_pipeline_mode_impl( bool managed );
       void check_pipeline() const;
+      void send_flush_request_impl();
+      void pipeline_sync_impl();
 
       void send_params( const internal::statement statement,
                         const int n_params,

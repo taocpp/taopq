@@ -399,6 +399,7 @@ namespace tao::pq
    void transaction::send_control( const char* statement, const internal::deadline end, const bool commit )
    {
       try {
+         check_current_transaction();
          send_impl( &end, { statement } );
       }
       catch( const timeout_reached& ) {

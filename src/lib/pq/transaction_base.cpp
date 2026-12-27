@@ -116,11 +116,10 @@ namespace tao::pq
    {
       const internal::nonblocking_guard cleanup( m_connection );
       check_current_transaction();
-      const auto c = m_connection;
-      const internal::recursion_guard guard( c->m_nonblocking_read, "recursive nonblocking read" );
+      const internal::recursion_guard guard( m_connection->m_nonblocking_read, "recursive nonblocking read" );
       const auto keep_alive = shared_from_this();
       check_pending_result( true );
-      if( auto result = read_query_result( std::move( c->m_partial_result ), nullptr ) ) {
+      if( auto result = read_query_result( std::move( m_connection->m_partial_result ), nullptr ) ) {
          return pq::result( std::move( result ) );
       }
       return std::nullopt;

@@ -214,6 +214,15 @@ namespace
       TEST_ASSERT( no_sql.empty() && original.size() == 1 );
       TEST_ASSERT( c.execute( "SELECT $1::int", original ).as< int >() == 42 );
 
+      // Replacing a list with one snapshot needs no new parameter arrays.
+      tao::pq::parameter< 1 > replacement( 7 );
+      allocations_before_failure = 0;
+      original.reset( original );
+      replacement.reset( std::move( original ) );
+      allocations_before_failure = -1;
+      TEST_ASSERT( original.size() == 1 );
+      TEST_ASSERT( c.execute( "SELECT $1::int", replacement ).as< int >() == 42 );
+
       // A sized range should allocate no more than one equivalent variadic bind.
       auto reference = original;
       allocations_before_failure = 100;

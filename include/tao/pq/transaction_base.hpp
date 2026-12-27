@@ -70,10 +70,10 @@ namespace tao::pq
       [[nodiscard]] auto in_pipeline() const noexcept -> bool;
       [[nodiscard]] auto get_execute_result( internal::deadline end ) -> result;
 
+      // The caller has checked transaction order and protocol access before binding.
       template< typename... As >
       void send_impl( const internal::deadline* end, internal::statement statement, As&&... as )
       {
-         check_current_transaction();
          internal::check_submission( end );
          statement.end = end;
          if constexpr( sizeof...( As ) == 0 ) {
@@ -165,6 +165,7 @@ namespace tao::pq
          const internal::nonblocking_guard cleanup( m_connection );
          const auto keep_alive = shared_from_this();
          const internal::checked_statement checked( statement );
+         check_current_transaction();
          send_impl( nullptr, checked.get(), std::forward< As >( as )... );
          m_pending_result = !in_pipeline();
       }

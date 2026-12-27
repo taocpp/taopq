@@ -127,7 +127,7 @@ namespace tao::pq
                throw_timeout( "timeout reached" );
 
             case poll::status::readable:
-               consume_input();
+               consume_input_impl();
                dispatch_notifications_impl( notification_delivery::automatic );
                return;
 
@@ -273,12 +273,14 @@ namespace tao::pq
          return false;
       }
       const auto logger = internal::connection_log( m_log );
-      logger.before( &events::get_result, *this, end ? end->time : std::chrono::steady_clock::now() );
+      if( m_log && m_log->connection.get_result.before ) {
+         logger.before( &events::get_result, *this, end ? end->time : std::chrono::steady_clock::now() );
+      }
       if( end ) {
          bool wait_for_write = true;
-         while( is_busy() ) {
+         while( is_busy_impl() ) {
             if( wait_for_write ) {
-               wait_for_write = !try_flush();
+               wait_for_write = !try_flush_impl();
             }
             connection::wait( wait_for_write, *end );
          }

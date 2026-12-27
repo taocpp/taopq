@@ -394,22 +394,23 @@ namespace tao::pq
                                  transferable_result_element< C > &&
                                  std::default_initializable< C > && std::move_constructible< C > &&
                                  ( ( collect_with_push_back< C > && requires( C& c, const Row& r ) {
-                                        c.push_back( r.template as< typename C::value_type >() );
+                                        c.push_back( r.template get< typename C::value_type >( 0 ) );
                                      } ) ||
                                    ( !collect_with_push_back< C > && requires( C& c, const Row& r ) {
-                                        c.insert( c.end(), r.template as< typename C::value_type >() );
+                                        c.insert( c.end(), r.template get< typename C::value_type >( 0 ) );
                                      } ) );
       // clang-format on
 
       template< result_row Row, result_container< Row > C >
       void collect_row( C& container, const Row& source )
       {
+         // The caller checks the column count once, even for an empty result.
          using value_type = typename C::value_type;
          if constexpr( collect_with_push_back< C > ) {
-            container.push_back( source.template as< value_type >() );
+            container.push_back( source.template get< value_type >( 0 ) );
          }
          else {
-            container.insert( container.end(), source.template as< value_type >() );
+            container.insert( container.end(), source.template get< value_type >( 0 ) );
          }
       }
 
