@@ -289,10 +289,16 @@ namespace
       pipeline->send( id, params );
       pipeline->send( id, raw );
       pipeline->send( text, digits );
+      {
+         auto source = bytes;
+         pipeline->send( id, binary_parameter( source ) );
+         source.front() = std::byte{ 42 };
+      }
       pipeline->sync();
       TEST_ASSERT( pipeline->get_result().as< tao::pq::binary >() == bytes );
       TEST_ASSERT( pipeline->get_result().as< tao::pq::binary >() == bytes );
       TEST_ASSERT( pipeline->get_result().as< std::string >() == "\\x31323334" );
+      TEST_ASSERT( pipeline->get_result().as< tao::pq::binary >() == bytes );
       pipeline->consume_sync();
       pipeline->finish();
 

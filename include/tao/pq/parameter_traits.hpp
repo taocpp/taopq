@@ -405,7 +405,8 @@ namespace tao::pq
       int m_length;
 
    public:
-      explicit parameter_traits( const binary_parameter v )
+      // An implicit conversion could borrow bytes from a temporary owner.
+      explicit parameter_traits( const std::same_as< binary_parameter > auto& v )
          // libpq interprets a null pointer as SQL NULL even when the length is zero.
          : internal::char_pointer_helper( v.m_bytes.empty() ? "" : reinterpret_cast< const char* >( v.m_bytes.data() ) ),
            m_length( internal::checked_parameter_length( v.m_bytes.size() ) )

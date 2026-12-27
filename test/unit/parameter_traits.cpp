@@ -325,6 +325,15 @@ namespace
       using tao::pq::binary_parameter;
       using tao::pq::binary_view;
       using traits = parameter_traits< binary_parameter >;
+
+      struct implicit_binary
+      {
+         operator binary_parameter() const;
+      };
+
+      static_assert( std::is_constructible_v< traits, const binary_parameter& > );
+      static_assert( std::is_constructible_v< traits, binary_parameter > );
+      static_assert( !std::is_constructible_v< traits, implicit_binary > );
       static_assert( std::is_constructible_v< binary_parameter, const binary& > );
       static_assert( std::is_constructible_v< binary_parameter, std::span< std::byte, 3 > > );
       static_assert( !std::is_convertible_v< binary_view, binary_parameter > );

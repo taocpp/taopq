@@ -61,8 +61,10 @@ The explicit constructor accepts the same [ranges as `to_binary_view()`](#ranges
 For a [character array](#character-arrays), it includes the entire extent. For a pointer and a byte count, wrap `to_binary_view(ptr, count)`.
 An empty range sends a zero-length value. A disengaged `std::optional<tao::pq::binary_parameter>` sends SQL NULL.
 
+If you construct `parameter_traits<binary_parameter>` directly, pass a `binary_parameter`. The traits reject implicit conversions to the wrapper.
 The wrapper, its copies and its parameter traits borrow the buffer. Keep the storage valid while using them.
-For direct execution, keep the bytes alive and unchanged through the call, including callbacks. After `send()` returns, you can reuse the buffer without waiting for results.
+For direct execution, keep the bytes alive and unchanged through the call, including callbacks.
+After `send()` returns, you can reuse or destroy the buffer without waiting for results, even before you call `sync()` on a [pipeline](Pipeline.md).
 Binding to a [dynamic list](Statement.md#dynamic-parameters) copies the raw bytes. This also applies when you pass the wrapper alongside a dynamic list in the same call.
 Conversion throws `std::length_error` if the byte count exceeds `INT_MAX`.
 
