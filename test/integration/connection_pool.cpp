@@ -161,7 +161,7 @@ namespace
          TEST_ASSERT( !c.notification_handler( "init" ) );
       };
       log->connection_pool.borrow = [ & ]( const auto&, const auto& c ) {
-         check_defaults( c );
+         TEST_ASSERT( !c.notification_handler() && !c.notification_handler( "init" ) );
          events.emplace_back( "borrow" );
       };
       log->connection.send_prepare.before = [ & ]( const auto&, const char*, const char* ) { events.emplace_back( "prepare" ); };
@@ -172,7 +172,7 @@ namespace
          tr->execute( "CREATE TEMP TABLE pool_init AS SELECT 40 AS n" );
          tr->commit();
          c.prepare( "lookup", "SELECT n + $1::int FROM pool_init" );
-         c.set_timeout( 1ms );
+         c.set_timeout( 10s );
          c.reset_log_handler();
          c.reset_poll_callback();
          c.set_notification_handler( []( const auto& ) {} );
@@ -188,6 +188,8 @@ namespace
       pool->set_log_handler( log );
       TEST_ASSERT( events.empty() );
       const auto first = pool->connection();
+      TEST_ASSERT( first->timeout() == 10s && !first->log_handler() );
+      TEST_ASSERT( first->poll_callback().target< tao::pq::poll::callback* >() );
       TEST_ASSERT( events == std::vector< std::string >{ "create", "prepare", "validate", "created", "borrow" } );
       events.clear();
       // Holding the first session forces a second physical connection.

@@ -10,6 +10,7 @@
 
 #include <chrono>
 #include <exception>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -120,33 +121,60 @@ namespace
       TEST_ASSERT( pool->execute( "SELECT 42" ).as< int >() == 42 && initialized == 3 );
    }
 
-   struct reset_poller
+   struct counting_poller
    {
-      const bool& resetting;
+      int& copies;
+      int calls = 0;
 
-      explicit reset_poller( const bool& active ) noexcept
-         : resetting( active )
+      explicit counting_poller( int& count ) noexcept
+         : copies( count )
       {}
 
-      reset_poller( const reset_poller& other )
-         : resetting( other.resetting )
+      counting_poller( const counting_poller& other )
+         : copies( other.copies ),
+           calls( other.calls )
       {
-         if( resetting ) {
-            throw std::domain_error( "copying polling callback during reset" );
-         }
+         ++copies;
       }
 
-      auto operator()( int, bool, int ) const -> poll::status
+      counting_poller( counting_poller&& ) noexcept = default;
+
+      auto operator()( int fd, bool write, int timeout ) -> poll::status
       {
-         TEST_FAILED;
+         ++calls;
+         return internal::poll( fd, write, timeout );
       }
    };
+
+   void check_poll_copy( const std::string& info, const bool async )
+   {
+      int copies = 0;
+      int calls = 0;
+      const auto poll_count = []( const std::function< poll::callback >& callback ) {
+         const auto* target = callback.target< counting_poller >();
+         TEST_ASSERT( target );
+         return target->calls;
+      };
+      const auto initialize = [ & ]( connection& c ) {
+         // Exercise the same callable even when all database responses are already buffered.
+         (void)c.poll_callback()( c.socket(), true, 0 );
+         calls = poll_count( c.poll_callback() );
+      };
+      const auto pool = connection_pool::create( info, { .initialize = initialize, .reset = session_reset::discard_all } );
+      pool->set_poll_callback( counting_poller( copies ) );
+      for( int i = 0; i < 2; ++i ) {
+         copies = 0;
+         const auto c = borrow( *pool, async );
+         TEST_ASSERT( copies == 1 && calls > 0 );
+         TEST_ASSERT( poll_count( c->poll_callback() ) == calls );
+         TEST_ASSERT( poll_count( pool->poll_callback() ) == 0 );
+      }
+   }
 
    void check_failures( const std::string& info, const bool async )
    {
       enum class failure
       {
-         poll_copy,
          initialization,
          validation,
          retained,
@@ -154,9 +182,8 @@ namespace
          encoding,
          reject_sql
       };
-      for( const auto mode : { failure::poll_copy, failure::initialization, failure::validation, failure::retained, failure::blocking, failure::encoding, failure::reject_sql } ) {
+      for( const auto mode : { failure::initialization, failure::validation, failure::retained, failure::blocking, failure::encoding, failure::reject_sql } ) {
          int calls = 0;
-         bool resetting = false;
          std::shared_ptr< connection > retained;
          connection_pool_options options;
          options.reset = session_reset::discard_all;
@@ -183,16 +210,11 @@ namespace
          };
          const auto pool = connection_pool::create( info, std::move( options ) );
          const auto pid = pool->connection()->backend_pid();
-         if( mode == failure::poll_copy ) {
-            pool->set_poll_callback( reset_poller( resetting ) );
-         }
          std::string events;
          const auto logger = std::make_shared< tao::pq::log >();
          logger->connection_pool.reset.before = [ & ]( const auto& p, const connection& c ) {
             TEST_ASSERT( p.statistics().processing == 1 );
             events += 'R';
-            // Let the checkout snapshot succeed and fail the copy into the selected session.
-            resetting = true;
             if( mode == failure::reject_sql ) {
                // Introduce a transaction after the reuse check to force PostgreSQL to reject DISCARD ALL.
                auto* raw = const_cast< PGconn* >( c.underlying_raw_ptr() );
@@ -208,7 +230,7 @@ namespace
          };
          pool->set_log_handler( logger );
          const auto checkout = [ & ] { return borrow( *pool, async ); };
-         if( mode == failure::poll_copy || mode == failure::initialization ) {
+         if( mode == failure::initialization ) {
             reject< std::domain_error >( checkout );
          }
          else if( mode == failure::reject_sql ) {
@@ -220,7 +242,6 @@ namespace
          TEST_ASSERT( events == "RDF" && pool->statistics().total() == 0 );
          TEST_ASSERT( !retained || !retained->is_open() );
          pool->reset_log_handler();
-         pool->reset_poll_callback();
          TEST_ASSERT( pool->connection()->backend_pid() != pid );
       }
    }
@@ -235,19 +256,35 @@ namespace
          TEST_ASSERT( c.timeout() == 5s && c.log_handler() == logger );
          TEST_ASSERT( c.poll_callback().target_type() == typeid( forbid_wait ) );
       };
+      const auto replacement = std::make_shared< tao::pq::log >();
+      const auto poll = []( int fd, bool write, int timeout ) { return internal::poll( fd, write, timeout ); };
+      bool borrowed = false;
+      logger->connection_pool.borrow = [ & ]( const auto&, const connection& c ) {
+         TEST_ASSERT( c.log_handler() == replacement );
+         borrowed = true;
+      };
+      bool returned = false;
+      const auto validate = [ & ]( const connection& c ) {
+         if( borrowed ) {
+            TEST_ASSERT( !c.timeout() && !c.log_handler() );
+            TEST_ASSERT( c.poll_callback().target< poll::callback* >() );
+            returned = true;
+         }
+         return true;
+      };
       bool initialized = false;
       const auto initialize = [ & ]( connection& c ) {
          if( attempt ) {
             check_defaults( c );
-            c.reset_timeout();
-            c.reset_poll_callback();
-            c.reset_log_handler();
+            c.set_timeout( 10s );
+            c.set_poll_callback( poll );
+            c.set_log_handler( replacement );
             reject< std::logic_error >( [ & ] { return attempt->interest(); } );
             reject< std::logic_error >( [ & ] { return attempt->poll(); } );
             initialized = true;
          }
       };
-      const auto pool = connection_pool::create( info, { .initialize = initialize, .reset = session_reset::discard_all } );
+      const auto pool = connection_pool::create( info, { .validate = validate, .initialize = initialize, .reset = session_reset::discard_all } );
       const auto pid = pool->connection()->backend_pid();
       pool->set_timeout( 5s );
       pool->set_poll_callback( forbid_wait );
@@ -257,10 +294,11 @@ namespace
       pool->reset_poll_callback();
       pool->reset_log_handler();
       auto c = complete_attempt( *attempt );
-      TEST_ASSERT( initialized && c->backend_pid() == pid && pool->borrowed() == 1 );
-      check_defaults( *c );
+      TEST_ASSERT( initialized && borrowed && c->backend_pid() == pid && pool->borrowed() == 1 );
+      TEST_ASSERT( c->timeout() == 10s && c->log_handler() == replacement );
+      TEST_ASSERT( c->poll_callback().target_type() == typeid( poll ) );
       c.reset();
-      TEST_ASSERT( pool->size() == 1 );
+      TEST_ASSERT( returned && pool->size() == 1 );
    }
 
    void check_lifecycle( const std::string& info )
@@ -414,6 +452,7 @@ namespace
       const auto other = connection::create( info );
       for( const bool async : { false, true } ) {
          check_state( info, *other, async );
+         check_poll_copy( info, async );
          check_failures( info, async );
       }
       check_lifecycle( info );

@@ -9,7 +9,8 @@ Each operation borrows the logger owned by the connection. You must leave the re
 This also applies to calls through transactions, pipelines, COPY transfers and other objects that use the connection.
 Changing the registration during a call can destroy a callback while it runs and cause undefined behavior.
 
-You may change the [pool-wide logger](Connection-Pool.md#pool-wide-logging) concurrently. Each checkout keeps its own registration.
+You may change the [pool-wide logger](Connection-Pool.md#pool-wide-logging) concurrently. Each checkout keeps its own snapshot for creation, reset and borrow events.
+The [pool initializer](Connection-Pool.md#initializing-new-connections) can change the connection logger between calls. The borrower keeps that change for the checkout.
 
 Connections and pools take and return `std::shared_ptr<const tao::pq::log>` by value. Passing an lvalue to `set_log_handler()` shares ownership. Passing `std::move(log)` transfers that pointer's ownership and leaves `log` empty. A pointer returned by `log_handler()` keeps the logger alive even after replacement or reset.
 

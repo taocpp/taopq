@@ -74,6 +74,15 @@ Replace `pool->attached()` with `pool->borrowed()`. The count has the same meani
 Replace `connection_pool::detach( conn )` with `conn->discard_on_return()` when the goal is to prevent reuse.
 If you previously transferred connections between pools, borrow from the destination pool so its connection settings, initialization and limits apply.
 
+### Pool initializer settings
+
+Earlier development versions restored the pool's timeout, polling callback and connection logger after initialization.
+The [current checkout](Connection-Pool.md#borrowing-connections) keeps changes made by the initializer, including mutable polling callback state.
+If an override should apply only during initialization, save the original setting by value and restore it before returning.
+Check the lifetime of callback captures. A borrower can outlive the initializer and the pool.
+The [checkout deadline](Connection-Pool.md#checkout-with-a-deadline) remains independent of these settings.
+If a validator inspects the relative timeout on return, expect it to be cleared before validation.
+
 ## Event loops and callbacks
 
 **Keep connections, transactions and pipelines alive [throughout each call](Callbacks.md#lifetime-during-calls).**

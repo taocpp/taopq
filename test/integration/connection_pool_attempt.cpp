@@ -154,8 +154,8 @@ namespace
       pool->reset_log_handler();
       pool->set_poll_callback( {} );
       auto c = internal::complete_attempt( attempt );
-      TEST_ASSERT( c->timeout() == 5s && c->log_handler() == logger );
-      TEST_ASSERT( c->poll_callback().target_type() == typeid( forbid_wait ) );
+      TEST_ASSERT( !c->timeout() && c->log_handler() == logger );
+      TEST_ASSERT( c->poll_callback().target< poll::callback* >() );
       c.reset();
       auto idle = pool->connection_start();
       c = idle.poll();

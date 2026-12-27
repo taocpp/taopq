@@ -190,19 +190,24 @@ namespace tao::pq
       }
    }
 
-   void connection_pool::reset_checkout_state( pq::connection& c ) noexcept
+   void connection_pool::reset_handlers_and_diagnostics( pq::connection& c ) noexcept
    {
-      c.reset_deadline();
       c.reset_notice_handler();
       c.m_notice_exception = nullptr;
       c.reset_notification_handler();
       c.m_notification_handlers.clear();
       c.m_notification_exception = nullptr;
-      c.reset_log_handler();
-      // The last checkout owner has released the connection, so no poll is active.
-      c.m_poll = internal::poll;
       c.reset_error_verbosity();
       c.reset_error_context_visibility();
+   }
+
+   void connection_pool::prepare_for_idle( pq::connection& c ) noexcept
+   {
+      reset_handlers_and_diagnostics( c );
+      c.reset_deadline();
+      c.reset_timeout();
+      c.reset_log_handler();
+      c.m_poll = internal::poll;
    }
 
    void connection_pool::log_discard( const pq::connection& c ) const noexcept
@@ -229,7 +234,7 @@ namespace tao::pq
       std::shared_ptr< const pq::log > logger;
    };
 
-   void connection_pool::configure( pq::connection& c, checkout_settings settings )
+   void connection_pool::configure( pq::connection& c, checkout_settings&& settings )
    {
       c.reset_deadline();
       c.m_timeout = settings.timeout;
@@ -269,7 +274,7 @@ namespace tao::pq
          slot.reserve( m_processing );
       }
       internal::log_dispatch( log_handler(), &log::connection_pool ).invoke( &log::connection_pool_t::release, *this, *up );
-      reset_checkout_state( *up );
+      prepare_for_idle( *up );
       if( is_valid( *up ) ) {
          // A fresh control block keeps weak pointers from a previous checkout expired.
          // Keep ownership if allocating the list node or control block fails.
@@ -354,6 +359,8 @@ namespace tao::pq
       reservation m_slot;
       const std::optional< std::chrono::steady_clock::time_point > m_deadline;
       checkout_settings m_settings;
+      // Pool events keep their snapshot even if initialize replaces the connection logger.
+      const internal::log_dispatch< log::connection_pool_t > m_logger;
       progress m_progress;
 
       // Both new and recycled connections enter checkout with a detached pool deleter.
@@ -381,19 +388,20 @@ namespace tao::pq
          m_progress = ready{ std::move( candidate ) };
          const auto& c = std::get< ready >( m_progress ).value;
          m_owner->notify_change();
-         const internal::log_dispatch logger( m_settings.logger, &log::connection_pool );
          if( created ) {
-            logger.result( &log::connection_pool_t::create, *m_owner, *c );
-            reset_checkout_state( *c );
+            m_logger.result( &log::connection_pool_t::create, *m_owner, *c );
+            reset_handlers_and_diagnostics( *c );
          }
          else if( reset ) {
-            logger.result( &log::connection_pool_t::reset, *m_owner, *c );
-            reset_checkout_state( *c );
+            m_logger.result( &log::connection_pool_t::reset, *m_owner, *c );
+            reset_handlers_and_diagnostics( *c );
+         }
+         else {
+            configure( *c, std::move( m_settings ) );
          }
          c->m_deadline_limit.reset();
-         configure( *c, std::move( m_settings ) );
          c->m_deadline = m_deadline;
-         logger.invoke( &log::connection_pool_t::borrow, *m_owner, *c );
+         m_logger.invoke( &log::connection_pool_t::borrow, *m_owner, *c );
       }
 
       void acquire( const checkout mode )
@@ -422,7 +430,7 @@ namespace tao::pq
             if( !c ) {
                notification.changed = false;
                m_progress = creating{};
-               internal::log_dispatch( m_settings.logger, &log::connection_pool ).before( &log::connection_pool_t::create, *m_owner );
+               m_logger.before( &log::connection_pool_t::create, *m_owner );
                return;
             }
             if( m_owner->is_valid( *c ) ) {
@@ -446,10 +454,10 @@ namespace tao::pq
       {
          m_progress = resetting{ std::move( candidate ) };
          const auto& c = std::get< resetting >( m_progress ).candidate;
-         internal::log_dispatch( m_settings.logger, &log::connection_pool ).before( &log::connection_pool_t::reset, *m_owner, *c );
+         m_logger.before( &log::connection_pool_t::reset, *m_owner, *c );
          check_checkout_deadline( m_deadline );
          c->m_deadline_limit = m_deadline;
-         configure( *c, m_settings );
+         configure( *c, std::move( m_settings ) );
       }
 
       void finish_reset( resetting& reset, const result& response )
@@ -470,7 +478,7 @@ namespace tao::pq
       {
          c->m_deadline_limit = m_deadline;
          try {
-            configure( *c, m_settings );
+            configure( *c, std::move( m_settings ) );
             m_owner->initialize_session( c );
          }
          catch( ... ) {
@@ -500,7 +508,7 @@ namespace tao::pq
          m_progress = std::monostate{};
          m_slot.cancel();
          m_owner->notify_change();
-         internal::log_dispatch( m_settings.logger, &log::connection_pool ).invoke( event, *m_owner );
+         m_logger.invoke( event, *m_owner );
       }
 
       auto take_ready() -> std::shared_ptr< pq::connection >
@@ -515,7 +523,8 @@ namespace tao::pq
          : m_owner( std::move( pool ) ),
            m_slot( *m_owner ),
            m_deadline( deadline ),
-           m_settings{ m_owner->m_timeout, m_owner->m_poll, m_owner->log_handler() }
+           m_settings{ m_owner->m_timeout, m_owner->m_poll, m_owner->log_handler() },
+           m_logger( m_settings.logger, &log::connection_pool )
       {}
 
       checkout_state( const checkout_state& ) = delete;
@@ -711,7 +720,7 @@ namespace tao::pq
             throw;
          }
          logger.result( &log::connection_pool_t::create, *this, *pending.front() );
-         reset_checkout_state( *pending.front() );
+         prepare_for_idle( *pending.front() );
          const std::lock_guard lock( m_mutex );
          m_idle.splice( m_idle.end(), pending );
          idle.release();

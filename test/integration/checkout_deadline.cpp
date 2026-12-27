@@ -153,7 +153,8 @@ namespace
       auto deadline = steady_clock::now() + 1min;
       const auto pool = connection_pool::create( info, { .initialize = [ & ]( connection& c ) {
                                                            ++initialized;
-                                                           TEST_ASSERT( c.deadline() == deadline );
+                                                           TEST_ASSERT( c.deadline() == deadline && c.timeout() == 1h );
+                                                           c.set_timeout( 2h );
                                                            c.set_deadline( time_point::max() );
                                                            TEST_ASSERT( c.deadline() == deadline );
                                                            c.set_deadline( expired );
@@ -174,12 +175,12 @@ namespace
       pool->set_timeout( 1h );
       auto c = pool->connection( deadline );
       const auto pid = c->backend_pid();
-      TEST_ASSERT( initialized == 1 && c->deadline() == deadline && results == 2 );
+      TEST_ASSERT( initialized == 1 && c->deadline() == deadline && c->timeout() == 2h && results == 2 );
       c.reset();
       deadline += 1min;
       c = pool->connection( deadline );
       TEST_ASSERT( c->backend_pid() == pid && c->deadline() == deadline );
-      TEST_ASSERT( initialized == 2 && results == 6 );
+      TEST_ASSERT( initialized == 2 && c->timeout() == 2h && results == 6 );
       c->reset_deadline();
       TEST_ASSERT( !c->deadline() );
       c->set_deadline( time_point::max() );

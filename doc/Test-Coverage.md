@@ -74,7 +74,8 @@ It reports a failed sync after libpq has queued a real marker and checks that ta
 The test can delay the response separator after receiving a real PostgreSQL result, then fail the next read. It checks diagnostic lifetime, typed server errors, commit outcomes, logging order, attempt cleanup and pool capacity.
 
 The [checkout deadline test](../test/integration/checkout_deadline.cpp) drives timed establishment against PostgreSQL. Only its copy of `connection_attempt.cpp` redirects `poll_connect` to inject interrupted waits, capped intervals and timeouts.
-It checks deadline retention, reset, initializer limits, immediate exhaustion and capacity recovery. The initializer and borrow logger can wait until the supplied limit to check expiry after callbacks.
+It checks deadline retention, reset, immediate exhaustion and capacity recovery. It verifies that a longer operation timeout set by the initializer reaches the borrower without extending the checkout deadline.
+The initializer and borrow logger can wait until the supplied limit to check expiry after callbacks.
 
 The [deadline test](../test/integration/deadline.cpp) checks absolute limits across submissions, transaction control, streaming, COPY and pool reuse.
 A second session holds an advisory lock while a blocking read expires. The test waits until the configured deadline during conversion and send logging, with no assertion on elapsed time. It injects polling timeouts before and after commit confirmation and verifies nonblocking operations with an expired deadline.
@@ -89,11 +90,13 @@ The `connection_pool` test transfers a checkout to a worker and back while a sec
 It also releases the last external pool owner during creation, validation, discard and maintenance notifications and checks lifetime through failure logging.
 The `connection_pool_attempt` test covers nonblocking creation, idle reuse, capacity limits, callback lifetimes, configuration changes, failures and abandonment. It checks return on move assignment and releases the last external pool owner during failure logging.
 The `pool_allocation` test fails the copy of the polling callback before idle selection in both checkout paths.
+The `connection_pool` and `connection_pool_attempt` tests check that initializer changes to client settings reach the borrower. The synchronous test also checks that reuse and checkout after `add_connection()` apply fresh defaults.
 The `connection_pool` and `connection_pool_attempt` tests disable libpq's nonblocking mode during initialization and checkout. They verify rejection, capacity recovery and replacement. The synchronous test also verifies reuse after the borrower restores nonblocking mode.
 The `session_reset` integration test checks that default idle checkout sends no SQL and that opt-in reset reuses the backend while removing session state and restoring the initializer.
 It injects a native `BEGIN` after validation to force reset rejection and substitutes a blocked response after `DISCARD ALL` to test timeout, abandonment, callback lifetime and concurrent progress.
-It changes pool defaults during reset and checks that the borrower receives the original settings.
-It also makes the polling callback throw on copy after reset begins. For both synchronous and nonblocking checkout, it checks that the pool discards the session, reports reset failure and can lend a replacement.
+It changes pool defaults during reset and checks that the initializer sees the captured settings, the borrower receives the initializer's overrides and the original pool logger observes the borrow.
+It checks that the pool clears all three overrides before validating the returned connection.
+For synchronous and nonblocking creation and reset, it counts polling callback copies and checks that mutable state carries over from initialization to the borrower.
 It checks that recursive access from the initializer or a reset logger fails and that abandoning a pending reset between polls releases the slot.
 One case uses a second connection to terminate its own blocked test backend. The `pool_allocation` test injects failure during synchronous and nonblocking reset submission.
 

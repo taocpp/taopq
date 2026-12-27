@@ -213,6 +213,8 @@ Update the [pool counters](Connection-Pool.md#pool-statistics) under the pool mu
 | Ready | One connection counted in `borrowed`. Hand it to the caller or let its deleter return it to the pool. |
 
 Read the idle entry's reset marker once after validation. A fresh idle entry can move straight to ready, including with `discard_all`.
+Apply the [checkout settings](Connection-Pool.md#borrowing-connections) once. Move the polling callback into the connection before reset, initialization or direct handoff so the borrower keeps its state and any initializer overrides.
+Keep the pool logger snapshot and checkout deadline independent of the connection settings. The initializer can replace the connection logger and shorten its own deadline.
 Attachment commits the reservation and moves the candidate into the ready phase before notifications and logging. Keep phase changes nonthrowing. Expiry during handoff follows the usual return path.
 
 On failure, call `fail()` while handling the exception so the logger can inspect it. Destruction cancels any remaining creation or reset as abandoned.

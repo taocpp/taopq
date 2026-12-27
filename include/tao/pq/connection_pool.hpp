@@ -107,9 +107,10 @@ namespace tao::pq
       void return_connection( std::unique_ptr< pq::connection > up ) noexcept;
       [[nodiscard]] auto open_connection( std::optional< std::chrono::steady_clock::time_point > deadline = std::nullopt ) const -> std::shared_ptr< pq::connection >;
 
-      static void reset_checkout_state( pq::connection& c ) noexcept;
+      static void reset_handlers_and_diagnostics( pq::connection& c ) noexcept;
+      static void prepare_for_idle( pq::connection& c ) noexcept;
       void initialize_session( const std::shared_ptr< pq::connection >& c ) const;
-      static void configure( pq::connection& c, checkout_settings settings );
+      static void configure( pq::connection& c, checkout_settings&& settings );
       [[nodiscard]] auto borrow( checkout mode, std::optional< std::chrono::steady_clock::time_point > deadline = std::nullopt ) -> std::shared_ptr< pq::connection >;
 
       // pass-key idiom
