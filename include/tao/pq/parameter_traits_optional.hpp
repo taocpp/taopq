@@ -25,17 +25,17 @@ private:
 public:
    explicit constexpr parameter_traits( std::optional< T >& v ) noexcept( std::is_nothrow_constructible_v< U, T& > )
       requires( internal::has_character_buffer< T > && parameter_type_direct< T& > )
-      : m_forwarder( v.transform( []( T& value ) { return U( value ); } ) )
+      : m_forwarder( v ? std::optional< U >( std::in_place, *v ) : std::nullopt )
    {}
 
    explicit constexpr parameter_traits( const std::optional< T >& v ) noexcept( std::is_nothrow_constructible_v< U, const T& > )
       requires parameter_type_direct< const T& >
-      : m_forwarder( v.transform( []( const T& value ) { return U( value ); } ) )
+      : m_forwarder( v ? std::optional< U >( std::in_place, *v ) : std::nullopt )
    {}
 
    explicit constexpr parameter_traits( std::optional< T >&& v ) noexcept( std::is_nothrow_constructible_v< U, T&& > )
       requires parameter_type_direct< T >
-      : m_forwarder( std::move( v ).transform( []( T&& value ) { return U( std::forward< T >( value ) ); } ) )
+      : m_forwarder( v ? std::optional< U >( std::in_place, *std::move( v ) ) : std::nullopt )
    {}
 
    static constexpr std::size_t columns = U::columns;
