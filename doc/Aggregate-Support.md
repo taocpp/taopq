@@ -29,8 +29,7 @@ The same rules apply to COPY fields. SQL array results require [direct conversio
 
 ## Registration
 
-We currently require explicit registration of aggregate data types.
-This is done as a precaution, and to avoid conflicts with other data types.
+taoPQ requires explicit registration for aggregate conversion to avoid conflicts with other conversions.
 
 A data type `T` can be registered as both a parameter and a result type by specializing `tao::pq::is_aggregate` as follows:
 

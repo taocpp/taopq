@@ -6,6 +6,7 @@
 
 The comparison release, `v1.0.0-beta.3`, reported `0.9.0` in its headers and CMake package.
 **Rebuild taoPQ and all dependent code with matching headers.** Public layouts have changed, including `connection`, `parameter<>` and `table_writer`.
+During development, the underlying type of [`session_reset`](Connection-Pool.md#resetting-sessions-on-checkout) and [`copy_read_status`](Nonblocking-COPY.md#reading-without-waiting) changed from `int` to `std::uint8_t`.
 
 New facilities include [nonblocking database operations](Event-Loop.md), [query cancellation](Cancellation.md), [connection limits and session reset](Connection-Pool.md), [chrono conversions](Chrono.md) and [structured logging](Logging.md).
 The [synchronous COPY writer](Bulk-Transfer.md#writing-rows) now flushes after at most 1 MiB of payload, so even a small insertion can wait.
@@ -286,6 +287,9 @@ Code that used `capacity()` on the former vector should use `reader.columns()` f
 
 ## Exception handling
 
+Storing the [C++ source location](Error-Handling.md#c-source-locations) changes the layout of `tao::pq::error` and its derived exceptions.
+Rebuild taoPQ and all dependent code with matching headers.
+
 The [SQLSTATE index](SQLSTATE.md) includes specific exceptions for `10608`, `22P07`, `2203G`, `25P04`, `57P05` and `58P03`. Existing class handlers catch the subclasses.
 
 Catch `tao::pq::error` for libpq failures while escaping a channel identifier or computing a password (formerly `std::invalid_argument`) and savepoint identifier exhaustion (formerly `std::overflow_error`).
@@ -307,7 +311,7 @@ Both types derive indirectly from `std::runtime_error`. Explicit invalid indices
 Exceptions from [user-defined conversions](Result-Type-Conversion.md#conversion-errors) propagate unchanged.
 
 Use [`conversion_error::diagnostics`](Result-Type-Conversion.md#conversion-errors) to locate a failing value without parsing `what()`.
-The new member changes the exception layout. Rebuild taoPQ and dependent code with matching headers.
+The new member also changes the layout of `conversion_error`.
 Catch `conversion_error` by `const` reference. Copying it can now allocate memory and throw.
 
 ### Migrating connection error handlers

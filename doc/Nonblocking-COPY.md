@@ -75,9 +75,8 @@ while( true ) {
 | `copy_read_status::row` | Nonempty `std::string_view` | A parsed row or raw chunk is available. |
 | `copy_read_status::done` | Engaged optional containing an empty view | The final response was consumed and the COPY count validated. |
 
-The return type of `try_get_row()`, `copy_read_status`, is available from `<tao/pq/copy_read_status.hpp>`.
+`try_get_row()` returns the `copy_read_status` enum defined in `<tao/pq/copy_read_status.hpp>`. Its underlying type is `std::uint8_t`.
 Stream insertion and `std::format` produce `pending`, `row`, `done` or `<unknown>` for an unrecognized value.
-The underlying type changed to `std::uint8_t`. Rebuild the library and applications together when upgrading.
 
 The last row can precede completion. Continue reading until the terminal result to observe late errors.
 Use `row()`, `fields()`, `has_row()` and `parse_row()` as with the synchronous reader.

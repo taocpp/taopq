@@ -34,7 +34,7 @@ endfunction()
 
 math(EXPR next_patch "${taopq_VERSION_PATCH} + 1")
 check_version("${taopq_VERSION_MAJOR}.${taopq_VERSION_MINOR}.${next_patch}" 0)
-# v1.0.0-beta.3 reported 0.9.0 despite incompatible public interfaces.
+# Before 1.0, even a minor version difference can break the public API.
 check_version("0.9.0" 0)
 if(taopq_VERSION_MAJOR GREATER 0)
   check_version("${taopq_VERSION_MAJOR}.0.0" 1)

@@ -8,9 +8,9 @@ Manually constructed errors use the same representation as server errors.
 
 ## Memory trade-off
 
-The lazy prototype in `a0fcba1` shared the entire error result and returned owning values from accessors.
-It reduced `sizeof(sql_error)` from 536 to 72 bytes and avoided allocations when copying the measured exceptions.
-Keeping a single exception alive cost more memory in all three cases.
+A lazy design shares the entire error result and returns owning values from accessors.
+In this experiment, `sizeof(sql_error)` is 536 bytes with eager copying and 72 bytes with lazy access.
+The lazy design avoids allocations when copying the measured exceptions, but retaining one exception costs more memory in all three cases.
 
 | Error | Eager, bytes held | Lazy, bytes held |
 |---|---:|---:|
@@ -18,13 +18,13 @@ Keeping a single exception alive cost more memory in all three cases.
 | Raised unique violation | 834 | 2,546 |
 | Raised error with 8 KiB detail | 17,095 | 27,176 |
 
-The probe estimated bytes held before field access after releasing the caller's result.
-It counted the exception object, live ordinary C++ allocations and any retained result reported by `PQresultMemorySize()`.
+The memory probe (`a0fcba1:test/experimental/diagnostics.cpp`) estimates bytes held after releasing the caller's result and before accessing any fields.
+It counts the exception object, live ordinary C++ allocations and any retained result reported by `PQresultMemorySize()`.
 Allocator overhead and exception runtime metadata are excluded.
 
 ## Dispatcher stack usage
 
-Passing diagnostics by value to the exception constructor caused Clang to reserve space for a temporary at each throw site.
+In the measured builds, passing diagnostics by value to the exception constructor makes Clang reserve space for a temporary at each throw site.
 The `const sql_diagnostics&` and `sql_diagnostics&&` overloads allow direct construction of the member by copy or move.
 
 | Eager dispatcher frame | By value | Reference overloads |

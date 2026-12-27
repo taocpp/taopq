@@ -206,6 +206,9 @@ allowing justified trade-offs and avoiding disproportionate costs.
 - Orient readers, teach through tutorials, solve tasks in how-to guides and
   explain design choices. Separate migration and contributor guidance from
   current usage.
+- Describe current behavior and its rationale in documentation and code
+  comments. Avoid narrating implementation history. Keep comparisons with
+  earlier taoPQ versions in the [migration guide](doc/Migration.md).
 - Keep the API reference authoritative and complete. Humans and AI assistants
   should be able to check client code without reading the implementation.
 - Group related operations. Cover relevant inputs, defaults, preconditions,

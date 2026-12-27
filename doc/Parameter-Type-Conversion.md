@@ -241,7 +241,7 @@ If the scalar OID is unspecified, unmapped or requires a runtime call or an inst
 For example, use `SELECT $1::int4[]` for a `std::vector<int>` or `SELECT $1::text[]` for a `std::vector<std::string>` when the SQL supplies no other context.
 Arrays of booleans and floating-point values also follow server inference.
 
-Supplying an array OID can change overload resolution or implicit conversions in queries that previously relied on an unspecified parameter.
+The array OID can affect which overloads and implicit conversions PostgreSQL selects.
 Use an explicit SQL cast when you need a different compatible type.
 Prepared statements use the parameter types established at preparation time. COPY uses the target column types.
 

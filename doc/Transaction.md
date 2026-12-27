@@ -278,8 +278,7 @@ Use `send()` followed by `get_result()` or [`try_get_result()`](#nonblocking-res
 You can reuse the [SQL buffer](Statement.md#statement-types) as soon as `send()` returns, even before calling `sync()` on a pipeline.
 
 `execute()` takes its [timeout](Connection.md#timeouts) before sending the statement and keeps it through result processing.
-With separate calls, each `get_result()`, `consume_sync()` or `consume_pipeline_sync()` starts a fresh relative timeout. All three use the connection's absolute deadline if one is set.
-These methods take no arguments. See [migrating calls that passed a start time](Migration.md#migrating-calls-that-passed-a-start-time).
+`get_result()`, `consume_sync()` and `consume_pipeline_sync()` take no arguments. Each call starts a fresh relative timeout and uses the connection's absolute deadline if one is set.
 `send()` and `try_get_result()` leave deadlines to the application. An expired connection deadline on a subsequent blocking retrieval closes the connection with pending work, including between single rows or chunks and before a pipeline synchronization marker.
 
 If the polling callback throws while `get_result()` is waiting for the next result, the transaction still owns the pending query.
@@ -642,6 +641,7 @@ A saved pointer keeps the connection object alive independently of the transacti
 - <a name="consuming-synchronization-markers"></a>[Consuming synchronization markers](Pipeline.md#consuming-synchronization-markers)
 - <a name="opening-a-pipeline-after-streaming"></a>[Opening a pipeline after streaming](Pipeline.md#opening-a-pipeline-after-streaming)
 - <a name="pipeline-flush-requests"></a>[Pipeline flush requests](Pipeline.md#pipeline-flush-requests)
+- [Migrating result and synchronization timeouts](Migration.md#migrating-calls-that-passed-a-start-time)
 
 ---
 

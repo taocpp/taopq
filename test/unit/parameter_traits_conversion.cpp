@@ -121,7 +121,7 @@ namespace example
 
 namespace tao::pq
 {
-   // Ordinary lookup in parameter_traits was fixed when the header was included.
+   // Ordinary lookup in parameter_traits sees only declarations visible at template definition.
    auto to_taopq( const example::late_overload& ) -> int;
 }  // namespace tao::pq
 

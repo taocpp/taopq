@@ -200,8 +200,6 @@ tao::pq::table_reader reader( connection->direct(), "COPY users ( age, name ) TO
 const auto names = reader.as_container< std::multimap< int, std::string > >();
 ```
 
-The [migration table](Migration.md#migrating-container-conversions) lists each removed shortcut and its replacement.
-
 Within the current row, `table_row` is a sized random-access range. Its public `const_iterator` yields `table_field` views by value, with the same indexing and [iteration semantics](Result.md#query-results) as a query row.
 Use `row.rbegin()` and `row.rend()` to visit fields from last to first within a row or slice. The reader itself remains forward-only and single-pass.
 Advancing a field iterator leaves previously obtained field views unchanged.
@@ -512,7 +510,8 @@ With no buffered data, `parse_row()` still returns `false`. You can continue rea
 
 ## Related pages
 
-- <a name="migrating-earlier-copy-reader-code"></a>[Migrating earlier COPY reader code](Migration.md#migrating-earlier-copy-reader-code)
+- <a name="migrating-earlier-copy-reader-code"></a>[Migrating COPY readers](Migration.md#migrating-earlier-copy-reader-code)
+- [Migrating container conversions](Migration.md#migrating-container-conversions)
 - <a name="nonblocking-copy"></a>[Nonblocking COPY](Nonblocking-COPY.md#nonblocking-copy)
 - <a name="reading-without-waiting"></a>[Reading without waiting](Nonblocking-COPY.md#reading-without-waiting)
 - <a name="reading-in-batches"></a>[Reading in batches](Nonblocking-COPY.md#reading-in-batches)

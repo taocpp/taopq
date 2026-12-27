@@ -183,7 +183,7 @@ See [event-loop deadlines](Event-Loop.md#notifications-and-deadlines) for the di
 
 ## Related pages
 
-- <a name="migrating-calls-that-passed-a-start-time"></a>[Migrating calls that passed a start time](Migration.md#migrating-calls-that-passed-a-start-time)
+- <a name="migrating-calls-that-passed-a-start-time"></a>[Migrating result and synchronization timeouts](Migration.md#migrating-calls-that-passed-a-start-time)
 
 ---
 

@@ -86,7 +86,7 @@ To forward an earlier location, pass it as the final constructor argument, for e
 `tao::pq::error( "failed", where )` or `tao::pq::sql_error( "failed", "P0001", {}, where )`.
 The empty braces supply empty diagnostics.
 
-Function names and column information depend on the compiler. Rebuild the library and its consumers together when upgrading because the exception layout has changed.
+Function names and column information depend on the compiler.
 
 ## Standard exceptions
 
@@ -262,7 +262,7 @@ Each field is independently optional. Text fields use `std::optional<std::string
 The two positions and `source_line` use `std::optional<std::size_t>`. Positions count characters starting at one, even for multibyte text.
 Missing, malformed, zero or out-of-range numbers leave the corresponding field empty and preserve the original exception type.
 
-`e.what()` still returns the formatted libpq error message. Use `e.diagnostics.message_primary` for the primary message alone.
+`e.what()` returns the formatted libpq error message. Use `e.diagnostics.message_primary` for the primary message alone.
 Individual fields can contain the same [sensitive data as the formatted message](#reporting-errors).
 
 ### When diagnostics are available

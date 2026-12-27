@@ -271,7 +271,7 @@ namespace
             TEST_ASSERT( e.sqlstate == "22P02" );
          }
       };
-      // Binary input used to silently produce true and 825373492 respectively.
+      // In binary format, PostgreSQL reads "0" as true and "1234" as 825373492.
       reject( conn.prepare( "bytea_as_bool", "SELECT $1::boolean" ), tao::pq::to_binary_view( "0", 1 ) );
       reject( conn.prepare( "bytea_as_int", "SELECT $1::integer" ), tao::pq::parameter( digits ) );
 

@@ -224,7 +224,7 @@ auto advance( tao::pq::transaction& tr, bool readable, bool& watch_write )
 
 For a [stream](Transaction.md#streaming-query-results) or [pipeline](Pipeline.md#pipeline-mode), follow the [buffered data and fairness rules](#buffered-data-and-fairness) after each result.
 
-**Watch for writes only when `try_flush()` returns false.** The former `flush()` used the opposite convention. See [migration](Migration.md#event-loops-and-callbacks).
+**Watch for writes only when `try_flush()` returns false.** See also [migrating event loops and callbacks](Migration.md#event-loops-and-callbacks).
 
 ## Notifications and deadlines
 
