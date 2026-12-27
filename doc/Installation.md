@@ -152,6 +152,12 @@ For example, if that file is under `$(pg_config --libdir)/pkgconfig`, run
 export PKG_CONFIG_PATH="$(pg_config --libdir)/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 ```
 
+For Homebrew's standalone libpq, use the following command if `pg_config` is missing or points to a different installation.
+
+```sh
+export PKG_CONFIG_PATH="$(brew --prefix libpq)/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+```
+
 For the local prefix above, compile [`main.cpp`](#run-a-first-query) as follows. If you set `CMAKE_INSTALL_LIBDIR`, substitute that directory for `lib`.
 
 ```sh

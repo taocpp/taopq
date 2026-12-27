@@ -28,7 +28,9 @@ The same rules apply to COPY fields. SQL array results require [direct conversio
 
 ## Registration
 
-Specialize the variable template for the directions you need. Place the specialization in a header visible before the first conversion or compile-time check.
+Specialize the variable template for the directions you need.
+The specialization must be visible before the first conversion or compile-time check in each translation unit that uses it.
+If several translation units need the specialization, put it in a shared header.
 
 | Direction | Set to `true` for your type `T` |
 |---|---|
@@ -36,7 +38,8 @@ Specialize the variable template for the directions you need. Place the speciali
 | Parameters only | `tao::pq::is_aggregate_parameter<T>` |
 | Results only | `tao::pq::is_aggregate_result<T>` |
 
-For example, `user_input` borrows a string. Register it for parameters only and keep the string alive and unchanged during conversion.
+For example, `user_input` borrows a string. Register it for parameters only.
+Keep the [referenced string](Parameter-Type-Conversion.md#string-parameters) alive and unchanged through the call, including during callbacks.
 
 ```c++
 struct user_input

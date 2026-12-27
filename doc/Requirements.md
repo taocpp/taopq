@@ -42,10 +42,10 @@ Check the settings below on the session that runs your query. For example, run `
 | When | Setting | Required value |
 |---|---|---|
 | [Every connection](#text-encoding) | `server_encoding`, `client_encoding` | `UTF8` for both |
-| Reading [binary data](Binary-Data.md#receiving-binary-data) | `bytea_output` | [`hex`➚](https://www.postgresql.org/docs/current/datatype-binary.html) |
+| Decoding `bytea` results as [`tao::pq::binary`](Binary-Data.md#receiving-binary-data) | `bytea_output` | [`hex`➚](https://www.postgresql.org/docs/current/datatype-binary.html) |
 | Sending [arrays with NULL elements](Parameter-Type-Conversion.md#null) | `array_nulls` | `on` (the default) |
-| Reading [dates and timestamps](Chrono.md#dates-and-time-zones) | `DateStyle` | `ISO` with any date ordering |
-| Reading [intervals](Chrono.md#intervals) | `IntervalStyle` | `postgres` |
+| Reading [dates and timestamps](Chrono.md#dates-and-time-zones) as `std::chrono` types | `DateStyle` | `ISO` with any date ordering |
+| Reading [intervals](Chrono.md#intervals) as `std::chrono` durations | `IntervalStyle` | `postgres` |
 
 ### Text encoding
 

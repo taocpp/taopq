@@ -19,7 +19,7 @@ Choose a [built-in type](#built-in-types), [register an aggregate](#aggregates) 
 | [Borrowed text](#self-contained-and-borrowed-results) | `std::string_view` or `const char*` |
 | [Nullable value](#stdoptional-t-) | `std::optional<T>` |
 | [Binary data](Binary-Data.md#receiving-binary-data) | `tao::pq::binary` (`std::vector<std::byte>`) |
-| [Array](#array-syntax-and-dimensions) | `std::vector`, `std::list`, `std::set` or `std::unordered_set` of [self-contained elements](#array-result-containers). Byte vectors represent `bytea`. |
+| [Array](#array-syntax-and-dimensions) | `std::vector`, `std::list`, `std::set` or `std::unordered_set` of [self-contained elements](#array-result-containers). Vectors of `std::byte` are excluded from array conversion. |
 | [Object identifier](#object-identifier-results) | `tao::pq::oid` |
 | [Date, time or interval](Chrono.md) | Supported `std::chrono` types |
 | Multiple columns | [`std::pair`](#stdpair-t-u-), a [nonempty tuple](#stdtuple-ts-) or a [registered aggregate](#aggregates) |
