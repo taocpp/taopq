@@ -131,7 +131,7 @@ namespace tao::pq
             return values.size();
          }
 
-         void append( const std::unique_ptr< parameter_storage >& source )
+         void append( const parameter_storage* source )
          {
             if( source ) {
                owners.insert( owners.end(), source->owners.begin(), source->owners.end() );
@@ -223,7 +223,7 @@ namespace tao::pq
       using storage = std::unique_ptr< internal::parameter_storage >;
       storage m_storage;
 
-      [[nodiscard]] static auto copy( const storage& source ) -> storage
+      [[nodiscard]] static auto copy( const internal::parameter_storage* source ) -> storage
       {
          return source ? std::make_unique< internal::parameter_storage >( *source ) : nullptr;
       }
@@ -239,7 +239,7 @@ namespace tao::pq
       [[nodiscard]] static auto binding_argument( A&& a ) noexcept -> decltype( auto )
       {
          if constexpr( parameter_type_dynamic< A > ) {
-            return std::as_const( a.m_storage );
+            return a.m_storage.get();
          }
          else {
             return std::forward< A >( a );
@@ -253,7 +253,7 @@ namespace tao::pq
             // Every occurrence of the destination must read the original bindings.
             auto pending = std::make_unique< internal::parameter_storage >();
             pending->reserve( columns, Max );
-            pending->append( m_storage );
+            pending->append( m_storage.get() );
             fill( *pending );
             m_storage = std::move( pending );
             return;
@@ -322,7 +322,7 @@ namespace tao::pq
       explicit parameter() noexcept = default;
 
       parameter( const parameter& p )
-         : m_storage( copy( p.m_storage ) )
+         : m_storage( copy( p.m_storage.get() ) )
       {}
 
       parameter( parameter&& ) noexcept = default;
@@ -330,7 +330,7 @@ namespace tao::pq
       auto operator=( const parameter& p ) -> parameter&
       {
          if( this != &p ) {
-            m_storage = copy( p.m_storage );
+            m_storage = copy( p.m_storage.get() );
          }
          return *this;
       }
@@ -342,14 +342,14 @@ namespace tao::pq
          requires( sizeof...( As ) > 0 && ( sizeof...( As ) != 1 || !internal::has_dynamic_parameter< As... > ) && internal::bindable_parameters< As... > )
       explicit parameter( As&&... as )
       {
-         reset( std::forward< As >( as )... );
+         bind( std::forward< As >( as )... );
       }
 
       template< std::size_t N >
       explicit parameter( const parameter< N >& p )
       {
          check_capacity( p );
-         m_storage = copy( p.m_storage );
+         m_storage = copy( p.m_storage.get() );
       }
 
       template< std::size_t N >
@@ -363,7 +363,7 @@ namespace tao::pq
       auto operator=( const parameter< N >& p ) -> parameter&
       {
          check_capacity( p );
-         m_storage = copy( p.m_storage );
+         m_storage = copy( p.m_storage.get() );
          return *this;
       }
 
@@ -428,7 +428,9 @@ namespace tao::pq
 
          extend( reserve, false, [ & ]( internal::parameter_storage& target ) {
             do {
-               check_size( columns, Max - target.size() );
+               if constexpr( !std::ranges::sized_range< R > ) {
+                  check_size( columns, Max - target.size() );
+               }
                if constexpr( direct ) {
                   target.append( *it );
                }
@@ -470,9 +472,7 @@ namespace tao::pq
             operator=( as... );
          }
          else {
-            parameter pending;
-            pending.bind( std::forward< As >( as )... );
-            m_storage = std::move( pending.m_storage );
+            *this = parameter( std::forward< As >( as )... );
          }
       }
    };

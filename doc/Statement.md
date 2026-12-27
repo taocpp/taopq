@@ -360,7 +360,8 @@ Each SQL position counts, including every NULL. With no arguments or only empty 
 The methods number from the beginning of the list. Include any preceding fixed values in that same list, as in the example above.
 Sequence separate binding calls in separate statements when order matters. C++ can evaluate operands of a concatenation in either order.
 
-For a range of pairs or user-defined two-column values, [bind the range once](#binding-a-range) to avoid rebuilding the list for every row.
+For a range of pairs or user-defined two-column values, use [`bind_range()`](#binding-a-range) to bind all rows in one call.
+A sized range lets taoPQ reserve space for all positions up front.
 Generate one parenthesized group per row. This example starts with an empty list and skips the statement for an empty range.
 
 ```c++

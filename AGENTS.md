@@ -227,6 +227,9 @@ order with evidence of the costs and benefits.
 
 ## Documentation
 
+- Check documentation with every change, including refactoring and changes
+  to requirements, tests or tooling. Update all affected documentation,
+  examples and comments in the same change, even when the API is unchanged.
 - Review structure and coverage before individual pages. Support lookup by
   task and API name. Reconsider APIs that make simple tasks hard to explain.
 - Orient readers, teach through tutorials, solve tasks in how-to guides and
@@ -271,7 +274,7 @@ order with evidence of the costs and benefits.
 - Show realistic tasks using the recommended APIs safely. State prerequisites
   and expected results. Simplify setup, explain omitted steps and identify
   intentional misuse. Link to tested examples for complex workflows and
-  recovery. Update documentation and examples with public behavior changes.
+  recovery.
 - Model how callers would write the query. Bind values that applications
   supply, such as names, IDs and timeouts, even when the example uses
   constants. Keep fixed parts of the operation in SQL, such as the setting
@@ -329,12 +332,18 @@ order with evidence of the costs and benefits.
   tests locally and the full suite for shared or wide-ranging changes.
 - Check formatting and warnings. Test changed public headers independently.
   Use relevant sanitizers for lifetime, memory or concurrency changes.
-- For documentation, compare changed wording with the previous contract
-  and related pages. Verify signatures, defaults and behavior against
-  headers, implementation and tests.
+- For each change in the final diff, search beyond the edited files for
+  affected names, the previous behavior and the reasons behind existing
+  advice. Check the README, user and contributor guides, reference pages,
+  examples and comments. Correct stale claims about costs, guarantees and
+  test coverage, including explanations of why an example uses an API.
+- Before finishing, compare the affected guidance with the previous
+  contract and related pages. Verify signatures, defaults and behavior
+  against requirements, headers, implementation and tests. Include
+  passages left unchanged. Link and snippet checks cannot verify prose.
 - Run the [documentation checks](doc/Development.md#checking-documentation)
-  after editing the README or manual. Verify navigation and snippets in
-  context. Where practical, test commands and compile and run complete
+  for every change. Verify affected navigation and snippets in context.
+  Where practical, test commands and compile and run complete
   examples under the stated prerequisites.
 - When assessing compatibility, build and run representative unchanged
   clients from a prior release, including generic code and customizations.

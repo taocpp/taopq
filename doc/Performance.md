@@ -39,6 +39,7 @@ Appending one position with `bind()` or `bind_placeholder()` takes amortized con
 Growing the arrays can take linear time in the number of positions already bound. The captured values stay in place.
 Starting with an empty list, the total work on the arrays is linear in the number of positions appended individually.
 Appending only empty lists allocates nothing and takes time proportional to the number of input lists.
+After a failed append, the list keeps its original bindings but can retain extra array capacity. Call `reset()` to clear the list and release its arrays.
 
 When values are available together, pass them to one constructor, `bind()` or `reset()` call.
 Use [`bind_range()`](Statement.md#binding-a-range) for a runtime-sized batch.

@@ -18,11 +18,14 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <tao/pq/connection_pool.hpp>
 #include <tao/pq/parameter.hpp>
 #include <tao/pq/parameter_traits_array.hpp>
+#include <tao/pq/parameter_traits_pair.hpp>
 #include <tao/pq/pipeline.hpp>
+#include <tao/pq/result_traits_array.hpp>
 #include <tao/pq/transaction.hpp>
 
 namespace
@@ -216,6 +219,7 @@ namespace
       TEST_ASSERT( c.execute( "SELECT $1::int", original ).as< int >() == 42 );
 
       // Reusing a bound value isolates array growth from conversion allocations.
+      // Five doubling vectors need about 11 allocations each. Leave room for allocator differences.
       tao::pq::parameter< 1024 > many;
       allocations_before_failure = 100;
       for( std::size_t i = 0; i < many.capacity(); ++i ) {
@@ -245,45 +249,54 @@ namespace
       tao::pq::parameter< 1 > replacement( 7 );
       check_copy( replacement, [ & ] { replacement.reset( std::move( original ) ); } );
 
+      const auto check_append = [ & ]( const auto& append ) {
+         for( int i = 0;; ++i ) {
+            // A failed append can retain capacity. Start each attempt with the same arrays.
+            auto params = original;
+            allocations_before_failure = i;
+            try {
+               append( params );
+               allocations_before_failure = -1;
+               return std::pair( std::move( params ), i );
+            }
+            catch( const std::bad_alloc& ) {
+               TEST_ASSERT( allocations_before_failure == -1 && params.size() == 1 );
+               TEST_ASSERT( c.execute( "SELECT $1::int", params ).as< int >() == 42 );
+               params.bind( 7 );
+               TEST_ASSERT( c.execute( "SELECT $1::int + $2::int", params ).as< int >() == 49 );
+            }
+         }
+      };
+
       // A sized range should allocate no more than one equivalent variadic bind.
       auto reference = original;
       allocations_before_failure = 100;
       reference.bind( 1, 2, 3, 4 );
       const auto budget = 100 - allocations_before_failure;
       allocations_before_failure = -1;
-      for( int i = 0;; ++i ) {
-         // A failed append can retain capacity. Start each attempt with the same arrays.
-         auto ranged = original;
-         allocations_before_failure = i;
-         try {
-            ranged.bind_range( std::array{ 1, 2, 3, 4 } );
-            allocations_before_failure = -1;
-            TEST_ASSERT( i <= budget && ranged.size() == 5 );
-            break;
-         }
-         catch( const std::bad_alloc& ) {
-            TEST_ASSERT( allocations_before_failure == -1 && ranged.size() == 1 );
-            TEST_ASSERT( c.execute( "SELECT $1::int", ranged ).as< int >() == 42 );
-         }
-      }
+      const auto [ ranged, allocations ] = check_append( []( auto& params ) { params.bind_range( std::array{ 1, 2, 3, 4 } ); } );
+      TEST_ASSERT( allocations <= budget && ranged.size() == 5 );
 
-      // The generated SQL exceeds the short string buffer. Fail each allocation
-      // through formatting and verify that the original binding remains usable.
+      // An unsized range grows individual arrays after earlier rows have been captured.
+      const auto [ rows, row_allocations ] = check_append( []( auto& params ) {
+         auto pairs = std::views::iota( 1, 9 ) | std::views::filter( []( const int n ) { return n % 2 != 0; } )
+                      | std::views::transform( []( const int n ) { return std::pair( n, n + 1 ); } );
+         static_assert( !std::ranges::sized_range< decltype( pairs ) > );
+         params.bind_range( pairs );
+      } );
+      TEST_ASSERT( row_allocations > 0 && rows.size() == 9 );
+      TEST_ASSERT( c.execute( "SELECT ARRAY[" + rows.placeholders() + "]::int[]", rows ).as< std::vector< int > >() == std::vector{ 42, 1, 2, 3, 4, 5, 6, 7, 8 } );
+
+      // Exceed the short string buffer so failures also cover placeholder formatting.
       const tao::pq::parameter<> more( 2, 3, 4, 5, 6, 7, 8, 9 );
-      for( int i = 0;; ++i ) {
-         auto params = original;
-         allocations_before_failure = i;
-         try {
-            const auto sql = params.bind_placeholders( more );
-            allocations_before_failure = -1;
-            TEST_ASSERT( sql == "$2, $3, $4, $5, $6, $7, $8, $9" && params.size() == 9 );
-            break;
-         }
-         catch( const std::bad_alloc& ) {
-            TEST_ASSERT( allocations_before_failure == -1 );
-            TEST_ASSERT( params.size() == 1 );
-            TEST_ASSERT( c.execute( "SELECT $1::int", params ).as< int >() == 42 );
-         }
+      for( const bool self : { false, true } ) {
+         std::string sql;
+         const auto [ bound, count ] = check_append( [ & ]( auto& params ) {
+            sql = self ? params.bind_placeholders( params, 3, params, 5, params, 7, params, 9 ) : params.bind_placeholders( more );
+         } );
+         TEST_ASSERT( count > 0 && bound.size() == 9 && sql == "$2, $3, $4, $5, $6, $7, $8, $9" );
+         const auto expected = self ? std::vector{ 42, 42, 3, 42, 5, 42, 7, 42, 9 } : std::vector{ 42, 2, 3, 4, 5, 6, 7, 8, 9 };
+         TEST_ASSERT( c.execute( "SELECT ARRAY[$1, " + sql + "]::int[]", bound ).as< std::vector< int > >() == expected );
       }
 
       const std::string text( 4096, 'x' );
