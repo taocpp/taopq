@@ -138,7 +138,7 @@ Use `current_command_state()` for a single decision that also depends on pipelin
 | Manage prepared statements | Outside pipeline mode with no pending response. PostgreSQL handles commands in an aborted transaction. |
 | Submit an asynchronous query | No pending response outside pipeline mode. Pipelines allow additional submissions. |
 | Enter a new pipeline | No pending response or retained streaming mode. Repeated manual entry into a manual pipeline is allowed. |
-| Reuse a pooled connection | Effectively idle with no pipeline bookkeeping, native pipeline or retained streaming mode. The pool applies its [other reuse checks](Connection-Pool.md#reuse-checks) separately. |
+| Reuse a pooled connection | Effectively idle with no pipeline bookkeeping or native pipeline. A retained streaming mode is allowed only while a reset is pending. The pool applies its [other reuse checks](Connection-Pool.md#reuse-checks) separately. |
 
 ### Exclusive nonblocking operations
 
@@ -213,7 +213,9 @@ Update the [pool counters](Connection-Pool.md#pool-statistics) under the pool mu
 | Resetting | One detached candidate in `processing`. Nonblocking reset also owns the direct transaction and tracks whether output needs flushing. Release the transaction before checking for exclusive ownership. |
 | Ready | One connection counted in `borrowed`. Hand it to the caller or let its deleter return it to the pool. |
 
-Read the idle entry's reset marker once after validation. A fresh idle entry can move straight to ready, including with `discard_all`.
+Use the idle entry's reset marker for both validation and checkout. A fresh idle entry can move straight to ready, including with `discard_all`.
+Only a returned entry awaiting `DISCARD ALL` can retain streaming mode during idle storage, cleanup and selection.
+The ordinary send clears the mode. Require it to be clear both before and after the initializer.
 Apply the [checkout settings](Connection-Pool.md#borrowing-connections) once. Move the polling callback into the connection before reset, initialization or direct handoff so the borrower keeps its state and any initializer overrides.
 Keep the pool logger snapshot and checkout deadline independent of the connection settings. The initializer can replace the connection logger and shorten its own deadline.
 Attachment commits the reservation and moves the candidate into the ready phase before notifications and logging. Keep phase changes nonthrowing. Expiry during handoff follows the usual return path.

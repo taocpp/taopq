@@ -45,6 +45,14 @@ namespace tao::pq
       std::weak_ptr< connection_pool > m_pool;
       bool needs_reset = false;
 
+      [[nodiscard]] static auto get( const std::shared_ptr< pq::connection >& c ) -> deleter&
+      {
+         if( auto* d = std::get_deleter< deleter >( c ) ) {
+            return *d;
+         }
+         throw std::logic_error( "connection has no pool deleter" );
+      }
+
       void operator()( pq::connection* item ) const noexcept
       {
          std::unique_ptr< pq::connection > up( item );
@@ -164,9 +172,9 @@ namespace tao::pq
       return !m_options.max_connections || statistics_unlocked().total() < *m_options.max_connections;
    }
 
-   auto connection_pool::reusable( const pq::connection& c ) noexcept -> bool
+   auto connection_pool::reusable( const pq::connection& c, const bool needs_reset ) noexcept -> bool
    {
-      if( c.m_discard_on_return || !c.protocol_reusable() ) {
+      if( c.m_discard_on_return || !c.protocol_reusable( needs_reset ) ) {
          return false;
       }
       if( PQisnonblocking( c.underlying_raw_ptr() ) != 1 ) {
@@ -176,9 +184,9 @@ namespace tao::pq
       return encoding && std::string_view( encoding ) == "UTF8";
    }
 
-   auto connection_pool::is_valid( const pq::connection& c ) const noexcept -> bool
+   auto connection_pool::is_valid( const pq::connection& c, const bool needs_reset ) const noexcept -> bool
    {
-      if( !reusable( c ) ) {
+      if( !reusable( c, needs_reset ) ) {
          return false;
       }
       try {
@@ -275,11 +283,12 @@ namespace tao::pq
       }
       internal::log_dispatch( log_handler(), &log::connection_pool ).invoke( &log::connection_pool_t::release, *this, *up );
       prepare_for_idle( *up );
-      if( is_valid( *up ) ) {
+      const bool needs_reset = m_options.reset == session_reset::discard_all;
+      if( is_valid( *up, needs_reset ) ) {
          // A fresh control block keeps weak pointers from a previous checkout expired.
          // Keep ownership if allocating the list node or control block fails.
          std::unique_ptr< pq::connection, deleter > item( up.release() );
-         item.get_deleter().needs_reset = m_options.reset == session_reset::discard_all;
+         item.get_deleter().needs_reset = needs_reset;
          try {
             const std::lock_guard lock( m_mutex );
             if( idle_space_unlocked() ) {
@@ -363,18 +372,9 @@ namespace tao::pq
       const internal::log_dispatch< log::connection_pool_t > m_logger;
       progress m_progress;
 
-      // Both new and recycled connections enter checkout with a detached pool deleter.
-      [[nodiscard]] static auto pool_deleter( const std::shared_ptr< pq::connection >& c ) -> deleter&
-      {
-         if( auto* d = std::get_deleter< deleter >( c ) ) {
-            return *d;
-         }
-         throw std::logic_error( "connection has no pool deleter" );
-      }
-
       void attach( std::shared_ptr< pq::connection >& candidate )
       {
-         auto& candidate_deleter = pool_deleter( candidate );
+         auto& candidate_deleter = deleter::get( candidate );
          const bool created = std::holds_alternative< creating >( m_progress );
          const bool reset = std::holds_alternative< resetting >( m_progress );
          {
@@ -433,9 +433,10 @@ namespace tao::pq
                m_logger.before( &log::connection_pool_t::create, *m_owner );
                return;
             }
-            if( m_owner->is_valid( *c ) ) {
+            const bool needs_reset = deleter::get( c ).needs_reset;
+            if( m_owner->is_valid( *c, needs_reset ) ) {
                notification.changed = false;
-               if( pool_deleter( c ).needs_reset ) {
+               if( needs_reset ) {
                   begin_reset( std::move( c ) );
                }
                else {
@@ -786,7 +787,7 @@ namespace tao::pq
             item.splice( item.end(), m_idle, m_idle.begin() );
             slot.reserve( m_processing );
          }
-         if( is_valid( *item.front() ) ) {
+         if( is_valid( *item.front(), deleter::get( item.front() ).needs_reset ) ) {
             const std::lock_guard lock( m_mutex );
             // Another return can fill the idle slot during validation.
             if( idle_space_unlocked() ) {

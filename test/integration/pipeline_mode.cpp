@@ -325,6 +325,7 @@ namespace
             TEST_ASSERT( tr->get_result().size() == 1 );
             TEST_ASSERT( tr->get_result().empty() );
          }
+         TEST_ASSERT( pool->empty() );
          {
             const auto pl = pool->connection()->pipeline();
             pl->send( "SELECT generate_series(1, 3)" );

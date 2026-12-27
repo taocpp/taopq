@@ -323,9 +323,10 @@ namespace tao::pq
          return { effective_transaction_status(), pipeline_status() != pq::pipeline_status::off };
       }
 
-      [[nodiscard]] auto protocol_reusable() const noexcept -> bool
+      [[nodiscard]] auto protocol_reusable( const bool needs_reset ) const noexcept -> bool
       {
-         return !m_streaming_mode && !m_pipeline && current_command_state().allows( pq::transaction_status::idle );
+         // Sending DISCARD ALL clears libpq's retained streaming mode before pipeline entry.
+         return ( !m_streaming_mode || needs_reset ) && !m_pipeline && current_command_state().allows( pq::transaction_status::idle );
       }
 
       void enter_pipeline_mode_impl( bool managed );

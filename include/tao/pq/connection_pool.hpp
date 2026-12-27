@@ -100,8 +100,8 @@ namespace tao::pq
       [[nodiscard]] auto statistics_unlocked() const noexcept -> connection_pool_statistics;
       [[nodiscard]] auto idle_space_unlocked() const noexcept -> bool;
       [[nodiscard]] auto capacity_available_unlocked() const noexcept -> bool;
-      [[nodiscard]] static auto reusable( const pq::connection& c ) noexcept -> bool;
-      [[nodiscard]] auto is_valid( const pq::connection& c ) const noexcept -> bool;
+      [[nodiscard]] static auto reusable( const pq::connection& c, bool needs_reset = false ) noexcept -> bool;
+      [[nodiscard]] auto is_valid( const pq::connection& c, bool needs_reset = false ) const noexcept -> bool;
       void notify_change() const noexcept;
       void log_discard( const pq::connection& c ) const noexcept;
       void return_connection( std::unique_ptr< pq::connection > up ) noexcept;

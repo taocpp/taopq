@@ -121,6 +121,46 @@ namespace
       TEST_ASSERT( pool->execute( "SELECT 42" ).as< int >() == 42 && initialized == 3 );
    }
 
+   void drain_stream( connection& c, const auto& set_mode )
+   {
+      const auto tr = c.direct();
+      tr->send( "SELECT 1" );
+      set_mode( *tr );
+      TEST_ASSERT( tr->get_result().size() == 1 );
+      TEST_ASSERT( tr->get_result().empty() );
+   }
+
+   void check_streaming( const std::string& info, const bool async, const auto& set_mode )
+   {
+      int queries = 0;
+      const auto pool = connection_pool::create( info, { .reset = session_reset::discard_all } );
+      auto c = pool->connection();
+      const auto pid = c->backend_pid();
+      drain_stream( *c, set_mode );
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.send_query.before = [ & ]( const auto&, const char* text, const auto&... ) {
+         TEST_ASSERT( std::string_view( text ) == "DISCARD ALL" );
+         ++queries;
+      };
+      c->set_log_handler( logger );
+      pool->set_log_handler( logger );
+      c.reset();
+      TEST_ASSERT( pool->size() == 1 );
+      pool->erase_invalid();
+      TEST_ASSERT( pool->size() == 1 && queries == 0 );
+
+      c = borrow( *pool, async );
+      TEST_ASSERT( c->backend_pid() == pid && queries == 1 );
+      c->reset_log_handler();
+      // An intervening ordinary query would mask a failure to clear the streaming mode.
+      const auto pl = c->pipeline();
+      pl->send( "SELECT generate_series(1, 3)" );
+      pl->sync();
+      TEST_ASSERT( pl->get_result().size() == 3 );
+      pl->consume_sync();
+      pl->finish();
+   }
+
    struct counting_poller
    {
       int& copies;
@@ -180,9 +220,10 @@ namespace
          retained,
          blocking,
          encoding,
+         streaming,
          reject_sql
       };
-      for( const auto mode : { failure::initialization, failure::validation, failure::retained, failure::blocking, failure::encoding, failure::reject_sql } ) {
+      for( const auto mode : { failure::initialization, failure::validation, failure::retained, failure::blocking, failure::encoding, failure::streaming, failure::reject_sql } ) {
          int calls = 0;
          std::shared_ptr< connection > retained;
          connection_pool_options options;
@@ -202,6 +243,9 @@ namespace
                      break;
                   case failure::encoding:
                      c.execute( "SET client_encoding = 'LATIN1'" );
+                     break;
+                  case failure::streaming:
+                     drain_stream( c, []( auto& tr ) { tr.set_single_row_mode(); } );
                      break;
                   default:
                      break;
@@ -452,6 +496,8 @@ namespace
       const auto other = connection::create( info );
       for( const bool async : { false, true } ) {
          check_state( info, *other, async );
+         check_streaming( info, async, []( auto& tr ) { tr.set_single_row_mode(); } );
+         check_streaming( info, async, []( auto& tr ) { tr.set_chunk_mode( 2 ); } );
          check_poll_copy( info, async );
          check_failures( info, async );
       }

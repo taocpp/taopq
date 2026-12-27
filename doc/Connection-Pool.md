@@ -135,6 +135,7 @@ Finish all operations and release transactions and other owners before returning
 Leave [libpq's nonblocking mode](Session.md#underlying-connection-pointer) enabled. The pool checks [validity](#reuse-checks) after initialization.
 If the initializer leaves the connection in blocking mode, the pool discards it and raises `tao::pq::error` before calling the custom validator.
 The same rejection applies to an unsupported client encoding, an open transaction, an active pipeline, a retained shared owner or a call to `discard_on_return()` during initialization.
+Both reset policies reject an initializer that leaves single-row or chunked mode set. [Finish a regular query after streaming](Pipeline.md#opening-a-pipeline-after-streaming) to clear the mode.
 
 If initialization throws, the pool discards the connection and propagates the original exception without retrying.
 A failed candidate never enters the idle pool. Discarding a connection cannot undo changes already committed to the database.
@@ -556,7 +557,12 @@ It discards a connection if any of the following conditions hold.
 - Pipeline mode is still enabled.
 - libpq is in blocking mode. The pool checks `PQisnonblocking()` and discards the connection without attempting to restore the mode.
 - libpq reports a `client_encoding` other than `UTF8` or cannot report it. The pool discards the connection without attempting to restore the encoding.
-- The last query outside a pipeline left single-row or chunked mode set. Even after all results have been read, taoPQ [rejects pipeline entry](Pipeline.md#opening-a-pipeline-after-streaming) on that connection. Finish a regular query on the same connection before returning it to make it eligible for reuse.
+- The connection retains single-row or chunked mode outside a pipeline and no reset is pending.
+
+Even a fully drained stream can leave libpq in a mode that [prevents pipeline entry](Pipeline.md#opening-a-pipeline-after-streaming).
+With `preserve`, finish a regular query on the same connection before returning it to make it eligible for reuse.
+With [`discard_all`](#resetting-sessions-on-checkout), the pool can keep an otherwise valid connection after the borrower drains the stream.
+Sending the scheduled `DISCARD ALL` clears the mode before initialization and handoff. No extra query is needed.
 
 For example, `pool->execute( "BEGIN" )` leaves a transaction open when the temporary connection is released, so the pool discards it.
 Use a [transaction](Transaction.md) to keep related statements on one connection.

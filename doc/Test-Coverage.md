@@ -93,6 +93,9 @@ The `pool_allocation` test fails the copy of the polling callback before idle se
 The `connection_pool` and `connection_pool_attempt` tests check that initializer changes to client settings reach the borrower. The synchronous test also checks that reuse and checkout after `add_connection()` apply fresh defaults.
 The `connection_pool` and `connection_pool_attempt` tests disable libpq's nonblocking mode during initialization and checkout. They verify rejection, capacity recovery and replacement. The synchronous test also verifies reuse after the borrower restores nonblocking mode.
 The `session_reset` integration test checks that default idle checkout sends no SQL and that opt-in reset reuses the backend while removing session state and restoring the initializer.
+After a drained single-row or chunked stream, `pipeline_mode` checks eviction under `preserve`.
+Under `discard_all`, `session_reset` checks that the same backend survives idle cleanup and accepts a pipeline immediately after synchronous or nonblocking checkout.
+It verifies that only `DISCARD ALL` is sent between the stream and the pipeline and that the pool rejects a reset initializer that leaves streaming mode set.
 It injects a native `BEGIN` after validation to force reset rejection and substitutes a blocked response after `DISCARD ALL` to test timeout, abandonment, callback lifetime and concurrent progress.
 It changes pool defaults during reset and checks that the initializer sees the captured settings, the borrower receives the initializer's overrides and the original pool logger observes the borrow.
 It checks that the pool clears all three overrides before validating the returned connection.
