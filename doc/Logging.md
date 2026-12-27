@@ -26,8 +26,10 @@ Each operation keeps a shared pointer to the logger it started with. Replacing o
 
 taoPQ catches and discards any exception thrown by an individual logging callback. The database operation continues, later callbacks still run, and database errors reach the caller as usual. This also applies during destructor cleanup. If your application needs to report logging failures, handle them inside the callback.
 
-[Recursive protocol calls](Callbacks.md#callback-reentrancy) such as `is_busy()` and `try_flush()` throw `std::logic_error`. Inspect the result supplied to `is_busy.result` or `flush.result`.
-A shared logger can still observe the same event on a different connection. taoPQ skips recursive invocation of the same logging callback on the same object and thread. For pool lifecycle callbacks the observed object is the pool.
+Operations inside a logging callback can invoke the same callback again before it returns. **Your application must prevent unbounded recursion.**
+For example, a shared logger can observe the same event on another connection, and a [pool lifecycle callback](Connection-Pool.md#pool-lifecycle-events) can trigger another event on the same pool.
+
+[Recursive protocol calls](Callbacks.md#callback-reentrancy) on the observed connection, such as `is_busy()` and `try_flush()`, throw `std::logic_error`. Inspect the result supplied to `is_busy.result` or `flush.result`.
 
 ## Avoiding ownership cycles
 

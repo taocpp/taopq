@@ -14,44 +14,12 @@
 
 namespace tao::pq::internal
 {
-   // Stack-local entries keep recursion checks allocation-free during cleanup.
-   struct log_frame
-   {
-      static inline thread_local const log_frame* active = nullptr;
-
-      const void* callback;
-      const void* object;
-      const log_frame* previous;
-
-      log_frame( const void* in_callback, const void* in_object ) noexcept
-         : callback( in_callback ),
-           object( in_object ),
-           previous( std::exchange( active, this ) )
-      {}
-
-      ~log_frame()
-      {
-         active = previous;
-      }
-
-      log_frame( const log_frame& ) = delete;
-      log_frame( log_frame&& ) = delete;
-      void operator=( const log_frame& ) = delete;
-      void operator=( log_frame&& ) = delete;
-   };
-
    template< typename C, typename O, typename... As >
    void invoke_log( const C& callback, const O& object, As&&... args ) noexcept
    {
       if( !callback ) {
          return;
       }
-      for( auto* p = log_frame::active; p; p = p->previous ) {
-         if( p->callback == std::addressof( callback ) && p->object == std::addressof( object ) ) {
-            return;
-         }
-      }
-      const log_frame frame( std::addressof( callback ), std::addressof( object ) );
       try {
          if constexpr( std::same_as< O, connection > ) {
             const callback_guard guard( object );

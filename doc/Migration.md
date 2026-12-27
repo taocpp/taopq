@@ -81,6 +81,9 @@ Earlier development versions retained these objects across callbacks. If a callb
 
 Paired operations have two independent callbacks, `.before` and `.result`. If you previously assigned a callback directly to an operation, change `log->connection.flush = handler` to `log->connection.flush.before = handler`. Standalone callbacks such as `log->connection.wait` keep their existing syntax.
 
+Earlier development versions skipped recursive calls to the same logging callback on the same object and thread.
+Check [logging callbacks](Logging.md#logging) for operations that can trigger them again. For example, an unconditional checkout from the same pool inside `borrow` can exhaust connections or overflow the stack.
+
 Replace attempt-level `socket()` and `wait_for_write()` with `interest()`. For connection and cancellation attempts, move the first `poll()` ahead of the first wait.
 Manual queries and pipelines still use `connection::socket()`, `try_flush()`, `consume_input()` and `try_get_result()`.
 

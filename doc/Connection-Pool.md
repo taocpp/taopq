@@ -631,6 +631,9 @@ Install callbacks on `log->connection_pool` to trace the pool itself. A connecti
 
 Every callback receives a `const tao::pq::connection_pool&`. All except `create.before`, `create_failed`, `create_abandoned`, `reset_failed`, `reset_abandoned` and `on_change_failed` also receive a `const tao::pq::connection&`. Use these references only during the callback. Callbacks run outside the pool's locks, so they can inspect [pool statistics](#pool-statistics).
 
+A successful checkout from the same pool inside `borrow` invokes `borrow` again if the logger is unchanged.
+To [avoid unbounded recursion](Logging.md#logging), defer additional checkouts until the callback returns or limit them explicitly.
+
 An exhausted checkout or an addition refused for lack of capacity emits no `create` or `create_failed` events.
 A successful `add_connection()` emits `create.before` and `create.result` without `borrow` or `release`.
 A successful `try_borrow()` emits `borrow` and the usual `release` when the last owner lets go.

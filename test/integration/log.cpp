@@ -212,13 +212,17 @@ namespace
       TEST_ASSERT( events == std::vector< std::string >{ "before", "result" } );
 
       int borrows = 0;
-      config.connection_pool.borrow = [ & ]( const auto&, const auto& ) {
-         TEST_ASSERT( ++borrows == 1 );
-         TEST_ASSERT( pool->connection()->is_open() );
+      config.connection_pool.borrow = [ & ]( const auto&, const auto& c ) {
+         if( ++borrows == 1 ) {
+            TEST_ASSERT( pool->connection()->is_open() );
+            TEST_ASSERT( borrows == 2 );
+         }
+         TEST_THROWS( c.is_busy() );
       };
       pool->set_log_handler( std::make_shared< const tao::pq::log >( config ) );
       TEST_ASSERT( pool->connection()->is_open() );
-      TEST_ASSERT( borrows == 1 );
+      TEST_ASSERT( borrows == 2 );
+      pool->reset_log_handler();
    }
 
    void check_logger_snapshots( const std::shared_ptr< tao::pq::connection >& conn )
