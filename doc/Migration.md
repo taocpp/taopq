@@ -185,6 +185,13 @@ For a single owned value, use `connection->execute( sql ).as< std::string >()`.
 SQL array elements must be [self-contained](Result-Type-Conversion.md#array-result-containers). The parser's element text is temporary even when the result remains alive.
 Replace `as< std::list< std::string_view > >()` with `as< std::list< std::string > >()` and update generic code that checks `result_type`.
 
+[Array delimiters](Parameter-Type-Conversion.md#array-delimiters) can no longer be `N`, `U` or `L`. These letters can split a SQL NULL into multiple elements.
+If a PostgreSQL type uses one of these delimiters, use a custom conversion for the entire array or select individual elements.
+If you specialize `result_traits<std::optional<std::string>>`, array decoding now calls your conversion for non-null elements too.
+
+Generated [aggregate result conversions](Aggregate-Support.md#requirements) reject bit-fields to prevent silent truncation.
+Use ordinary members or register only `is_aggregate_parameter<T>` and supply a checked result conversion.
+
 [Decimal result conversions](Result-Type-Conversion.md#floating-point-results) reject a leading `+`, NaN payloads, hexadecimal floating-point text and locale-specific decimal separators. Earlier acceptance could depend on the platform.
 For [field optionals](Result.md#field-data-conversion), check the widths of both `T` and `std::optional<T>`. Use a row or slice for a multi-column optional.
 

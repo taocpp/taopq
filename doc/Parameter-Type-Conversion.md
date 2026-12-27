@@ -366,7 +366,8 @@ Both `std::optional<T>` and `std::tuple<T>` use the delimiter of `std::decay_t<T
 For example, the specialization for `box_text` also applies to `std::tuple<box_text&>` and, with C++26 library support, `std::optional<const box_text&>` parameters.
 
 The delimiter must be ASCII so it cannot split a multibyte UTF-8 character.
-Non-ASCII bytes, the zero byte, braces, double quote and backslash are rejected at compile time.
+Both parameter and result conversions reject non-ASCII bytes, the zero byte, braces, double quote, backslash and the uppercase letters `N`, `U` and `L` at compile time.
+The last three can split the unquoted SQL NULL marker. For example, with `U` as the delimiter, `{NULL}` could also represent the two strings `N` and `LL`.
 
 ```c++
 const std::vector< box_text > boxes{ { "(1,1),(0,0)" }, { "(3,3),(2,2)" } };

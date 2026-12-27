@@ -117,7 +117,11 @@ namespace tao::pq::internal
       {
          const bool negative = text.starts_with( '-' );
          expect( text, negative ? '-' : '+' );
-         const auto h = digits( text, 2 );
+         // PostgreSQL pads hours to two digits and uses a third only from 100.
+         auto h = digits( text, 2 );
+         if( h >= 10 && !text.empty() && text.front() != ':' ) {
+            h = h * 10 + digits( text, 1 );
+         }
          int m = 0;
          int s = 0;
          if( text.starts_with( ':' ) ) {
@@ -128,10 +132,12 @@ namespace tao::pq::internal
                s = digits( text, 2 );
             }
          }
-         if( h > 15 || m > 59 || s > 59 ) {
+         // POSIX session zones can reach 167:59:60 in either direction.
+         // The default daylight saving adjustment adds another hour east.
+         const auto value = hours( h ) + minutes( m ) + seconds( s );
+         if( m > 59 || s > 59 || value > hours( negative ? 168 : 169 ) ) {
             invalid_chrono();
          }
-         const auto value = hours( h ) + minutes( m ) + seconds( s );
          return negative ? -value : value;
       }
 

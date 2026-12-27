@@ -50,7 +50,17 @@ namespace
       TEST_ASSERT( parse< sys_time< nanoseconds > >( "1970-01-01 00:00:00.000001+00" ) == sys_time< nanoseconds >( 1000ns ) );
       check_invalid_conversion< local >( "1970-01-01 00:00:00+00" );
       check_invalid_conversion< instant >( "1970-01-01 00:00:00" );
-      check_invalid_conversion< instant >( "1970-01-01 00:00:00+16" );
+      TEST_ASSERT( parse< instant >( "1970-01-01 16:00:00+16" ) == instant{} );
+      TEST_ASSERT( parse< instant >( "1969-12-31 07:00:00-17" ) == instant{} );
+      TEST_ASSERT( parse< instant >( "1970-01-05 04:23:45+100:23:45" ) == instant{} );
+      TEST_ASSERT( parse< instant >( "1969-12-25 00:00:00-168" ) == instant{} );
+      TEST_ASSERT( parse< instant >( "1970-01-08 01:00:00+169" ) == instant{} );
+      check_invalid_conversion< instant >( "1970-01-01 00:00:00-168:00:01" );
+      check_invalid_conversion< instant >( "1970-01-01 00:00:00+169:00:01" );
+      check_invalid_conversion< instant >( "1970-01-01 00:00:00+170" );
+      check_invalid_conversion< instant >( "1970-01-01 00:00:00+016" );
+      check_invalid_conversion< instant >( "1970-01-01 00:00:00+1000" );
+      check_invalid_conversion< instant >( "1970-01-01 00:00:00+100:00:60" );
       check_invalid_conversion< instant >( "1970-01-01 00:00:00+15:60" );
       check_invalid_conversion< instant >( "infinity" );
       check_invalid_conversion< sys_seconds >( "1970-01-01 00:00:00.000001+00" );

@@ -59,6 +59,13 @@ namespace
       round_trip( conn, sys_days( 2020y / March / 1 ) - 1us, oid::timestamptz );
       conn.execute( "SET TIME ZONE 'Europe/Paris'" );
       round_trip( conn, sys_days( year( 0 ) / June / 1 ) + 2us, oid::timestamptz );
+
+      // POSIX session zones can display offsets beyond the SQL input limit.
+      for( const auto* zone : { "ABC-16", "ABC+17", "ABC-100:23" } ) {
+         conn.execute( "SELECT set_config('TimeZone', $1, false)", zone );
+         round_trip( conn, instant{}, oid::timestamptz );
+      }
+
       for( const auto t : { 0us, 1us, duration_cast< microseconds >( 24h ) } ) {
          const auto r = conn.execute( "SELECT $1", clock_time( t ) );
          TEST_ASSERT( r.type( 0 ) == oid::time );

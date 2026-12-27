@@ -21,9 +21,10 @@ namespace tao::pq
       struct aggregate_result
       {};
 
+      // Initializing a bit-field from its declared type can silently truncate.
       template< typename T, result_element... Ts >
          requires( composite_result_size< Ts... > > 0 )
-      struct aggregate_result< T, aggregate_members< Ts... > >
+      struct aggregate_result< T, aggregate_members< false, Ts... > >
       {
          static constexpr std::size_t size = composite_result_size< Ts... >;
          static constexpr bool self_contained = ( result_traits_self_contained< Ts > && ... );

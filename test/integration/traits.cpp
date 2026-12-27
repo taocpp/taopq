@@ -7,8 +7,11 @@
 #include "utils/result_traits.hpp"
 #include "utils/run.hpp"
 
+#include <optional>
+#include <string>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include <tao/pq.hpp>
 
@@ -86,6 +89,22 @@ struct tao::pq::bind< example::user2 >
    }
 };
 
+template<>
+struct tao::pq::result_traits< std::optional< std::string > >
+{
+   static constexpr bool self_contained = true;
+
+   static auto from( const char*& text ) -> std::optional< std::string >
+   {
+      return std::string( "checked-" ) + text;
+   }
+
+   static auto null() noexcept -> std::optional< std::string >
+   {
+      return std::nullopt;
+   }
+};
+
 namespace
 {
    using namespace tao::pq::test;
@@ -96,6 +115,14 @@ namespace
    void run()
    {
       const auto connection = tao::pq::connection::create( tao::pq::internal::test_database() );
+
+      {
+         using text = std::optional< std::string >;
+         using array = std::vector< text >;
+         const auto rows = connection->execute( "SELECT $1::text, ARRAY[$1, NULL, $2]", "abc", "NULL" );
+         TEST_ASSERT( rows[ 0 ].get< text >( 0 ) == "checked-abc" );
+         TEST_ASSERT( rows[ 0 ].get< array >( 1 ) == array{ "checked-abc", std::nullopt, "checked-NULL" } );
+      }
 
       {
          using nested_type = std::pair< std::tuple< int, int, int >, std::pair< int, int > >;

@@ -16,19 +16,24 @@
 namespace tao::pq::internal
 {
 
-   template< typename... Ts >
+   // sizeof rejects bit-fields without invoking an overloaded operator&.
+   // Incomplete types can also fail this check, but cannot be bit-fields.
+   template< typename T, bool HasSize >
+   struct aggregate_member
+   {
+      static constexpr bool bit_field = !HasSize && std::is_scalar_v< T >;
+      using type = std::remove_cv_t< T >;
+      using parameter = std::conditional_t< bit_field, type, T& >;
+   };
+
+   template< bool HasBitFields, typename... Ts >
    struct aggregate_members
    {};
 
    // decltype of an unparenthesized binding preserves reference members.
-   // std::tie alone would make every member look like a reference.
-   template< typename... Ts >
-   using aggregate_types = aggregate_members< std::remove_cv_t< Ts >... >;
-
-   // sizeof rejects bit-fields without invoking an overloaded operator&.
-   // Incomplete types can also fail this check, but cannot be bit-fields.
-   template< typename T, bool HasSize >
-   using aggregate_parameter = std::conditional_t< HasSize || !std::is_scalar_v< T >, T&, std::remove_cv_t< T > >;
+   // Keep the bit-field flag because the declared type loses the field width.
+   template< typename... Members >
+   using aggregate_types = aggregate_members< ( Members::bit_field || ... ), typename Members::type... >;
 
    // Explicit Ts preserve ordinary references and copy bit-fields before
    // the tuple's forwarding constructor can try to bind references to them.
@@ -40,7 +45,8 @@ namespace tao::pq::internal
 
    // clang-format off
 
-#define TAO_PQ_CAPTURE_TYPE( X ) aggregate_parameter< decltype( X ), requires { sizeof( X ); } >
+#define TAO_PQ_MEMBER_TYPE( X ) aggregate_member< decltype( X ), requires { sizeof( X ); } >
+#define TAO_PQ_CAPTURE_TYPE( X ) typename TAO_PQ_MEMBER_TYPE( X )::parameter
 
 #if ( __cpp_structured_bindings >= 202411L ) && ( __cplusplus >= 202400L )
 
@@ -50,7 +56,7 @@ namespace tao::pq::internal
    {
       auto& [ ...values ] = value;
       if constexpr( Types ) {
-         return aggregate_types< decltype( values )... >{};
+         return aggregate_types< TAO_PQ_MEMBER_TYPE( values )... >{};
       }
       else {
          return internal::make_aggregate_tuple< TAO_PQ_CAPTURE_TYPE( values )... >( values... );
@@ -223,7 +229,7 @@ namespace tao::pq::internal
    if constexpr( cnt == 10 * T + U ) {                                              \
       auto& [ TAO_PQ_MEMBERS( TAO_PQ_NAME, T, U ) ] = value;                        \
       if constexpr( Types ) {                                                       \
-         return aggregate_types< TAO_PQ_MEMBERS( decltype, T, U ) >{};              \
+         return aggregate_types< TAO_PQ_MEMBERS( TAO_PQ_MEMBER_TYPE, T, U ) >{};    \
       }                                                                             \
       else {                                                                        \
          return internal::make_aggregate_tuple<                                     \
@@ -320,6 +326,7 @@ namespace tao::pq::internal
 #endif
 
 #undef TAO_PQ_CAPTURE_TYPE
+#undef TAO_PQ_MEMBER_TYPE
 
    // clang-format on
 

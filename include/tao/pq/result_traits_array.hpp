@@ -91,7 +91,9 @@ namespace tao::pq
                throw conversion_failure( "unexpected NULL value" );
             }
          }
-         if constexpr( std::same_as< T, std::string > || std::same_as< T, std::optional< std::string > > ) {
+         // Only the built-in optional conversion can be replaced by moving the text.
+         constexpr bool builtin_optional_string = std::same_as< T, std::optional< std::string > > && has_builtin_result_parser< T >;
+         if constexpr( std::same_as< T, std::string > || builtin_optional_string ) {
             return input;
          }
          else {

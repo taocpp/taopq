@@ -19,6 +19,9 @@ An aggregate data type `T` suitable for taoPQ support must meet the following re
 * For result conversion, each member must be a supported result value. Members such as `const int` are fine.
   Reference members (`T&`, `const T&` and `T&&`) are rejected, including those inside nested aggregates, pairs and tuples.
   See [References in result types](Result-Type-Conversion.md#references-in-result-types) for alternatives.
+  Generated result conversions also reject bit-fields because a value can fit the declared type and still exceed the field width.
+  For example, `8` fits in `unsigned` but cannot be stored in `unsigned state : 3`.
+  Use an ordinary member or check the range in a [custom conversion](Result-Type-Conversion.md#custom-data-types) before initializing the bit-field.
 
 A one-member aggregate consumes exactly the columns of its member. For example, a registered `struct user_id { int value; };` reads one column through a row conversion.
 You can use it with `field.as< user_id >()`, `field.optional< user_id >()` or as the element of a tuple.

@@ -102,6 +102,17 @@ namespace example
       int age;
    };
 
+   struct flags
+   {
+      unsigned state : 3;
+   };
+
+   struct signed_flags
+   {
+      int id;
+      mutable signed int offset : 5;
+   };
+
    struct invalid_conversion
    {
       static auto from_taopq( int, const mixed& ) -> invalid_conversion;
@@ -424,6 +435,12 @@ inline constexpr bool tao::pq::is_aggregate< example::record< T > > = true;
 
 template<>
 inline constexpr bool tao::pq::is_aggregate_result< example::mixed > = true;
+
+template<>
+inline constexpr bool tao::pq::is_aggregate< example::flags > = true;
+
+template<>
+inline constexpr bool tao::pq::is_aggregate_result< example::signed_flags > = true;
 
 template<>
 inline constexpr bool tao::pq::is_array_result< example::no_insertion > = true;
@@ -772,6 +789,11 @@ static_assert( check_rejected_result< example::record< int& > >() );
 static_assert( check_rejected_result< example::record< const std::string& > >() );
 static_assert( check_rejected_result< example::record< int&& > >() );
 static_assert( check_rejected_result< example::mixed >() );
+// Reading 8 into state would silently truncate it to 0. Binding a stored value is safe.
+static_assert( tao::pq::parameter_type_direct< example::flags > );
+static_assert( check_rejected_result< example::flags >() );
+static_assert( check_rejected_result< example::signed_flags >() );
+static_assert( check_rejected_result< example::record< example::flags > >() );
 static_assert( check_rejected_result< example::no_arguments >() );
 static_assert( check_rejected_result< example::mutable_argument >() );
 static_assert( check_rejected_result< example::invalid_binding >() );

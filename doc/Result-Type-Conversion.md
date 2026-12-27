@@ -118,7 +118,7 @@ A leading `+` in `+1.25`, `+Infinity` or `+NaN` causes `tao::pq::conversion_erro
 
 taoPQ selects the delimiter from the C++ element type. It defaults to a comma, so a PostgreSQL `text[]` value of `{a;b,c}` decodes to two strings, `"a;b"` and `"c"`.
 For `box[]`, use an element type with a semicolon delimiter so that commas in coordinates stay inside each element.
-The [array delimiter example](Parameter-Type-Conversion.md#array-delimiters) shows how to configure both directions with one specialization.
+The [array delimiter rules and example](Parameter-Type-Conversion.md#array-delimiters) apply in both directions. The delimiter must not occur in the unquoted `NULL` marker.
 Converting to `std::vector< std::string >` always uses the delimiter configured for `std::string`, regardless of the SQL column type.
 
 ## Array syntax and dimensions

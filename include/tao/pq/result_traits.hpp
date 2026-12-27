@@ -54,13 +54,16 @@ namespace tao::pq
       template< typename T >
       struct builtin_result;
 
+      template< typename T >
+      concept has_builtin_result_parser = std::is_base_of_v< builtin_result< T >, result_traits< T > >;
+
       struct result_parser
       {
          // Only built-in parsers defer reporting failures until the field is known.
          template< typename T >
          [[nodiscard]] static constexpr auto convert( const char* value ) -> T
          {
-            if constexpr( std::is_base_of_v< builtin_result< T >, result_traits< T > > ) {
+            if constexpr( has_builtin_result_parser< T > ) {
                return result_traits< T >::parse( value );
             }
             else {

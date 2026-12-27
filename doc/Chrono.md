@@ -74,6 +74,7 @@ taoPQ leaves session settings unchanged and parses the text returned by the serv
 You can inspect the reported setting with [`parameter_status("DateStyle")`](Connection.md#connection-and-server-metadata).
 
 * `sys_time` parameters include the UTC offset `+00`. Results require a numeric offset. taoPQ applies it, including any offset minutes or seconds, so the session's time zone need not be UTC.
+  The result parser accepts offsets from `-168` through `+169` hours to cover [POSIX session time zones](https://www.postgresql.org/docs/17/datetime-posix-timezone-specs.html), including daylight saving time.
 * `local_time` preserves the displayed date and time. It rejects a supplied offset. Use PostgreSQL's `AT TIME ZONE` when you need to resolve a local time in a specific zone.
 * `sys_days` and `local_days` are time points. Use `year_month_day` for a SQL `date`.
 * `hh_mm_ss` preserves the distinction between `00:00:00` and `24:00:00`. Negative times and times past the end of the day are invalid. Use a duration for elapsed time.

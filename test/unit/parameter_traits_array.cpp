@@ -69,6 +69,11 @@ namespace
    static_assert( !is_valid_array_delimiter( '\0' ) );
    static_assert( !is_valid_array_delimiter( '{' ) && !is_valid_array_delimiter( '}' ) );
    static_assert( !is_valid_array_delimiter( '"' ) && !is_valid_array_delimiter( '\\' ) );
+   // With 'U' as a separator, {NULL} could also mean the two strings N and LL.
+   static_assert( !is_valid_array_delimiter( 'N' ) );
+   static_assert( !is_valid_array_delimiter( 'U' ) );
+   static_assert( !is_valid_array_delimiter( 'L' ) );
+   static_assert( is_valid_array_delimiter( 'u' ) );
    static_assert( !is_valid_array_delimiter( '\x80' ) );
    static_assert( !is_valid_array_delimiter( '\xff' ) );
 
