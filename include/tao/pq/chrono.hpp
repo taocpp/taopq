@@ -30,35 +30,35 @@ namespace tao::pq::internal
 {
    // Divide first so neither an inexact conversion nor an overflowing
    // intermediate can silently change the value.
-   template< typename ratio_t, typename error_type, integer_type to_t, integer_type from_t >
-   [[nodiscard]] auto scale_chrono( const from_t count ) -> to_t
+   template< typename Ratio, typename Error, integer_type To, integer_type From >
+   [[nodiscard]] auto scale_chrono( const From count ) -> To
    {
       if( !std::in_range< std::int64_t >( count ) ) {
-         throw error_type( "chrono value outside supported range" );
+         throw Error( "chrono value outside supported range" );
       }
       const auto value = static_cast< std::int64_t >( count );
-      if( value % ratio_t::den != 0 ) {
-         throw error_type( "inexact chrono conversion" );
+      if( value % Ratio::den != 0 ) {
+         throw Error( "inexact chrono conversion" );
       }
-      const auto quotient = value / ratio_t::den;
-      if( quotient > std::numeric_limits< std::int64_t >::max() / ratio_t::num || quotient < std::numeric_limits< std::int64_t >::min() / ratio_t::num || !std::in_range< to_t >( quotient * ratio_t::num ) ) {
-         throw error_type( "chrono value outside supported range" );
+      const auto quotient = value / Ratio::den;
+      if( quotient > std::numeric_limits< std::int64_t >::max() / Ratio::num || quotient < std::numeric_limits< std::int64_t >::min() / Ratio::num || !std::in_range< To >( quotient * Ratio::num ) ) {
+         throw Error( "chrono value outside supported range" );
       }
-      return static_cast< to_t >( quotient * ratio_t::num );
+      return static_cast< To >( quotient * Ratio::num );
    }
 
-   template< typename duration_t, typename period_t = std::micro >
-   [[nodiscard]] auto to_ticks( const duration_t value ) -> std::int64_t
+   template< typename Duration, typename Period = std::micro >
+   [[nodiscard]] auto to_ticks( const Duration value ) -> std::int64_t
    {
-      using ratio = std::ratio_divide< typename duration_t::period, period_t >;
+      using ratio = std::ratio_divide< typename Duration::period, Period >;
       return scale_chrono< ratio, std::invalid_argument, std::int64_t >( value.count() );
    }
 
-   template< typename duration_t, typename period_t = std::micro >
-   [[nodiscard]] auto from_ticks( const std::int64_t count ) -> duration_t
+   template< typename Duration, typename Period = std::micro >
+   [[nodiscard]] auto from_ticks( const std::int64_t count ) -> Duration
    {
-      using ratio = std::ratio_divide< period_t, typename duration_t::period >;
-      return duration_t( scale_chrono< ratio, conversion_failure, typename duration_t::rep >( count ) );
+      using ratio = std::ratio_divide< Period, typename Duration::period >;
+      return Duration( scale_chrono< ratio, conversion_failure, typename Duration::rep >( count ) );
    }
 
    // Keep the conversion ratio to microseconds representable in std::intmax_t.
@@ -84,12 +84,12 @@ namespace tao::pq::internal
       }
    };
 
-   template< typename clock_type, chrono_duration duration_t >
-      requires( std::same_as< clock_type, std::chrono::system_clock > || std::same_as< clock_type, std::chrono::local_t > )
-   struct chrono_traits< std::chrono::time_point< clock_type, duration_t > >
+   template< typename Clock, chrono_duration Duration >
+      requires( std::same_as< Clock, std::chrono::system_clock > || std::same_as< Clock, std::chrono::local_t > )
+   struct chrono_traits< std::chrono::time_point< Clock, Duration > >
    {
-      using value_type = std::chrono::time_point< clock_type, duration_t >;
-      static constexpr bool utc = std::same_as< clock_type, std::chrono::system_clock >;
+      using value_type = std::chrono::time_point< Clock, Duration >;
+      static constexpr bool utc = std::same_as< Clock, std::chrono::system_clock >;
       static constexpr auto type = utc ? oid::timestamptz : oid::timestamp;
 
       [[nodiscard]] static auto format( const value_type value ) -> std::string
@@ -99,16 +99,16 @@ namespace tao::pq::internal
 
       [[nodiscard]] static auto parse( const std::string_view text ) -> value_type
       {
-         return value_type( from_ticks< duration_t >( parse_timestamp( text, utc ).count() ) );
+         return value_type( from_ticks< Duration >( parse_timestamp( text, utc ).count() ) );
       }
    };
 
    // hh_mm_ss uses a decimal precision and can truncate non-decimal ticks.
-   template< chrono_duration duration_t >
-      requires( 1000000000 % duration_t::period::den == 0 )
-   struct chrono_traits< std::chrono::hh_mm_ss< duration_t > >
+   template< chrono_duration Duration >
+      requires( 1000000000 % Duration::period::den == 0 )
+   struct chrono_traits< std::chrono::hh_mm_ss< Duration > >
    {
-      using value_type = std::chrono::hh_mm_ss< duration_t >;
+      using value_type = std::chrono::hh_mm_ss< Duration >;
       static constexpr auto type = oid::time;
 
       [[nodiscard]] static auto format( const value_type& value ) -> std::string
@@ -121,15 +121,15 @@ namespace tao::pq::internal
 
       [[nodiscard]] static auto parse( const std::string_view text ) -> value_type
       {
-         return value_type( from_ticks< duration_t >( parse_time( text ).count() ) );
+         return value_type( from_ticks< Duration >( parse_time( text ).count() ) );
       }
    };
 
-   template< typename rep_t, typename period_t >
-      requires chrono_duration< std::chrono::duration< rep_t, period_t > >
-   struct chrono_traits< std::chrono::duration< rep_t, period_t > >
+   template< typename Rep, typename Period >
+      requires chrono_duration< std::chrono::duration< Rep, Period > >
+   struct chrono_traits< std::chrono::duration< Rep, Period > >
    {
-      using value_type = std::chrono::duration< rep_t, period_t >;
+      using value_type = std::chrono::duration< Rep, Period >;
       using period = typename value_type::period;
       static constexpr auto type = oid::interval;
 

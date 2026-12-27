@@ -81,8 +81,8 @@ namespace
       TEST_ASSERT( saved->execute( "SELECT 42" ).as< int >() == 42 );
    }
 
-   template< typename connection_t, typename transaction_t >
-   void check_nested( const std::shared_ptr< connection_t >& connection, const std::shared_ptr< transaction_t >& tr )
+   template< typename Connection, typename Transaction >
+   void check_nested( const std::shared_ptr< Connection >& connection, const std::shared_ptr< Transaction >& tr )
    {
       TEST_THROWS( connection->direct() );
       TEST_THROWS( connection->transaction() );

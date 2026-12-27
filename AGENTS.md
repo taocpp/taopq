@@ -172,8 +172,9 @@ order with evidence of the costs and benefits.
 - Follow [project formatting](doc/Development.md#formatting). Prefer standard
   C++ and minimal dependencies.
 - Use clear `snake_case` names for project-defined identifiers, including
-  types, template parameters and concepts. Never use camelCase or PascalCase.
-  Conventional short template parameters such as `T`, `Ts` and `I` are fine.
+  types and concepts. Single-word template parameters may start with a
+  capital letter, as in `Max` or `Row`. Short names such as `T`, `Ts` and
+  `I` are fine. Never use camelCase or PascalCase for multiword names.
   Use `UPPER_SNAKE_CASE` for macros. Preserve externally defined names.
   Apply these rules to tests, examples and documentation snippets too.
 - Use brief comments to explain non-obvious constraints and invariants.

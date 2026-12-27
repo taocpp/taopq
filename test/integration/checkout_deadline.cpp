@@ -63,14 +63,14 @@ namespace tao::pq::internal
 
 namespace
 {
-   template< typename exception_t >
+   template< typename Exception >
    void reject( const auto& operation )
    {
       try {
          (void)operation();
          TEST_FAILED;
       }
-      catch( const exception_t& ) {
+      catch( const Exception& ) {
          return;
       }
    }

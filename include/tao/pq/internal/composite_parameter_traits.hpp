@@ -19,14 +19,14 @@
 
 namespace tao::pq::internal
 {
-   template< template< typename... > class product, typename... Ts >
+   template< template< typename... > class Product, typename... Ts >
    class composite_parameter_traits
    {
       template< typename T >
       using traits = parameter_traits< std::decay_t< T > >;
 
-      using input_t = product< Ts... >;
-      using storage_t = product< traits< Ts >... >;
+      using input_t = Product< Ts... >;
+      using storage_t = Product< traits< Ts >... >;
       using gen = internal::gen< traits< Ts >::columns... >;
 
       storage_t m_traits;

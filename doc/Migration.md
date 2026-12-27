@@ -234,7 +234,7 @@ Previously, a field and a single-element tuple could select different constructo
 
 If your specialization overloads `from()` for lvalue and rvalue pointers, taoPQ now selects the lvalue overload consistently.
 Previously, SQL array elements and fields whose traits omit `null()` could select the rvalue overload.
-If it provides both `from( const row_t& )` and `from( row_t&& )`, taoPQ now selects the const reference overload consistently. Check the converted values if the overloads differ.
+If it provides both `from( const Row& )` and `from( Row&& )`, taoPQ now selects the const reference overload consistently. Check the converted values if the overloads differ.
 
 Earlier versions copied or moved the referenced object on dereference. A mutable reference now lets you modify the original object, and moving from an rvalue reference can consume it.
 If you relied on a copy, use `for( auto item : widgets )` for a copyable widget. The view does not cache the conversion or extend the object's lifetime.

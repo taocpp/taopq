@@ -147,10 +147,10 @@ namespace example
       int value;
    };
 
-   template< typename T, typename id_type = int >
+   template< typename T, typename Id = int >
    struct entry
    {
-      const id_type id;
+      const Id id;
       T name;
    };
 
@@ -237,9 +237,9 @@ struct tao::pq::result_traits< example::row_value >
 {
    static constexpr bool self_contained = true;
 
-   template< typename row_t >
-      requires( std::same_as< row_t, row > || std::same_as< row_t, table_row > )
-   static auto from( const row_t& input ) -> example::row_value
+   template< typename Row >
+      requires( std::same_as< Row, row > || std::same_as< Row, table_row > )
+   static auto from( const Row& input ) -> example::row_value
    {
       return { input.template as< int >() };
    }
@@ -256,9 +256,9 @@ struct tao::pq::result_traits< example::row_sum >
    static constexpr std::size_t size = 2;
    static constexpr bool self_contained = true;
 
-   template< typename row_t >
-      requires( std::same_as< row_t, row > || std::same_as< row_t, table_row > )
-   static auto from( const row_t& input ) -> example::row_sum
+   template< typename Row >
+      requires( std::same_as< Row, row > || std::same_as< Row, table_row > )
+   static auto from( const Row& input ) -> example::row_sum
    {
       const auto [ first, second ] = input.template pair< int, std::optional< int > >();
       return { first + second.value_or( 0 ) };
@@ -279,8 +279,8 @@ struct tao::pq::result_traits< example::row_sum >
 template<>
 inline constexpr bool tao::pq::is_aggregate< example::user > = true;
 
-template< typename T, typename id_type >
-inline constexpr bool tao::pq::is_aggregate< example::entry< T, id_type > > = true;
+template< typename T, typename Id >
+inline constexpr bool tao::pq::is_aggregate< example::entry< T, Id > > = true;
 
 namespace
 {

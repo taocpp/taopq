@@ -21,9 +21,9 @@ struct tao::pq::result_traits< std::pair< T, U > >
    static constexpr std::size_t size = internal::composite_result_size< T, U >;
    static constexpr bool self_contained = result_traits_self_contained< DT > && result_traits_self_contained< DU >;
 
-   template< internal::result_row row_t >
-      requires( internal::result_type_for< DT, row_t > && internal::result_type_for< DU, row_t > )
-   [[nodiscard]] static auto from( const row_t& row ) -> std::pair< T, U >
+   template< internal::result_row Row >
+      requires( internal::result_type_for< DT, Row > && internal::result_type_for< DU, Row > )
+   [[nodiscard]] static auto from( const Row& row ) -> std::pair< T, U >
    {
       return std::pair< T, U >( row.template get< DT >( 0 ), row.template get< DU >( result_traits_size< DT > ) );
    }

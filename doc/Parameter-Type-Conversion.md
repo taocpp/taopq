@@ -315,13 +315,13 @@ Temporary ranges and [views into the current COPY row](Bulk-Transfer.md#typed-co
 For example, [`tao::pq::as_array( reader.iter< std::string_view >() )`](Bulk-Transfer.md#range-adaptors-and-copy-consumption) captures a single text column before each borrowed view expires.
 The function stores the complete array text without collecting the elements in an intermediate container.
 
-The result is a copyable, movable `tao::pq::array_parameter<array_oid>` that owns the text and retains no references to the input.
+The result is a copyable, movable `tao::pq::array_parameter<Type>` that owns the text and retains no references to the input.
 Use it in statements and typed COPY inserts. Its traits borrow the text during conversion. A dynamic parameter list copies the encoded text when binding.
 After moving from an array parameter, assign a new value before using it again.
 
-`array_oid` is the [array OID](#array-parameter-types) or `tao::pq::oid::invalid` for server inference.
+`Type` is the [array OID](#array-parameter-types) or `tao::pq::oid::invalid` for server inference.
 An empty range produces an empty array. A disengaged optional element produces a NULL element.
-To send SQL NULL for the whole array, use a disengaged `std::optional<tao::pq::array_parameter<array_oid>>`.
+To send SQL NULL for the whole array, use a disengaged `std::optional<tao::pq::array_parameter<Type>>`.
 
 * Each element must support single-column [array serialization](#array-and-copy-serialization). It need not support COPY individually.
   taoPQ uses the dereferenced element directly when possible. For a proxy value such as `std::vector<bool>::reference`, it can use an implicit conversion to the range's value type.
@@ -725,8 +725,8 @@ If a function inserts a typed COPY row, check the intended call instead of relyi
 #include <utility>
 #include <tao/pq.hpp>
 
-template< typename writer_t, typename... Ts >
-concept copy_insertable = requires( writer_t& writer, Ts&&... values ) {
+template< typename Writer, typename... Ts >
+concept copy_insertable = requires( Writer& writer, Ts&&... values ) {
    writer.insert( std::forward< Ts >( values )... );
 };
 

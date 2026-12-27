@@ -161,34 +161,34 @@ namespace
       TEST_ASSERT( tao::pq::internal::compare( result, data ) );
    }
 
-   template< typename exception_t >
+   template< typename Exception >
    void expect_exception( const auto& operation )
    {
       try {
          operation();
          TEST_FAILED;
       }
-      catch( const exception_t& e ) {
-         TEST_ASSERT( typeid( e ) == typeid( exception_t ) );
+      catch( const Exception& e ) {
+         TEST_ASSERT( typeid( e ) == typeid( Exception ) );
       }
    }
 
-   template< typename exception_t = std::logic_error >
+   template< typename Exception = std::logic_error >
    void check_rejected_io( tao::pq::large_object& object )
    {
       char byte = 'a';
-      expect_exception< exception_t >( [ & ] { std::ignore = object.read( &byte, 1 ); } );
-      expect_exception< exception_t >( [ & ] { std::ignore = object.read< std::string >( 1 ); } );
-      expect_exception< exception_t >( [ & ] { std::ignore = object.read< tao::pq::binary >( 1 ); } );
-      expect_exception< exception_t >( [ & ] { object.write( &byte, 1 ); } );
-      expect_exception< exception_t >( [ & ] { object.resize( 0 ); } );
-      expect_exception< exception_t >( [ & ] { std::ignore = object.seek( 0, std::ios::beg ); } );
-      expect_exception< exception_t >( [ & ] { std::ignore = object.tell(); } );
-      expect_exception< exception_t >( [ & ] { std::ignore = object.read( nullptr, 0 ); } );
-      expect_exception< exception_t >( [ & ] { std::ignore = object.read( std::span< unsigned char >{} ); } );
-      expect_exception< exception_t >( [ & ] { std::ignore = object.read< std::string >( 0 ); } );
-      expect_exception< exception_t >( [ & ] { std::ignore = object.read< tao::pq::binary >( 0 ); } );
-      expect_exception< exception_t >( [ & ] { object.write( nullptr, 0 ); } );
+      expect_exception< Exception >( [ & ] { std::ignore = object.read( &byte, 1 ); } );
+      expect_exception< Exception >( [ & ] { std::ignore = object.read< std::string >( 1 ); } );
+      expect_exception< Exception >( [ & ] { std::ignore = object.read< tao::pq::binary >( 1 ); } );
+      expect_exception< Exception >( [ & ] { object.write( &byte, 1 ); } );
+      expect_exception< Exception >( [ & ] { object.resize( 0 ); } );
+      expect_exception< Exception >( [ & ] { std::ignore = object.seek( 0, std::ios::beg ); } );
+      expect_exception< Exception >( [ & ] { std::ignore = object.tell(); } );
+      expect_exception< Exception >( [ & ] { std::ignore = object.read( nullptr, 0 ); } );
+      expect_exception< Exception >( [ & ] { std::ignore = object.read( std::span< unsigned char >{} ); } );
+      expect_exception< Exception >( [ & ] { std::ignore = object.read< std::string >( 0 ); } );
+      expect_exception< Exception >( [ & ] { std::ignore = object.read< tao::pq::binary >( 0 ); } );
+      expect_exception< Exception >( [ & ] { object.write( nullptr, 0 ); } );
    }
 
    void check_closed( tao::pq::large_object& object )
@@ -197,7 +197,7 @@ namespace
       check_rejected_io( object );
    }
 
-   template< typename exception_t >
+   template< typename Exception >
    void check_rejected( const std::shared_ptr< tao::pq::transaction >& tr )
    {
       using namespace tao::pq;
@@ -212,11 +212,11 @@ namespace
          logger->large_object.open.before = unexpected;
          conn->set_log_handler( logger );
       }
-      expect_exception< exception_t >( [ & ] { std::ignore = large_object::create( tr ); } );
-      expect_exception< exception_t >( [ & ] { large_object::remove( tr, oid::invalid ); } );
-      expect_exception< exception_t >( [ & ] { std::ignore = large_object::import_file( tr, "" ); } );
-      expect_exception< exception_t >( [ & ] { large_object::export_file( tr, oid::invalid, "" ); } );
-      expect_exception< exception_t >( [ & ] { const large_object object( tr, oid::invalid, std::ios::in ); } );
+      expect_exception< Exception >( [ & ] { std::ignore = large_object::create( tr ); } );
+      expect_exception< Exception >( [ & ] { large_object::remove( tr, oid::invalid ); } );
+      expect_exception< Exception >( [ & ] { std::ignore = large_object::import_file( tr, "" ); } );
+      expect_exception< Exception >( [ & ] { large_object::export_file( tr, oid::invalid, "" ); } );
+      expect_exception< Exception >( [ & ] { const large_object object( tr, oid::invalid, std::ios::in ); } );
       if( conn ) {
          conn->reset_log_handler();
       }

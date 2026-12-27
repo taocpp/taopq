@@ -49,36 +49,36 @@ namespace tao::pq
       concept character_pointer = std::same_as< T, const char* > || std::same_as< T, char* >;
 
       // Static metadata is available without a value, even when it is evaluated at runtime.
-      template< typename traits_t, std::size_t I >
-      concept has_static_type = requires { traits_t::template type< I >(); };
+      template< typename Traits, std::size_t I >
+      concept has_static_type = requires { Traits::template type< I >(); };
 
-      template< typename traits_t, std::size_t I >
-      concept has_static_value = requires { traits_t::template value< I >(); };
+      template< typename Traits, std::size_t I >
+      concept has_static_value = requires { Traits::template value< I >(); };
 
-      template< typename traits_t, std::size_t I >
-      concept has_static_length = requires { traits_t::template length< I >(); };
+      template< typename Traits, std::size_t I >
+      concept has_static_length = requires { Traits::template length< I >(); };
 
-      template< typename traits_t, std::size_t I >
-      concept has_static_format = requires { traits_t::template format< I >(); };
+      template< typename Traits, std::size_t I >
+      concept has_static_format = requires { Traits::template format< I >(); };
 
-      template< typename traits_t, std::size_t I >
-      concept has_element = requires( const traits_t& t, std::string& s ) {
+      template< typename Traits, std::size_t I >
+      concept has_element = requires( const Traits& t, std::string& s ) {
          { t.template element< I >( s ) } -> std::same_as< void >;
       };
 
-      template< typename traits_t, std::size_t I >
-      concept has_copy_to = requires( const traits_t& t, std::string& s ) {
+      template< typename Traits, std::size_t I >
+      concept has_copy_to = requires( const Traits& t, std::string& s ) {
          { t.template copy_to< I >( s ) } -> std::same_as< void >;
       };
 
-      template< typename traits_t, std::size_t I >
-      concept has_static_element = requires( std::string& s ) { traits_t::template element< I >( s ); };
+      template< typename Traits, std::size_t I >
+      concept has_static_element = requires( std::string& s ) { Traits::template element< I >( s ); };
 
-      template< typename traits_t, std::size_t I >
-      concept has_static_copy_to = requires( std::string& s ) { traits_t::template copy_to< I >( s ); };
+      template< typename Traits, std::size_t I >
+      concept has_static_copy_to = requires( std::string& s ) { Traits::template copy_to< I >( s ); };
 
-      template< typename traits_t, std::size_t I >
-      concept has_parameter_column = requires( const traits_t& t ) {
+      template< typename Traits, std::size_t I >
+      concept has_parameter_column = requires( const Traits& t ) {
          { t.template type< I >() } -> std::same_as< oid >;
          { t.template value< I >() } -> std::same_as< const char* >;
          { t.template length< I >() } -> std::same_as< int >;
@@ -91,10 +91,10 @@ namespace tao::pq
          return std::find( results.begin(), results.end(), false ) == results.end();
       }
 
-      template< typename traits_t, std::size_t... Is >
+      template< typename Traits, std::size_t... Is >
       consteval auto has_parameter_columns( std::index_sequence< Is... > ) -> bool
       {
-         return all_true( { has_parameter_column< traits_t, Is >... } );
+         return all_true( { has_parameter_column< Traits, Is >... } );
       }
 
    }  // namespace internal
@@ -382,14 +382,14 @@ namespace tao::pq
       }
    };
 
-   template< std::size_t extent >
-   struct parameter_traits< std::span< const std::byte, extent > >
+   template< std::size_t Extent >
+   struct parameter_traits< std::span< const std::byte, Extent > >
    {
    private:
       std::string m_v;
 
    public:
-      explicit parameter_traits( const std::span< const std::byte, extent > v )
+      explicit parameter_traits( const std::span< const std::byte, Extent > v )
          : m_v( internal::encode_bytea( v ) )
       {}
 
@@ -435,19 +435,19 @@ namespace tao::pq
       }
    };
 
-   template< std::size_t extent >
-   struct parameter_traits< std::span< std::byte, extent > >
-      : parameter_traits< std::span< const std::byte, extent > >
+   template< std::size_t Extent >
+   struct parameter_traits< std::span< std::byte, Extent > >
+      : parameter_traits< std::span< const std::byte, Extent > >
    {
-      using parameter_traits< std::span< const std::byte, extent > >::parameter_traits;
+      using parameter_traits< std::span< const std::byte, Extent > >::parameter_traits;
    };
 
-   template< typename allocator >
-   struct parameter_traits< std::vector< std::byte, allocator > >
+   template< typename Allocator >
+   struct parameter_traits< std::vector< std::byte, Allocator > >
       : parameter_traits< binary_view >
    {
       // Some allocator pointer types prevent vector-to-span conversion on libstdc++.
-      explicit parameter_traits( const std::vector< std::byte, allocator >& v )
+      explicit parameter_traits( const std::vector< std::byte, Allocator >& v )
          : parameter_traits< binary_view >( binary_view( v.data(), v.size() ) )
       {}
    };

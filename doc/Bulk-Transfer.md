@@ -58,7 +58,7 @@ Both the reader and writer detect binary COPY from PostgreSQL's initial response
 
 ## Writing Rows
 
-Pass the current transaction and the COPY statement to the writer. Each call to `insert()` serializes one row in the COPY column order. Pass one or more values directly to `insert()`. Dynamic `tao::pq::parameter< max_params >` objects are unsupported. Use `tao::pq::null` for SQL `NULL`.
+Pass the current transaction and the COPY statement to the writer. Each call to `insert()` serializes one row in the COPY column order. Pass one or more values directly to `insert()`. Dynamic `tao::pq::parameter< Max >` objects are unsupported. Use `tao::pq::null` for SQL `NULL`.
 
 Both writers require each argument to satisfy [`parameter_type_direct`](Parameter-Type-Conversion.md#checking-parameter-support) and support [COPY serialization](Parameter-Type-Conversion.md#array-and-copy-serialization) for every column.
 Missing support excludes the call at compile time. See [COPY and query parameters](#copy-and-query-parameters) for the distinction between row data and statement arguments.

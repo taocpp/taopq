@@ -16,13 +16,13 @@
 
 namespace
 {
-   template< typename exception_t >
+   template< typename Exception >
    void reject( const auto& operation )
    {
       try {
          operation();
       }
-      catch( const exception_t& ) {
+      catch( const Exception& ) {
          return;
       }
       TEST_FAILED;

@@ -39,8 +39,8 @@ namespace
       }
    }
 
-   template< typename pool_t >
-   concept can_get = requires( pool_t& pool ) { pool.get(); };
+   template< typename Pool >
+   concept can_get = requires( Pool& pool ) { pool.get(); };
 
    using pool_type = tao::pq::connection_pool;
    static_assert( std::is_final_v< pool_type > );
@@ -1300,14 +1300,14 @@ namespace
       TEST_ASSERT( snapshot.borrowed == 2 && snapshot.total() == 2 );
    }
 
-   template< typename pool_t >
-   concept can_attach = requires( std::shared_ptr< tao::pq::connection > c, std::shared_ptr< pool_t > pool ) {
-      pool_t::attach( c, pool );
+   template< typename Pool >
+   concept can_attach = requires( std::shared_ptr< tao::pq::connection > c, std::shared_ptr< Pool > pool ) {
+      Pool::attach( c, pool );
    };
 
-   template< typename pool_t >
+   template< typename Pool >
    concept can_detach = requires( std::shared_ptr< tao::pq::connection > c ) {
-      pool_t::detach( c );
+      Pool::detach( c );
    };
 
    static_assert( !can_attach< tao::pq::connection_pool > );

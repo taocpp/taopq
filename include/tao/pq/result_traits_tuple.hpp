@@ -51,15 +51,15 @@ struct tao::pq::result_traits< std::tuple< Ts... > >
    static constexpr std::size_t size = internal::composite_result_size< Ts... >;
    static constexpr bool self_contained = ( result_traits_self_contained< std::remove_cv_t< Ts > > && ... );
 
-   template< typename row_t, std::size_t... Ns >
-   [[nodiscard]] static auto from( const row_t& row, std::index_sequence< Ns... > /*unused*/ )
+   template< typename Row, std::size_t... Ns >
+   [[nodiscard]] static auto from( const Row& row, std::index_sequence< Ns... > /*unused*/ )
    {
       return std::tuple< Ts... >( row.template get< std::remove_cv_t< Ts > >( Ns )... );
    }
 
-   template< internal::result_row row_t >
-      requires( internal::result_type_for< std::remove_cv_t< Ts >, row_t > && ... )
-   [[nodiscard]] static auto from( const row_t& row ) -> std::tuple< Ts... >
+   template< internal::result_row Row >
+      requires( internal::result_type_for< std::remove_cv_t< Ts >, Row > && ... )
+   [[nodiscard]] static auto from( const Row& row ) -> std::tuple< Ts... >
    {
       return result_traits::from( row, internal::exclusive_scan_t< std::index_sequence< result_traits_size< std::remove_cv_t< Ts > >... > >() );
    }

@@ -26,7 +26,7 @@ namespace
    static_assert( std::derived_from< transaction_outcome_unknown, error > );
    static_assert( !std::derived_from< transaction_outcome_unknown, sql_error > );
 
-   template< typename cause_t >
+   template< typename Cause >
    void check_unknown( const std::shared_ptr< transaction >& tr, const std::shared_ptr< tao::pq::log >& logger = std::make_shared< tao::pq::log >() )
    {
       const auto conn = tr->connection();
@@ -52,8 +52,8 @@ namespace
             std::rethrow_if_nested( e );
             TEST_FAILED;
          }
-         catch( const cause_t& nested ) {
-            if constexpr( std::derived_from< cause_t, sql_error > ) {
+         catch( const Cause& nested ) {
+            if constexpr( std::derived_from< Cause, sql_error > ) {
                TEST_ASSERT( std::string_view( nested.location().file_name() ).ends_with( "transaction.cpp" ) );
                TEST_ASSERT( nested.location().line() != e.location().line() );
                TEST_ASSERT( nested.diagnostics.message_primary == "commit failed" );
@@ -70,8 +70,8 @@ namespace
       try {
          std::rethrow_exception( cause );
       }
-      catch( const cause_t& logged ) {
-         if constexpr( std::derived_from< cause_t, sql_error > ) {
+      catch( const Cause& logged ) {
+         if constexpr( std::derived_from< Cause, sql_error > ) {
             TEST_ASSERT( logged.diagnostics.detail == logged.sqlstate );
          }
       }

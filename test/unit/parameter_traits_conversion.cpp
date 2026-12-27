@@ -161,27 +161,27 @@ namespace
    static_assert( std::same_as< decltype( tao::pq::to_taopq( example::late_overload{} ) ), int > );
    static_assert( check_argument< example::late_overload, calls{} >() );
 
-   template< template< typename > typename adapter >
+   template< template< typename > typename Adapter >
    consteval auto check_conversion_result() -> bool
    {
-      static_assert( !parameter_type< adapter< unsupported > > );
-      static_assert( !parameter_type< adapter< std::tuple< int, unsupported > > > );
-      static_assert( !parameter_type< adapter< example::rvalue_only > > );
-      static_assert( !parameter_type< adapter< tao::pq::parameter<> > > );
-      using invalid = adapter< const example::immovable& >;
+      static_assert( !parameter_type< Adapter< unsupported > > );
+      static_assert( !parameter_type< Adapter< std::tuple< int, unsupported > > > );
+      static_assert( !parameter_type< Adapter< example::rvalue_only > > );
+      static_assert( !parameter_type< Adapter< tao::pq::parameter<> > > );
+      using invalid = Adapter< const example::immovable& >;
       static_assert( !requires( const invalid& input ) { tao::pq::to_taopq( input ); } );
       static_assert( check_argument< invalid, calls{} >() );
       static_assert( !parameter_type< std::optional< invalid > > );
       static_assert( !parameter_type< std::tuple< int, invalid > > );
       static_assert( !parameter_type< std::vector< invalid > > );
-      static_assert( !parameter_type< adapter< const example::private_copy& > > );
-      static_assert( !parameter_type< adapter< const example::explicit_copy& > > );
-      static_assert( parameter_type< adapter< const std::string& > > );
-      static_assert( !noexcept( tao::pq::to_taopq( adapter< const std::string& >{} ) ) );
-      static_assert( parameter_type< adapter< example::move_only&& > > );
-      static_assert( noexcept( tao::pq::to_taopq( adapter< example::move_only&& >{} ) ) );
-      static_assert( parameter_type< adapter< example::immovable > > );
-      static_assert( noexcept( tao::pq::to_taopq( adapter< example::immovable >{} ) ) );
+      static_assert( !parameter_type< Adapter< const example::private_copy& > > );
+      static_assert( !parameter_type< Adapter< const example::explicit_copy& > > );
+      static_assert( parameter_type< Adapter< const std::string& > > );
+      static_assert( !noexcept( tao::pq::to_taopq( Adapter< const std::string& >{} ) ) );
+      static_assert( parameter_type< Adapter< example::move_only&& > > );
+      static_assert( noexcept( tao::pq::to_taopq( Adapter< example::move_only&& >{} ) ) );
+      static_assert( parameter_type< Adapter< example::immovable > > );
+      static_assert( noexcept( tao::pq::to_taopq( Adapter< example::immovable >{} ) ) );
       return true;
    }
 
@@ -272,10 +272,10 @@ namespace
       check_invalid_text( view_parameter{ std::string( "a\0b", 3 ) } );
    }
 
-   template< template< typename > typename reference >
+   template< template< typename > typename Reference >
    void check_reference()
    {
-      using input = reference< const std::string >;
+      using input = Reference< const std::string >;
       using traits = parameter_traits< input >;
       static_assert( std::same_as< typename traits::result_t, std::string > );
       static_assert( check_text_traits< input, oid::invalid, true >() );
@@ -286,33 +286,33 @@ namespace
       check_element( snapshot, R"("NULL")" );
 
       // Array references are checked before decay. The resulting pointer still borrows.
-      static_assert( !parameter_type< reference< const char[] > > );
-      static_assert( !parameter_type< reference< volatile char[ 4 ] > > );
+      static_assert( !parameter_type< Reference< const char[] > > );
+      static_assert( !parameter_type< Reference< volatile char[ 4 ] > > );
       const char valid[] = "NULL";
-      static_assert( std::same_as< decltype( tao::pq::to_taopq( reference{ valid } ) ), const char* > );
-      static_assert( !noexcept( tao::pq::to_taopq( reference{ valid } ) ) );
-      check_encoding( reference{ valid }, literal_null, R"("NULL")" );
+      static_assert( std::same_as< decltype( tao::pq::to_taopq( Reference{ valid } ) ), const char* > );
+      static_assert( !noexcept( tao::pq::to_taopq( Reference{ valid } ) ) );
+      check_encoding( Reference{ valid }, literal_null, R"("NULL")" );
 
-      using buffer = reference< char[ 8 ] >;
+      using buffer = Reference< char[ 8 ] >;
       static_assert( std::same_as< typename parameter_traits< buffer >::result_t, char* > );
       static_assert( check_text_traits< buffer, oid::invalid, false >() );
       char value[ 8 ] = "NULL";
       TEST_ASSERT( parameter_traits< buffer >( buffer{ value } ).template value< 0 >() == value );
       check_encoding( buffer{ value }, literal_null, R"("NULL")" );
-      check_invalid_text( reference< const char[ 8 ] >{ value } );
+      check_invalid_text( Reference< const char[ 8 ] >{ value } );
       const char* missing = nullptr;
-      static_assert( noexcept( tao::pq::to_taopq( reference{ missing } ) ) );
-      check_encoding( reference{ missing }, untyped_null, "NULL" );
+      static_assert( noexcept( tao::pq::to_taopq( Reference{ missing } ) ) );
+      check_encoding( Reference{ missing }, untyped_null, "NULL" );
    }
 
-   template< template< typename > typename reference >
+   template< template< typename > typename Reference >
    void check_copy_failure()
    {
       throwing_copy original;
-      const reference< throwing_copy > ref{ original };
+      const Reference< throwing_copy > ref{ original };
       static_assert( noexcept( tao::pq::to_taopq( original ) ) );
       static_assert( !noexcept( tao::pq::to_taopq( ref ) ) );
-      static_assert( !noexcept( parameter_traits< reference< throwing_copy > >( ref ) ) );
+      static_assert( !noexcept( parameter_traits< Reference< throwing_copy > >( ref ) ) );
       tao::pq::parameter< 2 > params( 1 );
       try {
          params.bind( ref );

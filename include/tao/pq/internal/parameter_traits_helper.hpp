@@ -134,12 +134,12 @@ namespace tao::pq::internal
       }
    };
 
-   template< std::size_t buffer_size = 32 >
+   template< std::size_t Size = 32 >
    struct buffer_helper
    {
    protected:
       // Copies and moves include the unused tail of the buffer.
-      char m_buffer[ buffer_size ]{};
+      char m_buffer[ Size ]{};
 
    public:
       static constexpr std::size_t columns = 1;

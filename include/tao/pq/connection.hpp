@@ -203,14 +203,14 @@ namespace tao::pq
 
       static void check_retry_deadline( const std::optional< std::chrono::steady_clock::time_point >& deadline, bool replay = false );
 
-      template< typename source_t, typename F >
-      static auto retry_transaction_impl( const std::shared_ptr< source_t >& source, F& f, transaction_retry_options&& options )
+      template< typename Source, typename F >
+      static auto retry_transaction_impl( const std::shared_ptr< Source >& source, F& f, transaction_retry_options&& options )
       {
          const auto [ max_attempts, isolation, access, on_retry, deadline ] = std::move( options );
          if( max_attempts == 0 ) {
             throw std::invalid_argument( "max_attempts must be positive" );
          }
-         constexpr bool pooled = std::is_same_v< source_t, connection_pool >;
+         constexpr bool pooled = std::is_same_v< Source, connection_pool >;
          auto limit = deadline;
          if constexpr( !pooled ) {
             if( limit && source->m_deadline && *source->m_deadline < *limit ) {

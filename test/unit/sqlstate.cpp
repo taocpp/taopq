@@ -140,11 +140,11 @@ namespace
       }
    }
 
-   template< typename exception_t, typename base_t = sql_error >
+   template< typename Exception, typename Base = sql_error >
    void check_state( const std::string_view state )
    {
-      static_assert( std::derived_from< exception_t, base_t > );
-      check_dispatch( state, typeid( exception_t ) );
+      static_assert( std::derived_from< Exception, Base > );
+      check_dispatch( state, typeid( Exception ) );
    }
 
    void check_no_state( const auto& operation, const std::string_view message )

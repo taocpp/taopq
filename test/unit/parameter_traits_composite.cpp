@@ -76,8 +76,8 @@ namespace
    static_assert( check_argument< const std::optional< incomplete_copy >&, sql_only_calls, 2 >() );
    static_assert( check_argument< const std::pair< int, incomplete_copy >&, sql_only_calls, 3 >() );
 
-   template< bool supports_array, bool supports_copy >
-   using nested = std::tuple< int, std::pair< int, std::optional< example::number< supports_array, supports_copy > > > >;
+   template< bool Array, bool Copy >
+   using nested = std::tuple< int, std::pair< int, std::optional< example::number< Array, Copy > > > >;
 
    static_assert( check_argument< const nested< false, false >&, sql_only_calls, 3 >() );
    static_assert( check_argument< const nested< true, false >&, sql_only_calls, 3 >() );
@@ -86,18 +86,18 @@ namespace
 
    constexpr std::array numbers{ plain_text_column( "44" ), plain_text_column( "55" ) };
 
-   template< template< typename... > class product >
+   template< template< typename... > class Product >
    void check_construction()
    {
       // Converting just the integer can leave the traits borrowing a temporary copy of the string.
-      using text = product< std::string, long >;
-      using other = product< std::string, int >;
+      using text = Product< std::string, long >;
+      using other = Product< std::string, int >;
       static_assert( std::is_constructible_v< parameter_traits< text >, const text& > );
       static_assert( !std::is_constructible_v< parameter_traits< text >, const other& > );
       static_assert( !std::is_constructible_v< parameter_traits< text >, other&& > );
-      static_assert( !std::is_constructible_v< parameter_traits< product< int, int > >, product< double, int > > );
+      static_assert( !std::is_constructible_v< parameter_traits< Product< int, int > >, Product< double, int > > );
 
-      using input = product< int, optional_value >;
+      using input = Product< int, optional_value >;
       using traits = parameter_traits< input >;
       static_assert( check_argument< input&, all_calls, 2 >() );
       static_assert( check_argument< const input&, all_calls, 2 >() );
@@ -121,7 +121,7 @@ namespace
          TEST_ASSERT( e.what() == "negative value"sv );
       }
 
-      using rvalue = product< int, rvalue_only >;
+      using rvalue = Product< int, rvalue_only >;
       static_assert( check_argument< rvalue&, calls{} >() );
       static_assert( check_argument< const rvalue&, calls{} >() );
       static_assert( check_argument< rvalue&&, direct_calls, 2 >() );
@@ -129,12 +129,12 @@ namespace
       check_encoding( rvalue{ 44, rvalue_only{} }, std::array{ plain_text_column( "44" ), plain_text_column( "42" ) } );
    }
 
-   template< template< typename... > class product >
+   template< template< typename... > class Product >
    void check_access()
    {
       // The deleted rvalue constructor of the first component forces const access to both.
-      static_assert( check_argument< product< const_input, rvalue_only >, calls{} >() );
-      product< const_input, optional_value > v{ const_input{}, optional_value{ 55 } };
+      static_assert( check_argument< Product< const_input, rvalue_only >, calls{} >() );
+      Product< const_input, optional_value > v{ const_input{}, optional_value{ 55 } };
       constexpr std::array expected{ plain_text_column( "42" ), plain_text_column( "55" ) };
       check_encoding( v, expected );
       check_encoding( std::move( v ), expected );
@@ -142,18 +142,18 @@ namespace
 
       // Const on the wrapper leaves each reference's qualification intact.
       const_input x;
-      const product< const_input&, const const_input& > refs{ x, x };
+      const Product< const_input&, const const_input& > refs{ x, x };
       check_encoding( refs, std::array{ plain_text_column( "13" ), plain_text_column( "42" ) } );
    }
 
-   template< template< typename... > class product >
+   template< template< typename... > class Product >
    void check_buffers()
    {
       using buffers = std::array< char[ 4 ], 1 >;
       constexpr std::array expected{ plain_text_column( "42" ), plain_text_column( R"({"a"})" ) };
 
       // The buffer must not prevent forwarding a sibling that accepts rvalues.
-      using input = product< optional_value, buffers >;
+      using input = Product< optional_value, buffers >;
       static_assert( check_argument< input&&, all_calls, 2 >() );
       input v{ optional_value{ 42 }, buffers{ "a" } };
       check_encoding( v, expected );
@@ -163,7 +163,7 @@ namespace
       TEST_ASSERT( std::get< 0 >( v ).number == 0 );
 
       // A deleted rvalue constructor forces const access to the sibling only.
-      using fallback = product< const_input, buffers >;
+      using fallback = Product< const_input, buffers >;
       static_assert( check_argument< fallback&&, all_calls, 2 >() );
       fallback x{ const_input{}, buffers{ "a" } };
       check_encoding( x, expected );

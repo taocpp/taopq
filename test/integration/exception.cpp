@@ -15,15 +15,15 @@
 
 namespace
 {
-   template< typename exception_t = tao::pq::error >
+   template< typename Exception = tao::pq::error >
    void check_error( const std::string_view message, const auto& operation )
    {
       try {
          operation();
          TEST_FAILED;
       }
-      catch( const exception_t& e ) {
-         TEST_ASSERT( typeid( e ) == typeid( exception_t ) );
+      catch( const Exception& e ) {
+         TEST_ASSERT( typeid( e ) == typeid( Exception ) );
          TEST_ASSERT( !std::string_view( e.what() ).empty() );
          if( !message.empty() ) {
             TEST_ASSERT( e.what() == message );

@@ -32,8 +32,8 @@ namespace tao::pq::internal
 
    // decltype of an unparenthesized binding preserves reference members.
    // Keep the bit-field flag because the declared type loses the field width.
-   template< typename... members >
-   using aggregate_types = aggregate_members< ( members::bit_field || ... ), typename members::type... >;
+   template< typename... Members >
+   using aggregate_types = aggregate_members< ( Members::bit_field || ... ), typename Members::type... >;
 
    // Explicit Ts preserve ordinary references and copy bit-fields before
    // the tuple's forwarding constructor can try to bind references to them.
@@ -50,12 +50,12 @@ namespace tao::pq::internal
 
 #if ( __cpp_structured_bindings >= 202411L ) && ( __cplusplus >= 202400L )
 
-   template< bool types, typename T >
+   template< bool Types, typename T >
       requires( std::is_aggregate_v< T > && !std::is_empty_v< T > && !std::is_union_v< T > )
    constexpr auto decompose_aggregate( T& value ) noexcept
    {
       auto& [ ...values ] = value;
-      if constexpr( types ) {
+      if constexpr( Types ) {
          return aggregate_types< TAO_PQ_MEMBER_TYPE( values )... >{};
       }
       else {
@@ -102,56 +102,56 @@ namespace tao::pq::internal
    // Brace elision lets a built-in array consume multiple initializers.
    // Replace one initializer with {} to consume the whole member. The
    // number of remaining initializers tells us where the next member starts.
-   template< typename T, std::size_t before, std::size_t after >
+   template< typename T, std::size_t Before, std::size_t After >
    concept check_aggregate_member = []< std::size_t... L, std::size_t... R >( std::index_sequence< L... >, std::index_sequence< R... > ) {
       return requires { T{ indexed_convert_to_any< L >{}..., {}, indexed_convert_to_any< R >{}... }; };
-   }( std::make_index_sequence< before >(), std::make_index_sequence< after >() );
+   }( std::make_index_sequence< Before >(), std::make_index_sequence< After >() );
 
    // A required trailing member can make only one length valid. Search
    // in order, splitting the range to keep template depth logarithmic.
-   template< std::size_t first_index, std::size_t last_index, typename predicate >
-   consteval auto first_aggregate_match( predicate test ) -> std::size_t
+   template< std::size_t First, std::size_t Last, typename Test >
+   consteval auto first_aggregate_match( Test test ) -> std::size_t
    {
-      if constexpr( first_index == last_index ) {
-         return test.template operator()< first_index >() ? first_index : 0;
+      if constexpr( First == Last ) {
+         return test.template operator()< First >() ? First : 0;
       }
       else {
-         constexpr auto mid = first_index + ( last_index - first_index ) / 2;
-         constexpr auto found = first_aggregate_match< first_index, mid >( test );
+         constexpr auto mid = First + ( Last - First ) / 2;
+         constexpr auto found = first_aggregate_match< First, mid >( test );
          if constexpr( found != 0 ) {
             return found;
          }
          else {
-            return first_aggregate_match< mid + 1, last_index >( test );
+            return first_aggregate_match< mid + 1, Last >( test );
          }
       }
    }
 
-   template< typename T, std::size_t end, std::size_t I = 0, std::size_t count = 0 >
+   template< typename T, std::size_t End, std::size_t I = 0, std::size_t Count = 0 >
    consteval auto count_aggregate_members() -> std::size_t
    {
-      if constexpr( I == end ) {
-         return count;
+      if constexpr( I == End ) {
+         return Count;
       }
-      else if constexpr( count == 99 ) {
+      else if constexpr( Count == 99 ) {
          return 0;
       }
       else {
-         constexpr auto next = first_aggregate_match< I + 1, end >( []< std::size_t J > { return check_aggregate_member< T, I, end - J >; } );
+         constexpr auto next = first_aggregate_match< I + 1, End >( []< std::size_t J > { return check_aggregate_member< T, I, End - J >; } );
          // A reference or another member that cannot accept {} takes one slot.
-         return count_aggregate_members< T, end, next ? next : I + 1, count + 1 >();
+         return count_aggregate_members< T, End, next ? next : I + 1, Count + 1 >();
       }
    }
 
    // Parenthesized aggregate initialization does not elide braces. A single
    // explicit {} can therefore skip even a very large array between references.
-   template< typename T, std::size_t before, std::size_t after >
+   template< typename T, std::size_t Before, std::size_t After >
    concept complete_aggregate = []< std::size_t... L, std::size_t... R >( std::index_sequence< L... >, std::index_sequence< R... > ) {
       constexpr bool fits = requires { T( indexed_convert_to_any< L >{}..., {}, indexed_convert_to_any< R >{}... ); };
       constexpr bool more = requires { T( indexed_convert_to_any< L >{}..., {}, indexed_convert_to_any< R >{}..., {} ); };
       constexpr bool more_with_value = requires { T( indexed_convert_to_any< L >{}..., {}, indexed_convert_to_any< R >{}..., convert_to_any{} ); };
       return fits && !more && !more_with_value;
-   }( std::make_index_sequence< before >(), std::make_index_sequence< after >() );
+   }( std::make_index_sequence< Before >(), std::make_index_sequence< After >() );
 
    // Try one position per flat probe to avoid a quadratic search. Visit
    // (before, after) in order (0,1), (1,0), (0,2), (1,1), (2,0), ...
@@ -228,7 +228,7 @@ namespace tao::pq::internal
 #define TAO_PQ_TIE( T, U )                                                          \
    if constexpr( cnt == 10 * T + U ) {                                              \
       auto& [ TAO_PQ_MEMBERS( TAO_PQ_NAME, T, U ) ] = value;                        \
-      if constexpr( types ) {                                                       \
+      if constexpr( Types ) {                                                       \
          return aggregate_types< TAO_PQ_MEMBERS( TAO_PQ_MEMBER_TYPE, T, U ) >{};    \
       }                                                                             \
       else {                                                                        \
@@ -285,7 +285,7 @@ namespace tao::pq::internal
 #undef TAO_PQ_COUNT
 #undef TAO_PQ_EMPTY
 
-   template< bool types, typename T >
+   template< bool Types, typename T >
       requires( std::is_aggregate_v< T > && !std::is_empty_v< T > && !std::is_union_v< T > )
    constexpr auto decompose_aggregate( T& value ) noexcept
    {

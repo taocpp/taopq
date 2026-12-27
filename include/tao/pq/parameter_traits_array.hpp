@@ -62,25 +62,25 @@ namespace tao::pq
 
       // Match has_element's const lvalue and keep any temporaries borrowed
       // by the traits alive until serialization finishes.
-      template< typename traits_t >
-      void serialize_array_element( std::string& data, const traits_t& traits )
+      template< typename Traits >
+      void serialize_array_element( std::string& data, const Traits& traits )
       {
          traits.template element< 0 >( data );
       }
 
-      template< typename element_t, typename R >
+      template< typename Element, typename R >
       void to_array( std::string& data, R& range )
       {
-         using element = std::decay_t< element_t >;
+         using element = std::decay_t< Element >;
          using reference = std::ranges::range_reference_t< R >;
          // For recognized containers, preserve the declared scalar type even
          // when iteration adds const to a bounded character buffer.
-         using key = array_parameter_key< std::conditional_t< pq::is_array_parameter< std::remove_cv_t< R > >, R, element_t > >;
+         using key = array_parameter_key< std::conditional_t< pq::is_array_parameter< std::remove_cv_t< R > >, R, Element > >;
          const auto append = [ & ]( auto&& value ) {
             if constexpr( pq::is_array_parameter< element > ) {
                internal::to_array< array_element_type< element > >( data, value );
             }
-            else if constexpr( std::is_bounded_array_v< element_t > || has_character_buffer< element > ) {
+            else if constexpr( std::is_bounded_array_v< Element > || has_character_buffer< element > ) {
                internal::serialize_array_element( data, parameter_traits< element >( value ) );
             }
             else {
@@ -98,7 +98,7 @@ namespace tao::pq
          do {
             // Traits may require the exact element type even when a proxy converts implicitly.
             if constexpr( !std::is_reference_v< reference > && !std::same_as< std::decay_t< reference >, element > ) {
-               append( static_cast< element_t >( *it ) );
+               append( static_cast< Element >( *it ) );
             }
             else {
                append( *it );
@@ -111,7 +111,7 @@ namespace tao::pq
 
    }  // namespace internal
 
-   template< oid array_oid >
+   template< oid Type >
    class array_parameter final
    {
       template< internal::array_range R >
@@ -136,18 +136,18 @@ namespace tao::pq
       return array_parameter< internal::array_parameter_oid< element > >( std::move( text ) );
    }
 
-   template< oid array_oid >
-   struct parameter_traits< array_parameter< array_oid > >
+   template< oid Type >
+   struct parameter_traits< array_parameter< Type > >
       : internal::char_pointer_helper
    {
-      explicit parameter_traits( const array_parameter< array_oid >& value ) noexcept
+      explicit parameter_traits( const array_parameter< Type >& value ) noexcept
          : internal::char_pointer_helper( value.m_text.c_str() )
       {}
 
       template< std::size_t I >
       [[nodiscard]] static constexpr auto type() noexcept -> oid
       {
-         return array_oid;
+         return Type;
       }
 
       template< std::size_t I >
