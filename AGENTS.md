@@ -33,21 +33,21 @@ order with evidence of the costs and benefits.
 - Question requirements first. Does the problem need solving? Does it
   belong in taoPQ? Look for requirements, features, state, dependencies
   and restrictions to remove before refining what remains.
-- Design for simplicity and efficiency from the outset. Justify the cost of
-  each additional requirement, guarantee, abstraction, check or special case.
-  Look for a design that eliminates the work before optimizing it.
-- Before promising new behavior, identify the use case it enables. Avoid
-  turning incidental handling of misuse into a public guarantee.
+- Identify a concrete use case for each feature, customization point,
+  guarantee, restriction and safeguard. Justify enforcement separately
+  from the rule it protects. Defer speculative functionality. Avoid
+  promising incidental behavior.
 - Separate requirements from assumptions, preferences and incidental
   behavior. Investigate discrepancies among requirements, documentation,
   tests and implementation.
 - Judge existing and proposed solutions by the same criteria on the same
   use cases. Require evidence that benefits justify costs and risks.
-- Choose the simplest satisfactory solution. Compare steps, state and
-  failure paths for callers and maintainers. Include complexity shifted
-  to client code, tests or documentation. Line counts alone prove little.
-- Prefer composing existing facilities when equally usable. Require concrete
-  use cases for features and customization points. Avoid speculative design.
+- Design for simplicity and efficiency from the outset. Choose the simplest
+  satisfactory solution. Consider removal, composing existing facilities
+  and relying on documented preconditions. Identify which work, state and
+  failure paths disappear and which move to callers. Count the marginal
+  cost to the API, implementation, tests, documentation and maintenance.
+  Line counts alone prove little.
 - Keep related logic, state and invariants together for local reasoning.
   Make control flow, dependencies, ordering and side effects clear.
 - Prefer direct code. Use abstractions to improve usability, isolate
@@ -195,16 +195,21 @@ order with evidence of the costs and benefits.
 
 ## Performance
 
-- Eliminate unnecessary work first. Compare algorithms and data structures
-  by the scans, allocations, copies and database round trips they require.
-  Minimize the cost of unused features.
-- Identify the objective and workload. Check typical and worst-case scaling
-  with input size and repetition, from connections to individual fields.
-- Assess complete operations, including costs shifted to callers, libpq,
-  the network or PostgreSQL. Consider latency, throughput, responsiveness,
-  contention, peak memory and retained resources.
-- Measure before adding complexity for performance. Distinguish expected
-  gains from measured effects on callers. Keep evidence to reassess
+- Eliminate unnecessary work first. For representative workloads, identify
+  who pays, how often and how costs scale in typical and worst cases.
+  Minimize costs to callers who never use the feature.
+- Assess compile time, runtime, peak and retained memory, and binary size
+  separately. Compare algorithms and data structures by scans, allocations,
+  copies and synchronization. Assess absolute costs and their share of
+  both taoPQ's work and the complete operation.
+- Separate client work, communication and PostgreSQL work. Scrutinize extra
+  commands and round trips independently. Account for contention and how
+  long callers hold connections, transactions, locks and snapshots.
+- Track time to submission, first useful result and completion alongside
+  throughput. Consider when buffered requests can reach the server. Overlap
+  independent work where practical without weakening failure guarantees.
+- Distinguish measurements, derived costs, estimates and unknowns. Measure
+  before adding complexity for performance. Keep evidence to reassess
   non-obvious optimizations.
 - Document complexity and resource guarantees callers can rely on. Specify
   what counts toward each bound and when it applies. Treat these guarantees
