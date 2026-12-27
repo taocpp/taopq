@@ -2,46 +2,96 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
-Depending on what type of [statement](Statement.md) was executed, you receive a [result](Result.md) containing a query result set.
-Those results then offer conversions to C++ data types through various methods, e.g. `tao::pq::row::as<T>()`.
-This chapter discusses the data types that are available by default and how to register your own custom data types when needed.
+Use [result and row operations](Result.md#synopsis) such as `row.as<T>()` to read PostgreSQL values as C++ types.
+This chapter covers [conversion errors](#conversion-errors), [built-in types](#fundamental-types) and [custom conversions](#custom-data-types).
 
 ## Conversion errors
 
-Built-in conversions throw [`tao::pq::conversion_error`](Error-Handling.md#result-errors) when a value cannot be represented by the requested type.
-This includes invalid boolean and character values, invalid numeric input, integer range errors, floating-point overflow or underflow to zero, malformed hexadecimal BYTEA values and invalid arrays.
-A nonzero floating-point result rounded to a subnormal value or the smallest normal value remains valid.
+Built-in conversions throw [`tao::pq::conversion_error`](Error-Handling.md#result-errors) when the requested type cannot represent a value.
+Examples include invalid boolean or character values, invalid numbers, integer range errors, [floating-point overflow or underflow to zero](#floating-point-results), malformed hexadecimal BYTEA values and invalid arrays.
+Reading SQL NULL through a direct conversion without `result_traits<T>::null()` also throws. Use [`std::optional<T>`](#stdoptional-t-) for nullable values. A malformed non-null value still throws.
 
-The same rules apply to ordinary query results and COPY rows. Reading SQL NULL through a direct conversion without a `result_traits<T>::null()` function throws `conversion_error`.
-Use `std::optional<T>` for nullable values. A malformed non-null value still throws.
+### Find the failing row
 
-Read `e.what()` to see what went wrong. This example shows a negative quantity that cannot be stored in an `unsigned int`.
+Keep the result in a named variable so you can inspect the original row without repeating the query.
+Use `e.diagnostics` to locate the field and `e.what()` to explain the failure.
 
-```text
-row 1, column 1 ('quantity'): cannot convert '-1' to unsigned int: unexpected minus sign
+This excerpt from `main()` assumes an open `connection` and an `order_id`. Each item has a non-null product code (`sku`) and an integer `quantity`.
+The application expects unsigned quantities. If a quantity is negative, the handler reads the product code from the same row.
+[Check for sensitive data](Error-Handling.md#reporting-errors) before sharing the output or logging it in production.
+
+```c++
+const auto rows = connection->execute(
+   "SELECT sku, quantity FROM order_items WHERE order_id = $1 ORDER BY sku", order_id );
+
+using item = std::pair< std::string, unsigned >;
+std::vector< item > items;
+try {
+   items = rows.vector< item >();
+}
+catch( const tao::pq::conversion_error& e ) {
+   const auto& d = e.diagnostics;
+   if( d.row && d.column == 1 ) {
+      std::cerr << "SKU " << rows.at( *d.row ).get< std::string_view >( 0 ) << ", ";
+   }
+   std::cerr << e.what() << '\n';
+   return EXIT_FAILURE;
+}
 ```
 
-Use `e.diagnostics` to locate the value in your code. In this example, `e.diagnostics.column` is `1` and `e.diagnostics.column_name` is `"quantity"`.
-The `tao::pq::conversion_diagnostics` aggregate is available from `<tao/pq/conversion_diagnostics.hpp>` and `<tao/pq.hpp>`.
-It owns its data. You can keep a copy after the result or COPY row expires.
+Positions start at zero. The test `if( d.row && d.column == 1 )` checks for a known row and the second column. It also works for row `0`.
+If the second item has SKU `B` and quantity `-1`, the handler can print the following message.
+
+```text
+SKU B, row 1, column 1 ('quantity'): cannot convert '-1' to unsigned int: unexpected minus sign
+```
+
+### Diagnostic fields
+
+`conversion_error::diagnostics` is a public member of type `tao::pq::conversion_diagnostics`.
+Include `<tao/pq/exception.hpp>` to catch the exception or `<tao/pq/conversion_diagnostics.hpp>` for the aggregate alone. Both are available from `<tao/pq.hpp>`.
+The exception owns its diagnostics and retains no result, COPY reader or connection.
+Copy `e.diagnostics` to keep the fields after the handler returns. Copying the fields or the exception can allocate and throw.
 
 | Member | Type | Meaning |
 | --- | --- | --- |
-| `row` | `std::optional<std::size_t>` | Zero-based row in the current result, which can be a single [streaming chunk](Transaction.md#streaming-query-results). |
+| `row` | `std::optional<std::size_t>` | Zero-based row in the current result. |
 | `column` | `std::optional<std::size_t>` | Zero-based column in the full row, even inside a slice or a nested aggregate. |
 | `column_name` | `std::optional<std::string>` | Column name as returned by the query, including any alias. |
 | `array_indices` | `std::vector<std::size_t>` | Zero-based input positions, outermost dimension first. Empty when no element is identified. |
 
-COPY supplies only the column number for a field. A direct call to `result_traits<T>::from(text)` leaves all three optional members empty.
-Both can still identify array elements. For example, the indices `{ 1, 0 }` identify the first element in the second subarray.
-PostgreSQL lower bounds and duplicate removal in a set do not affect these positions.
+Array positions follow input order regardless of PostgreSQL lower bounds or duplicate removal in a set.
+When reading nested vectors of integers, the parser reports as much of the position as it can identify.
 
-Numeric diagnostics distinguish invalid input, trailing characters and values outside the target type's range.
-Messages can include a preview of up to 64 input bytes. [Review diagnostics before sharing them](Error-Handling.md#reporting-errors).
-The wording and spelling of C++ types can vary. Use the exception type and the structured fields for error handling.
+* For `{{1,2},{bad,4}}`, `{ 1, 0 }` identifies `bad` in the second subarray.
+* For `{{1},{2,3}}`, `{ 1 }` identifies the subarray with the wrong length.
+* For `[oops]={1}`, `array_indices` is empty because parsing the bounds failed before the first element.
 
-Exceptions raised by your own `result_traits<T>` propagate unchanged, including when converting array elements.
-You can throw `tao::pq::conversion_error` or a subclass if you want callers to handle your errors together with built-in conversion failures.
+Only `what()` describes the reason for the failure. It can also include the target type and a preview of up to 64 input bytes.
+Numeric messages distinguish invalid input, trailing characters and values outside the target type's range.
+Wording and type names can vary. Use the exception type and structured fields for error handling.
+
+### After a conversion failure
+
+A result conversion can fail after a write succeeds. [Check the outcome before repeating a command](Error-Handling.md#retry-decisions).
+For built-in conversion failures, the available fields and recovery steps depend on the input. All four sources can report array indices.
+
+| Input | Field information | What you can still inspect |
+|---|---|---|
+| [Query result](Result.md#row-data-conversion) | Row, column and column name | A retained result still contains the original rows. You can try another conversion. |
+| [Streamed result](Transaction.md#streaming-query-results) | Row within this chunk, column and column name. In single-row mode the row is always `0`. | Inspect the retained result. Finish the pending response before reusing the connection. |
+| [Text COPY](Bulk-Transfer.md#recovering-from-read-errors) | Column number only | Inspect `reader.row()` before the next read, drain or cancellation. Follow the [blocking](Bulk-Transfer.md#finishing-a-transfer) or [nonblocking](Nonblocking-COPY.md#reading-without-waiting) reader's completion rules. |
+| Direct call to `result_traits<T>::from(text)` | All three optional members are empty | Inspect the original input if you kept it. |
+
+### Errors in custom conversions
+
+Prefer a typed [`from_taopq()`](#from_taopq) argument when a built-in conversion already does what you need.
+For example, with `from_taopq(int)`, taoPQ parses the integer before calling your function. If parsing fails, the exception includes the available field and array positions.
+If your code calls `result_traits<int>::from(text)` itself, the exception carries no positions from the surrounding field or array.
+
+Exceptions thrown by your own `result_traits<T>` or `from_taopq()` propagate unchanged.
+You can throw `tao::pq::conversion_error` or a subclass to use the same handlers as built-in conversions.
+taoPQ preserves any diagnostics you supply and leaves missing fields empty.
 
 ## Fundamental Types
 
@@ -106,6 +156,7 @@ taoPQ performs no catalog lookup. You can pass the returned value directly as an
 
 Conversions to `float`, `double` and `long double` use a decimal point regardless of the application's locale.
 The precision and range guarantees assume the default rounding mode (round to nearest). taoPQ leaves the rounding mode unchanged.
+Overflow and underflow to zero throw `tao::pq::conversion_error`. A nonzero value rounded to a subnormal value or the smallest normal value remains valid.
 Only a minus sign may precede the value. The exponent accepts either sign. Examples include `-1.25`, `.5`, `1.`, `1e+2` and `1e-2`.
 The parser preserves negative zero. It accepts `inf`, `-inf`, `infinity`, `-infinity`, `nan` and `-nan` case-insensitively.
 NaN payload syntax such as `nan()` or `nan(123)` throws `tao::pq::conversion_error`.
@@ -412,6 +463,7 @@ public:
 ```
 
 taoPQ converts the columns to the function’s argument types before calling `from_taopq()`.
+This preserves [field and array positions](#errors-in-custom-conversions) if a built-in argument conversion fails.
 The method must return the registered type and take at least one argument.
 Each argument consumes the columns of its result type, including a single argument that itself uses a row conversion.
 Converted arguments are temporaries. You can receive them by value, by const reference or by rvalue reference.

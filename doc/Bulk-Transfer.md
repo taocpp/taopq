@@ -356,7 +356,7 @@ Failed access does not advance the reader or change the buffered data.
 
 Blocking and nonblocking text COPY readers follow the same rules as [ordinary result fields](Result.md#fields).
 `row.get(column)` and `field.get()` return a non-null pointer to the decoded, zero-terminated text or throw `tao::pq::conversion_error` for SQL NULL.
-The error reports the zero-based column in the full COPY row, even when you access it through a slice.
+[`e.diagnostics.column`](Result-Type-Conversion.md#diagnostic-fields) gives the zero-based column in the full COPY row, even when you access it through a slice.
 
 | Field | `is_null()` | `size()` | `view()` |
 |---|---|---|---|
@@ -390,7 +390,7 @@ When you catch an exception while the reader is still alive, the next step depen
 | Failure | Reader state and recovery |
 |---|---|
 | Malformed text row (`tao::pq::result_error`) | The reader discards the failed row. You can read the next row or cancel the transfer. |
-| Field conversion (`tao::pq::conversion_error`) | The parsed row remains available. Inspect it with `row()` or try another conversion before advancing. |
+| Field conversion ([`tao::pq::conversion_error`](Result-Type-Conversion.md#after-a-conversion-failure)) | The parsed row remains available. Use the reported column to inspect the field in `reader.row()` or try another conversion before advancing. |
 | Typed access to binary COPY (`std::logic_error`) | The binary stream is unchanged. Continue with [raw reads](#reading-binary-copy-data). |
 | PostgreSQL reports an error at the end of COPY | The reader releases its transaction guard. Roll back an aborted transaction or savepoint before continuing. |
 | Invalid [COPY completion tag](#finishing-a-transfer) (`tao::pq::result_error`) | The reader is finished and has released its transaction guard. The connection remains usable after the complete response has been consumed. |

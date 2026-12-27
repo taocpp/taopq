@@ -48,7 +48,9 @@ catch( const std::exception& e ) {
 }
 ```
 
-Use the exception type, [SQLSTATE](#sqlstate) and [structured diagnostics](#structured-diagnostics) to decide how to respond. The wording of `what()` can vary by server and language.
+Use the exception type to decide how to respond. The wording of `what()` can vary.
+For `conversion_error`, inspect the [field and array positions](Result-Type-Conversion.md#diagnostic-fields).
+For `sql_error`, inspect the [SQLSTATE](#sqlstate) and [SQL diagnostics](#structured-diagnostics).
 
 ## C++ source locations
 
@@ -108,7 +110,8 @@ Allocation failures such as `std::bad_alloc` normally propagate unchanged. Clean
 
 ## Application exceptions
 
-Exceptions from parameter and result conversions propagate unchanged. This includes custom traits, `to_taopq()`, `from_taopq()` and COPY serialization.
+Exceptions thrown by application code during parameter conversion, result conversion or COPY serialization propagate unchanged. This includes custom traits, `to_taopq()` and `from_taopq()`.
+See [errors in custom conversions](Result-Type-Conversion.md#errors-in-custom-conversions) for the difference between a failed argument conversion and an exception from your function.
 A failure while binding parameters occurs before the statement is sent. A result conversion can fail after the statement has taken effect.
 
 | Callback or operation | If it throws |
@@ -145,15 +148,16 @@ Exhaustion of the connection's savepoint identifiers also throws `tao::pq::error
 `tao::pq::result_error` derives from `tao::pq::error`. It covers a mismatch between the returned rows or columns and the requested C++ type.
 The [explicit result assertions](Result.md#explicit-result-assertions) throw the same exception when the returned row count, column count or affected row count differs from the expected count.
 If the statement reports no affected row count, `expect_rows_affected()` throws `std::logic_error` just like `rows_affected()`.
-It also reports malformed [text COPY rows](Bulk-Transfer.md#reading-rows), including invalid escape sequences and unexpected field counts.
+`result_error` also reports malformed [text COPY rows](Bulk-Transfer.md#reading-rows), including invalid escape sequences and unexpected field counts.
 An unexpected command tag or invalid row count on [COPY completion](Bulk-Transfer.md#finishing-a-transfer) raises `result_error` in `table_writer::commit()`, the final read or `table_reader::cancel()` when COPY completed before cancellation.
-Its subclass `tao::pq::conversion_error` covers failures to convert individual values, including array elements and COPY fields.
-Its `diagnostics` member holds the available [field and array positions](Result-Type-Conversion.md#conversion-errors) in a `tao::pq::conversion_diagnostics` object.
-The message from `what()` explains the failure and can include a preview of the value. [Check for sensitive data before sharing it](#reporting-errors).
+
+`tao::pq::conversion_error` derives from `result_error` and covers failures to convert individual values, including array elements and COPY fields.
+Use its [`diagnostics` member](Result-Type-Conversion.md#diagnostic-fields) to [find the failing row](Result-Type-Conversion.md#find-the-failing-row).
 Constructing `conversion_error` with a message and an optional source location leaves the diagnostics empty. Changing the fields does not update the message.
 For [COPY recovery](Bulk-Transfer.md#recovering-from-read-errors), a failed field conversion leaves the parsed row available for inspection. A malformed text row is discarded.
-Catch the subclass first if you handle these failures differently.
-For example, a function returning an integer ID can report the failure and preserve the original exception.
+
+Catch `conversion_error` first if you handle these failures differently.
+This excerpt assumes the function returns an integer ID and handles reporting for its caller. The message can include a preview of the value. [Check for sensitive data before sharing it](#reporting-errors).
 
 ```c++
 try {
@@ -325,7 +329,7 @@ The table assumes an ordinary SQL error with a complete response and successful 
 | Failure | State and next step |
 |---|---|
 | Parameter conversion before submission | The statement was never sent. Correct the input. |
-| Conversion of a returned result | The command has already run. Inspect the result or handle the conversion failure without repeating the command. Finish any remaining stream. |
+| [Conversion of a returned result](Result-Type-Conversion.md#after-a-conversion-failure) | The command has already run. Inspect the retained result without repeating the command. Finish any remaining stream. |
 | SQL error in autocommit | The statement failed. After consuming its response you can send another command. |
 | SQL error in a database transaction | Roll back the transaction. If a savepoint contains the error, roll back that savepoint to recover the parent. |
 | Rejected top-level commit or `commit_rolled_back` | The transaction has ended without committing. Handle the rejection or earlier SQL error. No further rollback is needed. |

@@ -39,7 +39,7 @@ const auto value = rows.optional< int >();                  // Throws result_err
 
 Commands without a result set have zero columns, so `optional<int>()` and `vector<int>()` both throw. Use `rows_affected()` when the command reports an affected row count.
 
-An empty result and a row containing SQL NULL are different. For example, `result::optional<int>()` throws `tao::pq::conversion_error` for one row containing NULL.
+An empty result and a row containing SQL NULL are different. For example, `result::optional<int>()` throws [`tao::pq::conversion_error`](Result-Type-Conversion.md#conversion-errors) for one row containing NULL.
 Use `result::as<std::optional<int>>()` for exactly one row with a nullable integer.
 If the row and its value can both be absent, see [composing optional results](Result-Type-Conversion.md#composing-optional-results).
 
@@ -266,6 +266,7 @@ The [optional result requirements](Result-Type-Conversion.md#optional-result-req
 
 `row.as<T>()` converts the entire row or slice. `row.get<T>(column)` starts at the given column and reads as many columns as `T` consumes.
 The [conversion traits](Result-Type-Conversion.md#checking-conversion-support) determine which types you can read.
+If a built-in value conversion fails, [`conversion_error::diagnostics`](Result-Type-Conversion.md#diagnostic-fields) identifies the column in the full row, even for a slice.
 
 `row.optional<T>()`, `row.pair<T, U>()` and `row.tuple<Ts...>()` require the corresponding optional, pair or tuple to be a valid result type.
 The same applies to field optionals, result pairs and tuples, and the tuple produced by [multi-argument iteration](#typed-iteration).
@@ -417,7 +418,7 @@ Each type can consume multiple columns. For example, if `user` consumes the firs
 The view checks the total column count **when you call `iter()`**, even for an empty result. A mismatch throws `tao::pq::result_error`.
 Creating the view, advancing its iterators and asking for its size perform no value conversions.
 Dereferencing or indexing converts just that row. Repeating the access repeats the conversion.
-A bad value can throw `tao::pq::conversion_error` at that point. Exceptions from custom conversions propagate unchanged. The result remains available after either failure.
+A bad value can throw [`tao::pq::conversion_error`](Result-Type-Conversion.md#find-the-failing-row) at that point. Exceptions from custom conversions propagate unchanged. The result remains available after either failure.
 
 The returned `std::views::transform` view is a sized, common, random-access range and supports const iteration.
 If you only need the ten highest IDs, let PostgreSQL sort and limit the result before transferring rows.

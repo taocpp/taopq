@@ -225,8 +225,8 @@ Use [`internal::check_column()` and `internal::check_slice()`](../include/tao/pq
 Check the offset before subtracting it from the available width to avoid unsigned overflow. Keep the zero-width slice check first.
 
 [`internal::convert_field<T>()`](../include/tao/pq/result_traits.hpp) reads nullable text for traits with `null()`. Otherwise it calls the source's `get()` to preserve the source-specific NULL diagnostic.
-Pass a named `const char*` variable to `result_traits<T>::from()` in both paths and when [converting array elements](../include/tao/pq/result_traits_array.hpp).
-The `result_type_direct` concept checks a pointer lvalue. Passing `get()` or `c_str()` directly can select a different overload.
+For non-null text, use [`internal::result_parser::convert<T>()`](#result-conversion-diagnostics). It passes a named `const char*` variable to custom `result_traits<T>::from()` overloads.
+The `result_type_direct` concept checks a pointer lvalue. Passing `get()` or `c_str()` directly to a custom `from()` can select a different overload.
 For direct conversions, require a callable `null()` to return exactly `T` so fields, array elements and wrappers receive the same type.
 Check for a direct `from()` independently of `null()` so an invalid return type cannot silently select a row overload.
 
@@ -244,6 +244,25 @@ Single-type iteration converts directly to `T`, which can be immovable.
 
 Keep `table_row::conversion_guard` active across the entire direct or composite conversion, including callbacks in `from()` and `null()`.
 The guard borrows the reader's busy flag and restores its previous value even on exceptions. A nested field conversion must leave the outer conversion protected.
+
+### Result conversion diagnostics
+
+Keep the [original field and array positions](Result-Type-Conversion.md#diagnostic-fields) until the public exception is ready.
+[`convert_field<T>()`](../include/tao/pq/result_traits.hpp) takes the lightweight row view by value. A custom array element converter can reassign the caller's view before a later element fails.
+The copy preserves the original row and slice offset. It still borrows the result or COPY buffer.
+
+Use `internal::result_parser::convert<T>()` for nested direct conversions in fields, wrappers and [array elements](../include/tao/pq/result_traits_array.hpp).
+For direct traits that inherit `internal::builtin_result<T>`, the dispatcher calls the private `parse()` function.
+The base provides the public `from()` entry point. Declare `self_contained` separately according to what the returned value borrows.
+The [array parser](../include/tao/pq/result_traits_array.hpp) checks `uses_builtin_result` before moving text directly into `std::optional<std::string>` so it still calls a [custom specialization](../test/integration/traits.cpp).
+
+Built-in parsers throw [`internal::conversion_failure`](../include/tao/pq/internal/conversion.hpp) at the failure site.
+Each array level appends the input index as the exception unwinds. `convert_field<T>()` adds the full column index and, for query results, the row index and column name.
+[`conversion_failure::raise()`](../src/lib/pq/result_traits.cpp) restores the outermost-first index order and throws `conversion_error` with the original source location.
+Calling the public `from()` directly completes this process without any surrounding field information.
+
+Catch only the internal failure when adding positions. A [custom conversion](Result-Type-Conversion.md#errors-in-custom-conversions) can throw its own `conversion_error` or call a public `from()`.
+The [result integration test](../test/integration/result.cpp) checks that those exceptions propagate unchanged.
 
 ## Collecting rows into containers
 

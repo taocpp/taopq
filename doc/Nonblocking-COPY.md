@@ -83,6 +83,7 @@ The last row can precede completion. Continue reading until the terminal result 
 Use `row()`, `fields()`, `has_row()` and `parse_row()` as with the synchronous reader.
 Raw reads support CSV and binary COPY. For binary COPY, `try_get_row()` and parsing a buffered chunk with `parse_row()` throw `std::logic_error` without consuming data. Typed reads require the [default text format](Bulk-Transfer.md#copy-format-and-encoding).
 Malformed text discards the affected row. A field conversion failure leaves the row available.
+Use the [conversion diagnostics](Result-Type-Conversion.md#diagnostic-fields) to inspect the failing field in `reader.row()` before reading or draining again.
 
 Rows, fields, spans and raw bytes borrow the transfer's storage. Moving the reader between calls preserves them.
 The next read or drain invalidates them even if it returns pending. Destroying or overwriting the owning reader also invalidates them.

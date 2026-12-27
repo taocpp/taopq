@@ -30,6 +30,8 @@ Transitive includes can change between releases. Headers under `tao/pq/internal/
 | Complete API | `<tao/pq.hpp>` |
 | Connections and transactions | `<tao/pq/connection.hpp>`, `<tao/pq/transaction.hpp>` |
 | Results, rows and fields | `<tao/pq/result.hpp>`, `<tao/pq/row.hpp>`, `<tao/pq/field.hpp>` |
+| [Exception types](Error-Handling.md#choosing-an-exception-handler) and their diagnostic members | `<tao/pq/exception.hpp>` |
+| [Conversion](Result-Type-Conversion.md#diagnostic-fields) or [SQL](Error-Handling.md#structured-diagnostics) diagnostic aggregates alone | `<tao/pq/conversion_diagnostics.hpp>` or `<tao/pq/sql_diagnostics.hpp>` |
 | COPY readers, rows and fields | `<tao/pq/table_reader.hpp>`, `<tao/pq/table_row.hpp>`, `<tao/pq/table_field.hpp>` |
 | Conversion customization | `<tao/pq/parameter_traits.hpp>`, `<tao/pq/result_traits.hpp>`, `<tao/pq/bind.hpp>` |
 | Calendar and clock conversions | `<tao/pq/chrono.hpp>` |

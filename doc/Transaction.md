@@ -381,6 +381,8 @@ while( true ) {
 }
 ```
 
+If a built-in conversion fails, [`e.diagnostics.row`](Result-Type-Conversion.md#after-a-conversion-failure) counts from zero within the current result. It is always `0` in single-row mode.
+
 **Stopping before the final empty result leaves the response pending.** To reuse the connection after an early exit or a conversion failure, keep `tr` alive.
 For this query, continue calling `tr->get_result()` until it returns the final empty result. Discard any remaining rows without converting them, then release `tr`.
 Draining the response can block and a late server error can still propagate.

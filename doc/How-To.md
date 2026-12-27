@@ -36,7 +36,8 @@ For named fields, check [case and quoting](Result.md#basics). For a struct, [reg
 
 - **A duplicate should leave the existing row unchanged.** Use [a targeted `ON CONFLICT` clause](Getting-Started.md#ignoring-a-duplicate).
 - **One statement can fail inside a transaction.** [Create a savepoint first](Getting-Started.md#recover-from-an-expected-error). Catch the expected error and explicitly roll back the child before continuing through its parent.
-- **An operation throws.** [Choose the handler](Error-Handling.md#choosing-an-exception-handler). Inspect [diagnostics](Error-Handling.md#structured-diagnostics) and [what remains usable](Error-Handling.md#recovery-examples).
+- **A result conversion fails.** Use `conversion_error::diagnostics` to [find the failing row](Result-Type-Conversion.md#find-the-failing-row) without repeating the query. Check [what you can still inspect](Result-Type-Conversion.md#after-a-conversion-failure).
+- **An operation throws.** [Choose the handler](Error-Handling.md#choosing-an-exception-handler) and check [what remains usable](Error-Handling.md#recovery). For a server error, inspect the [SQL diagnostics](Error-Handling.md#structured-diagnostics).
 - **Commit fails or the session closes.** [Determine the transaction outcome](Error-Handling.md#transaction-outcomes). Reconcile an unknown outcome before repeating a write.
 - **A serialization failure or deadlock occurs.** [Check replay safety](Transaction.md#failure-and-replay-rules) before using [transaction retries](Transaction.md#retrying-transactions).
 - **A request runs too long.** [Choose a server or client limit](Timeouts.md#choosing-a-timeout). To stop pending work, [request cancellation](Cancellation.md) and consume the original response.
