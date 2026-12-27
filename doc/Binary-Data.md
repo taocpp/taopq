@@ -13,10 +13,7 @@ Use `BYTEA` for arbitrary byte sequences, including embedded NULs and invalid UT
 
 ## C++ Binary Data
 
-The individual bytes are represented by [`std::byte`➚](https://en.cppreference.com/w/cpp/types/byte).
-As no single C++ data type suits all cases for binary data, we support several options.
-
-We mostly represent binary data with `tao::pq::binary` and `tao::pq::binary_view`.
+taoPQ represents individual bytes with [`std::byte`➚](https://en.cppreference.com/w/cpp/types/byte).
 `tao::pq::binary` owns its bytes in a `std::vector<std::byte>`. `tao::pq::binary_view` is a read-only `std::span<const std::byte>`.
 
 ## Binary parameters
@@ -92,7 +89,6 @@ Exceptions from range accessors propagate to the caller. Copying can also throw 
 ## Receiving Binary Data
 
 Read a `bytea` result as an owning `tao::pq::binary`. Decoding the text representation requires separate storage.
-In some cases, alternatives are offered, e.g. you may provide a buffer that the data is written to.
 
 ---
 

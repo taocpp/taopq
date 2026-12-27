@@ -186,7 +186,7 @@ All rows share the same column metadata.
 The lookup borrows the name only for the call. Unquoted names fold to lower case. Include double quotes in the lookup string to preserve case.
 [Invalid text](Statement.md#text-arguments) throws `std::invalid_argument`. A missing column throws `std::out_of_range`.
 
-**A returned name might need quoting for lookup.** These [tested lookups](../test/integration/row.cpp) select different columns.
+**A returned name might need quoting for lookup.** These lookups select different columns.
 
 ```c++
 const auto rows = connection->execute( R"(SELECT $1 AS a, $2 AS B, $3 AS "C", $4 AS "A")", 1, 2, 3, 4 );
@@ -258,7 +258,7 @@ const auto name = rows[ 0 ][ 0 ].view();  // Borrows three bytes from rows.
 `field::as<T>() const` returns `T`. It requires a [query result conversion](Result-Type-Conversion.md#checking-conversion-support) that consumes one column.
 Examples include `std::string`, `int` and borrowed `const char*`.
 `field.optional<T>()` calls `field.as<std::optional<T>>()`. It requires a valid optional conversion for this source and **both `T` and `std::optional<T>` must consume one column**.
-A custom optional that consumes two columns can work on a row while the field overload is unavailable. See the [compile-time checks](../test/unit/result_type.cpp).
+A custom optional that consumes two columns can work on a row while the field overload is unavailable.
 
 The [optional result requirements](Result-Type-Conversion.md#optional-result-requirements) apply to both fields and rows.
 

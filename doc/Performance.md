@@ -20,7 +20,6 @@ When a statement is executed repeatedly with different parameters, [prepared sta
 
 * The server can reuse parse analysis. PostgreSQL can reuse a generic plan or plan an execution using its parameter values. See [PostgreSQL's `PREPARE` documentation➚](https://www.postgresql.org/docs/current/sql-prepare.html).
 * Each execution sends the prepared statement name and parameter values, so the SQL text only needs to be sent when preparing the statement.
-* The statement text lives in a single place, which also makes it easier to fix performance regressions without touching the call sites.
 
 ```c++
 const auto insert_user = conn->prepare( "insert_user", "INSERT INTO users ( name, age ) VALUES ( $1, $2 )" );
@@ -63,7 +62,9 @@ When many independent requests can be sent without waiting for each response, a 
 
 ## Type Conversion
 
-The [parameter](Parameter-Type-Conversion.md) and [result](Result-Type-Conversion.md) conversion traits convert between C++ types and SQL types at the call sites. [Aggregate support](Aggregate-Support.md) lets the traits handle field-by-field conversion for registered C++ aggregates.
+Use [`rows.iter<T>()`](Result.md#typed-iteration) to convert only the rows you access. Reading the same row again repeats the conversion.
+If you need every value several times, [`rows.vector<T>()`](Result.md#container-conversions) converts each row once and stores the values in a separate vector.
+Both operate on rows already in memory. To limit the number of rows per result, use [streaming](Transaction.md#streaming-query-results).
 
 ---
 

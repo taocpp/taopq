@@ -476,8 +476,8 @@ Marking alone triggers no notification.
 
 ### Pool statistics
 
-Use `statistics()` to read all counts together. The returned `tao::pq::connection_pool_statistics` is an independent snapshot taken under the pool mutex.
-You can also call it from an initialization, validation or logging callback.
+`statistics()` returns a `tao::pq::connection_pool_statistics` value. This independent snapshot captures all counts at the same instant.
+You can call `statistics()` from an initialization, validation or logging callback.
 
 ```c++
 const auto stats = pool->statistics();
@@ -496,18 +496,18 @@ Each connection or pending creation occupies exactly one slot in the snapshot.
 | `processing` | Existing connections removed from the idle list for checkout or cleanup, or being returned by their last owner. This includes reset, reinitialization and discarding these connections. |
 
 `total()` adds the four counts. It measures the pool's current commitments. A pending creation counts even before PostgreSQL has accepted a connection.
-A checkout reserves a slot in the same critical section in which it finds the idle list empty.
+A checkout reserves a new slot in `creating` only when no connection is idle and the total limit allows it.
 The pool releases that slot on failure or transfers it to `borrowed` on success.
 Returning a connection moves its slot from `borrowed` to `processing` until the pool stores or discards it.
 A connection marked for discard still counts toward the total until disposal finishes.
 
-The snapshot does not reserve anything for the caller. Counts may change as soon as the call returns.
-The pool checks the total limit and reserves a new slot together under the same mutex.
+Concurrent checkouts and `add_connection()` calls cannot exceed `max_connections`.
+Reading the counts reserves no capacity. Another caller can take the last slot before your next checkout.
 
 ### Idle connection ages
 
 Use `snapshot()` when a maintenance decision depends on both pool counts and the ages of idle connections.
-It copies the statistics and the [creation timestamp](Connection.md#connection-age) of each idle connection under the same lock.
+The snapshot includes the [creation timestamp](Connection.md#connection-age) of each connection that was idle when the pool recorded the counts.
 The resulting `tao::pq::connection_pool_snapshot` owns its data and remains valid after the pool changes or is destroyed.
 
 For example, with a lifetime of 60 minutes and a replacement lead time of five minutes, count connections that will reach the limit within five minutes or have already reached it.

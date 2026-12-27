@@ -199,7 +199,9 @@ The oldest queued group takes precedence over the open group. A row or chunk lea
 ### Connection pool checkout
 
 Synchronous and nonblocking checkout share [`connection_pool::checkout_state`](../src/lib/pq/connection_pool.cpp).
-It keeps the pool alive, snapshots the checkout settings before reserving capacity and owns one reservation. The reservation updates the [pool counters](Connection-Pool.md#pool-statistics) under the mutex. Run I/O and callbacks outside that lock.
+It keeps the pool alive, snapshots the checkout settings before reserving capacity and owns one reservation.
+Check the idle list, enforce the total limit and reserve the slot in one critical section so concurrent checkouts cannot claim the same capacity.
+Update the [pool counters](Connection-Pool.md#pool-statistics) under the pool mutex. Run I/O and callbacks outside that lock.
 
 | Phase | Ownership and accounting |
 | --- | --- |
@@ -501,7 +503,7 @@ The guard borrows a flag from the connection, COPY reader or COPY writer for the
 Run the unit test and the PostgreSQL integration tests together with
 
 ```sh
-ctest --preset dev -R '^(recursion_guard|notifications|table_reader|table_writer)$'
+ctest --preset dev -R '^(recursion_guard|callback_reentrancy|notifications|table_reader|table_writer)$'
 ```
 
 The [writer tests](../test/integration/table_writer.cpp) exercise recursive calls during conversion, serialization, chunked writes and cleanup.

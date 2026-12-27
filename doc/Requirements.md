@@ -4,29 +4,22 @@
 
 ## Operating System Support
 
-* We support:
-  * [Windows➚](https://en.wikipedia.org/wiki/Microsoft_Windows).
-  * [macOS➚](https://en.wikipedia.org/wiki/MacOS).
-  * [Linux➚](https://en.wikipedia.org/wiki/Linux).
-* Other systems might work.
-
+taoPQ supports Windows, macOS and Linux.
 Building taoPQ from source requires CMake 3.25 or newer.
 
 ## Compiler Support
 
-* We support:
-  * [Visual Studio➚](https://en.wikipedia.org/wiki/Microsoft_Visual_Studio) version 2022 or newer.
-  * [Xcode➚](https://en.wikipedia.org/wiki/Xcode) version 15 or newer.
-  * [GCC➚](https://gcc.gnu.org/) version 13 or newer.
-  * [Clang➚](https://clang.llvm.org/) version 16 or newer.
-* Other compilers might work.
+* Visual Studio 2022 or newer
+* Xcode 15 or newer
+* GCC 13 or newer
+* Clang 16 or newer
 
 On macOS, GCC with libstdc++ can lose nested exceptions. Inspecting the cause with `std::rethrow_if_nested()` can then terminate the process.
 See [GCC on macOS](Installation.md#gcc-on-macos) before building taoPQ or an application that uses it.
 
 ## Language Requirements
 
-* We require [C++23➚](https://en.wikipedia.org/wiki/C%2B%2B23) or newer.
+* We require C++23 or newer.
 * We require exception support. The `-fno-exceptions` option is not supported.
 * We require RTTI support. The `-fno-rtti` option is not supported.
 

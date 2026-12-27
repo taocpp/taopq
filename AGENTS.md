@@ -206,6 +206,10 @@ allowing justified trade-offs and avoiding disproportionate costs.
 - Orient readers, teach through tutorials, solve tasks in how-to guides and
   explain design choices. Separate migration and contributor guidance from
   current usage.
+- Write each section for its intended audience. Keep information that helps
+  readers make decisions, perform tasks or diagnose problems. Put maintenance
+  rationale and verification procedures in contributor documentation.
+  Omit details that serve neither audience.
 - Describe current behavior and its rationale in documentation and code
   comments. Avoid narrating implementation history. Keep comparisons with
   earlier taoPQ versions in the [migration guide](doc/Migration.md).

@@ -9,7 +9,7 @@ The first two characters select a class derived from `sql_error`. An unlisted co
 An unknown class selects `sql_error`. The original code remains in `sqlstate`. Catch a specific condition before its class.
 For example, `unique_violation` (`23505`) derives from `integrity_constraint_violation`, which catches other class `23` errors too.
 
-See [tested mappings](../test/unit/sqlstate.cpp), [diagnostics](Error-Handling.md#structured-diagnostics) and [recovery](Error-Handling.md#recovery).
+See [diagnostics](Error-Handling.md#structured-diagnostics) and [recovery](Error-Handling.md#recovery).
 
 ## Classes
 

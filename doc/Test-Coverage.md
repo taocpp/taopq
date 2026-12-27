@@ -44,7 +44,7 @@ This separates the initial result from the end of its response without sleeps. O
 The test calls `is_busy()` to parse the end of a response before retrieving the saved result and verifies that competing commands leave it intact.
 For explicit transactions it substitutes a native response to force the split, then checks synchronous and nonblocking rollback, savepoint recovery and reuse of the same pooled session.
 It also covers streaming, pipelines, COPY rejection, callback lifetimes and explicit closure.
-Its portable event-loop test models one-shot registration with fresh `PQsocketPoll()` waits and a ten-second deadline per operation. It reads a 2 MiB result, single rows, chunks, a pipeline and over 4 MiB of COPY data.
+Its portable event-loop test models one-shot registration with fresh `PQsocketPoll()` waits and a deadline per operation. It covers large results, single rows, chunks, pipelines and COPY.
 A budget of one result or COPY row forces continuations independently of packet boundaries. The test checks registration cleanup on success and SQL failure. It does not exercise a platform-specific edge-triggered backend.
 The `pipeline_mode` and `nonblocking` tests check that a completed single-row or chunked stream prevents pipeline entry until a regular query clears the mode. They verify that the first pipelined query then returns all rows in one result.
 They also check pipeline ownership, premature sync consumption, consecutive markers, streaming, skipped commands and interleaved blocking and nonblocking reads.
@@ -56,7 +56,7 @@ Run all three related targets with `ctest --preset dev -R '^multiplexed' -V`.
 The `multiplexed_poll` unit test uses simulated registrations to check changing descriptors and events, hangup delivery, descriptor reuse and deadline expiry without a server.
 The integration test uses up to four sessions, including a synchronous observer that holds advisory locks and checks `pg_locks`. It forbids synchronous waits on the connections driven by the loop.
 It drives pool checkout, cancellation dispatch and unrelated queries while a query is blocked. It expires a waiting operation between streamed rows and checks that a peer continues after another backend is terminated.
-An 8 MiB COPY insertion exercises backpressure alongside a chunked query and a short query. The test releases the locks only after the short query completes and the stream makes progress.
+A large COPY insertion exercises backpressure alongside a chunked query and a short query. The test releases the locks only after the short query completes and the stream makes progress.
 It checks transaction recovery, connection reuse and pool capacity without sleep-based timing assertions.
 
 ## Transport, deadlines and recovery
@@ -130,14 +130,17 @@ It also substitutes an extra result for the terminating null after a late error 
 
 The `table_writer` test checks COPY startup for both directions, typed column counts, raw binary round trips and the final row count.
 It counts accepted payload bytes between completed flushes across typed and raw writes, including a split escape sequence.
-The `copy_stream` integration test rejects synchronous waits and uses advisory locks on a second session to force backpressure during an 8 MiB write, cancellation during a read and a delayed final response.
+
+The [`copy_stream` integration test](../test/integration/copy_stream.cpp) rejects synchronous waits and uses advisory locks on a second session to force backpressure during a large write, cancellation during a read and a delayed final response.
 It checks that moves preserve borrowed reader views and pending writer data, that overwriting an unfinished handle abandons its transfer and that callbacks cannot advance the reader during conversion.
 It checks that failed parameter conversion during synchronous and nonblocking COPY startup restores the current savepoint for both readers and writers.
 For both writer APIs it checks abort after a trigger raises SQLSTATE `57014` and after a cancellation handle interrupts a blocked insert.
 It observes the advisory lock wait in `pg_locks` before dispatch and waits for it to disappear before aborting. The blocking session holds the lock throughout.
 The test checks the logged result, rollback and connection reuse. It also checks automatic synchronous abort and propagation of invalid input during nonblocking abort.
-The same test round-trips over 2 MiB of raw COPY data in 64 KiB insertions that split fields and rows. It discards raw chunks in batches of eight and verifies connection reuse after both successful completion and a late division-by-zero error.
+It round-trips raw COPY data across writes that split fields and rows.
+When discarding raw chunks in batches, it verifies connection reuse after successful completion and after a late division-by-zero error.
 It terminates its own blocked test backend in one case to verify connection loss during completion.
+
 The `copy_parser` unit test covers COPY command tags, including malformed and overflowing counts.
 The `table_writer` and `table_reader` tests substitute a successful `DELETE` response for the final COPY result.
 They check rejection on commit, abort, read completion, cancellation and automatic draining, including cleanup logging and connection reuse.

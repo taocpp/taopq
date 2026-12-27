@@ -105,7 +105,24 @@ This includes [string parameters](Parameter-Type-Conversion.md#string-parameters
 [Byte vectors and spans](Binary-Data.md#binary-parameters) also use text format. Their values contain the complete hexadecimal representation, including the `\x` prefix.
 Custom binary-format values use exactly `lengths[i]` bytes and may contain embedded zeros or lack a terminator.
 
-The [logging example](../test/integration/log.cpp) quotes text-format values and reports only byte counts for binary-format values.
+This callback logs each parameter's position and format or NULL status. It omits the SQL text and parameter values.
+
+```cpp
+auto log = std::make_shared< tao::pq::log >();
+log->connection.send_query.before = []( const tao::pq::connection&, const char*, int n, const Oid[],
+                                        const char* const values[], const int[], const int formats[] ) {
+   for( int i = 0; i < n; ++i ) {
+      std::clog << '$' << ( i + 1 ) << ' ';
+      if( values[ i ] == nullptr ) {
+         std::clog << "NULL\n";
+      }
+      else {
+         std::clog << ( formats[ i ] == 0 ? "text\n" : "binary\n" );
+      }
+   }
+};
+connection->set_log_handler( std::move( log ) );
+```
 
 ## Server Notice Logging
 
