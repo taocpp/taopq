@@ -63,7 +63,7 @@ For named fields, check [case and quoting](Result.md#basics). For a struct, [reg
 | Limit the number of rows held at once | [Stream rows or chunks](Transaction.md#streaming-query-results). To stop early or run other commands between batches, [use a cursor](Transaction.md#postgresql-cursors). |
 | Queue independent commands | [Enter a pipeline](Pipeline.md), then [handle errors and markers](Pipeline.md#consuming-synchronization-markers). |
 | Load or extract a table | Check the [COPY format](Bulk-Transfer.md#copy-format-and-encoding). [Write](Bulk-Transfer.md#writing-rows) or [read](Bulk-Transfer.md#reading-rows), then [finish](Bulk-Transfer.md#finishing-a-transfer). |
-| Transfer binary data | [Bind a byte buffer](Binary-Data.md) for a single value, [handle a binary COPY stream](Bulk-Transfer.md#reading-binary-copy-data) or [open a large object](Large-Object.md#opening-an-existing-large-object) for seekable access. |
+| Transfer binary data | [Bind a byte buffer](Binary-Data.md#binary-parameters), [send bytes without hexadecimal encoding](Binary-Data.md#binary-wire-format), [handle a binary COPY stream](Bulk-Transfer.md#reading-binary-copy-data) or [open a large object](Large-Object.md#opening-an-existing-large-object) for seekable access. |
 | Run an event loop | [Drive one request](Event-Loop.md), [multiplex sockets](Event-Loop.md#multiple-concurrent-operations) or [process COPY in batches](Nonblocking-COPY.md#reading-in-batches). |
 
 ## Observe a session

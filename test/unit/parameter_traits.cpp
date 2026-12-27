@@ -22,6 +22,7 @@
 #include <tao/pq/is_array.hpp>
 #include <tao/pq/parameter_traits.hpp>
 #include <tao/pq/parameter_traits_array.hpp>
+#include <tao/pq/parameter_traits_optional.hpp>
 #include <tao/pq/result_traits.hpp>
 
 namespace
@@ -317,6 +318,31 @@ namespace
       check_column< 0 >( owned, payload );
       check_element( owned, payload.copy );
    }
+
+   void check_binary_parameter()
+   {
+      using tao::pq::binary;
+      using tao::pq::binary_parameter;
+      using tao::pq::binary_view;
+      using traits = parameter_traits< binary_parameter >;
+      static_assert( std::is_constructible_v< binary_parameter, const binary& > );
+      static_assert( std::is_constructible_v< binary_parameter, std::span< std::byte, 3 > > );
+      static_assert( !std::is_convertible_v< binary_view, binary_parameter > );
+      static_assert( !std::is_constructible_v< binary_parameter, binary > );
+      static_assert( !std::is_constructible_v< binary_parameter, std::vector< int >& > );
+      static_assert( !std::is_constructible_v< binary_parameter, volatile char ( & )[ 3 ] > );
+      static_assert( check_scalar_serialization< binary_parameter, false, false >() );
+      static_assert( check_single_component< std::optional, binary_parameter >() );
+      static_assert( !traits::self_contained );
+      static_assert( traits::type< 0 >() == oid::bytea && traits::format< 0 >() == 1 );
+
+      const char bytes[] = { 'a', '\0', 'b' };
+      const traits borrowed{ binary_parameter( bytes ) };
+      TEST_ASSERT( borrowed.value< 0 >() == bytes );
+      check_column< 0 >( borrowed, mixed_columns[ 0 ] );
+      check_encoding( binary_parameter( binary_view{} ), std::array{ column{ oid::bytea, 1, 0, "", {} } } );
+      check_encoding( std::optional< binary_parameter >{}, std::array{ column{ oid::bytea, 1, 0, {}, {} } } );
+   }
 }  // namespace
 
 auto main() -> int
@@ -346,4 +372,5 @@ auto main() -> int
    check_storage( std::string( 4096, 'a' ) );
    check_oid();
    check_binary();
+   check_binary_parameter();
 }

@@ -118,7 +118,8 @@ You must keep [parameter lists supplied to the statement](Statement.md#dynamic-p
 For a non-null value, `formats[i] == 0` indicates a zero-terminated text string. Ignore `lengths[i]` in this case.
 This includes [string parameters](Parameter-Type-Conversion.md#string-parameters) supplied as character arrays, `char*`, `const char*`, `std::string` or `std::string_view`.
 [Byte vectors and spans](Binary-Data.md#binary-parameters) also use text format. Their values contain the complete hexadecimal representation, including the `\x` prefix.
-Custom binary-format values use exactly `lengths[i]` bytes and may contain embedded zeros or lack a terminator.
+[`binary_parameter`](Binary-Data.md#binary-wire-format) and custom binary-format values use `formats[i] == 1`.
+Read exactly `lengths[i]` bytes. The data can contain embedded zeros or lack a terminator.
 
 This callback logs each parameter's position and format or NULL status. It omits the SQL text and parameter values.
 

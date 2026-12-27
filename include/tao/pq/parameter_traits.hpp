@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <initializer_list>
 #include <limits>
+#include <ranges>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -379,6 +380,53 @@ namespace tao::pq
       void copy_to( std::string& data ) const
       {
          internal::table_writer_append( data, m_v );
+      }
+   };
+
+   class binary_parameter final
+   {
+      friend struct parameter_traits< binary_parameter >;
+
+      binary_view m_bytes;
+
+   public:
+      template< internal::binary_range R >
+         requires std::ranges::borrowed_range< R >
+      explicit binary_parameter( R&& value )
+         : m_bytes( pq::to_binary_view( value ) )
+      {}
+   };
+
+   template<>
+   struct parameter_traits< binary_parameter >
+      : internal::char_pointer_helper
+   {
+   private:
+      int m_length;
+
+   public:
+      explicit parameter_traits( const binary_parameter v )
+         // libpq interprets a null pointer as SQL NULL even when the length is zero.
+         : internal::char_pointer_helper( v.m_bytes.empty() ? "" : reinterpret_cast< const char* >( v.m_bytes.data() ) ),
+           m_length( internal::checked_parameter_length( v.m_bytes.size() ) )
+      {}
+
+      template< std::size_t I >
+      [[nodiscard]] static constexpr auto type() noexcept -> oid
+      {
+         return oid::bytea;
+      }
+
+      template< std::size_t I >
+      [[nodiscard]] constexpr auto length() const noexcept -> int
+      {
+         return m_length;
+      }
+
+      template< std::size_t I >
+      [[nodiscard]] static constexpr auto format() noexcept -> int
+      {
+         return 1;
       }
    };
 

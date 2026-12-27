@@ -895,7 +895,7 @@ namespace
       set_query_logging( *log, out );
       conn->set_log_handler( log );
 
-      const char* sql = "SELECT $1::text, $2::text, $3::bytea, $4::text, $5::bytea, $6::text";
+      const char* sql = "SELECT $1::text, $2::text, $3::bytea, $4::text, $5::bytea, $6::text, $7::bytea, $8::bytea";
       const auto parameter_query = conn->prepare( "log_parameters", sql );
       const char bytes[] = { 'a', '\0', 'b' };
       const char text[] = { 'x', 'y' };
@@ -908,7 +908,9 @@ namespace
                         tao::pq::to_binary_view( bytes ),
                         std::string_view( text, 2 ),
                         tao::pq::to_binary_view( bytes, 0 ),
-                        std::optional< std::string >() );
+                        std::optional< std::string >(),
+                        tao::pq::binary_parameter( bytes ),
+                        tao::pq::binary_parameter( tao::pq::binary_view{} ) );
          // clang-format on
          const auto output = out.str();
          TEST_ASSERT( output.starts_with( prefix ) );
@@ -917,7 +919,9 @@ namespace
                                         "  parameter[2]=\"\\\\x610062\"\n"
                                         "  parameter[3]=\"xy\"\n"
                                         "  parameter[4]=\"\\\\x\"\n"
-                                        "  parameter[5]=NULL\n" ) );
+                                        "  parameter[5]=NULL\n"
+                                        "  parameter[6]=<binary, 3 bytes>\n"
+                                        "  parameter[7]=<binary, 0 bytes>\n" ) );
       };
       check( sql, "send_query(" );
       check( parameter_query, "send_query_prepared(" );

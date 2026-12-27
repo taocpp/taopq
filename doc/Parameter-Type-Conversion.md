@@ -20,6 +20,7 @@ For generic code, [check parameter support](#checking-parameter-support) for the
 | [Text](#string-parameters) | `std::string`, `std::string_view`, `char*`, `const char*`, bounded character arrays including string literals |
 | [SQL NULL](#null) | `tao::pq::null` or a disengaged [`std::optional<T>`](#stdoptional-t-) |
 | [Binary data](Binary-Data.md#binary-parameters) | `std::vector<std::byte>` with any allocator, `std::span<std::byte>` or `std::span<const std::byte>` of any extent |
+| [Binary wire format](Binary-Data.md#binary-wire-format) | `tao::pq::binary_parameter` for a single `bytea` SQL parameter |
 | [Array](#array-parameter-types) | `std::array`, `std::list`, `std::set`, `std::span`, `std::unordered_set`, `std::vector` or [`as_array(range)`](#explicit-array-conversion). Byte vectors and byte spans bind as `bytea`. |
 | [Object identifier](#object-identifier-parameters) | `tao::pq::oid` |
 | [Date, time or interval](Chrono.md) | Supported `std::chrono` types |
@@ -122,7 +123,9 @@ A temporary string passed directly to `execute()` or `bind()` is safe.
 
 ## Parameter lengths
 
-libpq takes an `int` byte count for custom binary-format parameters.
+libpq takes an `int` byte count for binary-format parameters.
+Constructing the traits for [`binary_parameter`](Binary-Data.md#binary-wire-format) throws `std::length_error` if the raw byte count exceeds `INT_MAX`.
+
 taoPQ checks the byte count of character arrays, C strings, `std::string` and `std::string_view` before passing text to libpq.
 For character arrays and C strings, the count excludes the terminating NUL and any unused buffer capacity.
 If the count exceeds `INT_MAX`, taoPQ throws `std::length_error` before sending the statement.
@@ -208,7 +211,8 @@ const auto rows = connection->execute( "SELECT $1", ids );
 assert( rows.type( 0 ) == oid::oid_array );
 ```
 
-Arrays of binary values bind as `bytea[]`, and [chrono](Chrono.md) arrays use the corresponding date, time, timestamp or interval array type.
+Arrays of byte vectors or byte spans bind as `bytea[]`. The `binary_parameter` wrapper cannot serve as an array element.
+[Chrono](Chrono.md) arrays use the corresponding date, time, timestamp or interval array type.
 A singleton tuple preserves its element's type. For example, `std::vector<std::tuple<oid>>` binds as `oid[]` just like `std::vector<oid>`.
 Nested containers use the same OID for every dimension. The type comes from the scalar traits even for an empty array, an array of nulls or a disengaged `std::optional<std::vector<oid>>`.
 The last case sends a typed SQL NULL.

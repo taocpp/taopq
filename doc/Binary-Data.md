@@ -21,6 +21,7 @@ taoPQ represents individual bytes with [`std::byte`➚](https://en.cppreference.
 Pass a `tao::pq::binary` or `tao::pq::binary_view` to bind a PostgreSQL `bytea` value.
 You can also pass a byte vector with a custom allocator, such as `std::pmr::vector<std::byte>`, or a mutable or read-only byte span of any extent.
 An empty vector or span represents an empty value. Use `tao::pq::null` or a disengaged optional for SQL NULL.
+By default, taoPQ sends hexadecimal text. To skip hexadecimal encoding, use the [binary wire format](#binary-wire-format).
 
 ```c++
 const auto id = conn->prepare( "echo_bytes", "SELECT $1::bytea" );
@@ -36,6 +37,36 @@ For ordinary SQL, taoPQ supplies the `bytea` type, so `conn->execute( "SELECT $1
 For [prepared statements](Statement.md#prepared-statements), PostgreSQL establishes parameter types before it receives any values.
 Use `$1::bytea` when the prepared SQL supplies no other type information.
 Arrays and typed COPY escape the leading backslash for their respective input formats. [Raw COPY](Bulk-Transfer.md#writing-raw-data) sends the supplied bytes directly.
+
+### Binary wire format
+
+Use `tao::pq::binary_parameter(buffer)` from `<tao/pq/parameter_traits.hpp>` to send one `bytea` parameter in libpq's binary format.
+For an input of `n` bytes, the parameter payload is `n` bytes instead of `2 * n + 2`. Result conversion is unchanged.
+
+**For a prepared statement, you must ensure that the parameter type is `bytea`.**
+For ordinary SQL, taoPQ supplies the `bytea` OID. Prepared execution uses the type established at preparation, and taoPQ does not query or check it.
+A mismatch can silently change the value. For example, an `integer` parameter can interpret the four ASCII digits `1234` as the number `825373492`.
+
+Both calls below return `3`, counting the embedded zero.
+
+```c++
+const std::string input( "a\0b", 3 );
+const auto bytes = tao::pq::binary_parameter( input );
+const auto direct = conn->execute( "SELECT octet_length($1)", bytes ).as< int >();
+const auto id = conn->prepare( "byte_count", "SELECT octet_length($1::bytea)" );
+const auto prepared = conn->execute( id, bytes ).as< int >();
+```
+
+The explicit constructor accepts the same [ranges as `to_binary_view()`](#ranges-and-lifetimes), including temporary spans. It rejects temporary owning containers.
+For a [character array](#character-arrays), it includes the entire extent. For a pointer and a byte count, wrap `to_binary_view(ptr, count)`.
+An empty range sends a zero-length value. A disengaged `std::optional<tao::pq::binary_parameter>` sends SQL NULL.
+
+The wrapper, its copies and its parameter traits borrow the buffer. Keep the storage valid while using them.
+For direct execution, keep the bytes alive and unchanged through the call, including callbacks. After `send()` returns, you can reuse the buffer without waiting for results.
+Binding to a [dynamic list](Statement.md#dynamic-parameters) copies the raw bytes. This also applies when you pass the wrapper alongside a dynamic list in the same call.
+Conversion throws `std::length_error` if the byte count exceeds `INT_MAX`.
+
+Use unwrapped byte vectors or spans for array elements and typed COPY fields. The wrapper only supports SQL parameters.
 
 ## Passing Binary Data
 

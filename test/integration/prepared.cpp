@@ -237,6 +237,7 @@ namespace
 
    void check_binary_parameters( tao::pq::connection& conn )
    {
+      using tao::pq::binary_parameter;
       tao::pq::binary bytes;
       for( unsigned i = 0; i < 256; ++i ) {
          bytes.push_back( static_cast< std::byte >( i ) );
@@ -245,11 +246,22 @@ namespace
       const auto id = conn.prepare( "parse_bytea", sql );
       const tao::pq::binary_view view = bytes;
       const tao::pq::parameter params( view );
+      tao::pq::parameter<> raw;
+      {
+         auto source = bytes;
+         raw.bind( binary_parameter( source ) );
+         source.front() = std::byte{ 42 };
+      }
+      TEST_ASSERT( conn.execute( "SELECT $1", binary_parameter( bytes ) ).type( 0 ) == tao::pq::oid::bytea );
       const auto check = [ & ]( const auto& statement ) {
          TEST_ASSERT( conn.execute( statement, bytes ).template as< tao::pq::binary >() == bytes );
          TEST_ASSERT( conn.execute( statement, view ).template as< tao::pq::binary >() == bytes );
          TEST_ASSERT( conn.execute( statement, params ).template as< tao::pq::binary >() == bytes );
+         TEST_ASSERT( conn.execute( statement, binary_parameter( view ) ).template as< tao::pq::binary >() == bytes );
+         TEST_ASSERT( conn.execute( statement, raw ).template as< tao::pq::binary >() == bytes );
          using nullable = std::optional< tao::pq::binary >;
+         TEST_ASSERT( !conn.execute( statement, std::optional< binary_parameter >{} ).template as< nullable >() );
+         TEST_ASSERT( conn.execute( statement, binary_parameter( tao::pq::binary_view{} ) ).template as< nullable >() == tao::pq::binary{} );
          TEST_ASSERT( !conn.execute( statement, nullable{} ).template as< nullable >() );
          TEST_ASSERT( conn.execute( statement, nullable( bytes ) ).template as< tao::pq::binary >() == bytes );
          TEST_ASSERT( conn.execute( statement, tao::pq::binary_view{} ).template as< nullable >() == tao::pq::binary{} );
@@ -275,8 +287,10 @@ namespace
 
       const auto pipeline = conn.pipeline();
       pipeline->send( id, params );
+      pipeline->send( id, raw );
       pipeline->send( text, digits );
       pipeline->sync();
+      TEST_ASSERT( pipeline->get_result().as< tao::pq::binary >() == bytes );
       TEST_ASSERT( pipeline->get_result().as< tao::pq::binary >() == bytes );
       TEST_ASSERT( pipeline->get_result().as< std::string >() == "\\x31323334" );
       pipeline->consume_sync();

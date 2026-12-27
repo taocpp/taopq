@@ -422,7 +422,8 @@ connection->execute( "SELECT $1", params );  // Sends Tom.
 ```
 
 Capturing a view copies its data. You can transfer ownership of a large `std::string` by moving it into the list.
-[Binary parameters](Binary-Data.md#binary-parameters) always store an owned hexadecimal encoding, even when passed an rvalue byte vector.
+Binding [byte vectors and spans](Binary-Data.md#binary-parameters) stores an owned hexadecimal encoding, even when passed an rvalue byte vector.
+Binding a [`binary_parameter`](Binary-Data.md#binary-wire-format) copies the raw bytes.
 Dynamic parameters preserve the [SQL type and NULL behavior](Parameter-Type-Conversion.md#null) of the original conversion.
 For custom traits that borrow an implicit conversion temporary, see the [lifetime rules for direct and nested parameters](Parameter-Type-Conversion.md#taopqparameter_traits-t-).
 
@@ -466,6 +467,7 @@ Execution borrows the validated name directly from the identifier. If a move lea
 The identifier holds no connection or SQL text. Destroying it leaves the server-side statement intact.
 Execution resolves the name on the current connection, so the same identifier can refer to different statements in different sessions.
 After deallocation and preparation under the same name, an existing identifier refers to the new statement.
+When using [`binary_parameter`](Binary-Data.md#binary-wire-format), you must ensure that the corresponding parameter has type `bytea` on each session where you execute the statement.
 
 If another part of the application already prepared the statement, construct an identifier explicitly or use the opt-in `_prepared` literal.
 For example, a [pool initializer](Connection-Pool.md#initializing-new-connections) can prepare the same statement on every session.

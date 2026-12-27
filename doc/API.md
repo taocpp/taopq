@@ -68,6 +68,7 @@ For `oid` it returns the numeric libpq `Oid`. Use [`builtin_type_name`](Result.m
 | `null.hpp` | [`null`, `null_t`](Parameter-Type-Conversion.md#null), [NULL comparisons](Result.md#fields) |
 | `oid.hpp` | [`oid`, `builtin_type_name`, `builtin_array_type`, `builtin_element_type`](Result.md#postgresql-type-oids) |
 | `binary.hpp` | [`binary`, `binary_view`, `to_binary`, `to_binary_view`](Binary-Data.md) |
+| `parameter_traits.hpp` | [`binary_parameter`](Binary-Data.md#binary-wire-format) |
 | `chrono.hpp` | [Calendar, time point, time of day and duration conversions](Chrono.md) |
 | `bind.hpp` | [`bind<T>` and `to_taopq`](Parameter-Type-Conversion.md#binding-a-third-party-type), [`from_taopq`](Result-Type-Conversion.md#from_taopq) |
 | `parameter_traits.hpp` | [`parameter_traits`, `parameter_type_direct`, `columns`, `type`, `value`, `format`, `length`](Parameter-Type-Conversion.md#taopqparameter_traits-t-), [`element` and `copy_to`](Parameter-Type-Conversion.md#array-and-copy-serialization), [custom arguments](Parameter-Type-Conversion.md#to_taopq) |

@@ -199,6 +199,7 @@ Conversion throws `std::length_error` if the complete array text exceeds `INT_MA
 Earlier versions sent byte vectors and spans using libpq's binary format. An incompatible prepared statement could interpret the bytes as a binary integer or boolean.
 The new text representation prevents that interpretation. PostgreSQL still accepts the hexadecimal string for a prepared `text` parameter, and types such as `integer` and `boolean` reject it as invalid input.
 Check the [encoded size limit](Parameter-Type-Conversion.md#parameter-lengths) and review any [parameter logging](Logging.md#logging-query-parameters).
+If you need the binary wire format, use [`binary_parameter`](Binary-Data.md#binary-wire-format) and ensure that each corresponding prepared parameter has type `bytea`.
 
 For a temporary owning buffer, keep it in a named variable before taking a view or use `to_binary()` for an independent copy.
 For a custom buffer with only `data()` and `size()`, pass those arguments explicitly.
