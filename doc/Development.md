@@ -589,6 +589,21 @@ Other Linux jobs reuse the installed libpq if it is at least version 17.
 The remaining compiler jobs use PostgreSQL 19 on Ubuntu 24.04 and PostgreSQL 18 on Ubuntu 26.04.
 Sanitizers and coverage use PostgreSQL 18. The minimum-CMake job runs without a server.
 
+### Explicit text lengths in CI
+
+Most compiler jobs enable [explicit text lengths](Parameter-Type-Conversion.md#explicit-text-lengths) to exercise the undocumented libpq behavior across platforms.
+This includes Linux jobs pinned to each supported libpq major and jobs that pick up the runner's installed client.
+The [`text_input` integration test](Test-Coverage.md#allocation-and-binding) checks that ordinary and prepared queries respect the supplied length and retain text semantics.
+
+The following jobs keep the default path on each platform.
+
+* Linux with GCC 14 or Clang 20
+* macOS 15 with Apple Clang
+* Windows Server 2022 with MSVC
+
+ASan and UBSan enable explicit lengths. TSan, LSan and code coverage use the default path.
+The workflows set `TAOPQ_USE_EXPLICIT_TEXT_LENGTHS` at configure time. The CMake presets leave it off by default.
+
 ## Test an installation
 
 The standalone consumer project checks the installed CMake package, including version acceptance and rejection.

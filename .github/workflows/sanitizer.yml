@@ -46,7 +46,9 @@ jobs:
         packages: libclang-rt-dev
 
     - name: Configure CMake Project
-      run: cmake --preset ${{ matrix.preset }} -DTAOPQ_REPORT_VERSIONS=ON
+      run: |
+        cmake --preset ${{ matrix.preset }} -DTAOPQ_REPORT_VERSIONS=ON \
+          -DTAOPQ_USE_EXPLICIT_TEXT_LENGTHS=${{ (matrix.preset == 'asan' || matrix.preset == 'ubsan') && 'ON' || 'OFF' }}
 
     - name: Build project files
       run: cmake --build --preset ${{ matrix.preset }}

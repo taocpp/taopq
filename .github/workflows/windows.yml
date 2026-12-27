@@ -18,6 +18,7 @@ jobs:
       matrix:
         include:
           - runner: windows-2022
+            explicit_text_lengths: 'OFF'
             vs: 17
             compiler: cl
           - runner: windows-2025
@@ -73,6 +74,7 @@ jobs:
           (Get-Command -Name $env:CXX -CommandType Application | Select-Object -First 1).Path
         }
         cmake --preset ci `
+          "-DTAOPQ_USE_EXPLICIT_TEXT_LENGTHS=${{ matrix.explicit_text_lengths || 'ON' }}" `
           "-DCMAKE_CXX_COMPILER=$compiler" `
           "-DTAOPQ_PG_CONFIG=$env:ProgramFiles/PostgreSQL/$env:TAOPQ_TEST_LIBPQ_MAJOR/bin/pg_config.exe"
 

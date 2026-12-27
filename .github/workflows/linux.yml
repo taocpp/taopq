@@ -23,6 +23,7 @@ jobs:
             server: 15
           - runner: ubuntu-24.04
             compiler: g++-14
+            explicit_text_lengths: 'OFF'
             server: 19
           - runner: ubuntu-26.04
             compiler: g++-15
@@ -57,6 +58,7 @@ jobs:
             flags: -fms-extensions
           - runner: ubuntu-26.04
             compiler: clang++-20
+            explicit_text_lengths: 'OFF'
             server: 18
           - runner: ubuntu-26.04
             compiler: clang++-22
@@ -101,7 +103,10 @@ jobs:
         packages: ${{ matrix.packages }}
 
     - name: Configure CMake project
-      run: cmake --preset ci -DTAOPQ_TEST_HEADERS=${{ matrix.compiler == 'g++-13' && 'ON' || 'OFF' }}
+      run: |
+        cmake --preset ci \
+          -DTAOPQ_USE_EXPLICIT_TEXT_LENGTHS=${{ matrix.explicit_text_lengths || 'ON' }} \
+          -DTAOPQ_TEST_HEADERS=${{ matrix.compiler == 'g++-13' && 'ON' || 'OFF' }}
       env:
         CXXFLAGS: ${{ matrix.flags }}
 
