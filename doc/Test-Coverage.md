@@ -33,9 +33,10 @@ It exercises blocking and nonblocking dispatch, including checkout retention, ab
 It waits for the `PgSleep` wait event before dispatching cancellation and requires the server's default `track_activities = on` setting.
 
 The `callback_reentrancy` test attempts rollback from a send logger and checks that the insert stays in its original transaction.
-It exercises polling callback replacement, parameter conversion, cross-connection operations, and owner release during submission, pipeline operations and pool checkout.
-It drops the caller's parent and child handles from the savepoint and release callbacks and checks that automatic rollback of the parent runs in the correct order.
-Another session holds an advisory lock while a send logger releases the transaction. The test forbids synchronous polling and rollback SQL and checks abandonment, pool capacity and exception propagation during failed conversion.
+It exercises polling callback replacement, parameter conversion, cross-connection operations and pipeline synchronization through both the pipeline and the connection.
+It keeps a local transaction owner while parameter conversion resets another pointer and checks automatic rollback after `send()` and result retrieval.
+When a child owns the last reference to its parent transaction, the test checks automatic rollback after savepoint release.
+When a pipeline owns that reference, both `finish()` and destruction must abandon the transaction without polling or sending rollback SQL.
 
 ## Nonblocking I/O and pipelines
 
@@ -44,7 +45,7 @@ A deferred trigger flushes a notice and waits on an advisory lock held by anothe
 This separates the initial result from the end of its response without sleeps. One case calls `pg_terminate_backend()` on its own blocked test session to verify disconnect handling.
 The test calls `is_busy()` to parse the end of a response before retrieving the saved result and verifies that competing commands leave it intact.
 For explicit transactions it substitutes a native response to force the split, then checks synchronous and nonblocking rollback, savepoint recovery and reuse of the same pooled session.
-It also covers streaming, pipelines, COPY rejection, callback lifetimes and explicit closure.
+It also covers streaming, pipelines, COPY rejection, recursive calls during result retrieval and explicit closure.
 Its portable event-loop test models one-shot registration with fresh `PQsocketPoll()` waits and a deadline per operation. It covers large results, single rows, chunks, pipelines and COPY.
 A budget of one result or COPY row forces continuations independently of packet boundaries. The test checks registration cleanup on success and SQL failure. It does not exercise a platform-specific edge-triggered backend.
 The `pipeline_mode` and `nonblocking` tests check that a completed single-row or chunked stream prevents pipeline entry until a regular query clears the mode. They verify that the first pipelined query then returns all rows in one result.

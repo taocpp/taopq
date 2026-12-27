@@ -56,7 +56,6 @@ namespace
    void receive_until( tao::pq::connection& c, const auto& done )
    {
       const auto end = input_deadline();
-      // Try buffered notifications first. A handler can release the last connection owner.
       while( true ) {
          c.read_and_dispatch_notifications();
          if( done() ) {
@@ -800,21 +799,24 @@ namespace
          } );
          c->listen( "taopq_lifetime" );
          sender.notify( "taopq_lifetime" );
-         deliver( c );
+         {
+            const auto listener = c;
+            deliver( *listener, [ & ] { return delivered; } );
+         }
          TEST_ASSERT( delivered && lifetime.expired() );
       };
-      check( []( auto& c ) { receive_until( *c, [ & ] { return !c; } ); } );
-      check( []( auto& c ) {
+      check( []( auto& c, const auto& done ) { receive_until( c, done ); } );
+      check( []( auto& c, const auto& done ) {
          const auto end = input_deadline();
-         while( c ) {
-            wait_for_input( *c, end );
-            c->consume_input();
-            c->dispatch_notifications();
+         while( !done() ) {
+            wait_for_input( c, end );
+            c.consume_input();
+            c.dispatch_notifications();
          }
       } );
-      check( []( auto& c ) {
-         wait_for_input( *c );
-         c->prepare( "lookup", "SELECT 1" );
+      check( []( auto& c, const auto& ) {
+         wait_for_input( c );
+         c.prepare( "lookup", "SELECT 1" );
       } );
    }
 
@@ -1018,7 +1020,8 @@ namespace
       TEST_ASSERT( snapshot && !saved.expired() );
       sender.notify( channel );
       try {
-         receive_until( *c, [ & ] { return !c; } );
+         const auto listener = c;
+         receive_until( *listener, [ & ] { return !c; } );
          TEST_FAILED;
       }
       catch( int error ) {

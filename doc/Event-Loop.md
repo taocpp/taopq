@@ -8,7 +8,7 @@ The socket is borrowed. Never close it yourself. Remove registrations before clo
 
 Keep an owning reference to each transaction until you explicitly finish it. A pipeline or COPY operation can temporarily keep its parent alive.
 If a nonblocking operation releases the last owner of a transaction that needs rollback, taoPQ [closes the connection](Transaction.md#transaction-destruction) and reports `transaction.abandoned` instead of waiting for rollback.
-Callbacks and parameter conversions run synchronously on the calling thread. Blocking work in either can stall the event loop.
+Keep the objects in use [alive throughout each call](Callbacks.md#lifetime-during-calls). Callbacks and parameter conversions run synchronously on the calling thread. Blocking work in either can stall the event loop.
 
 ## Polling an attempt
 
@@ -270,7 +270,6 @@ For [nonblocking COPY](Nonblocking-COPY.md#nonblocking-copy), use `table_reader:
 Synchronous pool checkout, synchronous transaction and prepared statement methods, synchronous COPY and automatic rollback of synchronously created transactions can still wait.
 [Transactions and savepoints started nonblockingly](Transaction.md#transaction-destruction) close the connection if abandoned.
 For an event-driven autocommit query, use a direct transaction and keep it alive until the response is complete.
-If a callback releases the last owner of a database transaction during `try_get_result()`, taoPQ closes the connection to avoid a blocking destructor rollback.
 
 ---
 

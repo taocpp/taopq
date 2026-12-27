@@ -506,7 +506,6 @@ namespace tao::pq
 
    void transaction::commit()
    {
-      const auto keep_alive = shared_from_this();
       check_commit();
       try {
          if( m_kind != kind::direct ) {
@@ -578,7 +577,6 @@ namespace tao::pq
 
    void transaction::rollback()
    {
-      const auto keep_alive = shared_from_this();
       check_finish();
       try {
          rollback_impl();

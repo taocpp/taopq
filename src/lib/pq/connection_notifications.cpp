@@ -169,13 +169,13 @@ namespace tao::pq
    void connection::dispatch_notifications()
    {
       check_protocol_access();
-      shared_from_this()->dispatch_notifications_impl( notification_delivery::buffered );
+      dispatch_notifications_impl( notification_delivery::buffered );
    }
 
    void connection::read_and_dispatch_notifications()
    {
       check_protocol_access();
-      shared_from_this()->dispatch_notifications_impl( notification_delivery::read_input );
+      dispatch_notifications_impl( notification_delivery::read_input );
    }
 
 }  // namespace tao::pq

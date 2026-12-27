@@ -92,7 +92,6 @@ namespace tao::pq
       if( m_streaming_mode ) {
          throw std::logic_error( "cannot enter pipeline mode after a streamed query; execute a regular query first" );
       }
-      const auto keep_alive = weak_from_this().lock();
       auto state = std::make_unique< pipeline_state >( managed );
       const auto result = internal::connection_log( m_log ).call( &events::enter_pipeline_mode, *this, [ & ] {
          const auto entered = PQenterPipelineMode( m_pgconn.get() );
@@ -129,7 +128,6 @@ namespace tao::pq
       if( m_pipeline->has_sync() ) {
          throw std::logic_error( "cannot exit pipeline mode with pending results" );
       }
-      const auto keep_alive = weak_from_this().lock();
       const auto result = internal::connection_log( m_log ).call( &events::exit_pipeline_mode, *this, [ & ] { return PQexitPipelineMode( m_pgconn.get() ); } );
       if( result == 0 ) {
          throw pq::connection_error( error_message_raw() );
@@ -151,13 +149,6 @@ namespace tao::pq
    void connection::send_flush_request()
    {
       check_pipeline();
-      const auto keep_alive = shared_from_this();
-      const auto owner = m_pipeline->managed() ? m_current_transaction->shared_from_this() : nullptr;
-      send_flush_request_impl();
-   }
-
-   void connection::send_flush_request_impl()
-   {
       const auto result = internal::connection_log( m_log ).call( &events::send_flush_request, *this, [ this ] { return PQsendFlushRequest( m_pgconn.get() ); } );
       if( result == 0 ) {
          throw pq::connection_error( error_message_raw() );
@@ -167,13 +158,6 @@ namespace tao::pq
    void connection::pipeline_sync()
    {
       check_pipeline();
-      const auto keep_alive = weak_from_this().lock();
-      const auto owner = m_pipeline->managed() ? m_current_transaction->shared_from_this() : nullptr;
-      pipeline_sync_impl();
-   }
-
-   void connection::pipeline_sync_impl()
-   {
       m_pipeline->prepare_sync();
       const auto result = internal::connection_log( m_log ).call( &events::pipeline_sync, *this, [ this ] {
          if( !m_pgconn ) {
@@ -199,7 +183,6 @@ namespace tao::pq
 
    auto transaction::pipeline() -> std::shared_ptr< pq::pipeline >
    {
-      const internal::nonblocking_guard cleanup( m_connection );
       check_current_transaction();
       return std::make_shared< pq::pipeline >( pq::pipeline::private_key(), m_connection );
    }
@@ -228,20 +211,14 @@ namespace tao::pq
 
    void pipeline::send_flush_request()
    {
-      const internal::nonblocking_guard cleanup( m_connection );
-      const auto keep_alive = shared_from_this();
       check_order();
-      m_connection->check_pipeline();
-      m_connection->send_flush_request_impl();
+      m_connection->send_flush_request();
    }
 
    void pipeline::sync()
    {
-      const internal::nonblocking_guard cleanup( m_connection );
-      const auto keep_alive = shared_from_this();
       check_order();
-      m_connection->check_pipeline();
-      m_connection->pipeline_sync_impl();
+      m_connection->pipeline_sync();
    }
 
    void pipeline::consume_sync()
@@ -252,7 +229,6 @@ namespace tao::pq
    void pipeline::finish()
    {
       const internal::nonblocking_guard cleanup( m_connection );
-      const auto keep_alive = shared_from_this();
       finish_impl();
    }
 

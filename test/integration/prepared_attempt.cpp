@@ -186,11 +186,9 @@ namespace
    void check_lifetime( connection_pool& pool )
    {
       auto c = pool.connection();
-      const auto logger = std::make_shared< tao::pq::log >();
-      logger->connection.send_prepare.before = [ & ]( const auto&... ) { c.reset(); };
-      c->set_log_handler( logger );
       auto attempt = c->prepare_start( "answer", "SELECT 42 AS value" );
-      TEST_ASSERT( !c && pool.borrowed() == 1 );
+      c.reset();
+      TEST_ASSERT( pool.borrowed() == 1 );
       const auto id = complete_attempt( attempt );
       TEST_ASSERT( pool.size() == 1 );
       auto missing = pool.connection()->describe_start( "absent" );
@@ -215,10 +213,10 @@ namespace
       forbid_wait( c );
       int abandoned = 0;
       const auto logger = std::make_shared< tao::pq::log >();
-      logger->connection.send_prepare.before = [ & ]( const auto&... ) { tr.reset(); };
       logger->transaction.abandoned = [ & ]( const auto& ) { ++abandoned; };
       c.set_log_handler( logger );
       auto attempt = c.prepare_start( "p", fail ? "SELECT FROM" : "SELECT 1" );
+      tr.reset();
       TEST_ASSERT( !weak.expired() && c.is_open() );
       if( fail ) {
          expect< syntax_error >( [ & ] { complete_attempt( attempt ); } );

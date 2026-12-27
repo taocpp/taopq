@@ -140,11 +140,9 @@ namespace
       conn->reset_log_handler();
       TEST_ASSERT( conn->describe( static_cast< std::string&& >( name ) ).name( 0 ) == "b" );
       TEST_ASSERT( name == other.name() );
-      logger->connection.send_describe_prepared.before = [ & ]( const auto&, const char* ) { conn.reset(); };
-      conn->set_log_handler( logger );
       const auto snapshot = conn->describe( static_cast< tao::pq::prepared&& >( id ) );
       TEST_ASSERT( id.name() == other.name() );
-      TEST_ASSERT( !conn );
+      conn.reset();
       TEST_ASSERT( snapshot.name( 0 ) == "b" && snapshot.parameter_type( 0 ) == tao::pq::oid::text );
    }
 

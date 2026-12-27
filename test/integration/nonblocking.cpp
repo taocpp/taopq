@@ -612,32 +612,23 @@ namespace
       }
       for( const bool direct : { false, true } ) {
          const auto c = pool.connection();
-         auto tr = direct ? c->direct() : c->transaction();
-         const std::weak_ptr weak = tr;
+         const auto tr = direct ? c->direct() : c->transaction();
          forbid_wait( *c );
          tr->send( "SELECT 42" );
          const auto logger = std::make_shared< tao::pq::log >();
+         bool checked = false;
          logger->connection.is_busy.before = [ & ]( const auto& ) {
             expect< std::logic_error >( [ & ] { return tr->try_get_result(); } );
             expect< std::logic_error >( [ & ] { c->close(); } );
-            tr.reset();
-            TEST_ASSERT( !weak.expired() );
+            checked = true;
          };
          c->set_log_handler( logger );
-         TEST_ASSERT( !tr->try_get_result() );
-         TEST_ASSERT( weak.expired() && !c->is_open() );
+         TEST_ASSERT( !tr->try_get_result() && checked );
+         c->reset_log_handler();
+         TEST_ASSERT( next( *tr ).as< int >() == 42 );
+         TEST_ASSERT( internal::complete_attempt( tr->rollback_start() ) );
+         TEST_ASSERT( c->is_idle() );
       }
-      TEST_ASSERT( pool.empty() );
-      auto c = pool.connection();
-      const std::weak_ptr weak = c;
-      const auto logger = std::make_shared< tao::pq::log >();
-      logger->connection.invalidated = [ & ]( const auto& ) {
-         c.reset();
-         TEST_ASSERT( !weak.expired() );
-      };
-      c->set_log_handler( logger );
-      c->close();
-      TEST_ASSERT( weak.expired() && pool.empty() );
    }
 
    void check_resume( connection& c )

@@ -120,6 +120,7 @@ The [notices test](../test/integration/notices.cpp) checks receiver restoration 
 
 ### Protocol access and command eligibility
 
+The [caller keeps objects alive during calls](Callbacks.md#lifetime-during-calls), so a member function can borrow `this` across callbacks.
 The connection borrows a pointer to the current transaction, pipeline or COPY guard. Each child retains its parent until it restores the previous owner.
 For transaction-level operations, `check_current_transaction()` checks this ordering before calling `check_protocol_access()`.
 The latter rejects competing operations during a callback or an exclusive nonblocking operation. The operation itself uses the internal I/O functions to make progress.
@@ -512,7 +513,7 @@ The [writer tests](../test/integration/table_writer.cpp) exercise recursive call
 `test_abort_deadline()` deliberately changes libpq's COPY state and the connection timeout during a write to verify that automatic abort uses the original deadline without relying on elapsed time.
 
 In the [notification tests](../test/integration/notifications.cpp), use `receive_until()` to process buffered notifications before waiting for socket input.
-The completion check runs each time `read_and_dispatch_notifications()` returns normally. If a handler can release the last owner of the connection, check the owning pointer and signal completion before the helper accesses the connection again.
+Keep the listener alive throughout `receive_until()`, even if a handler removes it from application state.
 To check that a listener has stopped receiving messages, send a final message from the same sender on a channel that remains subscribed.
 As in `check_channel_delivery()`, wait for delivery and check the entire sequence. This avoids relying on a delay to infer that a notification was absent.
 

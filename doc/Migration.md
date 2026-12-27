@@ -76,6 +76,9 @@ If you previously transferred connections between pools, borrow from the destina
 
 ## Event loops and callbacks
 
+**Keep connections, transactions and pipelines alive [throughout each call](Callbacks.md#lifetime-during-calls).**
+Earlier development versions retained these objects across callbacks. If a callback or parameter conversion can release the last owner, keep a local copy of the shared pointer until the call returns or unwinds.
+
 Paired operations have two independent callbacks, `.before` and `.result`. If you previously assigned a callback directly to an operation, change `log->connection.flush = handler` to `log->connection.flush.before = handler`. Standalone callbacks such as `log->connection.wait` keep their existing syntax.
 
 Replace attempt-level `socket()` and `wait_for_write()` with `interest()`. For connection and cancellation attempts, move the first `poll()` ahead of the first wait.

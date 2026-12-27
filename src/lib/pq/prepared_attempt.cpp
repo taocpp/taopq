@@ -97,7 +97,6 @@ namespace tao::pq
    auto connection::execute_prepared_command( const prepared_command command, const prepared& id, const char* statement ) -> internal::native_result
    {
       check_prepared_command( id );
-      const auto keep_alive = shared_from_this();
       const auto end = operation_deadline();
       send_prepared_command( command, id, statement, &end );
       auto result = complete_response( require_first_result( end, "missing prepared statement response" ), end );

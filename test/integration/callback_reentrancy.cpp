@@ -2,7 +2,6 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
-#include "utils/attempt.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
@@ -12,7 +11,6 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <utility>
 
 #include <tao/pq.hpp>
 
@@ -136,17 +134,17 @@ namespace
       TEST_ASSERT( c.try_flush() );
       TEST_ASSERT( checked && !c.log_handler() );
 
-      auto tr = c.transaction();
-      const std::weak_ptr weak = tr;
+      const auto tr = c.transaction();
+      checked = false;
       logger->large_object.create.before = [ & ]( const auto&, oid ) {
          rejected( [ & ] { tr->commit(); } );
-         tr.reset();
-         TEST_ASSERT( !weak.expired() );
+         checked = true;
       };
       c.set_log_handler( logger );
       TEST_ASSERT( large_object::create( tr ) != oid::invalid );
       c.reset_log_handler();
-      TEST_ASSERT( weak.expired() && c.is_idle() );
+      TEST_ASSERT( checked );
+      tr->rollback();
    }
 
    struct parameter_callback
@@ -162,7 +160,7 @@ namespace
 
    void check_conversion( connection& c )
    {
-      auto tr = c.transaction();
+      const auto tr = c.transaction();
       const parameter_callback value{ [ & ] {
          rejected( [ & ] { tr->commit(); } );
          rejected( [ & ] { tr->rollback(); } );
@@ -179,20 +177,24 @@ namespace
       writer.insert( value );
       TEST_ASSERT( writer.commit() == 1 );
       tr->rollback();
+      TEST_ASSERT( c.is_idle() );
+   }
 
-      tr = c.transaction();
-      const std::weak_ptr weak = tr;
-      const parameter_callback release{ [ & ] {
-         tr.reset();
-         TEST_ASSERT( !weak.expired() );
-      } };
-      TEST_ASSERT( tr->execute( "SELECT $1::int", release ).as< int >() == 42 );
-      TEST_ASSERT( weak.expired() && c.is_idle() );
+   void check_submission_lifetime( connection& c )
+   {
+      auto tr = c.transaction();
+      const parameter_callback value{ [ & ] { tr.reset(); } };
+      {
+         const auto current = tr;
+         current->send( "INSERT INTO callback_test VALUES ($1)", value );
+         TEST_ASSERT( !tr && current->get_result().rows_affected() == 1 );
+      }
+      TEST_ASSERT( c.is_idle() && c.execute( "SELECT * FROM callback_test" ).empty() );
    }
 
    void check_pipeline( connection& c )
    {
-      auto pl = c.pipeline();
+      const auto pl = c.pipeline();
       const auto logger = std::make_shared< tao::pq::log >();
       bool checked = false;
       logger->connection.pipeline_sync.before = [ & ]( const auto& ) {
@@ -204,20 +206,19 @@ namespace
          rejected( [ & ] { pl->set_chunk_mode( 1 ); } );
          checked = true;
       };
-      const std::weak_ptr weak = pl;
-      logger->connection.exit_pipeline_mode.before = [ & ]( const auto& ) {
-         pl.reset();
-         TEST_ASSERT( !weak.expired() );
-      };
       c.set_log_handler( logger );
       pl->send( "SELECT 42" );
       pl->sync();
       TEST_ASSERT( checked );
+      checked = false;
+      c.pipeline_sync();
+      TEST_ASSERT( checked );
       TEST_ASSERT( pl->get_result().as< int >() == 42 );
+      pl->consume_sync();
       pl->consume_sync();
       pl->finish();
       c.reset_log_handler();
-      TEST_ASSERT( weak.expired() && c.is_idle() );
+      TEST_ASSERT( !pl->connection() && c.is_idle() );
       TEST_ASSERT( c.pipeline_status() == pipeline_status::off );
    }
 
@@ -225,17 +226,14 @@ namespace
    {
       auto parent = c.transaction();
       const std::weak_ptr weak_parent = parent;
-      std::shared_ptr< transaction > child;
       std::string events;
       const auto logger = std::make_shared< tao::pq::log >();
       logger->connection.send_query.before = [ & ]( const auto&, std::string_view sql, const auto&... ) {
          if( sql.starts_with( "SAVEPOINT" ) ) {
-            parent.reset();
             TEST_ASSERT( !weak_parent.expired() );
             events += 'S';
          }
          else if( sql.starts_with( "RELEASE" ) ) {
-            child.reset();
             TEST_ASSERT( !weak_parent.expired() );
             events += 'R';
          }
@@ -245,44 +243,17 @@ namespace
          }
       };
       c.set_log_handler( logger );
-      child = parent->subtransaction();
-      TEST_ASSERT( !parent && !weak_parent.expired() );
+      const auto child = parent->subtransaction();
+      parent.reset();
+      TEST_ASSERT( !weak_parent.expired() );
       child->commit();
       c.reset_log_handler();
-      TEST_ASSERT( !child && weak_parent.expired() && events == "SRB" );
+      TEST_ASSERT( !child->connection() && weak_parent.expired() && events == "SRB" );
       TEST_ASSERT( c.execute( "SELECT 42" ).as< int >() == 42 );
    }
 
-   void check_lifetimes( connection_pool& pool )
+   void check_unrelated_cleanup( connection_pool& pool )
    {
-      {
-         auto c = pool.connection();
-         const std::weak_ptr weak = c;
-         const auto logger = std::make_shared< tao::pq::log >();
-         logger->connection.flush.before = [ & ]( const auto& source ) {
-            c.reset();
-            TEST_ASSERT( !weak.expired() && pool.borrowed() == 1 );
-            TEST_ASSERT( source.is_idle() );
-         };
-         c->set_log_handler( logger );
-         TEST_ASSERT( c->try_flush() );
-         TEST_ASSERT( weak.expired() && pool.borrowed() == 0 );
-      }
-      {
-         const auto c = pool.connection();
-         auto tr = c->transaction();
-         const std::weak_ptr weak = tr;
-         const auto logger = std::make_shared< tao::pq::log >();
-         logger->connection.send_query.before = [ & ]( const auto&, std::string_view sql, const auto&... ) {
-            if( sql.starts_with( "SELECT" ) ) {
-               tr.reset();
-               TEST_ASSERT( !weak.expired() );
-            }
-         };
-         c->set_log_handler( logger );
-         TEST_ASSERT( tr->execute( "SELECT 42" ).as< int >() == 42 );
-         TEST_ASSERT( weak.expired() && c->is_idle() );
-      }
       {
          const auto c = pool.connection();
          auto tr = c->transaction();
@@ -304,122 +275,34 @@ namespace
          }
       }
       TEST_ASSERT( pool.empty() );
-      for( const bool via_connection : { false, true } ) {
+   }
+
+   void check_pipeline_cleanup( connection_pool& pool )
+   {
+      for( const bool finish : { false, true } ) {
          const auto c = pool.connection();
-         auto pl = c->pipeline();
-         const std::weak_ptr weak = pl;
+         auto tr = c->transaction();
+         auto pl = tr->pipeline();
+         const std::weak_ptr weak = tr;
+         tr.reset();
+         TEST_ASSERT( !weak.expired() );
+
+         int abandoned = 0;
          const auto logger = std::make_shared< tao::pq::log >();
-         logger->connection.pipeline_sync.before = [ & ]( const auto& ) {
-            pl.reset();
-            TEST_ASSERT( !weak.expired() );
-         };
+         logger->transaction.abandoned = [ & ]( const auto& ) { ++abandoned; };
+         logger->transaction.destructor_rollback_failed = []( const auto& ) { TEST_FAILED; };
+         logger->connection.send_query.before = []( const auto&... ) { TEST_FAILED; };
          c->set_log_handler( logger );
-         if( via_connection ) {
-            c->pipeline_sync();
+         c->set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
+         if( finish ) {
+            pl->finish();
          }
          else {
-            pl->sync();
+            pl.reset();
          }
-         // The last owner released a pipeline with an unread synchronization marker.
-         TEST_ASSERT( weak.expired() && !c->is_open() );
+         TEST_ASSERT( weak.expired() && !c->is_open() && abandoned == 1 );
       }
-      TEST_ASSERT( pool.empty() );
-   }
-
-   void check_abandonment( connection_pool& pool, const auto& operation, const bool nested = false )
-   {
-      auto c = pool.connection();
-      auto parent = nested ? internal::complete_attempt( c->transaction_start() ) : nullptr;
-      auto tr = parent ? parent->subtransaction() : c->transaction();
-      const std::weak_ptr weak = tr;
-      int abandoned = 0;
-      const auto logger = std::make_shared< tao::pq::log >();
-      logger->transaction.abandoned = [ & ]( const auto& ) { ++abandoned; };
-      logger->transaction.destructor_rollback_failed = []( const auto& ) { TEST_FAILED; };
-      logger->connection.send_query.before = []( const auto&, std::string_view sql, const auto&... ) {
-         TEST_ASSERT( !sql.starts_with( "ROLLBACK" ) );
-      };
-      c->set_log_handler( logger );
-      c->set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
-      operation( tr, *logger );
-      TEST_ASSERT( weak.expired() && !c->is_open() && abandoned == 1 );
-      parent.reset();
-      TEST_ASSERT( abandoned == 1 );
-      c.reset();
       TEST_ASSERT( pool.empty() && pool.borrowed() == 0 );
-   }
-
-   void check_nonblocking_cleanup( connection_pool& pool, connection& other )
-   {
-      const auto blocker = other.transaction();
-      check_abandonment( pool, [ & ]( auto& tr, auto& logger ) {
-         const auto pid = tr->connection()->backend_pid();
-         blocker->execute( "SELECT pg_advisory_xact_lock(17422, $1::integer)", pid );
-         const std::weak_ptr weak = tr;
-         logger.connection.send_query.before = [ & ]( const auto&, std::string_view sql, const auto&... ) {
-            TEST_ASSERT( sql.starts_with( "SELECT" ) );
-            rejected( [ & ] { tr->send( "SELECT 0" ); } );
-            tr.reset();
-            TEST_ASSERT( !weak.expired() );
-         };
-         tr->send( "SELECT pg_advisory_xact_lock(17422, $1::integer)", pid );
-      } );
-      blocker->rollback();
-
-      for( const bool single : { false, true } ) {
-         check_abandonment( pool, [ single ]( auto& tr, auto& logger ) {
-            tr->send( "SELECT 42" );
-            if( single ) {
-               logger.connection.set_single_row_mode.before = [ & ]( const auto& ) { tr.reset(); };
-               tr->set_single_row_mode();
-            }
-            else {
-               logger.connection.set_chunk_mode.before = [ & ]( const auto&, int ) { tr.reset(); };
-               tr->set_chunk_mode( 2 );
-            }
-         } );
-      }
-      for( const bool nested : { false, true } ) {
-         check_abandonment( pool, []( auto& tr, auto& ) { tr->send( "SELECT $1::int", parameter_callback{ [ & ] { tr.reset(); } } ); }, nested );
-      }
-      for( const bool copy : { false, true } ) {
-         check_abandonment( pool, [ copy ]( auto& tr, auto& ) {
-            const parameter_callback value{ [ & ] {
-               tr.reset();
-               throw std::invalid_argument( "conversion failed" );
-            } };
-            try {
-               if( copy ) {
-                  (void)table_reader::start( tr, "COPY (SELECT $1::int) TO STDOUT", value );
-               }
-               else {
-                  tr->send( "SELECT $1::int", value );
-               }
-               TEST_FAILED;
-            }
-            catch( const std::invalid_argument& e ) {
-               TEST_ASSERT( std::string_view( e.what() ) == "conversion failed" );
-            }
-         } );
-      }
-      for( const bool finish : { false, true } ) {
-         check_abandonment( pool, [ finish ]( auto& tr, auto& logger ) {
-            logger.connection.enter_pipeline_mode.before = [ & ]( const auto& ) { tr.reset(); };
-            const auto pl = tr->pipeline();
-            if( finish ) {
-               pl->finish();
-            }
-         } );
-      }
-      {
-         const auto c = pool.connection();
-         {
-            const auto tr = c->transaction();
-            tr->send( "SELECT 42" );
-            TEST_ASSERT( tr->get_result().as< int >() == 42 );
-         }
-         TEST_ASSERT( c->is_idle() );
-      }
    }
 
    void run()
@@ -430,10 +313,12 @@ namespace
       check_logging( *c );
       check_polling( *c, *connection::create( info ) );
       check_conversion( *c );
+      check_submission_lifetime( *c );
       check_pipeline( *c );
       check_child_lifetime( *c );
-      check_lifetimes( *connection_pool::create( info ) );
-      check_nonblocking_cleanup( *connection_pool::create( info ), *c );
+      const auto pool = connection_pool::create( info );
+      check_unrelated_cleanup( *pool );
+      check_pipeline_cleanup( *pool );
    }
 }  // namespace
 

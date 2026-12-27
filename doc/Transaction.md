@@ -7,7 +7,8 @@ For the PostgreSQL model, see [transactions](https://www.postgresql.org/docs/cur
 
 ## Synopsis
 
-`transaction` and `pipeline` are noncopyable and nonmovable. Their shared owners keep the connection alive.
+`transaction` and `pipeline` are noncopyable and nonmovable. While active, they retain their connection.
+Keep the transaction or pipeline alive [throughout each call](Callbacks.md#lifetime-during-calls), including parameter conversions and callbacks.
 Only the [current owner](#transaction-ordering) can issue commands. Check [outcomes](Error-Handling.md#transaction-outcomes) before retrying a failed commit.
 
 | Owner | Operation | Return and effect |
@@ -559,8 +560,9 @@ Each child follows its own creation method. Abandoning a nonblocking savepoint c
 A synchronous savepoint inside a nonblocking transaction still attempts automatic rollback.
 
 **Keep the parent alive while finishing a child or pipeline.** If a nonblocking operation releases the last owner of an unfinished database transaction or savepoint that needs rollback, taoPQ closes the connection without waiting, even for a synchronously created transaction.
-This applies to `send()`, `set_single_row_mode()`, `set_chunk_mode()`, `try_get_result()`, pipeline setup, submission and cleanup, and nonblocking transaction, prepared statement and COPY operations.
-It also applies during exception unwinding. For example, if parameter conversion releases the caller's last transaction owner and throws, `send()` propagates the conversion exception without attempting synchronous rollback.
+This applies to pipeline cleanup and nonblocking transaction, prepared statement and COPY operations, including during exception unwinding.
+For example, if a pipeline is the last owner of an open database transaction, a successful `pipeline->finish()` releases that transaction and closes the connection.
+A pipeline created with `connection->pipeline()` has a direct transaction as its parent. That parent needs no rollback.
 
 Using `send()` leaves the transaction's normal destruction policy unchanged. For example, this transaction still rolls back on scope exit.
 
@@ -572,9 +574,6 @@ Using `send()` leaves the transaction's normal destruction policy unchanged. For
    // Use value here.
 }
 ```
-
-If a logging callback resets the last external owner during `send()`, the temporary owner held by `send()` keeps the transaction alive until submission ends. Releasing that owner closes the connection.
-The synchronous `execute()` can still wait for automatic rollback when it releases its temporary owner.
 
 You can explicitly finish either kind with `commit()`, `rollback()`, `commit_start()` or `rollback_start()`. Using synchronous queries on a transaction created with `transaction_start()` leaves its destruction policy unchanged.
 Closing the connection reports [`transaction.abandoned`](Logging.md#failure-and-cleanup-events) when the destructor skips rollback to avoid waiting. Logging callbacks still run synchronously.

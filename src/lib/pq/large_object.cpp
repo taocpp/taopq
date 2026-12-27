@@ -119,7 +119,6 @@ namespace tao::pq
    auto large_object::create( const std::shared_ptr< transaction >& transaction, const oid desired_id ) -> oid
    {
       auto& conn = checked_connection( transaction );
-      const auto keep_alive = transaction->shared_from_this();
       const oid id = logged_call< &events::create >( conn, []( PGconn* c, oid requested ) { return static_cast< oid >( lo_create( c, std::to_underlying( requested ) ) ); }, desired_id );
       if( id == oid::invalid ) {
          throw pq::error( std::format( "tao::pq::large_object::create() failed: {}", conn.error_message_raw() ) );
@@ -130,7 +129,6 @@ namespace tao::pq
    void large_object::remove( const std::shared_ptr< transaction >& transaction, const oid id )
    {
       auto& conn = checked_connection( transaction );
-      const auto keep_alive = transaction->shared_from_this();
       const auto result = logged_call< &events::remove >( conn, []( PGconn* c, oid target ) { return lo_unlink( c, std::to_underlying( target ) ); }, id );
       if( result == -1 ) {
          throw pq::error( std::format( "tao::pq::large_object::remove() failed: {}", conn.error_message_raw() ) );
@@ -140,7 +138,6 @@ namespace tao::pq
    auto large_object::import_file_impl( const std::shared_ptr< transaction >& transaction, const char* filename, const oid desired_id ) -> oid
    {
       auto& conn = checked_connection( transaction );
-      const auto keep_alive = transaction->shared_from_this();
       const oid id = logged_call< &events::import_file >( conn, [ filename ]( PGconn* c, oid requested ) { return static_cast< oid >( lo_import_with_oid( c, filename, std::to_underlying( requested ) ) ); }, desired_id );
       if( id == oid::invalid ) {
          throw pq::error( std::format( "tao::pq::large_object::import_file() failed: {}", conn.error_message_raw() ) );
@@ -151,7 +148,6 @@ namespace tao::pq
    void large_object::export_file_impl( const std::shared_ptr< transaction >& transaction, const oid id, const char* filename )
    {
       auto& conn = checked_connection( transaction );
-      const auto keep_alive = transaction->shared_from_this();
       const auto result = logged_call< &events::export_file >( conn, [ filename ]( PGconn* c, oid target ) { return lo_export( c, std::to_underlying( target ), filename ); }, id );
       if( result == -1 ) {
          throw pq::error( std::format( "tao::pq::large_object::export_file() failed: {}", conn.error_message_raw() ) );

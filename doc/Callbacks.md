@@ -47,15 +47,26 @@ The restriction follows the connection through its transactions, pipelines, COPY
 A rejected operation sends no command. The [callback's exception policy](Error-Handling.md) still applies.
 For example, calling `tr->rollback()` inside `send_query.before` throws before rollback can run. If the logger lets the exception escape, taoPQ suppresses it and submits the statement in the original transaction.
 
-taoPQ retains the active shared connection, transaction or pipeline across callbacks during its operation.
-Releasing the last external owner can cause cleanup as soon as the operation finishes, including during exception unwinding.
-Do not release the last owner of a separate active object on the same connection. If its destructor would have to roll back, exit pipeline mode or finish COPY inside a callback, taoPQ closes the connection.
-Keep COPY readers, writers and large objects alive throughout the call.
+These checks do not synchronize threads. Direct calls through [the native pointer](Session.md#underlying-connection-pointer) bypass them.
+
+## Lifetime during calls
+
+You must keep connections, transactions, pipelines, COPY readers and writers, and large objects alive until each call on them returns or unwinds.
+This includes callbacks, parameter conversions and operations through another object, such as calling `connection->pipeline_sync()` on a managed pipeline.
+Destroying an object during a call on it can cause undefined behavior.
+
+You may release a shared pointer if another owner keeps the object alive. For example, if a notification handler can erase a connection from a registry of shared pointers, copy the pointer before dispatch.
+
+```c++
+const auto listener = connections.at( id );
+listener->read_and_dispatch_notifications();
+```
+
+During a callback, do not release the last owner of a separate active object on the same connection. If its destructor would have to roll back, exit pipeline mode or finish COPY, taoPQ closes the connection.
+
 Keep [borrowed statement data](Statement.md#statement-types) and [input parameter lists](Statement.md#dynamic-parameters) alive and unchanged, including during callbacks.
 Move, replace or destroy an [attempt](Event-Loop.md#attempt-lifetime) only between calls, after any callbacks have returned.
 Move or replace a [nonblocking COPY handle](Nonblocking-COPY.md#copy-ownership-and-recovery) only between calls, after any callbacks and conversions of borrowed rows or fields have returned.
-
-These checks do not synchronize threads. Direct calls through [the native pointer](Session.md#underlying-connection-pointer) bypass them.
 
 ## Customizable `poll()`-callback
 

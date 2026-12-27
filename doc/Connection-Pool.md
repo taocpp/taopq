@@ -573,8 +573,8 @@ To include checkout in [one request deadline](Timeouts.md#one-deadline-for-a-req
 
 You can override these defaults on a borrowed connection. A transaction that holds the connection keeps its callbacks active. On return, the connection releases its log handler, polling callback and all notice and notification handlers. It also clears their saved exceptions. Install application handlers each time you borrow a connection.
 Use the pool's `log->connection.notice` callback for [server notices and warnings](Notifications.md#server-notices-and-warnings) across checkouts, including `pool->execute()`. Retrieve any saved notice exception before returning a borrowed connection.
-If a handler releases the last external owner during explicit notification delivery, the connection stays checked out until delivery finishes or unwinds.
-An exception from that handler still propagates to the caller. The next borrower inherits neither the handlers nor any saved exception, even when reusing the same PostgreSQL session.
+Keep the checkout alive [throughout notification delivery](Callbacks.md#lifetime-during-calls). Exceptions from explicit delivery propagate to the caller.
+The next borrower inherits neither the handlers nor any saved exception, even when reusing the same PostgreSQL session.
 The session's [`LISTEN` subscriptions](#session-state) can still be active.
 
 A [notification handler snapshot](Notifications.md#handling-messages) retained by the borrower keeps the callable and its captures alive without registering it on the next checkout.

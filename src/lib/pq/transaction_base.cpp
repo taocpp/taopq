@@ -17,7 +17,6 @@
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/native_result.hpp>
-#include <tao/pq/internal/nonblocking_guard.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/result.hpp>
 
@@ -73,8 +72,6 @@ namespace tao::pq
 
    void transaction_base::set_single_row_mode()
    {
-      const internal::nonblocking_guard cleanup( m_connection );
-      const auto keep_alive = shared_from_this();
       check_current_transaction();
       check_pending_result( false );
       const auto set_mode = [ & ] { return PQsetSingleRowMode( m_connection->underlying_raw_ptr() ); };
@@ -87,8 +84,6 @@ namespace tao::pq
 
    void transaction_base::set_chunk_mode( const int rows )
    {
-      const internal::nonblocking_guard cleanup( m_connection );
-      const auto keep_alive = shared_from_this();
       check_current_transaction();
       if( rows <= 0 ) {
          throw std::invalid_argument( "chunk size must be positive" );
@@ -104,7 +99,6 @@ namespace tao::pq
 
    auto transaction_base::get_result() -> result
    {
-      const auto keep_alive = shared_from_this();
       check_current_transaction();
       check_pending_result( true );
       const auto end = m_connection->operation_deadline();
@@ -114,10 +108,8 @@ namespace tao::pq
 
    auto transaction_base::try_get_result() -> std::optional< result >
    {
-      const internal::nonblocking_guard cleanup( m_connection );
       check_current_transaction();
       const internal::recursion_guard guard( m_connection->m_nonblocking_read, "recursive nonblocking read" );
-      const auto keep_alive = shared_from_this();
       check_pending_result( true );
       if( auto result = read_query_result( std::move( m_connection->m_partial_result ), nullptr ) ) {
          return pq::result( std::move( result ) );
@@ -201,7 +193,6 @@ namespace tao::pq
 
    void transaction_base::consume_pipeline_sync()
    {
-      const auto keep_alive = shared_from_this();
       check_order();
       m_connection->check_pipeline();
       const auto& pipeline = m_connection->m_pipeline;

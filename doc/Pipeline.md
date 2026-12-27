@@ -84,6 +84,7 @@ const auto second = second_result.as< int >();
 ```
 
 `connection->pipeline_sync()` and `connection->send_flush_request()` work with either owner.
+For a managed pipeline, keep the pipeline object alive [throughout both calls](Callbacks.md#lifetime-during-calls), including callbacks.
 Outside pipeline mode both throw `std::logic_error`. Pipeline operations on a closed connection throw `tao::pq::connection_error`.
 
 ## Consuming synchronization markers

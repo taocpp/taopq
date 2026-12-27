@@ -154,7 +154,6 @@ namespace tao::pq
    auto connection::is_busy() const -> bool
    {
       check_protocol_access();
-      const auto keep_alive = weak_from_this().lock();
       return is_busy_impl();
    }
 
@@ -169,7 +168,6 @@ namespace tao::pq
    auto connection::try_flush() -> bool
    {
       check_protocol_access();
-      const auto keep_alive = weak_from_this().lock();
       return try_flush_impl();
    }
 
@@ -200,7 +198,6 @@ namespace tao::pq
    void connection::consume_input()
    {
       check_protocol_access();
-      const auto keep_alive = weak_from_this().lock();
       consume_input_impl();
    }
 

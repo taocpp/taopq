@@ -287,8 +287,7 @@ Keep objects captured by reference alive for every invocation. Resetting a handl
 An application that retains a handler snapshot can still invoke it later.
 
 Capturing the connection by shared ownership can create a cycle and prevent its return to a pool. Use a weak pointer as in the example above.
-taoPQ keeps the connection alive during delivery, even if a callback releases the last external owner.
-For a pooled connection this also delays its return until delivery has finished.
+Keep the connection or pool checkout alive [throughout delivery](Callbacks.md#lifetime-during-calls), including the input step of `read_and_dispatch_notifications()`.
 
 ### Using a connection during notification delivery
 
@@ -308,8 +307,7 @@ You can inspect connection status, change notification handlers and retrieve a s
 Use another connection for database work or defer it until delivery returns.
 Direct libpq calls through `underlying_raw_ptr()` bypass these checks.
 
-Keep transactions, pipelines and COPY objects alive until their operations return.
-During delivery, including the input step of `read_and_dispatch_notifications()`, avoid releasing the last owner of any such active object on the same connection.
+During delivery, do not release the last owner of a separate active transaction, pipeline or COPY object on the same connection.
 If its destructor needs to roll back, exit pipeline mode or finish COPY, taoPQ closes the connection to avoid recursive protocol operations.
 Delivery stops immediately, skipping any remaining handlers. Explicit delivery reports `tao::pq::connection_error` unless a handler exception is already propagating.
 The pool discards a closed connection.

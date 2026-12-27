@@ -162,7 +162,6 @@ namespace tao::pq
       if( m_dispatching ) {
          throw std::logic_error( "connection operation during callback" );
       }
-      const auto keep_alive = weak_from_this().lock();
       invalidate();
    }
 

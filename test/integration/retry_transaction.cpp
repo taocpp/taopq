@@ -332,16 +332,14 @@ namespace
       TEST_ASSERT( !c->is_open() );
 
       c = connection::create( info );
-      const std::weak_ptr weak = c;
       int calls = 0;
       c->retry_transaction( [ & ]( const handle& tr ) {
-         c.reset();
-         TEST_ASSERT( !weak.expired() );
+         TEST_ASSERT( tr->connection() == c );
          if( ++calls == 1 ) {
             reject_commit( tr );
          }
       } );
-      TEST_ASSERT( calls == 2 && weak.expired() );
+      TEST_ASSERT( calls == 2 && c->is_idle() );
    }
 
    void check_interruption( const std::string& info )

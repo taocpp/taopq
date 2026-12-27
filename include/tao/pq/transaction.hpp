@@ -112,7 +112,6 @@ namespace tao::pq
          requires internal::statement_parameters< As... >
       auto execute( S&& statement, As&&... as ) -> result
       {
-         const auto keep_alive = shared_from_this();
          const internal::checked_statement checked( statement );
          return execute_impl( checked.get(), std::forward< As >( as )... );
       }

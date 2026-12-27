@@ -182,15 +182,12 @@ namespace
                  "BEGIN RAISE NOTICE 'committing'; RETURN NEW; END $$" );
       c.execute( "CREATE CONSTRAINT TRIGGER notice_commit AFTER INSERT ON notice_test DEFERRABLE INITIALLY DEFERRED "
                  "FOR EACH ROW EXECUTE PROCEDURE pg_temp.notice_commit()" );
-      auto tr = c.transaction();
-      c.set_notice_handler( [ & ]( const notice& ) {
-         tr.reset();
-         throw 7;
-      } );
+      const auto tr = c.transaction();
+      c.set_notice_handler( []( const notice& ) { throw 7; } );
       tr->execute( "INSERT INTO notice_test VALUES (1)" );
       TEST_ASSERT( !c.take_notice_exception() );
       tr->commit();
-      TEST_ASSERT( !tr && c.take_notice_exception() );
+      TEST_ASSERT( !tr->connection() && c.take_notice_exception() );
       TEST_ASSERT( c.execute( "SELECT id FROM notice_test" ).as< int >() == 1 );
       c.reset_notice_handler();
    }
@@ -208,7 +205,7 @@ namespace
          expect_logic_error( [ & ] { c.consume_input(); } );
          expect_logic_error( [ & ] { (void)c.quote_identifier( "test" ); } );
       } );
-      auto tr = c.transaction();
+      const auto tr = c.transaction();
       const auto child = tr->subtransaction();
       TEST_ASSERT( child->execute( prepared ).size() == 3 && calls == 3 );
       child->commit();
@@ -250,10 +247,9 @@ namespace
          TEST_ASSERT( calls == 8 );
       }
       TEST_ASSERT( !c.take_notice_exception() );
-      c.set_notice_handler( [ & ]( const notice& ) { tr.reset(); } );
-      TEST_ASSERT( tr->execute( prepared ).size() == 3 );
-      TEST_ASSERT( !tr && c.is_idle() );
       c.reset_notice_handler();
+      tr->rollback();
+      TEST_ASSERT( c.is_idle() );
    }
 
    void check_receiver_restoration( connection& c )

@@ -40,7 +40,8 @@ They leave pending results and active transfers untouched when validation fails.
 | Aborted database transaction | `std::logic_error` |
 | Lost connection | `tao::pq::connection_error` |
 
-The static functions borrow the transaction for the call. An open `large_object` shares ownership of the transaction object.
+The static functions borrow the transaction. Keep it alive [throughout the call](Callbacks.md#lifetime-during-calls), including logging callbacks.
+An open `large_object` shares ownership of the transaction object.
 Its descriptor is valid only within that transaction. Prefer [closing it](#closing-a-large-object) before committing or rolling back, especially when using savepoints.
 
 ## Exception Guarantees
