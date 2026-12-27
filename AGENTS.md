@@ -8,8 +8,11 @@ Leave application policy and architecture to callers.
 
 - Leave files unchanged during reviews and design discussions unless
   explicitly asked to edit them. The report serves as the review record.
-- Discuss significant design decisions before implementation. Respect the
-  agreed scope and leave deferred work for later.
+- Discuss significant design decisions, such as changes to public contracts
+  or architecture, before implementation. Respect the agreed scope and
+  leave deferred work for later.
+- When asked to fix a problem, look for the same cause in related paths.
+  Fix affected cases within scope and report any others separately.
 - Suggest a concise commit message after implementation. Do not commit,
   push or modify GitHub resources unless explicitly requested.
 
@@ -22,8 +25,8 @@ Leave application policy and architecture to callers.
 5. Efficiency
 
 Correctness under documented usage is mandatory. Honor public contracts
-and explicit maintainer decisions. Weigh preferences in priority order,
-allowing justified trade-offs and avoiding disproportionate costs.
+and explicit maintainer decisions. Weigh preferences in priority order.
+Justify exceptions to that order with evidence of the costs and benefits.
 
 ## Design and Decision-Making
 
@@ -33,11 +36,11 @@ allowing justified trade-offs and avoiding disproportionate costs.
 - Separate requirements from assumptions, preferences and incidental
   behavior. Investigate discrepancies among requirements, documentation,
   tests and implementation.
-- Judge existing and proposed solutions by the same criteria. Require
-  evidence that benefits justify costs and risks.
-- Choose the simplest satisfactory solution. Explain what becomes easier
-  for callers and maintainers. Account for complexity shifted to client
-  code, tests or documentation. Line counts alone prove little.
+- Judge existing and proposed solutions by the same criteria on the same
+  use cases. Require evidence that benefits justify costs and risks.
+- Choose the simplest satisfactory solution. Compare steps, state and
+  failure paths for callers and maintainers. Include complexity shifted
+  to client code, tests or documentation. Line counts alone prove little.
 - Prefer composing existing facilities when equally usable. Require concrete
   use cases for features and customization points. Avoid speculative design.
 - Keep related logic, state and invariants together for local reasoning.
@@ -55,24 +58,28 @@ allowing justified trade-offs and avoiding disproportionate costs.
 - Make correct use natural and discoverable. Follow applicable C++ and
   PostgreSQL conventions. Count preconditions, special cases and implicit
   dependencies as API complexity.
-- Compare designs using representative calls, composition and failure paths.
-  Justify convenience APIs with substantial gains in clarity, safety or
-  discoverability for common tasks.
-- Keep names, argument order, ownership, results and errors consistent for
-  equivalent operations. Preserve meaningful differences. Avoid features
-  added solely for symmetry.
+- Compare client code for a common task, composition with another API and
+  recovery after failure. Justify convenience APIs by showing substantial
+  gains in clarity, safety or discoverability over existing calls.
+- Keep names, argument order, defaults, ownership, results and errors
+  consistent for equivalent operations. Preserve meaningful differences.
+  Avoid features added solely for symmetry.
 - Keep each overload set focused on one operation. Clarify argument roles
-  at the call site. Use predictable defaults or require an explicit choice.
-- Use types to express invariants and ownership of results. Avoid surprising
-  implicit conversions. Use `[[nodiscard]]` when ignoring a result is likely
-  to be a mistake.
+  at the call site. Use predictable, safe defaults or require a choice.
+- Check overload selection and implicit conversions in direct construction
+  and wrapper calls. Avoid silent loss of information, changes in SQL
+  meaning and borrows that outlive conversion temporaries.
+- Use types to express invariants and ownership of results. Use
+  `[[nodiscard]]` when ignoring a result is likely to be a mistake.
 - Preserve distinctions between absence, empty values, SQL NULL, pending
   work, failure and unknown outcomes. Make blocking, database interaction,
   state changes and data consumption predictable.
-- Preserve useful size and type information. Allow composition without
-  needless conversions, intermediate storage or synchronization.
+- Preserve type and size information needed to select conversions, check
+  bounds or avoid extra work. Allow composition without needless conversions,
+  intermediate storage or synchronization.
 - Constrain templates to intended inputs. Require only operations they use.
-  Make customization predictable and keep implementation details private.
+  Check which overloads remain viable when a constraint fails. Define
+  customization precedence. Keep implementation details private.
 
 ## Ownership and Lifetime
 
@@ -81,9 +88,11 @@ allowing justified trade-offs and avoiding disproportionate costs.
 - Prefer value semantics, direct ownership and RAII. Share ownership when
   independent lifetimes require it. Avoid cycles and needless retention.
 - Prefer borrowing during calls and owning retained data. Allow longer
-  borrows under clear, practical contracts and temporaries where safe.
-- Define lifetimes, mutation, aliasing and invalidation across callbacks and
-  conversions. Trace borrows inside returned values, containers and aggregates.
+  borrows when callers can tell how long to keep the storage valid.
+  Identify the owner, permitted mutations and aliases, and invalidation.
+- Trace borrows through conversions, nested and returned values, callbacks
+  and cleanup. Allow temporaries that survive the last use. Include
+  resources needed to destroy retained values.
 - For copies, moves and consumption, consider existing borrows, cleanup of
   replaced resources and resulting states, even on failure. Keep moved-from
   objects safe to destroy and, where supported, reassign.
@@ -105,8 +114,8 @@ allowing justified trade-offs and avoiding disproportionate costs.
   resource safety through failure, cancellation, abandonment and destruction.
   Specify which objects and arguments each guarantee covers.
 - Where practical, provide the strong guarantee for local changes and
-  complete fallible preparation before exposing changes or starting
-  irreversible work.
+  complete fallible preparation before the first observable change or
+  irreversible step. Otherwise identify what can change on failure.
 - Assess local state, protocol state, transaction state and external effects
   separately. Trace failures before submission, while awaiting confirmation
   and after confirmation. Never infer rollback or safe retry from an exception.
@@ -124,7 +133,8 @@ allowing justified trade-offs and avoiding disproportionate costs.
 - Distinguish caller preconditions, guaranteed rejection and operational
   failures. Honor documented error behavior in all builds. Rely only on
   documented guarantees about external input.
-- Set reasonable preconditions. Assume callers respect documented borrowing,
+- Check that callers can meet each precondition without relying on
+  undocumented library state. Assume callers respect documented borrowing,
   lifetime, aliasing, callback and thread-safety requirements. Callers remain
   responsible even when taoPQ diagnoses violations.
 - Avoid restricting valid uses solely to prevent misuse. Identify affected
@@ -146,36 +156,41 @@ allowing justified trade-offs and avoiding disproportionate costs.
   borrows, even during construction, copying, replacement or destruction.
   Establish invariants before yielding control, preserve required lifetimes
   and recheck assumptions on return.
-- Define exception handling for each callback role. Never let exceptions
+- Specify when each callback runs, which operations it may perform on
+  the objects involved and how exceptions are handled. Never let exceptions
   escape through native C callbacks.
-- Keep critical sections short. Avoid invoking user code or destroying
-  user-provided objects under internal locks.
+- Limit critical sections to work that needs synchronization. Keep blocking
+  I/O, calls to user code and destruction of user-provided objects outside
+  internal locks where possible.
 - Distinguish ownership, reentrancy protection and synchronization.
   Document reentrancy and thread safety separately. Define ownership and
   access between calls. Release resources and exclusive access promptly.
 
 ## Implementation and Portability
 
-- Follow project style. Use clear names. Prefer standard C++ and minimal
+- Follow [project formatting](doc/Development.md#formatting). Choose clear
+  names consistent with related code. Prefer standard C++ and minimal
   dependencies.
-- Use brief comments to explain non-obvious constraints and invariants,
-  especially when correct code could look like a mistake. Avoid restating
-  what the code already makes clear.
+- Use brief comments to explain non-obvious constraints and invariants.
+  If correct code looks like a mistake, explain what the apparent fix
+  would break. Correct or remove stale comments. Omit obvious restatements.
 - Prefer ordinary functions and concrete types when equally expressive.
   Keep type-independent logic outside templates where practical. Consider
   readability, diagnostics, debugging, compile times and code size.
 - Keep public headers self-contained and include dependencies directly.
-  Preserve value categories and exception specifications where relevant.
+- Check that forwarding preserves the intended constness, value category
+  and exception specification on each path, including fallbacks.
 - Follow [doc/Requirements.md](doc/Requirements.md). Distinguish language
   and standard library support, build-time and runtime libpq versions and
   server capabilities. Avoid assumptions about representation or locale.
-- Prefer reliable feature detection. Isolate workarounds, document removal
-  conditions and remove obsolete ones.
+- Prefer feature-test macros or checks for the exact capability used.
+  Isolate workarounds, name the affected configurations and state when
+  the workaround can be removed. Remove obsolete workarounds.
 
 ## Performance
 
-- Eliminate unnecessary work first. Choose suitable algorithms and data
-  structures. Avoid needless allocations, copies and database round trips.
+- Eliminate unnecessary work first. Compare algorithms and data structures
+  by the scans, allocations, copies and database round trips they require.
   Minimize the cost of unused features.
 - Identify the objective and workload. Check typical and worst-case scaling
   with input size and repetition, from connections to individual fields.
@@ -185,17 +200,22 @@ allowing justified trade-offs and avoiding disproportionate costs.
 - Measure before adding complexity for performance. Distinguish expected
   gains from measured effects on callers. Keep evidence to reassess
   non-obvious optimizations.
-- Document useful complexity and resource guarantees. Treat them as
-  correctness requirements.
+- Document complexity and resource guarantees callers can rely on. Specify
+  what counts toward each bound and when it applies. Treat these guarantees
+  as correctness requirements.
 
 ## Testing
 
-- Test new behavior, boundaries and failure paths. Add regression tests for
-  fixes and verify they reproduce the original defect where practical.
+- Test new behavior, both sides of changed boundaries and failure paths.
+  Add regression tests for fixes. Where practical, verify that each fails
+  for the expected reason on the original code.
 - Check state, resource release, recovery and reuse after failure. Inject
-  failures where useful. Keep tests effective in release builds.
-- Test static guarantees at compile time. Exercise representative template
-  instantiations. Use PostgreSQL integration tests for database behavior.
+  failures to reach otherwise hard-to-test paths. Keep checks active in
+  release builds.
+- Test static guarantees at compile time. Pair rejected inputs with nearby
+  valid cases. Instantiate function bodies with types that exercise the
+  affected overloads, customizations and fallbacks.
+- Use PostgreSQL integration tests for database behavior.
 - Prefer deterministic synchronization over sleeps and deterministic tests
   for allocation and round-trip guarantees. Keep timing benchmarks separate.
 
@@ -210,6 +230,9 @@ allowing justified trade-offs and avoiding disproportionate costs.
   readers make decisions, perform tasks or diagnose problems. Put maintenance
   rationale and verification procedures in contributor documentation.
   Omit details that serve neither audience.
+- Before removing or merging instructions, check that the remaining guidance
+  covers the same tasks, supported setups and failure cases. Keep distinct
+  prerequisites, alternatives and recovery steps.
 - Describe current behavior and its rationale in documentation and code
   comments. Avoid narrating implementation history. Keep comparisons with
   earlier taoPQ versions in the [migration guide](doc/Migration.md).
@@ -217,23 +240,31 @@ allowing justified trade-offs and avoiding disproportionate costs.
   maintenance. Leave discarded designs and one-off measurements in Git
   history or review reports.
 - Keep the API reference authoritative and complete. Humans and AI assistants
-  should be able to check client code without reading the implementation.
-- Group related operations. Cover relevant inputs, defaults, preconditions,
+  should be able to determine whether a call is valid, what it does and what
+  it guarantees afterward without reading the implementation.
+- Group related operations. Specify accepted inputs, defaults, preconditions,
   results, effects, blocking, availability and limitations. State what APIs
   borrow, copy, retain or consume. Define lifetimes and invalidation.
 - Explain pending work, completion, cancellation and abandonment. Describe
   exception guarantees, what remains usable and how to recover.
-- Link to shared rules and state exceptions locally. Distinguish taoPQ
-  guarantees from implementation details and PostgreSQL or libpq behavior.
+- State which operations, types and conditions each rule covers. Preserve
+  that scope in tables, summaries and examples. Link to shared rules and
+  state exceptions locally. Distinguish taoPQ guarantees from implementation
+  details and PostgreSQL or libpq behavior.
 - Prefer short, active sentences with explicit subjects and consistent
   technical terms. Avoid idioms and ambiguous references.
 - Use `must` and `must not` for obligations and prohibitions, `should` for
   advice, `may` for permission, `can` for capability and `might` for
-  possibility. State guarantees in the present tense.
+  possibility. State guarantees in the present tense. Distinguish a
+  requirement from a recommended way to meet it.
 - Put conditions and warnings before actions. Explain restrictions and
   consequences. Prefer one instruction per step.
-- Show recommended APIs in safe examples. State prerequisites, omissions
-  and intentional misuse. Link to tested examples for complex workflows and
+
+### Examples
+
+- Show realistic tasks using the recommended APIs safely. State prerequisites
+  and expected results. Simplify setup, explain omitted steps and identify
+  intentional misuse. Link to tested examples for complex workflows and
   recovery. Update documentation and examples with public behavior changes.
 - Model how callers would write the query. Bind values that applications
   supply, such as names, IDs and timeouts, even when the example uses
@@ -250,8 +281,6 @@ allowing justified trade-offs and avoiding disproportionate costs.
   callbacks can throw. Show how to recover or release the connection.
 - Distinguish socket waits from deadlines for the entire operation. Check
   deadlines before submitting work and while processing buffered data.
-- Use realistic examples. Simplify setup to focus on the lesson and
-  explain where application code would differ.
 - When reporting an exception, normally print `e.what()` so readers can
   diagnose failures. Avoid reporting the same error at every layer.
   Warn readers before sharing diagnostics or logging them in production.
@@ -270,8 +299,8 @@ allowing justified trade-offs and avoiding disproportionate costs.
   exact diagnostic wording can change unless guaranteed. Investigate gaps
   before classifying undocumented interfaces as private.
 - Documented public requirements and guarantees are commitments. Stronger
-  preconditions, higher minimum requirements and dropped support break
-  compatibility, even through documentation alone.
+  preconditions, weaker guarantees, higher minimum requirements and dropped
+  support break compatibility, even through documentation alone.
 - Assess source, behavioral, binary and build effects separately. Check
   overload resolution, constraints, defaults, exception specifications,
   lifetimes and silent changes to data interpretation, even in fixes.
@@ -286,31 +315,41 @@ allowing justified trade-offs and avoiding disproportionate costs.
 
 ## Verification
 
-- Follow [doc/Development.md](doc/Development.md). Match checks to scope
-  and risk. Where practical, run affected tests locally and the full suite
-  for shared or wide-ranging changes.
+- Review the final diff against the starting state and the request. Account
+  for pre-existing edits. Check for omissions and unintended changes to
+  accepted and rejected inputs, results, side effects and guarantees.
+- Follow [doc/Development.md](doc/Development.md). Choose checks that would
+  expose the failure modes of the change. Where practical, run affected
+  tests locally and the full suite for shared or wide-ranging changes.
 - Check formatting and warnings. Test changed public headers independently.
   Use relevant sanitizers for lifetime, memory or concurrency changes.
-- For documentation, check signatures, defaults and behavior against headers
-  and tests. Verify links, navigation and snippets in context. Compile and
-  run complete examples where practical.
+- For documentation, compare changed wording with the previous contract
+  and related pages. Verify signatures, defaults and behavior against
+  headers, implementation and tests.
+- Run the [documentation checks](doc/Development.md#checking-documentation)
+  after editing the README or manual. Verify navigation and snippets in
+  context. Where practical, test commands and compile and run complete
+  examples under the stated prerequisites.
 - When assessing compatibility, build and run representative unchanged
   clients from a prior release, including generic code and customizations.
 - Show work avoided through analysis or instrumentation. Verify speedups
   against equivalent baselines on representative workloads. Repeat runs in
   optimized builds. Report environment, absolute and relative results,
   variability and regressions.
-- Report checks, results, material omissions, limitations and assumptions.
-  Distinguish new failures and static analysis findings from the baseline.
+- Report checks, results, assumptions and limitations. For material gaps,
+  explain what prevented verification and what remains uncertain. Distinguish
+  new failures and static analysis findings from the baseline.
 
 ## Reviews
 
 - Use the [review roadmap](doc/Development.md#release-review-roadmap) to
   plan focused reviews. Report revision, scope, assumptions, decisions
   and deferred work separately for significant reviews.
-- Check contracts, call sites and tests. Distinguish confirmed defects from
-  ambiguities, documented limitations, optional improvements, preferences
-  and unverified concerns.
+- Check contracts against call sites, implementation and tests. Look for
+  counterexamples under documented usage. Compare related paths to find
+  shared defects and distinguish intentional differences.
+- Distinguish confirmed defects from ambiguities, documented limitations,
+  optional improvements, preferences and unverified concerns.
 - For substantive findings, give the location, requirement, evidence,
   impact, uncertainty and recommended remedy with trade-offs. For defects,
   show the triggering sequence, resulting state and violated guarantee.
@@ -321,5 +360,6 @@ allowing justified trade-offs and avoiding disproportionate costs.
   Resolve correctness defects under supported usage, contract violations
   and broken project packages before release.
 - Settle API, ownership, compatibility and support decisions before 1.0.
-- Decide whether significant regressions, limitations or verification gaps
-  block release. Optional improvements and third-party packaging can wait.
+- For remaining regressions, limitations and verification gaps, base the
+  release decision on the affected users, severity, available workarounds
+  and uncertainty. Optional improvements and third-party packaging can wait.
