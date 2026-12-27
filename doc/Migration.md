@@ -189,6 +189,10 @@ Direct construction of [optional parameter traits](Parameter-Type-Conversion.md#
 For example, passing a string lvalue to `parameter_traits<std::optional<std::string>>` could leave the traits borrowing a copy in a temporary optional.
 Use `parameter_traits<std::string>` for a plain string. For a nullable string, pass a named `std::optional<std::string>` or `std::nullopt` to the optional traits.
 
+Direct construction of [pair and tuple parameter traits](Parameter-Type-Conversion.md#pair-and-tuple-element-access) now requires the matching pair or tuple type.
+Even converting just the integer in a `std::pair<std::string, int>` to `long` could leave the traits borrowing a temporary copy of the string.
+For a named pair or tuple `row`, use `parameter_traits<std::decay_t<decltype(row)>>` to preserve the element types.
+
 If a custom specialization passes a byte span to `parameter_traits<binary>`, delegate to `parameter_traits<binary_view>` instead.
 The [byte-vector traits](Binary-Data.md#binary-parameters) now take the vector by const reference so they also work with allocators whose vectors cannot convert to a span.
 

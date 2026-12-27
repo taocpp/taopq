@@ -456,6 +456,10 @@ Elements of type `T&` and `const T&` keep their declared reference types.
 A `T&&` element supplies `T&&` when taoPQ forwards the elements of an rvalue and `T&` otherwise.
 Mutable character buffers retain their [bounded text rules](#zero-bytes-in-text).
 
+If you construct pair or tuple parameter traits directly, pass the matching pair or tuple type, including the element reference types.
+For example, `std::tie(name)` for a mutable `std::string` supplies a `std::tuple<std::string&>`.
+Keep any borrowed elements alive and unchanged while the traits or their copies use them.
+
 ## Composite parameter metadata
 
 Pairs and tuples preserve the type and format of each column independently, including through nested wrappers, registered aggregates and `to_taopq()` conversions.

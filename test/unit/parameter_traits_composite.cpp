@@ -18,6 +18,7 @@
 
 #include <tao/pq/parameter_traits.hpp>
 #include <tao/pq/parameter_traits_aggregate.hpp>
+#include <tao/pq/parameter_traits_array.hpp>
 #include <tao/pq/parameter_traits_optional.hpp>
 #include <tao/pq/parameter_traits_pair.hpp>
 #include <tao/pq/parameter_traits_tuple.hpp>
@@ -88,6 +89,14 @@ namespace
    template< template< typename... > class Product >
    void check_construction()
    {
+      // Converting just the integer can leave the traits borrowing a temporary copy of the string.
+      using text = Product< std::string, long >;
+      using other = Product< std::string, int >;
+      static_assert( std::is_constructible_v< parameter_traits< text >, const text& > );
+      static_assert( !std::is_constructible_v< parameter_traits< text >, const other& > );
+      static_assert( !std::is_constructible_v< parameter_traits< text >, other&& > );
+      static_assert( !std::is_constructible_v< parameter_traits< Product< int, int > >, Product< double, int > > );
+
       using input = Product< int, optional_value >;
       using traits = parameter_traits< input >;
       static_assert( check_argument< input&, all_calls, 2 >() );
@@ -137,6 +146,31 @@ namespace
       check_encoding( refs, std::array{ plain_text_column( "13" ), plain_text_column( "42" ) } );
    }
 
+   template< template< typename... > class Product >
+   void check_buffers()
+   {
+      using buffers = std::array< char[ 4 ], 1 >;
+      constexpr std::array expected{ plain_text_column( "42" ), plain_text_column( R"({"a"})" ) };
+
+      // The buffer must not prevent forwarding a sibling that accepts rvalues.
+      using input = Product< optional_value, buffers >;
+      static_assert( check_argument< input&&, all_calls, 2 >() );
+      input v{ optional_value{ 42 }, buffers{ "a" } };
+      check_encoding( v, expected );
+      TEST_ASSERT( std::get< 0 >( v ).number == 42 );
+      check_invalid_text( std::as_const( v ) );
+      check_encoding( std::move( v ), expected );
+      TEST_ASSERT( std::get< 0 >( v ).number == 0 );
+
+      // A deleted rvalue constructor forces const access to the sibling only.
+      using fallback = Product< const_input, buffers >;
+      static_assert( check_argument< fallback&&, all_calls, 2 >() );
+      fallback x{ const_input{}, buffers{ "a" } };
+      check_encoding( x, expected );
+      check_invalid_text( std::as_const( x ) );
+      check_encoding( std::move( x ), expected );
+   }
+
    void check_singleton()
    {
       using single = std::tuple< optional_value >;
@@ -155,6 +189,9 @@ namespace
       check_plain_text( std::tie( value ), "33" );
       TEST_ASSERT( value.number == 33 );
 
+      using text_traits = parameter_traits< std::tuple< std::string > >;
+      static_assert( !std::is_constructible_v< text_traits, const std::string& > );
+      static_assert( !std::is_constructible_v< text_traits, std::tuple< std::string& > > );
       static_assert( check_single_component< std::tuple, std::string >() );
       check_encoding( std::tuple{ std::string( "NULL" ) }, literal_null, R"("NULL")" );
 
@@ -213,6 +250,8 @@ auto main() -> int
    check_construction< std::tuple >();
    check_access< std::pair >();
    check_access< std::tuple >();
+   check_buffers< std::pair >();
+   check_buffers< std::tuple >();
    check_singleton();
    tao::pq::test::check_number_serialization< std::tuple >();
    check_nested();

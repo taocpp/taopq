@@ -81,21 +81,24 @@ namespace tao::pq::internal
       {}
 
    public:
-      // Also handle rvalues when a sibling disables the input_t&& overload.
+      // Preserve mutable buffers on lvalues and on rvalues that cannot forward every element.
       template< typename V >
          requires( std::same_as< std::remove_reference_t< V >, input_t > && has_character_buffer< input_t > && direct_parameters< const Ts&... > )
       explicit composite_parameter_traits( V&& v )
+         requires( std::is_lvalue_reference_v< V > || !direct_parameters< Ts... > )
          : composite_parameter_traits( v, v, std::index_sequence_for< Ts... >() )
       {}
 
-      explicit composite_parameter_traits( const input_t& v ) noexcept( noexcept( make( v ) ) )
+      // Converting the input could leave element traits borrowing a temporary pair or tuple.
+      explicit composite_parameter_traits( const std::same_as< input_t > auto& v ) noexcept( noexcept( make( v ) ) )
          requires direct_parameters< const Ts&... >
          : m_traits( make( v ) )
       {}
 
-      explicit composite_parameter_traits( input_t&& v ) noexcept( noexcept( make( std::move( v ) ) ) )
+      template< std::same_as< input_t > V >
          requires direct_parameters< Ts... >
-         : m_traits( make( std::move( v ) ) )
+      explicit composite_parameter_traits( V&& v ) noexcept( noexcept( make( std::forward< V >( v ) ) ) )
+         : m_traits( make( std::forward< V >( v ) ) )
       {}
 
       static constexpr std::size_t columns = column_count( { traits< Ts >::columns... } );
