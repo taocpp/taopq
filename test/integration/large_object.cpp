@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <filesystem>
 #include <ios>
 #include <limits>
 #include <memory>
@@ -953,8 +954,9 @@ namespace
       {
          const auto transaction = connection->transaction();
          const auto oid = tao::pq::large_object::create( transaction );
-         std::string filename = "dummy.txt";
-         char input[ 32 ] = "dummy.txt";
+         std::filesystem::create_directory( "build" );
+         char input[ 32 ] = "build/large_object.tmp";
+         std::string filename = input;
          {
             tao::pq::large_object object( transaction, oid, std::ios_base::out );
             object.write( "snapshot" );
@@ -980,18 +982,20 @@ namespace
          connection->set_log_handler( log );
          tao::pq::large_object::export_file( transaction, oid, static_cast< std::string&& >( filename ) );
          const auto oid2 = tao::pq::large_object::import_file( transaction, input );
+         TEST_ASSERT( std::filesystem::remove( filename ) );
          TEST_ASSERT( oid != oid2 );
          TEST_ASSERT( imported == oid2 );
-         TEST_ASSERT( filename == "dummy.txt" && std::string_view( input ) == filename );
+         TEST_ASSERT( filename == "build/large_object.tmp" && std::string_view( input ) == filename );
          TEST_ASSERT( tao::pq::large_object( transaction, oid2, std::ios_base::in ).read< std::string >( 8 ) == "snapshot" );
          TEST_THROWS( tao::pq::large_object::export_file( transaction, oid, "" ) );
          TEST_THROWS( tao::pq::large_object::import_file( transaction, "" ) );
          TEST_ASSERT( imported == tao::pq::oid::invalid );
          TEST_ASSERT( events == std::vector< std::string >{ "export", "1", "import", "import result", "export", "-1", "import", "import result" } );
          connection->reset_log_handler();
-         const std::string_view path( "dummy.txt.suffix", 9 );
+         const std::string_view path( "build/large_object.tmp.suffix", filename.size() );
          tao::pq::large_object::export_file( transaction, oid, path );
          TEST_ASSERT( tao::pq::large_object::import_file( transaction, path ) != tao::pq::oid::invalid );
+         TEST_ASSERT( std::filesystem::remove( filename ) );
       }
 
       {
