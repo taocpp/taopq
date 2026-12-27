@@ -585,6 +585,7 @@ Each step can use a `final` specialization of `parameter_traits`. When a convers
 
 A view or a tuple of references can borrow from the input. Keep the referenced data alive and unchanged through the call.
 Never return a view or reference to storage that expires when the conversion returns, such as a local string or a copy of the input.
+Keep resources needed to destroy the result alive through the call, including the memory resource of a returned `std::pmr::vector`.
 A [dynamic parameter list](Statement.md#dynamic-parameters) captures the converted values during binding.
 
 When the adapter stores a composite by value, mutable character buffers in that value retain their [bounded text rules](#zero-bytes-in-text).
@@ -631,7 +632,7 @@ For direct control over the encoding, specialize the `tao::pq::parameter_traits`
 Each specialization must declare or inherit two constants.
 
 * `static constexpr std::size_t columns` gives the expanded width, from 1 to `PQ_QUERY_PARAM_MAX_LIMIT` (65,535) inclusive.
-* `static constexpr bool self_contained` tells dynamic binding whether the traits object keeps all encoded values alive.
+* `static constexpr bool self_contained` tells dynamic binding whether it can retain the traits object independently of the input.
 
 `parameter_type_direct` checks the exact types and requires both values to be usable in constant expressions before it checks individual columns.
 References, runtime-initialized constants and values of other types fail the constraint.
@@ -640,8 +641,16 @@ For example, `static constexpr auto columns = 1;` deduces `int`. Use `static con
 For a direct argument in SQL submission, dynamic binding or typed COPY insertion, taoPQ constructs the traits object in place and accesses it by reference. The traits object need not be copyable or movable.
 Keep any storage the traits borrow from you alive and unchanged through the call, including during callbacks.
 
-Set `self_contained` to `true` if retaining the traits object alone keeps all values valid and unchanged, for example when it contains its own formatting buffer.
-Set it to `false` if any column borrows input storage. taoPQ copies the encoded values of all columns in the binding before releasing the traits object.
+Set `self_contained` to `true` only when both conditions hold.
+
+* The traits object alone keeps all encoded values valid and unchanged.
+* Destroying the traits object is safe after the input and its resources are gone.
+
+Otherwise, set `self_contained` to `false`. Dynamic binding then copies all encoded columns before releasing your traits object.
+
+The `to_taopq()` adapter sets `self_contained` to `true` for `std::string`, which owns the storage its traits borrow.
+For other results, the flag is `true` exactly when `result_t` is trivially destructible and `parameter_traits<result_t>::self_contained` is `true`.
+If you retain an adapter yourself, keep any resources it needs alive until its destruction.
 
 **Implicit conversions.** A conversion can bind a temporary to a reference parameter of the traits constructor.
 For direct bindings with `self_contained == false`, taoPQ keeps that temporary alive while it reads the metadata and copies the encoded bytes.

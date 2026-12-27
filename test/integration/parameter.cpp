@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <iostream>
 #include <memory>
+#include <memory_resource>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -286,6 +287,59 @@ namespace
       TEST_ASSERT( c.execute( "SELECT $1::int", source ).as< int >() == 42 );
    }
 
+   struct counting_resource final : std::pmr::memory_resource
+   {
+      std::size_t allocations = 0;
+      std::size_t deallocations = 0;
+
+      [[nodiscard]] auto do_allocate( const std::size_t bytes, const std::size_t alignment ) -> void* override
+      {
+         auto* p = std::pmr::new_delete_resource()->allocate( bytes, alignment );
+         ++allocations;
+         return p;
+      }
+
+      void do_deallocate( void* p, const std::size_t bytes, const std::size_t alignment ) override
+      {
+         std::pmr::new_delete_resource()->deallocate( p, bytes, alignment );
+         ++deallocations;
+      }
+
+      [[nodiscard]] auto do_is_equal( const std::pmr::memory_resource& other ) const noexcept -> bool override
+      {
+         return this == &other;
+      }
+   };
+
+   void check_allocator_lifetime( tao::pq::connection& c )
+   {
+      struct message
+      {
+         mutable counting_resource resource;
+
+         [[nodiscard]] auto to_taopq() const
+         {
+            return std::pmr::vector< std::byte >( 3, std::byte{ 0xab }, &resource );
+         }
+      };
+
+      tao::pq::parameter<> copy;
+      {
+         const message input;
+         tao::pq::parameter<> params( input );
+         // Check before destroying the resource so a retained vector fails deterministically.
+         TEST_ASSERT( input.resource.allocations > 0 );
+         TEST_ASSERT( input.resource.deallocations == input.resource.allocations );
+
+         const auto before = input.resource.allocations;
+         TEST_THROWS( params.reset( 42, input, throwing_parameter{} ) );
+         TEST_ASSERT( input.resource.allocations > before );
+         TEST_ASSERT( input.resource.deallocations == input.resource.allocations );
+         copy = params;
+      }
+      TEST_ASSERT( c.execute( "SELECT $1", copy ).as< tao::pq::binary >() == tao::pq::binary( 3, std::byte{ 0xab } ) );
+   }
+
    void check_conversion_lifetime( tao::pq::connection& c )
    {
       char first[] = "a\0b";
@@ -517,6 +571,7 @@ namespace
       check_binding_access( *conn );
       check_snapshots( *conn );
       check_conversion_lifetime( *conn );
+      check_allocator_lifetime( *conn );
       check_wide_binding( *conn, std::make_index_sequence< 257 >() );
       check_range_binding( *conn );
       check_placeholders( *conn );

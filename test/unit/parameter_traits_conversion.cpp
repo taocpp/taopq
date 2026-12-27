@@ -8,6 +8,8 @@
 
 #include <array>
 #include <concepts>
+#include <cstddef>
+#include <memory_resource>
 #include <new>
 #include <optional>
 #include <string>
@@ -192,6 +194,13 @@ namespace
    static_assert( check_parameter_adapter< std::optional< converted< std::string > > >() );
    // Assignment to a tuple of references can write through to the caller's inputs.
    static_assert( check_parameter_adapter< converted< std::tuple< int& > > >() );
+
+   using pmr_bytes = std::pmr::vector< std::byte >;
+   static_assert( parameter_traits< converted< int > >::self_contained );
+   static_assert( parameter_traits< pmr_bytes >::self_contained );
+   static_assert( !parameter_traits< converted< std::vector< std::byte > > >::self_contained );
+   static_assert( !parameter_traits< converted< pmr_bytes > >::self_contained );
+   static_assert( !parameter_traits< converted< std::tuple< int, pmr_bytes > > >::self_contained );
 
    static_assert( !parameter_type< example::recursive_conversion > );
    static_assert( !parameter_type< free_result< unsupported > > );

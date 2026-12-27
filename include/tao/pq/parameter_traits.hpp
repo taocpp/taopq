@@ -532,8 +532,9 @@ namespace tao::pq
    public:
       static constexpr std::size_t columns = traits_t::columns;
 
-      // Storing a conversion result by value does not extend the lifetime of a view.
-      static constexpr bool self_contained = traits_t::self_contained || std::same_as< result_t, std::string >;
+      // Destroying m_result can require an input-owned memory resource even when m_traits owns the encoding.
+      // A stored std::string keeps its borrowing traits valid and manages its own storage.
+      static constexpr bool self_contained = std::same_as< result_t, std::string > || ( traits_t::self_contained && std::is_trivially_destructible_v< result_t > );
 
       explicit parameter_traits( const T& t ) noexcept( noexcept( result_t( to_taopq( t ) ) ) && noexcept( traits_t( m_result ) ) )
          : m_result( to_taopq( t ) ),

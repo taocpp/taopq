@@ -303,9 +303,11 @@ Keep the tuple and any pointers into these objects within the call that construc
 Keep the [conversion](../include/tao/pq/parameter_traits.hpp) and [aggregate](../include/tao/pq/parameter_traits_aggregate.hpp) adapters immovable.
 The underlying traits can borrow a stored conversion result or a bit-field copy. A default copy or move would leave those references pointing into the source adapter.
 Assigning a tuple of references can also write through to the caller's inputs.
-`self_contained` tells dynamic binding whether retaining the adapter keeps the encoded columns valid. It gives no guarantee about copying or moving the adapter.
+`self_contained` tells dynamic binding whether it can retain the encoded columns and later destroy the adapter independently of the input.
+It gives no guarantee about copying or moving the adapter.
 
 The `to_taopq()` adapter stores the converted value before its traits so the value outlives any borrows by the traits.
+Even when the traits own the encoding, destroying the stored value can use an allocator tied to the input.
 Construct both members in place. The returned type can be immovable and its traits can be `final`.
 Forward static and instance operations separately for each column. An empty optional still needs static metadata, and array OID lookup requires a constant expression.
 

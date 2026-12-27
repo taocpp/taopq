@@ -185,6 +185,9 @@ Ordinary binding still accepts string literals and character pointers.
 If a custom specialization passes a byte span to `parameter_traits<binary>`, delegate to `parameter_traits<binary_view>` instead.
 The [byte-vector traits](Binary-Data.md#binary-parameters) now take the vector by const reference so they also work with allocators whose vectors cannot convert to a span.
 
+If a [`to_taopq()` result](Parameter-Type-Conversion.md#taopqparameter_traits-t-) has a nontrivial destructor, the adapter now reports `self_contained == false` unless the result is a `std::string`.
+Dynamic binding can incur an extra copy of the encoded values to release the result before the input's memory resource expires.
+
 Constructing `parameter_traits<char*>` or `parameter_traits<const char*>` from a pointer is no longer `noexcept`.
 The constructor throws `std::length_error` if the [text length](Parameter-Type-Conversion.md#parameter-lengths) exceeds `INT_MAX` bytes.
 Review `noexcept` on custom constructors that delegate to these traits.
