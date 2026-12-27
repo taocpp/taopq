@@ -357,13 +357,23 @@ namespace tao::pq
       checkout_settings m_settings;
       progress m_progress;
 
+      // Both new and recycled connections enter checkout with a detached pool deleter.
+      [[nodiscard]] static auto pool_deleter( const std::shared_ptr< pq::connection >& c ) -> deleter&
+      {
+         if( auto* d = std::get_deleter< deleter >( c ) ) {
+            return *d;
+         }
+         throw std::logic_error( "connection has no pool deleter" );
+      }
+
       void attach( std::shared_ptr< pq::connection >& candidate )
       {
+         auto& candidate_deleter = pool_deleter( candidate );
          const bool created = std::holds_alternative< creating >( m_progress );
          const bool reset = std::holds_alternative< resetting >( m_progress );
          {
             const std::lock_guard lock( m_owner->m_mutex );
-            std::get_deleter< deleter >( candidate )->m_pool = m_owner;
+            candidate_deleter.m_pool = m_owner;
             m_slot.release();
             ++m_owner->m_borrowed;
          }
@@ -418,7 +428,7 @@ namespace tao::pq
             }
             if( m_owner->is_valid( *c ) ) {
                notification.changed = false;
-               if( std::get_deleter< deleter >( c )->needs_reset ) {
+               if( pool_deleter( c ).needs_reset ) {
                   begin_reset( std::move( c ) );
                }
                else {
