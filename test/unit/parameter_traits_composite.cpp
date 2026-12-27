@@ -124,6 +124,7 @@ namespace
    void check_access()
    {
       // The deleted rvalue constructor of the first component forces const access to both.
+      static_assert( check_argument< Product< const_input, rvalue_only >, calls{} >() );
       Product< const_input, optional_value > v{ const_input{}, optional_value{ 55 } };
       constexpr std::array expected{ plain_text_column( "42" ), plain_text_column( "55" ) };
       check_encoding( v, expected );

@@ -658,6 +658,11 @@ namespace
       writer.insert( Is... );
       async_writer.insert( Is... );
 
+      // A single tuple of the same width also expands its own element pack.
+      using tuple = std::tuple< decltype( Is )... >;
+      static_assert( check_argument< tuple&, all_calls, sizeof...( Is ) >() );
+      static_assert( check_argument< tuple, all_calls, sizeof...( Is ) >() );
+
       static_assert( !requires( tao::pq::parameter< sizeof...( Is ) + 1 >& p ) { p.bind( Is..., missing_value{} ); } );
       static_assert( !requires { c.execute( sql, Is..., missing_value{} ); } );
       static_assert( !requires { tr.send( sql, Is..., rvalue_only{}, empty ); } );

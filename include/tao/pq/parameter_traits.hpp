@@ -113,6 +113,9 @@ namespace tao::pq
 
    namespace internal
    {
+      template< typename... As >
+      concept direct_parameters = all_true( { parameter_type_direct< As >... } );
+
       template< typename T >
       concept parameter_component = parameter_type_direct< const T& > || parameter_type_direct< T >;
 
@@ -131,7 +134,7 @@ namespace tao::pq
 
       // Check the total before instantiating the composite's column indices.
       template< typename... Ts >
-      concept composite_parameter = ( sizeof...( Ts ) != 0 ) && ( parameter_component< Ts > && ... ) && fits_parameter_limit( { parameter_traits< std::decay_t< Ts > >::columns... } );
+      concept composite_parameter = ( sizeof...( Ts ) != 0 ) && all_true( { parameter_component< Ts >... } ) && fits_parameter_limit( { parameter_traits< std::decay_t< Ts > >::columns... } );
 
    }  // namespace internal
 

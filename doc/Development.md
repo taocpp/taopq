@@ -289,7 +289,7 @@ COPY consumes the remaining rows and requires self-contained elements because ea
 For example, a scalar, a two-column pair and another scalar produce argument indices `0, 1, 1, 2` and column indices `0, 0, 1, 0`.
 
 Clang counts each operand of a fold expression against its expression nesting limit.
-This affects both a single trait with many columns and a call with many separate arguments.
+This affects a single trait with many columns, a tuple with many elements and a call with many separate arguments.
 Constraining a template parameter pack directly introduces an implicit fold, so check the pack with a named concept and expand the individual checks into a Boolean initializer list.
 Use `internal::column_count()` to sum fixed widths and list initialization to sequence calls that must run in order.
 Keep the overflow-safe SQL limit check separate from the sum.
@@ -318,6 +318,7 @@ It also copies and moves dynamic lists and verifies the captured values after th
 
 The [parameter type test](../test/unit/parameter_type.cpp) instantiates both SQL and both COPY paths with immovable traits.
 It also passes 257 separate scalars to SQL and both COPY writers, and adds a dynamic list in a second SQL call.
+It checks the SQL, dynamic binding and COPY constraints for the same 257 scalars in one tuple.
 To reproduce a nesting limit of 256 on newer Clang versions, compile the tests with `-fbracket-depth=256`.
 The [parameter test](../test/integration/parameter.cpp) checks ordinary and prepared SQL with a nullable pair and embedded binary zeros.
 It verifies that a wide binding checks capacity before conversion and preserves the previous values and argument order on retry.
@@ -363,6 +364,7 @@ An element can still borrow input storage. The composite is self-contained only 
 
 Construct pairs directly to preserve the converting constructor's exception specification. Some standard libraries give `std::make_from_tuple` a weaker `noexcept` guarantee for pairs.
 Use `std::make_from_tuple` for tuples so a single element's traits always receive the element, even if they can also accept the entire tuple.
+Standard libraries can construct tuple elements in different orders. Only the [column order](Parameter-Type-Conversion.md#stdtuple-ts-) is guaranteed.
 Return the storage directly from `make()` so copy elision supports immovable element traits.
 
 Adding `const` to a mutable `char[N]` changes [which terminators are valid](Parameter-Type-Conversion.md#zero-bytes-in-text).

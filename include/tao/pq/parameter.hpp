@@ -76,9 +76,6 @@ namespace tao::pq
       concept bindable_parameters = all_true( { bindable< As >... } );
 
       template< typename... As >
-      concept direct_parameters = all_true( { parameter_type_direct< As >... } );
-
-      template< typename... As >
       concept has_dynamic_parameter = !all_true( { !parameter_type_dynamic< As >... } );
 
       // Preserve references and array bounds. A proxy such as vector<bool>::reference

@@ -5,6 +5,7 @@
 #ifndef TAO_PQ_IS_ARRAY_HPP
 #define TAO_PQ_IS_ARRAY_HPP
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <list>
@@ -98,8 +99,12 @@ namespace tao::pq
       template< typename T, typename U >
       inline constexpr bool has_character_buffer< std::pair< T, U > > = has_character_buffer< T > || has_character_buffer< U >;
 
+      // Avoid Clang's fold expression nesting limit for wide tuples.
       template< typename... Ts >
-      inline constexpr bool has_character_buffer< std::tuple< Ts... > > = ( has_character_buffer< Ts > || ... );
+      inline constexpr bool has_character_buffer< std::tuple< Ts... > > = [] {
+         constexpr std::array< bool, sizeof...( Ts ) > buffers{ has_character_buffer< Ts >... };
+         return std::find( buffers.begin(), buffers.end(), true ) != buffers.end();
+      }();
 
       template< typename T >
       inline constexpr bool is_array_result = pq::is_array< T >;

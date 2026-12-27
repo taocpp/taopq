@@ -83,23 +83,23 @@ namespace tao::pq::internal
    public:
       // Also handle rvalues when a sibling disables the input_t&& overload.
       template< typename V >
-         requires( std::same_as< std::remove_reference_t< V >, input_t > && has_character_buffer< input_t > && ( parameter_type_direct< const Ts& > && ... ) )
+         requires( std::same_as< std::remove_reference_t< V >, input_t > && has_character_buffer< input_t > && direct_parameters< const Ts&... > )
       explicit composite_parameter_traits( V&& v )
          : composite_parameter_traits( v, v, std::index_sequence_for< Ts... >() )
       {}
 
       explicit composite_parameter_traits( const input_t& v ) noexcept( noexcept( make( v ) ) )
-         requires( parameter_type_direct< const Ts& > && ... )
+         requires direct_parameters< const Ts&... >
          : m_traits( make( v ) )
       {}
 
       explicit composite_parameter_traits( input_t&& v ) noexcept( noexcept( make( std::move( v ) ) ) )
-         requires( parameter_type_direct< Ts > && ... )
+         requires direct_parameters< Ts... >
          : m_traits( make( std::move( v ) ) )
       {}
 
-      static constexpr std::size_t columns = ( traits< Ts >::columns + ... );
-      static constexpr bool self_contained = ( traits< Ts >::self_contained && ... );
+      static constexpr std::size_t columns = column_count( { traits< Ts >::columns... } );
+      static constexpr bool self_contained = all_true( { traits< Ts >::self_contained... } );
 
       template< std::size_t I >
          requires has_static_type< part_traits< I >, inner< I > >

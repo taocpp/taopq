@@ -11,6 +11,7 @@ These concepts check SQL parameter support. [Array elements and typed COPY field
 For fixed-width statements and typed COPY inserts, taoPQ forwards each argument to its traits constructor.
 For example, if the constructor accepts only `value&&`, then `parameter_type_direct<value>` holds and `parameter_type_direct<value&>` does not.
 Optionals, pairs, nonempty tuples and registered aggregates also check whether each component can construct its traits as supplied by the wrapper.
+See [pair and tuple element access](#pair-and-tuple-element-access) for the forwarding rules.
 Dynamic parameter lists cannot be nested inside a fixed-width parameter.
 
 [Dynamic binding](#argument-access-during-dynamic-binding) normally passes each fixed-width argument to its traits constructor as a const lvalue.
@@ -420,15 +421,32 @@ Use `std::optional<const T&>` for const access.
 
 ## `std::pair< T, U >`
 
-Generates all parameters from `T`, then all parameters from `U`, in that order.
-Note that this generates at least two parameters, possibly more.
-Pairs can be nested, e.g. `std::pair<std::pair<int,int>,int>` would generate three parameters.
+A pair supplies the columns of `T` followed by the columns of `U`.
+Each element can supply multiple columns. For example, `std::pair<std::pair<int, int>, int>` supplies three parameters.
+Pairs and tuples share the same [element access rules](#pair-and-tuple-element-access).
 
 ## `std::tuple< Ts... >`
 
-As a generalisation of pairs, tuples generate all parameters for their individual elements, in order.
+A nonempty tuple supplies its elements' columns in tuple order for both SQL parameters and COPY fields.
 A one-element tuple generates exactly the parameters of its element, even when that element spans multiple columns.
 Tuples of references such as `std::tie( id, name )` borrow the referenced objects. Keep them alive and unchanged during conversion.
+
+The order in which taoPQ calls the elements' conversion functions is unspecified.
+If the order matters, convert the elements in separate statements before forming the tuple.
+
+## Pair and tuple element access
+
+For fixed-width statements and typed COPY inserts, taoPQ selects one forwarding rule for the entire pair or tuple.
+
+* For a non-const rvalue, taoPQ forwards each element as in `std::get<I>(std::move(value))` if every element can construct its traits this way.
+* Otherwise, taoPQ reads ordinary value elements as const lvalues. [Dynamic binding](#argument-access-during-dynamic-binding) always uses this rule, even for temporaries.
+
+For example, consider a `std::pair<T, U>` with two value elements. Suppose the traits for `T` accept `const T&` and delete the `T&&` overload.
+Even with `std::move(pair)`, taoPQ passes the second element as `const U&`. If its traits require `U&&`, the call fails to compile.
+
+Elements of type `T&` and `const T&` keep their declared reference types.
+A `T&&` element supplies `T&&` when taoPQ forwards the elements of an rvalue and `T&` otherwise.
+Mutable character buffers retain their [bounded text rules](#zero-bytes-in-text).
 
 ## Composite parameter metadata
 
