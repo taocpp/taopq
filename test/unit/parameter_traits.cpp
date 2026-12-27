@@ -272,6 +272,16 @@ namespace
    {
       using tao::pq::binary;
       using tao::pq::binary_view;
+
+      // Binding a vector must work even when it cannot implicitly convert to a span.
+      using pmr_bytes = std::pmr::vector< std::byte >;
+      struct vector_only : parameter_traits< pmr_bytes >
+      {
+         using parameter_traits< pmr_bytes >::parameter_traits;
+         vector_only( binary_view ) = delete;
+      };
+      static_assert( std::is_constructible_v< vector_only, const pmr_bytes& > );
+
       const auto check = []< typename T >( const T& input, const column& expected ) {
          static_assert( check_leaf< T, oid::bytea, true >() );
          static_assert( !std::is_nothrow_constructible_v< parameter_traits< T >, const T& > );
@@ -294,7 +304,7 @@ namespace
       constexpr column payload{ oid::bytea, 0, 0, R"(\x4100abff)", R"(\\x4100abff)" };
       bytes = { std::byte{ 0x41 }, std::byte{ 0 }, std::byte{ 0xab }, std::byte{ 0xff } };
       check( bytes, payload );
-      check( std::pmr::vector< std::byte >( bytes.begin(), bytes.end() ), payload );
+      check( pmr_bytes( bytes.begin(), bytes.end() ), payload );
       check( binary_view( bytes ), payload );
       check( binary_view( bytes ).first( 0 ), empty );
       check( std::span( bytes ), payload );

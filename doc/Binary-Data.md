@@ -21,7 +21,8 @@ We mostly represent binary data with `tao::pq::binary` and `tao::pq::binary_view
 
 ## Binary parameters
 
-Pass a `tao::pq::binary` or `tao::pq::binary_view` to bind a PostgreSQL `bytea` value. Mutable and read-only byte spans of any extent are supported.
+Pass a `tao::pq::binary` or `tao::pq::binary_view` to bind a PostgreSQL `bytea` value.
+You can also pass a byte vector with a custom allocator, such as `std::pmr::vector<std::byte>`, or a mutable or read-only byte span of any extent.
 An empty vector or span represents an empty value. Use `tao::pq::null` or a disengaged optional for SQL NULL.
 
 ```c++

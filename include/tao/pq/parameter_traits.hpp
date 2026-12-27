@@ -443,7 +443,10 @@ namespace tao::pq
    struct parameter_traits< std::vector< std::byte, Allocator > >
       : parameter_traits< binary_view >
    {
-      using parameter_traits< binary_view >::parameter_traits;
+      // Some allocator pointer types prevent vector-to-span conversion on libstdc++.
+      explicit parameter_traits( const std::vector< std::byte, Allocator >& v )
+         : parameter_traits< binary_view >( binary_view( v.data(), v.size() ) )
+      {}
    };
 
    namespace internal

@@ -65,7 +65,7 @@ This setting does not affect a SQL NULL sent for the entire array.
   * `std::string_view`
 * [Dates, times and intervals](Chrono.md) using `std::chrono`
 * [Binary](Binary-Data.md) ([`BYTEA`➚](https://www.postgresql.org/docs/current/datatype-binary.html))
-  * `std::vector< std::byte >`
+  * `std::vector< std::byte, Allocator >` with the default or a custom allocator
   * `std::span< std::byte >`
   * `std::span< const std::byte >`
 * [`ARRAY`➚](https://www.postgresql.org/docs/current/arrays.html)
