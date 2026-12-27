@@ -28,31 +28,23 @@ public:
    static constexpr std::size_t columns = traits_t::columns;
    static constexpr bool self_contained = traits_t::self_contained;
 
-   explicit constexpr parameter_traits( const std::optional< T >& v ) noexcept( noexcept( traits_t( *v ) ) )
+   explicit constexpr parameter_traits( const std::optional< T >& v ) noexcept( std::is_nothrow_constructible_v< traits_t, const T& > )
       requires parameter_type_direct< const T& >
-   {
-      if( v ) {
-         m_traits.emplace( *v );
-      }
-   }
+      : m_traits( v ? std::optional< traits_t >( std::in_place, *v ) : std::nullopt )
+   {}
 
    // Adding const to an owning optional would also make its character buffers const.
-   explicit constexpr parameter_traits( std::optional< T >& v ) noexcept( noexcept( traits_t( *v ) ) )
+   explicit constexpr parameter_traits( std::optional< T >& v ) noexcept( std::is_nothrow_constructible_v< traits_t, T& > )
       requires( internal::has_character_buffer< T > && parameter_type_direct< T& > )
-   {
-      if( v ) {
-         m_traits.emplace( *v );
-      }
-   }
+      : m_traits( v ? std::optional< traits_t >( std::in_place, *v ) : std::nullopt )
+   {}
 
-   explicit constexpr parameter_traits( std::optional< T >&& v ) noexcept( noexcept( traits_t( *std::move( v ) ) ) )
+   explicit constexpr parameter_traits( std::optional< T >&& v ) noexcept( std::is_nothrow_constructible_v< traits_t, T&& > )
       requires parameter_type_direct< T >
-   {
-      if( v ) {
-         m_traits.emplace( *std::move( v ) );
-      }
-   }
+      : m_traits( v ? std::optional< traits_t >( std::in_place, *std::move( v ) ) : std::nullopt )
+   {}
 
+   // Only instance-dependent metadata falls back to the defaults for pq::null.
    template< std::size_t I >
       requires internal::has_static_type< traits_t, I >
    [[nodiscard]] static constexpr auto type() noexcept( noexcept( traits_t::template type< I >() ) ) -> oid
