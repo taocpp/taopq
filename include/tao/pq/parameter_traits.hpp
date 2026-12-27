@@ -327,7 +327,8 @@ namespace tao::pq
       }
 
    public:
-      explicit parameter_traits( const T& v )
+      // An implicit conversion could lose an array bound or leave us borrowing a temporary string.
+      explicit parameter_traits( const std::same_as< T > auto& v )
          : m_v( checked( v ) )
       {}
 

@@ -177,6 +177,11 @@ Direct construction of [integer parameter traits](Parameter-Type-Conversion.md#f
 For example, change `parameter_traits<unsigned>(42)` to `parameter_traits<unsigned>(42u)`.
 Previously the constructor formatted the argument in its original type, even when it differed from the specialization.
 
+Direct construction of [string parameter traits](Parameter-Type-Conversion.md#string-parameters) now requires the matching string or view type.
+If a custom specialization delegates to `parameter_traits<std::string_view>`, pass an explicit view such as `std::string_view( data, size )` to preserve the full range.
+If it delegates to `parameter_traits<std::string>`, pass a string that outlives the borrowing traits.
+Ordinary binding still accepts string literals and character pointers.
+
 Floating-point parameter constructors can throw. [SQL parameter constraints](Parameter-Type-Conversion.md#array-and-copy-serialization) accept SQL-only specializations and check every column accessor.
 Check typed COPY separately. Pass the size explicitly when [writing a mutable character array](Large-Object.md#writing-data-to-a-large-object) as a binary buffer.
 

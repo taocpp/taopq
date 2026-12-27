@@ -151,7 +151,7 @@ struct tao::pq::parameter_traits< buffer_probe >
    std::size_t& capacity;
 
    explicit parameter_traits( const buffer_probe& probe )
-      : tao::pq::parameter_traits< std::string_view >( "partial" ),
+      : tao::pq::parameter_traits< std::string_view >( std::string_view( "partial" ) ),
         capacity( probe.capacity )
    {}
 

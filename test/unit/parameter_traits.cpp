@@ -196,11 +196,26 @@ namespace
       check_invalid_text( unterminated );
    }
 
+   static_assert( !std::is_constructible_v< parameter_traits< std::string >, std::string_view > );
+   static_assert( !std::is_constructible_v< parameter_traits< std::string_view >, std::string > );
+
    template< typename T >
    void check_text()
    {
+      struct implicit_text
+      {
+         operator T() const;
+      };
+
+      using traits = parameter_traits< T >;
       static_assert( check_argument< volatile T&, calls{} >() );
-      static_assert( !std::is_nothrow_constructible_v< parameter_traits< T >, const T& > );
+      static_assert( !std::is_nothrow_constructible_v< traits, const T& > );
+      static_assert( !std::is_constructible_v< traits, implicit_text > );
+      static_assert( !std::is_constructible_v< traits, char* > );
+      static_assert( !std::is_constructible_v< traits, const char* > );
+      static_assert( !std::is_constructible_v< traits, char ( & )[ 4 ] > );
+      static_assert( !std::is_constructible_v< traits, decltype( "a\0b" ) > );
+      static_assert( !std::is_constructible_v< traits, const char ( & )[] > );
 
       check_encoding( T{}, empty_text, R"("")" );
       check_encoding( T{ "" }, empty_text, R"("")" );

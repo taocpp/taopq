@@ -132,6 +132,11 @@ The parameter traits borrow character arrays, C strings and `std::string` object
 The traits copy a `std::string_view` into a zero-terminated string, so a substring needs no trailing zero. This copy can allocate.
 [Dynamic parameter lists](Statement.md#dynamic-parameters) capture values at binding time and keep their own storage.
 
+If you construct `parameter_traits<std::string>` or `parameter_traits<std::string_view>` directly, pass the matching type.
+Both accept const and non-const lvalues and rvalues. Neither accepts implicit conversions.
+If you retain `parameter_traits<std::string>`, keep the source string alive and unchanged while the traits or their copies borrow it.
+A temporary string passed directly to `execute()` or `bind()` is safe.
+
 ## Parameter lengths
 
 libpq takes an `int` byte count for custom binary-format parameters.
