@@ -39,7 +39,7 @@ namespace tao::pq
          }
          const auto handler = notice_handler();
          if( m_log && m_log->connection.notice ) {
-            internal::connection_log( m_log ).invoke( &events::notice, *this, n );
+            internal::connection_log( *this ).invoke( &events::notice, *this, n );
          }
          else if( !handler ) {
             // A preceding callback reset the last listener for this batch.
@@ -155,7 +155,7 @@ namespace tao::pq
          // Select both handlers before any callback can change the registrations.
          const auto global = notification_handler();
          const auto channel = notification_handler( notify.channel() );
-         internal::connection_log( m_log ).invoke( &events::notification, *this, notify );
+         internal::connection_log( *this ).invoke( &events::notification, *this, notify );
          if( m_pgconn && global ) {
             invoke( *global, notify );
          }

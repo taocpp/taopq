@@ -2,7 +2,14 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
-Install a shared `tao::pq::log` with `set_log_handler()` or use the [pool-wide logger](Connection-Pool.md#pool-wide-logging). The connection calls each configured callback synchronously. Call `reset_log_handler()` to disable logging on that connection.
+Install, replace or reset a connection's logger **only between calls**. Use `set_log_handler()` to install a shared `tao::pq::log` and `reset_log_handler()` to disable logging on that connection.
+You may change the logger between `send()` and `get_result()` or between calls to a nonblocking attempt's `poll()`.
+
+Each operation borrows the logger owned by the connection. You must leave the registration unchanged until the call returns or unwinds, including during callbacks, parameter conversion and cleanup.
+This also applies to calls through transactions, pipelines, COPY transfers and other objects that use the connection.
+Changing the registration during a call can destroy a callback while it runs and cause undefined behavior.
+
+You may change the [pool-wide logger](Connection-Pool.md#pool-wide-logging) concurrently. Each checkout keeps its own registration.
 
 Connections and pools take and return `std::shared_ptr<const tao::pq::log>` by value. Passing an lvalue to `set_log_handler()` shares ownership. Passing `std::move(log)` transfers that pointer's ownership and leaves `log` empty. A pointer returned by `log_handler()` keeps the logger alive even after replacement or reset.
 
@@ -22,7 +29,7 @@ connection->set_log_handler( std::make_shared< const tao::pq::log >( config ) );
 
 In the configuration, assign `nullptr` to either member to clear just that callback. Copying an operation copies both callbacks, and `flush = {};` clears both. The example installs a const copy, so further edits to `config` leave the installed callbacks unchanged.
 
-Each operation keeps a shared pointer to the logger it started with. Replacing or resetting the logger inside a callback leaves the matching `.result` callback on the original logger. Nested operations and individual retries each use the logger installed when they start. For example, replacing the logger during `send_query.before` affects the subsequent `get_result` call while `send_query.result` still uses the original logger.
+The connection invokes callbacks synchronously. Both callbacks of a paired operation use the same logger.
 
 taoPQ catches and discards any exception thrown by an individual logging callback. The database operation continues, later callbacks still run, and database errors reach the caller as usual. This also applies during destructor cleanup. If your application needs to report logging failures, handle them inside the callback.
 
@@ -182,7 +189,7 @@ Each callback receives a const reference to the object named by its group. For e
 Use `std::current_exception()` inside a destructor failure callback to inspect the cleanup exception. If the destructor runs during stack unwinding, the original application exception continues to propagate.
 
 For [transaction abandonment](Transaction.md#transaction-destruction), taoPQ calls `transaction.abandoned` after `connection.invalidated` and before releasing the transaction's connection.
-It uses the logger selected before invalidation, even if the invalidation callback replaces it. There is no cleanup exception or `destructor_rollback_failed` event for a skipped rollback.
+There is no cleanup exception or `destructor_rollback_failed` event for a skipped rollback.
 An unfinished start or finish attempt has its own [cleanup rules](Transaction.md#ownership-and-recovery).
 
 For a [top-level commit](Transaction.md#committing-a-transaction), `transaction.commit_outcome_unknown` and `transaction.commit_cleanup_failed` are mutually exclusive.

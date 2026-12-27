@@ -595,7 +595,8 @@ The same [logging exception policy](Logging.md#logging) applies to pool-wide and
 
 Logging is disabled by default. Call `pool->set_log_handler(log)` with a configured `std::shared_ptr<const tao::pq::log>` to enable it. The pool retains the handler until you replace it, call `pool->reset_log_handler()`, or destroy the pool. Changes apply to subsequent borrows. Connections already in use keep their current handler.
 
-To customize logging for one borrow, install a separate handler with `connection->set_log_handler()` or disable logging with `connection->reset_log_handler()`. The pool shares the installed logger with borrowers. Never modify it through a retained mutable alias.
+To customize logging for one borrow, change the [connection logger](Logging.md#logging) only between calls on that connection.
+Use `connection->set_log_handler()` to install a separate handler or `connection->reset_log_handler()` to disable logging. The pool shares the installed logger with borrowers. Never modify it through a retained mutable alias.
 
 The pool owns its logger, so capturing `pool` by value in one of its callbacks creates an [ownership cycle](Logging.md#avoiding-ownership-cycles). Pool lifecycle callbacks already receive the pool by reference. For a connection callback that also needs the pool, capture a `std::weak_ptr` by value. A borrowed connection can outlive the pool, so check the result of `lock()` before using it.
 

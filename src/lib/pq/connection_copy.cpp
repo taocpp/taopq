@@ -122,7 +122,7 @@ namespace tao::pq
          return size;
 #endif
       };
-      const auto result = internal::connection_log( m_log ).call( &events::get_copy_data, *this, [ & ] {
+      const auto result = internal::connection_log( *this ).call( &events::get_copy_data, *this, [ & ] {
          if( end ) {
             check_deadline( *end );
          }
@@ -171,7 +171,7 @@ namespace tao::pq
    {
       static_assert( std::in_range< int >( copy_chunk_size ) );
       const auto write_data = [ & ] { return PQputCopyData( m_pgconn.get(), data.data(), static_cast< int >( data.size() ) ); };
-      const auto result = internal::connection_log( m_log ).call( &events::put_copy_data, *this, [ & ] {
+      const auto result = internal::connection_log( *this ).call( &events::put_copy_data, *this, [ & ] {
          if( end ) {
             check_deadline( *end );
          }
@@ -210,7 +210,7 @@ namespace tao::pq
    auto connection::try_put_copy_end( const char* error_message, const internal::deadline* end ) -> bool
    {
       const auto end_copy = [ & ] { return PQputCopyEnd( m_pgconn.get(), error_message ); };
-      const auto result = internal::connection_log( m_log ).call( &events::put_copy_end, *this, [ & ] {
+      const auto result = internal::connection_log( *this ).call( &events::put_copy_end, *this, [ & ] {
          if( end ) {
             check_deadline( *end );
          }

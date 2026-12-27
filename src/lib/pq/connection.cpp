@@ -171,7 +171,7 @@ namespace tao::pq
          m_partial_result.reset();
          m_pipeline.reset();
          m_pgconn.reset();
-         internal::connection_log( m_log ).invoke( &log::connection_t::invalidated, *this );
+         internal::connection_log( *this ).invoke( &log::connection_t::invalidated, *this );
       }
    }
 

@@ -127,12 +127,12 @@ namespace
       logger->connection.flush.before = [ & ]( const auto& ) {
          check_protocol( c );
          c.reset_poll_callback();
-         c.reset_log_handler();
          checked = true;
       };
       c.set_log_handler( logger );
       TEST_ASSERT( c.try_flush() );
-      TEST_ASSERT( checked && !c.log_handler() );
+      TEST_ASSERT( checked );
+      c.reset_log_handler();
 
       const auto tr = c.transaction();
       checked = false;

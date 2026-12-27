@@ -48,7 +48,7 @@ namespace tao::pq
       const auto request = consume();
       const auto send = [ & ] { return PQcancelBlocking( request.m_cancel.get() ); };
       // Only synchronous COPY cleanup may access the connection's logger.
-      const auto result = log_source ? internal::connection_log( log_source->log_handler() ).call( &log::connection_t::cancel, *log_source, send ) : send();
+      const auto result = log_source ? internal::connection_log( *log_source ).call( &log::connection_t::cancel, *log_source, send ) : send();
       if( result == 0 ) {
          throw pq::error( PQcancelErrorMessage( request.m_cancel.get() ) );
       }

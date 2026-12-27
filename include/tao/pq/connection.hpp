@@ -69,6 +69,9 @@ namespace tao::pq
       class copy_operation;
       class exclusive_operation;
 
+      template< typename G >
+      class log_dispatch;
+
    }  // namespace internal
 
    class connection final
@@ -93,6 +96,9 @@ namespace tao::pq
       friend class internal::transaction_operation;
       friend class internal::callback_guard;
       friend class internal::nonblocking_guard;
+
+      template< typename G >
+      friend class internal::log_dispatch;
 
       using notice_callback = std::function< void( const pq::notice& ) >;
       using global_handler = std::function< void( const notification& ) >;

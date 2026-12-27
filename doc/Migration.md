@@ -81,6 +81,9 @@ Earlier development versions retained these objects across callbacks. If a callb
 
 Paired operations have two independent callbacks, `.before` and `.result`. If you previously assigned a callback directly to an operation, change `log->connection.flush = handler` to `log->connection.flush.before = handler`. Standalone callbacks such as `log->connection.wait` keep their existing syntax.
 
+If a callback installs, replaces or resets a [connection logger](Logging.md#logging), defer that change until the enclosing call returns or unwinds.
+You can still change the pool logger from a callback.
+
 Earlier development versions skipped recursive calls to the same logging callback on the same object and thread.
 Check [logging callbacks](Logging.md#logging) for operations that can trigger them again. For example, an unconditional checkout from the same pool inside `borrow` can exhaust connections or overflow the stack.
 

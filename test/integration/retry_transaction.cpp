@@ -272,24 +272,22 @@ namespace
       tr->execute( "INSERT INTO retry_deferred VALUES (1)" );
    }
 
-   void break_cleanup( connection& c )
+   void check_commit( const std::string& info )
    {
+      PGconn* pending = nullptr;
       const auto logger = std::make_shared< tao::pq::log >();
-      logger->connection.get_result.result = [ &, injected = false ]( const auto&, const PGresult* result ) mutable {
-         if( result && !std::exchange( injected, true ) ) {
+      logger->connection.get_result.result = [ & ]( const auto&, const PGresult* result ) {
+         if( result && pending ) {
             // Leave an extra response after the confirmed COMMIT outcome.
-            auto* raw = c.underlying_raw_ptr();
+            auto* raw = std::exchange( pending, nullptr );
             TEST_ASSERT( PQgetResult( raw ) == nullptr );
             TEST_ASSERT( PQsendQuery( raw, "SELECT 1" ) == 1 );
          }
       };
-      c.set_log_handler( logger );
-   }
 
-   void check_commit( const std::string& info )
-   {
       for( const bool cleanup_failure : { false, true } ) {
          const auto pool = connection_pool::create( info, { .max_connections = 1 } );
+         pool->set_log_handler( logger );
          int attempts = 0;
          int retries = 0;
          std::weak_ptr< int > provisional;
@@ -298,7 +296,7 @@ namespace
                if( ++attempts == 1 ) {
                   reject_commit( tr );
                   if( cleanup_failure ) {
-                     break_cleanup( *tr->connection() );
+                     pending = tr->connection()->underlying_raw_ptr();
                   }
                }
                auto v = std::make_shared< int >( attempts );
@@ -313,19 +311,20 @@ namespace
          TEST_ASSERT( retries == 1 && *value == 2 && attempts == 2 );
 
          // A confirmed success survives a subsequent cleanup failure.
-         const auto result = pool->retry_transaction( []( const handle& tr ) {
-            break_cleanup( *tr->connection() );
+         const auto result = pool->retry_transaction( [ & ]( const handle& tr ) {
+            pending = tr->connection()->underlying_raw_ptr();
             return 42;
          } );
          TEST_ASSERT( result == 42 && pool->empty() );
       }
 
       auto c = connection::create( info );
+      c->set_log_handler( logger );
       expect< serialization_failure >( [ & ] {
          c->retry_transaction(
-            []( const handle& tr ) {
+            [ & ]( const handle& tr ) {
                reject_commit( tr );
-               break_cleanup( *tr->connection() );
+               pending = tr->connection()->underlying_raw_ptr();
             },
             { .on_retry = []( auto, const auto& ) { TEST_FAILED; } } );
       } );
@@ -541,6 +540,9 @@ namespace
       for( const bool rollback : { false, true } ) {
          const auto c = connection::create( info );
          int attempts = 0;
+         const auto logger = std::make_shared< tao::pq::log >();
+         logger->connection.send_query.before = [ & ]( const auto&... ) { TEST_ASSERT( rollback || attempts == 0 ); };
+         c->set_log_handler( logger );
          expect< timeout_reached >( [ & ] {
             c->retry_transaction( [ & ]( const handle& tr ) {
                ++attempts;
@@ -553,9 +555,6 @@ namespace
                      throw;
                   }
                }
-               const auto logger = std::make_shared< tao::pq::log >();
-               logger->connection.send_query.before = []( const auto&... ) { TEST_FAILED; };
-               c->set_log_handler( logger );
                std::this_thread::sleep_until( *c->deadline() );
             },
                                   { .on_retry = []( auto, const auto& ) { TEST_FAILED; }, .deadline = steady_clock::now() + 150ms } );

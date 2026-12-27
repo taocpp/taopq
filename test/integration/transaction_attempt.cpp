@@ -411,13 +411,14 @@ namespace
          auto c = pool->connection();
          const std::weak_ptr weak = c;
          auto logger = std::make_shared< tao::pq::log >();
+         const std::weak_ptr installed = logger;
          logger->connection.invalidated = [ & ]( const connection& closed ) {
             TEST_ASSERT( !closed.is_open() );
             events += 'I';
-            c->reset_log_handler();
             c.reset();
          };
          logger->transaction.abandoned = [ & ]( const transaction& tr ) {
+            TEST_ASSERT( installed.use_count() == 1 );
             TEST_ASSERT( tr.connection() == weak.lock() && !tr.connection()->is_open() );
             TEST_ASSERT( pool->borrowed() == 1 );
             expect( [ & ] { tr.connection()->close(); } );

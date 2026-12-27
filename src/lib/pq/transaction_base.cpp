@@ -73,7 +73,7 @@ namespace tao::pq
       check_current_transaction();
       check_pending_result( false );
       const auto set_mode = [ & ] { return PQsetSingleRowMode( m_connection->underlying_raw_ptr() ); };
-      const auto result = internal::connection_log( m_connection->log_handler() ).call( &log::connection_t::set_single_row_mode, *m_connection, set_mode );
+      const auto result = internal::connection_log( *m_connection ).call( &log::connection_t::set_single_row_mode, *m_connection, set_mode );
       if( result == 0 ) {
          throw pq::error( "unable to switch to single row mode" );
       }
@@ -88,7 +88,7 @@ namespace tao::pq
       }
       check_pending_result( false );
       const auto set_mode = [ & ] { return PQsetChunkedRowsMode( m_connection->underlying_raw_ptr(), rows ); };
-      const auto result = internal::connection_log( m_connection->log_handler() ).call( &log::connection_t::set_chunk_mode, *m_connection, set_mode, rows );
+      const auto result = internal::connection_log( *m_connection ).call( &log::connection_t::set_chunk_mode, *m_connection, set_mode, rows );
       if( result == 0 ) {
          throw pq::error( "unable to switch to chunk mode" );
       }

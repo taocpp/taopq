@@ -7,8 +7,10 @@
 
 #include <concepts>
 #include <memory>
+#include <type_traits>
 #include <utility>
 
+#include <tao/pq/connection.hpp>
 #include <tao/pq/internal/callback_guard.hpp>
 #include <tao/pq/log.hpp>
 
@@ -40,14 +42,23 @@ namespace tao::pq::internal
       }
    }
 
-   // Keep the selected group alive even if a callback replaces the logger.
+   template< typename G >
+   concept pool_log_group = std::same_as< G, log::connection_pool_t >;
+
    template< typename G >
    class log_dispatch
    {
-      std::shared_ptr< const G > m_events;
+      // Only a pool can replace its logger during dispatch.
+      std::conditional_t< pool_log_group< G >, std::shared_ptr< const G >, const G* > m_events;
 
    public:
+      log_dispatch( const connection& c, G log::* group ) noexcept
+         requires( !pool_log_group< G > )
+         : m_events( c.m_log ? &( c.m_log.get()->*group ) : nullptr )
+      {}
+
       log_dispatch( const std::shared_ptr< const log >& logger, G log::* group ) noexcept
+         requires pool_log_group< G >
          : m_events( logger, logger ? &( logger.get()->*group ) : nullptr )
       {}
 
@@ -55,7 +66,7 @@ namespace tao::pq::internal
       void invoke( E G::* event, As&&... args ) const noexcept
       {
          if( m_events ) {
-            invoke_log( m_events.get()->*event, std::forward< As >( args )... );
+            invoke_log( ( *m_events ).*event, std::forward< As >( args )... );
          }
       }
 
@@ -63,17 +74,23 @@ namespace tao::pq::internal
       template< typename E, typename O >
       void cleanup( const connection& c, E G::* event, const O& object ) const noexcept
       {
-         if( m_events && m_events.get()->*event ) {
+         if( m_events && ( *m_events ).*event ) {
             const callback_guard guard( c );
-            invoke_log( m_events.get()->*event, object );
+            invoke_log( ( *m_events ).*event, object );
          }
+      }
+
+      template< typename E >
+      [[nodiscard]] auto has_before( E G::* event ) const noexcept -> bool
+      {
+         return m_events && ( ( *m_events ).*event ).before;
       }
 
       template< typename E, typename... As >
       void before( E G::* event, As&&... args ) const noexcept
       {
          if( m_events ) {
-            invoke_log( ( m_events.get()->*event ).before, std::forward< As >( args )... );
+            invoke_log( ( ( *m_events ).*event ).before, std::forward< As >( args )... );
          }
       }
 
@@ -81,7 +98,7 @@ namespace tao::pq::internal
       void result( E G::* event, As&&... args ) const noexcept
       {
          if( m_events ) {
-            invoke_log( ( m_events.get()->*event ).result, std::forward< As >( args )... );
+            invoke_log( ( ( *m_events ).*event ).result, std::forward< As >( args )... );
          }
       }
 
@@ -95,9 +112,9 @@ namespace tao::pq::internal
       }
    };
 
-   [[nodiscard]] inline auto connection_log( const std::shared_ptr< const log >& logger ) noexcept
+   [[nodiscard]] inline auto connection_log( const connection& c ) noexcept
    {
-      return log_dispatch( logger, &log::connection );
+      return log_dispatch( c, &log::connection );
    }
 
 }  // namespace tao::pq::internal

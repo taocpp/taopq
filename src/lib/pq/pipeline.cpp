@@ -93,7 +93,7 @@ namespace tao::pq
          throw std::logic_error( "cannot enter pipeline mode after a streamed query; execute a regular query first" );
       }
       auto state = std::make_unique< pipeline_state >( managed );
-      const auto result = internal::connection_log( m_log ).call( &events::enter_pipeline_mode, *this, [ & ] {
+      const auto result = internal::connection_log( *this ).call( &events::enter_pipeline_mode, *this, [ & ] {
          const auto entered = PQenterPipelineMode( m_pgconn.get() );
          if( entered != 0 ) {
             m_pipeline = std::move( state );
@@ -128,7 +128,7 @@ namespace tao::pq
       if( m_pipeline->has_sync() ) {
          throw std::logic_error( "cannot exit pipeline mode with pending results" );
       }
-      const auto result = internal::connection_log( m_log ).call( &events::exit_pipeline_mode, *this, [ & ] { return PQexitPipelineMode( m_pgconn.get() ); } );
+      const auto result = internal::connection_log( *this ).call( &events::exit_pipeline_mode, *this, [ & ] { return PQexitPipelineMode( m_pgconn.get() ); } );
       if( result == 0 ) {
          throw pq::connection_error( error_message_raw() );
       }
@@ -149,7 +149,7 @@ namespace tao::pq
    void connection::send_flush_request()
    {
       check_pipeline();
-      const auto result = internal::connection_log( m_log ).call( &events::send_flush_request, *this, [ this ] { return PQsendFlushRequest( m_pgconn.get() ); } );
+      const auto result = internal::connection_log( *this ).call( &events::send_flush_request, *this, [ this ] { return PQsendFlushRequest( m_pgconn.get() ); } );
       if( result == 0 ) {
          throw pq::connection_error( error_message_raw() );
       }
@@ -159,7 +159,7 @@ namespace tao::pq
    {
       check_pipeline();
       m_pipeline->prepare_sync();
-      const auto result = internal::connection_log( m_log ).call( &events::pipeline_sync, *this, [ this ] {
+      const auto result = internal::connection_log( *this ).call( &events::pipeline_sync, *this, [ this ] {
          if( !m_pgconn ) {
             throw pq::connection_error( "connection closed before pipeline sync" );
          }
@@ -204,7 +204,7 @@ namespace tao::pq
       catch( ... ) {
          // Never send a sync implicitly. Queued work may have side effects.
          m_connection->invalidate();
-         internal::log_dispatch( m_connection->log_handler(), &log::pipeline ).cleanup( *m_connection, &log::pipeline_t::destructor_finish_failed, *this );
+         internal::log_dispatch( *m_connection, &log::pipeline ).cleanup( *m_connection, &log::pipeline_t::destructor_finish_failed, *this );
          m_connection->m_current_transaction = m_previous.get();
       }
    }

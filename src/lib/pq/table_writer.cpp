@@ -71,7 +71,7 @@ namespace tao::pq
       }
       catch( ... ) {
          const auto& c = *guard->m_connection;
-         internal::log_dispatch( c.log_handler(), &log::table_writer ).cleanup( c, &log::table_writer_t::destructor_cleanup_failed, *this );
+         internal::log_dispatch( c, &log::table_writer ).cleanup( c, &log::table_writer_t::destructor_cleanup_failed, *this );
       }
    }
 

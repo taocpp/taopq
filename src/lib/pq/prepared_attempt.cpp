@@ -67,7 +67,7 @@ namespace tao::pq
    void connection::send_prepared_command( const prepared_command command, const prepared& id, const char* statement, const internal::deadline* end )
    {
       internal::check_submission( end );
-      const auto logger = internal::connection_log( m_log );
+      const auto logger = internal::connection_log( *this );
       const auto* name = id.name().c_str();
       int sent = 0;
       switch( command ) {

@@ -353,7 +353,7 @@ namespace tao::pq
          }
          if( outcome == commit_outcome::rolled_back ) {
             const auto c = tr.connection();
-            internal::log_dispatch( c->log_handler(), &log::transaction ).cleanup( *c, &log::transaction_t::commit_rolled_back, tr );
+            internal::log_dispatch( *c, &log::transaction ).cleanup( *c, &log::transaction_t::commit_rolled_back, tr );
             throw pq::commit_rolled_back( "COMMIT rolled back an aborted transaction" );
          }
       }
@@ -388,7 +388,7 @@ namespace tao::pq
    void transaction::throw_commit_unknown()
    {
       m_connection->invalidate();
-      internal::log_dispatch( m_connection->log_handler(), &log::transaction ).cleanup( *m_connection, &log::transaction_t::commit_outcome_unknown, *this );
+      internal::log_dispatch( *m_connection, &log::transaction ).cleanup( *m_connection, &log::transaction_t::commit_outcome_unknown, *this );
       std::throw_with_nested( pq::transaction_outcome_unknown( "transaction outcome unknown after COMMIT" ) );
    }
 
@@ -457,7 +457,7 @@ namespace tao::pq
       }
       catch( ... ) {
          m_connection->invalidate();
-         internal::log_dispatch( m_connection->log_handler(), &log::transaction ).cleanup( *m_connection, &log::transaction_t::commit_cleanup_failed, *this );
+         internal::log_dispatch( *m_connection, &log::transaction ).cleanup( *m_connection, &log::transaction_t::commit_cleanup_failed, *this );
       }
       report_commit( *this, outcome, result.get() );
    }
@@ -590,9 +590,8 @@ namespace tao::pq
       // A nonblocking operation can also release the last owner of a
       // synchronously created parent. Neither case may wait for rollback.
       if( m_cleanup == cleanup_policy::abandon || m_connection->m_nonblocking_cleanup ) {
-         const internal::log_dispatch logger( m_connection->log_handler(), &log::transaction );
          m_connection->invalidate();
-         logger.cleanup( *m_connection, &log::transaction_t::abandoned, *this );
+         internal::log_dispatch( *m_connection, &log::transaction ).cleanup( *m_connection, &log::transaction_t::abandoned, *this );
          return;
       }
       try {
@@ -602,7 +601,7 @@ namespace tao::pq
       catch( ... ) {
          // Never expose a transaction or savepoint whose rollback was skipped.
          m_connection->invalidate();
-         internal::log_dispatch( m_connection->log_handler(), &log::transaction ).cleanup( *m_connection, &log::transaction_t::destructor_rollback_failed, *this );
+         internal::log_dispatch( *m_connection, &log::transaction ).cleanup( *m_connection, &log::transaction_t::destructor_rollback_failed, *this );
       }
    }
 
@@ -648,7 +647,7 @@ namespace tao::pq
             auto& c = m_access.get();
             c.invalidate();
             if( m_commit ) {
-               log_dispatch( c.log_handler(), &log::transaction ).cleanup( c, m_confirmation ? &log::transaction_t::commit_cleanup_failed : &log::transaction_t::commit_outcome_unknown, *m_tr );
+               log_dispatch( c, &log::transaction ).cleanup( c, m_confirmation ? &log::transaction_t::commit_cleanup_failed : &log::transaction_t::commit_outcome_unknown, *m_tr );
             }
          }
 

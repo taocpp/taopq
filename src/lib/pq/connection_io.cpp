@@ -47,7 +47,7 @@ namespace tao::pq
       if( !state.pipelined && state.pending() ) {
          throw std::logic_error( "cannot send a command with pending results" );
       }
-      const auto logger = internal::connection_log( m_log );
+      const auto logger = internal::connection_log( *this );
       internal::check_submission( statement.end );
       const auto sent = [ this ]( const int status ) {
          if( status != 0 ) {
@@ -80,7 +80,7 @@ namespace tao::pq
 
    void connection::throw_timeout( const char* message )
    {
-      internal::connection_log( m_log ).invoke( &events::timeout, *this );
+      internal::connection_log( *this ).invoke( &events::timeout, *this );
       invalidate();
       throw timeout_reached( message );
    }
@@ -100,12 +100,12 @@ namespace tao::pq
          }
          return internal::remaining_poll_interval( std::chrono::steady_clock::now(), end.time );
       };
-      internal::connection_log( m_log ).invoke( &events::wait, *this, wait_for_write, end.time );
+      internal::connection_log( *this ).invoke( &events::wait, *this, wait_for_write, end.time );
       while( true ) {
          check_deadline( end );
          const auto so = socket();
-         const auto logger = internal::connection_log( m_log );
-         if( m_log ) {
+         const auto logger = internal::connection_log( *this );
+         if( logger.has_before( &events::poll ) ) {
             logger.before( &events::poll, *this, so, wait_for_write, remaining().milliseconds );
             check_deadline( end );
          }
@@ -159,7 +159,7 @@ namespace tao::pq
 
    auto connection::is_busy_impl() const -> bool
    {
-      const auto result = internal::connection_log( m_log ).call( &events::is_busy, *this, [ this ] {
+      const auto result = internal::connection_log( *this ).call( &events::is_busy, *this, [ this ] {
          return receive( [ this ] { return PQisBusy( m_pgconn.get() ); } );
       } );
       return result != 0;
@@ -176,7 +176,7 @@ namespace tao::pq
       if( !m_pgconn ) {
          throw_connection_error( "PQflush()", pending );
       }
-      const auto result = internal::connection_log( m_log ).call( &events::flush, *this, [ & ] {
+      const auto result = internal::connection_log( *this ).call( &events::flush, *this, [ & ] {
          // A logging callback can trigger cleanup that closes the connection.
          if( !m_pgconn ) {
             throw_connection_error( "PQflush()", pending );
@@ -207,7 +207,7 @@ namespace tao::pq
          throw_connection_error( "PQconsumeInput()", pending );
       }
       try {
-         const auto result = internal::connection_log( m_log ).call( &events::consume_input, *this, [ this, pending ] {
+         const auto result = internal::connection_log( *this ).call( &events::consume_input, *this, [ this, pending ] {
             // A logging callback can trigger cleanup that closes the connection.
             if( !m_pgconn ) {
                throw_connection_error( "PQconsumeInput()", pending );
@@ -269,8 +269,8 @@ namespace tao::pq
          dispatch_notifications_impl( notification_delivery::automatic );
          return false;
       }
-      const auto logger = internal::connection_log( m_log );
-      if( m_log && m_log->connection.get_result.before ) {
+      const auto logger = internal::connection_log( *this );
+      if( logger.has_before( &events::get_result ) ) {
          logger.before( &events::get_result, *this, end ? end->time : std::chrono::steady_clock::now() );
       }
       if( end ) {

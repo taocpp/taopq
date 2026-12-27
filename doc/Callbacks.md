@@ -38,7 +38,7 @@ While taoPQ invokes a logging, polling, notice or notification callback, a proto
 This also applies during parameter conversion for a statement or COPY write and to the connection supplied to a pool lifecycle logger.
 The restriction follows the connection through its transactions, pipelines, COPY transfers and large objects.
 
-* You can inspect status, metadata and the socket, change timeouts, replace log or message handlers, retrieve saved exceptions and mark a checkout for discard.
+* You can inspect status, metadata and the socket, change timeouts, replace notice or notification handlers, retrieve saved exceptions and mark a checkout for discard.
 * You cannot send commands, retrieve results, finish or start a transaction, change result or pipeline modes, perform COPY or large object transfers, or process input or notifications.
   This includes `close()`, `try_get_result()`, `is_busy()`, `try_flush()`, `quote_identifier()` and `make_cancel_handle()`. You can still dispatch a previously created [cancellation handle](Cancellation.md#query-cancellation).
 * Use another connection for independent database work. The guard applies even when a callback on that second connection calls back into the first.
@@ -48,6 +48,9 @@ A rejected operation sends no command. The [callback's exception policy](Error-H
 For example, calling `tr->rollback()` inside `send_query.before` throws before rollback can run. If the logger lets the exception escape, taoPQ suppresses it and submits the statement in the original transaction.
 
 These checks do not synchronize threads. Direct calls through [the native pointer](Session.md#underlying-connection-pointer) bypass them.
+
+You must not install, replace or reset the [connection logger](Logging.md#logging) during a call. taoPQ does not check this precondition.
+You may replace the [pool logger](Connection-Pool.md#pool-wide-logging) from a callback.
 
 ## Lifetime during calls
 
