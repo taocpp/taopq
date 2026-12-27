@@ -446,6 +446,7 @@ namespace tao::pq
       {}
       connection( const private_key /*unused*/, const connection_parameters& parameters );
       connection( const private_key /*unused*/, std::unique_ptr< PGconn, decltype( &PQfinish ) > pgconn, std::chrono::steady_clock::time_point created_at );
+      ~connection() = default;
 
       connection( const connection& ) = delete;
       connection( connection&& ) = delete;

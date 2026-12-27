@@ -14,6 +14,11 @@ if(PostgreSQL_ROOT OR NOT "$ENV{PostgreSQL_ROOT}" STREQUAL "")
 elseif(TAOPQ_PG_CONFIG)
   set(taopq_pg_config "${TAOPQ_PG_CONFIG}")
   set(taopq_explicit_pg_config ON)
+  # FindPostgreSQL otherwise exports server headers from an unrelated installation.
+  # taoPQ only needs the client. Keep any server directory selected by the caller.
+  if(NOT PostgreSQL_TYPE_INCLUDE_DIR)
+    set(PostgreSQL_TYPE_INCLUDE_DIR "")
+  endif()
 else()
   find_program(taopq_pg_config NAMES pg_config NO_CACHE)
 endif()

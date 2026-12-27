@@ -90,7 +90,8 @@ namespace tao::pq
          return read();
       }
       std::vector< notice > pending;
-      auto result = [ & ] {
+      // Some reads return a unique_ptr, which must be movable on return.
+      auto result = [ & ] {  // NOLINT(misc-const-correctness)
          const internal::notice_capture capture( m_pgconn.get(), pending, m_notice_exception );
          return read();
       }();

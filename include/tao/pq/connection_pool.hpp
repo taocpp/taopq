@@ -105,7 +105,7 @@ namespace tao::pq
       [[nodiscard]] auto is_valid( const pq::connection& c ) const noexcept -> bool;
       void notify_change() const noexcept;
       void log_discard( const pq::connection& c ) const noexcept;
-      void return_connection( std::unique_ptr< pq::connection > c ) noexcept;
+      void return_connection( std::unique_ptr< pq::connection > up ) noexcept;
       [[nodiscard]] auto open_connection( std::optional< std::chrono::steady_clock::time_point > deadline = std::nullopt ) const -> std::shared_ptr< pq::connection >;
 
       static void reset_checkout_state( pq::connection& c ) noexcept;
@@ -134,6 +134,7 @@ namespace tao::pq
 
    public:
       connection_pool( const private_key /*unused*/, configuration connection_info, connection_pool_options options = {} );
+      ~connection_pool() = default;
 
       connection_pool( const connection_pool& ) = delete;
       connection_pool( connection_pool&& ) = delete;

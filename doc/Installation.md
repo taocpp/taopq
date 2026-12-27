@@ -43,7 +43,8 @@ If the tool is missing or cannot report both directories, CMake uses its normal 
 In all cases, CMake checks for libpq 17 or newer.
 
 To select a specific installation, pass `-DTAOPQ_PG_CONFIG=/path/to/pg_config` when configuring taoPQ or an application that uses the installed package.
-This restricts the search to the reported directories even when `CMAKE_PREFIX_PATH` contains another installation.
+This restricts the client search to the reported directories even when `CMAKE_PREFIX_PATH` contains another installation.
+With this option, taoPQ skips automatic server header discovery. It preserves an explicitly supplied `PostgreSQL_TYPE_INCLUDE_DIR`.
 Configuration fails if the selected tool cannot report valid directories or the required headers or library are missing.
 For example, to use Homebrew's standalone libpq, run
 
@@ -66,6 +67,9 @@ target_link_libraries(example PRIVATE taocpp::taopq)
 
 Configure the application with `cmake -S . -B build -DCMAKE_PREFIX_PATH="$HOME/.local"`.
 The package locates libpq automatically. See [Development](Development.md) for running the tests.
+
+For a specific pre-1.0 release, give all three version components, for example `find_package(taopq 0.10.0 EXACT CONFIG REQUIRED)`.
+The [version policy](Development.md#versioning) explains which versions CMake accepts. Pin a commit when you need a specific development revision.
 
 ### Using FetchContent
 

@@ -63,6 +63,15 @@ namespace tao::pq
       const connection_pool& owner;
       bool changed = false;
 
+      explicit change_notification( const connection_pool& pool ) noexcept
+         : owner( pool )
+      {}
+
+      change_notification( const change_notification& ) = delete;
+      change_notification( change_notification&& ) = delete;
+      void operator=( const change_notification& ) = delete;
+      void operator=( change_notification&& ) = delete;
+
       ~change_notification()
       {
          if( changed ) {
@@ -85,7 +94,9 @@ namespace tao::pq
       {}
 
       reservation( const reservation& ) = delete;
+      reservation( reservation&& ) = delete;
       void operator=( const reservation& ) = delete;
+      void operator=( reservation&& ) = delete;
 
       ~reservation()
       {
@@ -273,8 +284,8 @@ namespace tao::pq
                return;
             }
          }
-         catch( ... ) {
-            // Allocation failure also discards the connection.
+         catch( ... ) {  // NOLINT(bugprone-empty-catch)
+            // Return is noexcept. Allocation failure follows the same discard path as a full pool.
          }
          up.reset( item.release() );
       }

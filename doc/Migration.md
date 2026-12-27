@@ -2,14 +2,25 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
-## Unreleased changes
+## 0.10.0 (unreleased)
 
-This checkout declares version `0.9.0`. These notes describe the current development tree and group changes by the older API you used.
-Check the relevant sections even if your program still compiles. [Version policy](Development.md#versioning) and tag names alone cannot identify every change in a development checkout.
-Rebuild taoPQ and all dependent code with matching headers. Do not mix binaries across revisions.
+The comparison release, `v1.0.0-beta.3`, reported `0.9.0` in its headers and CMake package.
+**Rebuild taoPQ and all dependent code with matching headers.** Public layouts have changed, including `connection`, `parameter<>` and `table_writer`.
 
-Start with calls that can still compile but change meaning. Check statement names, the write readiness flag, SQL NULL, parameter types, logged values and retained owners.
+New facilities include [nonblocking database operations](Event-Loop.md), [query cancellation](Cancellation.md), [connection limits and session reset](Connection-Pool.md), [chrono conversions](Chrono.md) and [structured logging](Logging.md).
+The [synchronous COPY writer](Bulk-Transfer.md#writing-rows) now flushes after at most 1 MiB of payload, so even a small insertion can wait.
+
+Check calls that still compile first. Review [prepared statement names](#prepared-execution-and-retained-owners), [callback delivery](#event-loops-and-callbacks) and [parameter values and types](#parameters-and-binary-data).
+Some sections also cover changes between development revisions.
 For current usage, see [tasks](How-To.md) and [API reference](API.md).
+
+## Build changes
+
+- Build with C++23 or newer and CMake 3.25 or newer. Use libpq 17 or newer at build time and runtime. The libpq minimum applies to the client. Check the [requirements](Requirements.md), including UTF-8 for both client and database.
+- Replace `taopq_BUILD_TESTS` with `BUILD_TESTING` in standalone builds. Use `TAOPQ_BUILD_EXAMPLES` to control examples separately. The [release preset](Installation.md#installing-from-source) disables both.
+- Link [`taocpp::taopq`](Installation.md#using-the-installed-package) in place of `${taopq_LIBRARIES}`. The target supplies the required language level, libpq and the generated [version header](Headers.md#version-macros). Adding just the source include directory is insufficient.
+- taoPQ now always builds a static library, even with `BUILD_SHARED_LIBS=ON`. Rebuild and relink applications when upgrading.
+- Update versioned CMake requests to the full `0.10.0` version. Before 1.0, [package matching](Development.md#versioning) requires the same major, minor and patch.
 
 ## Statement and session changes
 
@@ -18,6 +29,11 @@ For current usage, see [tasks](How-To.md) and [API reference](API.md).
 `connection::create` and `connection_pool::create` have multiple overloads. Use an explicit function pointer type or a lambda when taking their address.
 For a pool factory accepting an lvalue `const std::string_view`, update the former by-value function signature to `const std::string_view&`.
 Pass a concrete text type when an old call relied on an implicit conversion or a braced pointer and length.
+
+**Remove the polling callback argument from both factories.** In particular, change `connection::create( info, {} )` to `connection::create( info )`.
+The empty braces now select a [connection deadline](Connection.md#connection-establishment-with-a-deadline) that can already have expired.
+For a custom [polling callback](Callbacks.md#customizable-poll-callback), call `connection->set_poll_callback( poll_cb )` after creation or `pool->set_poll_callback( poll_cb )` before checkout.
+To manage socket waits during connection establishment, use [`connect_start()`](Connection.md#nonblocking-connection-establishment).
 
 Keep [prepared names and SQL](Prepared-Statements.md), [filenames](Large-Object.md#importing-a-large-object) and [notification arguments](Notifications.md#channel-names) alive and unchanged through the call, including callbacks.
 Calling `std::move(id).name()` consumes the name. Use `id.name()` to borrow it instead.
@@ -41,7 +57,7 @@ For a [pooled connection](Connection-Pool.md#ownership-and-return), release that
 
 ### Migrating derived pools
 
-`connection_pool` is now final. Existing calls to `create( info )` and `create( info, options )` are unchanged.
+`connection_pool` is now final. Its optional second factory argument is a `connection_pool_options` object.
 Replace `create< my_pool >( info )` with `create( info, options )` and store the resulting shared pointer in your application class.
 
 - Use [connection limits](Connection-Pool.md#connection-limits) to bound capacity, [`initialize`](Connection-Pool.md#initializing-new-connections) to configure new sessions and [`validate`](Connection-Pool.md#custom-validation) to reject connections.
@@ -74,7 +90,15 @@ The following delivery methods invoke callbacks synchronously.
 | `handle_notifications()` | `dispatch_notifications()` | Deliver notifications already buffered by libpq without reading the socket. |
 | `get_notifications()` | `read_and_dispatch_notifications()` | Read available input first, then deliver buffered notifications. |
 
-`notification_handler()` and `notification_handler(channel)` return shared snapshots. Previously the global getter returned a borrowed reference and the channel getter returned a function copy.
+`notification_handler()` and `notification_handler(channel)` return shared snapshots. In beta.3 both getters returned function copies.
+
+**Automatic notification delivery no longer propagates handler exceptions to the database operation.**
+Check [`take_notification_exception()`](Notifications.md#asynchronous-notifications) for the first saved failure. A successful commit still stands if a handler failed.
+Explicit delivery through either method above still propagates exceptions immediately.
+
+**Register handlers on each checkout.** [Returning a connection](Connection-Pool.md#ownership-and-return) clears its handlers and saved exceptions.
+The default reset policy preserves the server's `LISTEN` subscriptions. A reused session can therefore receive notifications without a matching handler.
+Take any saved exception before releasing the checkout. Use a dedicated connection for continuous listening.
 
 Recursive `is_busy()` and `try_flush()` calls on the observed connection now throw `std::logic_error` under the [callback reentrancy rules](Callbacks.md#callback-reentrancy).
 
@@ -110,6 +134,10 @@ An absolute deadline also applies to buffered results. Expiry with pending work 
 Manual `send()` and `sync()` leave timing to the caller. Check the budget before submitting work if necessary.
 
 ## Parameters and binary data
+
+**Dynamic lists capture values at binding time.** In beta.3, a bound string could still refer to the caller's storage.
+Changing its characters in place could change the next execution. A [`parameter<>` list](Statement.md#dynamic-parameters) now keeps the original value.
+To send updated values, call `params.reset( name, age )` before the next execution or pass the values directly to `execute()`.
 
 Earlier versions treated empty views with a null `data()` pointer as SQL `NULL` in statement parameters.
 If you used `std::string_view{}` or `tao::pq::binary_view{}` to indicate a missing value, pass `tao::pq::null` or a disengaged optional instead.
@@ -150,6 +178,13 @@ Check typed COPY separately. Pass the size explicitly when [writing a mutable ch
 
 ## Results and COPY
 
+Keep a [named result](Result.md#temporary-results-and-borrowing) when borrowing text or obtaining iterators.
+For example, replace `connection->execute( sql ).get( 0, 0 )` with `const auto rows = connection->execute( sql );` followed by `rows.get( 0, 0 )`.
+For a single owned value, use `connection->execute( sql ).as< std::string >()`.
+
+SQL array elements must be [self-contained](Result-Type-Conversion.md#array-result-containers). The parser's element text is temporary even when the result remains alive.
+Replace `as< std::list< std::string_view > >()` with `as< std::list< std::string > >()` and update generic code that checks `result_type`.
+
 [Decimal result conversions](Result-Type-Conversion.md#floating-point-results) reject a leading `+`, NaN payloads, hexadecimal floating-point text and locale-specific decimal separators. Earlier acceptance could depend on the platform.
 For [field optionals](Result.md#field-data-conversion), check the widths of both `T` and `std::optional<T>`. Use a row or slice for a multi-column optional.
 
@@ -183,7 +218,7 @@ Include the standard header for your container and pass its full type to `as_con
 | `r.unordered_multimap<K, V>()` | `r.as_container<std::unordered_multimap<K, V>>()` | `<unordered_map>` |
 
 Using the same container preserves its ordering and duplicate handling. For example, `std::multimap` retains every row with the same key, while `map()` keeps only the first.
-These changes apply to collecting rows. [PostgreSQL array conversion](Result-Type-Conversion.md) with `as<T>()` is unchanged.
+Use `as_container<C>()` to collect rows and [`as<C>()`](Result-Type-Conversion.md#array-result-containers) to decode a single PostgreSQL array.
 
 ### Migrating earlier COPY reader code
 

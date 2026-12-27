@@ -567,7 +567,8 @@ Sanitizers and coverage use PostgreSQL 18. The minimum-CMake job runs without a 
 
 ## Test an installation
 
-The standalone consumer project checks the installed CMake package.
+The standalone consumer project checks the installed CMake package, including version acceptance and rejection.
+Pass `-DTAOPQ_PG_CONFIG=/path/to/pg_config` to the consumer configure step to check that a competing installation cannot supply unrelated server headers.
 Enable `TAOPQ_TEST_PKG_CONFIG` to check the pkg-config metadata as well.
 After building the `release` preset, run the following commands.
 
@@ -609,7 +610,9 @@ Distinguish development builds and prereleases from stable releases. Never repla
 Update the numeric `VERSION` in the top-level `project()` call for each release.
 CMake generates the version macros exposed by `tao/pq/version.hpp`, the CMake package version and `taopq.pc` from that value.
 Use the `taocpp::taopq` target to pick up both the source and generated headers.
-Align package version matching with the compatibility policy. For 0.x releases, a shared major version alone gives no compatibility guarantee.
+For 0.x releases, a versioned CMake request must match the major, minor and patch (`ExactVersion`). Avoid version ranges for 0.x because CMake checks only the lower endpoint with this policy.
+From 1.0, the package accepts the requested version or a newer release within the same major version (`SameMajorVersion`).
+An explicit `EXACT` request requires the specified version. An unversioned request skips the version check.
 
 ## Release checklist
 

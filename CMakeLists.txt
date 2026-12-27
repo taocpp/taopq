@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(taopq
-  VERSION 0.9.0
+  VERSION 0.10.0
   LANGUAGES CXX
   DESCRIPTION "A lightweight C++ client library for accessing a PostgreSQL database"
   HOMEPAGE_URL "https://github.com/taocpp/taopq"

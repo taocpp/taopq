@@ -39,9 +39,14 @@ configure_package_config_file(
   "${CMAKE_CURRENT_BINARY_DIR}/taopqConfig.cmake"
   INSTALL_DESTINATION "${taopq_config_dir}"
 )
+if(PROJECT_VERSION_MAJOR EQUAL 0)
+  set(taopq_compatibility ExactVersion)
+else()
+  set(taopq_compatibility SameMajorVersion)
+endif()
 write_basic_package_version_file(
   "${CMAKE_CURRENT_BINARY_DIR}/taopqConfigVersion.cmake"
-  COMPATIBILITY SameMajorVersion
+  COMPATIBILITY ${taopq_compatibility}
 )
 install(FILES
   "${CMAKE_CURRENT_BINARY_DIR}/taopqPostgreSQL.cmake"

@@ -15,7 +15,8 @@
 
 namespace tao::pq
 {
-   class connection_parameters final
+   // The by-value assignment operator handles both copy and move assignment.
+   class connection_parameters final  // NOLINT(cppcoreguidelines-special-member-functions)
    {
    public:
       class entry final

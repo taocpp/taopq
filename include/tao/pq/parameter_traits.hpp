@@ -320,7 +320,8 @@ namespace tao::pq
             throw std::invalid_argument( "zero byte in text parameter" );
          }
          static_cast< void >( internal::checked_parameter_length( v.size() ) );
-         return v;
+         // The constructor borrows the caller's string or immediately copies the view.
+         return v;  // NOLINT(bugprone-return-const-ref-from-parameter)
       }
 
    public:
@@ -525,6 +526,7 @@ namespace tao::pq
          : m_result( to_taopq( t ) ),
            m_traits( m_result )
       {}
+      ~parameter_traits() = default;
 
       parameter_traits( const parameter_traits& ) = delete;
       parameter_traits( parameter_traits&& ) = delete;
