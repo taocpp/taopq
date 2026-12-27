@@ -161,6 +161,9 @@ For reusable SQL bindings, bind the original values to a [`tao::pq::parameter<>`
 
 If your traits provide both `const &` and `&&` overloads of `element<0>()`, direct arrays and `as_array()` now use the `const &` overload. Check the encoding if the two overloads differ.
 
+Direct array parameters now have the same [encoded size limit](Parameter-Type-Conversion.md#parameter-lengths) as `as_array()`.
+Conversion throws `std::length_error` if the complete array text exceeds `INT_MAX` bytes.
+
 Earlier versions sent byte vectors and spans using libpq's binary format. An incompatible prepared statement could interpret the bytes as a binary integer or boolean.
 The new text representation prevents that interpretation. PostgreSQL still accepts the hexadecimal string for a prepared `text` parameter, and types such as `integer` and `boolean` reject it as invalid input.
 Check the [encoded size limit](Parameter-Type-Conversion.md#parameter-lengths) and review any [parameter logging](Logging.md#logging-query-parameters).

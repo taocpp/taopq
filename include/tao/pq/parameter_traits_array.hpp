@@ -102,9 +102,7 @@ namespace tao::pq
                append( *it );
             }
             data += checked_array_delimiter< key >;
-            if constexpr( Explicit ) {
-               static_cast< void >( checked_parameter_length( data.size() ) );
-            }
+            static_cast< void >( checked_parameter_length( data.size() ) );
          } while( ++it != end );
          data.back() = '}';
       }

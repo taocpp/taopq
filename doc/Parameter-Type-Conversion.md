@@ -155,7 +155,10 @@ PostgreSQL may impose smaller limits on individual values or the complete messag
 Inputs larger than `( INT_MAX - 2 ) / 2` bytes throw `std::length_error` before encoding or allocating the hexadecimal buffer.
 The same per-value checks apply to array elements and typed COPY fields.
 
-Dynamic parameters perform these checks when binding the value.
+For [direct array parameters](#array-parameter-types) and [`as_array()`](#explicit-array-conversion), the `INT_MAX` byte limit also applies to the complete array text, including braces, delimiters, quotes and escapes.
+If the encoded array exceeds this limit, conversion throws `std::length_error`.
+
+Dynamic parameter lists check lengths at binding time. For arrays encoded with `as_array()`, the check happens inside `as_array()` before binding.
 If a check fails, `parameter::bind()` and `parameter::reset()` leave the existing bindings unchanged.
 
 ## Zero bytes in text
@@ -350,7 +353,7 @@ To send SQL NULL for the whole array, use a disengaged `std::optional<tao::pq::a
 
 **Consumption and failure.** In `params.bind( tao::pq::as_array( range ) )`, conversion runs before `bind()` checks capacity.
 Range operations can block or have side effects. Iteration, conversion and allocation exceptions propagate.
-If the encoded length exceeds the range of `int`, conversion throws `std::length_error`.
+If the encoded array exceeds the [parameter length limit](#parameter-lengths), conversion throws `std::length_error`.
 No partial value is returned. Input consumption and other side effects are not undone.
 
 ## Array delimiters
