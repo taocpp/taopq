@@ -57,8 +57,11 @@ PostgreSQL can still round values in SQL or when storing them in a column with a
 
 The traits support the standard integral duration aliases from nanoseconds through years, including the native integral ticks of `system_clock`.
 Custom durations require a supported integer representation and a period whose reduced numerator can be multiplied by one million in `std::intmax_t`.
-Conversions use signed 64-bit counts and range-check the destination representation.
 Floating-point representations and clocks other than `system_clock` and `local_t` have no built-in conversion.
+
+For both parameters and results, the tick count must fit in `std::int64_t` before and after scaling.
+The scaled count must also fit the destination representation.
+For example, binding an unsigned nanosecond count above `INT64_MAX` throws `std::invalid_argument` even if the equivalent number of microseconds is an exact fit.
 
 For `hh_mm_ss<D>`, the period denominator must divide one billion so the clock reading has exact decimal precision through nanoseconds.
 For portable code, choose a signed representation for `D`, as in `hh_mm_ss<seconds>` or `hh_mm_ss<microseconds>`.
