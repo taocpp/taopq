@@ -33,6 +33,7 @@ namespace tao::pq
          container.push_back( result_traits< typename T::value_type >::from( value ) );
       };
 
+      // The decoded text is local to parse(), so each element must be self-contained.
       // clang-format off
       template< typename T >
       concept array_result_type = pq::is_array_result< T > &&
@@ -71,6 +72,7 @@ namespace tao::pq
       struct array_shape< T >
       {
          std::size_t extent = 0;
+         // Sharing the shape across siblings catches ragged arrays even without explicit dimensions.
          array_shape< typename T::value_type > child;
 
          void parse_dimensions( const char*& value )

@@ -128,6 +128,7 @@ namespace tao::pq
          requires internal::direct_parameters< As... > && internal::valid_parameter_count< As... >
       void bind_and_send( const internal::statement statement, As&&... as )
       {
+         // Splitting this expression can destroy a borrowed conversion temporary before the send.
          send_traits( statement, parameter_traits< std::decay_t< As > >( std::forward< As >( as ) )... );
       }
 

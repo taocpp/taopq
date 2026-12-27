@@ -44,6 +44,7 @@ namespace tao::pq::internal
 
       [[nodiscard]] auto decode_field( const std::span< char > buffer, const std::size_t begin, const std::size_t end ) -> const char*
       {
+         // Test for NULL before unescaping so a literal backslash followed by N survives.
          if( std::string_view( buffer.data() + begin, end - begin ) == "\\N" ) {
             return nullptr;
          }

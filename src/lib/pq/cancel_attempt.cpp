@@ -58,6 +58,7 @@ namespace tao::pq
          m_write = status == PGRES_POLLING_WRITING;
          return false;
       }
+      // Consume the attempt even on failure, keeping the handle alive for PQcancelErrorMessage().
       const auto finished = std::move( *this );
       if( status == PGRES_POLLING_FAILED ) {
          throw pq::error( PQcancelErrorMessage( finished.m_cancel.get() ) );

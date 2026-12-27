@@ -313,6 +313,7 @@ namespace tao::pq
          return false;
       }
       const std::string_view code = state;
+      // Connection exceptions (08) and unknown statement completion (40003) cannot confirm rejection.
       return is_valid_sqlstate( code ) && !code.starts_with( "08" ) && code != "40003";
    }
 

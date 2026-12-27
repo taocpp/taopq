@@ -163,6 +163,7 @@ namespace tao::pq
             }
             const auto result = std::move( m_result );
             const bool aborting = m_phase == phase::aborting;
+            // The response is complete. Release before throwing so abandon() skips invalidation.
             release();
             if( aborting ) {
                check_copy_abort( result.get() );
@@ -308,6 +309,7 @@ namespace tao::pq
                if( !finish() ) {
                   return std::nullopt;
                }
+               // An engaged empty view signals completion. std::nullopt means more input is needed.
                return std::string_view{};
             } );
          }
@@ -363,6 +365,7 @@ namespace tao::pq
                      m_write = true;
                      return std::nullopt;
                   }
+                  // A pending flush must resume without sending the COPY end marker again.
                   m_end_sent = true;
                   m_write = !m_access.get().try_flush_impl();
                   if( m_write ) {

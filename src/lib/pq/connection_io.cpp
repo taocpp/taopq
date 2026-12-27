@@ -28,6 +28,7 @@ namespace tao::pq
 {
    using events = log::connection_t;
 
+   // Check again just before calling libpq because the deadline can expire during send logging.
    void internal::check_submission( const deadline* end )
    {
       if( end && end->expired() ) {

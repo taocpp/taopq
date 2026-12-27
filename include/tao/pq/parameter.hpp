@@ -270,6 +270,7 @@ namespace tao::pq
             const internal::recursion_guard guard( m_busy, recursive_mutation );
             // Snapshot every list before a conversion can change a later argument.
             auto pending = build( m_storage, capture( std::forward< As >( as ) )... );
+            // At PostgreSQL's parameter limit, even pq::placeholders( 0, size() + 1 ) would throw.
             if( pending == m_storage ) {
                return {};
             }

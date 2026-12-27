@@ -102,6 +102,7 @@ namespace tao::pq
    {
       const auto it = m_notification_handlers.find( channel );
       if( it != m_notification_handlers.end() ) {
+         // Extract the node first because destroying the handler can re-enter the map.
          static_cast< void >( m_notification_handlers.extract( it ) );
       }
    }

@@ -455,6 +455,7 @@ namespace tao::pq
 
       void finish_reset( resetting& reset, const result& response )
       {
+         // The direct() handle used for nonblocking DISCARD ALL would count as another owner below.
          reset.query.reset();
          if( response.status() != result_status::command_ok || response.command_tag() != "DISCARD ALL" ) {
             throw result_error( "unexpected DISCARD ALL response" );

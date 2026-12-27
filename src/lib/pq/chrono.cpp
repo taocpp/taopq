@@ -76,6 +76,7 @@ namespace tao::pq::internal
          if( y == 0 || y > 32767 ) {
             invalid_chrono();
          }
+         // PostgreSQL's 1 BC is year zero in std::chrono.
          const auto date = year( bc ? 1 - y : y ) / m / d;
          if( !date.ok() || date < first_date ) {
             invalid_chrono();
@@ -187,6 +188,7 @@ namespace tao::pq::internal
    auto format_timestamp( const std::chrono::microseconds since_epoch, const bool utc ) -> std::string
    {
       using namespace std::chrono;
+      // Truncating toward zero can leave a negative time of day before the epoch.
       const auto day_point = floor< days >( sys_time< microseconds >( since_epoch ) );
       if( day_point < sys_days( first_date ) || day_point > sys_days( last_date ) ) {
          throw std::invalid_argument( "timestamp outside supported calendar range" );

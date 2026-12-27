@@ -73,6 +73,8 @@ namespace tao::pq
          }
       }
       else {
+         // The first match precedes the slice. Search for duplicates using the name
+         // libpq resolved so that quoting and case folding still apply.
          const std::string adapted_name = m_result->name( n );
          for( std::size_t pos = 0; pos < m_columns; ++pos ) {
             if( name( pos ) == adapted_name ) {

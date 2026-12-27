@@ -183,6 +183,7 @@ namespace tao::pq
       [[nodiscard]] auto iter() const&
       {
          internal::check_columns< T >( m_columns, "result" );
+         // Deducing the lambda's return type would strip references and top-level cv-qualifiers.
          return std::views::transform( *this, []( const row& r ) -> T { return r.as< T >(); } );
       }
 
@@ -232,6 +233,7 @@ namespace tao::pq
       {
          switch( size() ) {
             case 0:
+               // Even an empty result must match the column count expected by T.
                internal::check_columns< T >( m_columns, "result" );
                return std::nullopt;
 

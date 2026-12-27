@@ -50,6 +50,7 @@ namespace tao::pq
       if( std::exchange( m_first, false ) ) {
          return { nullptr, &PQfinish };
       }
+      // Restore ownership only for a pending poll so exceptions leave the attempt inactive.
       auto pgconn = std::move( m_pgconn );
       switch( PQconnectPoll( pgconn.get() ) ) {
          case PGRES_POLLING_READING:

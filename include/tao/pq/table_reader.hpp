@@ -149,6 +149,7 @@ namespace tao::pq
             return *this;
          }
 
+         // Iterator copies share the reader, so saving a copy cannot preserve the previous row.
          void operator++( int )
          {
             ++*this;
@@ -182,6 +183,7 @@ namespace tao::pq
       {
          check_text_format();
          internal::check_columns< T >( m_columns, "table_reader" );
+         // Deducing the lambda's return type would strip references and top-level cv-qualifiers.
          return std::views::transform( *this, []( const table_row& r ) -> T { return r.as< T >(); } );
       }
 
