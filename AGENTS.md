@@ -209,6 +209,9 @@ allowing justified trade-offs and avoiding disproportionate costs.
 - Describe current behavior and its rationale in documentation and code
   comments. Avoid narrating implementation history. Keep comparisons with
   earlier taoPQ versions in the [migration guide](doc/Migration.md).
+- Document the conclusions of experiments where they affect usage or
+  maintenance. Leave discarded designs and one-off measurements in Git
+  history or review reports.
 - Keep the API reference authoritative and complete. Humans and AI assistants
   should be able to check client code without reading the implementation.
 - Group related operations. Cover relevant inputs, defaults, preconditions,

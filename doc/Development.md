@@ -480,11 +480,6 @@ Check the reported significand width and exponent range. The value immediately a
 The smallest subnormal and largest finite values also test the exponent range.
 Results on platforms where `long double` matches `double` cannot establish extended-precision support.
 
-For example, on arm64 macOS with 53-bit `long double`, Apple Clang 21 and LLVM 23 with libc++ passed the formatting checks for all three types.
-Parsing passed for `float` and `double`, but neither provided `std::from_chars` for `long double`.
-GCC 16 with libstdc++ passed both checks for all three types on the same architecture.
-Treat these as observations for the tested configurations. Select formatting and parsing independently and only reuse `double` conversions when precision and range match.
-
 ## Testing connection encodings
 
 Use a UTF-8 test database and a UTF-8 client connection. The `connection` test also requests a LATIN1 client to check that direct and pooled connections reject it.
