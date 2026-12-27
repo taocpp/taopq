@@ -39,17 +39,17 @@ namespace tao::pq::test
    inline constexpr calls direct_calls{ .direct = true, .bind = false, .copy = true };
    inline constexpr calls sql_only_calls{ .direct = true, .bind = true, .copy = false };
 
-   template< typename T, calls Expected, std::size_t Columns = 1 >
+   template< typename T, calls expected, std::size_t expected_columns = 1 >
    consteval auto check_argument() -> bool
    {
-      if constexpr( Expected.direct || Expected.bind ) {
-         static_assert( parameter_traits< std::decay_t< T > >::columns == Columns );
+      if constexpr( expected.direct || expected.bind ) {
+         static_assert( parameter_traits< std::decay_t< T > >::columns == expected_columns );
       }
-      static_assert( parameter_type_direct< T > == Expected.direct );
-      static_assert( parameter_type< T > == Expected.direct );
-      static_assert( requires( parameter<>& p ) { p.bind( std::declval< T >() ); } == Expected.bind );
-      static_assert( requires( table_writer& w ) { w.insert( std::declval< T >() ); } == Expected.copy );
-      static_assert( requires( nonblocking_table_writer& w ) { w.insert( std::declval< T >() ); } == Expected.copy );
+      static_assert( parameter_type_direct< T > == expected.direct );
+      static_assert( parameter_type< T > == expected.direct );
+      static_assert( requires( parameter<>& p ) { p.bind( std::declval< T >() ); } == expected.bind );
+      static_assert( requires( table_writer& w ) { w.insert( std::declval< T >() ); } == expected.copy );
+      static_assert( requires( nonblocking_table_writer& w ) { w.insert( std::declval< T >() ); } == expected.copy );
       return true;
    }
 
@@ -65,15 +65,15 @@ namespace tao::pq::test
       return true;
    }
 
-   template< typename T, bool Expected >
+   template< typename T, bool expected >
    consteval auto check_array() -> bool
    {
-      static_assert( parameter_type< std::vector< T > > == Expected );
-      static_assert( requires( const std::vector< T >& v ) { pq::as_array( v ); } == Expected );
+      static_assert( parameter_type< std::vector< T > > == expected );
+      static_assert( requires( const std::vector< T >& v ) { pq::as_array( v ); } == expected );
       return true;
    }
 
-   template< typename T, bool ArrayElement = true >
+   template< typename T, bool array_element = true >
    consteval auto check_scalar_arguments() -> bool
    {
       static_assert( parameter_type< T > );
@@ -81,17 +81,17 @@ namespace tao::pq::test
       static_assert( check_argument< const T&, all_calls >() );
       static_assert( check_argument< T&&, all_calls >() );
       static_assert( check_argument< const T&&, all_calls >() );
-      static_assert( check_array< T, ArrayElement >() );
+      static_assert( check_array< T, array_element >() );
       return true;
    }
 
-   template< typename T, oid Type, bool SelfContained >
+   template< typename T, oid type_oid, bool is_self_contained >
    consteval auto check_text_traits() -> bool
    {
       using traits = parameter_traits< T >;
       static_assert( traits::columns == 1 );
-      static_assert( traits::self_contained == SelfContained );
-      static_assert( traits::template type< 0 >() == Type );
+      static_assert( traits::self_contained == is_self_contained );
+      static_assert( traits::template type< 0 >() == type_oid );
       static_assert( traits::template format< 0 >() == 0 );
       static_assert( traits::template length< 0 >() == 0 );
       static_assert( noexcept( traits::template type< 0 >() ) );
@@ -102,11 +102,11 @@ namespace tao::pq::test
       return true;
    }
 
-   template< oid Type, typename T >
+   template< oid type_oid, typename T >
    void check_owned_text( const T& input, const std::string_view expected )
    {
       using traits = parameter_traits< T >;
-      static_assert( check_text_traits< T, Type, true >() );
+      static_assert( check_text_traits< T, type_oid, true >() );
       static_assert( !std::is_nothrow_constructible_v< traits, const T& > );
 
       // Check the copy after both the input and the original traits are gone.
@@ -145,71 +145,71 @@ namespace tao::pq::test
       column{ oid::int4, 1, 4, std::string_view( "\0\0\0*", 4 ), "42" }
    };
 
-   template< typename Traits >
-   concept writes_element = ( Traits::columns == 1 ) && requires( const Traits& t, std::string& data ) {
+   template< typename traits_t >
+   concept writes_element = ( traits_t::columns == 1 ) && requires( const traits_t& t, std::string& data ) {
       { t.template element< 0 >( data ) } -> std::same_as< void >;
    };
 
-   template< typename Traits, std::size_t I >
-   concept writes_copy_field = requires( const Traits& t, std::string& data ) {
+   template< typename traits_t, std::size_t I >
+   concept writes_copy_field = requires( const traits_t& t, std::string& data ) {
       { t.template copy_to< I >( data ) } -> std::same_as< void >;
    };
 
-   template< typename Traits, std::size_t I >
-   concept constant_type = requires { typename std::integral_constant< oid, Traits::template type< I >() >; };
+   template< typename traits_t, std::size_t I >
+   concept constant_type = requires { typename std::integral_constant< oid, traits_t::template type< I >() >; };
 
-   template< typename Traits, std::size_t I >
-   concept constant_format = requires { typename std::integral_constant< int, Traits::template format< I >() >; };
+   template< typename traits_t, std::size_t I >
+   concept constant_format = requires { typename std::integral_constant< int, traits_t::template format< I >() >; };
 
-   template< typename Outer, std::size_t J, typename Inner, std::size_t I >
+   template< typename outer_t, std::size_t J, typename inner_t, std::size_t I >
    consteval void check_column_forwarding()
    {
       // Static metadata can be used without a value, even if it can throw.
-      static_assert( requires { Outer::template type< J >(); } == requires { Inner::template type< I >(); } );
-      static_assert( requires { Outer::template format< J >(); } == requires { Inner::template format< I >(); } );
-      static_assert( constant_type< Outer, J > == constant_type< Inner, I > );
-      static_assert( constant_format< Outer, J > == constant_format< Inner, I > );
-      if constexpr( constant_type< Inner, I > ) {
-         static_assert( Outer::template type< J >() == Inner::template type< I >() );
+      static_assert( requires { outer_t::template type< J >(); } == requires { inner_t::template type< I >(); } );
+      static_assert( requires { outer_t::template format< J >(); } == requires { inner_t::template format< I >(); } );
+      static_assert( constant_type< outer_t, J > == constant_type< inner_t, I > );
+      static_assert( constant_format< outer_t, J > == constant_format< inner_t, I > );
+      if constexpr( constant_type< inner_t, I > ) {
+         static_assert( outer_t::template type< J >() == inner_t::template type< I >() );
       }
-      if constexpr( constant_format< Inner, I > ) {
-         static_assert( Outer::template format< J >() == Inner::template format< I >() );
+      if constexpr( constant_format< inner_t, I > ) {
+         static_assert( outer_t::template format< J >() == inner_t::template format< I >() );
       }
 
-      using A = const Inner&;
-      using B = const Outer&;
+      using A = const inner_t&;
+      using B = const outer_t&;
       static_assert( noexcept( std::declval< A >().template type< I >() ) == noexcept( std::declval< B >().template type< J >() ) );
       static_assert( noexcept( std::declval< A >().template format< I >() ) == noexcept( std::declval< B >().template format< J >() ) );
       static_assert( noexcept( std::declval< A >().template value< I >() ) == noexcept( std::declval< B >().template value< J >() ) );
       static_assert( noexcept( std::declval< A >().template length< I >() ) == noexcept( std::declval< B >().template length< J >() ) );
-      static_assert( writes_copy_field< Outer, J > == writes_copy_field< Inner, I > );
+      static_assert( writes_copy_field< outer_t, J > == writes_copy_field< inner_t, I > );
    }
 
-   template< typename Composite, std::size_t Offset, typename T >
+   template< typename composite, std::size_t offset, typename T >
    consteval auto check_forwarding() -> bool
    {
-      using outer = parameter_traits< Composite >;
+      using outer = parameter_traits< composite >;
       using inner = parameter_traits< std::decay_t< T > >;
-      static_assert( Offset + inner::columns <= outer::columns );
+      static_assert( offset + inner::columns <= outer::columns );
       []< std::size_t... Is >( std::index_sequence< Is... > ) {
-         ( check_column_forwarding< outer, Offset + Is, inner, Is >(), ... );
+         ( check_column_forwarding< outer, offset + Is, inner, Is >(), ... );
       }( std::make_index_sequence< inner::columns >() );
       return true;
    }
 
-   template< template< typename... > class Wrapper, typename T >
+   template< template< typename... > class wrapper, typename T >
    consteval auto check_single_component() -> bool
    {
       using inner = parameter_traits< std::decay_t< T > >;
-      using outer = parameter_traits< Wrapper< T > >;
+      using outer = parameter_traits< wrapper< T > >;
       static_assert( outer::columns == inner::columns );
       static_assert( outer::self_contained == inner::self_contained );
       static_assert( writes_element< outer > == writes_element< inner > );
-      return check_forwarding< Wrapper< T >, 0, T >();
+      return check_forwarding< wrapper< T >, 0, T >();
    }
 
-   template< std::size_t I, typename Traits >
-   void check_column( const Traits& t, const column& expected )
+   template< std::size_t I, typename traits_t >
+   void check_column( const traits_t& t, const column& expected )
    {
       std::cout << "Column " << I << '\n';
       TEST_ASSERT( t.template type< I >() == expected.type );
@@ -228,7 +228,7 @@ namespace tao::pq::test
       }
 
       // Start with nonempty output to distinguish appending from overwriting.
-      if constexpr( writes_copy_field< Traits, I > ) {
+      if constexpr( writes_copy_field< traits_t, I > ) {
          TEST_ASSERT( expected.copy.has_value() );
          std::string data = "prefix";
          t.template copy_to< I >( data );
@@ -239,10 +239,10 @@ namespace tao::pq::test
       }
    }
 
-   template< typename Traits >
-   void check_element( const Traits& t, const std::optional< std::string_view > expected )
+   template< typename traits_t >
+   void check_element( const traits_t& t, const std::optional< std::string_view > expected )
    {
-      if constexpr( writes_element< Traits > ) {
+      if constexpr( writes_element< traits_t > ) {
          TEST_ASSERT( expected.has_value() );
          std::string data = "prefix";
          t.template element< 0 >( data );
@@ -271,13 +271,13 @@ namespace tao::pq::test
       }( traits( std::forward< A >( input ) ), std::make_index_sequence< N >() );
    }
 
-   template< typename T, bool Array, bool Copy >
+   template< typename T, bool supports_array, bool supports_copy >
    consteval auto check_scalar_serialization() -> bool
    {
-      static_assert( check_argument< const T&, Copy ? all_calls : sql_only_calls >() );
-      static_assert( check_array< T, Array >() );
-      static_assert( parameter_type< std::vector< std::vector< T > > > == Array );
-      if constexpr( Array ) {
+      static_assert( check_argument< const T&, supports_copy ? all_calls : sql_only_calls >() );
+      static_assert( check_array< T, supports_array >() );
+      static_assert( parameter_type< std::vector< std::vector< T > > > == supports_array );
+      if constexpr( supports_array ) {
          // The array supplies its own COPY encoding even when T cannot.
          static_assert( check_argument< const std::vector< T >&, all_calls >() );
       }
@@ -285,19 +285,19 @@ namespace tao::pq::test
    }
 
    // A single-component wrapper must preserve array and COPY support independently.
-   template< template< typename... > class Wrapper >
+   template< template< typename... > class wrapper >
    void check_number_serialization()
    {
-      const auto check = []< bool Array, bool Copy >( const example::number< Array, Copy > value ) {
-         using number = example::number< Array, Copy >;
-         using input = Wrapper< number >;
-         static_assert( check_single_component< Wrapper, number >() );
-         static_assert( check_scalar_serialization< input, Array, Copy >() );
+      const auto check = []< bool supports_array, bool supports_copy >( const example::number< supports_array, supports_copy > value ) {
+         using number = example::number< supports_array, supports_copy >;
+         using input = wrapper< number >;
+         static_assert( check_single_component< wrapper, number >() );
+         static_assert( check_scalar_serialization< input, supports_array, supports_copy >() );
          std::array expected{ plain_text_column( "42" ) };
-         if constexpr( !Copy ) {
+         if constexpr( !supports_copy ) {
             expected[ 0 ].copy.reset();
          }
-         check_encoding( input{ value }, expected, Array ? std::optional{ std::string_view( "42" ) } : std::nullopt );
+         check_encoding( input{ value }, expected, supports_array ? std::optional{ std::string_view( "42" ) } : std::nullopt );
       };
       check( example::number< false, false >{ 42 } );
       check( example::number< false, true >{ 42 } );

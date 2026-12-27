@@ -12,13 +12,13 @@
 
 namespace tao::pq::internal
 {
-   template< typename Exception = std::logic_error >
+   template< typename exception_t = std::logic_error >
    void expect( const auto& operation, const std::source_location location = std::source_location::current() )
    {
       try {
          (void)operation();
       }
-      catch( const Exception& ) {
+      catch( const exception_t& ) {
          return;
       }
       catch( ... ) {

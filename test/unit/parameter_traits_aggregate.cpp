@@ -53,10 +53,10 @@ namespace example
       bit value : 1;
    };
 
-   template< typename T, typename Id = int >
+   template< typename T, typename id_type = int >
    struct entry
    {
-      Id id;
+      id_type id;
       T value;
    };
 
@@ -117,8 +117,8 @@ struct tao::pq::parameter_traits< example::bit >
    }
 };
 
-template< typename T, typename Id >
-inline constexpr bool tao::pq::is_aggregate< example::entry< T, Id > > = true;
+template< typename T, typename id_type >
+inline constexpr bool tao::pq::is_aggregate< example::entry< T, id_type > > = true;
 
 template<>
 inline constexpr bool tao::pq::is_aggregate< example::buffers > = true;

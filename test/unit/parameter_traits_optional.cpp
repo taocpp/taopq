@@ -69,20 +69,20 @@ namespace
       check_optional( input{ oid::invalid }, zero, absent, "0" );
    }
 
-   template< bool Array, bool Copy >
+   template< bool supports_array, bool supports_copy >
    void check_serialization()
    {
-      using number = example::number< Array, Copy >;
+      using number = example::number< supports_array, supports_copy >;
       using input = std::optional< number >;
-      static_assert( check_scalar_serialization< number, Array, Copy >() );
-      static_assert( check_scalar_serialization< input, Array, Copy >() );
+      static_assert( check_scalar_serialization< number, supports_array, supports_copy >() );
+      static_assert( check_scalar_serialization< input, supports_array, supports_copy >() );
       std::array present{ plain_text_column( "42" ) };
       auto absent = untyped_null;
-      if constexpr( !Copy ) {
+      if constexpr( !supports_copy ) {
          present[ 0 ].copy.reset();
          absent[ 0 ].copy.reset();
       }
-      check_optional( input{ number{ 42 } }, present, absent, Array ? std::optional{ "42"sv } : std::nullopt );
+      check_optional( input{ number{ 42 } }, present, absent, supports_array ? std::optional{ "42"sv } : std::nullopt );
    }
 
    void check_mixed()

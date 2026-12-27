@@ -592,9 +592,9 @@ struct tao::pq::result_traits< user_id >
 {
    static constexpr bool self_contained = true;
 
-   template< typename Row >
-      requires( std::same_as< Row, tao::pq::row > || std::same_as< Row, tao::pq::table_row > )
-   static auto from( const Row& input ) -> user_id
+   template< typename row_t >
+      requires( std::same_as< row_t, tao::pq::row > || std::same_as< row_t, tao::pq::table_row > )
+   static auto from( const row_t& input ) -> user_id
    {
       return { input.template as< int >() };
    }

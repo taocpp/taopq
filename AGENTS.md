@@ -18,21 +18,26 @@ Leave application policy and architecture to callers.
 
 ## Priorities
 
-1. Correctness
+1. Correctness under documented usage
 2. Simple, safe, consistent and predictable APIs
-3. Simple, readable and maintainable design and implementation
-4. Useful functionality
-5. Efficiency
+3. Simple, readable and maintainable implementation
+4. Efficiency
+5. Additional functionality and convenience
 
-Correctness under documented usage is mandatory. Honor public contracts
-and explicit maintainer decisions. Weigh preferences in priority order.
-Justify exceptions to that order with evidence of the costs and benefits.
+Correctness is mandatory. Honor public contracts and explicit maintainer
+decisions. Weigh preferences in priority order. Justify exceptions to that
+order with evidence of the costs and benefits.
 
 ## Design and Decision-Making
 
 - Question requirements first. Does the problem need solving? Does it
   belong in taoPQ? Look for requirements, features, state, dependencies
   and restrictions to remove before refining what remains.
+- Design for simplicity and efficiency from the outset. Justify the cost of
+  each additional requirement, guarantee, abstraction, check or special case.
+  Look for a design that eliminates the work before optimizing it.
+- Before promising new behavior, identify the use case it enables. Avoid
+  turning incidental handling of misuse into a public guarantee.
 - Separate requirements from assumptions, preferences and incidental
   behavior. Investigate discrepancies among requirements, documentation,
   tests and implementation.
@@ -96,8 +101,6 @@ Justify exceptions to that order with evidence of the costs and benefits.
 - For copies, moves and consumption, consider existing borrows, cleanup of
   replaced resources and resulting states, even on failure. Keep moved-from
   objects safe to destroy and, where supported, reassign.
-- Trace ownership, invalidation and access to distinguish library defects
-  from caller violations of documented lifetime requirements.
 
 ## Correctness and Failure Handling
 
@@ -133,32 +136,30 @@ Justify exceptions to that order with evidence of the costs and benefits.
 - Distinguish caller preconditions, guaranteed rejection and operational
   failures. Honor documented error behavior in all builds. Rely only on
   documented guarantees about external input.
-- Check that callers can meet each precondition without relying on
-  undocumented library state. Assume callers respect documented borrowing,
-  lifetime, aliasing, callback and thread-safety requirements. Callers remain
-  responsible even when taoPQ diagnoses violations.
-- Avoid restricting valid uses solely to prevent misuse. Identify affected
-  uses, costs to callers and whether a documented precondition suffices.
-- Prevent common errors by design where practical. At comparable cost and
-  restrictiveness, prefer compile-time checks, then runtime checks, then
-  debug assertions. Rely on documented preconditions alone when enforcement
-  would be disproportionate.
-- Weigh the likelihood and consequences of misuse against implementation,
-  build, runtime and maintenance costs. Prefer diagnosing misuse when simple,
-  reliable and inexpensive. Favor checks that use existing state and preserve
-  ownership and exception guarantees.
-- Avoid extra ownership, allocations, copies, synchronization or abstractions
-  solely to accommodate unusual misuse.
+- Assume callers honor documented preconditions. For obligations callers
+  can readily meet without knowing library internals, documentation alone
+  is sufficient by default. This includes lifetime, aliasing, mutation,
+  reentrancy, threading and customization requirements.
+- Prefer preventing mistakes through API design and compile-time constraints.
+  Check which valid uses a restriction would exclude. Consider inexpensive
+  debug assertions for diagnosing precondition violations.
+- Justify runtime enforcement of preconditions by the likelihood and impact
+  of accidental misuse, the reliability of detection and the implementation,
+  build and runtime costs to correct callers. Prefer checks using existing
+  state that preserve ownership and exception guarantees.
+- Avoid extra state, ownership, allocations, copies, synchronization,
+  validation passes and control flow solely to protect against violations
+  of clear preconditions.
 
 ## Callbacks and Concurrency
 
-- User code can throw, reenter the library, transfer ownership or invalidate
-  borrows, even during construction, copying, replacement or destruction.
-  Establish invariants before yielding control, preserve required lifetimes
-  and recheck assumptions on return.
 - Specify when each callback runs, which operations it may perform on
   the objects involved and how exceptions are handled. Never let exceptions
   escape through native C callbacks.
+- Account for actions the contract permits, including exceptions, reentry,
+  ownership transfers and invalidation during construction, copying,
+  replacement or destruction. Establish invariants before yielding control,
+  preserve required lifetimes and recheck only what could have changed.
 - Limit critical sections to work that needs synchronization. Keep blocking
   I/O, calls to user code and destruction of user-provided objects outside
   internal locks where possible.
@@ -168,9 +169,13 @@ Justify exceptions to that order with evidence of the costs and benefits.
 
 ## Implementation and Portability
 
-- Follow [project formatting](doc/Development.md#formatting). Choose clear
-  names consistent with related code. Prefer standard C++ and minimal
-  dependencies.
+- Follow [project formatting](doc/Development.md#formatting). Prefer standard
+  C++ and minimal dependencies.
+- Use clear `snake_case` names for project-defined identifiers, including
+  types, template parameters and concepts. Never use camelCase or PascalCase.
+  Conventional short template parameters such as `T`, `Ts` and `I` are fine.
+  Use `UPPER_SNAKE_CASE` for macros. Preserve externally defined names.
+  Apply these rules to tests, examples and documentation snippets too.
 - Use brief comments to explain non-obvious constraints and invariants.
   If correct code looks like a mistake, explain what the apparent fix
   would break. Correct or remove stale comments. Omit obvious restatements.
@@ -348,6 +353,13 @@ Justify exceptions to that order with evidence of the costs and benefits.
 - Check contracts against call sites, implementation and tests. Look for
   counterexamples under documented usage. Compare related paths to find
   shared defects and distinguish intentional differences.
+- For each safeguard, ask what would break without it. Distinguish failures
+  under supported usage from caller violations. Count the complexity and
+  cost to correct callers even when the protected case never occurs.
+- Report unnecessary safeguards as diligently as missing ones. Consider
+  whether a simpler contract would remove the need for them. Identify the
+  uses and guarantees affected and discuss contract changes with the
+  maintainer before implementation.
 - Distinguish confirmed defects from ambiguities, documented limitations,
   optional improvements, preferences and unverified concerns.
 - For substantive findings, give the location, requirement, evidence,

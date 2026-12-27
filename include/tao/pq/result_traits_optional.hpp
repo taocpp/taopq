@@ -27,11 +27,11 @@ namespace tao::pq::internal
 #endif
 
    // A custom conversion can construct the optional without transferring a T.
-   template< typename T, typename Row >
-   concept optional_result_for = result_type< T > && optional_reference_supported< T > && result_type_for< std::optional< T >, Row >;
+   template< typename T, typename row_t >
+   concept optional_result_for = result_type< T > && optional_reference_supported< T > && result_type_for< std::optional< T >, row_t >;
 
-   template< typename T, typename Row >
-   concept optional_field_for = optional_result_for< T, Row > && ( result_traits_size< T > == 1 ) && ( result_traits_size< std::optional< T > > == 1 );
+   template< typename T, typename row_t >
+   concept optional_field_for = optional_result_for< T, row_t > && ( result_traits_size< T > == 1 ) && ( result_traits_size< std::optional< T > > == 1 );
 
 }  // namespace tao::pq::internal
 
@@ -53,9 +53,9 @@ struct tao::pq::result_traits< std::optional< T > >
       return internal::builtin_result< std::optional< T > >::from( value );
    }
 
-   template< internal::result_row Row >
-      requires( result_type_composite< T > && internal::result_type_for< T, Row > )
-   [[nodiscard]] static auto from( const Row& row ) -> std::optional< T >
+   template< internal::result_row row_t >
+      requires( result_type_composite< T > && internal::result_type_for< T, row_t > )
+   [[nodiscard]] static auto from( const row_t& row ) -> std::optional< T >
    {
       for( std::size_t column = 0; column < row.columns(); ++column ) {
          if( !row.is_null( column ) ) {

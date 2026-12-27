@@ -15,9 +15,9 @@
 #define STRINGIFY( ... ) STRINGIFY_INTERNAL( __VA_ARGS__ )
 #define FILE_AND_LINE __FILE__ ":" STRINGIFY( __LINE__ )
 
-#define TEST_EXECUTE_MESSAGE( MeSSaGe, ... )                             \
+#define TEST_EXECUTE_MESSAGE( message, ... )                             \
    do {                                                                  \
-      std::cout << "TEST [ " MeSSaGe << " ] in [ " FILE_AND_LINE " ]\n"; \
+      std::cout << "TEST [ " message << " ] in [ " FILE_AND_LINE " ]\n"; \
       __VA_ARGS__;                                                       \
    } while( false )
 
@@ -27,16 +27,16 @@
       std::exit( 1 );                                        \
    } while( false )
 
-#define TEST_ASSERT_MESSAGE( MeSSaGe, ... )       \
+#define TEST_ASSERT_MESSAGE( message, ... )       \
    TEST_EXECUTE_MESSAGE(                          \
-      MeSSaGe,                                    \
+      message,                                    \
       if( !static_cast< bool >( __VA_ARGS__ ) ) { \
          TEST_FAILED;                             \
       } )
 
-#define TEST_THROWS_MESSAGE( MeSSaGe, ... )                                                   \
+#define TEST_THROWS_MESSAGE( message, ... )                                                   \
    TEST_EXECUTE_MESSAGE(                                                                      \
-      MeSSaGe,                                                                                \
+      message,                                                                                \
       try {                                                                                   \
          __VA_ARGS__;                                                                         \
          TEST_FAILED;                                                                         \

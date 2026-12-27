@@ -29,15 +29,15 @@ namespace tao::pq
          static constexpr std::size_t size = composite_result_size< Ts... >;
          static constexpr bool self_contained = ( result_traits_self_contained< Ts > && ... );
 
-         template< typename Row, std::size_t... Ns >
-         [[nodiscard]] static auto from( const Row& row, std::index_sequence< Ns... > /*unused*/ )
+         template< typename row_t, std::size_t... Ns >
+         [[nodiscard]] static auto from( const row_t& row, std::index_sequence< Ns... > /*unused*/ )
          {
             return T{ row.template get< Ts >( Ns )... };
          }
 
-         template< result_row Row >
-            requires( result_type_for< Ts, Row > && ... )
-         [[nodiscard]] static auto from( const Row& row ) -> T
+         template< result_row row_t >
+            requires( result_type_for< Ts, row_t > && ... )
+         [[nodiscard]] static auto from( const row_t& row ) -> T
          {
             return aggregate_result::from( row, exclusive_scan_t< std::index_sequence< result_traits_size< Ts >... > >() );
          }

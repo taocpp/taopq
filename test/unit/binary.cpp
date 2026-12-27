@@ -100,14 +100,14 @@ namespace
       }
    };
 
-   template< typename Exception >
+   template< typename exception_t >
    void expect_exception( const auto& operation )
    {
       try {
          operation();
          TEST_FAILED;
       }
-      catch( const Exception& ) {
+      catch( const exception_t& ) {
       }
    }
 

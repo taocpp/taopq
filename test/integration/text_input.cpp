@@ -252,7 +252,7 @@ namespace
       TEST_ASSERT( forward_query( conn.prepare( "forwarded", "SELECT 42" ) ).as< int >() == 42 );
    }
 
-   template< template< typename > typename Text >
+   template< template< typename > typename text_t >
    void check_adapted_text( connection& conn )
    {
       const auto sql = "SELECT $1::text";
@@ -262,16 +262,16 @@ namespace
       char incomplete[] = { 'a', 'b', 'c' };
       const char* missing = nullptr;
 
-      TEST_ASSERT( conn.execute( sql, Text{ valid } ).template as< std::string >() == "abc" );
-      TEST_ASSERT( conn.execute( sql, Text{ missing } ).is_null( 0, 0 ) );
-      check_invalid( [ & ] { conn.execute( sql, Text{ "abc\0secret" } ); } );
-      check_invalid( [ & ] { conn.execute( sql, Text{ std::as_const( buffer ) } ); } );
-      check_invalid( [ & ] { conn.execute( sql, Text{ unterminated } ); } );
+      TEST_ASSERT( conn.execute( sql, text_t{ valid } ).template as< std::string >() == "abc" );
+      TEST_ASSERT( conn.execute( sql, text_t{ missing } ).is_null( 0, 0 ) );
+      check_invalid( [ & ] { conn.execute( sql, text_t{ "abc\0secret" } ); } );
+      check_invalid( [ & ] { conn.execute( sql, text_t{ std::as_const( buffer ) } ); } );
+      check_invalid( [ & ] { conn.execute( sql, text_t{ unterminated } ); } );
 
-      parameter< 2 > params( Text{ buffer } );
+      parameter< 2 > params( text_t{ buffer } );
       buffer[ 0 ] = 'x';
-      check_invalid( [ & ] { params.bind( Text{ incomplete } ); } );
-      check_invalid( [ & ] { params.reset( Text{ "bad\0text" } ); } );
+      check_invalid( [ & ] { params.bind( text_t{ incomplete } ); } );
+      check_invalid( [ & ] { params.reset( text_t{ "bad\0text" } ); } );
       TEST_ASSERT( params.size() == 1 && conn.execute( sql, params ).as< std::string >() == "abc" );
    }
 

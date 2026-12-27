@@ -20,8 +20,8 @@ namespace tao::pq
 {
    namespace internal
    {
-      template< bool HasBitFields, typename... Ts >
-      inline constexpr bool has_character_buffer< aggregate_members< HasBitFields, Ts... > > = ( has_character_buffer< Ts > || ... );
+      template< bool has_bit_fields, typename... Ts >
+      inline constexpr bool has_character_buffer< aggregate_members< has_bit_fields, Ts... > > = ( has_character_buffer< Ts > || ... );
 
       template< typename T >
          requires pq::is_aggregate_parameter< T >

@@ -30,11 +30,11 @@ namespace
    using tao::pq::oid;
    using tao::pq::parameter_traits;
 
-   template< typename T, oid Type, bool SelfContained >
+   template< typename T, oid type_oid, bool is_self_contained >
    consteval auto check_leaf() -> bool
    {
       static_assert( check_scalar_arguments< T >() );
-      return check_text_traits< T, Type, SelfContained >();
+      return check_text_traits< T, type_oid, is_self_contained >();
    }
 
    static_assert( check_leaf< std::string, oid::invalid, false >() );

@@ -78,44 +78,44 @@ namespace
    using pq::internal::expect;
 
    // clang-format off
-   template< typename Iterator >
-   concept read_only_iterator = !std::indirectly_swappable< Iterator > &&
-                                !std::indirectly_writable< Iterator, std::iter_value_t< Iterator > > &&
-                                !std::permutable< Iterator >;
+   template< typename iterator_t >
+   concept read_only_iterator = !std::indirectly_swappable< iterator_t > &&
+                                !std::indirectly_writable< iterator_t, std::iter_value_t< iterator_t > > &&
+                                !std::permutable< iterator_t >;
 
-   template< typename Iterator >
-   concept indexed_iterator = std::random_access_iterator< Iterator > &&
-                              read_only_iterator< Iterator > &&
-                              std::same_as< typename std::iterator_traits< Iterator >::iterator_category, std::input_iterator_tag >;
+   template< typename iterator_t >
+   concept indexed_iterator = std::random_access_iterator< iterator_t > &&
+                              read_only_iterator< iterator_t > &&
+                              std::same_as< typename std::iterator_traits< iterator_t >::iterator_category, std::input_iterator_tag >;
 
-   template< typename Range, typename Value >
-   concept read_only_range = std::ranges::input_range< Range > &&
-                             std::ranges::common_range< Range > &&
-                             std::same_as< std::ranges::iterator_t< Range >, typename Range::const_iterator > &&
-                             std::same_as< typename Range::const_iterator::value_type, Value > &&
-                             std::same_as< std::ranges::range_reference_t< Range >, Value > &&
-                             read_only_iterator< typename Range::const_iterator > &&
-                             std::is_trivially_copyable_v< typename Range::const_iterator > &&
-                             std::is_nothrow_copy_constructible_v< typename Range::const_iterator > &&
-                             std::is_nothrow_move_constructible_v< typename Range::const_iterator > &&
-                             std::is_nothrow_swappable_v< typename Range::const_iterator >;
+   template< typename range_t, typename value_t >
+   concept read_only_range = std::ranges::input_range< range_t > &&
+                             std::ranges::common_range< range_t > &&
+                             std::same_as< std::ranges::iterator_t< range_t >, typename range_t::const_iterator > &&
+                             std::same_as< typename range_t::const_iterator::value_type, value_t > &&
+                             std::same_as< std::ranges::range_reference_t< range_t >, value_t > &&
+                             read_only_iterator< typename range_t::const_iterator > &&
+                             std::is_trivially_copyable_v< typename range_t::const_iterator > &&
+                             std::is_nothrow_copy_constructible_v< typename range_t::const_iterator > &&
+                             std::is_nothrow_move_constructible_v< typename range_t::const_iterator > &&
+                             std::is_nothrow_swappable_v< typename range_t::const_iterator >;
 
-   template< typename Range, typename Value >
-   concept indexed_range = read_only_range< Range, Value > &&
-                           std::same_as< typename Range::value_type, Value > &&
-                           std::same_as< typename Range::size_type, std::size_t > &&
-                           std::same_as< typename Range::difference_type, std::ranges::range_difference_t< Range > > &&
-                           std::same_as< typename Range::iterator, typename Range::const_iterator > &&
-                           std::same_as< typename Range::reference, std::ranges::range_reference_t< Range > > &&
-                           std::same_as< typename Range::const_reference, std::ranges::range_reference_t< const Range > > &&
-                           std::same_as< typename Range::reverse_iterator, typename Range::const_reverse_iterator > &&
-                           ( sizeof( typename Range::const_reverse_iterator ) == sizeof( typename Range::const_iterator ) ) &&
-                           indexed_iterator< typename Range::const_iterator > &&
-                           indexed_iterator< typename Range::const_reverse_iterator > &&
-                           std::ranges::random_access_range< const Range > &&
-                           std::ranges::sized_range< const Range > &&
-                           !std::ranges::contiguous_range< Range > &&
-                           !std::ranges::output_range< Range, Value >;
+   template< typename range_t, typename value_t >
+   concept indexed_range = read_only_range< range_t, value_t > &&
+                           std::same_as< typename range_t::value_type, value_t > &&
+                           std::same_as< typename range_t::size_type, std::size_t > &&
+                           std::same_as< typename range_t::difference_type, std::ranges::range_difference_t< range_t > > &&
+                           std::same_as< typename range_t::iterator, typename range_t::const_iterator > &&
+                           std::same_as< typename range_t::reference, std::ranges::range_reference_t< range_t > > &&
+                           std::same_as< typename range_t::const_reference, std::ranges::range_reference_t< const range_t > > &&
+                           std::same_as< typename range_t::reverse_iterator, typename range_t::const_reverse_iterator > &&
+                           ( sizeof( typename range_t::const_reverse_iterator ) == sizeof( typename range_t::const_iterator ) ) &&
+                           indexed_iterator< typename range_t::const_iterator > &&
+                           indexed_iterator< typename range_t::const_reverse_iterator > &&
+                           std::ranges::random_access_range< const range_t > &&
+                           std::ranges::sized_range< const range_t > &&
+                           !std::ranges::contiguous_range< range_t > &&
+                           !std::ranges::output_range< range_t, value_t >;
    // clang-format on
 
    static_assert( std::is_final_v< pq::row > );

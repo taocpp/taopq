@@ -21,13 +21,13 @@ namespace
    using namespace tao::pq::test;
    using tao::pq::oid;
 
-   template< oid Type, typename T >
+   template< oid type_oid, typename T >
    void check_chrono( const T& input, const std::string_view text, const std::source_location location = std::source_location::current() )
    {
       static_assert( check_scalar_arguments< T >() );
       // Chrono text needs quotes in an array and no escaping in COPY.
-      check_encoding( input, std::array{ plain_text_column( text, Type ) }, '"' + std::string( text ) + '"', location );
-      check_owned_text< Type >( input, text );
+      check_encoding( input, std::array{ plain_text_column( text, type_oid ) }, '"' + std::string( text ) + '"', location );
+      check_owned_text< type_oid >( input, text );
    }
 
    static_assert( check_argument< steady_clock::time_point, calls{} >() );

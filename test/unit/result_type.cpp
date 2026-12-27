@@ -144,7 +144,7 @@ namespace example
    struct both_conversions
    {};
 
-   template< typename Input >
+   template< typename input_t >
    struct reference_from
    {};
 
@@ -256,7 +256,7 @@ namespace example
    struct zero_columns
    {};
 
-   template< std::size_t Width >
+   template< std::size_t width >
    struct wide_result
    {};
 
@@ -286,7 +286,7 @@ namespace example
    struct runtime_ownership
    {};
 
-   template< int Size >
+   template< int declared_size >
    struct signed_size
    {};
 
@@ -499,10 +499,10 @@ struct tao::pq::result_traits< example::both_conversions >
    static auto from( const row& ) -> example::both_conversions;
 };
 
-template< typename Input >
-struct tao::pq::result_traits< example::reference_from< Input > >
+template< typename input_t >
+struct tao::pq::result_traits< example::reference_from< input_t > >
 {
-   static auto from( Input ) -> const example::reference_from< Input >&;
+   static auto from( input_t ) -> const example::reference_from< input_t >&;
 };
 
 template<>
@@ -640,13 +640,13 @@ struct tao::pq::result_traits< example::zero_columns >
    static auto from( const row& ) -> example::zero_columns;
 };
 
-template< std::size_t Width >
-struct tao::pq::result_traits< example::wide_result< Width > >
+template< std::size_t width >
+struct tao::pq::result_traits< example::wide_result< width > >
 {
-   static constexpr std::size_t size = Width;
+   static constexpr std::size_t size = width;
    static constexpr bool self_contained = true;
-   static auto from( const row& ) -> example::wide_result< Width >;
-   static auto from( const table_row& ) -> example::wide_result< Width >;
+   static auto from( const row& ) -> example::wide_result< width >;
+   static auto from( const table_row& ) -> example::wide_result< width >;
 };
 
 template<>
@@ -680,11 +680,11 @@ struct tao::pq::result_traits< example::runtime_ownership >
    static auto from( const row& ) -> example::runtime_ownership;
 };
 
-template< int Size >
-struct tao::pq::result_traits< example::signed_size< Size > >
+template< int declared_size >
+struct tao::pq::result_traits< example::signed_size< declared_size > >
 {
-   static constexpr auto size = Size;
-   static auto from( const row& ) -> example::signed_size< Size >;
+   static constexpr auto size = declared_size;
+   static auto from( const row& ) -> example::signed_size< declared_size >;
 };
 
 template<>
@@ -1019,11 +1019,11 @@ static_assert( can_copy_map< int, std::string > );
 static_assert( !can_copy_map< std::string_view, int > );
 static_assert( !can_copy_map< int, std::optional< const char* > > );
 
-template< typename T, std::size_t Columns >
+template< typename T, std::size_t expected_columns >
 consteval auto check_query_only() -> bool
 {
    using namespace tao::pq;
-   static_assert( test::check_result< T, test::conversion::query_only, test::lifetime::self_contained, Columns >() );
+   static_assert( test::check_result< T, test::conversion::query_only, test::lifetime::self_contained, expected_columns >() );
    static_assert( test::check_vector< T >() );
    static_assert( !requires( const table_field& f ) { f.optional< T >(); } );
    static_assert( !requires( const table_row& r ) { r.optional< T >(); } );
@@ -1075,18 +1075,18 @@ static_assert( check_convenience< tao::pq::table_row >() );
 
 // Row and field helpers use the registered optional conversion. A result
 // must be able to construct the optional from the converted value itself.
-template< typename T, bool Expected >
+template< typename T, bool expected >
 consteval auto check_custom_optional() -> bool
 {
    using namespace tao::pq;
    static_assert( result_type_direct< T > );
    static_assert( !requires( const result& r ) { r.optional< T >(); } );
-   static_assert( requires( const row& r ) { r.optional< T >(); } == Expected );
-   static_assert( requires( const row& r ) { r.optional< T >( 0 ); } == Expected );
-   static_assert( requires( const field& f ) { f.optional< T >(); } == Expected );
-   static_assert( requires( const table_row& r ) { r.optional< T >(); } == Expected );
-   static_assert( requires( const table_row& r ) { r.optional< T >( 0 ); } == Expected );
-   static_assert( requires( const table_field& f ) { f.optional< T >(); } == Expected );
+   static_assert( requires( const row& r ) { r.optional< T >(); } == expected );
+   static_assert( requires( const row& r ) { r.optional< T >( 0 ); } == expected );
+   static_assert( requires( const field& f ) { f.optional< T >(); } == expected );
+   static_assert( requires( const table_row& r ) { r.optional< T >(); } == expected );
+   static_assert( requires( const table_row& r ) { r.optional< T >( 0 ); } == expected );
+   static_assert( requires( const table_field& f ) { f.optional< T >(); } == expected );
    return true;
 }
 
@@ -1099,8 +1099,8 @@ static_assert( check_custom_optional< const example::immovable&, true >() );
 static_assert( check_custom_optional< const example::immovable&, false >() );
 #endif
 
-template< typename Source >
-concept reads_tagged_optional = requires( const Source& source ) { source.template optional< example::tagged_value >(); };
+template< typename source_t >
+concept reads_tagged_optional = requires( const source_t& source ) { source.template optional< example::tagged_value >(); };
 
 static_assert( reads_tagged_optional< tao::pq::row > );
 static_assert( reads_tagged_optional< tao::pq::table_row > );
@@ -1149,8 +1149,8 @@ static_assert( !tao::pq::result_type< std::unordered_set< example::immovable, ex
 static_assert( !tao::pq::result_type< std::vector< std::list< example::immovable > > > );
 static_assert( !std::move_constructible< example::move_only > );
 
-template< typename Reader, typename C >
-concept accepts_container = requires( Reader& reader ) { reader.template as_container< C >(); };
+template< typename reader_t, typename C >
+concept accepts_container = requires( reader_t& reader ) { reader.template as_container< C >(); };
 
 template< typename R, typename T >
 consteval auto check_rejected_shortcuts() -> bool
@@ -1191,11 +1191,11 @@ static_assert( check_container_shortcuts< const tao::pq::result& >() );
 static_assert( check_container_shortcuts< tao::pq::result&& >() );
 static_assert( check_container_shortcuts< tao::pq::table_reader& >() );
 
-template< typename Reader >
+template< typename reader_t >
 consteval auto check_containers() -> bool
 {
    using probe = example::collection_probe;
-   static_assert( requires( Reader& r ) {
+   static_assert( requires( reader_t& r ) {
       { r.template as_container< std::vector< probe > >() } -> std::same_as< std::vector< probe > >;
       { r.template vector< probe >() } -> std::same_as< std::vector< probe > >;
       { r.template as_container< std::map< int, probe > >() } -> std::same_as< std::map< int, probe > >;
@@ -1203,32 +1203,32 @@ consteval auto check_containers() -> bool
    } );
 
    using value = example::immovable;
-   static_assert( !requires( Reader& r ) { r.template vector< value >(); } );
-   static_assert( !accepts_container< Reader, std::vector< value > > );
-   static_assert( !accepts_container< Reader, std::deque< value > > );
-   static_assert( !accepts_container< Reader, std::list< value > > );
-   static_assert( !accepts_container< Reader, std::set< value, std::greater<> > > );
-   static_assert( !accepts_container< Reader, std::multiset< value > > );
-   static_assert( !accepts_container< Reader, std::unordered_set< value, example::hash > > );
-   static_assert( !accepts_container< Reader, std::unordered_multiset< value, example::hash > > );
+   static_assert( !requires( reader_t& r ) { r.template vector< value >(); } );
+   static_assert( !accepts_container< reader_t, std::vector< value > > );
+   static_assert( !accepts_container< reader_t, std::deque< value > > );
+   static_assert( !accepts_container< reader_t, std::list< value > > );
+   static_assert( !accepts_container< reader_t, std::set< value, std::greater<> > > );
+   static_assert( !accepts_container< reader_t, std::multiset< value > > );
+   static_assert( !accepts_container< reader_t, std::unordered_set< value, example::hash > > );
+   static_assert( !accepts_container< reader_t, std::unordered_multiset< value, example::hash > > );
 
    // A row can initialize the const key, but the resulting pair cannot be moved into a map.
    using key = example::move_only;
    static_assert( tao::pq::self_contained_result_type< std::pair< const key, int > > );
-   static_assert( requires( Reader& r ) { r.template map< int, key >(); } );
-   static_assert( !requires( Reader& r ) { r.template map< key, int >(); } );
-   static_assert( !accepts_container< Reader, std::map< key, int > > );
-   static_assert( !accepts_container< Reader, std::multimap< key, int, std::greater<> > > );
-   static_assert( !accepts_container< Reader, std::unordered_map< key, int, example::hash > > );
-   static_assert( !accepts_container< Reader, std::unordered_multimap< key, int, example::hash > > );
+   static_assert( requires( reader_t& r ) { r.template map< int, key >(); } );
+   static_assert( !requires( reader_t& r ) { r.template map< key, int >(); } );
+   static_assert( !accepts_container< reader_t, std::map< key, int > > );
+   static_assert( !accepts_container< reader_t, std::multimap< key, int, std::greater<> > > );
+   static_assert( !accepts_container< reader_t, std::unordered_map< key, int, example::hash > > );
+   static_assert( !accepts_container< reader_t, std::unordered_multimap< key, int, example::hash > > );
 
-   static_assert( !accepts_container< Reader, std::array< int, 3 > > );
-   static_assert( !accepts_container< Reader, std::forward_list< int > > );
-   static_assert( !accepts_container< Reader, std::span< int > > );
-   static_assert( !accepts_container< Reader, example::no_default > );
-   static_assert( !accepts_container< Reader, example::immovable_container > );
-   static_assert( !accepts_container< Reader, example::push_back_only > );
-   static_assert( !accepts_container< Reader, int > );
+   static_assert( !accepts_container< reader_t, std::array< int, 3 > > );
+   static_assert( !accepts_container< reader_t, std::forward_list< int > > );
+   static_assert( !accepts_container< reader_t, std::span< int > > );
+   static_assert( !accepts_container< reader_t, example::no_default > );
+   static_assert( !accepts_container< reader_t, example::immovable_container > );
+   static_assert( !accepts_container< reader_t, example::push_back_only > );
+   static_assert( !accepts_container< reader_t, int > );
    return true;
 }
 

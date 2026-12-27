@@ -43,27 +43,27 @@ namespace tao::pq::test
    template< typename T >
    concept nullable_result = requires { result_traits< T >::null(); };
 
-   template< typename Source, typename T, bool Expected >
+   template< typename source_t, typename T, bool expected >
    consteval auto check_as() -> bool
    {
-      if constexpr( Expected ) {
+      if constexpr( expected ) {
          return requires {
-            { std::declval< Source >().template as< T >() } -> std::same_as< T >;
+            { std::declval< source_t >().template as< T >() } -> std::same_as< T >;
          };
       }
-      return !requires { std::declval< Source >().template as< T >(); };
+      return !requires { std::declval< source_t >().template as< T >(); };
    }
 
-   template< typename T, conversion Kind, lifetime Storage, std::size_t Columns = 1 >
+   template< typename T, conversion conversion_kind, lifetime storage, std::size_t expected_columns = 1 >
    consteval auto check_result() -> bool
    {
-      constexpr bool text = Kind == conversion::direct || Kind == conversion::nullable_direct;
-      constexpr bool copy = Kind != conversion::query_only;
-      constexpr bool owns = Storage == lifetime::self_contained;
+      constexpr bool text = conversion_kind == conversion::direct || conversion_kind == conversion::nullable_direct;
+      constexpr bool copy = conversion_kind != conversion::query_only;
+      constexpr bool owns = storage == lifetime::self_contained;
       static_assert( result_type< T > );
       static_assert( result_type_direct< T > == text );
       static_assert( result_type_composite< T > == !text );
-      static_assert( result_traits_size< T > == Columns );
+      static_assert( result_traits_size< T > == expected_columns );
       static_assert( result_traits_self_contained< T > == owns );
       static_assert( self_contained_result_type< T > == owns );
 
@@ -72,8 +72,8 @@ namespace tao::pq::test
          static_assert( requires( const char* value ) {
             { result_traits< T >::from( value ) } -> std::same_as< T >;
          } );
-         static_assert( nullable_result< T > == ( Kind == conversion::nullable_direct ) );
-         if constexpr( Kind == conversion::nullable_direct ) {
+         static_assert( nullable_result< T > == ( conversion_kind == conversion::nullable_direct ) );
+         if constexpr( conversion_kind == conversion::nullable_direct ) {
             static_assert( std::same_as< decltype( result_traits< T >::null() ), T > );
          }
       }
@@ -82,8 +82,8 @@ namespace tao::pq::test
       static_assert( check_as< const result&&, T, owns >() );
       static_assert( check_as< const row&, T, true >() );
       static_assert( check_as< const table_row&, T, copy >() );
-      static_assert( check_as< const field&, T, Columns == 1 >() );
-      static_assert( check_as< const table_field&, T, copy && Columns == 1 >() );
+      static_assert( check_as< const field&, T, expected_columns == 1 >() );
+      static_assert( check_as< const table_field&, T, copy && expected_columns == 1 >() );
       static_assert( requires( const row& r ) {
          { r.get< T >( 0 ) } -> std::same_as< T >;
       } );
@@ -117,13 +117,13 @@ namespace tao::pq::test
       return true;
    }
 
-   template< typename T, conversion Kind, lifetime Storage, std::size_t Columns = 1 >
+   template< typename T, conversion conversion_kind, lifetime storage, std::size_t expected_columns = 1 >
    consteval auto check_with_optional() -> bool
    {
       using wrapped = std::optional< T >;
-      constexpr auto kind = Kind == conversion::direct ? conversion::nullable_direct : Kind;
-      static_assert( check_result< T, Kind, Storage, Columns >() );
-      static_assert( check_result< wrapped, kind, Storage, Columns >() );
+      constexpr auto kind = conversion_kind == conversion::direct ? conversion::nullable_direct : conversion_kind;
+      static_assert( check_result< T, conversion_kind, storage, expected_columns >() );
+      static_assert( check_result< wrapped, kind, storage, expected_columns >() );
       static_assert( check_vector< T >() );
       static_assert( check_vector< wrapped >() );
       static_assert( requires {

@@ -60,19 +60,19 @@ using mixed_indices = tao::pq::internal::gen< 0, 2, 0, 1, 3, 0 >;
 static_assert( std::same_as< mixed_indices::outer_sequence, std::index_sequence< 1, 1, 3, 4, 4, 4 > > );
 static_assert( std::same_as< mixed_indices::inner_sequence, std::index_sequence< 0, 1, 0, 0, 1, 2 > > );
 
-template< std::size_t Width >
+template< std::size_t width >
 struct wide_parameter
 {};
 
-template< std::size_t Width >
-struct tao::pq::parameter_traits< wide_parameter< Width > >
+template< std::size_t width >
+struct tao::pq::parameter_traits< wide_parameter< width > >
    : tao::pq::parameter_traits< int >
 {
-   explicit parameter_traits( const wide_parameter< Width >& )
+   explicit parameter_traits( const wide_parameter< width >& )
       : tao::pq::parameter_traits< int >( 0 )
    {}
 
-   static constexpr std::size_t columns = Width;
+   static constexpr std::size_t columns = width;
 };
 
 struct missing_value
@@ -195,41 +195,41 @@ struct tao::pq::parameter_traits< mutable_only >
    {}
 };
 
-template< bool Expected, typename S, typename... As >
+template< bool expected, typename S, typename... As >
 consteval void check_statement_parameters()
 {
    using namespace tao::pq;
    static_assert( requires( connection& c, const S& s ) {
       { c.execute( s, std::declval< As >()... ) } -> std::same_as< result >;
-   } == Expected );
+   } == expected );
    static_assert( requires( connection_pool& pool, const S& s ) {
       { pool.execute( s, std::declval< As >()... ) } -> std::same_as< result >;
-   } == Expected );
+   } == expected );
    static_assert( requires( transaction& tr, const S& s ) {
       { tr.execute( s, std::declval< As >()... ) } -> std::same_as< result >;
-   } == Expected );
-   static_assert( requires( transaction& tr, const S& s ) { tr.send( s, std::declval< As >()... ); } == Expected );
-   static_assert( requires( pipeline& pl, const S& s ) { pl.send( s, std::declval< As >()... ); } == Expected );
+   } == expected );
+   static_assert( requires( transaction& tr, const S& s ) { tr.send( s, std::declval< As >()... ); } == expected );
+   static_assert( requires( pipeline& pl, const S& s ) { pl.send( s, std::declval< As >()... ); } == expected );
    using parent = const std::shared_ptr< transaction >&;
-   static_assert( std::constructible_from< table_reader, parent, const S&, As... > == Expected );
-   static_assert( std::constructible_from< table_writer, parent, const S&, As... > == Expected );
-   static_assert( requires( parent tr, const S& s ) { table_reader::start( tr, s, std::declval< As >()... ); } == Expected );
-   static_assert( requires( parent tr, const S& s ) { table_writer::start( tr, s, std::declval< As >()... ); } == Expected );
+   static_assert( std::constructible_from< table_reader, parent, const S&, As... > == expected );
+   static_assert( std::constructible_from< table_writer, parent, const S&, As... > == expected );
+   static_assert( requires( parent tr, const S& s ) { table_reader::start( tr, s, std::declval< As >()... ); } == expected );
+   static_assert( requires( parent tr, const S& s ) { table_writer::start( tr, s, std::declval< As >()... ); } == expected );
 }
 
-template< typename T, calls Expected, std::size_t Columns = 1 >
+template< typename T, calls expected, std::size_t expected_columns = 1 >
 consteval auto check_public_api() -> bool
 {
    using namespace tao::pq;
-   static_assert( check_argument< T, Expected, Columns >() );
-   check_statement_parameters< Expected.direct, std::string, T >();
+   static_assert( check_argument< T, expected, expected_columns >() );
+   check_statement_parameters< expected.direct, std::string, T >();
    // A dynamic list anywhere in the pack changes how all arguments are bound.
-   check_statement_parameters< Expected.bind, std::string, parameter<>&, T >();
-   check_statement_parameters< Expected.bind, std::string, T, parameter<>& >();
-   static_assert( std::constructible_from< parameter<>, T > == Expected.bind );
-   static_assert( requires( parameter<>& p ) { p.reset( std::declval< T >() ); } == Expected.bind );
-   static_assert( requires( parameter<>& p ) { p.bind_placeholders( std::declval< T >() ); } == Expected.bind );
-   static_assert( requires( parameter<>& p ) { p.bind_placeholder( std::declval< T >() ); } == ( Expected.bind && Columns == 1 ) );
+   check_statement_parameters< expected.bind, std::string, parameter<>&, T >();
+   check_statement_parameters< expected.bind, std::string, T, parameter<>& >();
+   static_assert( std::constructible_from< parameter<>, T > == expected.bind );
+   static_assert( requires( parameter<>& p ) { p.reset( std::declval< T >() ); } == expected.bind );
+   static_assert( requires( parameter<>& p ) { p.bind_placeholders( std::declval< T >() ); } == expected.bind );
+   static_assert( requires( parameter<>& p ) { p.bind_placeholder( std::declval< T >() ); } == ( expected.bind && expected_columns == 1 ) );
    return true;
 }
 
@@ -276,10 +276,10 @@ static_assert( !range_argument< std::vector< rvalue_only > > );
 static_assert( !range_argument< std::vector< tao::pq::parameter<> > > );
 static_assert( !range_argument< volatile std::string ( & )[ 2 ] > );
 
-template< bool Expected, typename S, typename... As >
+template< bool expected, typename S, typename... As >
 consteval void check_parameter_count()
 {
-   check_statement_parameters< Expected, S, const As&... >();
+   check_statement_parameters< expected, S, const As&... >();
 }
 
 template< typename S >
@@ -523,24 +523,24 @@ struct tao::pq::parameter_traits< recursive_metadata >
    }
 };
 
-template< tao::pq::oid Type >
+template< tao::pq::oid type_oid >
 struct typed_number
 {
    int value;
 };
 
-template< tao::pq::oid Type >
-struct tao::pq::parameter_traits< typed_number< Type > > final
+template< tao::pq::oid type_oid >
+struct tao::pq::parameter_traits< typed_number< type_oid > > final
    : tao::pq::parameter_traits< int >
 {
-   explicit parameter_traits( const typed_number< Type >& input )
+   explicit parameter_traits( const typed_number< type_oid >& input )
       : tao::pq::parameter_traits< int >( input.value )
    {}
 
    template< std::size_t I >
    [[nodiscard]] static constexpr auto type() noexcept -> tao::pq::oid
    {
-      return Type;
+      return type_oid;
    }
 };
 

@@ -40,14 +40,14 @@ namespace
    static_assert( noexcept( std::declval< parameter<>& >().bind_placeholders() ) );
    static_assert( !noexcept( std::declval< parameter<>& >().bind_placeholders( parameter<>{} ) ) );
 
-   template< typename Exception >
+   template< typename exception_t >
    void reject( const auto& operation )
    {
       try {
          (void)operation();
          TEST_FAILED;
       }
-      catch( const Exception& ) {
+      catch( const exception_t& ) {
          return;
       }
    }

@@ -280,17 +280,17 @@ namespace tao::pq
 
       // Direct conversions are shared. A row conversion may only support ordinary results.
       // clang-format off
-      template< typename T, typename Row >
+      template< typename T, typename row_t >
       concept result_type_for = result_type_direct< T > ||
-                                ( result_type_composite< T > && requires( const Row& r ) {
+                                ( result_type_composite< T > && requires( const row_t& r ) {
                                    { result_traits< T >::from( r ) } -> std::same_as< T >;
                                 } );
       // clang-format on
 
       // A custom array element conversion can reassign the caller's row view.
       // Keep the original coordinates for any later failure in the same field.
-      template< result_type_direct T, result_row Row >
-      [[nodiscard]] auto convert_field( const Row source, const std::size_t column ) -> T
+      template< result_type_direct T, result_row row_t >
+      [[nodiscard]] auto convert_field( const row_t source, const std::size_t column ) -> T
       {
          try {
             if constexpr( requires { result_traits< T >::null(); } ) {
@@ -305,7 +305,7 @@ namespace tao::pq
          }
          catch( conversion_failure& e ) {
             e.diagnostics.column = source.m_offset + column;
-            if constexpr( std::same_as< Row, row > ) {
+            if constexpr( std::same_as< row_t, row > ) {
                e.diagnostics.row = source.m_row;
                e.diagnostics.column_name = source.name( column );
             }
@@ -313,9 +313,9 @@ namespace tao::pq
          }
       }
 
-      template< result_type_composite T, result_row Row >
-         requires result_type_for< T, Row >
-      [[nodiscard]] auto convert_composite( const Row& source, const std::size_t column ) -> T
+      template< result_type_composite T, result_row row_t >
+         requires result_type_for< T, row_t >
+      [[nodiscard]] auto convert_composite( const row_t& source, const std::size_t column ) -> T
       {
          // Pass a const lvalue so overload resolution matches result_type_for.
          const auto input = source.slice( column, result_traits_size< T > );
@@ -337,29 +337,29 @@ namespace tao::pq
       template< typename T >
       inline constexpr bool requires_element_transfer< std::list< T > > = true;
 
-      template< typename T, typename Compare >
-      inline constexpr bool requires_element_transfer< std::set< T, Compare > > = true;
+      template< typename T, typename compare >
+      inline constexpr bool requires_element_transfer< std::set< T, compare > > = true;
 
-      template< typename T, typename Compare >
-      inline constexpr bool requires_element_transfer< std::multiset< T, Compare > > = true;
+      template< typename T, typename compare >
+      inline constexpr bool requires_element_transfer< std::multiset< T, compare > > = true;
 
-      template< typename T, typename Hash, typename Equal >
-      inline constexpr bool requires_element_transfer< std::unordered_set< T, Hash, Equal > > = true;
+      template< typename T, typename hash, typename equal >
+      inline constexpr bool requires_element_transfer< std::unordered_set< T, hash, equal > > = true;
 
-      template< typename T, typename Hash, typename Equal >
-      inline constexpr bool requires_element_transfer< std::unordered_multiset< T, Hash, Equal > > = true;
+      template< typename T, typename hash, typename equal >
+      inline constexpr bool requires_element_transfer< std::unordered_multiset< T, hash, equal > > = true;
 
-      template< typename Key, typename T, typename Compare >
-      inline constexpr bool requires_element_transfer< std::map< Key, T, Compare > > = true;
+      template< typename key, typename T, typename compare >
+      inline constexpr bool requires_element_transfer< std::map< key, T, compare > > = true;
 
-      template< typename Key, typename T, typename Compare >
-      inline constexpr bool requires_element_transfer< std::multimap< Key, T, Compare > > = true;
+      template< typename key, typename T, typename compare >
+      inline constexpr bool requires_element_transfer< std::multimap< key, T, compare > > = true;
 
-      template< typename Key, typename T, typename Hash, typename Equal >
-      inline constexpr bool requires_element_transfer< std::unordered_map< Key, T, Hash, Equal > > = true;
+      template< typename key, typename T, typename hash, typename equal >
+      inline constexpr bool requires_element_transfer< std::unordered_map< key, T, hash, equal > > = true;
 
-      template< typename Key, typename T, typename Hash, typename Equal >
-      inline constexpr bool requires_element_transfer< std::unordered_multimap< Key, T, Hash, Equal > > = true;
+      template< typename key, typename T, typename hash, typename equal >
+      inline constexpr bool requires_element_transfer< std::unordered_multimap< key, T, hash, equal > > = true;
 
       template< typename C >
       concept transferable_result_element = !requires_element_transfer< C > || std::is_constructible_v< typename C::value_type, typename C::value_type&& >;
@@ -369,11 +369,11 @@ namespace tao::pq
       template< typename >
       inline constexpr bool collect_with_push_back = false;
 
-      template< typename T, typename Allocator >
-      inline constexpr bool collect_with_push_back< std::vector< T, Allocator > > = true;
+      template< typename T, typename allocator >
+      inline constexpr bool collect_with_push_back< std::vector< T, allocator > > = true;
 
-      template< typename T, typename Allocator >
-      inline constexpr bool collect_with_push_back< std::deque< T, Allocator > > = true;
+      template< typename T, typename allocator >
+      inline constexpr bool collect_with_push_back< std::deque< T, allocator > > = true;
 
       // Check the shortcut arguments before looking up the container's value_type.
       // Instantiating an invalid standard container can cause a hard error.
@@ -388,21 +388,21 @@ namespace tao::pq
       concept mapped_element = std::is_reference_v< T > || container_object< T >;
 
       // clang-format off
-      template< typename C, typename Row >
-      concept result_container = result_type_for< typename C::value_type, Row > &&
-                                 ( !std::same_as< Row, table_row > || result_traits_self_contained< typename C::value_type > ) &&
+      template< typename C, typename row_t >
+      concept result_container = result_type_for< typename C::value_type, row_t > &&
+                                 ( !std::same_as< row_t, table_row > || result_traits_self_contained< typename C::value_type > ) &&
                                  transferable_result_element< C > &&
                                  std::default_initializable< C > && std::move_constructible< C > &&
-                                 ( ( collect_with_push_back< C > && requires( C& c, const Row& r ) {
+                                 ( ( collect_with_push_back< C > && requires( C& c, const row_t& r ) {
                                         c.push_back( r.template as< typename C::value_type >() );
                                      } ) ||
-                                   ( !collect_with_push_back< C > && requires( C& c, const Row& r ) {
+                                   ( !collect_with_push_back< C > && requires( C& c, const row_t& r ) {
                                         c.insert( c.end(), r.template as< typename C::value_type >() );
                                      } ) );
       // clang-format on
 
-      template< result_row Row, result_container< Row > C >
-      void collect_row( C& container, const Row& source )
+      template< result_row row_t, result_container< row_t > C >
+      void collect_row( C& container, const row_t& source )
       {
          using value_type = typename C::value_type;
          if constexpr( collect_with_push_back< C > ) {
@@ -478,15 +478,15 @@ namespace tao::pq
             return builtin_result< R >::from( value );
          }
 
-         template< typename Row, std::size_t... Ns >
-         [[nodiscard]] static auto from( const Row& row, std::index_sequence< Ns... > /*unused*/ ) -> R
+         template< typename row_t, std::size_t... Ns >
+         [[nodiscard]] static auto from( const row_t& row, std::index_sequence< Ns... > /*unused*/ ) -> R
          {
             return T::from_taopq( row.template get< std::decay_t< As > >( Ns )... );
          }
 
-         template< result_row Row >
-            requires( result_type_for< std::decay_t< As >, Row > && ... )
-         [[nodiscard]] static auto from( const Row& row ) -> R
+         template< result_row row_t >
+            requires( result_type_for< std::decay_t< As >, row_t > && ... )
+         [[nodiscard]] static auto from( const row_t& row ) -> R
          {
             return from_taopq::from( row, exclusive_scan_t< std::index_sequence< result_traits_size< std::decay_t< As > >... > >() );
          }

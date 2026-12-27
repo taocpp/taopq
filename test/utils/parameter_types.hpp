@@ -32,7 +32,7 @@ namespace example
    struct throwing_metadata
    {};
 
-   template< bool Array, bool Copy >
+   template< bool supports_array, bool supports_copy >
    struct number
    {
       int value;
@@ -183,11 +183,11 @@ struct tao::pq::parameter_traits< example::optional_value >
    parameter_traits( parameter_traits&& ) = delete;
 };
 
-template< bool Array, bool Copy >
-struct tao::pq::parameter_traits< example::number< Array, Copy > > final
+template< bool supports_array, bool supports_copy >
+struct tao::pq::parameter_traits< example::number< supports_array, supports_copy > > final
    : tao::pq::parameter_traits< int >
 {
-   explicit parameter_traits( const example::number< Array, Copy > v )
+   explicit parameter_traits( const example::number< supports_array, supports_copy > v )
       : tao::pq::parameter_traits< int >( v.value )
    {}
 
@@ -195,7 +195,7 @@ struct tao::pq::parameter_traits< example::number< Array, Copy > > final
    parameter_traits( parameter_traits&& ) = delete;
 
    template< std::size_t I >
-      requires Array
+      requires supports_array
    void element( std::string& data ) const&
    {
       data += value< I >();
@@ -209,7 +209,7 @@ struct tao::pq::parameter_traits< example::number< Array, Copy > > final
    }
 
    template< std::size_t I >
-      requires Copy
+      requires supports_copy
    void copy_to( std::string& data ) const
    {
       data += value< I >();

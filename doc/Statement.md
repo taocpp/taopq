@@ -223,8 +223,8 @@ connection->execute( sql, "Morgan", 42 );
 
 ## Dynamic parameters
 
-Use `tao::pq::parameter< Max >` to build a parameter list before calling `execute()` or `send()`.
-`Max` defaults to 16 and must be between 1 and `PQ_QUERY_PARAM_MAX_LIMIT` (65,535), inclusive.
+Use `tao::pq::parameter< max_params >` to build a parameter list before calling `execute()` or `send()`.
+`max_params` defaults to 16 and must be between 1 and `PQ_QUERY_PARAM_MAX_LIMIT` (65,535), inclusive.
 The static `capacity()` method returns this limit at compile time.
 `size()` counts the SQL parameter positions currently bound, including NULLs. A pair of scalar values takes two positions.
 `empty()` returns `true` when no positions are bound. All three methods are `noexcept`.
@@ -250,7 +250,7 @@ Changing a list in a logging callback affects future calls only.
 It shares the original bindings without consuming the list, even when passed with `std::move`.
 Keep ordinary arguments and their referenced data valid until conversion finishes. The snapshot rule applies only to dynamic lists.
 
-**Exception safety.** Except for [unsized ranges](#binding-a-range), taoPQ checks capacity before converting arguments and throws `std::length_error` if the complete list would exceed `Max`.
+**Exception safety.** Except for [unsized ranges](#binding-a-range), taoPQ checks capacity before converting arguments and throws `std::length_error` if the complete list would exceed `max_params`.
 For example, binding a pair of scalars to a `parameter< 1 >` compiles and throws `std::length_error` at runtime.
 If allocation, conversion or validation fails, `bind()`, `bind_range()` and `reset()` leave the destination unchanged and immediately reusable.
 An argument passed with `std::move` may already have been moved from. Side effects of user code on other objects persist.

@@ -29,45 +29,45 @@ namespace
 
    static_assert( !quotable<> );
 
-   template< typename T, bool Expected >
+   template< typename T, bool expected >
    consteval void check_text_type()
    {
-      static_assert( text_type< T > == Expected );
-      static_assert( requires( T&& t ) { connection::create( std::forward< T >( t ) ); } == Expected );
-      static_assert( requires( T&& t ) { connection::create( std::forward< T >( t ), std::chrono::steady_clock::now() ); } == Expected );
-      static_assert( requires( T&& t ) { connection::connect_start( std::forward< T >( t ) ); } == Expected );
-      static_assert( requires( T&& t ) { connection_pool::create( std::forward< T >( t ) ); } == Expected );
-      static_assert( requires( const std::shared_ptr< transaction >& tr, T&& t ) { large_object::import_file( tr, std::forward< T >( t ) ); } == Expected );
-      static_assert( requires( const std::shared_ptr< transaction >& tr, T&& t ) { large_object::export_file( tr, oid::invalid, std::forward< T >( t ) ); } == Expected );
-      static_assert( std::constructible_from< connection_parameters::entry, T, std::string > == Expected );
-      static_assert( std::constructible_from< connection_parameters::entry, std::string, T > == Expected );
-      static_assert( requires( connection_parameters& p, T&& t ) { p.add( std::forward< T >( t ), "value" ); } == Expected );
-      static_assert( requires( connection_parameters& p, T&& t ) { p.add( "key", std::forward< T >( t ) ); } == Expected );
-      static_assert( requires( const connection& c, T&& t ) { c.parameter_status( std::forward< T >( t ) ); } == Expected );
-      static_assert( requires( const connection& c, T&& t ) { c.ssl_attribute( std::forward< T >( t ) ); } == Expected );
-      static_assert( quotable< T > == Expected );
-      static_assert( quotable< std::string_view, T > == Expected );
-      static_assert( requires( connection& c, T&& t ) { c.prepare( std::forward< T >( t ), "SELECT 1" ); } == Expected );
-      static_assert( std::constructible_from< prepared, T > == (Expected || std::same_as< T, prepared >));
-      static_assert( requires( connection& c, T&& t ) { c.describe( std::forward< T >( t ) ); } == (Expected || std::same_as< T, prepared >));
-      static_assert( requires( connection& c, T&& t ) { c.deallocate( std::forward< T >( t ) ); } == (Expected || std::same_as< T, prepared >));
-      static_assert( requires( connection& c, T&& t ) { c.prepare( "lookup", std::forward< T >( t ) ); } == Expected );
-      static_assert( requires( connection& c, T&& t ) { c.password( std::forward< T >( t ), "user" ); } == Expected );
-      static_assert( requires( connection& c, T&& t ) { c.password( "password", std::forward< T >( t ) ); } == Expected );
-      static_assert( requires( connection& c, T&& t ) { c.password( "password", "user", std::forward< T >( t ) ); } == Expected );
-      static_assert( requires( connection& c, T&& t ) { c.listen( std::forward< T >( t ) ); } == Expected );
+      static_assert( text_type< T > == expected );
+      static_assert( requires( T&& t ) { connection::create( std::forward< T >( t ) ); } == expected );
+      static_assert( requires( T&& t ) { connection::create( std::forward< T >( t ), std::chrono::steady_clock::now() ); } == expected );
+      static_assert( requires( T&& t ) { connection::connect_start( std::forward< T >( t ) ); } == expected );
+      static_assert( requires( T&& t ) { connection_pool::create( std::forward< T >( t ) ); } == expected );
+      static_assert( requires( const std::shared_ptr< transaction >& tr, T&& t ) { large_object::import_file( tr, std::forward< T >( t ) ); } == expected );
+      static_assert( requires( const std::shared_ptr< transaction >& tr, T&& t ) { large_object::export_file( tr, oid::invalid, std::forward< T >( t ) ); } == expected );
+      static_assert( std::constructible_from< connection_parameters::entry, T, std::string > == expected );
+      static_assert( std::constructible_from< connection_parameters::entry, std::string, T > == expected );
+      static_assert( requires( connection_parameters& p, T&& t ) { p.add( std::forward< T >( t ), "value" ); } == expected );
+      static_assert( requires( connection_parameters& p, T&& t ) { p.add( "key", std::forward< T >( t ) ); } == expected );
+      static_assert( requires( const connection& c, T&& t ) { c.parameter_status( std::forward< T >( t ) ); } == expected );
+      static_assert( requires( const connection& c, T&& t ) { c.ssl_attribute( std::forward< T >( t ) ); } == expected );
+      static_assert( quotable< T > == expected );
+      static_assert( quotable< std::string_view, T > == expected );
+      static_assert( requires( connection& c, T&& t ) { c.prepare( std::forward< T >( t ), "SELECT 1" ); } == expected );
+      static_assert( std::constructible_from< prepared, T > == (expected || std::same_as< T, prepared >));
+      static_assert( requires( connection& c, T&& t ) { c.describe( std::forward< T >( t ) ); } == (expected || std::same_as< T, prepared >));
+      static_assert( requires( connection& c, T&& t ) { c.deallocate( std::forward< T >( t ) ); } == (expected || std::same_as< T, prepared >));
+      static_assert( requires( connection& c, T&& t ) { c.prepare( "lookup", std::forward< T >( t ) ); } == expected );
+      static_assert( requires( connection& c, T&& t ) { c.password( std::forward< T >( t ), "user" ); } == expected );
+      static_assert( requires( connection& c, T&& t ) { c.password( "password", std::forward< T >( t ) ); } == expected );
+      static_assert( requires( connection& c, T&& t ) { c.password( "password", "user", std::forward< T >( t ) ); } == expected );
+      static_assert( requires( connection& c, T&& t ) { c.listen( std::forward< T >( t ) ); } == expected );
       static_assert( !requires( connection& c, T&& t ) { c.listen( std::forward< T >( t ), {} ); } );
-      static_assert( requires( connection& c, T&& t ) { c.unlisten( std::forward< T >( t ) ); } == Expected );
-      static_assert( requires( connection& c, T&& t ) { c.notify( std::forward< T >( t ) ); } == Expected );
-      static_assert( requires( connection& c, T&& t ) { c.notify( std::forward< T >( t ), "payload" ); } == Expected );
-      static_assert( requires( connection& c, T&& t ) { c.notify( "events", std::forward< T >( t ) ); } == Expected );
-      static_assert( requires( connection& c, T&& t ) { c.set_notification_handler( std::forward< T >( t ), {} ); } == Expected );
-      static_assert( requires( const connection& c, T&& t ) { { c.notification_handler( std::forward< T >( t ) ) } noexcept; } == Expected );
-      static_assert( requires( connection& c, T&& t ) { { c.reset_notification_handler( std::forward< T >( t ) ) } noexcept; } == Expected );
-      static_assert( requires( const result& r, T&& t ) { r.index( std::forward< T >( t ) ); } == Expected );
-      static_assert( requires( const row& r, T&& t ) { r.index( std::forward< T >( t ) ); } == Expected );
-      static_assert( requires( const row& r, T&& t ) { r.at( std::forward< T >( t ) ); } == Expected );
-      static_assert( requires( const row& r, T&& t ) { r[ std::forward< T >( t ) ]; } == Expected );
+      static_assert( requires( connection& c, T&& t ) { c.unlisten( std::forward< T >( t ) ); } == expected );
+      static_assert( requires( connection& c, T&& t ) { c.notify( std::forward< T >( t ) ); } == expected );
+      static_assert( requires( connection& c, T&& t ) { c.notify( std::forward< T >( t ), "payload" ); } == expected );
+      static_assert( requires( connection& c, T&& t ) { c.notify( "events", std::forward< T >( t ) ); } == expected );
+      static_assert( requires( connection& c, T&& t ) { c.set_notification_handler( std::forward< T >( t ), {} ); } == expected );
+      static_assert( requires( const connection& c, T&& t ) { { c.notification_handler( std::forward< T >( t ) ) } noexcept; } == expected );
+      static_assert( requires( connection& c, T&& t ) { { c.reset_notification_handler( std::forward< T >( t ) ) } noexcept; } == expected );
+      static_assert( requires( const result& r, T&& t ) { r.index( std::forward< T >( t ) ); } == expected );
+      static_assert( requires( const row& r, T&& t ) { r.index( std::forward< T >( t ) ); } == expected );
+      static_assert( requires( const row& r, T&& t ) { r.at( std::forward< T >( t ) ); } == expected );
+      static_assert( requires( const row& r, T&& t ) { r[ std::forward< T >( t ) ]; } == expected );
    }
 
    struct implicit_text

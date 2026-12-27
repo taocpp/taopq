@@ -19,10 +19,10 @@
 
 namespace tao::pq::internal
 {
-   template< typename Traits, std::size_t... Is >
+   template< typename traits_t, std::size_t... Is >
    consteval auto has_copy_columns( std::index_sequence< Is... > ) -> bool
    {
-      return all_true( { has_copy_to< Traits, Is >... } );
+      return all_true( { has_copy_to< traits_t, Is >... } );
    }
 
    template< typename T >

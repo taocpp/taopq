@@ -149,22 +149,22 @@ namespace
 
    // The direct traits own the text and support nesting. The traits of an
    // already encoded array borrow its text and cannot write another dimension.
-   template< oid Type = oid::invalid, typename R >
+   template< oid array_oid = oid::invalid, typename R >
    void check_array_encoding( R&& input, const std::string_view text, const std::source_location location = std::source_location::current() )
    {
       using container = std::remove_cvref_t< R >;
-      using encoded = array_parameter< Type >;
+      using encoded = array_parameter< array_oid >;
       static_assert( tao::pq::is_array_parameter< container > );
       static_assert( check_scalar_arguments< container >() );
-      static_assert( check_text_traits< container, Type, true >() );
+      static_assert( check_text_traits< container, array_oid, true >() );
       static_assert( !std::is_nothrow_constructible_v< parameter_traits< container >, const container& > );
       static_assert( std::same_as< decltype( as_array( input ) ), encoded > );
       static_assert( std::copyable< encoded > && !std::constructible_from< encoded, std::string > );
       static_assert( check_scalar_arguments< encoded, false >() );
-      static_assert( check_text_traits< encoded, Type, false >() );
+      static_assert( check_text_traits< encoded, array_oid, false >() );
       static_assert( std::is_nothrow_constructible_v< parameter_traits< encoded >, const encoded& > );
 
-      const auto expected = plain_text_column( text, Type );
+      const auto expected = plain_text_column( text, array_oid );
       check_encoding( as_array( input ), std::array{ expected }, std::nullopt, location );
       check_column< 0 >( parameter_traits< container >( std::forward< R >( input ) ), expected );
    }

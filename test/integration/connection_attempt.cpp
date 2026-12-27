@@ -33,13 +33,13 @@ namespace
    static_assert( std::is_nothrow_move_assignable_v< connection_attempt > );
    static_assert( std::is_nothrow_destructible_v< connection_attempt > );
 
-   template< typename Exception >
+   template< typename exception_t >
    void reject( const auto& operation )
    {
       try {
          (void)operation();
       }
-      catch( const Exception& ) {
+      catch( const exception_t& ) {
          return;
       }
       TEST_FAILED;

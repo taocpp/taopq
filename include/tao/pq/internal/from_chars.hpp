@@ -15,7 +15,7 @@
 
 namespace tao::pq::internal
 {
-   template< typename T, typename Target = T >
+   template< typename T, typename target = T >
    [[nodiscard]] constexpr auto from_chars( const std::string_view value ) -> T
    {
       T result;
@@ -25,10 +25,10 @@ namespace tao::pq::internal
       }
       if constexpr( std::is_unsigned_v< T > ) {
          if( value.starts_with( '-' ) ) {
-            throw conversion_failure( value_message( demangle< Target >(), "unexpected minus sign", value ) );
+            throw conversion_failure( value_message( demangle< target >(), "unexpected minus sign", value ) );
          }
       }
-      throw conversion_failure( number_message( demangle< Target >(), value, ec ) );
+      throw conversion_failure( number_message( demangle< target >(), value, ec ) );
    }
 
 }  // namespace tao::pq::internal

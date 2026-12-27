@@ -64,15 +64,15 @@ namespace
       }
    };
 
-   template< typename Exception >
+   template< typename exception_t >
    void expect_exception( const auto& operation )
    {
       try {
          operation();
          TEST_FAILED;
       }
-      catch( const Exception& e ) {
-         TEST_ASSERT( typeid( e ) == typeid( Exception ) );
+      catch( const exception_t& e ) {
+         TEST_ASSERT( typeid( e ) == typeid( exception_t ) );
       }
    }
 

@@ -30,7 +30,7 @@ namespace tao::pq
 {
    class transaction;
 
-   template< std::size_t Max = 16 >
+   template< std::size_t max_params = 16 >
    class parameter;
 
    namespace internal
@@ -38,15 +38,15 @@ namespace tao::pq
       template< typename >
       inline constexpr bool is_parameter = false;
 
-      template< std::size_t Max >
-      inline constexpr bool is_parameter< parameter< Max > > = true;
+      template< std::size_t max_params >
+      inline constexpr bool is_parameter< parameter< max_params > > = true;
 
       template< typename A >
       inline constexpr std::size_t fixed_parameter_size = parameter_traits< A >::columns;
 
       // Dynamic lists are checked at binding time.
-      template< std::size_t Max >
-      inline constexpr std::size_t fixed_parameter_size< parameter< Max > > = 0;
+      template< std::size_t max_params >
+      inline constexpr std::size_t fixed_parameter_size< parameter< max_params > > = 0;
 
       template< typename... As >
       inline constexpr bool valid_parameter_count = fits_parameter_limit( { fixed_parameter_size< std::decay_t< As > >... } );
@@ -196,10 +196,10 @@ namespace tao::pq
 
    }  // namespace internal
 
-   template< std::size_t Max >
+   template< std::size_t max_params >
    class parameter
    {
-      static_assert( Max > 0 && Max <= PQ_QUERY_PARAM_MAX_LIMIT, "invalid PostgreSQL parameter capacity" );
+      static_assert( max_params > 0 && max_params <= PQ_QUERY_PARAM_MAX_LIMIT, "invalid PostgreSQL parameter capacity" );
 
    private:
       template< std::size_t >
@@ -245,7 +245,7 @@ namespace tao::pq
       template< typename... As >
       [[nodiscard]] static auto build( const snapshot& initial, As&&... as ) -> snapshot
       {
-         const auto available = Max - width( initial );
+         const auto available = max_params - width( initial );
          auto remaining = available;
          for( const auto n : std::initializer_list< std::size_t >{ width( as )... } ) {
             check_size( n, remaining );
@@ -254,13 +254,13 @@ namespace tao::pq
          if( remaining == available ) {
             return initial;
          }
-         auto pending = std::make_shared< internal::parameter_storage >( Max - remaining );
+         auto pending = std::make_shared< internal::parameter_storage >( max_params - remaining );
          pending->append( initial );
          static_cast< void >( std::initializer_list< int >{ ( pending->append( std::forward< As >( as ) ), 0 )... } );
          return pending;
       }
 
-      template< bool WithPlaceholders, typename... As >
+      template< bool with_placeholders, typename... As >
       auto append( As&&... as ) noexcept( sizeof...( As ) == 0 ) -> std::string
       {
          if constexpr( sizeof...( As ) == 0 ) {
@@ -276,7 +276,7 @@ namespace tao::pq
             }
             // Formatting can throw. Publish the new bindings only once the SQL is ready.
             std::string sql;
-            if constexpr( WithPlaceholders ) {
+            if constexpr( with_placeholders ) {
                const auto previous = size();
                sql = pq::placeholders( width( pending ) - previous, previous + 1 );
             }
@@ -286,11 +286,11 @@ namespace tao::pq
       }
 
       template< std::size_t N >
-      void move_from( parameter< N >& source ) noexcept( N <= Max )
+      void move_from( parameter< N >& source ) noexcept( N <= max_params )
       {
          assert( !m_busy && !source.m_busy );
-         if constexpr( N > Max ) {
-            check_size( source.size(), Max );
+         if constexpr( N > max_params ) {
+            check_size( source.size(), max_params );
          }
          m_storage = std::move( source.m_storage );
       }
@@ -318,7 +318,7 @@ namespace tao::pq
       template< std::size_t N >
       explicit parameter( const parameter< N >& p )
       {
-         check_size( p.size(), Max );
+         check_size( p.size(), max_params );
          m_storage = p.m_storage;
       }
 
@@ -351,7 +351,7 @@ namespace tao::pq
       auto operator=( const parameter< N >& p ) -> parameter&
       {
          assert( !m_busy );
-         check_size( p.size(), Max );
+         check_size( p.size(), max_params );
          m_storage = p.m_storage;
          return *this;
       }
@@ -370,7 +370,7 @@ namespace tao::pq
 
       [[nodiscard]] static constexpr auto capacity() noexcept -> std::size_t
       {
-         return Max;
+         return max_params;
       }
 
       [[nodiscard]] auto empty() const noexcept -> bool
@@ -399,7 +399,7 @@ namespace tao::pq
             // Compare before narrowing or multiplying a potentially wider count.
             using count_type = std::common_type_t< std::ranges::range_size_t< R >, std::size_t >;
             const auto count = static_cast< count_type >( std::ranges::size( range ) );
-            if( count > ( Max - size() ) / columns ) {
+            if( count > ( max_params - size() ) / columns ) {
                throw std::length_error( "too many parameters!" );
             }
             reserve += static_cast< std::size_t >( count ) * columns;
@@ -411,14 +411,14 @@ namespace tao::pq
             return;
          }
          if constexpr( !std::ranges::sized_range< R > ) {
-            check_size( columns, Max - size() );
+            check_size( columns, max_params - size() );
             reserve += columns;
          }
 
          auto pending = std::make_shared< internal::parameter_storage >( reserve );
          pending->append( m_storage );
          do {
-            check_size( columns, Max - pending->size() );
+            check_size( columns, max_params - pending->size() );
             if constexpr( direct ) {
                pending->append( *it );
             }

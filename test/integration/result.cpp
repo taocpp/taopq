@@ -111,15 +111,15 @@ namespace
    static_assert( std::is_void_v< decltype( std::declval< const tao::pq::result& >().expect_columns( 0 ) ) > );
    static_assert( std::is_void_v< decltype( std::declval< const tao::pq::result& >().expect_rows_affected( 0 ) ) > );
 
-   template< typename Exception >
+   template< typename exception_t >
    void check_exception( const auto& operation, const std::string_view message = {} )
    {
       try {
          (void)operation();
          TEST_FAILED;
       }
-      catch( const Exception& e ) {
-         TEST_ASSERT( typeid( e ) == typeid( Exception ) );
+      catch( const exception_t& e ) {
+         TEST_ASSERT( typeid( e ) == typeid( exception_t ) );
          if( !message.empty() ) {
             TEST_ASSERT( e.what() == message );
          }
