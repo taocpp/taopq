@@ -11,7 +11,6 @@
 #include <concepts>
 #include <cstdlib>
 #include <limits>
-#include <string>
 #include <string_view>
 #include <system_error>
 #include <type_traits>
@@ -25,30 +24,17 @@
 #endif
 
 #include <tao/pq/exception.hpp>
-#include <tao/pq/internal/strtox.hpp>
+#include <tao/pq/internal/conversion.hpp>
+#include <tao/pq/internal/demangle.hpp>
+#include <tao/pq/result_traits.hpp>
 
 namespace tao::pq::internal
 {
    namespace
    {
-      template< typename >
-      inline constexpr const char* message = nullptr;
-
-      // clang-format off
-      template<> inline constexpr auto message< float > = "tao::pq::internal::strtof() failed for input: ";
-      template<> inline constexpr auto message< double > = "tao::pq::internal::strtod() failed for input: ";
-      template<> inline constexpr auto message< long double > = "tao::pq::internal::strtold() failed for input: ";
-      // clang-format on
-
-      template< typename T >
-      [[nodiscard]] auto failure_message( const char* input ) -> std::string
-      {
-         return std::string( message< T > ) + input;
-      }
-
 #ifndef _WIN32
       template< typename T >
-      [[nodiscard]] auto parse_with_c_locale( const char* input, T& value ) -> bool
+      [[nodiscard]] auto parse_with_c_locale( const char* input, T& value ) -> std::from_chars_result
       {
          // Keep the locale local to the call so parsing also works during static destruction.
          constexpr auto release = []( locale_t loc ) { freelocale( loc ); };
@@ -69,12 +55,15 @@ namespace tao::pq::internal
          }
          // Underflow can round to a subnormal or even the smallest normal value.
          const bool rounded = errno == ERANGE && value != 0 && std::abs( value ) <= std::numeric_limits< T >::min();
-         return ( errno == 0 || rounded ) && end != input && *end == '\0';
+         if( end == input || ( errno != 0 && errno != ERANGE ) ) {
+            return { end, std::errc::invalid_argument };
+         }
+         return { end, errno == ERANGE && !rounded ? std::errc::result_out_of_range : std::errc() };
       }
 #endif
 
       template< typename T >
-      [[nodiscard]] auto parse_number( const std::string_view text, T& value ) -> bool
+      [[nodiscard]] auto parse_number( const std::string_view text, T& value ) -> std::from_chars_result
       {
          const auto* const first = text.data();
          const auto* const last = first + text.size();
@@ -85,8 +74,7 @@ namespace tao::pq::internal
          else
 #endif
          {
-            const auto [ ptr, ec ] = std::from_chars( first, last, value, std::chars_format::general );
-            return ec == std::errc() && ptr == last;
+            return std::from_chars( first, last, value, std::chars_format::general );
          }
       }
 
@@ -113,11 +101,11 @@ namespace tao::pq::internal
             if( matches_keyword( magnitude, "inf" ) || matches_keyword( magnitude, "infinity" ) ) {
                return negative ? -std::numeric_limits< T >::infinity() : std::numeric_limits< T >::infinity();
             }
-            throw conversion_error( failure_message< T >( input ) );
+            throw conversion_failure( number_message( demangle< T >(), text, std::errc::invalid_argument ) );
          }
          // The C fallback also accepts hexadecimal input.
          if( magnitude.starts_with( "0x" ) || magnitude.starts_with( "0X" ) ) {
-            throw conversion_error( failure_message< T >( input ) );
+            throw conversion_failure( value_message( demangle< T >(), "unexpected hexadecimal prefix", text ) );
          }
 #if LDBL_MANT_DIG == DBL_MANT_DIG && LDBL_MAX_EXP == DBL_MAX_EXP && LDBL_MIN_EXP == DBL_MIN_EXP
          // Some libraries only provide the double overload on these targets.
@@ -126,27 +114,32 @@ namespace tao::pq::internal
          using parse_type = T;
 #endif
          parse_type value;
-         if( !parse_number( text, value ) ) {
-            throw conversion_error( failure_message< T >( input ) );
+         const auto [ ptr, ec ] = parse_number( text, value );
+         if( ec != std::errc() || ptr != text.data() + text.size() ) {
+            throw conversion_failure( number_message( demangle< T >(), text, ec ) );
          }
          return value;
       }
 
    }  // namespace
 
-   [[nodiscard]] auto strtof( const char* input ) -> float
-   {
-      return str_to_floating_point< float >( input );
-   }
-
-   [[nodiscard]] auto strtod( const char* input ) -> double
-   {
-      return str_to_floating_point< double >( input );
-   }
-
-   [[nodiscard]] auto strtold( const char* input ) -> long double
-   {
-      return str_to_floating_point< long double >( input );
-   }
-
 }  // namespace tao::pq::internal
+
+namespace tao::pq
+{
+   auto result_traits< float >::parse( const char* value ) -> float
+   {
+      return internal::str_to_floating_point< float >( value );
+   }
+
+   auto result_traits< double >::parse( const char* value ) -> double
+   {
+      return internal::str_to_floating_point< double >( value );
+   }
+
+   auto result_traits< long double >::parse( const char* value ) -> long double
+   {
+      return internal::str_to_floating_point< long double >( value );
+   }
+
+}  // namespace tao::pq

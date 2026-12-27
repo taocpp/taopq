@@ -17,8 +17,9 @@
 #include <type_traits>
 #include <utility>
 
-#include <tao/pq/exception.hpp>
 #include <tao/pq/internal/chrono.hpp>
+#include <tao/pq/internal/conversion.hpp>
+#include <tao/pq/internal/demangle.hpp>
 #include <tao/pq/internal/integer_type.hpp>
 #include <tao/pq/internal/parameter_traits_helper.hpp>
 #include <tao/pq/oid.hpp>
@@ -57,7 +58,7 @@ namespace tao::pq::internal
    [[nodiscard]] auto from_ticks( const std::int64_t count ) -> Duration
    {
       using ratio = std::ratio_divide< Period, typename Duration::period >;
-      return Duration( scale_chrono< ratio, conversion_error, typename Duration::rep >( count ) );
+      return Duration( scale_chrono< ratio, conversion_failure, typename Duration::rep >( count ) );
    }
 
    // Keep the conversion ratio to microseconds representable in std::intmax_t.
@@ -180,12 +181,20 @@ namespace tao::pq
 
    template< internal::chrono_type T >
    struct result_traits< T >
+      : internal::builtin_result< T >
    {
-      static constexpr bool self_contained = true;
+   private:
+      friend struct internal::result_parser;
 
-      [[nodiscard]] static auto from( const char* value ) -> T
+      [[nodiscard]] static auto parse( const char* value ) -> T
       {
-         return internal::chrono_traits< T >::parse( value );
+         try {
+            return internal::chrono_traits< T >::parse( value );
+         }
+         catch( internal::conversion_failure& e ) {
+            e.message = internal::value_message( internal::demangle< T >(), e.message, value );
+            throw;
+         }
       }
    };
 

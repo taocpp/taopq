@@ -70,6 +70,7 @@ catch( const tao::pq::error& e ) {
 ```
 
 For errors raised by taoPQ, the location normally identifies the line in taoPQ that constructs the exception.
+For built-in result conversions, it identifies where the conversion failed, even when taoPQ adds the field or array position later.
 For SQL errors it identifies where taoPQ submitted the error for SQLSTATE dispatch, even if the code is unknown or malformed.
 The application call to `execute()` is outside this information. PostgreSQL's own source file, line and function remain
 available separately in the [structured diagnostics](#structured-diagnostics).
@@ -147,6 +148,9 @@ If the statement reports no affected row count, `expect_rows_affected()` throws 
 It also reports malformed [text COPY rows](Bulk-Transfer.md#reading-rows), including invalid escape sequences and unexpected field counts.
 An unexpected command tag or invalid row count on [COPY completion](Bulk-Transfer.md#finishing-a-transfer) raises `result_error` in `table_writer::commit()`, the final read or `table_reader::cancel()` when COPY completed before cancellation.
 Its subclass `tao::pq::conversion_error` covers failures to convert individual values, including array elements and COPY fields.
+Its `diagnostics` member holds the available [field and array positions](Result-Type-Conversion.md#conversion-errors) in a `tao::pq::conversion_diagnostics` object.
+The message from `what()` explains the failure and can include a preview of the value. [Check for sensitive data before sharing it](#reporting-errors).
+Constructing `conversion_error` with a message and an optional source location leaves the diagnostics empty. Changing the fields does not update the message.
 For [COPY recovery](Bulk-Transfer.md#recovering-from-read-errors), a failed field conversion leaves the parsed row available for inspection. A malformed text row is discarded.
 Catch the subclass first if you handle these failures differently.
 For example, a function returning an integer ID can report the failure and preserve the original exception.

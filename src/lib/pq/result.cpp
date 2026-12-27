@@ -15,9 +15,10 @@
 
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/check_columns.hpp>
-#include <tao/pq/internal/from_chars.hpp>
+#include <tao/pq/internal/conversion.hpp>
 #include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/oid.hpp>
+#include <tao/pq/result_traits.hpp>
 
 namespace tao::pq
 {
@@ -84,7 +85,7 @@ namespace tao::pq
       if( str[ 0 ] == '\0' ) {
          throw std::logic_error( "statement does not return affected rows" );
       }
-      return internal::from_chars< std::size_t >( str );
+      return result_traits< std::size_t >::from( str );
    }
 
    void result::expect_rows( const std::size_t expected ) const
@@ -189,7 +190,7 @@ namespace tao::pq
       if( const auto* value = get_nullable( row, column ) ) {
          return value;
       }
-      throw conversion_error( std::format( "unexpected NULL value in row {} column {}/'{}'", row, column, name( column ) ) );
+      internal::conversion_failure{ .message = "unexpected NULL value", .diagnostics = { .row = row, .column = column, .column_name = name( column ) } }.raise();
    }
 
    auto result::at( const std::size_t row ) const& -> pq::row

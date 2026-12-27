@@ -269,6 +269,10 @@ Use `conversion_error` for built-in conversions that previously threw `std::inva
 Both types derive indirectly from `std::runtime_error`. Explicit invalid indices and slice bounds still throw `std::out_of_range`.
 Exceptions from [user-defined conversions](Result-Type-Conversion.md#conversion-errors) propagate unchanged.
 
+Use [`conversion_error::diagnostics`](Result-Type-Conversion.md#conversion-errors) to locate a failing value without parsing `what()`.
+The new member changes the exception layout. Rebuild taoPQ and dependent code with matching headers.
+Catch `conversion_error` by `const` reference. Copying it can now allocate memory and throw.
+
 ### Migrating connection error handlers
 
 A failed [flush or input read](Error-Handling.md#transport-failures) closes the connection. A failed flush formerly threw the less specific `tao::pq::error`, and manual I/O could leave the native handle attached.

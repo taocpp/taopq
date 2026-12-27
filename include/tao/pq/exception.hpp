@@ -14,6 +14,7 @@
 
 #include <libpq-fe.h>
 
+#include <tao/pq/conversion_diagnostics.hpp>
 #include <tao/pq/sql_diagnostics.hpp>
 
 namespace tao::pq
@@ -51,6 +52,8 @@ namespace tao::pq
       : result_error
    {
       using result_error::result_error;
+
+      conversion_diagnostics diagnostics;
    };
 
    struct commit_rolled_back

@@ -5,11 +5,10 @@
 #include <tao/pq/table_row.hpp>
 
 #include <cstddef>
-#include <format>
 #include <utility>
 
-#include <tao/pq/exception.hpp>
 #include <tao/pq/internal/check_columns.hpp>
+#include <tao/pq/internal/conversion.hpp>
 #include <tao/pq/internal/copy_reader_buffer.hpp>
 
 namespace tao::pq
@@ -48,7 +47,7 @@ namespace tao::pq
       if( const auto* value = get_nullable( column ) ) {
          return value;
       }
-      throw conversion_error( std::format( "unexpected NULL value in COPY column {}", m_offset + column ) );
+      internal::conversion_failure{ .message = "unexpected NULL value", .diagnostics = { .column = m_offset + column } }.raise();
    }
 
    auto table_row::at( const std::size_t column ) const -> table_field

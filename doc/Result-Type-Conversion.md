@@ -15,6 +15,31 @@ A nonzero floating-point result rounded to a subnormal value or the smallest nor
 The same rules apply to ordinary query results and COPY rows. Reading SQL NULL through a direct conversion without a `result_traits<T>::null()` function throws `conversion_error`.
 Use `std::optional<T>` for nullable values. A malformed non-null value still throws.
 
+Read `e.what()` to see what went wrong. This example shows a negative quantity that cannot be stored in an `unsigned int`.
+
+```text
+row 1, column 1 ('quantity'): cannot convert '-1' to unsigned int: unexpected minus sign
+```
+
+Use `e.diagnostics` to locate the value in your code. In this example, `e.diagnostics.column` is `1` and `e.diagnostics.column_name` is `"quantity"`.
+The `tao::pq::conversion_diagnostics` aggregate is available from `<tao/pq/conversion_diagnostics.hpp>` and `<tao/pq.hpp>`.
+It owns its data. You can keep a copy after the result or COPY row expires.
+
+| Member | Type | Meaning |
+| --- | --- | --- |
+| `row` | `std::optional<std::size_t>` | Zero-based row in the current result, which can be a single [streaming chunk](Transaction.md#streaming-query-results). |
+| `column` | `std::optional<std::size_t>` | Zero-based column in the full row, even inside a slice or a nested aggregate. |
+| `column_name` | `std::optional<std::string>` | Column name as returned by the query, including any alias. |
+| `array_indices` | `std::vector<std::size_t>` | Zero-based input positions, outermost dimension first. Empty when no element is identified. |
+
+COPY supplies only the column number for a field. A direct call to `result_traits<T>::from(text)` leaves all three optional members empty.
+Both can still identify array elements. For example, the indices `{ 1, 0 }` identify the first element in the second subarray.
+PostgreSQL lower bounds and duplicate removal in a set do not affect these positions.
+
+Numeric diagnostics distinguish invalid input, trailing characters and values outside the target type's range.
+Messages can include a preview of up to 64 input bytes. [Review diagnostics before sharing them](Error-Handling.md#reporting-errors).
+The wording and spelling of C++ types can vary. Use the exception type and the structured fields for error handling.
+
 Exceptions raised by your own `result_traits<T>` propagate unchanged, including when converting array elements.
 You can throw `tao::pq::conversion_error` or a subclass if you want callers to handle your errors together with built-in conversion failures.
 

@@ -95,6 +95,7 @@ For `oid` it returns the numeric libpq `Oid`. Use [`builtin_type_name`](Result.m
 | `log.hpp` | [`log`, `log_handler`, `set_log_handler`, `reset_log_handler`](Logging.md), [cleanup events](Logging.md#failure-and-cleanup-events) |
 | `error_verbosity.hpp`, `error_context_visibility.hpp` | [`error_message`](Session.md#error-messages), [`error_verbosity`, `set_error_verbosity`, `reset_error_verbosity`, `error_context_visibility`, `set_error_context_visibility`, `reset_error_context_visibility`](Session.md#error-verbosity-and-context) |
 | `exception.hpp` | [`error`, `network_error`, `timeout_reached`, `pool_exhausted`, `connection_error`, `connection_exception`](Error-Handling.md#choosing-an-exception-handler), [`result_error`, `conversion_error`](Error-Handling.md#result-errors), [`sql_error`](Error-Handling.md#sqlstate), [all SQLSTATE classes and exception names](SQLSTATE.md), [`commit_rolled_back`, `transaction_outcome_unknown`](Error-Handling.md#transaction-outcomes) |
+| `conversion_diagnostics.hpp` | [`conversion_diagnostics`, `conversion_error::diagnostics`](Result-Type-Conversion.md#conversion-errors) |
 | `sql_diagnostics.hpp` | [`sql_diagnostics`, `diagnostics`, `sqlstate`](Error-Handling.md#structured-diagnostics), [`location`](Error-Handling.md#c-source-locations) |
 | `version.hpp` | [`TAO_PQ_VERSION`, `TAO_PQ_VERSION_MAJOR`, `TAO_PQ_VERSION_MINOR`, `TAO_PQ_VERSION_PATCH`](Headers.md#version-macros) |
 

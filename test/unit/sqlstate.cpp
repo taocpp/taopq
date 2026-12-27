@@ -2,6 +2,7 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include <tao/pq/conversion_diagnostics.hpp>
 #include <tao/pq/sql_diagnostics.hpp>
 
 #include <tao/pq/exception.hpp>
@@ -36,6 +37,8 @@ namespace
    static_assert( !std::constructible_from< connection_exception, const char* > );
 
    static_assert( std::is_aggregate_v< sql_diagnostics > );
+   static_assert( std::is_aggregate_v< conversion_diagnostics > );
+   static_assert( std::is_nothrow_move_constructible_v< conversion_error > );
    static_assert( std::is_nothrow_move_constructible_v< sql_diagnostics > );
    static_assert( std::is_nothrow_move_constructible_v< unique_violation > );
 
@@ -52,6 +55,9 @@ namespace
       const conversion_error derived( std::string( "conversion" ) );
       TEST_ASSERT( derived.location().line() == __LINE__ - 1 );
       TEST_ASSERT( std::string_view( derived.location().function_name() ) == here.function_name() );
+      TEST_ASSERT( !derived.diagnostics.row && !derived.diagnostics.column && !derived.diagnostics.column_name );
+      TEST_ASSERT( derived.diagnostics.array_indices.empty() );
+      static_assert( requires { conversion_error( "conversion", {} ); } );
 
       const connection_error forwarded( "connection", here );
       TEST_ASSERT( forwarded.location().line() == here.line() );

@@ -22,6 +22,7 @@ struct tao::pq::result_traits< std::tuple<> >
 template< tao::pq::internal::storable_result_element T >
    requires tao::pq::result_type_direct< std::remove_cv_t< T > >
 struct tao::pq::result_traits< std::tuple< T > >
+   : tao::pq::internal::builtin_result< std::tuple< T > >
 {
    using DT = std::remove_cv_t< T >;
 
@@ -34,9 +35,12 @@ struct tao::pq::result_traits< std::tuple< T > >
       return std::tuple< T >( result_traits< DT >::null() );
    }
 
-   [[nodiscard]] static auto from( const char* value ) -> std::tuple< T >
+private:
+   friend struct internal::result_parser;
+
+   [[nodiscard]] static auto parse( const char* value ) -> std::tuple< T >
    {
-      return std::tuple< T >( result_traits< DT >::from( value ) );
+      return std::tuple< T >( internal::result_parser::convert< DT >( value ) );
    }
 };
 

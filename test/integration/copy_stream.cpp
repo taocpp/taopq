@@ -149,7 +149,7 @@ namespace
       }
    }
 
-   void check_fields( const auto& source, const std::string_view message )
+   void check_fields( const auto& source, const conversion_diagnostics& missing_field )
    {
       const auto slice = source.slice( 1, source.columns() - 1 );
       const auto missing = slice.at( 0 );
@@ -167,7 +167,10 @@ namespace
             (void)operation();
          }
          catch( const conversion_error& e ) {
-            TEST_ASSERT( std::string_view( e.what() ) == message );
+            TEST_ASSERT( e.diagnostics.row == missing_field.row );
+            TEST_ASSERT( e.diagnostics.column == missing_field.column );
+            TEST_ASSERT( e.diagnostics.column_name == missing_field.column_name );
+            TEST_ASSERT( e.diagnostics.array_indices.empty() );
             return;
          }
          TEST_FAILED;
@@ -199,7 +202,7 @@ namespace
 
    void check_copy_fields( auto& reader )
    {
-      check_fields( reader.row(), "unexpected NULL value in COPY column 1" );
+      check_fields( reader.row(), { .column = 1 } );
       TEST_ASSERT( reader.fields()[ 1 ] == nullptr );
       TEST_ASSERT( reader.fields()[ 2 ] == reader.row()[ 2 ].view().data() );
    }
@@ -208,7 +211,7 @@ namespace
    {
       const std::string sql = "SELECT i, NULL::text AS missing, '', 'NULL', 'Hello', chr(228), E'a\\tb', E'a\\nb', chr(92) || 'N' FROM generate_series(1, 2) i ORDER BY i";
       const auto result = c.execute( sql );
-      check_fields( result[ 0 ], "unexpected NULL value in row 0 column 1/'missing'" );
+      check_fields( result[ 0 ], { .row = 0, .column = 1, .column_name = "missing" } );
 
       const auto copy = "COPY (" + sql + ") TO STDOUT";
       {

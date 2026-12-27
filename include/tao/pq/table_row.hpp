@@ -39,7 +39,7 @@ namespace tao::pq
       friend class nonblocking_table_reader;
 
       template< result_type_direct T, internal::result_row Row >
-      friend auto internal::convert_field( const Row&, std::size_t ) -> T;
+      friend auto internal::convert_field( Row, std::size_t ) -> T;
 
       // Conversions may nest inside another conversion or a container collection.
       class conversion_guard

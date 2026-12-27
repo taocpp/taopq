@@ -12,7 +12,7 @@
 #include <type_traits>
 #include <utility>
 
-#include <tao/pq/exception.hpp>
+#include <tao/pq/internal/conversion.hpp>
 #include <tao/pq/is_array.hpp>
 #include <tao/pq/result_traits.hpp>
 
@@ -60,7 +60,7 @@ namespace tao::pq
          static void parse_dimensions( const char*& value )
          {
             if( *value != '=' ) {
-               throw conversion_error( "expected '=' after array dimensions" );
+               throw conversion_failure( "expected '=' after array dimensions" );
             }
             ++value;
          }
@@ -88,15 +88,14 @@ namespace tao::pq
                return result_traits< T >::null();
             }
             else {
-               throw conversion_error( "unexpected NULL value" );
+               throw conversion_failure( "unexpected NULL value" );
             }
          }
          if constexpr( std::same_as< T, std::string > || std::same_as< T, std::optional< std::string > > ) {
             return input;
          }
          else {
-            const char* value = input.c_str();
-            return result_traits< T >::from( value );
+            return result_parser::convert< T >( input.c_str() );
          }
       }
 
@@ -112,7 +111,7 @@ namespace tao::pq
       [[nodiscard]] auto parse( const char*& value, array_shape< T >& shape ) -> T
       {
          if( *value != '{' ) {
-            throw conversion_error( "expected '{' at start of array" );
+            throw conversion_failure( "expected '{' at start of array" );
          }
          ++value;
 
@@ -120,26 +119,32 @@ namespace tao::pq
          // Count input elements before insertion can discard duplicates in a set.
          std::size_t count = 0;
          while( true ) {
-            if( *value == '}' || *value == array_result_delimiter< T > ) {
-               throw conversion_error( "missing array element" );
+            try {
+               if( *value == '}' || *value == array_result_delimiter< T > ) {
+                  throw conversion_failure( "missing array element" );
+               }
+               if constexpr( array_push_back< T > ) {
+                  container.push_back( parse( value, shape.child ) );
+               }
+               else {
+                  container.insert( parse( value, shape.child ) );
+               }
             }
-            if constexpr( array_push_back< T > ) {
-               container.push_back( parse( value, shape.child ) );
-            }
-            else {
-               container.insert( parse( value, shape.child ) );
+            catch( conversion_failure& e ) {
+               e.diagnostics.array_indices.push_back( count );
+               throw;
             }
             ++count;
             if( *value == '}' ) {
                ++value;
                if( shape.extent != 0 && shape.extent != count ) {
-                  throw conversion_error( "inconsistent array dimensions" );
+                  throw conversion_failure( "inconsistent array dimensions" );
                }
                shape.extent = count;
                return container;
             }
             if( *value != array_result_delimiter< T > ) {
-               throw conversion_error( "expected array delimiter or '}'" );
+               throw conversion_failure( "expected array delimiter or '}'" );
             }
             ++value;
          }
@@ -149,10 +154,17 @@ namespace tao::pq
 
    template< internal::array_result_type T >
    struct result_traits< T >
+      : internal::builtin_result< T >
    {
-      static constexpr bool self_contained = true;
-
       static auto from( const char* value ) -> T
+      {
+         return internal::builtin_result< T >::from( value );
+      }
+
+   private:
+      friend struct internal::result_parser;
+
+      static auto parse( const char* value ) -> T
       {
          // Only the entire array can be empty, regardless of the requested rank.
          if( value[ 0 ] == '{' && value[ 1 ] == '}' && value[ 2 ] == '\0' ) {
@@ -164,7 +176,7 @@ namespace tao::pq
          }
          auto container = internal::parse< T >( value, shape );
          if( *value != '\0' ) {
-            throw conversion_error( "unexpected additional data" );
+            throw internal::conversion_failure( "unexpected data after array" );
          }
          return container;
       }

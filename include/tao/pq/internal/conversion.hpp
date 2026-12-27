@@ -1,0 +1,33 @@
+// Copyright (c) 2026 Daniel Frey and Dr. Colin Hirsch
+// Distributed under the Boost Software License, Version 1.0.
+// (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
+
+#ifndef TAO_PQ_INTERNAL_CONVERSION_HPP
+#define TAO_PQ_INTERNAL_CONVERSION_HPP
+
+#include <source_location>
+#include <string>
+#include <string_view>
+#include <system_error>
+
+#include <tao/pq/conversion_diagnostics.hpp>
+
+namespace tao::pq::internal
+{
+   // Only built-in parsers throw this. User conversions can throw conversion_error
+   // themselves and must pass through field and array conversions unchanged.
+   struct conversion_failure
+   {
+      std::string message;
+      std::source_location location = std::source_location::current();
+      conversion_diagnostics diagnostics{};
+
+      [[noreturn]] void raise();
+   };
+
+   [[nodiscard]] auto value_message( std::string_view target, std::string_view reason, std::string_view input ) -> std::string;
+   [[nodiscard]] auto number_message( std::string_view target, std::string_view input, std::errc error ) -> std::string;
+
+}  // namespace tao::pq::internal
+
+#endif

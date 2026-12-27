@@ -13,9 +13,16 @@ It fails successive notice capture allocations and checks that the command succe
 For dynamic parameters it fails successive allocations in `bind()`, `bind_range()`, `reset()` and `bind_placeholders()`, including allocation of the SQL string, and executes the original bindings after each failure.
 It also checks that allocation failures during `as_array()` and subsequent binding preserve the original list.
 It compares the allocation count for a sized range with one equivalent variadic bind and blocks the next allocation while appending empty lists and ranges.
+It also blocks allocation during a successful integer conversion to detect eager copying of a long column name for diagnostics.
 The `parameter_type` unit test checks range constraints, capacity checks before and during traversal, single-pass consumption and rollback after iterator failure.
 The `placeholder` unit test checks compile-time constraints, numbering and range limits. The `parameter` integration test executes generated SQL with repeated positions, multi-row inserts, optional multi-column values and aliased lists.
 The `parameter` test changes input lists during pool checkout, conversion and logging and checks the values received by PostgreSQL.
+
+## Result conversions
+
+The `result_traits` and `strtox` unit tests check [conversion diagnostics](Result-Type-Conversion.md#conversion-errors), including numeric failure reasons, array positions and truncated value previews.
+The [result integration test](../test/integration/result.cpp) checks structured field positions in aggregates, slices and COPY rows, the original source location and propagation of exceptions from custom converters.
+It also checks that diagnostics outlive the result and still identify the original field when an array element converter reassigns the caller's row view.
 
 ## Cancellation and callbacks
 

@@ -37,6 +37,7 @@ namespace tao::pq::internal
 
 template< tao::pq::internal::optional_result T >
 struct tao::pq::result_traits< std::optional< T > >
+   : tao::pq::internal::builtin_result< std::optional< T > >
 {
    static constexpr std::size_t size = result_traits_size< T >;
    static constexpr bool self_contained = result_traits_self_contained< T >;
@@ -49,7 +50,7 @@ struct tao::pq::result_traits< std::optional< T > >
    [[nodiscard]] static auto from( const char* value ) -> std::optional< T >
       requires result_type_direct< T >
    {
-      return std::optional< T >( std::in_place, result_traits< T >::from( value ) );
+      return internal::builtin_result< std::optional< T > >::from( value );
    }
 
    template< internal::result_row Row >
@@ -62,6 +63,15 @@ struct tao::pq::result_traits< std::optional< T > >
          }
       }
       return null();
+   }
+
+private:
+   friend struct internal::result_parser;
+
+   [[nodiscard]] static auto parse( const char* value ) -> std::optional< T >
+      requires result_type_direct< T >
+   {
+      return std::optional< T >( std::in_place, internal::result_parser::convert< T >( value ) );
    }
 };
 

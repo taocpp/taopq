@@ -122,7 +122,9 @@ namespace
             TEST_FAILED;
          }
          catch( const tao::pq::conversion_error& e ) {
-            TEST_ASSERT( std::string_view( e.what() ) == "unexpected NULL value in row 0 column 2/'c'" );
+            TEST_ASSERT( e.diagnostics.row == 0 && e.diagnostics.column == 2 );
+            TEST_ASSERT( e.diagnostics.column_name == "c" );
+            TEST_ASSERT( std::string_view( e.what() ).contains( "unexpected NULL value" ) );
          }
          TEST_THROWS( slice.at( "d" ) );
          TEST_THROWS( slice.name( 2 ) );

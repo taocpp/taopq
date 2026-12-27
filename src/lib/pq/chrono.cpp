@@ -16,7 +16,7 @@
 #include <system_error>
 #include <utility>
 
-#include <tao/pq/exception.hpp>
+#include <tao/pq/internal/conversion.hpp>
 
 namespace tao::pq::internal
 {
@@ -30,7 +30,7 @@ namespace tao::pq::internal
 
       [[noreturn]] void invalid_chrono()
       {
-         throw conversion_error( "invalid or unrepresentable chrono value" );
+         throw conversion_failure( "invalid or unrepresentable chrono value" );
       }
 
       template< typename T = int >

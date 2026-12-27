@@ -14,11 +14,22 @@ static_assert( tao::pq::result_traits< tao::pq::oid >::from( "4294967295" ) == s
 #include "utils/macros.hpp"
 #include "utils/result_traits.hpp"
 
+#include <chrono>
+#include <cstddef>
 #include <initializer_list>
 #include <limits>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <typeinfo>
+#include <vector>
+
+#include <tao/pq/chrono.hpp>
+#include <tao/pq/exception.hpp>
+#include <tao/pq/result_traits_array.hpp>
+#include <tao/pq/result_traits_tuple.hpp>
 
 namespace
 {
@@ -116,6 +127,50 @@ namespace
          check_invalid_conversion< std::optional< oid > >( input );
       }
    }
+
+   template< typename T >
+   auto failure( const char* input, const std::vector< std::size_t >& indices = {} ) -> std::string
+   {
+      try {
+         (void)result_traits< T >::from( input );
+         TEST_FAILED;
+      }
+      catch( const tao::pq::conversion_error& e ) {
+         TEST_ASSERT( typeid( e ) == typeid( tao::pq::conversion_error ) );
+         TEST_ASSERT( !e.diagnostics.row && !e.diagnostics.column && !e.diagnostics.column_name );
+         TEST_ASSERT( e.diagnostics.array_indices == indices );
+         return e.what();
+      }
+   }
+
+   void check_diagnostics()
+   {
+      TEST_ASSERT( failure< int >( "" ) == "cannot convert '' to int: invalid number" );
+      TEST_ASSERT( failure< int >( "12x" ) == "cannot convert '12x' to int: trailing characters" );
+      TEST_ASSERT( failure< int >( "999999999999999999999" ).ends_with( "number out of range" ) );
+      TEST_ASSERT( failure< oid >( "-1" ).contains( "tao::pq::oid" ) );
+      TEST_ASSERT( failure< bool >( "yes" ).ends_with( "bool: expected 't' or 'f'" ) );
+      TEST_ASSERT( failure< char >( "ab" ).ends_with( "char: expected one ASCII character" ) );
+      TEST_ASSERT( failure< tao::pq::binary >( "text" ).contains( "BYTEA prefix" ) );
+      TEST_ASSERT( failure< tao::pq::binary >( "\\xf" ).contains( "odd number" ) );
+      TEST_ASSERT( failure< tao::pq::binary >( "\\xgg" ).contains( "invalid hexadecimal BYTEA digit" ) );
+      TEST_ASSERT( failure< std::chrono::year_month_day >( "bad" ).contains( "year_month_day" ) );
+      TEST_ASSERT( failure< std::chrono::seconds >( "00:00:00.1" ).ends_with( "inexact chrono conversion" ) );
+
+      // Input positions are independent of PostgreSQL lower bounds and duplicate removal.
+      TEST_ASSERT( failure< std::set< int > >( "[5:7]={1,1,NULL}", { 2 } ).ends_with( "unexpected NULL value" ) );
+      TEST_ASSERT( failure< std::vector< std::tuple< int > > >( "{1,x}", { 1 } ).ends_with( "invalid number" ) );
+      TEST_ASSERT( failure< std::vector< int > >( "{1,}", { 1 } ).ends_with( "missing array element" ) );
+
+      TEST_ASSERT( failure< std::vector< std::chrono::seconds > >( "{00:00:00,00:00:00.1}", { 1 } ).ends_with( "inexact chrono conversion" ) );
+      TEST_ASSERT( failure< std::vector< int > >( "[oops]={1}" ).contains( "array lower bound" ) );
+
+      TEST_ASSERT( failure< int >( "a\n'b\\c" ) == "cannot convert 'a\\x0a\\'b\\\\c' to int: invalid number" );
+      const std::string prefix( 63, 'x' );
+      TEST_ASSERT( failure< int >( ( prefix + 'y' ).c_str() ) == "cannot convert '" + prefix + "y' to int: invalid number" );
+      const auto long_input = prefix + "\xc3\xa4" + std::string( 8192, 'y' );
+      TEST_ASSERT( failure< int >( long_input.c_str() ) == "cannot convert '" + prefix + "'... to int: invalid number" );
+   }
 }  // namespace
 
 auto main() -> int
@@ -138,4 +193,5 @@ auto main() -> int
    check_invalid_conversion< unsigned long long >( "18446744073709551616" );
    check_text();
    check_oid();
+   check_diagnostics();
 }

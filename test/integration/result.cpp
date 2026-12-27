@@ -50,7 +50,47 @@ namespace example
 
    struct rejected
    {};
+
+   struct custom_error
+      : tao::pq::conversion_error
+   {
+      using conversion_error::conversion_error;
+   };
+
+   struct checked
+   {
+      static auto from_taopq( const std::string& input ) -> checked
+      {
+         if( input == "bad" ) {
+            throw custom_error( "application conversion failed" );
+         }
+         if( input == "delegate" ) {
+            (void)tao::pq::result_traits< int >::from( input.c_str() );
+         }
+         throw tao::pq::conversion_error( "custom conversion" );
+      }
+   };
+
+   struct item
+   {
+      std::string name;
+      unsigned quantity;
+   };
+
+   struct redirect
+   {
+      static inline std::function< void() > change_view;
+
+      static auto from_taopq( int ) -> redirect
+      {
+         std::exchange( change_view, {} )();
+         return {};
+      }
+   };
 }  // namespace example
+
+template<>
+inline constexpr bool tao::pq::is_aggregate< example::item > = true;
 
 template<>
 struct tao::pq::result_traits< example::rejected >
@@ -97,8 +137,83 @@ namespace
       check_exception< std::invalid_argument >( [ & ] { return row.template get< example::rejected >( 0 ); } );
       check_exception< std::invalid_argument >( [ & ] { return row.template optional< example::rejected >( 0 ); } );
       check_exception< std::invalid_argument >( [ & ] { return row.template get< std::vector< example::rejected > >( 2 ); } );
+      check_exception< example::custom_error >( [ & ] { return row.template optional< example::checked >( 0 ); }, "application conversion failed" );
+      check_exception< example::custom_error >( [ & ] { return row.template get< std::vector< example::checked > >( 2 ); }, "application conversion failed" );
+      check_exception< tao::pq::conversion_error >( [ & ] { return row.template get< example::checked >( 2 ); }, "custom conversion" );
       check_exception< std::out_of_range >( [ & ] { return row.at( 3 ); } );
       TEST_ASSERT( !row[ 1 ].template optional< int >() );
+   }
+
+   auto check_conversion( const auto& operation, const tao::pq::conversion_diagnostics& expected ) -> tao::pq::conversion_error
+   {
+      try {
+         (void)operation();
+         TEST_FAILED;
+      }
+      catch( const tao::pq::conversion_error& e ) {
+         TEST_ASSERT( typeid( e ) == typeid( tao::pq::conversion_error ) );
+         TEST_ASSERT( e.diagnostics.row == expected.row );
+         TEST_ASSERT( e.diagnostics.column == expected.column );
+         TEST_ASSERT( e.diagnostics.column_name == expected.column_name );
+         TEST_ASSERT( e.diagnostics.array_indices == expected.array_indices );
+         return e;
+      }
+   }
+
+   void check_reassigned_view( const auto& source, const tao::pq::conversion_diagnostics& expected )
+   {
+      // The first element changes the caller's view. The second fails to parse.
+      for( const bool shorten : { false, true } ) {
+         auto view = source;
+         example::redirect::change_view = [ & ] { view = shorten ? source.slice( 0, 1 ) : source.slice( 1, 2 ); };
+         check_conversion( [ & ] { return view.template get< std::vector< example::redirect > >( 1 ); }, expected );
+         TEST_ASSERT( view.columns() == ( shorten ? 1U : 2U ) );
+      }
+      TEST_ASSERT( source[ 1 ].view() == "{1,bad}" );
+   }
+
+   void check_conversion_diagnostics( tao::pq::connection& connection )
+   {
+      const auto original = connection.execute( "SELECT NULL, $1 AS original, NULL AS other", "{1,bad}" );
+      check_reassigned_view( original[ 0 ], { .row = 0, .column = 1, .column_name = "original", .array_indices = { 1 } } );
+      {
+         tao::pq::table_reader reader( connection.direct(), "COPY (SELECT NULL, '{1,bad}', NULL) TO STDOUT" );
+         TEST_ASSERT( reader.get_row() );
+         check_reassigned_view( reader.row(), { .column = 1, .array_indices = { 1 } } );
+         TEST_ASSERT( !reader.get_row() );
+      }
+
+      const auto rows = connection.execute( "SELECT * FROM (VALUES ($1, $2), ($3, $4)) AS items(name, quantity) ORDER BY name", "a", 1, "b", -1 );
+      const auto quantity = check_conversion( [ & ] { return rows.vector< example::item >(); }, { .row = 1, .column = 1, .column_name = "quantity" } );
+      TEST_ASSERT( std::string_view( quantity.what() ).contains( "unexpected minus sign" ) );
+      TEST_ASSERT( rows[ 1 ].get< int >( 1 ) == -1 );
+
+      // Use different indices to check the order of the dimensions. The
+      // exception must own its column name and indices after the result dies.
+      using matrix = std::vector< std::vector< std::optional< int > > >;
+      const auto read_counts = [ & ] {
+         const auto values = connection.execute( "SELECT NULL, $1 AS counts", "{{1,2},{3x,4}}" );
+         return values[ 0 ].slice( 1, 1 ).as< matrix >();
+      };
+      const auto failure = check_conversion( read_counts, { .row = 0, .column = 1, .column_name = "counts", .array_indices = { 1, 0 } } );
+      TEST_ASSERT( std::string_view( failure.what() ) == "row 0, column 1 ('counts'): array element [1][0]: cannot convert '3x' to int: trailing characters" );
+      TEST_ASSERT( std::string_view( failure.location().file_name() ).ends_with( "from_chars.hpp" ) );
+      auto snapshot = failure.diagnostics;
+      snapshot.column_name.reset();
+      snapshot.array_indices.clear();
+      TEST_ASSERT( failure.diagnostics.column_name == "counts" && failure.diagnostics.array_indices.size() == 2 );
+
+      // The public from() inside user code already produced a complete exception.
+      const auto delegated = connection.execute( "SELECT $1 AS input", "{delegate}" );
+      const auto nested = check_conversion( [ & ] { return delegated.as< std::vector< example::checked > >(); }, {} );
+      TEST_ASSERT( std::string_view( nested.what() ).contains( "invalid number" ) );
+
+      tao::pq::table_reader reader( connection.direct(), "COPY (SELECT NULL, '{{1,2},{3x,4}}') TO STDOUT" );
+      TEST_ASSERT( reader.get_row() );
+      const auto copy = check_conversion( [ & ] { return reader.row().slice( 1, 1 )[ 0 ].as< matrix >(); }, { .column = 1, .array_indices = { 1, 0 } } );
+      TEST_ASSERT( std::string_view( copy.what() ).starts_with( "COPY column 1: array element [1][0]" ) );
+      TEST_ASSERT( reader.row()[ 1 ].view() == "{{1,2},{3x,4}}" );
+      TEST_ASSERT( !reader.get_row() );
    }
 
    void check_optional_conversions( tao::pq::connection& connection )
@@ -426,6 +541,7 @@ namespace
       check_native_ownership();
       const auto connection = tao::pq::connection::create( tao::pq::internal::test_database() );
       check_optional_conversions( *connection );
+      check_conversion_diagnostics( *connection );
       check_temporary_results( *connection );
       check_empty_results( *connection );
       check_containers( *connection );

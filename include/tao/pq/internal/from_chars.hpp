@@ -6,16 +6,16 @@
 #define TAO_PQ_INTERNAL_FROM_CHARS_HPP
 
 #include <charconv>
-#include <format>
 #include <string_view>
 #include <system_error>
+#include <type_traits>
 
-#include <tao/pq/exception.hpp>
+#include <tao/pq/internal/conversion.hpp>
 #include <tao/pq/internal/demangle.hpp>
 
 namespace tao::pq::internal
 {
-   template< typename T >
+   template< typename T, typename Target = T >
    [[nodiscard]] constexpr auto from_chars( const std::string_view value ) -> T
    {
       T result;
@@ -23,7 +23,12 @@ namespace tao::pq::internal
       if( ec == std::errc() && ptr == value.data() + value.size() ) {
          return result;
       }
-      throw conversion_error( std::format( "tao::pq::internal::from_chars<{}>(): {}", internal::demangle< T >(), value ) );
+      if constexpr( std::is_unsigned_v< T > ) {
+         if( value.starts_with( '-' ) ) {
+            throw conversion_failure( value_message( demangle< Target >(), "unexpected minus sign", value ) );
+         }
+      }
+      throw conversion_failure( number_message( demangle< Target >(), value, ec ) );
    }
 
 }  // namespace tao::pq::internal

@@ -36,7 +36,7 @@ namespace tao::pq
       friend class result;
 
       template< result_type_direct T, internal::result_row Row >
-      friend auto internal::convert_field( const Row&, std::size_t ) -> T;
+      friend auto internal::convert_field( Row, std::size_t ) -> T;
 
       const result* m_result = nullptr;
       std::size_t m_row = 0;

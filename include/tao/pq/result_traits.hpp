@@ -23,6 +23,8 @@
 
 #include <tao/pq/binary.hpp>
 #include <tao/pq/bind.hpp>
+#include <tao/pq/exception.hpp>
+#include <tao/pq/internal/conversion.hpp>
 #include <tao/pq/internal/exclusive_scan.hpp>
 #include <tao/pq/internal/from_chars.hpp>
 #include <tao/pq/internal/integer_type.hpp>
@@ -49,6 +51,44 @@ namespace tao::pq
 
    namespace internal
    {
+      template< typename T >
+      struct builtin_result;
+
+      struct result_parser
+      {
+         // Only built-in parsers defer reporting failures until the field is known.
+         template< typename T >
+         [[nodiscard]] static constexpr auto convert( const char* value ) -> T
+         {
+            if constexpr( std::is_base_of_v< builtin_result< T >, result_traits< T > > ) {
+               return result_traits< T >::parse( value );
+            }
+            else {
+               // Pass a pointer lvalue so overload resolution matches result_type_direct.
+               return result_traits< T >::from( value );
+            }
+         }
+      };
+
+      // Calling from() directly, including from user code, ends the conversion.
+      // Nested built-in conversions use result_parser so array and field context
+      // can be added before constructing the public exception.
+      template< typename T >
+      struct builtin_result
+      {
+         static constexpr bool self_contained = true;
+
+         [[nodiscard]] static constexpr auto from( const char* value ) -> T
+         {
+            try {
+               return result_parser::convert< T >( value );
+            }
+            catch( conversion_failure& e ) {
+               e.raise();
+            }
+         }
+      };
+
       // Check supplied members before instantiating the variable templates, then
       // check the effective values in case the caller specialized them directly.
       // clang-format off
@@ -124,26 +164,30 @@ namespace tao::pq
 
    template<>
    struct result_traits< bool >
+      : internal::builtin_result< bool >
    {
-      static constexpr bool self_contained = true;
-
-      [[nodiscard]] static auto from( const char* value ) -> bool;
+   private:
+      friend struct internal::result_parser;
+      [[nodiscard]] static auto parse( const char* value ) -> bool;
    };
 
    template<>
    struct result_traits< char >
+      : internal::builtin_result< char >
    {
-      static constexpr bool self_contained = true;
-
-      [[nodiscard]] static auto from( const char* value ) -> char;
+   private:
+      friend struct internal::result_parser;
+      [[nodiscard]] static auto parse( const char* value ) -> char;
    };
 
    template< internal::integer_type T >
    struct result_traits< T >
+      : internal::builtin_result< T >
    {
-      static constexpr bool self_contained = true;
+   private:
+      friend struct internal::result_parser;
 
-      [[nodiscard]] static constexpr auto from( const char* value ) -> T
+      [[nodiscard]] static constexpr auto parse( const char* value ) -> T
       {
          return internal::from_chars< T >( value );
       }
@@ -151,37 +195,42 @@ namespace tao::pq
 
    template<>
    struct result_traits< oid >
+      : internal::builtin_result< oid >
    {
-      static constexpr bool self_contained = true;
+   private:
+      friend struct internal::result_parser;
 
-      [[nodiscard]] static constexpr auto from( const char* value ) -> oid
+      [[nodiscard]] static constexpr auto parse( const char* value ) -> oid
       {
-         return static_cast< oid >( internal::from_chars< Oid >( value ) );
+         return static_cast< oid >( internal::from_chars< Oid, oid >( value ) );
       }
    };
 
    template<>
    struct result_traits< float >
+      : internal::builtin_result< float >
    {
-      static constexpr bool self_contained = true;
-
-      [[nodiscard]] static auto from( const char* value ) -> float;
+   private:
+      friend struct internal::result_parser;
+      [[nodiscard]] static auto parse( const char* value ) -> float;
    };
 
    template<>
    struct result_traits< double >
+      : internal::builtin_result< double >
    {
-      static constexpr bool self_contained = true;
-
-      [[nodiscard]] static auto from( const char* value ) -> double;
+   private:
+      friend struct internal::result_parser;
+      [[nodiscard]] static auto parse( const char* value ) -> double;
    };
 
    template<>
    struct result_traits< long double >
+      : internal::builtin_result< long double >
    {
-      static constexpr bool self_contained = true;
-
-      [[nodiscard]] static auto from( const char* value ) -> long double;
+   private:
+      friend struct internal::result_parser;
+      [[nodiscard]] static auto parse( const char* value ) -> long double;
    };
 
    template<>
@@ -197,10 +246,11 @@ namespace tao::pq
 
    template<>
    struct result_traits< binary >
+      : internal::builtin_result< binary >
    {
-      static constexpr bool self_contained = true;
-
-      [[nodiscard]] static auto from( const char* value ) -> binary;
+   private:
+      friend struct internal::result_parser;
+      [[nodiscard]] static auto parse( const char* value ) -> binary;
    };
 
    namespace internal
@@ -218,19 +268,29 @@ namespace tao::pq
                                 } );
       // clang-format on
 
+      // A custom array element conversion can reassign the caller's row view.
+      // Keep the original coordinates for any later failure in the same field.
       template< result_type_direct T, result_row Row >
-      [[nodiscard]] auto convert_field( const Row& source, const std::size_t column ) -> T
+      [[nodiscard]] auto convert_field( const Row source, const std::size_t column ) -> T
       {
-         if constexpr( requires { result_traits< T >::null(); } ) {
-            if( const auto* value = source.get_nullable( column ) ) {
-               return result_traits< T >::from( value );
+         try {
+            if constexpr( requires { result_traits< T >::null(); } ) {
+               if( const auto* value = source.get_nullable( column ) ) {
+                  return result_parser::convert< T >( value );
+               }
+               return result_traits< T >::null();
             }
-            return result_traits< T >::null();
+            else {
+               return result_parser::convert< T >( source.get( column ) );
+            }
          }
-         else {
-            // Pass a pointer lvalue so overload resolution matches result_type_direct.
-            const char* value = source.get( column );
-            return result_traits< T >::from( value );
+         catch( conversion_failure& e ) {
+            e.diagnostics.column = source.m_offset + column;
+            if constexpr( std::same_as< Row, row > ) {
+               e.diagnostics.row = source.m_row;
+               e.diagnostics.column_name = source.name( column );
+            }
+            e.raise();
          }
       }
 
@@ -370,9 +430,18 @@ namespace tao::pq
       template< typename T, typename R, result_argument< R >... As >
          requires( composite_result_size< std::decay_t< As >... > > 0 )
       struct from_taopq< T, R, R( As... ) >
+         : builtin_result< R >
       {
       private:
          static constexpr bool direct = sizeof...( As ) == 1 && ( result_type_direct< std::decay_t< As > > && ... );
+
+         friend struct result_parser;
+
+         [[nodiscard]] static auto parse( const char* value ) -> R
+            requires direct
+         {
+            return T::from_taopq( result_parser::convert< std::decay_t< As > >( value )... );
+         }
 
       public:
          static constexpr std::size_t size = composite_result_size< std::decay_t< As >... >;
@@ -387,7 +456,7 @@ namespace tao::pq
          [[nodiscard]] static auto from( const char* value ) -> R
             requires direct
          {
-            return T::from_taopq( result_traits< std::decay_t< As > >::from( value )... );
+            return builtin_result< R >::from( value );
          }
 
          template< typename Row, std::size_t... Ns >

@@ -299,6 +299,13 @@ namespace
 
    void check_result_allocation( tao::pq::connection& c )
    {
+      // Copying this column name to prepare a diagnostic would allocate.
+      const auto rows = c.execute( "SELECT $1 AS a_column_name_longer_than_a_small_string", 42 );
+      allocations_before_failure = 0;
+      const auto value = rows.as< int >();
+      allocations_before_failure = -1;
+      TEST_ASSERT( value == 42 );
+
       const auto pl = c.pipeline();
       pl->send( "SELECT 1" );
       pl->send( "SELECT 2" );
