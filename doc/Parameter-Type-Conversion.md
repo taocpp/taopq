@@ -130,7 +130,13 @@ const auto m = conn->execute( "SELECT $1 + 1", std::string_view( "41" ) ).as< in
 
 The parameter traits borrow character arrays, C strings and `std::string` objects. Keep them alive and unchanged through the call, including during callbacks.
 The traits copy a `std::string_view` into a zero-terminated string, so a substring needs no trailing zero. This copy can allocate.
-[Dynamic parameter lists](Statement.md#dynamic-parameters) capture values at binding time and keep their own storage.
+
+Without a [dynamic parameter list](Statement.md#dynamic-parameters), `execute()` and `send()` borrow even `std::string` rvalues.
+Passing a dynamic list, even an empty one, selects dynamic binding for all parameters.
+Dynamic lists capture values at binding time and keep their own storage.
+They copy `std::string` lvalues and can move from non-const `std::string` rvalues passed as top-level arguments.
+The move can happen before validation, even if the call later throws.
+To preserve a string's contents, pass it as an lvalue.
 
 If you construct `parameter_traits<std::string>` or `parameter_traits<std::string_view>` directly, pass the matching type.
 Both accept const and non-const lvalues and rvalues. Neither accepts implicit conversions.
