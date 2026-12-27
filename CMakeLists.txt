@@ -8,6 +8,7 @@ project(taopq
 )
 
 set(CMAKE_CXX_EXTENSIONS OFF)
+option(TAOPQ_USE_EXPLICIT_TEXT_LENGTHS "Use undocumented libpq support for explicit text parameter lengths" OFF)
 if(PROJECT_IS_TOP_LEVEL)
   option(TAOPQ_DEVELOPER_WARNINGS "Enable strict warnings on taoPQ targets" OFF)
   option(TAOPQ_BUILD_EXAMPLES "Build taoPQ examples" ON)
@@ -20,6 +21,7 @@ block()
   find_package(PostgreSQL ${taopq_minimum_libpq_version} REQUIRED)
 endblock()
 
+configure_file(cmake/config.hpp.in include/tao/pq/internal/config.hpp @ONLY)
 configure_file(cmake/version.hpp.in include/tao/pq/internal/version.hpp @ONLY)
 
 add_library(taopq STATIC

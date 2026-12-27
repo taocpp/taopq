@@ -23,7 +23,9 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/taopq.pc" DESTINATION "${taopq_pc_dir
 set(taopq_config_dir "${CMAKE_INSTALL_LIBDIR}/cmake/taopq")
 install(TARGETS taopq EXPORT taopq-targets INCLUDES DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
 install(DIRECTORY include/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}" FILES_MATCHING PATTERN "*.hpp")
-install(FILES "${CMAKE_CURRENT_BINARY_DIR}/include/tao/pq/internal/version.hpp"
+install(FILES
+  "${CMAKE_CURRENT_BINARY_DIR}/include/tao/pq/internal/config.hpp"
+  "${CMAKE_CURRENT_BINARY_DIR}/include/tao/pq/internal/version.hpp"
   DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/tao/pq/internal"
 )
 install(FILES LICENSE_1_0.txt DESTINATION "${CMAKE_INSTALL_DOCDIR}")

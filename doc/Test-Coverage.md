@@ -25,6 +25,11 @@ The `prepared` integration test checks all 256 byte values, dynamic snapshots an
 It also checks that changing and destroying the input after a direct `send()` leaves the pipelined value intact.
 The `log` test checks hexadecimal text and binary byte counts for ordinary and prepared statements.
 
+Run `text_input` with [the test database configured](Development.md#build-and-test) and the libpq you intend to deploy.
+Configure with `cmake --preset dev -DTAOPQ_USE_EXPLICIT_TEXT_LENGTHS=ON`, build with `cmake --build --preset dev` and run `ctest --preset dev -R '^text_input$'`. Repeat with `OFF` for the default path.
+The test checks formats and lengths in both send callbacks. It binds the first four bytes of `12345` as an integer and expects `1234` for ordinary and prepared queries.
+This detects both a scan to the terminator and binary interpretation of the text.
+
 ## Result conversions
 
 The [result traits unit test](../test/unit/result_traits.cpp) checks [conversion diagnostics](Result-Type-Conversion.md#conversion-errors), including numeric failure reasons, array positions and truncated value previews.

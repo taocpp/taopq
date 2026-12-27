@@ -20,6 +20,7 @@
 #include <vector>
 
 #include <tao/pq.hpp>
+#include <tao/pq/internal/config.hpp>
 
 namespace
 {
@@ -585,6 +586,49 @@ namespace
       TEST_ASSERT( !conn.notification_handler( pointer ) );
    }
 
+   void check_text_lengths( connection& conn )
+   {
+      // Ignoring the length gives 12345. Binary int4 would interpret the four ASCII bytes as an integer.
+      constexpr auto view = "12345"sv.substr( 0, 4 );
+      const auto sql = "SELECT $1::int4 = 1234 AND $2::text = 'abc' AND $3::text = 'xy' AND $4::text = 'z'"
+                       " AND $5::text = 'full' AND $6::text = '' AND $7::text = '' AND $8::text IS NULL AND $9::text = '1234'";
+      const auto statement = conn.prepare( "text_lengths", sql );
+      const auto logger = std::make_shared< tao::pq::log >();
+      int calls = 0;
+      const auto inspect = [ & ]( const int count, const char* const values[], const int lengths[], const int formats[] ) {
+         constexpr int sizes[] = { 4, 3, 2, 1, 4, 0, 0, 0 };
+         TEST_ASSERT( count == 9 );
+         for( int i = 0; i < 8; ++i ) {
+            TEST_ASSERT( formats[ i ] == ( TAOPQ_USE_EXPLICIT_TEXT_LENGTHS ? 0x10000 : 0 ) );
+            TEST_ASSERT( lengths[ i ] == ( TAOPQ_USE_EXPLICIT_TEXT_LENGTHS ? sizes[ i ] : 0 ) );
+         }
+         if constexpr( TAOPQ_USE_EXPLICIT_TEXT_LENGTHS ) {
+            TEST_ASSERT( values[ 0 ] == view.data() );
+         }
+         TEST_ASSERT( values[ 5 ] && values[ 6 ] && !values[ 7 ] );
+         TEST_ASSERT( formats[ 8 ] == 0 );
+         ++calls;
+      };
+      logger->connection.send_query.before = [ & ]( const auto&, const char*, int n, const Oid[], const auto* values, const int* lengths, const int* formats ) {
+         inspect( n, values, lengths, formats );
+      };
+      logger->connection.send_query_prepared.before = [ & ]( const auto&, const char*, int n, const auto* values, const int* lengths, const int* formats ) {
+         inspect( n, values, lengths, formats );
+      };
+      conn.set_log_handler( logger );
+      char buffer[ 8 ] = "xy";
+      const char* pointer = "z";
+      char* missing = nullptr;
+      const auto check = [ & ]( const auto& query ) {
+         const auto result = conn.execute( query, view, "abc"s, buffer, pointer, "full", view.substr( 0, 0 ), std::string_view{}, missing, std::optional{ view } );
+         TEST_ASSERT( result.template as< bool >() );
+      };
+      check( sql );
+      check( statement );
+      conn.reset_log_handler();
+      TEST_ASSERT( calls == 2 );
+   }
+
    void check_names( connection& conn )
    {
       const auto result = conn.execute( "SELECT 42 AS answer" );
@@ -625,6 +669,7 @@ namespace
       check_prepared_names( *conn );
       check_aliased_prepare( *conn );
       check_pipeline( *conn );
+      check_text_lengths( *conn );
       check_names( *conn );
       check_channels( *conn );
       char user[ 16 ] = "user";

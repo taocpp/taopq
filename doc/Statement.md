@@ -107,7 +107,8 @@ query( *conn, std::as_const( buffer ) );  // Throws std::invalid_argument.
 ### String views
 
 Pass a `std::string_view` directly when the text occupies part of a larger buffer.
-taoPQ validates and copies exactly the supplied range into NUL-terminated storage for libpq.
+For SQL, taoPQ validates and copies exactly the supplied range into NUL-terminated storage for libpq.
+For direct parameter values, taoPQ also copies the range by default. With [explicit text lengths](Parameter-Type-Conversion.md#explicit-text-lengths) enabled, it borrows the range through the call instead.
 Passing `view.data()` loses the length and requires a valid NUL-terminated string.
 
 ```c++

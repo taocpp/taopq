@@ -112,12 +112,16 @@ Leave [borrowed statement storage](Statement.md#statement-types) unchanged, even
 
 **Redact parameter data before logging.** Text logs can include complete strings and binary values encoded as hexadecimal.
 
-The `send_query.before` and `send_query_prepared.before` callbacks receive parameter buffers that are valid only during the callback. Check `values[i]` first. A null pointer represents SQL `NULL` in either format.
+The `send_query.before` and `send_query_prepared.before` callbacks receive parameter buffers that are valid only during the callback. Check `values[i]` first. A null pointer represents SQL `NULL` regardless of format.
 You must keep [parameter lists supplied to the statement](Statement.md#dynamic-parameters) alive and unchanged. Resetting a list can invalidate buffers that libpq still needs.
 
 For a non-null value, `formats[i] == 0` indicates a zero-terminated text string. Ignore `lengths[i]` in this case.
-This includes [string parameters](Parameter-Type-Conversion.md#string-parameters) supplied as character arrays, `char*`, `const char*`, `std::string` or `std::string_view`.
+By default this includes [string parameters](Parameter-Type-Conversion.md#string-parameters) supplied as character arrays, `char*`, `const char*`, `std::string` or `std::string_view`.
 [Byte vectors and spans](Binary-Data.md#binary-parameters) also use text format. Their values contain the complete hexadecimal representation, including the `\x` prefix.
+
+With [explicit text lengths](Parameter-Type-Conversion.md#explicit-text-lengths) enabled, both callbacks receive the actual libpq format `0x10000` for direct string parameters.
+Read exactly `lengths[i]` bytes as text. The buffer may have no terminator. Format zero can still occur in the same call.
+
 [`binary_parameter`](Binary-Data.md#binary-wire-format) and custom binary-format values use `formats[i] == 1`.
 Read exactly `lengths[i]` bytes. The data can contain embedded zeros or lack a terminator.
 
@@ -133,7 +137,7 @@ log->connection.send_query.before = []( const tao::pq::connection&, const char*,
          std::clog << "NULL\n";
       }
       else {
-         std::clog << ( formats[ i ] == 0 ? "text\n" : "binary\n" );
+         std::clog << ( formats[ i ] == 1 ? "binary\n" : "text\n" );
       }
    }
 };

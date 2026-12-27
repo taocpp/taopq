@@ -37,6 +37,8 @@ Applications can choose their own warning options.
 Use **libpq 17 or newer** at build time and at runtime with [protocol version 3➚](https://www.postgresql.org/docs/current/protocol.html).
 The version requirement applies to the client library. All builds support single-row mode, pipelines and [chunked results](Transaction.md#streaming-query-results). Chunk mode also works with older PostgreSQL servers.
 
+The optional [explicit text lengths](Installation.md#explicit-text-lengths) optimization additionally depends on undocumented behavior in the loaded libpq. The minimum version alone cannot guarantee support.
+
 Check the settings below on the session that runs your query. For example, run `SHOW bytea_output` if decoding a binary result fails.
 
 | When | Setting | Required value |

@@ -23,6 +23,16 @@ cmake --build --preset release
 cmake --install build/release --config Release --prefix "$HOME/.local"
 ```
 
+### Explicit text lengths
+
+The CMake option `TAOPQ_USE_EXPLICIT_TEXT_LENGTHS` defaults to `OFF`.
+To enable [explicit lengths for direct text parameters](Parameter-Type-Conversion.md#explicit-text-lengths), configure taoPQ with `cmake --preset release -DTAOPQ_USE_EXPLICIT_TEXT_LENGTHS=ON` before building and installing.
+With FetchContent, set the option before `FetchContent_MakeAvailable()`.
+The generated headers record the setting. Rebuild consumers when changing it.
+
+**Enable this only with a tested runtime libpq.** The option relies on undocumented behavior.
+Run the [text input integration test](Test-Coverage.md#allocation-and-binding) with the option enabled before deployment and after each libpq update.
+
 ### Using the installed package
 
 In your application directory, put the following in `CMakeLists.txt` alongside [`main.cpp`](#run-a-first-query).

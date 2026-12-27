@@ -869,6 +869,9 @@ namespace
          else if( formats[ i ] == 0 ) {
             out << std::quoted( values[ i ] );
          }
+         else if( formats[ i ] == 0x10000 ) {
+            out << std::quoted( std::string_view( values[ i ], static_cast< std::size_t >( lengths[ i ] ) ) );
+         }
          else {
             out << "<binary, " << lengths[ i ] << " bytes>";
          }

@@ -121,6 +121,21 @@ Both accept const and non-const lvalues and rvalues. Neither accepts implicit co
 If you retain `parameter_traits<std::string>`, keep the source string alive and unchanged while the traits or their copies borrow it.
 A temporary string passed directly to `execute()` or `bind()` is safe.
 
+### Explicit text lengths
+
+With [`TAOPQ_USE_EXPLICIT_TEXT_LENGTHS`](Installation.md#explicit-text-lengths) enabled, `execute()` and `send()` reuse the validated byte count for top-level `std::string`, `std::string_view`, character pointers and bounded character arrays.
+This avoids a second scan in libpq and the copy of a string view. Keep the underlying bytes alive and unchanged through the call, including callbacks.
+[Zero-byte checks](#zero-bytes-in-text), size limits, SQL NULL handling and PostgreSQL type inference stay the same.
+
+Passing any dynamic parameter list disables this optimization for the whole call.
+Nested values such as optional and tuple elements still use the ordinary traits.
+The option leaves public `parameter_traits`, SQL text and COPY field serialization unchanged.
+
+taoPQ passes format `0x10000` to libpq and [logging callbacks](Logging.md#logging-query-parameters).
+This relies on libpq using the supplied length for a nonzero format while sending only the low 16 bits to PostgreSQL, which sees text format zero.
+**This behavior is undocumented.** taoPQ does not probe for support at runtime.
+A different libpq implementation could reject the format or scan for a terminator, reading past a view and potentially sending unrelated data.
+
 ## Parameter lengths
 
 libpq takes an `int` byte count for binary-format parameters.
