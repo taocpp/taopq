@@ -603,6 +603,7 @@ With the [test database configured](#build-and-test), run `ctest -V -R '^retry_t
 Compare the counters and pool state before attributing a failure to optimization.
 
 When clang-cl inlines [`retry_transaction_impl()`](../include/tao/pq/connection.hpp), the caller's exception handler can read a stale copy of a local variable updated by the work callback.
+[LLVM issue #256723](https://github.com/llvm/llvm-project/issues/256723) includes a standalone reproducer.
 On Windows x64, clang-cl 22.1.3 reported zero interrupted commits with `/O2` and one with `/Od` without the workaround.
 The same problem affects both direct and pooled callers in optimized probes with clang-cl 22.1.6 and 23.1.3.
 For Clang targeting the MSVC ABI, `[[clang::noinline]]` keeps the retry loop and its exception handlers separate from the caller while allowing the compiler to inline the callback.

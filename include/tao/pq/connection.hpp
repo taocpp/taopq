@@ -215,6 +215,7 @@ namespace tao::pq
       template< typename Source, typename F >
 #if defined( __clang__ ) && defined( _MSC_VER )
       // When inlined, clang-cl can restore stale caller locals after a rethrow.
+      // https://github.com/llvm/llvm-project/issues/256723
       // Remove once supported versions preserve callback writes during unwinding.
       [[clang::noinline]]
 #endif
