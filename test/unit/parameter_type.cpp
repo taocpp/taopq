@@ -583,6 +583,24 @@ namespace
    }
 
    template< std::size_t... Is >
+   consteval auto check_wide_tuple( std::index_sequence< Is... > ) -> bool
+   {
+      using tuple = std::tuple< decltype( Is )... >;
+      return check_argument< tuple&, all_calls, sizeof...( Is ) >() && check_argument< tuple, all_calls, sizeof...( Is ) >();
+   }
+
+   // On these toolchains a fold in libstdc++'s tuple exceeds Clang's default nesting limit at 257.
+   // clang-format off
+#if defined( __clang__ ) && defined( _GLIBCXX_RELEASE ) && \
+   ( ( ( __clang_major__ == 16 ) && ( _GLIBCXX_RELEASE == 13 ) ) || \
+     ( ( __clang_major__ >= 17 ) && ( __clang_major__ <= 20 ) && ( _GLIBCXX_RELEASE >= 13 ) && ( _GLIBCXX_RELEASE <= 16 ) ) )
+   // clang-format on
+   static_assert( check_wide_tuple( std::make_index_sequence< 256 >() ) );
+#else
+   static_assert( check_wide_tuple( std::make_index_sequence< 257 >() ) );
+#endif
+
+   template< std::size_t... Is >
    void check_wide_arguments( tao::pq::connection& c,
                               tao::pq::transaction& tr,
                               tao::pq::table_writer& writer,
@@ -596,11 +614,6 @@ namespace
       tr.send( sql, Is..., empty );
       writer.insert( Is... );
       async_writer.insert( Is... );
-
-      // A single tuple of the same width also expands its own element pack.
-      using tuple = std::tuple< decltype( Is )... >;
-      static_assert( check_argument< tuple&, all_calls, sizeof...( Is ) >() );
-      static_assert( check_argument< tuple, all_calls, sizeof...( Is ) >() );
 
       static_assert( !requires( tao::pq::parameter< sizeof...( Is ) + 1 >& p ) { p.bind( Is..., missing_value{} ); } );
       static_assert( !requires { c.execute( sql, Is..., missing_value{} ); } );

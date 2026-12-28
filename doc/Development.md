@@ -324,9 +324,14 @@ The [parameter serialization test](../test/integration/parameter_serialization.c
 It also copies and moves dynamic lists and verifies the captured values after the original inputs and source list are destroyed.
 
 The [parameter type test](../test/unit/parameter_type.cpp) instantiates both SQL and both COPY paths with immovable traits.
-It also passes 257 separate scalars to SQL and both COPY writers, and adds a dynamic list in a second SQL call.
-It checks the SQL, dynamic binding and COPY constraints for the same 257 scalars in one tuple.
-To reproduce a nesting limit of 256 on newer Clang versions, compile the tests with `-fbracket-depth=256`.
+It passes 257 separate scalars to SQL and both COPY writers on every toolchain, and adds a dynamic list in a second SQL call.
+It also checks the SQL, dynamic binding and COPY constraints for a tuple passed as an lvalue and as an rvalue.
+
+The tuple normally contains 257 elements. Clang 16 with libstdc++ 13 and Clang 17–20 with libstdc++ 13–16 use 256 elements instead.
+On these combinations, instantiating the 257-element `std::tuple` alone exceeds Clang's default nesting limit in a libstdc++ fold expression.
+Clang 21 and 22 accept 257 elements with all four library versions at their default settings.
+To reproduce the limit on newer Clang versions, compile with `-fbracket-depth=256`.
+
 The [parameter test](../test/integration/parameter.cpp) checks ordinary and prepared SQL with a nullable pair and embedded binary zeros.
 It verifies that a wide binding checks capacity before conversion and preserves the previous values and argument order on retry.
 The [COPY stream test](../test/integration/copy_stream.cpp) checks the same mixed-width row with both writers after a conversion failure.
