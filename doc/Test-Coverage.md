@@ -14,7 +14,8 @@ For dynamic parameters it fails successive allocations in copy assignment, `bind
 It checks that lists remain reusable after allocation failures during unsized range traversal, repeated self-binding and placeholder formatting.
 It also checks that allocation failures during `as_array()` and subsequent binding preserve the original list.
 It bounds the number of allocations when appending one existing binding at a time to detect repeated array reconstruction.
-It compares the allocation count for a sized range with one equivalent variadic bind and blocks the next allocation while appending empty lists and ranges.
+It compares the allocation count for a sized range with one equivalent variadic bind. Each attempt and the reference bind start with a fresh list containing `42` so both measurements exclude setup and start with the same capacity.
+It blocks the next allocation while appending empty lists and ranges.
 It also blocks allocation during a successful integer conversion to detect eager copying of a long column name for diagnostics.
 The [`parameter_type` unit test](Development.md#fixed-width-parameter-expansion) checks range constraints, capacity checks before and during traversal, single-pass consumption and rollback after iterator failure.
 The `placeholder` unit test checks compile-time constraints, numbering and range limits. The `parameter` integration test executes generated SQL with repeated positions, multi-row inserts, optional multi-column values and aliased lists.
@@ -134,6 +135,8 @@ It reports the work function's attempt count and both states inside the callback
 
 The `prepared_attempt` test drives preparation, description and deallocation with an external socket wait. It checks SQL errors, exclusive access, callback lifetimes, pool return and abandonment.
 The `prepared_attempt` and `text_input` tests reuse SQL that shares storage with the name after `prepare_start()` returns and before polling.
+The [text input test](../test/integration/text_input.cpp) also checks the SQL stored by PostgreSQL when `prepare()` receives an rvalue name and the SQL uses the same string or a pointer into it.
+Both operations copy the name. The [`prepared` constructor](../include/tao/pq/prepared.hpp) can move from a non-const rvalue string only after validating it.
 The `prepared_attempt` test substitutes a blocked query for the end of a response and moves the pending attempt. It then releases an advisory lock or terminates its own blocked backend to check recovery.
 The `pool_allocation` test fails allocations before submission of all three prepared statement operations inside a transaction.
 It also blocks allocation up to the send callback for synchronous `describe()` and `deallocate()` with an existing identifier.

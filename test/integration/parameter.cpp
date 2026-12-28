@@ -2,6 +2,7 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include "utils/expect.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 #include "utils/parameter_types.hpp"
@@ -312,7 +313,7 @@ namespace
          TEST_ASSERT( input.resource.deallocations == input.resource.allocations );
 
          const auto before = input.resource.allocations;
-         TEST_THROWS( params.reset( 42, input, throwing_parameter{} ) );
+         tao::pq::internal::expect< std::invalid_argument >( [ & ] { params.reset( 42, input, throwing_parameter{} ); } );
          TEST_ASSERT( input.resource.allocations > before );
          TEST_ASSERT( input.resource.deallocations == input.resource.allocations );
          copy = params;

@@ -24,13 +24,20 @@ namespace tao::pq
 
       static void check_name( std::string_view name );
 
+      // Keep the original T, but pass the name by reference. Clang's analyzer treats
+      // forwarding an lvalue string as invalidating SQL borrowed from the same buffer.
       template< text_type T >
-      [[nodiscard]] static auto validated_name( T&& name ) -> std::string
+      [[nodiscard]] static auto validated_name( T& name ) -> std::string
       {
          using type = std::remove_cvref_t< T >;
          if constexpr( std::same_as< type, std::string > || std::same_as< type, std::string_view > ) {
             check_name( name );
-            return std::string( std::forward< T >( name ) );
+            if constexpr( std::same_as< T, std::string > ) {
+               return std::move( name );
+            }
+            else {
+               return std::string( name );
+            }
          }
          else {
             const auto* text = internal::checked_c_str( name );
@@ -42,7 +49,7 @@ namespace tao::pq
    public:
       template< text_type T >
       explicit prepared( T&& name )
-         : m_name( validated_name( std::forward< T >( name ) ) )
+         : m_name( validated_name< T >( name ) )
       {}
 
       [[nodiscard]] auto name() const& noexcept -> const std::string&

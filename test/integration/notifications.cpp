@@ -385,11 +385,13 @@ namespace
       c.listen( "taopq_missing" );
       bool reject_copy = false;
       std::vector< int > calls;
-      const std::function< void( const char* ) > channel = counting_handler( reject_copy, calls );
-      const std::function< void( const tao::pq::notification& ) > global = counting_handler( reject_copy, calls );
+      const counting_handler handler( reject_copy, calls );
+      const std::function< void( const char* ) > channel = handler;
+      const std::function< void( const tao::pq::notification& ) > global = handler;
       c.set_notification_handler( global );
       c.set_notification_handler( "taopq_count", channel );
-      reject_copy = true;
+      // All registered copies share this flag. Address it through the handler so Clang sees the alias.
+      handler.reject_copy = true;
       const auto expect_failure = []( const auto& operation ) {
          try {
             operation();
@@ -1025,14 +1027,18 @@ namespace
       const auto snapshot = c->notification_handler( channel );
       TEST_ASSERT( snapshot && !saved.expired() );
       sender.notify( channel );
-      try {
-         const auto listener = c;
-         receive_until( *listener, [ & ] { return !c; } );
-         TEST_FAILED;
-      }
-      catch( int error ) {
-         TEST_ASSERT( error == 42 );
-      }
+      // Keep the catch local so Clang can follow the backend check after the expected exception.
+      const auto receive = [ & ] {
+         try {
+            const auto listener = c;
+            receive_until( *listener, [ & ] { return !c; } );
+            TEST_FAILED;
+         }
+         catch( int error ) {
+            TEST_ASSERT( error == 42 );
+         }
+      };
+      receive();
       TEST_ASSERT( checkout.expired() && saved.expired() );
       const auto next = pool.try_borrow();
       TEST_ASSERT( next && next->execute( "SELECT pg_backend_pid()" ).as< int >() == backend );

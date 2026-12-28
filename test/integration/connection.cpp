@@ -2,6 +2,7 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include "utils/expect.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
@@ -176,8 +177,8 @@ namespace
 
       const auto connection_string = tao::pq::internal::test_database();
 
-      TEST_THROWS( tao::pq::connection::create( "=" ) );
-      TEST_THROWS( tao::pq::connection::create( "dbname=DOES_NOT_EXIST" ) );
+      tao::pq::internal::expect< tao::pq::connection_error >( [] { return tao::pq::connection::create( "=" ); } );
+      tao::pq::internal::expect< tao::pq::connection_error >( [] { return tao::pq::connection::create( "dbname=DOES_NOT_EXIST" ); } );
 
       check_encodings( connection_string );
       const auto connection = tao::pq::connection::create( connection_string );

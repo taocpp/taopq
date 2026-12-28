@@ -564,10 +564,10 @@ namespace
       check_field_views( *connection );
       check_assignment( *connection );
 
-      const auto nulls = connection->execute( "SELECT NULL" );
-      TEST_ASSERT( connection->execute( "SELECT NULL" ).is_null( 0, 0 ) );
       TEST_THROWS( connection->execute( "SELECT NULL" ).is_null( 0, 1 ) );
       TEST_THROWS( connection->execute( "SELECT NULL" ).is_null( 1, 0 ) );
+      const auto nulls = connection->execute( "SELECT NULL" );
+      TEST_ASSERT( nulls.is_null( 0, 0 ) );
       TEST_THROWS( nulls.get( 0, 0 ) );
       TEST_THROWS( nulls.get( 0, 1 ) );
       TEST_THROWS( nulls.get( 1, 0 ) );

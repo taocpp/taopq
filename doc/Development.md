@@ -587,6 +587,11 @@ The [clang-analyze workflow](../.github/workflows/clang-analyze.yml) runs the Cl
 When the build fails and reports are available, download the `clang-analyze` artifact from the workflow run summary.
 Extract the archive and open `index.html` in the run subdirectory. Follow a finding's link to inspect the source and the execution path the analyzer followed.
 
+For a dead store in a test, check whether the next read follows an expected exception.
+Clang can miss that path when the test exits on normal return from the operation.
+Use [`internal::expect<E>()`](../test/utils/expect.hpp) to check the exception type.
+When the test also checks the exception's contents, keep the operation and its handler together in a helper so the caller can check the resulting state.
+
 ## Checking toolchain versions
 
 The [macOS workflow](../.github/workflows/macos.yml) runs GCC in Debug mode because inlining can mask a conflict between libstdc++ and libc++.

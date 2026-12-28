@@ -158,20 +158,24 @@ namespace
       const auto native = c->error_message();
       TEST_ASSERT( !native.empty() );
       inject = failure;
-      try {
-         if( write ) {
-            (void)c->try_flush();
+      // An inline catch makes Clang report the backend PID used after the exception as a dead store.
+      const auto check_error = [ & ] {
+         try {
+            if( write ) {
+               (void)c->try_flush();
+            }
+            else {
+               c->consume_input();
+            }
+            TEST_FAILED;
          }
-         else {
-            c->consume_input();
+         catch( const connection_error& e ) {
+            const std::string_view message = e.what();
+            TEST_ASSERT( message.contains( write ? "PQflush" : "PQconsumeInput" ) );
+            TEST_ASSERT( message.contains( native ) );
          }
-         TEST_FAILED;
-      }
-      catch( const connection_error& e ) {
-         const std::string_view message = e.what();
-         TEST_ASSERT( message.contains( write ? "PQflush" : "PQconsumeInput" ) );
-         TEST_ASSERT( message.contains( native ) );
-      }
+      };
+      check_error();
       TEST_ASSERT( inject == fault::none && events == "BRI" );
       TEST_ASSERT( !c->is_open() && !c->underlying_raw_ptr() );
       expect< connection_error >( [ & ] { return c->try_flush(); } );

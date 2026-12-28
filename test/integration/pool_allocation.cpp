@@ -251,8 +251,9 @@ namespace
 
       const auto check_append = [ & ]( const auto& append ) {
          for( int i = 0;; ++i ) {
-            // A failed append can retain capacity. Start each attempt with the same arrays.
-            auto params = original;
+            // A failed append can retain capacity. Give each attempt and the reference
+            // bind the same fresh storage, without depending on how a copy reserves space.
+            tao::pq::parameter<> params( 42 );
             allocations_before_failure = i;
             try {
                append( params );
@@ -269,7 +270,7 @@ namespace
       };
 
       // A sized range should allocate no more than one equivalent variadic bind.
-      auto reference = original;
+      tao::pq::parameter<> reference( 42 );
       allocations_before_failure = 100;
       reference.bind( 1, 2, 3, 4 );
       const auto budget = 100 - allocations_before_failure;

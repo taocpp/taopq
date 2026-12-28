@@ -2,6 +2,7 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include "utils/expect.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
@@ -323,7 +324,7 @@ namespace
       for( const bool explicit_rollback : { true, false } ) {
          const auto child = parent->subtransaction();
          child->execute( "INSERT INTO saved_changes VALUES (2)" );
-         TEST_THROWS( child->execute( "SELECT 1 / 0" ) );
+         tao::pq::internal::expect< tao::pq::division_by_zero >( [ & ] { child->execute( "SELECT 1 / 0" ); } );
          const auto log = std::make_shared< tao::pq::log >();
          log->connection.send_query.before = []( const auto&... ) { TEST_FAILED; };
          c.set_log_handler( log );
