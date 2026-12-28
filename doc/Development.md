@@ -594,9 +594,12 @@ When the test also checks the exception's contents, keep the operation and its h
 
 ## Checking toolchain versions
 
-To investigate a [retry counter failure](Test-Coverage.md#transactions-retries-and-prepared-statements) on clang-cl, compare two Release builds using the same compiler, SDK, PostgreSQL installation and [Windows CI settings](../.github/workflows/windows.yml).
-Use separate build directories and change only `/O2` to `/Od` in `CMAKE_CXX_FLAGS_RELEASE`, keeping `/DNDEBUG`.
-Build `taopq_test_retry_transaction` and run `ctest -V -R '^retry_transaction$'` in each build directory with the [test database configured](#build-and-test).
+The [Windows clang-cl job](../.github/workflows/windows.yml) runs [`retry_transaction`](Test-Coverage.md#transactions-retries-and-prepared-statements) with `/O2` in the full Release suite.
+It then builds the test and its library dependencies in `build/ci-od` with `/Od /DNDEBUG` and runs only that test with verbose output.
+The second run uses the same compiler, SDK, PostgreSQL installation and text length setting. It runs even if the optimized suite fails, and either failure fails the job.
+
+To reproduce the comparison, use the workflow's two Release configurations and build `taopq_test_retry_transaction` in each.
+With the [test database configured](#build-and-test), run `ctest -V -R '^retry_transaction$'` in each build directory in turn.
 Compare the counters and pool state before attributing a failure to optimization.
 
 The [macOS workflow](../.github/workflows/macos.yml) runs GCC in Debug mode because inlining can mask a conflict between libstdc++ and libc++.

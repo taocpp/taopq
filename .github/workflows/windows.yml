@@ -61,6 +61,7 @@ jobs:
           ForEach-Object { "$($_.Name)=$($_.Value)" } >> $env:GITHUB_ENV
 
     - name: Configure CMake project
+      id: configure
       shell: pwsh
       run: |
         if (([version]$env:VisualStudioVersion).Major -ne ${{ matrix.vs }}) {
@@ -73,6 +74,7 @@ jobs:
         } else {
           (Get-Command -Name $env:CXX -CommandType Application | Select-Object -First 1).Path
         }
+        "compiler=$compiler" >> $env:GITHUB_OUTPUT
         cmake --preset ci `
           "-DTAOPQ_USE_EXPLICIT_TEXT_LENGTHS=${{ matrix.explicit_text_lengths || 'ON' }}" `
           "-DCMAKE_CXX_COMPILER=$compiler" `
@@ -83,6 +85,21 @@ jobs:
 
     - name: Run tests
       run: ctest --preset ci
+
+    # Compare retry counters even when the optimized suite failed. Keep both failures visible.
+    - name: Run retry_transaction with clang-cl /Od
+      if: ${{ !cancelled() && matrix.compiler == 'clang-cl' && steps.configure.outcome == 'success' }}
+      shell: pwsh
+      run: |
+        cmake --preset ci -B build/ci-od `
+          "-DCMAKE_CXX_FLAGS_RELEASE=/Od /DNDEBUG" `
+          "-DTAOPQ_USE_EXPLICIT_TEXT_LENGTHS=${{ matrix.explicit_text_lengths || 'ON' }}" `
+          "-DCMAKE_CXX_COMPILER=${{ steps.configure.outputs.compiler }}" `
+          "-DTAOPQ_PG_CONFIG=$env:ProgramFiles/PostgreSQL/$env:TAOPQ_TEST_LIBPQ_MAJOR/bin/pg_config.exe"
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        cmake --build build/ci-od --config Release --parallel 4 --target taopq_test_retry_transaction
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        ctest --test-dir build/ci-od -C Release -V --no-tests=error -R '^retry_transaction$'
 
     - name: Install taoPQ
       run: cmake --install build/ci --config Release --prefix "${{ runner.temp }}/taopq"
