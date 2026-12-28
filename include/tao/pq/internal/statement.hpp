@@ -18,6 +18,12 @@ namespace tao::pq::internal
 {
    struct deadline;
 
+   // The literal operator guarantees a trailing NUL beyond the view.
+   [[nodiscard]] constexpr auto literal_name( const prepared_literal id ) noexcept -> const char*
+   {
+      return id.name().data();
+   }
+
    // Borrows from the checked statement or the caller through conversion and callbacks.
    struct statement
    {
@@ -35,9 +41,7 @@ namespace tao::pq::internal
       [[nodiscard]] static auto check( S& source )
       {
          if constexpr( std::same_as< std::remove_cv_t< S >, prepared_literal > ) {
-            // The literal operator guarantees a trailing NUL beyond the view.
-            const auto* name = source.name().data();
-            return borrowed_text{ name };
+            return borrowed_text{ literal_name( source ) };
          }
          else if constexpr( is_prepared ) {
             // An empty moved-from name must never select libpq's unnamed statement.

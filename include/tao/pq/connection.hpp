@@ -408,10 +408,10 @@ namespace tao::pq
          deallocate
       };
 
-      void check_prepared_command( const prepared& id ) const;
-      void send_prepared_command( prepared_command command, const prepared& id, const char* statement, const internal::deadline* end = nullptr );
-      [[nodiscard]] auto start_prepared_command( prepared_command command, prepared&& id, const char* statement = nullptr ) -> std::unique_ptr< internal::prepared_operation >;
-      auto execute_prepared_command( prepared_command command, const prepared& id, const char* statement = nullptr ) -> internal::native_result;
+      void check_prepared_command( const char* name ) const;
+      void send_prepared_command( prepared_command command, const char* name, const char* statement, const internal::deadline* end = nullptr );
+      [[nodiscard]] auto start_prepared_command( prepared_command command, const char* name, const char* statement = nullptr ) -> std::unique_ptr< internal::prepared_operation >;
+      auto execute_prepared_command( prepared_command command, const char* name, const char* statement = nullptr ) -> internal::native_result;
 
       [[nodiscard]] auto ssl_attribute_impl( const char* name ) const -> std::optional< std::string >;
       [[nodiscard]] auto parameter_status_impl( const char* name ) const -> std::optional< std::string >;
@@ -700,30 +700,40 @@ namespace tao::pq
          const auto sql = internal::checked_text( statement );
          // Moving from the name could invalidate SQL borrowed from the same string.
          prepared id( name );
-         execute_prepared_command( prepared_command::prepare, id, sql.c_str() );
+         execute_prepared_command( prepared_command::prepare, id.name().c_str(), sql.c_str() );
          return id;
       }
 
       template< text_type T >
       [[nodiscard]] auto describe( T&& name ) -> result
       {
-         return pq::result( execute_prepared_command( prepared_command::describe, prepared( name ) ) );
+         return describe( prepared( name ) );
       }
 
       [[nodiscard]] auto describe( const prepared& id ) -> result
       {
-         return pq::result( execute_prepared_command( prepared_command::describe, id ) );
+         return pq::result( execute_prepared_command( prepared_command::describe, id.name().c_str() ) );
+      }
+
+      [[nodiscard]] auto describe( const prepared_literal id ) -> result
+      {
+         return pq::result( execute_prepared_command( prepared_command::describe, internal::literal_name( id ) ) );
       }
 
       template< text_type T >
       void deallocate( T&& name )
       {
-         execute_prepared_command( prepared_command::deallocate, prepared( name ) );
+         deallocate( prepared( name ) );
       }
 
       void deallocate( const prepared& id )
       {
-         execute_prepared_command( prepared_command::deallocate, id );
+         execute_prepared_command( prepared_command::deallocate, id.name().c_str() );
+      }
+
+      void deallocate( const prepared_literal id )
+      {
+         execute_prepared_command( prepared_command::deallocate, internal::literal_name( id ) );
       }
 
       template< text_type N, text_type T >
@@ -737,23 +747,37 @@ namespace tao::pq
       template< text_type T >
       [[nodiscard]] auto describe_start( T&& name ) -> describe_attempt
       {
-         return describe_attempt( *this, prepared( name ) );
+         const prepared id( name );
+         return describe_attempt( *this, id.name().c_str() );
       }
 
       [[nodiscard]] auto describe_start( const prepared& id ) -> describe_attempt
       {
-         return describe_attempt( *this, id );
+         // A send callback may replace the caller's identifier during submission.
+         return describe_attempt( *this, std::string( id.name() ).c_str() );
+      }
+
+      [[nodiscard]] auto describe_start( const prepared_literal id ) -> describe_attempt
+      {
+         return describe_attempt( *this, internal::literal_name( id ) );
       }
 
       template< text_type T >
       [[nodiscard]] auto deallocate_start( T&& name ) -> deallocate_attempt
       {
-         return deallocate_attempt( *this, prepared( name ) );
+         const prepared id( name );
+         return deallocate_attempt( *this, id.name().c_str() );
       }
 
       [[nodiscard]] auto deallocate_start( const prepared& id ) -> deallocate_attempt
       {
-         return deallocate_attempt( *this, id );
+         // A send callback may replace the caller's identifier during submission.
+         return deallocate_attempt( *this, std::string( id.name() ).c_str() );
+      }
+
+      [[nodiscard]] auto deallocate_start( const prepared_literal id ) -> deallocate_attempt
+      {
+         return deallocate_attempt( *this, internal::literal_name( id ) );
       }
 
       template< statement_type S, typename... As >

@@ -19,7 +19,8 @@ connection->execute( "find_user"_prepared, 42 );
 | `describe(id) → result` | `describe_start(id) → describe_attempt` | Engaged `std::optional<result>` |
 | `deallocate(id) → void` | `deallocate_start(id) → deallocate_attempt` | `true` |
 
-`name` and `sql` each accept a [text argument](Statement.md#text-arguments). `id` accepts a name or `const prepared&`. Passing a `prepared_literal` to `describe()`, `deallocate()` or their nonblocking counterparts implicitly copies the name into a `prepared` and may allocate.
+`name` and `sql` each accept a [text argument](Statement.md#text-arguments). `id` accepts a text name, a `prepared` or a `prepared_literal`.
+With a literal such as `"find_user"_prepared`, `describe()`, `deallocate()` and their nonblocking counterparts use the literal directly. They perform no runtime validation, copying or allocation for the name.
 The synchronous calls wait for a complete response. See [interrupted operations](Connection.md#interrupted-synchronous-operations) and [pending attempts](#nonblocking-prepared-statement-management).
 
 Finish pending commands and leave pipeline mode before preparing, describing or deallocating a statement.
@@ -58,6 +59,7 @@ template< tao::pq::text_type T >
 void tao::pq::connection::deallocate( T&& name );
 
 void tao::pq::connection::deallocate( const tao::pq::prepared& id );
+void tao::pq::connection::deallocate( tao::pq::prepared_literal id );
 ```
 
 For a `std::string_view`, `prepare()`, `describe()` and `deallocate()` use exactly the supplied range.
@@ -65,11 +67,11 @@ For example, `deallocate( std::string_view( "lookup_suffix", 6 ) )` closes `look
 An embedded NUL within the range is invalid. Types that only convert implicitly to a view must supply the view explicitly.
 
 `describe()` and `deallocate()` borrow a `prepared` identifier for the call. Keep it alive and unchanged, including during logging callbacks.
-When given text instead, both functions validate and copy the name. Neither overload consumes its argument, even when passed an rvalue.
+When given text instead, both functions validate and copy the name. No overload consumes its argument, even when passed an rvalue.
 Passing a moved-from identifier with an empty name throws `std::invalid_argument`.
 As with `prepare()`, copying a text name can throw an allocation exception before the pipeline mode check.
 
-Both overloads of `deallocate()` send a PostgreSQL [Close message➚](https://www.postgresql.org/docs/current/protocol-flow.html#PROTOCOL-FLOW-EXT-QUERY) using `PQsendClosePrepared` and wait for completion.
+All overloads of `deallocate()` send a PostgreSQL [Close message➚](https://www.postgresql.org/docs/current/protocol-flow.html#PROTOCOL-FLOW-EXT-QUERY) using `PQsendClosePrepared` and wait for completion.
 Closing a valid name that is already absent succeeds, even inside a transaction.
 You can safely repeat the call as long as the name has not been reused. If it has, the same identifier closes the newly prepared statement.
 Executing a missing statement still throws `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`).
@@ -143,7 +145,9 @@ The example [handles deallocation separately](../example/event_loop/transaction.
 The application supplies the deadline. The attempts never wait for socket readiness or use the connection timeout or polling callback.
 Logging, notice and notification callbacks still run synchronously.
 
-**Ownership.** The start methods copy the name, including from an rvalue or a `prepared` identifier.
+**Ownership.** `prepare_start()` copies the name for the identifier returned by `poll()`.
+`describe_start()` and `deallocate_start()` use literal storage directly. For text and `prepared` arguments, they copy the name before invoking callbacks, even for rvalues.
+Neither attempt retains the name after submission.
 `prepare_start()` follows the [usual SQL borrowing rules](Statement.md#text-arguments). Keep borrowed SQL unchanged during callbacks, even when it shares storage with the name.
 The start method submits the command before returning. You can reuse the original name and SQL buffers immediately afterwards, before the first `poll()`.
 The attempt keeps the connection, pool checkout and current transaction or savepoint alive until completion.
@@ -178,7 +182,7 @@ using namespace tao::pq::literals;
 
 connection->execute( "PREPARE answer(int) AS SELECT $1 + 1" );
 const int value = connection->execute( "answer"_prepared, 41 ).as< int >();
-connection->deallocate( "answer" );
+connection->deallocate( "answer"_prepared );
 ```
 
 ---

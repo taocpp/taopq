@@ -25,6 +25,7 @@
 #include <tao/pq/parameter_traits_array.hpp>
 #include <tao/pq/parameter_traits_pair.hpp>
 #include <tao/pq/pipeline.hpp>
+#include <tao/pq/prepared.hpp>
 #include <tao/pq/result_traits_array.hpp>
 #include <tao/pq/transaction.hpp>
 
@@ -459,6 +460,21 @@ namespace
       TEST_ASSERT( c.describe( id ).parameters() == 1 );
       allocations_before_failure = 0;
       c.deallocate( id );
+
+      using namespace tao::pq::literals;
+      constexpr auto literal = "a_long_prepared_statement_name"_prepared;
+      c.prepare( literal.name(), sql );
+      allocations_before_failure = 0;
+      TEST_ASSERT( c.describe( literal ).parameters() == 1 );
+      allocations_before_failure = 0;
+      c.deallocate( literal );
+
+      // Only the pending operation needs storage before submission.
+      c.prepare( literal.name(), sql );
+      allocations_before_failure = 1;
+      TEST_ASSERT( complete_attempt( c.describe_start( literal ) ).parameters() == 1 );
+      allocations_before_failure = 1;
+      complete_attempt( c.deallocate_start( literal ) );
 
       const auto child = construct( [ & ] { return parent->subtransaction(); }, tao::pq::transaction_status::in_transaction );
       child->rollback();

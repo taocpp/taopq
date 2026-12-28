@@ -25,6 +25,7 @@ namespace tao::pq
    {
       friend class connection;
 
+      prepared m_id;
       std::unique_ptr< internal::prepared_operation > m_operation;
 
       prepare_attempt( connection& c, prepared id, const char* statement );
@@ -46,7 +47,7 @@ namespace tao::pq
 
       std::unique_ptr< internal::prepared_operation > m_operation;
 
-      describe_attempt( connection& c, prepared id );
+      describe_attempt( connection& c, const char* name );
 
    public:
       describe_attempt( const describe_attempt& ) = delete;
@@ -65,7 +66,7 @@ namespace tao::pq
 
       std::unique_ptr< internal::prepared_operation > m_operation;
 
-      deallocate_attempt( connection& c, prepared id );
+      deallocate_attempt( connection& c, const char* name );
 
    public:
       deallocate_attempt( const deallocate_attempt& ) = delete;

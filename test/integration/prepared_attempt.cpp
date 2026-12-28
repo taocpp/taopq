@@ -152,6 +152,34 @@ namespace
       tr->commit();
    }
 
+   void check_literal_storage( connection& c )
+   {
+      using namespace tao::pq::literals;
+      constexpr auto id = "statement_with_a_long_literal_name"_prepared;
+      const auto* expected = id.name().data();
+      const auto logger = std::make_shared< tao::pq::log >();
+      int descriptions = 0;
+      int closes = 0;
+      logger->connection.send_describe_prepared.before = [ & ]( const auto&, const char* sent ) {
+         TEST_ASSERT( sent == expected );
+         ++descriptions;
+      };
+      logger->connection.send_close_prepared.before = [ & ]( const auto&, const char* sent ) {
+         TEST_ASSERT( sent == expected );
+         ++closes;
+      };
+      c.set_log_handler( logger );
+      c.prepare( id.name(), "SELECT 1 AS first" );
+      TEST_ASSERT( c.describe( id ).name( 0 ) == "first" );
+      c.deallocate( id );
+      c.prepare( id.name(), "SELECT 2 AS second" );
+      TEST_ASSERT( complete_attempt( c.describe_start( id ) ).name( 0 ) == "second" );
+      complete_attempt( c.deallocate_start( id ) );
+      c.reset_log_handler();
+      TEST_ASSERT( descriptions == 2 && closes == 2 );
+      expect< invalid_sql_statement_name >( [ & ] { (void)c.describe( id ); } );
+   }
+
    void check_arguments( connection& c )
    {
       const auto logger = std::make_shared< tao::pq::log >();
@@ -304,6 +332,7 @@ namespace
       check_description_lifetime();
       check_commands( *connection::create( info ) );
       check_exclusive( *connection::create( info ) );
+      check_literal_storage( *connection::create( info ) );
       check_arguments( *connection::create( info ) );
       check_lifetime( *connection_pool::create( info ) );
       check_transaction_release( *connection::create( info ), false );

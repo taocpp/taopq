@@ -32,10 +32,10 @@ namespace tao::pq
       }
    }
 
-   void connection::check_prepared_command( const prepared& id ) const
+   void connection::check_prepared_command( const char* name ) const
    {
       check_protocol_access();
-      if( id.name().empty() ) {
+      if( *name == '\0' ) {
          throw std::invalid_argument( "empty prepared statement name" );
       }
       if( !is_open() ) {
@@ -50,11 +50,10 @@ namespace tao::pq
       }
    }
 
-   void connection::send_prepared_command( const prepared_command command, const prepared& id, const char* statement, const internal::deadline* end )
+   void connection::send_prepared_command( const prepared_command command, const char* name, const char* statement, const internal::deadline* end )
    {
       internal::check_submission( end );
       const auto logger = internal::connection_log( *this );
-      const auto* name = id.name().c_str();
       int sent = 0;
       switch( command ) {
          case prepared_command::prepare:
@@ -79,11 +78,11 @@ namespace tao::pq
       m_streaming_mode = false;
    }
 
-   auto connection::execute_prepared_command( const prepared_command command, const prepared& id, const char* statement ) -> internal::native_result
+   auto connection::execute_prepared_command( const prepared_command command, const char* name, const char* statement ) -> internal::native_result
    {
-      check_prepared_command( id );
+      check_prepared_command( name );
       const auto end = operation_deadline();
-      send_prepared_command( command, id, statement, &end );
+      send_prepared_command( command, name, statement, &end );
       auto result = complete_response( require_first_result( end, "missing prepared statement response" ), end );
       if( PQresultStatus( result.get() ) != PGRES_COMMAND_OK ) {
          internal::throw_sqlstate( result.get() );
@@ -97,7 +96,6 @@ namespace tao::pq
       {
          exclusive_operation m_access;
          std::shared_ptr< transaction_base > m_transaction;
-         prepared m_id;
          native_result m_result;
          bool m_write = true;
 
@@ -133,9 +131,8 @@ namespace tao::pq
          }
 
       public:
-         prepared_operation( const std::shared_ptr< connection >& c, prepared id )
-            : m_transaction( c->m_current_transaction ? c->m_current_transaction->shared_from_this() : nullptr ),
-              m_id( std::move( id ) )
+         explicit prepared_operation( const std::shared_ptr< connection >& c )
+            : m_transaction( c->m_current_transaction ? c->m_current_transaction->shared_from_this() : nullptr )
          {
             m_access.acquire( c );
          }
@@ -163,11 +160,6 @@ namespace tao::pq
          [[nodiscard]] auto interest() const -> socket_interest
          {
             return { m_access.get().socket(), true, m_write };
-         }
-
-         [[nodiscard]] auto id() noexcept -> prepared&
-         {
-            return m_id;
          }
 
          auto poll() -> native_result
@@ -204,16 +196,17 @@ namespace tao::pq
       };
    }  // namespace internal
 
-   auto connection::start_prepared_command( const prepared_command command, prepared&& id, const char* statement ) -> std::unique_ptr< internal::prepared_operation >
+   auto connection::start_prepared_command( const prepared_command command, const char* name, const char* statement ) -> std::unique_ptr< internal::prepared_operation >
    {
-      check_prepared_command( id );
-      auto op = std::make_unique< internal::prepared_operation >( shared_from_this(), std::move( id ) );
-      send_prepared_command( command, op->id(), statement );
+      check_prepared_command( name );
+      auto op = std::make_unique< internal::prepared_operation >( shared_from_this() );
+      send_prepared_command( command, name, statement );
       return op;
    }
 
    prepare_attempt::prepare_attempt( connection& c, prepared id, const char* statement )
-      : m_operation( c.start_prepared_command( connection::prepared_command::prepare, std::move( id ), statement ) )
+      : m_id( std::move( id ) ),
+        m_operation( c.start_prepared_command( connection::prepared_command::prepare, m_id.name().c_str(), statement ) )
    {}
 
    prepare_attempt::prepare_attempt( prepare_attempt&& ) noexcept = default;
@@ -230,13 +223,13 @@ namespace tao::pq
    auto prepare_attempt::poll() -> std::optional< prepared >
    {
       if( internal::prepared_operation::active( m_operation ).poll() ) {
-         return std::move( m_operation->id() );
+         return std::move( m_id );
       }
       return std::nullopt;
    }
 
-   describe_attempt::describe_attempt( connection& c, prepared id )
-      : m_operation( c.start_prepared_command( connection::prepared_command::describe, std::move( id ) ) )
+   describe_attempt::describe_attempt( connection& c, const char* name )
+      : m_operation( c.start_prepared_command( connection::prepared_command::describe, name ) )
    {}
 
    describe_attempt::describe_attempt( describe_attempt&& ) noexcept = default;
@@ -258,8 +251,8 @@ namespace tao::pq
       return std::nullopt;
    }
 
-   deallocate_attempt::deallocate_attempt( connection& c, prepared id )
-      : m_operation( c.start_prepared_command( connection::prepared_command::deallocate, std::move( id ) ) )
+   deallocate_attempt::deallocate_attempt( connection& c, const char* name )
+      : m_operation( c.start_prepared_command( connection::prepared_command::deallocate, name ) )
    {}
 
    deallocate_attempt::deallocate_attempt( deallocate_attempt&& ) noexcept = default;

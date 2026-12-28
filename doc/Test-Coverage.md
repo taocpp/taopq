@@ -140,12 +140,13 @@ The work must run exactly once even though the commit outcome is unknown, and th
 Both [Windows clang-cl builds](Development.md#checking-toolchain-versions) check the same local counter after unwinding to detect lost callback writes.
 
 The `prepared_attempt` test drives preparation, description and deallocation with an external socket wait. It checks SQL errors, exclusive access, callback lifetimes, pool return and abandonment.
+For synchronous and nonblocking description and deallocation, the send callbacks verify that the name points directly into the prepared literal.
 The `prepared_attempt` and `text_input` tests reuse SQL that shares storage with the name after `prepare_start()` returns and before polling.
 The [text input test](../test/integration/text_input.cpp) also checks the SQL stored by PostgreSQL when `prepare()` receives an rvalue name and the SQL uses the same string or a pointer into it.
 Both operations copy the name. The [`prepared` constructor](../include/tao/pq/prepared.hpp) can move from a non-const rvalue string only after validating it.
 The `prepared_attempt` test substitutes a blocked query for the end of a response and moves the pending attempt. It then releases an advisory lock or terminates its own blocked backend to check recovery.
 The `pool_allocation` test fails allocations before submission of all three prepared statement operations inside a transaction.
-It also blocks allocation up to the send callback for synchronous `describe()` and `deallocate()` with an existing identifier.
+It also blocks allocation up to the send callback for synchronous `describe()` and `deallocate()` with an owning identifier or a literal. For `describe_start()` and `deallocate_start()` with a literal, it allows one allocation for the pending operation.
 
 The `transaction_attempt` test drives transaction control with an external socket wait. It checks savepoint release failure, rollback with unread results, ownership, abandonment and commit outcome reporting. It also checks destruction with mixed synchronous and nonblocking parents and children, logging during unwinding and pool eviction.
 It exercises the event-loop example's deadline helpers with already expired deadlines, including a locally ready attempt, submission and recovery, optional deallocation, and expiry before and after commit confirmation. The `copy_stream` test checks expiry between reader batches. These tests use no sleeps or timing thresholds.
