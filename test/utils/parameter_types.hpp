@@ -29,6 +29,20 @@ namespace example
       int number;
    };
 
+   // An unconditional throw makes MSVC diagnose the rest of the traits constructor as unreachable.
+   struct throwing_parameter
+   {
+      bool fail = true;
+
+      [[nodiscard]] auto to_taopq() const -> int
+      {
+         if( fail ) {
+            throw std::invalid_argument( "conversion failed" );
+         }
+         return 42;
+      }
+   };
+
    struct throwing_metadata
    {};
 

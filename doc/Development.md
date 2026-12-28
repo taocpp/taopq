@@ -570,7 +570,10 @@ git ls-files -z -- '*.hpp' '*.cpp' | xargs -0 clang-format --dry-run --Werror
 CI uses the runner's clang-tidy with the checks listed in [`.clang-tidy`](../.clang-tidy).
 Add checks by name so that toolchain upgrades do not enable new rules automatically.
 Use `clang-tidy --verify-config` to validate the configuration and `clang-tidy --list-checks` to inspect the active checks.
-CI treats findings as errors and runs the Clang Static Analyzer separately with `scan-build`.
+CI treats clang-tidy findings as errors.
+The [clang-analyze workflow](../.github/workflows/clang-analyze.yml) runs the Clang Static Analyzer separately with `scan-build --status-bugs` and fails on findings.
+When the build fails and reports are available, download the `clang-analyze` artifact from the workflow run summary.
+Extract the archive and open `index.html` in the run subdirectory. Follow a finding's link to inspect the source and the execution path the analyzer followed.
 
 ## Checking toolchain versions
 

@@ -4,6 +4,7 @@
 
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
+#include "utils/parameter_types.hpp"
 #include "utils/run.hpp"
 
 #include <array>
@@ -156,13 +157,7 @@ namespace
 
    static_assert( !tao::pq::parameter_traits< record >::self_contained );
 
-   struct throwing_parameter
-   {
-      [[nodiscard]] auto to_taopq() const -> int
-      {
-         throw std::invalid_argument( "conversion failed" );
-      }
-   };
+   using example::throwing_parameter;
 
    void check_expansion( tao::pq::connection& c )
    {
@@ -596,6 +591,7 @@ namespace
                TEST_ASSERT( std::string_view( e.what() ) == "conversion failed" );
             }
          };
+         TEST_ASSERT( conn->execute( "SELECT $1::int", throwing_parameter{ .fail = false } ).as< int >() == 42 );
          check_conversion( [ & ] { conn->execute( "SELECT $1::int", throwing_parameter{} ); } );
          check_conversion( [ & ] { params.bind( 3, throwing_parameter{} ); } );
          check_conversion( [ & ] { (void)params.bind_placeholders( 3, throwing_parameter{} ); } );

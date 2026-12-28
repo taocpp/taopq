@@ -38,6 +38,7 @@ using example::const_input;
 using example::optional_value;
 using example::rvalue_only;
 using example::throwing_metadata;
+using example::throwing_parameter;
 using tao::pq::test::all_calls;
 using tao::pq::test::calls;
 using tao::pq::test::check_argument;
@@ -400,14 +401,6 @@ static_assert( !tao::pq::parameter_type< example::invalid_aggregate > );
 
 namespace
 {
-   struct throwing_parameter
-   {
-      [[nodiscard]] auto to_taopq() const -> int
-      {
-         throw std::invalid_argument( "conversion failed" );
-      }
-   };
-
    struct runtime_type
    {
       tao::pq::oid id;
@@ -982,6 +975,8 @@ auto main() -> int
       TEST_ASSERT( params.size() == 3 );
       TEST_THROWS( params.bind( invalid_length{} ) );
       TEST_ASSERT( params.size() == 3 );
+      const parameter_traits< throwing_parameter > converted( throwing_parameter{ .fail = false } );
+      TEST_ASSERT( std::string_view( converted.value< 0 >() ) == "42" );
       TEST_THROWS( params.reset( p, throwing_parameter{} ) );
       TEST_ASSERT( params.size() == 3 );
       TEST_ASSERT( p.value.use_count() == 2 );

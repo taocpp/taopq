@@ -218,7 +218,10 @@ namespace
       check_array_encoding< oid::oid_array >( std::unordered_set< oid >{ oid::int4 }, "{23}" );
 
       constexpr std::array missing{ column{ oid::oid_array, 0, 0, std::nullopt, R"(\N)" } };
-      check_encoding( std::optional< ids >{}, missing, "NULL" );
+      // A temporary in check_encoding() triggers GCC's -Wmaybe-uninitialized in the optional destructor.
+      const parameter_traits< std::optional< ids > > null_ids( std::optional< ids >{} );
+      check_column< 0 >( null_ids, missing[ 0 ] );
+      check_element( null_ids, "NULL" );
       check_encoding( std::optional< encoded_ids >{}, missing );
 
       // Array type selection must never evaluate runtime scalar metadata.

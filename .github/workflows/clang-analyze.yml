@@ -25,4 +25,12 @@ jobs:
       run: scan-build --use-c++=clang++ cmake --preset ci
 
     - name: Build and fail on static analyzer findings
-      run: scan-build --use-c++=clang++ --status-bugs cmake --build --preset ci
+      run: scan-build --use-c++=clang++ --status-bugs -o "$RUNNER_TEMP/clang-analyze" cmake --build --preset ci
+
+    - name: Upload static analyzer reports
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: clang-analyze
+        path: ${{ runner.temp }}/clang-analyze/
+        if-no-files-found: ignore
