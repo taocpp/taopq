@@ -26,6 +26,17 @@ private:
 
    std::optional< traits_t > m_traits;
 
+   // A conditional expression makes MSVC try to copy immovable traits (C2280).
+   // Default construction followed by emplace triggers GCC 15/16's -Wmaybe-uninitialized.
+   template< typename U >
+   static constexpr auto make_traits( U&& v ) noexcept( std::is_nothrow_constructible_v< traits_t, decltype( *std::forward< U >( v ) ) > ) -> std::optional< traits_t >
+   {
+      if( v ) {
+         return std::optional< traits_t >( std::in_place, *std::forward< U >( v ) );
+      }
+      return std::nullopt;
+   }
+
 public:
    static constexpr std::size_t columns = traits_t::columns;
    static constexpr bool self_contained = traits_t::self_contained;
@@ -36,28 +47,19 @@ public:
    // An implicit conversion to input_t could leave the traits borrowing a temporary.
    explicit constexpr parameter_traits( const std::same_as< input_t > auto& v ) noexcept( std::is_nothrow_constructible_v< traits_t, const T& > )
       requires parameter_type_direct< const T& >
-   {
-      if( v ) {
-         m_traits.emplace( *v );
-      }
-   }
+      : m_traits( make_traits( v ) )
+   {}
 
    // Adding const to an owning optional would also make its character buffers const.
    explicit constexpr parameter_traits( std::same_as< input_t > auto& v ) noexcept( std::is_nothrow_constructible_v< traits_t, T& > )
       requires( internal::has_character_buffer< T > && parameter_type_direct< T& > )
-   {
-      if( v ) {
-         m_traits.emplace( *v );
-      }
-   }
+      : m_traits( make_traits( v ) )
+   {}
 
    explicit constexpr parameter_traits( std::same_as< input_t > auto&& v ) noexcept( std::is_nothrow_constructible_v< traits_t, T&& > )
       requires parameter_type_direct< T >
-   {
-      if( v ) {
-         m_traits.emplace( std::forward< T >( *v ) );
-      }
-   }
+      : m_traits( make_traits( std::forward< decltype( v ) >( v ) ) )
+   {}
 
    // Only instance-dependent metadata falls back to the defaults for pq::null.
    template< std::size_t I >

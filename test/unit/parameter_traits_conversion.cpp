@@ -216,6 +216,7 @@ namespace
       // Direct initialization prefers this constructor. Returning by value ignores it.
       explicit throwing_copy( throwing_copy& ) noexcept = default;
 
+      // An unconditional throw makes MSVC flag the rest of the conversion as unreachable (C4702).
       throwing_copy( const throwing_copy& other )
          : fail( other.fail )
       {

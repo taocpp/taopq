@@ -49,6 +49,7 @@ namespace tao::pq
          std::string_view m_pending;
          std::size_t m_queued = 0;
 
+         // A conditional expression makes MSVC require a move of the immovable guard (C2280).
          [[nodiscard]] auto release_access() noexcept -> nonblocking_guard
          {
             if( m_access.active() ) {

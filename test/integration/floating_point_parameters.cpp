@@ -98,6 +98,7 @@ namespace
          }
          TEST_ASSERT( uselocale( nullptr ) == current );
       };
+      // Apple's libc++ on macOS 15 lacks std::jthread.
       auto worker = std::async( std::launch::async, [ & ] {
          const auto locale = newlocale( LC_NUMERIC_MASK, "C", nullptr );
          TEST_ASSERT( locale != nullptr );

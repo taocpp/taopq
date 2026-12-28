@@ -944,6 +944,7 @@ namespace
       };
       const auto pool = tao::pq::connection_pool::create( info, options );
       auto held = pool->connection();
+      // Use async for these workers because Apple's libc++ on macOS 15 lacks std::jthread.
       auto worker = std::async( std::launch::async, [ & ] { TEST_ASSERT( pool->add_connection() ); } );
       started.wait();
       TEST_ASSERT( pool->statistics().creating == 1 );

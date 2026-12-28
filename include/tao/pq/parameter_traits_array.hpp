@@ -25,10 +25,14 @@ namespace tao::pq
       template< typename T >
       using array_parameter_key = std::decay_t< array_parameter_scalar_t< T > >;
 
+      // MSVC 19.44 misses constant metadata when the requirement is inside a variable template's lambda.
+      template< typename Traits >
+      concept has_constant_element_type = requires { typename std::integral_constant< oid, Traits::template type< 0 >() >; };
+
       template< typename T >
       inline constexpr oid array_parameter_oid = [] {
          using traits = parameter_traits< array_parameter_key< T > >;
-         if constexpr( requires { typename std::integral_constant< oid, traits::template type< 0 >() >; } ) {
+         if constexpr( has_constant_element_type< traits > ) {
             return builtin_array_type( traits::template type< 0 >() );
          }
          else {

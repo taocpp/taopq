@@ -230,6 +230,7 @@ namespace
       TEST_ASSERT( !next( reader ) );
    }
 
+   // Exercise both paths with one converter. An unconditional throw triggers MSVC C4702 in the traits constructor.
    struct copy_value
    {
       bool fail = true;

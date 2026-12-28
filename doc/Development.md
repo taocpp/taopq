@@ -318,6 +318,10 @@ Even when the traits own the encoding, destroying the stored value can use an al
 Construct both members in place. The returned type can be immovable and its traits can be `final`.
 Forward static and instance operations separately for each column. An empty optional still needs static metadata, and array OID lookup requires a constant expression.
 
+The [optional adapter](../include/tao/pq/parameter_traits_optional.hpp) returns the engaged or empty optional directly from separate branches.
+Keep the [aggregate test](../test/unit/parameter_traits_aggregate.cpp) building with immovable traits on MSVC and the [array integration test](../test/integration/array.cpp) warning-free with optimization on GCC 15 and 16.
+The [array adapter](../include/tao/pq/parameter_traits_array.hpp) uses a named concept for constant OIDs. Inlining the requirement into the variable template's lambda makes MSVC 19.44 select `oid::invalid` for typed arrays.
+
 Keep the array and COPY checks local to the operations that use them. Constrain forwarding members too, since checking a call does not generally instantiate its body.
 The [shared conformance checks](../test/utils/parameter_traits.hpp) verify that single-column wrappers preserve array and COPY support independently.
 The [parameter serialization test](../test/integration/parameter_serialization.cpp) exercises both writers with custom traits.

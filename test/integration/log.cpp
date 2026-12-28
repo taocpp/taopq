@@ -73,6 +73,7 @@ namespace
    {
       constexpr auto event = &tao::pq::log::connection_t::flush;
       std::vector< std::string > events;
+      // An always-throwing callable makes MSVC flag result dispatch as unreachable (C4702).
       bool fail = false;
       const auto call = [ & ] {
          if( fail ) {

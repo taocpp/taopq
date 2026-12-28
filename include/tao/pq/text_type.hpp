@@ -41,6 +41,7 @@ namespace tao::pq
             return { 0, "unterminated text buffer" };
          }
          // Only mutable buffers may have unused capacity after the terminator.
+         // Combining these conditions with && triggers MSVC 19.44's C4127.
          if constexpr( std::is_const_v< C > ) {
             if( end != value + N - 1 ) {
                return { 0, "embedded NUL in text" };
