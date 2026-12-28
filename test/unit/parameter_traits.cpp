@@ -6,6 +6,8 @@
 #include "utils/macros.hpp"
 
 #include <array>
+#include <chrono>
+#include <concepts>
 #include <cstddef>
 #include <limits>
 #include <memory_resource>
@@ -18,12 +20,31 @@
 #include <vector>
 
 #include <tao/pq/binary.hpp>
+#include <tao/pq/chrono.hpp>
+#include <tao/pq/internal/config.hpp>
+#include <tao/pq/internal/direct_parameter_traits.hpp>
 #include <tao/pq/internal/parameter_traits_helper.hpp>
 #include <tao/pq/is_array.hpp>
 #include <tao/pq/parameter_traits.hpp>
 #include <tao/pq/parameter_traits_array.hpp>
 #include <tao/pq/parameter_traits_optional.hpp>
 #include <tao/pq/result_traits.hpp>
+
+namespace
+{
+   struct custom_array : std::vector< int >
+   {};
+}  // namespace
+
+template<>
+inline constexpr bool tao::pq::is_array_parameter< custom_array > = true;
+
+template<>
+struct tao::pq::parameter_traits< custom_array > final
+   : tao::pq::parameter_traits< std::vector< int > >
+{
+   using parameter_traits< std::vector< int > >::parameter_traits;
+};
 
 namespace
 {
@@ -51,6 +72,53 @@ namespace
    }
 
    static_assert( check_buffer_copy() );
+
+   using tao::pq::internal::direct_parameter_traits;
+
+   static_assert( tao::pq::is_array_parameter< custom_array > );
+   static_assert( std::same_as< direct_parameter_traits< custom_array >, parameter_traits< custom_array > > );
+   static_assert( std::same_as< direct_parameter_traits< tao::pq::null_t >, parameter_traits< tao::pq::null_t > > );
+   static_assert( std::same_as< direct_parameter_traits< tao::pq::binary_parameter >, parameter_traits< tao::pq::binary_parameter > > );
+
+   template< typename T >
+   void check_direct_text( const T& value )
+   {
+      using direct = direct_parameter_traits< const T& >;
+      using traits = parameter_traits< T >;
+      static_assert( direct::template type< 0 >() == traits::template type< 0 >() );
+      static_assert( direct::template format< 0 >() == ( TAOPQ_USE_EXPLICIT_TEXT_LENGTHS ? 0x10000 : 0 ) );
+      const traits ordinary( value );
+      const direct bound( value );
+      const std::string_view expected( ordinary.template value< 0 >() );
+      TEST_ASSERT( expected == bound.template value< 0 >() );
+      TEST_ASSERT( bound.template length< 0 >() == ( TAOPQ_USE_EXPLICIT_TEXT_LENGTHS ? static_cast< int >( expected.size() ) : 0 ) );
+   }
+
+   void check_direct_parameters()
+   {
+      check_direct_text( true );
+      check_direct_text( false );
+      check_direct_text( 'q' );
+      TEST_THROWS( direct_parameter_traits< char >( '\0' ) );
+      TEST_THROWS( direct_parameter_traits< char >( '\x80' ) );
+      check_direct_text( oid::int4 );
+      check_direct_text( std::chrono::year{ 2026 } / 1 / 2 );
+      std::byte bytes[]{ std::byte{ 0 }, std::byte{ 255 } };
+      check_direct_text( std::span( bytes ) );
+      check_direct_text( std::span( std::as_const( bytes ) ) );
+      check_direct_text( tao::pq::binary_view{} );
+      check_direct_text( std::pmr::vector< std::byte >{ bytes[ 0 ], bytes[ 1 ] } );
+      check_direct_text( std::vector< int >{} );
+      const std::vector< std::string > strings{
+         "", "a,b", R"(c"d)"
+      };
+      check_direct_text( strings );
+      const auto stored = tao::pq::as_array( strings );
+      check_direct_text( stored );
+      const direct_parameter_traits< decltype( stored ) > bound( stored );
+      const parameter_traits< std::decay_t< decltype( stored ) > > ordinary( stored );
+      TEST_ASSERT( bound.value< 0 >() == ordinary.value< 0 >() );
+   }
 
    void check_null()
    {
@@ -98,6 +166,8 @@ namespace
       static_assert( check_leaf< T, oid::invalid, true >() );
       static_assert( std::is_nothrow_constructible_v< traits, T > );
 
+      check_direct_text( limits::min() );
+      check_direct_text( limits::max() );
       constexpr traits low( limits::min() );
       constexpr traits high( limits::max() );
       static_assert( result::from( low.template value< 0 >() ) == limits::min() );
@@ -120,6 +190,9 @@ namespace
       using limits = std::numeric_limits< T >;
       static_assert( check_leaf< T, oid::invalid, true >() );
       static_assert( !std::is_nothrow_constructible_v< parameter_traits< T >, T > );
+      for( const T value : { T{ 0 }, -T{ 0 }, T{ 1.5 }, limits::max(), limits::infinity(), -limits::infinity(), limits::quiet_NaN() } ) {
+         check_direct_text( value );
+      }
       check_plain_text( T{ 0 }, "0" );
       check_plain_text( -T{ 0 }, "-0" );
       check_plain_text( T{ 1.5 }, "1.5" );
@@ -383,6 +456,7 @@ namespace
 
 auto main() -> int
 {
+   check_direct_parameters();
    check_null();
    check_bool();
    check_char();

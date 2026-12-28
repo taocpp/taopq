@@ -9,13 +9,12 @@
 #include <memory>
 #include <optional>
 #include <tuple>
-#include <type_traits>
 #include <utility>
 
 #include <libpq-fe.h>
 
 #include <tao/pq/internal/callback_guard.hpp>
-#include <tao/pq/internal/config.hpp>
+#include <tao/pq/internal/direct_parameter_traits.hpp>
 #include <tao/pq/internal/gen.hpp>
 #include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/internal/parameter_traits_helper.hpp>
@@ -25,7 +24,6 @@
 #include <tao/pq/parameter_traits.hpp>
 #include <tao/pq/result.hpp>
 #include <tao/pq/statement_type.hpp>
-#include <tao/pq/text_type.hpp>
 
 namespace tao::pq
 {
@@ -36,40 +34,6 @@ namespace tao::pq
    namespace internal
    {
       class transaction_operation;
-
-      struct explicit_text_parameter
-         : char_pointer_helper
-      {
-      private:
-         const int m_length;
-
-         explicit explicit_text_parameter( const checked_text_parameter text ) noexcept
-            : char_pointer_helper( text.data ),
-              m_length( text.size )
-         {}
-
-      public:
-         template< text_type T >
-         explicit explicit_text_parameter( T&& input )
-            : explicit_text_parameter( check_text_parameter( input ) )
-         {}
-
-         template< std::size_t I >
-         [[nodiscard]] constexpr auto length() const noexcept -> int
-         {
-            return m_length;
-         }
-
-         template< std::size_t I >
-         [[nodiscard]] static constexpr auto format() noexcept -> int
-         {
-            // libpq uses the length for nonzero formats but sends only the low 16 bits (text).
-            return 0x10000;
-         }
-      };
-
-      template< typename T >
-      using direct_parameter_traits = std::conditional_t< TAOPQ_USE_EXPLICIT_TEXT_LENGTHS && text_type< T >, explicit_text_parameter, parameter_traits< std::decay_t< T > > >;
    }  // namespace internal
 
    class transaction_base

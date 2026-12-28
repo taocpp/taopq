@@ -27,7 +27,8 @@ The `log` test checks hexadecimal text and binary byte counts for ordinary and p
 
 Run `text_input` with [the test database configured](Development.md#build-and-test) and the libpq you intend to deploy.
 Configure with `cmake --preset dev -DTAOPQ_USE_EXPLICIT_TEXT_LENGTHS=ON`, build with `cmake --build --preset dev` and run `ctest --preset dev -R '^text_input$'`. Repeat with `OFF` for the default path.
-The test checks formats and lengths in both send callbacks. It binds the first four bytes of `12345` as an integer and expects `1234` for ordinary and prepared queries.
+The test checks formats and lengths in both send callbacks for strings, formatted scalars, hexadecimal bytea, chrono values, direct arrays and `as_array()`.
+It also checks an optional value in the same call and the fallback for a call containing an empty dynamic parameter list. It binds the first four bytes of `12345` as an integer and expects `1234` for ordinary and prepared queries.
 This detects both a scan to the terminator and binary interpretation of the text.
 
 ## Result conversions

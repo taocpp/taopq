@@ -9,6 +9,8 @@
 #include "utils/run.hpp"
 
 #include <array>
+#include <chrono>
+#include <cstddef>
 #include <format>
 #include <memory>
 #include <optional>
@@ -591,25 +593,38 @@ namespace
       // Ignoring the length gives 12345. Binary int4 would interpret the four ASCII bytes as an integer.
       constexpr auto view = "12345"sv.substr( 0, 4 );
       const auto sql = "SELECT $1::int4 = 1234 AND $2::text = 'abc' AND $3::text = 'xy' AND $4::text = 'z'"
-                       " AND $5::text = 'full' AND $6::text = '' AND $7::text = '' AND $8::text IS NULL AND $9::text = '1234'";
+                       " AND $5::text = 'full' AND $6::text = '' AND $7::text = '' AND $8::text IS NULL"
+                       " AND $9::bool AND $10::text = 'q' AND $11::int4 = -42 AND $12::oid = 23 AND $13::float8 = 1.5"
+                       " AND $14::bytea = decode('4100','hex') AND $15::date = DATE '2026-01-02'"
+                       " AND $16::oid[] = ARRAY[23,25]::oid[] AND $17::oid[] = $16 AND $18::text = '1234'";
+      const binary bytes{ std::byte{ 0x41 }, std::byte{ 0 } };
+      const auto day = std::chrono::year{ 2026 } / 1 / 2;
+      const std::vector< oid > oids{ oid::int4, oid::text };
+      const auto stored = as_array( oids );
+      bool explicit_lengths = TAOPQ_USE_EXPLICIT_TEXT_LENGTHS;
       const auto statement = conn.prepare( "text_lengths", sql );
       const auto logger = std::make_shared< tao::pq::log >();
       int calls = 0;
       const auto inspect = [ & ]( const int count, const char* const values[], const int lengths[], const int formats[] ) {
-         constexpr int sizes[] = { 4, 3, 2, 1, 4, 0, 0, 0 };
-         TEST_ASSERT( count == 9 );
-         for( int i = 0; i < 8; ++i ) {
-            TEST_ASSERT( formats[ i ] == ( TAOPQ_USE_EXPLICIT_TEXT_LENGTHS ? 0x10000 : 0 ) );
-            TEST_ASSERT( lengths[ i ] == ( TAOPQ_USE_EXPLICIT_TEXT_LENGTHS ? sizes[ i ] : 0 ) );
+         constexpr int sizes[] = { 4, 3, 2, 1, 4, 0, 0, 0, 4, 1, 3, 2, 3, 6, 10, 7, 7 };
+         TEST_ASSERT( count == 18 );
+         for( int i = 0; i < 17; ++i ) {
+            TEST_ASSERT( formats[ i ] == ( explicit_lengths ? 0x10000 : 0 ) );
+            TEST_ASSERT( lengths[ i ] == ( explicit_lengths ? sizes[ i ] : 0 ) );
          }
-         if constexpr( TAOPQ_USE_EXPLICIT_TEXT_LENGTHS ) {
+         if( explicit_lengths ) {
             TEST_ASSERT( values[ 0 ] == view.data() );
          }
          TEST_ASSERT( values[ 5 ] && values[ 6 ] && !values[ 7 ] );
-         TEST_ASSERT( formats[ 8 ] == 0 );
+         TEST_ASSERT( formats[ 17 ] == 0 && lengths[ 17 ] == 0 );
          ++calls;
       };
-      logger->connection.send_query.before = [ & ]( const auto&, const char*, int n, const Oid[], const auto* values, const int* lengths, const int* formats ) {
+      logger->connection.send_query.before = [ & ]( const auto&, const char*, int n, const Oid types[], const auto* values, const int* lengths, const int* formats ) {
+         TEST_ASSERT( types[ 11 ] == std::to_underlying( oid::oid ) );
+         TEST_ASSERT( types[ 13 ] == std::to_underlying( oid::bytea ) );
+         TEST_ASSERT( types[ 14 ] == std::to_underlying( oid::date ) );
+         TEST_ASSERT( types[ 15 ] == std::to_underlying( oid::oid_array ) );
+         TEST_ASSERT( types[ 16 ] == types[ 15 ] );
          inspect( n, values, lengths, formats );
       };
       logger->connection.send_query_prepared.before = [ & ]( const auto&, const char*, int n, const auto* values, const int* lengths, const int* formats ) {
@@ -619,14 +634,16 @@ namespace
       char buffer[ 8 ] = "xy";
       const char* pointer = "z";
       char* missing = nullptr;
-      const auto check = [ & ]( const auto& query ) {
-         const auto result = conn.execute( query, view, "abc"s, buffer, pointer, "full", view.substr( 0, 0 ), std::string_view{}, missing, std::optional{ view } );
+      const auto check = [ & ]( const auto& query, const auto&... extra ) {
+         const auto result = conn.execute( query, view, "abc"s, buffer, pointer, "full", view.substr( 0, 0 ), std::string_view{}, missing, true, 'q', -42, oid::int4, 1.5, bytes, day, oids, stored, std::optional{ view }, extra... );
          TEST_ASSERT( result.template as< bool >() );
       };
       check( sql );
       check( statement );
+      explicit_lengths = false;
+      check( sql, parameter< 1 >{} );
       conn.reset_log_handler();
-      TEST_ASSERT( calls == 2 );
+      TEST_ASSERT( calls == 3 );
    }
 
    void check_names( connection& conn )

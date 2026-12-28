@@ -227,7 +227,7 @@ namespace
       // Keep max_digits10 precision even when a shorter string would round trip.
       TEST_ASSERT( std::string_view( tao::pq::parameter_traits< double >( 0.1 ).value< 0 >() ) == "0.10000000000000001" );
       char buffer[ 4 ] = { 'x', 'x', 'x', 'x' };
-      tao::pq::internal::format_floating_point( buffer, 1.5 );
+      TEST_ASSERT( tao::pq::internal::format_floating_point( buffer, 1.5 ) == 3 );
       TEST_ASSERT( std::string_view( buffer, 3 ) == "1.5" );
       TEST_ASSERT( buffer[ 3 ] == '\0' );
       char too_small[ 3 ];

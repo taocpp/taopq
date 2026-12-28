@@ -177,6 +177,10 @@ namespace tao::pq
       {
          return internal::chrono_traits< T >::type;
       }
+
+   private:
+      friend struct internal::direct_parameter_selector;
+      using owned_text_traits = parameter_traits;
    };
 
    template< internal::chrono_type T >

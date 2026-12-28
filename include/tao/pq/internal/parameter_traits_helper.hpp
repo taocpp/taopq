@@ -182,17 +182,24 @@ namespace tao::pq::internal
       }
    };
 
+   template< integer_type T, std::size_t Size >
+   constexpr auto format_integer( char ( &buffer )[ Size ], const T v ) noexcept -> int
+   {
+      // Allow one more digit than digits10, a possible minus sign and the terminator.
+      static_assert( std::numeric_limits< T >::digits10 + 3 <= sizeof( buffer ) );
+      const auto [ ptr, ec ] = std::to_chars( std::begin( buffer ), std::end( buffer ) - 1, v );
+      assert( ec == std::errc() );
+      *ptr = '\0';
+      return static_cast< int >( ptr - buffer );
+   }
+
    struct to_chars_helper
       : buffer_helper<>
    {
       template< integer_type T >
       explicit constexpr to_chars_helper( const T v ) noexcept
       {
-         // Allow one more digit than digits10, a possible minus sign and the terminator.
-         static_assert( std::numeric_limits< T >::digits10 + 3 <= sizeof( m_buffer ) );
-         const auto [ ptr, ec ] = std::to_chars( std::begin( m_buffer ), std::end( m_buffer ) - 1, v );
-         assert( ec == std::errc() );
-         *ptr = '\0';
+         format_integer( m_buffer, v );
       }
    };
 

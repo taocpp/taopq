@@ -123,12 +123,17 @@ A temporary string passed directly to `execute()` or `bind()` is safe.
 
 ### Explicit text lengths
 
-With [`TAOPQ_USE_EXPLICIT_TEXT_LENGTHS`](Installation.md#explicit-text-lengths) enabled, `execute()` and `send()` reuse the validated byte count for top-level `std::string`, `std::string_view`, character pointers and bounded character arrays.
-This avoids a second scan in libpq and the copy of a string view. Keep the underlying bytes alive and unchanged through the call, including callbacks.
+With [`TAOPQ_USE_EXPLICIT_TEXT_LENGTHS`](Installation.md#explicit-text-lengths) enabled, `execute()` and `send()` pass the byte count of each top-level built-in text value to libpq, avoiding a scan for the terminator.
+
+- For `std::string`, `std::string_view`, character pointers and bounded character arrays, taoPQ reuses the validated byte count. It borrows a string view without copying it. Keep the underlying bytes alive and unchanged through the call, including callbacks.
+- For `bool`, `char`, integers, floating-point values and `oid`, taoPQ uses the length of the formatted value.
+- For chrono values, [hexadecimal bytea](Binary-Data.md#binary-parameters), direct arrays and [`as_array()`](#explicit-array-conversion), taoPQ uses the size of the complete encoded text. The option leaves the encoding work unchanged.
+
 [Zero-byte checks](#zero-bytes-in-text), size limits, SQL NULL handling and PostgreSQL type inference stay the same.
 
 Passing any dynamic parameter list disables this optimization for the whole call.
-Nested values such as optional and tuple elements still use the ordinary traits.
+Optional, tuple and aggregate members, conversion results and custom traits still use their ordinary binding rules.
+The `null` sentinel and [`binary_parameter`](Binary-Data.md#binary-wire-format) keep their original formats.
 The option leaves public `parameter_traits`, SQL text and COPY field serialization unchanged.
 
 taoPQ passes format `0x10000` to libpq and [logging callbacks](Logging.md#logging-query-parameters).

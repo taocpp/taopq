@@ -120,6 +120,7 @@ namespace tao::pq
          requires internal::array_range< R >;
 
       friend struct parameter_traits< array_parameter >;
+      friend struct internal::explicit_text_parameter< Type >;
 
       std::string m_text;
 
@@ -182,6 +183,10 @@ namespace tao::pq
       {
          return internal::array_parameter_oid< T >;
       }
+
+   private:
+      friend struct internal::direct_parameter_selector;
+      using owned_text_traits = parameter_traits;
    };
 
 }  // namespace tao::pq

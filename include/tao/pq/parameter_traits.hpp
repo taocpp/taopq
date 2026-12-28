@@ -37,14 +37,32 @@ namespace tao::pq
 
    namespace internal
    {
+      struct direct_parameter_selector;
+      template< oid Type >
+      struct explicit_text_parameter;
+
+      struct checked_text_parameter
+      {
+         const char* data;
+         int size;
+      };
+
+      [[nodiscard]] constexpr auto format_boolean( const bool v ) noexcept -> checked_text_parameter
+      {
+         return v ? checked_text_parameter{ "TRUE", 4 } : checked_text_parameter{ "FALSE", 5 };
+      }
+
       [[nodiscard]] auto encode_bytea( binary_view bytes ) -> std::string;
+
+      template< typename T >
+      concept floating_point_type = std::same_as< T, float > || std::same_as< T, double > || std::same_as< T, long double >;
 
       // Allow for the sign, decimal point, signed exponent and terminating zero.
       template< typename T >
       inline constexpr std::size_t floating_point_buffer_size = std::numeric_limits< T >::max_digits10 + 10;
 
       template< typename T >
-      void format_floating_point( std::span< char > buffer, T value );
+      auto format_floating_point( std::span< char > buffer, T value ) -> int;
 
       template< typename T >
       concept character_pointer = std::same_as< T, const char* > || std::same_as< T, char* >;
@@ -192,7 +210,7 @@ namespace tao::pq
       static constexpr bool self_contained = true;
 
       explicit parameter_traits( const bool v ) noexcept
-         : internal::char_pointer_helper( v ? "TRUE" : "FALSE" )
+         : internal::char_pointer_helper( internal::format_boolean( v ).data )
       {}
 
       template< std::size_t I >
@@ -261,8 +279,7 @@ namespace tao::pq
       }
    };
 
-   template< typename T >
-      requires( std::same_as< T, float > || std::same_as< T, double > || std::same_as< T, long double > )
+   template< internal::floating_point_type T >
    struct parameter_traits< T >
       : internal::buffer_helper< internal::floating_point_buffer_size< T > >
    {
@@ -274,12 +291,6 @@ namespace tao::pq
 
    namespace internal
    {
-      struct checked_text_parameter
-      {
-         const char* data;
-         int size;
-      };
-
       template< text_type T >
       [[nodiscard]] constexpr auto check_text_parameter( T& value ) -> checked_text_parameter
       {
@@ -450,17 +461,11 @@ namespace tao::pq
 
    template< std::size_t Extent >
    struct parameter_traits< std::span< const std::byte, Extent > >
+      : internal::owned_text_helper
    {
-   private:
-      std::string m_v;
-
-   public:
       explicit parameter_traits( const std::span< const std::byte, Extent > v )
-         : m_v( internal::encode_bytea( v ) )
+         : internal::owned_text_helper( internal::encode_bytea( v ) )
       {}
-
-      static constexpr std::size_t columns = 1;
-      static constexpr bool self_contained = true;
 
       template< std::size_t I >
       [[nodiscard]] static constexpr auto type() noexcept -> oid
@@ -469,29 +474,11 @@ namespace tao::pq
       }
 
       template< std::size_t I >
-      [[nodiscard]] auto value() const noexcept -> const char*
-      {
-         return m_v.c_str();
-      }
-
-      template< std::size_t I >
-      [[nodiscard]] static constexpr auto length() noexcept -> int
-      {
-         return 0;
-      }
-
-      template< std::size_t I >
-      [[nodiscard]] static constexpr auto format() noexcept -> int
-      {
-         return 0;
-      }
-
-      template< std::size_t I >
       void element( std::string& data ) const
       {
          // Array and COPY input each consume one level of backslash escaping.
          data += '\\';
-         data += m_v;
+         data += m_text;
       }
 
       template< std::size_t I >
@@ -499,6 +486,10 @@ namespace tao::pq
       {
          element< I >( data );
       }
+
+   private:
+      friend struct internal::direct_parameter_selector;
+      using owned_text_traits = parameter_traits;
    };
 
    template< std::size_t Extent >
@@ -506,6 +497,10 @@ namespace tao::pq
       : parameter_traits< std::span< const std::byte, Extent > >
    {
       using parameter_traits< std::span< const std::byte, Extent > >::parameter_traits;
+
+   private:
+      friend struct internal::direct_parameter_selector;
+      using owned_text_traits = parameter_traits;
    };
 
    template< typename Allocator >
@@ -516,6 +511,10 @@ namespace tao::pq
       explicit parameter_traits( const std::vector< std::byte, Allocator >& v )
          : parameter_traits< binary_view >( binary_view( v.data(), v.size() ) )
       {}
+
+   private:
+      friend struct internal::direct_parameter_selector;
+      using owned_text_traits = parameter_traits;
    };
 
    namespace internal

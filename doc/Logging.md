@@ -119,7 +119,7 @@ For a non-null value, `formats[i] == 0` indicates a zero-terminated text string.
 By default this includes [string parameters](Parameter-Type-Conversion.md#string-parameters) supplied as character arrays, `char*`, `const char*`, `std::string` or `std::string_view`.
 [Byte vectors and spans](Binary-Data.md#binary-parameters) also use text format. Their values contain the complete hexadecimal representation, including the `\x` prefix.
 
-With [explicit text lengths](Parameter-Type-Conversion.md#explicit-text-lengths) enabled, both callbacks receive the actual libpq format `0x10000` for direct string parameters.
+With [explicit text lengths](Parameter-Type-Conversion.md#explicit-text-lengths) enabled, both callbacks receive the actual libpq format `0x10000` for top-level built-in text values, including formatted scalars, chrono values, hexadecimal bytea and array literals.
 Read exactly `lengths[i]` bytes as text. The buffer may have no terminator. Format zero can still occur in the same call.
 
 [`binary_parameter`](Binary-Data.md#binary-wire-format) and custom binary-format values use `formats[i] == 1`.

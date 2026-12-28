@@ -56,7 +56,7 @@ namespace tao::pq::internal
    }
 
    template< typename T >
-   void format_floating_point( const std::span< char > buffer, const T value )
+   auto format_floating_point( const std::span< char > buffer, const T value ) -> int
    {
       if( buffer.empty() ) {
          throw error( "empty floating-point parameter buffer" );
@@ -67,11 +67,11 @@ namespace tao::pq::internal
          }
          text.copy( buffer.data(), text.size() );
          buffer[ text.size() ] = '\0';
+         return static_cast< int >( text.size() );
       };
 
       if( !std::isfinite( value ) ) {
-         store( std::isnan( value ) ? "NAN" : ( value < 0 ? "-INF" : "INF" ) );
-         return;
+         return store( std::isnan( value ) ? "NAN" : ( value < 0 ? "-INF" : "INF" ) );
       }
 
       constexpr auto precision = std::numeric_limits< T >::max_digits10;
@@ -89,6 +89,7 @@ namespace tao::pq::internal
             throw error( "floating-point formatting failed" );
          }
          *ptr = '\0';
+         return static_cast< int >( ptr - first );
       }
       else {
          std::ostringstream stream;
@@ -97,13 +98,13 @@ namespace tao::pq::internal
          if( !( stream << value ) ) {
             throw error( "floating-point formatting failed" );
          }
-         store( stream.str() );
+         return store( stream.str() );
       }
    }
 
-   template void format_floating_point( std::span< char >, float );
-   template void format_floating_point( std::span< char >, double );
-   template void format_floating_point( std::span< char >, long double );
+   template int format_floating_point( std::span< char >, float );
+   template int format_floating_point( std::span< char >, double );
+   template int format_floating_point( std::span< char >, long double );
 
    void array_append( std::string& buffer, const std::string_view data )
    {

@@ -30,6 +30,7 @@ const auto result = conn->execute( id, tao::pq::to_binary_view( input ) ).as< ta
 ```
 
 The parameter traits read the input during conversion and own a NUL-terminated hexadecimal string.
+With [explicit text lengths](Parameter-Type-Conversion.md#explicit-text-lengths) enabled, direct binding supplies the encoded byte count to libpq, including the `\x` prefix and excluding the terminator.
 The three bytes in this example become `\x610062`. Conversion can allocate and uses two characters per byte plus the two-character prefix.
 Keep the input valid and unchanged through conversion. [Dynamic parameters](Statement.md#dynamic-parameters) retain the encoded value at binding time.
 
