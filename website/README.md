@@ -1,0 +1,37 @@
+# Local taoPQ website
+
+Use Node.js with npm and Python 3.8 or newer (`python3`).
+From the repository root, install the locked dependencies and run the checks.
+
+```sh
+cd website
+npm ci
+npm run check
+```
+
+The check runs the [manual checks](../doc/Development.md#checking-documentation),
+builds the site and verifies the rendered pages, local links, heading anchors,
+linked assets and code blocks. It does not fetch external links.
+
+## Preview
+
+From `website/`, run one of these commands and open the local URL it prints.
+
+- `npm run dev` watches existing chapters, the homepage and the README query.
+- `npm run preview` serves the last successful build. Run `npm run build` to
+  rebuild without running the checks.
+
+Both servers use the loopback interface and the `/taopq/` base path.
+
+## Editing
+
+Edit the manual in [doc/](../doc/). The [homepage](index.md) includes the
+tutorial excerpt from the [project README](../README.md).
+The sidebar groups chapters by task. When adding, renaming or removing a
+chapter, update [navigation.mjs](navigation.mjs) and the
+[manual index](../doc/TOC.md), then restart the development server.
+Every chapter must appear exactly once in the sidebar.
+
+The build regenerates `content/` and `.vitepress/dist/`. Keep both directories
+free of hand-written files. Repository links open GitHub's main branch,
+so local changes to examples and headers only appear there after a push.

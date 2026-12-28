@@ -1,0 +1,13 @@
+{
+  "devDependencies": {
+    "vite": "5.4.21",
+    "vitepress": "1.6.4"
+  },
+  "private": true,
+  "scripts": {
+    "dev": "vitepress dev --host 127.0.0.1",
+    "build": "vitepress build",
+    "preview": "vite preview --host 127.0.0.1 --base /taopq/ --outDir .vitepress/dist",
+    "check": "python3 ../test/check_docs.py && npm run build && python3 check.py"
+  }
+}
