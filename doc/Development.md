@@ -324,10 +324,12 @@ The [parameter serialization test](../test/integration/parameter_serialization.c
 It also copies and moves dynamic lists and verifies the captured values after the original inputs and source list are destroyed.
 
 The [parameter type test](../test/unit/parameter_type.cpp) instantiates both SQL and both COPY paths with immovable traits.
-It passes 257 separate scalars to SQL and both COPY writers on every toolchain, and adds a dynamic list in a second SQL call.
-It also checks the SQL, dynamic binding and COPY constraints for a tuple passed as an lvalue and as an rvalue.
+It passes separate scalars to SQL and both COPY writers, and adds a dynamic list in a second SQL call.
+It checks the SQL, dynamic binding and COPY constraints for a tuple passed as an lvalue and as an rvalue.
+On every toolchain, it also expands two arguments into 257 columns for direct SQL and both COPY writers.
 
-The tuple normally contains 257 elements. The test uses 256 elements for Clang 16 with libstdc++ 13 and for Clang 17–20 with any version of libstdc++.
+The tuple and the separate argument pack normally contain 257 elements each. Both use 256 for Clang 16 with libstdc++ 13 and for Clang 17–20 with any version of libstdc++.
+Direct SQL and COPY binding call `std::tie()`, so separate arguments also instantiate a tuple of that width.
 With libstdc++ 13–16, the affected combinations exceed Clang's default nesting limit in a fold expression when instantiating the 257-element `std::tuple` alone.
 Clang 21 raised the default limit from 256 to 2048. To reproduce the old limit on newer Clang versions, compile with `-fbracket-depth=256`.
 Remove the workaround once the minimum supported Clang version reaches 21.

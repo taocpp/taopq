@@ -3,6 +3,9 @@
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <winsock2.h>
 #else
 #include <unistd.h>
@@ -953,7 +956,10 @@ namespace
       c.reset();
       TEST_ASSERT( !checkout.expired() && pool.statistics().borrowed == 1 );
       {
-         const auto failure = checkout.lock()->take_notification_exception();
+         c = checkout.lock();
+         TEST_ASSERT( c );
+         const auto failure = c->take_notification_exception();
+         c.reset();
          TEST_ASSERT( failure && !checkout.expired() );
          try {
             std::rethrow_exception( failure );

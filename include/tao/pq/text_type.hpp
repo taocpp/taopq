@@ -41,8 +41,10 @@ namespace tao::pq
             return { 0, "unterminated text buffer" };
          }
          // Only mutable buffers may have unused capacity after the terminator.
-         if( std::is_const_v< C > && end != value + N - 1 ) {
-            return { 0, "embedded NUL in text" };
+         if constexpr( std::is_const_v< C > ) {
+            if( end != value + N - 1 ) {
+               return { 0, "embedded NUL in text" };
+            }
          }
          return { static_cast< std::size_t >( end - value ), nullptr };
       }

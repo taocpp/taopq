@@ -173,11 +173,11 @@ namespace
    using int_traits = parameter_traits< std::optional< int > >;
    static_assert( !std::is_constructible_v< int_traits, double > );
    static_assert( !std::is_constructible_v< int_traits, std::optional< double > > );
-   constexpr std::optional< int > value = 42;
-   constexpr int_traits present( value );
-   constexpr int_traits absent( std::nullopt );
-   static_assert( std::string_view( present.value< 0 >() ) == "42" );
-   static_assert( absent.value< 0 >() == nullptr );
+   constexpr std::optional< int > int_input = 42;
+   constexpr int_traits present_int( int_input );
+   constexpr int_traits absent_int( std::nullopt );
+   static_assert( std::string_view( present_int.value< 0 >() ) == "42" );
+   static_assert( absent_int.value< 0 >() == nullptr );
 }  // namespace
 
 auto main() -> int

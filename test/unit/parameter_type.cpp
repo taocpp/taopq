@@ -595,10 +595,11 @@ namespace
     defined( _GLIBCXX_RELEASE ) && \
     ( ( __clang_major__ >= 17 ) || ( _GLIBCXX_RELEASE == 13 ) )
    // clang-format on
-   static_assert( check_wide_tuple( std::make_index_sequence< 256 >() ) );
+   using wide_indices = std::make_index_sequence< 256 >;
 #else
-   static_assert( check_wide_tuple( std::make_index_sequence< 257 >() ) );
+   using wide_indices = std::make_index_sequence< 257 >;
 #endif
+   static_assert( check_wide_tuple( wide_indices{} ) );
 
    template< std::size_t... Is >
    void check_wide_arguments( tao::pq::connection& c,
@@ -607,7 +608,7 @@ namespace
                               tao::pq::nonblocking_table_writer& async_writer,
                               std::index_sequence< Is... > )
    {
-      // Instantiate the call bodies with more than 256 separate arguments.
+      // Direct SQL and COPY both form a tuple of references with std::tie().
       const auto sql = "SELECT " + tao::pq::placeholders( sizeof...( Is ) );
       const tao::pq::parameter<> empty;
       c.execute( sql, Is... );
@@ -655,9 +656,10 @@ namespace
       async_writer.insert( optional_value{ 1 }, pair, rvalue{ std::in_place } );
 
       // Two arguments expand to 257 fields, exceeding Clang 16's default fold limit.
+      c.execute( "SELECT " + tao::pq::placeholders( 257 ), wide_parameter< 256 >{}, 42 );
       writer.insert( wide_parameter< 256 >{}, 42 );
       async_writer.insert( wide_parameter< 256 >{}, 42 );
-      check_wide_arguments( c, tr, writer, async_writer, std::make_index_sequence< 257 >() );
+      check_wide_arguments( c, tr, writer, async_writer, wide_indices{} );
 
       // Mixing in a list must bind even a temporary through a const reference.
       const tao::pq::parameter<> params( optional_value{ 1 }, pair );

@@ -294,9 +294,9 @@ namespace
       static_assert( !parameter_type< Reference< const char[] > > );
       static_assert( !parameter_type< Reference< volatile char[ 4 ] > > );
       const char valid[] = "NULL";
-      static_assert( std::same_as< decltype( tao::pq::to_taopq( Reference{ valid } ) ), const char* > );
-      static_assert( !noexcept( tao::pq::to_taopq( Reference{ valid } ) ) );
-      check_encoding( Reference{ valid }, literal_null, R"("NULL")" );
+      static_assert( std::same_as< decltype( tao::pq::to_taopq( Reference< decltype( valid ) >{ valid } ) ), const char* > );
+      static_assert( !noexcept( tao::pq::to_taopq( Reference< decltype( valid ) >{ valid } ) ) );
+      check_encoding( Reference< decltype( valid ) >{ valid }, literal_null, R"("NULL")" );
 
       using buffer = Reference< char[ 8 ] >;
       static_assert( std::same_as< typename parameter_traits< buffer >::result_t, char* > );
@@ -306,8 +306,8 @@ namespace
       check_encoding( buffer{ value }, literal_null, R"("NULL")" );
       check_invalid_text( Reference< const char[ 8 ] >{ value } );
       const char* missing = nullptr;
-      static_assert( noexcept( tao::pq::to_taopq( Reference{ missing } ) ) );
-      check_encoding( Reference{ missing }, untyped_null, "NULL" );
+      static_assert( noexcept( tao::pq::to_taopq( Reference< decltype( missing ) >{ missing } ) ) );
+      check_encoding( Reference< decltype( missing ) >{ missing }, untyped_null, "NULL" );
    }
 
    template< template< typename > typename Reference >
