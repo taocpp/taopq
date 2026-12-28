@@ -704,11 +704,16 @@ struct tao::pq::result_traits< example::reference_ownership >
 template<>
 inline constexpr int tao::pq::result_traits_self_contained< example::integer_override > = 1;
 
-template<>
-inline const std::size_t tao::pq::result_traits_size< example::size_override > = example::runtime_value( 1U );
+namespace tao::pq
+{
+   // MSVC 14.44 and 14.52 emit unresolved global references (LNK2001) for
+   // qualified inline specializations with dynamic initialization.
+   template<>
+   const std::size_t result_traits_size< example::size_override > = example::runtime_value( 1U );
 
-template<>
-inline const bool tao::pq::result_traits_self_contained< example::ownership_override > = example::runtime_value( true );
+   template<>
+   const bool result_traits_self_contained< example::ownership_override > = example::runtime_value( true );
+}  // namespace tao::pq
 
 using characters = std::vector< char >;
 
