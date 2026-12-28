@@ -66,7 +66,8 @@ namespace
    // Require constant evaluation so invalid names fail substitution.
    template< const auto& Name, std::size_t Size = sizeof( Name ) - 1 >
    concept valid_literal = requires {
-      typename std::integral_constant< std::size_t, operator""_prepared( Name, Size ).name().size() >;
+      // MSVC 19.44 fails to find the unqualified literal operator in this requirement (C2607).
+      typename std::integral_constant< std::size_t, tao::pq::literals::operator""_prepared( Name, Size ).name().size() >;
    };
 
    constexpr char valid[] = "lookup";
