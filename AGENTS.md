@@ -192,8 +192,11 @@ order with evidence of the costs and benefits.
   and standard library support, build-time and runtime libpq versions and
   server capabilities. Avoid assumptions about representation or locale.
 - Prefer feature-test macros or checks for the exact capability used.
-  Isolate workarounds, name the affected configurations and state when
-  the workaround can be removed. Remove obsolete workarounds.
+  Isolate workarounds. Add a brief comment at the workaround explaining
+  which toolchains are affected, what fails with the natural implementation
+  and when the workaround can be removed, if known. Include a diagnostic
+  identifier or upstream issue reference when useful. Apply this to tests
+  and build scripts too. Remove obsolete workarounds.
 
 ## Performance
 
