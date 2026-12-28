@@ -5,18 +5,26 @@ import { sections } from '../navigation.mjs'
 prepare()
 
 const repo = 'https://github.com/taocpp/taopq'
+const base = '/taopq/'
+const hostname = 'https://taocpp.github.io' + base
 const manual = { text: 'Manual', link: '/dev/TOC' }
 const api = { text: 'API reference', link: '/dev/API' }
 
 export default defineConfig({
   title: 'taoPQ',
   description: 'PostgreSQL for modern C++',
-  base: '/taopq/',
+  base,
   srcDir: 'content',
   vite: {
     plugins: [{ name: 'manual-sources', configureServer: watchSources }]
   },
-  head: [['meta', { name: 'robots', content: 'noindex' }]],
+  head: [['link', { rel: 'icon', href: base + 'favicon.svg', type: 'image/svg+xml' }]],
+  sitemap: { hostname },
+  transformHead({ page }) {
+    if (page === '404.md') return [['meta', { name: 'robots', content: 'noindex' }]]
+    const path = page === 'index.md' ? '' : page.replace(/\.md$/, '.html')
+    return [['link', { rel: 'canonical', href: hostname + path }]]
+  },
   markdown: {
     config(md) {
       // Rewrite repository links without changing Markdown inside code samples.

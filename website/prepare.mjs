@@ -1,5 +1,5 @@
 import { deepStrictEqual } from 'node:assert'
-import { mkdirSync, readdirSync, readFileSync, unlinkSync, watch, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, unlinkSync, watch, writeFileSync } from 'node:fs'
 import { sections } from './navigation.mjs'
 
 const read = path => readFileSync(path, 'utf8').replaceAll('\r\n', '\n')
@@ -29,6 +29,8 @@ export function prepare() {
     'Include each manual page exactly once in navigation.mjs')
 
   mkdirSync('content/dev', { recursive: true })
+  mkdirSync('content/public', { recursive: true })
+  copyFileSync('favicon.svg', 'content/public/favicon.svg')
   for (const file of chapters('content/dev')) {
     if (!files.includes(file)) unlinkSync('content/dev/' + file)
   }

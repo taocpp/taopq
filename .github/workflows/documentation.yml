@@ -1,6 +1,6 @@
 name: Documentation
 
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 
 permissions:
   contents: read
@@ -8,7 +8,48 @@ permissions:
 jobs:
   manual:
     runs-on: ubuntu-24.04
+    outputs:
+      upload: ${{ steps.upload.outcome }}
     steps:
-      - uses: actions/checkout@v5
-      - name: Check links, navigation and tested excerpts
-        run: python3 test/check_docs.py
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - name: Install website dependencies
+        working-directory: website
+        run: npm ci
+      - name: Check the manual, build the website and verify the rendered pages
+        working-directory: website
+        run: npm run check
+      - name: Upload the checked website for GitHub Pages
+        id: upload
+        if: >-
+          github.repository == 'taocpp/taopq' &&
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+          vars.TAOPQ_PUBLISH_PAGES == 'true'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: website/.vitepress/dist
+
+  deploy:
+    needs: manual
+    if: needs.manual.outputs.upload == 'success'
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

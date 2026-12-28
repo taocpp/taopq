@@ -5,10 +5,12 @@ import sys
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "website/.vitepress/dist"
 BASE = "/taopq/"
+ORIGIN = "https://taocpp.github.io"
 
 
 class Page(HTMLParser):
@@ -16,6 +18,8 @@ class Page(HTMLParser):
         super().__init__()
         self.anchors = set()
         self.links = []
+        self.canonicals = []
+        self.noindex = False
         self.blocks = []
         self.in_block = False
         self.feed(path.read_text(encoding="utf-8"))
@@ -23,6 +27,10 @@ class Page(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         values = dict(attrs)
+        if tag == "link" and values.get("rel") == "canonical":
+            self.canonicals.append(values.get("href"))
+        if tag == "meta" and values.get("name") == "robots" and "noindex" in values.get("content", ""):
+            self.noindex = True
         if "id" in values:
             self.anchors.add(values["id"])
         if tag == "a" and "name" in values:
@@ -55,8 +63,21 @@ def check():
     for path in sorted(pages.keys() - expected):
         errors.append(f"Unexpected page {path}")
 
+    sitemap = ElementTree.parse(DIST / "sitemap.xml")
+    locations = [loc.text or "" for loc in sitemap.findall("{*}url/{*}loc")]
+    expected_urls = [ORIGIN + BASE] + [ORIGIN + path for path in sources]
+    if sorted(locations) != sorted(expected_urls):
+        errors.append("Sitemap must list the homepage and every manual chapter exactly once")
+
     links = blocks = 0
     for path, page in pages.items():
+        is_error = path == BASE + "404.html"
+        canonical = ORIGIN + (BASE if path == BASE + "index.html" else path)
+        if page.canonicals != ([] if is_error else [canonical]):
+            errors.append(f"{path}: unexpected canonical links {page.canonicals}")
+        if page.noindex != is_error:
+            errors.append(f"{path}: only the 404 page should have noindex")
+
         for href in page.links:
             target = urlsplit(urljoin(path, href))
             if target.scheme or target.netloc:

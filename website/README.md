@@ -35,3 +35,30 @@ Every chapter must appear exactly once in the sidebar.
 The build regenerates `content/` and `.vitepress/dist/`. Keep both directories
 free of hand-written files. Repository links open GitHub's main branch,
 so local changes to examples and headers only appear there after a push.
+
+## GitHub Pages
+
+The [Documentation workflow](../.github/workflows/documentation.yml) runs
+`npm ci` and `npm run check` on pushes, pull requests and manual runs.
+The rendered checks include canonical URLs, the sitemap and indexing directives.
+The production build targets `https://taocpp.github.io/taopq/`. The homepage
+and development manual are indexable. The 404 page is excluded.
+
+**Publication is disabled by default.** Local commands never deploy.
+To enable publication after the workflow is on the default branch of
+`taocpp/taopq`:
+
+1. Under **Settings → Pages → Build and deployment**, select **GitHub Actions**
+   as the source.
+2. Under **Settings → Environments**, restrict the `github-pages` environment
+   to deployments from the `main` branch.
+3. Under **Settings → Secrets and variables → Actions → Variables**, set the
+   repository variable `TAOPQ_PUBLISH_PAGES` to `true`.
+4. Under **Actions → Documentation**, run the workflow on `main` or wait for
+   the next push to `main`. Confirm that the deployment URL opens the homepage,
+   a chapter loads directly and search finds `connection_pool`.
+
+Only successful checks on a push or manual run on `main` in the upstream
+repository can upload the site. The deployment job publishes that exact
+artifact. Pull requests never deploy. Remove the variable to stop future
+uploads. This leaves the current site online.
