@@ -119,11 +119,14 @@ namespace tao::pq
 
          void rollback( const std::size_t columns, const std::size_t bindings ) noexcept
          {
-            types.resize( columns );
-            values.resize( columns );
-            lengths.resize( columns );
-            formats.resize( columns );
-            owners.resize( bindings );
+            const auto truncate = []( auto& array, const std::size_t size ) {
+               array.erase( array.begin() + static_cast< std::ptrdiff_t >( size ), array.end() );
+            };
+            truncate( types, columns );
+            truncate( values, columns );
+            truncate( lengths, columns );
+            truncate( formats, columns );
+            truncate( owners, bindings );
          }
 
          [[nodiscard]] auto size() const noexcept -> std::size_t
@@ -326,6 +329,8 @@ namespace tao::pq
       {}
 
       parameter( parameter&& ) noexcept = default;
+
+      ~parameter() = default;
 
       auto operator=( const parameter& p ) -> parameter&
       {
