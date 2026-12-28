@@ -74,6 +74,7 @@ namespace
       rejected( [ & ] { return c.make_cancel_handle(); } );
       rejected( [ & ] { return c.prepare( "nested", "SELECT 1" ); } );
       rejected( [ & ] { return c.describe( "nested" ); } );
+      rejected( [ & ] { return c.describe_start( "nested" ); } );
       rejected( [ & ] { c.deallocate( "nested" ); } );
       rejected( [ & ] { c.enter_pipeline_mode(); } );
       rejected( [ & ] { c.exit_pipeline_mode(); } );
@@ -81,6 +82,7 @@ namespace
       rejected( [ & ] { c.pipeline_sync(); } );
       rejected( [ & ] { return c.transaction(); } );
       rejected( [ & ] { return c.direct(); } );
+      rejected( [ & ] { return c.execute( "SELECT 1" ); } );
    }
 
    void check_polling( connection& c, connection& other )

@@ -4,6 +4,7 @@
 
 #include "utils/attempt.hpp"
 #include "utils/connection_parameters.hpp"
+#include "utils/expect.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
 
@@ -345,6 +346,26 @@ namespace
       }
    }
 
+   void check_execute_allocation( tao::pq::connection_pool& pool )
+   {
+      const auto log = std::make_shared< tao::pq::log >();
+      // Exclude checkout and result ownership from the submission budget.
+      log->connection_pool.borrow = []( const auto&, const auto& ) { allocations_before_failure = 0; };
+      log->connection.send_query.before = []( const auto&... ) {
+         const auto remaining = std::exchange( allocations_before_failure, -1 );
+         TEST_ASSERT( remaining == 0 );
+      };
+      pool.set_log_handler( log );
+      TEST_ASSERT( pool.execute( "SELECT $1::int", 42 ).as< int >() == 42 );
+      pool.reset_log_handler();
+
+      const auto c = pool.connection();
+      c->set_log_handler( log );
+      allocations_before_failure = 0;
+      TEST_ASSERT( c->execute( "SELECT $1::int", 42 ).as< int >() == 42 );
+      c->reset_log_handler();
+   }
+
    void check_result_allocation( tao::pq::connection& c )
    {
       // Copying this column name to prepare a diagnostic would allocate.
@@ -354,11 +375,6 @@ namespace
       allocations_before_failure = -1;
       TEST_ASSERT( value == 42 );
 
-      const auto pl = c.pipeline();
-      pl->send( "SELECT 1" );
-      pl->send( "SELECT 2" );
-      pl->sync();
-
       // The next allocation after the separator establishes shared result ownership.
       const auto log = std::make_shared< tao::pq::log >();
       log->connection.get_result.result = []( const auto&, const PGresult* result ) {
@@ -366,6 +382,15 @@ namespace
             allocations_before_failure = 0;
          }
       };
+      c.set_log_handler( log );
+      tao::pq::internal::expect< std::bad_alloc >( [ & ] { c.execute( "SELECT 1" ); } );
+      c.reset_log_handler();
+      TEST_ASSERT( c.execute( "SELECT 2" ).as< int >() == 2 );
+
+      const auto pl = c.pipeline();
+      pl->send( "SELECT 1" );
+      pl->send( "SELECT 2" );
+      pl->sync();
       c.set_log_handler( log );
       try {
          (void)pl->get_result();
@@ -601,6 +626,7 @@ try {
    TEST_ASSERT( pool->snapshot().idle_created_at.size() == 1 );
    check_notice_allocation( *pool->connection() );
    check_parameter_allocation( *pool->connection() );
+   check_execute_allocation( *pool );
    check_result_allocation( *pool->connection() );
    check_pipeline_allocation( *pool->connection() );
    check_transaction_allocation( *pool->connection() );

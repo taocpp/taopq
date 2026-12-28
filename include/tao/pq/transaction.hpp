@@ -68,6 +68,7 @@ namespace tao::pq
 
       static void check_root( const pq::connection& c );
       static void check_start( const pq::connection& c, transaction_status expected );
+      [[nodiscard]] static auto make_local_direct( pq::connection& c ) -> transaction;
       [[nodiscard]] static auto make_direct( const std::shared_ptr< pq::connection >& c ) -> std::shared_ptr< transaction >;
       [[nodiscard]] static auto make_top_level( const std::shared_ptr< pq::connection >& c, isolation_level il, access_mode am, std::string& statement ) -> std::shared_ptr< transaction >;
       [[nodiscard]] auto make_child( std::string& statement ) -> std::shared_ptr< transaction >;

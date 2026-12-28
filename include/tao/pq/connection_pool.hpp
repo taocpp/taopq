@@ -30,6 +30,7 @@
 #include <tao/pq/session_reset.hpp>
 #include <tao/pq/statement_type.hpp>
 #include <tao/pq/text_type.hpp>
+#include <tao/pq/transaction.hpp>
 #include <tao/pq/transaction_retry_options.hpp>
 
 namespace tao::pq
@@ -212,7 +213,7 @@ namespace tao::pq
       auto execute( S&& statement, As&&... as ) -> result
       {
          const internal::checked_statement checked( statement );
-         return connection()->direct()->execute_impl( checked.get(), std::forward< As >( as )... );
+         return pq::transaction::make_local_direct( *connection() ).execute_impl( checked.get(), std::forward< As >( as )... );
       }
    };
 

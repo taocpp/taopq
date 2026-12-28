@@ -284,7 +284,8 @@ See [Retry decisions](Error-Handling.md#retry-decisions) for application-specifi
 ## Statement Execution
 
 Both `execute()` and `send()` accept SQL strings or [prepared identifiers](Statement.md#prepared-statements). This also applies to `send()` on a pipeline. All three follow the same [parameter count rules](Statement.md#positional-parameters).
-Executing a statement on a connection object directly creates an implicit direct transaction and forwards the execution to that temporary transaction.
+On a connection or pool, `execute()` uses a temporary [direct transaction](#direct-transactions) for the duration of the call.
+It releases the transaction’s claim on the connection when the call returns or throws.
 See [statement execution](Statement.md#execute) for parameter requirements.
 
 Use `send()` followed by `get_result()` or [`try_get_result()`](#nonblocking-result-retrieval) to submit a statement and retrieve its result in separate calls. Outside pipeline mode, consume the result before sending the next statement on that connection.

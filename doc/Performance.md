@@ -11,6 +11,10 @@ For concurrent work, [borrow separate connections](Connection-Pool.md#borrowing-
 By default, reusing a valid idle connection needs no round trip and preserves [session state](Connection-Pool.md#session-state).
 If borrowers need a clean session, include the cost of [reset and reinitialization](Connection-Pool.md#resetting-sessions-on-checkout) in your measurements.
 
+For a single statement, call [`execute()`](Statement.md#execute) on the connection or pool.
+The temporary [direct transaction](Transaction.md#direct-transactions) requires no heap allocation.
+Pool checkout and return, SQL and parameter conversion, and result ownership can still allocate.
+
 ## Use Prepared Statements
 
 When a statement is executed repeatedly with different parameters, [prepared statements](Statement.md#prepared-statements) can reduce repeated work. Measure the cost of preparation over the lifetime of a session.

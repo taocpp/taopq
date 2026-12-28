@@ -143,6 +143,13 @@ namespace tao::pq
       }
    }
 
+   auto transaction::make_local_direct( pq::connection& c ) -> transaction
+   {
+      // Synchronous execute() never exposes the transaction or calls shared_from_this() on it.
+      check_root( c );
+      return transaction( private_key(), c.shared_from_this(), kind::direct, nullptr, nullptr );
+   }
+
    auto transaction::make_direct( const std::shared_ptr< pq::connection >& c ) -> std::shared_ptr< transaction >
    {
       return std::make_shared< transaction >( private_key(), c, kind::direct, nullptr, nullptr );

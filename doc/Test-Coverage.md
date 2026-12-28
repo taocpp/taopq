@@ -8,7 +8,9 @@ Use [Build and test](Development.md#build-and-test) to configure the database an
 
 The `pool_allocation` integration test injects allocation failures while opening, returning and inspecting real pooled connections. It uses the same dedicated database as the other integration tests.
 It checks that failed additions and copy assignments preserve existing connection parameters and that failed structured connection attempts release pool reservations.
-It also fails allocations during construction of direct transactions, top-level transactions and savepoints up to the send callback. A failed allocation must send no SQL and leave the connection idle or the parent transaction usable.
+For `execute()` with a SQL literal and an integer parameter, it blocks allocation until the send callback, starting after checkout for the pool overload.
+It checks that the connection remains reusable if result allocation fails after the response has been consumed.
+It also fails allocations during construction of explicit `direct()` handles, top-level transactions and savepoints up to the send callback. A failed allocation must send no SQL and leave the connection idle or the parent transaction usable.
 It fails successive notice capture allocations and checks that the command succeeds and `take_notice_exception()` reports the failure.
 For dynamic parameters it fails successive allocations in copy assignment, `bind()`, `bind_range()`, `reset()` and `bind_placeholders()` and executes the original bindings after each failure.
 It checks that lists remain reusable after allocation failures during unsized range traversal, repeated self-binding and placeholder formatting.
@@ -51,6 +53,7 @@ It exercises blocking and nonblocking dispatch, including checkout retention, ab
 It waits for the `PgSleep` wait event before dispatching cancellation and requires the server's default `track_activities = on` setting.
 
 The `callback_reentrancy` test attempts rollback from a send logger and checks that the insert stays in its original transaction.
+During a connection-level `execute()`, the polling callback checks that recursive `execute()` and `describe_start()` calls on the same connection throw `std::logic_error`.
 It exercises polling callback replacement, parameter conversion, cross-connection operations and pipeline synchronization through both the pipeline and the connection.
 It keeps a local transaction owner while parameter conversion resets another pointer and checks automatic rollback after `send()` and result retrieval.
 When a child owns the last reference to its parent transaction, the test checks automatic rollback after savepoint release.

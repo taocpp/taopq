@@ -785,7 +785,7 @@ namespace tao::pq
       auto execute( S&& statement, As&&... as ) -> result
       {
          const internal::checked_statement checked( statement );
-         return direct()->execute_impl( checked.get(), std::forward< As >( as )... );
+         return pq::transaction::make_local_direct( *this ).execute_impl( checked.get(), std::forward< As >( as )... );
       }
 
       template< text_type C >
