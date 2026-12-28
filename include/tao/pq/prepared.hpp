@@ -7,6 +7,7 @@
 
 #include <concepts>
 #include <cstddef>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -16,6 +17,52 @@
 
 namespace tao::pq
 {
+   namespace internal
+   {
+      [[nodiscard]] constexpr auto is_prepared_name( const std::string_view name ) noexcept -> bool
+      {
+         return !name.empty() && ( ( name.front() < '0' ) || ( name.front() > '9' ) ) && ( name.find_first_not_of( "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" ) == std::string_view::npos );
+      }
+   }  // namespace internal
+
+   class prepared_literal;
+
+   namespace literals
+   {
+      [[nodiscard]] consteval auto operator""_prepared( const char* name, std::size_t size ) -> prepared_literal;
+   }
+
+   class prepared_literal final
+   {
+   private:
+      std::string_view m_name;
+
+      friend consteval auto literals::operator""_prepared( const char*, std::size_t ) -> prepared_literal;
+
+      explicit constexpr prepared_literal( const std::string_view name ) noexcept
+         : m_name( name )
+      {}
+
+   public:
+      [[nodiscard]] constexpr auto name() const noexcept -> std::string_view
+      {
+         return m_name;
+      }
+   };
+
+   namespace literals
+   {
+      consteval auto operator""_prepared( const char* name, const std::size_t size ) -> prepared_literal
+      {
+         const std::string_view value( name, size );
+         // An explicit call to the literal operator must also supply a terminated name.
+         if( !internal::is_prepared_name( value ) || ( name[ size ] != '\0' ) ) {
+            throw std::invalid_argument( "invalid prepared statement name" );
+         }
+         return prepared_literal( value );
+      }
+   }  // namespace literals
+
    // Owns the name only. The statement itself belongs to the PostgreSQL session.
    class prepared final
    {
@@ -47,6 +94,10 @@ namespace tao::pq
       }
 
    public:
+      explicit( false ) prepared( const prepared_literal literal )
+         : m_name( literal.name() )
+      {}
+
       template< text_type T >
       explicit prepared( T&& name )
          : m_name( validated_name< T >( name ) )
@@ -67,14 +118,6 @@ namespace tao::pq
          return m_name;
       }
    };
-
-   namespace literals
-   {
-      [[nodiscard]] inline auto operator""_prepared( const char* name, const std::size_t size ) -> prepared
-      {
-         return prepared( std::string_view( name, size ) );
-      }
-   }  // namespace literals
 
 }  // namespace tao::pq
 

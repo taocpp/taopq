@@ -48,9 +48,10 @@ namespace
       static_assert( quotable< T > == Expected );
       static_assert( quotable< std::string_view, T > == Expected );
       static_assert( requires( connection& c, T&& t ) { c.prepare( std::forward< T >( t ), "SELECT 1" ); } == Expected );
-      static_assert( std::constructible_from< prepared, T > == (Expected || std::same_as< T, prepared >));
-      static_assert( requires( connection& c, T&& t ) { c.describe( std::forward< T >( t ) ); } == (Expected || std::same_as< T, prepared >));
-      static_assert( requires( connection& c, T&& t ) { c.deallocate( std::forward< T >( t ) ); } == (Expected || std::same_as< T, prepared >));
+      constexpr bool accepts_name = Expected || std::same_as< T, prepared > || std::same_as< T, prepared_literal >;
+      static_assert( std::constructible_from< prepared, T > == accepts_name );
+      static_assert( requires( connection& c, T&& t ) { c.describe( std::forward< T >( t ) ); } == accepts_name );
+      static_assert( requires( connection& c, T&& t ) { c.deallocate( std::forward< T >( t ) ); } == accepts_name );
       static_assert( requires( connection& c, T&& t ) { c.prepare( "lookup", std::forward< T >( t ) ); } == Expected );
       static_assert( requires( connection& c, T&& t ) { c.password( std::forward< T >( t ), "user" ); } == Expected );
       static_assert( requires( connection& c, T&& t ) { c.password( "password", std::forward< T >( t ) ); } == Expected );
@@ -130,6 +131,7 @@ auto main() -> int
    check_text_type< std::string_view&, true >();
    check_text_type< const std::string_view&, true >();
    check_text_type< tao::pq::prepared, false >();
+   check_text_type< tao::pq::prepared_literal, false >();
    check_text_type< implicit_text, false >();
    check_text_type< implicit_view, false >();
    check_text_type< volatile char*, false >();

@@ -33,8 +33,7 @@ For a batch, consider a [multi-row insert](Statement.md#binding-and-generating-p
 For independent commands, [pipeline mode](#pipeline-mode) can reduce waits.
 
 If a [pool initializer](Connection-Pool.md#initializing-new-connections) prepares the statement, you can use `"insert_user"_prepared` at the call site.
-Each evaluation constructs an identifier and validates the name locally, with no round trip.
-In a loop, keep the identifier outside the loop to do that work once.
+The compiler validates the name. Even in a loop, `execute()` and `send()` use the literal directly without copying or allocating storage for the name.
 
 ## Building Dynamic Parameter Lists
 

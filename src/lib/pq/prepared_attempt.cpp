@@ -4,7 +4,6 @@
 
 #include <tao/pq/prepared_attempt.hpp>
 
-#include <cctype>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -26,22 +25,9 @@ namespace tao::pq
 {
    using events = log::connection_t;
 
-   namespace internal
-   {
-      namespace
-      {
-         [[nodiscard]] constexpr auto is_identifier( const std::string_view value ) noexcept -> bool
-         {
-            return !value.empty() && ( std::isdigit( static_cast< unsigned char >( value[ 0 ] ) ) == 0 ) && ( value.find_first_not_of( "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" ) == std::string_view::npos );
-         }
-
-      }  // namespace
-
-   }  // namespace internal
-
    void prepared::check_name( const std::string_view name )
    {
-      if( !internal::is_identifier( name ) ) {
+      if( !internal::is_prepared_name( name ) ) {
          throw std::invalid_argument( "invalid prepared statement name" );
       }
    }

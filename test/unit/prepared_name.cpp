@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 #include <tao/pq.hpp>
@@ -21,6 +22,7 @@
 namespace
 {
    using tao::pq::prepared;
+   using tao::pq::prepared_literal;
    using namespace tao::pq::literals;
 
    template< typename S, bool Expected >
@@ -49,7 +51,33 @@ namespace
    };
 
    static_assert( std::copyable< prepared > );
-   static_assert( std::same_as< decltype( "find_user"_prepared ), prepared > );
+   static_assert( std::same_as< decltype( "find_user"_prepared ), prepared_literal > );
+   static_assert( std::is_trivially_copyable_v< prepared_literal > );
+   static_assert( std::convertible_to< prepared_literal, prepared > );
+   static_assert( !std::constructible_from< prepared_literal, std::string_view > );
+   static_assert( !tao::pq::text_type< prepared_literal > );
+   static_assert( check_statement_type< prepared_literal, true >() );
+   static_assert( check_statement_type< const prepared_literal&, true >() );
+   static_assert( check_statement_type< volatile prepared_literal&, false >() );
+   static_assert( "_Case42"_prepared.name() == "_Case42" );
+
+   // Require constant evaluation so invalid names fail substitution.
+   template< const auto& Name, std::size_t Size = sizeof( Name ) - 1 >
+   concept valid_literal = requires {
+      typename std::integral_constant< std::size_t, operator""_prepared( Name, Size ).name().size() >;
+   };
+
+   constexpr char valid[] = "lookup";
+   constexpr char empty[] = "";
+   constexpr char leading_digit[] = "2bad";
+   constexpr char space[] = "has space";
+   constexpr char embedded_nul[] = "bad\0name";
+   static_assert( valid_literal< valid > );
+   static_assert( !valid_literal< valid, 3 > );
+   static_assert( !valid_literal< empty > );
+   static_assert( !valid_literal< leading_digit > );
+   static_assert( !valid_literal< space > );
+   static_assert( !valid_literal< embedded_nul > );
    static_assert( !std::convertible_to< std::string, prepared > );
    static_assert( !std::convertible_to< const char*, prepared > );
    static_assert( !std::convertible_to< prepared, std::string > );
@@ -96,7 +124,12 @@ auto main() -> int
    TEST_ASSERT( moved.name() == original.name() );
    TEST_ASSERT( original.name() == "lookup_record_by_identifier" );
    TEST_ASSERT( prepared( std::string( "temporary" ) ).name() == "temporary" );
-   TEST_ASSERT( "_Case42"_prepared.name() == "_Case42" );
+   constexpr auto literal = "lookup_record_by_identifier"_prepared;
+   const tao::pq::internal::checked_statement checked( literal );
+   TEST_ASSERT( checked.get().is_prepared );
+   TEST_ASSERT( checked.get().value == literal.name().data() );
+   const prepared owned = literal;
+   TEST_ASSERT( owned.name() == literal.name() );
    name = "lookup_suffix";
    const prepared from_view( std::string_view( name ).substr( 0, 6 ) );
    name.clear();
@@ -104,9 +137,8 @@ auto main() -> int
    check_invalid( [] { return prepared( std::string_view{} ); } );
    check_invalid( [] { return prepared( std::string_view( "bad\0name", 8 ) ); } );
    check_invalid( [] { return prepared( "" ); } );
-   check_invalid( [] { return "2bad"_prepared; } );
-   check_invalid( [] { return "has space"_prepared; } );
-   check_invalid( [] { return "bad\0name"_prepared; } );
+   check_invalid( [] { return prepared( leading_digit ); } );
+   check_invalid( [] { return prepared( space ); } );
    check_invalid( [] { return prepared( "bad\0name" ); }, "embedded NUL in text" );
    check_invalid( [] { return prepared( std::string( "bad\0name", 8 ) ); } );
    name = "invalid\nname";

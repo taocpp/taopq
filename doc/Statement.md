@@ -27,7 +27,7 @@ The `tao::pq::statement_type` concept is available from `<tao/pq/statement_type.
 It constrains the statement argument of `execute()`, transaction and pipeline `send()`, and the `table_reader` and `table_writer` constructors.
 
 * Ordinary SQL accepts `std::string`, `std::string_view`, `char*`, `const char*` and fixed-size character arrays, including string literals.
-* Only a [`tao::pq::prepared` identifier](#prepared-statements) selects prepared execution.
+* [Prepared execution](#prepared-statements) accepts `tao::pq::prepared` and `tao::pq::prepared_literal`.
 
 The argument type determines how taoPQ sends the statement. Passing `id.name()` or a view of that name sends the text as ordinary SQL, even when a prepared statement with that name exists.
 For a single lookup, pass the SQL directly. If session setup already prepared the same query as `find_user`, use the `_prepared` literal instead.
@@ -62,7 +62,7 @@ For reuse, keep the SQL string or prepared identifier. Convert other string-like
 The `tao::pq::text_type` concept is available from `<tao/pq/text_type.hpp>` and `<tao/pq.hpp>`.
 It constrains [connection strings](Connection.md#creating-a-connection), [pool connection strings](Connection-Pool.md#creating-connection-pools), [large object filenames](Large-Object.md#importing-a-large-object), prepared statement names, the SQL arguments of `prepare()` and `prepare_start()`, column names, [notification channel names and payloads](Notifications.md#channel-names) and each argument of `connection::password()`.
 Pass the original string, view, pointer or array directly. For types that only convert implicitly to text, supply an explicit `std::string` or `std::string_view`.
-A `tao::pq::prepared` identifier satisfies `statement_type` but cannot be used as text.
+Both prepared identifier types satisfy `statement_type`. Neither satisfies `text_type`.
 Bound [character array parameters](Parameter-Type-Conversion.md#zero-bytes-in-text) use the same array checks. A null character pointer used as a parameter binds SQL NULL.
 
 Unless documented otherwise, taoPQ borrows text for the call. Keep borrowed storage alive and unchanged through the call, including during callbacks.
@@ -120,7 +120,7 @@ conn->execute( sql.substr( 0, 9 ), 42 );  // Sends SELECT $1 with 42.
 ```
 
 The view must refer to valid storage when passed to taoPQ. For SQL, the copy happens before pool checkout,
-parameter conversion and logging. A [prepared identifier](#prepared-statements) owns its name even after the source buffer is destroyed.
+parameter conversion and logging. A [`tao::pq::prepared`](#prepared-statements) constructed from a view owns a copy of the name.
 Copying can allocate and allocation failures propagate to the caller. For repeated execution, keep a `std::string` to avoid copying SQL on each call.
 
 An empty or default-constructed view supplies empty text. It never represents SQL `NULL`.
@@ -446,8 +446,7 @@ Each call to `execute()` accepts a single SQL command, including when you pass z
 
 ## Prepared Statements
 
-**Plain strings passed to `execute()` or `send()` always mean SQL.** For prepared execution, pass a `tao::pq::prepared` identifier.
-It owns the case-sensitive name. PostgreSQL looks up that name on the session executing the command.
+**Plain strings passed to `execute()` or `send()` always mean SQL.** Pass a prepared identifier to have PostgreSQL look up the case-sensitive name on the session executing the command.
 
 When a [pool initializer](Connection-Pool.md#initializing-new-connections) prepares `find_user` on every session, the calling code only needs the name.
 
@@ -456,6 +455,10 @@ using namespace tao::pq::literals;
 
 const auto name = pool->execute( "find_user"_prepared, 42 ).as< std::string >();
 ```
+
+The `_prepared` literal produces a `tao::pq::prepared_literal`. The compiler [checks the entire name](Prepared-Statements.md#choosing-a-name), including embedded NULs. An invalid literal such as `"bad\0name"_prepared` fails to compile.
+Its `constexpr` member `name() const noexcept` returns a `std::string_view` into the NUL-terminated literal. The view remains valid for the lifetime of the program.
+Passing the literal directly to `execute()` or `send()` requires no runtime name validation, copying or allocation.
 
 When you prepare and execute together, keep the identifier returned by `prepare()` to avoid repeating the name.
 Prepare the statement once per session. To replace it, [deallocate the old statement](Prepared-Statements.md#preparing-and-deallocating) before reusing the name.
@@ -471,8 +474,8 @@ connection->execute( insert_user, "Tom", 41 );
 connection->execute( insert_user, "Jerry", 29 );
 ```
 
-Identifiers are copyable and movable.
-The return type of `name()` depends on the identifier.
+Both identifier types are copyable and movable. A `tao::pq::prepared` owns its name. You can implicitly convert a `prepared_literal` to `prepared`, which copies the name and may allocate.
+For an owning `prepared`, the return type of `name()` depends on how you call it.
 
 | Identifier | Return type | Ownership |
 |---|---|---|
@@ -501,11 +504,10 @@ For a name supplied at runtime, construct `tao::pq::prepared` explicitly.
 connection->execute( tao::pq::prepared( statement_name ), "Alice", 32 );
 ```
 
-The constructor and the `_prepared` literal both [validate the name](Prepared-Statements.md#choosing-a-name) at runtime. Both throw `std::invalid_argument` for invalid names without including the supplied text in the diagnostic.
-The literal checks its entire range, including any embedded NUL. For example, `prepared( "bad\0name" )` and `"bad\0name"_prepared` both reject the embedded NUL.
+The `prepared` constructor [checks the name](Prepared-Statements.md#choosing-a-name) at runtime and throws `std::invalid_argument` for invalid names without including the supplied text in the diagnostic.
 The constructor accepts [text arguments](#text-arguments) and validates the name before copying it or moving it from an rvalue `std::string`.
 If validation fails, the original string remains unchanged.
-Neither form prepares a statement or checks whether it exists on the server.
+Neither constructing a `prepared` nor using a `_prepared` literal prepares a statement or checks whether it exists on the server.
 
 When executing a missing statement, PostgreSQL reports the error as `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`).
 This server error can abort an active database transaction. There is no fallback to SQL. [Deallocating a missing statement](Prepared-Statements.md#prepared-statements) succeeds.

@@ -30,11 +30,16 @@ namespace tao::pq::internal
    class checked_statement
    {
    private:
-      static constexpr bool is_prepared = std::same_as< std::remove_cv_t< S >, prepared >;
+      static constexpr bool is_prepared = !text_type< S >;
 
       [[nodiscard]] static auto check( S& source )
       {
-         if constexpr( is_prepared ) {
+         if constexpr( std::same_as< std::remove_cv_t< S >, prepared_literal > ) {
+            // The literal operator guarantees a trailing NUL beyond the view.
+            const auto* name = source.name().data();
+            return borrowed_text{ name };
+         }
+         else if constexpr( is_prepared ) {
             // An empty moved-from name must never select libpq's unnamed statement.
             if( source.name().empty() ) {
                throw std::invalid_argument( "empty prepared statement name" );

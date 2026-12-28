@@ -17,7 +17,9 @@ namespace tao::pq
    template< typename T >
    concept statement_type = text_type< T > ||
                             std::same_as< std::remove_reference_t< T >, prepared > ||
-                            std::same_as< std::remove_reference_t< T >, const prepared >;
+                            std::same_as< std::remove_reference_t< T >, const prepared > ||
+                            std::same_as< std::remove_reference_t< T >, prepared_literal > ||
+                            std::same_as< std::remove_reference_t< T >, const prepared_literal >;
    // clang-format on
 
 }  // namespace tao::pq

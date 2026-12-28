@@ -19,7 +19,7 @@ connection->execute( "find_user"_prepared, 42 );
 | `describe(id) → result` | `describe_start(id) → describe_attempt` | Engaged `std::optional<result>` |
 | `deallocate(id) → void` | `deallocate_start(id) → deallocate_attempt` | `true` |
 
-`name` and `sql` each accept a [text argument](Statement.md#text-arguments). `id` accepts a name or `const prepared&`.
+`name` and `sql` each accept a [text argument](Statement.md#text-arguments). `id` accepts a name or `const prepared&`. Passing a `prepared_literal` to `describe()`, `deallocate()` or their nonblocking counterparts implicitly copies the name into a `prepared` and may allocate.
 The synchronous calls wait for a complete response. See [interrupted operations](Connection.md#interrupted-synchronous-operations) and [pending attempts](#nonblocking-prepared-statement-management).
 
 Finish pending commands and leave pipeline mode before preparing, describing or deallocating a statement.
@@ -31,7 +31,7 @@ Names are case-sensitive. Start with an ASCII letter or underscore, then use onl
 Preparing an existing name again, even with the same SQL, raises `tao::pq::duplicate_prepared_statement` (SQLSTATE `42P05`).
 Reuse the identifier or deallocate the old statement before preparing a replacement.
 
-The `prepared` constructor, `prepare()`, `describe()` and `deallocate()` validate names before sending any command.
+The [`_prepared` literal](Statement.md#prepared-statements) checks these rules at compile time. The `prepared` constructor, `prepare()`, `describe()` and `deallocate()` check text arguments at runtime before sending any command.
 For example, `deallocate( "lookup\0suffix" )` throws `std::invalid_argument` and leaves `lookup` available.
 As with other [text arguments](Statement.md#text-arguments), a raw pointer supplies only the text up to its first NUL.
 

@@ -46,7 +46,7 @@ For `oid` it returns the numeric libpq `Oid`. Use [`builtin_type_name`](Result.m
 | Header | Public names and operations |
 |---|---|
 | `statement_type.hpp`, `text_type.hpp` | [`statement_type`](Statement.md#statement-types), [`text_type`](Statement.md#text-arguments) |
-| `prepared.hpp` | [`prepared::name`, `literals::operator""_prepared`](Statement.md#prepared-statements), [`prepare`, `describe`, `deallocate`](Prepared-Statements.md) |
+| `prepared.hpp` | [`prepared::name`, `prepared_literal::name`, `literals::operator""_prepared`](Statement.md#prepared-statements), [`prepare`, `describe`, `deallocate`](Prepared-Statements.md) |
 | `prepared_attempt.hpp` | [`prepare_start`, `describe_start`, `deallocate_start`, `prepare_attempt`, `describe_attempt`, `deallocate_attempt`](Prepared-Statements.md#nonblocking-prepared-statement-management) |
 | `parameter.hpp` | [`parameter<Max = 16>`, `capacity`, `empty`, `size`, `bind`, `reset`](Statement.md#dynamic-parameters), [`bind_range`](Statement.md#binding-a-range), [`bind_placeholder`, `bind_placeholders`, `placeholders`](Statement.md#binding-and-generating-placeholders), [`parameter_type`, `parameter_type_dynamic`](Parameter-Type-Conversion.md#checking-parameter-support) |
 | `placeholder.hpp` | [`placeholder(position)`, `placeholders(count, first = 1)`](Statement.md#generating-placeholders) |
