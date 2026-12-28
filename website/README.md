@@ -44,21 +44,15 @@ The rendered checks include canonical URLs, the sitemap and indexing directives.
 The production build targets `https://taocpp.github.io/taopq/`. The homepage
 and development manual are indexable. The 404 page is excluded.
 
-**Publication is disabled by default.** Local commands never deploy.
-To enable publication after the workflow is on the default branch of
-`taocpp/taopq`:
+Every push or manual run on `main` in `taocpp/taopq` deploys the
+site after the checks pass. Pull requests, forks and local commands never deploy.
+Configure GitHub Pages before the first push to `main` to avoid a failed deployment.
 
 1. Under **Settings → Pages → Build and deployment**, select **GitHub Actions**
    as the source.
 2. Under **Settings → Environments**, restrict the `github-pages` environment
    to deployments from the `main` branch.
-3. Under **Settings → Secrets and variables → Actions → Variables**, set the
-   repository variable `TAOPQ_PUBLISH_PAGES` to `true`.
-4. Under **Actions → Documentation**, run the workflow on `main` or wait for
-   the next push to `main`. Confirm that the deployment URL opens the homepage,
-   a chapter loads directly and search finds `connection_pool`.
-
-Only successful checks on a push or manual run on `main` in the upstream
-repository can upload the site. The deployment job publishes that exact
-artifact. Pull requests never deploy. Remove the variable to stop future
-uploads. This leaves the current site online.
+3. Push the workflow to `main`. If it is already there, run it on `main`
+   under **Actions → Documentation**.
+4. Confirm that the deployment URL opens the homepage, a chapter loads
+   directly and search finds `connection_pool`.
