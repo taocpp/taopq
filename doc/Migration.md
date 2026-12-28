@@ -46,7 +46,8 @@ Existing calls such as `connection->execute( "insert_user", name, age )` still c
 If session setup already prepared the statement, add `using namespace tao::pq::literals;` and call `connection->execute( "insert_user"_prepared, name, age )`.
 For a name held in a variable, pass `tao::pq::prepared( statement_name )`. If you prepare locally, you can pass the identifier returned by [`prepare()`](Prepared-Statements.md#prepared-statements).
 
-The `_prepared` literal now returns [`tao::pq::prepared_literal`](Statement.md#prepared-statements). Its `name()` returns a `std::string_view`. Use `tao::pq::prepared id = "insert_user"_prepared;` if you need the owning type.
+The `_prepared` literal now returns [`tao::pq::prepared_literal`](Statement.md#prepared-statements). Its `name()` returns a `std::string_view`. Conversion to `tao::pq::prepared` is explicit.
+If you need the owning type, use `tao::pq::prepared id( "insert_user"_prepared );`. Pass `id` to functions that require `const tao::pq::prepared&`.
 Invalid literals now fail to compile. Use the `prepared` text constructor for runtime validation.
 
 Code that relies on an error for a missing name can explicitly execute SQL [`DEALLOCATE`➚](https://www.postgresql.org/docs/current/sql-deallocate.html).

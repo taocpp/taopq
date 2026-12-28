@@ -53,7 +53,9 @@ namespace
    static_assert( std::copyable< prepared > );
    static_assert( std::same_as< decltype( "find_user"_prepared ), prepared_literal > );
    static_assert( std::is_trivially_copyable_v< prepared_literal > );
-   static_assert( std::convertible_to< prepared_literal, prepared > );
+   static_assert( std::constructible_from< prepared, prepared_literal > );
+   static_assert( !std::convertible_to< prepared_literal, prepared > );
+   static_assert( !std::convertible_to< prepared_literal, const prepared& > );
    static_assert( !std::constructible_from< prepared_literal, std::string_view > );
    static_assert( !tao::pq::text_type< prepared_literal > );
    static_assert( check_statement_type< prepared_literal, true >() );
@@ -128,7 +130,7 @@ auto main() -> int
    const tao::pq::internal::checked_statement checked( literal );
    TEST_ASSERT( checked.get().is_prepared );
    TEST_ASSERT( checked.get().value == literal.name().data() );
-   const prepared owned = literal;
+   const prepared owned( literal );
    TEST_ASSERT( owned.name() == literal.name() );
    name = "lookup_suffix";
    const prepared from_view( std::string_view( name ).substr( 0, 6 ) );

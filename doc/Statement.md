@@ -474,7 +474,15 @@ connection->execute( insert_user, "Tom", 41 );
 connection->execute( insert_user, "Jerry", 29 );
 ```
 
-Both identifier types are copyable and movable. A `tao::pq::prepared` owns its name. You can implicitly convert a `prepared_literal` to `prepared`, which copies the name and may allocate.
+Both identifier types are copyable and movable. A `tao::pq::prepared` owns its name. To obtain an owning identifier from a `prepared_literal`, construct it explicitly.
+This copies the name without repeating validation and may allocate.
+
+```c++
+using namespace tao::pq::literals;
+
+const tao::pq::prepared owned( "find_user"_prepared );
+```
+
 For an owning `prepared`, the return type of `name()` depends on how you call it.
 
 | Identifier | Return type | Ownership |
@@ -504,7 +512,7 @@ For a name supplied at runtime, construct `tao::pq::prepared` explicitly.
 connection->execute( tao::pq::prepared( statement_name ), "Alice", 32 );
 ```
 
-The `prepared` constructor [checks the name](Prepared-Statements.md#choosing-a-name) at runtime and throws `std::invalid_argument` for invalid names without including the supplied text in the diagnostic.
+The `prepared` constructor for text arguments [checks the name](Prepared-Statements.md#choosing-a-name) at runtime and throws `std::invalid_argument` for invalid names without including the supplied text in the diagnostic.
 The constructor accepts [text arguments](#text-arguments) and validates the name before copying it or moving it from an rvalue `std::string`.
 If validation fails, the original string remains unchanged.
 Neither constructing a `prepared` nor using a `_prepared` literal prepares a statement or checks whether it exists on the server.

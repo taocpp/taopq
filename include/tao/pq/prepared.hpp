@@ -94,7 +94,7 @@ namespace tao::pq
       }
 
    public:
-      explicit( false ) prepared( const prepared_literal literal )
+      explicit prepared( const prepared_literal literal )
          : m_name( literal.name() )
       {}
 
