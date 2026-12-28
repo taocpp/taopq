@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 #include <tao/pq/conversion_diagnostics.hpp>
 
@@ -19,8 +20,16 @@ namespace tao::pq::internal
    struct conversion_failure
    {
       std::string message;
-      std::source_location location = std::source_location::current();
-      conversion_diagnostics diagnostics{};
+      std::source_location location;
+      conversion_diagnostics diagnostics;
+
+      // MSVC 19.44 and 19.52 report line zero for current() in a default
+      // member initializer with parenthesized aggregate initialization.
+      explicit conversion_failure( std::string text, conversion_diagnostics details = {}, const std::source_location origin = std::source_location::current() )
+         : message( std::move( text ) ),
+           location( origin ),
+           diagnostics( std::move( details ) )
+      {}
 
       [[noreturn]] void raise();
    };

@@ -114,7 +114,7 @@ namespace tao::pq
       if( const auto* value = get_nullable( column ) ) {
          return value;
       }
-      internal::conversion_failure{ .message = "unexpected NULL value", .diagnostics = { .row = m_row, .column = m_offset + column, .column_name = name( column ) } }.raise();
+      internal::conversion_failure( "unexpected NULL value", { .row = m_row, .column = m_offset + column, .column_name = name( column ) } ).raise();
    }
 
    auto row::at( const std::size_t column ) const -> field

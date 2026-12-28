@@ -138,7 +138,8 @@ namespace tao::pq::test
       try {
          (void)result_traits< T >::from( input );
       }
-      catch( const conversion_error& ) {
+      catch( const conversion_error& e ) {
+         TEST_ASSERT( e.location().line() != 0 );
          return;
       }
       std::cerr << location.function_name() << " at " << location.file_name() << ':' << location.line() << " accepted [" << input << "]\n";
