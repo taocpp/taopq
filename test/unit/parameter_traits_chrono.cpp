@@ -99,7 +99,9 @@ namespace
       check_invalid_text( 999ns );
       check_invalid_text( weeks::max() );
       check_invalid_text( years::min() );
-      check_invalid_text( hours::max() );
+      // The representation of std::chrono::hours can be only 32 bits.
+      using wide_hours = duration< std::int64_t, hours::period >;
+      check_invalid_text( wide_hours::max() );
    }
 
    void check_custom_durations()

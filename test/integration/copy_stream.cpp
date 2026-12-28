@@ -230,22 +230,20 @@ namespace
       TEST_ASSERT( !next( reader ) );
    }
 
-   struct bad_value
+   struct copy_value
    {
-      auto to_taopq() const -> int
-      {
-         throw std::runtime_error( "conversion failed" );
-      }
-   };
-
-   struct release_parent
-   {
-      std::shared_ptr< transaction >& parent;
+      bool fail = true;
+      std::shared_ptr< transaction >* release = nullptr;
 
       auto to_taopq() const -> int
       {
-         parent.reset();
-         throw std::runtime_error( "conversion failed after owner release" );
+         if( release ) {
+            release->reset();
+         }
+         if( fail ) {
+            throw std::runtime_error( "conversion failed" );
+         }
+         return 42;
       }
    };
 
@@ -254,7 +252,7 @@ namespace
       const auto tr = c.direct();
       tr->execute( "BEGIN" );
       expect< std::logic_error >( [ & ] { return tr->subtransaction(); } );
-      expect< std::runtime_error >( [ & ] { return table_reader::start( tr, "SELECT $1::integer", bad_value{} ); } );
+      expect< std::runtime_error >( [ & ] { return table_reader::start( tr, "SELECT $1::integer", copy_value{} ); } );
       auto reader = table_reader::start( tr, "COPY (SELECT 42) TO STDOUT" );
       expect< std::logic_error >( [ & ] { c.consume_input(); } );
       ready( reader );
@@ -269,16 +267,16 @@ namespace
    {
       auto tr = c.transaction();
       const auto child = tr->subtransaction();
-      expect< std::runtime_error >( [ & ] { const table_reader reader( child, "SELECT $1::integer", bad_value{} ); } );
-      expect< std::runtime_error >( [ & ] { const table_writer writer( child, "SELECT $1::integer", bad_value{} ); } );
+      expect< std::runtime_error >( [ & ] { const table_reader reader( child, "SELECT $1::integer", copy_value{} ); } );
+      expect< std::runtime_error >( [ & ] { const table_writer writer( child, "SELECT $1::integer", copy_value{} ); } );
       TEST_ASSERT( child->execute( "SELECT 42" ).as< int >() == 42 );
       forbid_wait( c );
-      expect< std::runtime_error >( [ & ] { return table_reader::start( child, "SELECT $1::integer", bad_value{} ); } );
-      expect< std::runtime_error >( [ & ] { return table_writer::start( child, "SELECT $1::integer", bad_value{} ); } );
+      expect< std::runtime_error >( [ & ] { return table_reader::start( child, "SELECT $1::integer", copy_value{} ); } );
+      expect< std::runtime_error >( [ & ] { return table_writer::start( child, "SELECT $1::integer", copy_value{} ); } );
       TEST_ASSERT( complete_attempt( child->rollback_start() ) );
-      expect< std::runtime_error >( [ & ] { return table_reader::start( tr, "SELECT $1::integer", bad_value{} ); } );
+      expect< std::runtime_error >( [ & ] { return table_reader::start( tr, "SELECT $1::integer", copy_value{} ); } );
       TEST_ASSERT( c.is_open() && tr );
-      expect< std::runtime_error >( [ & ] { return table_reader::start( tr, "SELECT $1::integer", release_parent{ tr } ); } );
+      expect< std::runtime_error >( [ & ] { return table_reader::start( tr, "SELECT $1::integer", copy_value{ .release = &tr } ); } );
       TEST_ASSERT( !tr && !c.is_open() );
    }
 
@@ -287,8 +285,8 @@ namespace
       c.execute( "CREATE TEMP TABLE copy_widths (id integer, value text, missing integer, tail integer)" );
       const auto sql = "COPY copy_widths FROM STDIN";
       const auto insert = []( auto& writer, const int id ) {
-         expect< std::runtime_error >( [ & ] { writer.insert( id, std::pair( "unused", null ), bad_value{} ); } );
-         writer.insert( id, std::pair( "a\tb\nc\\", null ), 42 );
+         expect< std::runtime_error >( [ & ] { writer.insert( id, std::pair( "unused", null ), copy_value{} ); } );
+         writer.insert( id, std::pair( "a\tb\nc\\", null ), copy_value{ .fail = false } );
       };
       table_writer blocking( c.direct(), sql );
       insert( blocking, 1 );
@@ -325,8 +323,8 @@ namespace
       inactive( start );
       ready( writer );
       TEST_ASSERT( writer.columns() == 2 );
-      expect< std::invalid_argument >( [ & ] { writer.insert( bad_value{} ); } );
-      expect< std::runtime_error >( [ & ] { writer.insert( 0, bad_value{} ); } );
+      expect< std::invalid_argument >( [ & ] { writer.insert( copy_value{} ); } );
+      expect< std::runtime_error >( [ & ] { writer.insert( 0, copy_value{} ); } );
       writer.insert( 1, "a\tb\nc\\" );
       ready( writer );
       writer.insert( std::tuple( 2, null ) );

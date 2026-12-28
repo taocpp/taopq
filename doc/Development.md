@@ -324,9 +324,13 @@ The [parameter serialization test](../test/integration/parameter_serialization.c
 It also copies and moves dynamic lists and verifies the captured values after the original inputs and source list are destroyed.
 
 The [parameter type test](../test/unit/parameter_type.cpp) instantiates both SQL and both COPY paths with immovable traits.
-It passes separate scalars to SQL and both COPY writers, and adds a dynamic list in a second SQL call.
-It checks the SQL, dynamic binding and COPY constraints for a tuple passed as an lvalue and as an rvalue.
-On every toolchain, it also expands two arguments into 257 columns for direct SQL and both COPY writers.
+The `taopq_test_parameter_type` target compiles four expensive cases separately so builds can run them in parallel and identify slow compilations by filename.
+They share [fixtures and constraints](../test/unit/parameter_type.hpp) and run under one CTest entry, `parameter_type`.
+
+- The [protocol limit test](../test/unit/parameter_type_limits.cpp) checks argument counts at and beyond PostgreSQL's parameter limit.
+- The [wide tuple test](../test/unit/parameter_type_tuple.cpp) checks SQL, dynamic binding and COPY constraints for lvalues and rvalues.
+- The [argument pack test](../test/unit/parameter_type_arguments.cpp) passes scalars to direct SQL and both COPY writers, and adds a dynamic list in a second SQL call. It also expands two arguments into 257 columns on every toolchain.
+- The [wide binding test](../test/unit/parameter_type_binding.cpp) binds a 257-column value and checks capacity failure and reuse with `bind_range()`.
 
 The tuple and the separate argument pack normally contain 257 elements each. Both use 256 for Clang 16 with libstdc++ 13 and for Clang 17–20 with any version of libstdc++.
 Direct SQL and COPY binding call `std::tie()`, so separate arguments also instantiate a tuple of that width.

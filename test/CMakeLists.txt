@@ -73,6 +73,15 @@ taopq_add_tests(unit
   text_type
 )
 
+# Keep the expensive parameter instantiations independent even in unity builds.
+target_sources(taopq_test_parameter_type PRIVATE
+  unit/parameter_type_arguments.cpp
+  unit/parameter_type_binding.cpp
+  unit/parameter_type_limits.cpp
+  unit/parameter_type_tuple.cpp
+)
+set_target_properties(taopq_test_parameter_type PROPERTIES UNITY_BUILD OFF)
+
 if(TAOPQ_TEST_UBSAN)
   taopq_add_tests(unit ubsan)
   # CTest treats an abort as a failure even with WILL_FAIL.

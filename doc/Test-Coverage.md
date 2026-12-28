@@ -16,7 +16,7 @@ It also checks that allocation failures during `as_array()` and subsequent bindi
 It bounds the number of allocations when appending one existing binding at a time to detect repeated array reconstruction.
 It compares the allocation count for a sized range with one equivalent variadic bind and blocks the next allocation while appending empty lists and ranges.
 It also blocks allocation during a successful integer conversion to detect eager copying of a long column name for diagnostics.
-The `parameter_type` unit test checks range constraints, capacity checks before and during traversal, single-pass consumption and rollback after iterator failure.
+The [`parameter_type` unit test](Development.md#fixed-width-parameter-expansion) checks range constraints, capacity checks before and during traversal, single-pass consumption and rollback after iterator failure.
 The `placeholder` unit test checks compile-time constraints, numbering and range limits. The `parameter` integration test executes generated SQL with repeated positions, multi-row inserts, optional multi-column values and aliased lists.
 The `parameter_type` and `parameter` tests exercise a custom conversion that can return an integer or throw. They check that failed conversions preserve earlier bindings.
 The `parameter_traits_array` test checks that a disengaged `std::optional< std::vector< oid > >` retains its array type and encodes SQL NULL in query parameters, array elements and COPY fields.
@@ -119,6 +119,8 @@ One case uses a second connection to terminate its own blocked test backend. The
 ## Transactions, retries and prepared statements
 
 The `retry_transaction` test creates a serialization conflict by committing a competing update between the first read and write.
+For failures that must not trigger a retry, `check_once()` logs the expected exception and call site, then reports the attempt count and connection and transaction states.
+An unexpected retry reports the attempt number and SQLSTATE.
 It checks that the next attempt sees a fresh snapshot and uses a deferred constraint trigger to reject a commit.
 It also injects rollback and commit cleanup failures, verifies pool release before retry callbacks and checks callable constraints at compile time.
 It keeps a finished child across a retry to check that the child releases its managed parent.

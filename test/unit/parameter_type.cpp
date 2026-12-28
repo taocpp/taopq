@@ -9,6 +9,7 @@ static_assert( tao::pq::parameter_type_direct< tao::pq::oid > );
 static_assert( tao::pq::parameter_traits< tao::pq::oid >::type< 0 >() == tao::pq::oid::oid );
 static_assert( tao::pq::parameter_traits< Oid >::type< 0 >() == tao::pq::oid::invalid );
 
+#include "parameter_type.hpp"
 #include "utils/macros.hpp"
 #include "utils/parameter_traits.hpp"
 #include "utils/parameter_types.hpp"
@@ -43,6 +44,8 @@ using tao::pq::test::all_calls;
 using tao::pq::test::calls;
 using tao::pq::test::check_argument;
 using tao::pq::test::check_parameter_adapter;
+using tao::pq::test::check_public_api;
+using tao::pq::test::check_wide_binding;
 using tao::pq::test::direct_calls;
 using tao::pq::test::sql_only_calls;
 
@@ -60,36 +63,6 @@ static_assert( std::same_as< empty_indices::inner_sequence, std::index_sequence<
 using mixed_indices = tao::pq::internal::gen< 0, 2, 0, 1, 3, 0 >;
 static_assert( std::same_as< mixed_indices::outer_sequence, std::index_sequence< 1, 1, 3, 4, 4, 4 > > );
 static_assert( std::same_as< mixed_indices::inner_sequence, std::index_sequence< 0, 1, 0, 0, 1, 2 > > );
-
-template< std::size_t Width >
-struct wide_parameter
-{};
-
-template< std::size_t Width >
-struct tao::pq::parameter_traits< wide_parameter< Width > >
-   : tao::pq::parameter_traits< int >
-{
-   explicit parameter_traits( const wide_parameter< Width >& )
-      : tao::pq::parameter_traits< int >( 0 )
-   {}
-
-   static constexpr std::size_t columns = Width;
-};
-
-struct missing_value
-{};
-
-template<>
-struct tao::pq::parameter_traits< missing_value >
-   : tao::pq::parameter_traits< int >
-{
-   explicit parameter_traits( missing_value );
-   static constexpr std::size_t columns = 3;
-
-   template< std::size_t I >
-      requires( I != 1 )
-   auto value() const -> const char*;
-};
 
 struct wrong_length
 {};
@@ -196,44 +169,6 @@ struct tao::pq::parameter_traits< mutable_only >
    {}
 };
 
-template< bool Expected, typename S, typename... As >
-consteval void check_statement_parameters()
-{
-   using namespace tao::pq;
-   static_assert( requires( connection& c, const S& s ) {
-      { c.execute( s, std::declval< As >()... ) } -> std::same_as< result >;
-   } == Expected );
-   static_assert( requires( connection_pool& pool, const S& s ) {
-      { pool.execute( s, std::declval< As >()... ) } -> std::same_as< result >;
-   } == Expected );
-   static_assert( requires( transaction& tr, const S& s ) {
-      { tr.execute( s, std::declval< As >()... ) } -> std::same_as< result >;
-   } == Expected );
-   static_assert( requires( transaction& tr, const S& s ) { tr.send( s, std::declval< As >()... ); } == Expected );
-   static_assert( requires( pipeline& pl, const S& s ) { pl.send( s, std::declval< As >()... ); } == Expected );
-   using parent = const std::shared_ptr< transaction >&;
-   static_assert( std::constructible_from< table_reader, parent, const S&, As... > == Expected );
-   static_assert( std::constructible_from< table_writer, parent, const S&, As... > == Expected );
-   static_assert( requires( parent tr, const S& s ) { table_reader::start( tr, s, std::declval< As >()... ); } == Expected );
-   static_assert( requires( parent tr, const S& s ) { table_writer::start( tr, s, std::declval< As >()... ); } == Expected );
-}
-
-template< typename T, calls Expected, std::size_t Columns = 1 >
-consteval auto check_public_api() -> bool
-{
-   using namespace tao::pq;
-   static_assert( check_argument< T, Expected, Columns >() );
-   check_statement_parameters< Expected.direct, std::string, T >();
-   // A dynamic list anywhere in the pack changes how all arguments are bound.
-   check_statement_parameters< Expected.bind, std::string, parameter<>&, T >();
-   check_statement_parameters< Expected.bind, std::string, T, parameter<>& >();
-   static_assert( std::constructible_from< parameter<>, T > == Expected.bind );
-   static_assert( requires( parameter<>& p ) { p.reset( std::declval< T >() ); } == Expected.bind );
-   static_assert( requires( parameter<>& p ) { p.bind_placeholders( std::declval< T >() ); } == Expected.bind );
-   static_assert( requires( parameter<>& p ) { p.bind_placeholder( std::declval< T >() ); } == ( Expected.bind && Columns == 1 ) );
-   return true;
-}
-
 static_assert( check_public_api< const std::string&&, all_calls >() );
 static_assert( check_public_api< const_input&, all_calls >() );
 static_assert( check_public_api< const_input, calls{ .direct = false, .bind = true, .copy = false } >() );
@@ -276,43 +211,6 @@ static_assert( !range_argument< std::span< runtime_ownership > > );
 static_assert( !range_argument< std::vector< rvalue_only > > );
 static_assert( !range_argument< std::vector< tao::pq::parameter<> > > );
 static_assert( !range_argument< volatile std::string ( & )[ 2 ] > );
-
-template< bool Expected, typename S, typename... As >
-consteval void check_parameter_count()
-{
-   check_statement_parameters< Expected, S, const As&... >();
-}
-
-template< typename S >
-consteval void check_parameter_limits()
-{
-   using excessive = wide_parameter< PQ_QUERY_PARAM_MAX_LIMIT + 1 >;
-   using huge = wide_parameter< std::numeric_limits< std::size_t >::max() >;
-   // Cross Clang's expression nesting limit and reuse one set of column checks.
-   constexpr std::size_t block_width = ( PQ_QUERY_PARAM_MAX_LIMIT + 1 ) / 4;
-   using block = wide_parameter< block_width >;
-   static_assert( check_argument< block, all_calls, block_width >() );
-   static_assert( check_argument< std::tuple< block, block, block, block >, calls{} >() );
-   static_assert( check_public_api< excessive, calls{} >() );
-   static_assert( check_argument< std::optional< excessive >, calls{} >() );
-   static_assert( check_argument< example::record< excessive >, calls{} >() );
-   static_assert( check_argument< example::converted< excessive >, calls{} >() );
-
-   // Check the protocol boundary without instantiating 65,535 sets of accessors.
-   using tao::pq::internal::valid_parameter_count;
-   using wide = wide_parameter< PQ_QUERY_PARAM_MAX_LIMIT - 2 >;
-   static_assert( valid_parameter_count< wide, std::pair< int, int > > );
-   static_assert( !valid_parameter_count< wide, std::pair< int, int >, int > );
-   static_assert( !valid_parameter_count< huge, int > );
-
-   check_parameter_count< true, S >();
-   check_parameter_count< false, S, block, block, block, block >();
-   check_parameter_count< false, S, block, tao::pq::parameter< 1 >, block, block, block >();
-   check_parameter_count< false, S, huge, int >();
-   check_parameter_count< false, S, std::pair< huge, std::pair< int, int > > >();
-   // A dynamic list can be partially filled, even when its capacity is the protocol limit.
-   check_parameter_count< true, S, tao::pq::parameter< PQ_QUERY_PARAM_MAX_LIMIT >, int >();
-}
 
 static_assert( tao::pq::parameter< PQ_QUERY_PARAM_MAX_LIMIT >::capacity() == PQ_QUERY_PARAM_MAX_LIMIT );
 static_assert( tao::pq::parameter<>::capacity() == 16 );
@@ -575,48 +473,6 @@ namespace
       TEST_ASSERT( parameter_traits< std::decay_t< decltype( tied ) > >( tied ).value< 0 >() == "a"sv );
    }
 
-   template< std::size_t... Is >
-   consteval auto check_wide_tuple( std::index_sequence< Is... > ) -> bool
-   {
-      using tuple = std::tuple< decltype( Is )... >;
-      return check_argument< tuple&, all_calls, sizeof...( Is ) >() && check_argument< tuple, all_calls, sizeof...( Is ) >();
-   }
-
-   // On these toolchains a fold in libstdc++'s tuple exceeds Clang's default nesting limit at 257.
-   // clang-format off
-#if defined( __clang__ ) && ( __clang_major__ < 21 ) && \
-    defined( _GLIBCXX_RELEASE ) && \
-    ( ( __clang_major__ >= 17 ) || ( _GLIBCXX_RELEASE == 13 ) )
-   // clang-format on
-   using wide_indices = std::make_index_sequence< 256 >;
-#else
-   using wide_indices = std::make_index_sequence< 257 >;
-#endif
-   static_assert( check_wide_tuple( wide_indices{} ) );
-
-   template< std::size_t... Is >
-   void check_wide_arguments( tao::pq::connection& c,
-                              tao::pq::transaction& tr,
-                              tao::pq::table_writer& writer,
-                              tao::pq::nonblocking_table_writer& async_writer,
-                              std::index_sequence< Is... > )
-   {
-      // Direct SQL and COPY both form a tuple of references with std::tie().
-      const auto sql = "SELECT " + tao::pq::placeholders( sizeof...( Is ) );
-      const tao::pq::parameter<> empty;
-      c.execute( sql, Is... );
-      tr.send( sql, Is..., empty );
-      writer.insert( Is... );
-      async_writer.insert( Is... );
-
-      static_assert( !requires( tao::pq::parameter< sizeof...( Is ) + 1 >& p ) { p.bind( Is..., missing_value{} ); } );
-      static_assert( !requires { c.execute( sql, Is..., missing_value{} ); } );
-      static_assert( !requires { tr.send( sql, Is..., rvalue_only{}, empty ); } );
-      const example::number< false, false > sql_only{ 1 };
-      static_assert( !requires { writer.insert( Is..., sql_only ); } );
-      static_assert( !requires { async_writer.insert( Is..., sql_only ); } );
-   }
-
    // Signatures alone cannot detect lost forwarding or a copy or move of
    // immovable traits during column expansion.
    [[maybe_unused]] void check_parameter_forwarding( tao::pq::connection& c,
@@ -647,12 +503,6 @@ namespace
 
       writer.insert( optional_value{ 1 }, pair, rvalue{ std::in_place } );
       async_writer.insert( optional_value{ 1 }, pair, rvalue{ std::in_place } );
-
-      // Two arguments expand to 257 fields, exceeding Clang 16's default fold limit.
-      c.execute( "SELECT " + tao::pq::placeholders( 257 ), wide_parameter< 256 >{}, 42 );
-      writer.insert( wide_parameter< 256 >{}, 42 );
-      async_writer.insert( wide_parameter< 256 >{}, 42 );
-      check_wide_arguments( c, tr, writer, async_writer, wide_indices{} );
 
       // Mixing in a list must bind even a temporary through a const reference.
       const tao::pq::parameter<> params( optional_value{ 1 }, pair );
@@ -775,23 +625,6 @@ namespace
       }
    }
 
-   void check_wide_binding()
-   {
-      // Expand more than Clang 16's default fold limit in a single binding.
-      constexpr std::size_t width = 257;
-      using wide = wide_parameter< width >;
-      tao::pq::parameter< 2 * width > params;
-      params.bind( wide{} );
-      TEST_ASSERT( params.size() == width );
-
-      const std::array< wide, 2 > values{};
-      expect_capacity_error( [ & ] { params.bind_range( values ); } );
-      TEST_ASSERT( params.size() == width );
-      params.reset();
-      params.bind_range( values );
-      TEST_ASSERT( params.size() == params.capacity() );
-   }
-
    void check_range_binding()
    {
       tao::pq::parameter< 5 > params( 1 );
@@ -863,8 +696,6 @@ auto main() -> int
    check_trait_exceptions();
    check_wide_binding();
    check_range_binding();
-   check_parameter_limits< std::string >();
-   check_parameter_limits< tao::pq::prepared >();
 
    {
       // A multi-column binding has only one owner. Roll back both counts independently.

@@ -10,7 +10,9 @@
 #include <chrono>
 #include <cstddef>
 #include <exception>
+#include <iostream>
 #include <memory>
+#include <source_location>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -19,6 +21,7 @@
 #include <libpq-fe.h>
 
 #include <tao/pq.hpp>
+#include <tao/pq/internal/demangle.hpp>
 
 namespace
 {
@@ -135,18 +138,26 @@ namespace
    }
 
    template< typename E >
-   void check_once( connection& c, const auto& work )
+   void check_once( connection& c, const auto& work, const std::source_location location = std::source_location::current() )
    {
       int attempts = 0;
+      std::cerr << "Expecting " << internal::demangle< E >() << " at " << location.file_name() << ':' << location.line() << '\n';
       expect< E >( [ & ] {
          c.retry_transaction(
             [ & ]( const handle& tr ) {
                ++attempts;
                work( tr );
             },
-            { .on_retry = []( auto, const auto& ) { TEST_FAILED; } } );
-      } );
-      TEST_ASSERT( attempts == 1 && c.is_idle() );
+            { .on_retry = []( const std::size_t attempt, const sql_error& e ) {
+               std::cerr << "Unexpected retry after attempt " << attempt << " (SQLSTATE " << e.sqlstate << ")\n";
+               TEST_FAILED;
+            } } );
+      },
+                   location );
+      std::cerr << "Attempts " << attempts << ", connection " << taopq_format_as( c.status() )
+                << ", transaction " << taopq_format_as( c.transaction_status() ) << '\n';
+      TEST_ASSERT( attempts == 1 );
+      TEST_ASSERT( c.is_idle() );
    }
 
    void check_failures( connection& c, connection& other )

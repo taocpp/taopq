@@ -88,6 +88,13 @@ namespace example
       T& value;
    };
 
+   // Clang 16 lacks aggregate deduction for these reference members.
+   template< typename T >
+   member_reference( T& ) -> member_reference< T >;
+
+   template< typename T >
+   bound_reference( T& ) -> bound_reference< T >;
+
    struct immovable
    {
       int value;
