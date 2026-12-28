@@ -40,7 +40,7 @@ ctest --preset dev -R '^transaction$'
 ctest --preset dev --rerun-failed
 ```
 
-With `TAOPQ_BUILD_EXAMPLES=ON` (the default), the integration suite includes the `get_version`, [`tutorial`](../example/tutorial/main.cpp), [`aggregate_users`](../example/aggregate_users/main.cpp), [`listen_notify`](../example/listen_notify/main.cpp), [`event_loop`](../example/event_loop/main.cpp), [`nonblocking_copy`](../example/nonblocking_copy/main.cpp) and [`multiplexed`](../example/multiplexed/main.cpp) examples.
+With `TAOPQ_BUILD_EXAMPLES=ON` (the default), the integration suite includes the `get_version`, [`tutorial`](../example/tutorial/main.cpp), [`aggregate_readers`](../example/aggregate_readers/main.cpp), [`aggregate_users`](../example/aggregate_users/main.cpp), [`listen_notify`](../example/listen_notify/main.cpp), [`event_loop`](../example/event_loop/main.cpp), [`nonblocking_copy`](../example/nonblocking_copy/main.cpp) and [`multiplexed`](../example/multiplexed/main.cpp) examples.
 The notification, event-loop and COPY examples share a [polling helper](../example/attempt.hpp). The [integration test helper](../test/utils/attempt.hpp) checks the `interest()` return type at compile time and validates the descriptor and requested events before waiting.
 CTest requires `TAOPQ_TEST_DATABASE` for these examples too. Use `-V` to see CTest output.
 When run directly, each example uses `TAOPQ_TEST_DATABASE` if set to a nonempty connection string or URI.

@@ -30,6 +30,7 @@ std::cout << result.as< std::string >() << '\n';
 
 Register a struct once at namespace scope to use it for both parameters and results.
 
+<!-- source: example/aggregate_readers/main.cpp -->
 ```c++
 struct reader
 {
@@ -44,13 +45,15 @@ inline constexpr bool tao::pq::is_aggregate< reader > = true;
 Reuse the connection above. You need permission to create temporary tables.
 `INSERT ... RETURNING` inserts both readers and returns their rows in one statement.
 
+<!-- source: example/aggregate_readers/main.cpp -->
 ```c++
 connection->execute( "CREATE TEMP TABLE readers (name text, city text)" );
 
 const auto rows = connection->execute(
    "INSERT INTO readers (name, city) VALUES ($1, $2), ($3, $4) "
    "RETURNING name, city",
-   reader{ "Ada", "London" }, reader{ "Grace", std::nullopt } );
+   reader{ "Ada", "London" },
+   reader{ "Grace", std::nullopt } );
 const auto readers = rows.vector< reader >();
 ```
 
@@ -58,7 +61,7 @@ Each `reader` supplies two parameters in member order.
 The same order maps the returned columns into a `std::vector<reader>`.
 Grace's city goes to PostgreSQL as SQL `NULL` and comes back as an empty `std::optional`.
 
-See [aggregate support](doc/Aggregate-Support.md) for a complete example and [custom conversions](doc/Result-Type-Conversion.md#custom-data-types) for other types.
+See the [complete example](example/aggregate_readers/main.cpp), [aggregate support](doc/Aggregate-Support.md) and [custom conversions](doc/Result-Type-Conversion.md#custom-data-types).
 
 ## Features
 
