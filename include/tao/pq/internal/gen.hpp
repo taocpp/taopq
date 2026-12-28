@@ -12,7 +12,9 @@
 
 namespace tao::pq::internal
 {
-   [[nodiscard]] consteval auto column_count( const std::initializer_list< std::size_t > widths ) noexcept -> std::size_t
+   // Clang 16 and 18 reject the dependent call in transaction_base with consteval.
+   // All callers already require a constant expression.
+   [[nodiscard]] constexpr auto column_count( const std::initializer_list< std::size_t > widths ) noexcept -> std::size_t
    {
       std::size_t count = 0;
       for( const auto width : widths ) {
