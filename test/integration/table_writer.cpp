@@ -84,11 +84,19 @@ namespace
    struct recursive_conversion
    {
       tao::pq::table_writer& writer;
+      bool& rejected;
 
       [[nodiscard]] auto to_taopq() const -> int
       {
-         writer.insert_raw( "nested\n" );
-         TEST_FAILED;
+         // An unconditional TEST_FAILED after insert_raw() triggers MSVC C4702 in the traits constructor.
+         try {
+            writer.insert_raw( "nested\n" );
+            return 42;
+         }
+         catch( const std::logic_error& ) {
+            rejected = true;
+            throw;
+         }
       }
    };
 
@@ -220,7 +228,9 @@ namespace
          bool polled = false;
          {
             tao::pq::table_writer writer( c.direct(), sql );
-            expect_exception< std::logic_error >( [ & ] { writer.insert( recursive_conversion{ writer } ); } );
+            bool rejected = false;
+            expect_exception< std::logic_error >( [ & ] { writer.insert( recursive_conversion{ writer, rejected } ); } );
+            TEST_ASSERT( rejected );
             writer.insert( recursive_serialization{ writer } );
             const auto log = std::make_shared< tao::pq::log >();
             log->connection.put_copy_end.before = [ & ]( const auto&, bool abort ) {

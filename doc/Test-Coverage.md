@@ -135,7 +135,9 @@ It reports the work function's attempt count and both states inside the callback
 
 For retry limits, interruptions and deadline failures, `check_count()` prints the call site and the actual and expected counts separately from the state assertions.
 After an interrupted pooled operation, compare the work count with the pool's idle, borrowed, creating and processing counts.
-An interrupted commit with an unknown outcome should run the work once and leave no idle connection in the test pool.
+The `interrupted commits` counter records calls to the work function before it installs the throwing poll callback.
+The work must run exactly once even though the commit outcome is unknown, and the test pool must have no idle connection.
+For inconsistent counts on Windows, [compare the two clang-cl builds](Development.md#checking-toolchain-versions).
 
 The `prepared_attempt` test drives preparation, description and deallocation with an external socket wait. It checks SQL errors, exclusive access, callback lifetimes, pool return and abandonment.
 The `prepared_attempt` and `text_input` tests reuse SQL that shares storage with the name after `prepare_start()` returns and before polling.
@@ -185,6 +187,7 @@ It terminates its own blocked test backend in one case to verify connection loss
 
 Both `copy_stream` and `table_reader` exercise nested field conversions, SQL NULL and recovery after a custom conversion throws.
 The `table_reader` test also checks that recursive reads fail throughout container collection, including during element conversion.
+The `table_writer` test checks that a nested `insert_raw()` during conversion throws `std::logic_error`, that the outer insert propagates it and that the writer remains usable.
 
 The `copy_parser` unit test covers COPY command tags, including malformed and overflowing counts.
 The `table_writer` and `table_reader` tests substitute a successful `DELETE` response for the final COPY result.
