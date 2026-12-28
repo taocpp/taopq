@@ -16,11 +16,8 @@ namespace multiplexed
 {
    // Process at most one result per turn. Leave the operation runnable after
    // a chunk, since the next result may already be buffered inside libpq.
-   inline auto read_result( operation& op, tao::pq::transaction& tr ) -> std::optional< tao::pq::result >
+   inline auto read_ready_result( operation& op, tao::pq::transaction& tr ) -> std::optional< tao::pq::result >
    {
-      if( !op.ready() ) {
-         return std::nullopt;
-      }
       auto& c = *tr.connection();
       if( std::exchange( op.notified, false ) ) {
          c.consume_input();
@@ -34,6 +31,16 @@ namespace multiplexed
          op.finish();
       }
       return result;
+   }
+
+   // Keep the early return separate so GCC 16 can elide the move of the
+   // populated optional. Moving a result shares ownership of the PGresult.
+   inline auto read_result( operation& op, tao::pq::transaction& tr ) -> std::optional< tao::pq::result >
+   {
+      if( !op.ready() ) {
+         return std::nullopt;
+      }
+      return read_ready_result( op, tr );
    }
 }  // namespace multiplexed
 
