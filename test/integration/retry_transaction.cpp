@@ -15,6 +15,7 @@
 #include <source_location>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -60,6 +61,27 @@ namespace
 
    constexpr auto fail = "DO $$ BEGIN RAISE EXCEPTION 'conflict' USING ERRCODE = '40001', DETAIL = 'retry test'; END $$";
 
+   // Separate captured counters from state checks after exception unwinding on clang-cl.
+   void check_count( const std::string_view name, const auto actual, const auto expected, const std::source_location location = std::source_location::current() )
+   {
+      std::cerr << location.function_name() << " at line " << location.line() << ": " << name << ' ' << actual << ", expected " << expected << '\n';
+      if( !std::cmp_equal( actual, expected ) ) {
+         TEST_FAILED;
+      }
+   }
+
+   void report_pool( const connection_pool& pool )
+   {
+      const auto stats = pool.statistics();
+      std::cerr << "Pool idle " << stats.idle << ", borrowed " << stats.borrowed << ", creating " << stats.creating << ", processing " << stats.processing << '\n';
+   }
+
+   void report_attempts( const connection& c, const int attempts )
+   {
+      std::cerr << "Attempts " << attempts << ", connection " << taopq_format_as( c.status() )
+                << ", transaction " << taopq_format_as( c.transaction_status() ) << '\n';
+   }
+
    void check_options( connection& c )
    {
       const auto pid = c.backend_pid();
@@ -83,10 +105,15 @@ namespace
          { .isolation = isolation_level::serializable,
            .access = access_mode::read_only,
            .on_retry = [ & ]( std::size_t attempt, const sql_error& e ) {
-              TEST_ASSERT( c.is_idle() && attempt == attempts && attempt == ++retries );
+              ++retries;
+              check_count( "attempts", attempts, attempt );
+              check_count( "retries", retries, attempt );
+              TEST_ASSERT( c.is_idle() );
               TEST_ASSERT( e.sqlstate == ( attempt == 1 ? "40001" : "40P01" ) );
            } } );
-      TEST_ASSERT( *value == 3 && attempts == 3 && retries == 2 );
+      check_count( "work counter", *value, 3 );
+      check_count( "attempts", attempts, 3 );
+      check_count( "retries", retries, 2 );
 
       const auto params = c.retry_transaction( []( const handle& tr ) {
          return parameter<>( tr->execute( "SELECT 42" ).as< int >() );
@@ -104,7 +131,8 @@ namespace
             tr->execute( fail );
          }
       } );
-      TEST_ASSERT( attempts == 2 && c.is_idle() );
+      check_count( "attempts", attempts, 2 );
+      TEST_ASSERT( c.is_idle() );
 
       // Changing the caller's options cannot alter an active retry loop.
       transaction_retry_options options{ .max_attempts = 2, .on_retry = [ & ]( auto, const auto& ) { ++retries; } };
@@ -117,7 +145,8 @@ namespace
             }
          },
          options );
-      TEST_ASSERT( attempts == 2 && retries == 1 );
+      check_count( "attempts", attempts, 2 );
+      check_count( "retries", retries, 1 );
 
       for( const std::size_t limit : { 1U, 3U } ) {
          attempts = retries = 0;
@@ -133,14 +162,10 @@ namespace
          catch( const serialization_failure& e ) {
             TEST_ASSERT( e.sqlstate == "40001" && e.diagnostics.detail == "retry test" );
          }
-         TEST_ASSERT( attempts == limit && retries == limit - 1 && c.is_idle() );
+         check_count( "attempts", attempts, limit );
+         check_count( "retries", retries, limit - 1 );
+         TEST_ASSERT( c.is_idle() );
       }
-   }
-
-   void report_attempts( const connection& c, const int attempts )
-   {
-      std::cerr << "Attempts " << attempts << ", connection " << taopq_format_as( c.status() )
-                << ", transaction " << taopq_format_as( c.transaction_status() ) << '\n';
    }
 
    template< typename E >
@@ -220,7 +245,8 @@ namespace
             return tr->execute( "UPDATE tao_retry_test SET n = $1 RETURNING n", n + 1 );
          },
          { .isolation = isolation_level::serializable } );
-      TEST_ASSERT( attempts == 2 && r.as< int >() == 21 );
+      check_count( "attempts", attempts, 2 );
+      TEST_ASSERT( r.as< int >() == 21 );
       TEST_ASSERT( other.execute( "SELECT n FROM tao_retry_test" ).as< int >() == 21 );
       c.execute( "DROP TABLE tao_retry_test" );
    }
@@ -254,7 +280,9 @@ namespace
                                                        c.execute( fail );
                                                     } } );
       expect< serialization_failure >( [ & ] { failing->retry_transaction( []( const handle& ) { TEST_FAILED; } ); } );
-      TEST_ASSERT( initialized == 1 && failing->empty() );
+      report_pool( *failing );
+      check_count( "initializations", initialized, 1 );
+      TEST_ASSERT( failing->empty() );
 
       auto pool = connection_pool::create( info, { .max_connections = 1 } );
       expect< std::invalid_argument >( [ & ] { pool->retry_transaction( []( const handle& ) { TEST_FAILED; }, { .max_attempts = 0 } ); } );
@@ -282,7 +310,8 @@ namespace
             TEST_ASSERT( checkout.expired() && weak.lock()->borrowed() == 0 );
             TEST_ASSERT( weak.lock()->execute( "SELECT 42" ).as< int >() == 42 );
          } } );
-      TEST_ASSERT( attempts == 2 && weak.expired() && checkout.expired() );
+      check_count( "attempts", attempts, 2 );
+      TEST_ASSERT( weak.expired() && checkout.expired() );
    }
 
    void reject_commit( const handle& tr )
@@ -331,7 +360,9 @@ namespace
                TEST_ASSERT( n == 1 && e.sqlstate == "40001" && e.diagnostics.message_primary == "commit conflict" );
                TEST_ASSERT( provisional.expired() && pool->borrowed() == 0 && pool->empty() == cleanup_failure );
             } } );
-         TEST_ASSERT( retries == 1 && *value == 2 && attempts == 2 );
+         check_count( "retries", retries, 1 );
+         check_count( "attempts", attempts, 2 );
+         TEST_ASSERT( *value == 2 );
 
          // A confirmed success survives a subsequent cleanup failure.
          const auto result = pool->retry_transaction( [ & ]( const handle& tr ) {
@@ -361,7 +392,8 @@ namespace
             reject_commit( tr );
          }
       } );
-      TEST_ASSERT( calls == 2 && c->is_idle() );
+      check_count( "calls", calls, 2 );
+      TEST_ASSERT( c->is_idle() );
    }
 
    void check_interruption( const std::string& info )
@@ -377,7 +409,9 @@ namespace
             } );
          } );
       } );
-      TEST_ASSERT( commits == 1 && pool->empty() );
+      report_pool( *pool );
+      check_count( "interrupted commits", commits, 1 );
+      TEST_ASSERT( pool->empty() );
 
       for( const bool commit : { false, true } ) {
          int attempts = 0;
@@ -396,7 +430,9 @@ namespace
          else {
             expect< timeout_reached >( operation );
          }
-         TEST_ASSERT( pool->empty() && attempts == 1 );
+         report_pool( *pool );
+         check_count( commit ? "commit timeout attempts" : "query timeout attempts", attempts, 1 );
+         TEST_ASSERT( pool->empty() );
       }
       int attempts = 0;
       expect< timeout_reached >( [ & ] {
@@ -411,7 +447,9 @@ namespace
             }
          } );
       } );
-      TEST_ASSERT( pool->empty() && attempts == 1 );
+      report_pool( *pool );
+      check_count( "rollback timeout attempts", attempts, 1 );
+      TEST_ASSERT( pool->empty() );
    }
 
    void check_deadline_options( connection& c )
@@ -448,7 +486,8 @@ namespace
             return tr->execute( "SELECT 42" ).as< int >();
          },
                                                   options );
-         TEST_ASSERT( answer == 42 && calls == 2 );
+         check_count( "calls", calls, 2 );
+         TEST_ASSERT( answer == 42 );
          TEST_ASSERT( c.deadline() == original && c.timeout() == 1min );
       }
 
@@ -476,7 +515,8 @@ namespace
              },
               .deadline = original } );
       } );
-      TEST_ASSERT( callbacks == 1 && c.is_idle() && c.deadline() == early );
+      check_count( "callbacks", callbacks, 1 );
+      TEST_ASSERT( c.is_idle() && c.deadline() == early );
       c.set_deadline( original );
 
       // Without a retry budget, the caller retains control of the connection setting.
@@ -502,7 +542,8 @@ namespace
       const auto no_work = []( const handle& ) { TEST_FAILED; };
       expect< std::invalid_argument >( [ & ] { pool->retry_transaction( no_work, { .max_attempts = 0, .deadline = expired } ); } );
       expect< timeout_reached >( [ & ] { pool->retry_transaction( no_work, { .deadline = expired } ); } );
-      TEST_ASSERT( initialized == 0 && pool->statistics().total() == 0 );
+      check_count( "initializations", initialized, 0 );
+      TEST_ASSERT( pool->statistics().total() == 0 );
       int calls = 0;
       pool->retry_transaction( [ & ]( const handle& tr ) {
          tr->connection()->reset_deadline();
@@ -512,7 +553,10 @@ namespace
          }
       },
                                { .on_retry = [ & ]( auto, const auto& ) { TEST_ASSERT( pool->statistics().idle == 1 ); }, .deadline = limit } );
-      TEST_ASSERT( calls == 2 && initialized == 2 && pool->statistics().idle == 1 );
+      report_pool( *pool );
+      check_count( "calls", calls, 2 );
+      check_count( "initializations", initialized, 2 );
+      TEST_ASSERT( pool->statistics().idle == 1 );
    }
 
    void check_retry_expiry( const std::string& info )
@@ -553,7 +597,9 @@ namespace
             }
          }
          pool->reset_log_handler();
-         TEST_ASSERT( attempts == 1 && callbacks == ( during_callback ? 1 : 0 ) );
+         report_pool( *pool );
+         check_count( "attempts", attempts, 1 );
+         check_count( "callbacks", callbacks, during_callback ? 1 : 0 );
          TEST_ASSERT( pool->statistics().idle == 1 && !pool->connection()->deadline() );
       }
    }
@@ -564,7 +610,11 @@ namespace
          const auto c = connection::create( info );
          int attempts = 0;
          const auto logger = std::make_shared< tao::pq::log >();
-         logger->connection.send_query.before = [ & ]( const auto&... ) { TEST_ASSERT( rollback || attempts == 0 ); };
+         logger->connection.send_query.before = [ & ]( const auto&... ) {
+            if( !rollback ) {
+               check_count( "attempts before send", attempts, 0 );
+            }
+         };
          c->set_log_handler( logger );
          expect< timeout_reached >( [ & ] {
             c->retry_transaction( [ & ]( const handle& tr ) {
@@ -582,7 +632,8 @@ namespace
             },
                                   { .on_retry = []( auto, const auto& ) { TEST_FAILED; }, .deadline = steady_clock::now() + 150ms } );
          } );
-         TEST_ASSERT( attempts == 1 && !c->is_open() && !c->deadline() );
+         check_count( rollback ? "rollback attempts" : "expired attempts", attempts, 1 );
+         TEST_ASSERT( !c->is_open() && !c->deadline() );
       }
 
       {
@@ -596,7 +647,8 @@ namespace
                },
                { .deadline = steady_clock::now() + 1min } );
          } );
-         TEST_ASSERT( commits == 1 && !c->is_open() && !c->deadline() );
+         check_count( "timed out commits", commits, 1 );
+         TEST_ASSERT( !c->is_open() && !c->deadline() );
       }
 
       // Exhaust the budget while processing the final response separator.

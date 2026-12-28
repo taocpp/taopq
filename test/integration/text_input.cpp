@@ -66,14 +66,6 @@ namespace
       }
    }
 
-   struct unexpected_parameter
-   {
-      [[nodiscard]] auto to_taopq() const -> int
-      {
-         TEST_FAILED;
-      }
-   };
-
    void check_sql( connection& conn )
    {
       const auto logger = std::make_shared< tao::pq::log >();
@@ -107,7 +99,9 @@ namespace
          const auto tr = conn.direct();
          check_invalid( [ & ] { tr->execute( sql ); } );
          check_invalid( [ & ] { tr->send( sql ); } );
-         check_invalid( [ & ] { tr->send( sql, unexpected_parameter{} ); } );
+         bool converted = false;
+         check_invalid( [ & ] { tr->send( sql, example::conversion_probe{ converted } ); } );
+         TEST_ASSERT( !converted );
          check_invalid( [ & ] { const table_reader reader( tr, sql ); } );
          check_invalid( [ & ] { const table_writer writer( tr, sql ); } );
       }
@@ -191,7 +185,9 @@ namespace
       TEST_ASSERT( conn.password( "password"sv, "user"sv, "scram-sha-256!"sv.substr( 0, 13 ) ).starts_with( "SCRAM-SHA-256$" ) );
 
       const auto tr = conn.direct();
-      check_invalid( [ & ] { tr->send( "SELECT $1\0ignored"sv, unexpected_parameter{} ); } );
+      bool converted = false;
+      check_invalid( [ & ] { tr->send( "SELECT $1\0ignored"sv, example::conversion_probe{ converted } ); } );
+      TEST_ASSERT( !converted );
       check_invalid( [ & ] { const table_reader reader( tr, "COPY bad\0"sv ); } );
       check_invalid( [ & ] { const table_writer writer( tr, "COPY bad\0"sv ); } );
       const auto selected = tr->execute( query );

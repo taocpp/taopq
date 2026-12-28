@@ -133,6 +133,10 @@ An unexpected retry reports the attempt number and SQLSTATE.
 When `on_retry` deliberately throws `deadlock_detected`, the [retry test](../test/integration/retry_transaction.cpp) prints the callback's attempt number and the original SQLSTATE.
 It reports the work function's attempt count and both states inside the callback and again after catching the exception.
 
+For retry limits, interruptions and deadline failures, `check_count()` prints the call site and the actual and expected counts separately from the state assertions.
+After an interrupted pooled operation, compare the work count with the pool's idle, borrowed, creating and processing counts.
+An interrupted commit with an unknown outcome should run the work once and leave no idle connection in the test pool.
+
 The `prepared_attempt` test drives preparation, description and deallocation with an external socket wait. It checks SQL errors, exclusive access, callback lifetimes, pool return and abandonment.
 The `prepared_attempt` and `text_input` tests reuse SQL that shares storage with the name after `prepare_start()` returns and before polling.
 The [text input test](../test/integration/text_input.cpp) also checks the SQL stored by PostgreSQL when `prepare()` receives an rvalue name and the SQL uses the same string or a pointer into it.
@@ -165,6 +169,9 @@ It also substitutes an extra result for the terminating null after a late error 
 
 The `table_writer` test checks COPY startup for both directions, typed column counts, raw binary round trips and the final row count.
 It counts accepted payload bytes between completed flushes across typed and raw writes, including a split escape sequence.
+
+The `table_writer` and `text_input` tests use a shared [conversion probe](../test/utils/parameter_types.hpp) to check that invalid SQL text, blocked COPY operations and invalid column counts are rejected before parameter conversion.
+A valid COPY row exercises the same probe and checks the value stored by PostgreSQL.
 
 The [`copy_stream` integration test](../test/integration/copy_stream.cpp) rejects synchronous waits and uses advisory locks on a second session to force backpressure during a large write, cancellation during a read and a delayed final response.
 It checks that moves preserve borrowed reader views and pending writer data and that overwriting an unfinished handle abandons its transfer.

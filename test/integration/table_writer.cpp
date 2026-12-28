@@ -16,6 +16,7 @@
 
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
+#include "utils/parameter_types.hpp"
 #include "utils/run.hpp"
 
 #include <tao/pq.hpp>
@@ -56,14 +57,6 @@ namespace
    struct zero_columns
    {};
 
-   struct unexpected_conversion
-   {
-      [[nodiscard]] auto to_taopq() const -> int
-      {
-         TEST_FAILED;
-      }
-   };
-
    template< typename Exception >
    void expect_exception( const auto& operation )
    {
@@ -78,7 +71,9 @@ namespace
 
    void check_blocked( tao::pq::table_writer& writer )
    {
-      expect_exception< std::logic_error >( [ & ] { writer.insert( unexpected_conversion{} ); } );
+      bool converted = false;
+      expect_exception< std::logic_error >( [ & ] { writer.insert( example::conversion_probe{ converted } ); } );
+      TEST_ASSERT( !converted );
       expect_exception< std::logic_error >( [ & ] { writer.insert_raw( "nested\n" ); } );
       const char* missing = nullptr;
       expect_exception< std::logic_error >( [ & ] { writer.insert_raw( missing ); } );
@@ -293,8 +288,11 @@ namespace
    {
       c.execute( "CREATE TEMP TABLE writer_start (value integer)" );
       const auto reject = []( const auto& tr ) {
-         expect_exception< std::logic_error >( [ & ] { tao::pq::table_writer writer( tr, "COPY writer_start FROM STDIN", unexpected_conversion{} ); } );
-         expect_exception< std::logic_error >( [ & ] { tao::pq::table_reader reader( tr, "COPY writer_start TO STDOUT", unexpected_conversion{} ); } );
+         bool converted = false;
+         expect_exception< std::logic_error >( [ & ] { tao::pq::table_writer writer( tr, "COPY writer_start FROM STDIN", example::conversion_probe{ converted } ); } );
+         TEST_ASSERT( !converted );
+         expect_exception< std::logic_error >( [ & ] { tao::pq::table_reader reader( tr, "COPY writer_start TO STDOUT", example::conversion_probe{ converted } ); } );
+         TEST_ASSERT( !converted );
       };
       const auto direct = c.direct();
       direct->send( "SELECT 42" );
@@ -324,9 +322,13 @@ namespace
       c.execute( "CREATE TEMP TABLE writer_columns (a integer, b text, omitted integer DEFAULT 7)" );
       tao::pq::table_writer writer( c.direct(), "COPY writer_columns (a, b) FROM STDIN" );
       TEST_ASSERT( writer.columns() == 2 );
-      expect_exception< std::invalid_argument >( [ & ] { writer.insert( unexpected_conversion{} ); } );
-      expect_exception< std::invalid_argument >( [ & ] { writer.insert( std::tuple( 1, "extra" ), unexpected_conversion{} ); } );
-      writer.insert( std::tuple( 42, "ok" ) );
+      bool converted = false;
+      expect_exception< std::invalid_argument >( [ & ] { writer.insert( example::conversion_probe{ converted } ); } );
+      TEST_ASSERT( !converted );
+      expect_exception< std::invalid_argument >( [ & ] { writer.insert( std::tuple( 1, "extra" ), example::conversion_probe{ converted } ); } );
+      TEST_ASSERT( !converted );
+      writer.insert( std::tuple( example::conversion_probe{ converted }, "ok" ) );
+      TEST_ASSERT( converted );
       TEST_ASSERT( writer.commit() == 1 );
       TEST_ASSERT( writer.columns() == 2 );
       check_blocked( writer );
@@ -403,7 +405,9 @@ namespace
       c.execute( "CREATE TEMP TABLE writer_binary (value integer)" );
       tao::pq::table_writer writer( c.direct(), "COPY writer_binary FROM STDIN WITH (FORMAT binary)" );
       TEST_ASSERT( writer.columns() == 1 );
-      expect_exception< std::logic_error >( [ & ] { writer.insert( unexpected_conversion{} ); } );
+      bool converted = false;
+      expect_exception< std::logic_error >( [ & ] { writer.insert( example::conversion_probe{ converted } ); } );
+      TEST_ASSERT( !converted );
       const auto data = tao::pq::to_binary_view( bytes );
       TEST_ASSERT( data.size() > 12 );
       writer.insert_raw( data.first( 8 ) );

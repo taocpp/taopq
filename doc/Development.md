@@ -594,6 +594,11 @@ When the test also checks the exception's contents, keep the operation and its h
 
 ## Checking toolchain versions
 
+To investigate a [retry counter failure](Test-Coverage.md#transactions-retries-and-prepared-statements) on clang-cl, compare two Release builds using the same compiler, SDK, PostgreSQL installation and [Windows CI settings](../.github/workflows/windows.yml).
+Use separate build directories and change only `/O2` to `/Od` in `CMAKE_CXX_FLAGS_RELEASE`, keeping `/DNDEBUG`.
+Build `taopq_test_retry_transaction` and run `ctest -V -R '^retry_transaction$'` in each build directory with the [test database configured](#build-and-test).
+Compare the counters and pool state before attributing a failure to optimization.
+
 The [macOS workflow](../.github/workflows/macos.yml) runs GCC in Debug mode because inlining can mask a conflict between libstdc++ and libc++.
 The [nested exception test](../test/unit/nested_exception.cpp) checks for a stored cause before rethrowing it. Run it without a database with `ctest --preset dev -R '^nested_exception$'`.
 

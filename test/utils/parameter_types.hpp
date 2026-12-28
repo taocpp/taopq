@@ -43,6 +43,19 @@ namespace example
       }
    };
 
+   // An unconditional TEST_FAILED in to_taopq() triggers MSVC C4702 in the caller.
+   // Keep the flag outside the parameter so copies record conversions too.
+   struct conversion_probe
+   {
+      bool& converted;
+
+      [[nodiscard]] auto to_taopq() const noexcept -> int
+      {
+         converted = true;
+         return 42;
+      }
+   };
+
    struct throwing_metadata
    {};
 
