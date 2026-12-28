@@ -45,12 +45,12 @@ namespace
    {
       while( true ) {
          check_deadline( deadline );
-         if( auto&& value = attempt.poll() ) {
+         if( auto value = attempt.poll() ) {
             if constexpr( requires { value.has_value(); } ) {
                return std::move( *value );
             }
             else {
-               return std::move( value );
+               return value;
             }
          }
          // Refresh both the descriptor and the flags after every incomplete poll.

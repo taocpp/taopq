@@ -8,13 +8,15 @@
 #include <tao/pq.hpp>
 
 auto main() -> int
-try {
-   const auto connection = tao::pq::connection::create( connection_info() );
-   const auto result = connection->execute( "SELECT version()" );
-   std::cout << "PostgreSQL version: " << result.as< std::string >() << std::endl;
-   return EXIT_SUCCESS;
-}
-catch( const std::exception& e ) {
-   std::cerr << e.what() << '\n';
-   return EXIT_FAILURE;
+{
+   try {
+      const auto connection = tao::pq::connection::create( connection_info() );
+      const auto result = connection->execute( "SELECT version()" );
+      std::cout << "PostgreSQL version: " << result.as< std::string >() << '\n';
+      return EXIT_SUCCESS;
+   }
+   catch( const std::exception& e ) {
+      std::cerr << e.what() << '\n';
+      return EXIT_FAILURE;
+   }
 }
