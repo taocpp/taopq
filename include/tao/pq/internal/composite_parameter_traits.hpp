@@ -81,6 +81,15 @@ namespace tao::pq::internal
       {}
 
    public:
+      // Some standard libraries declare tuple's move constructor even for immovable elements.
+      composite_parameter_traits( const composite_parameter_traits& ) = default;
+      composite_parameter_traits( composite_parameter_traits&& )
+         requires( all_true( { std::is_move_constructible_v< traits< Ts > >... } ) )
+      = default;
+      auto operator=( const composite_parameter_traits& ) -> composite_parameter_traits& = default;
+      auto operator=( composite_parameter_traits&& ) -> composite_parameter_traits& = default;
+      ~composite_parameter_traits() = default;
+
       // Preserve mutable buffers on lvalues and on rvalues that cannot forward every element.
       template< typename V >
          requires( std::same_as< std::remove_reference_t< V >, input_t > && has_character_buffer< input_t > && direct_parameters< const Ts&... > )

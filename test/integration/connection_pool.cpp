@@ -944,7 +944,7 @@ namespace
       };
       const auto pool = tao::pq::connection_pool::create( info, options );
       auto held = pool->connection();
-      std::jthread worker( [ & ] { TEST_ASSERT( pool->add_connection() ); } );
+      auto worker = std::async( std::launch::async, [ & ] { TEST_ASSERT( pool->add_connection() ); } );
       started.wait();
       TEST_ASSERT( pool->statistics().creating == 1 );
       TEST_ASSERT( !pool->try_borrow() );
@@ -952,7 +952,7 @@ namespace
       held.reset();
       TEST_ASSERT( pool->empty() );
       resume.count_down();
-      worker.join();
+      worker.get();
       TEST_ASSERT( pool->size() == 1 );
       TEST_ASSERT( pool->statistics().total() == 1 );
       TEST_ASSERT( !pool->add_connection() );
@@ -1021,14 +1021,14 @@ namespace
       const auto pool = tao::pq::connection_pool::create( info, { .validate = validate, .max_connections = 2, .max_idle_connections = 1 } );
       auto held = pool->connection();
       TEST_ASSERT( pool->connection() );
-      std::jthread cleanup( [ & ] { pool->erase_invalid(); } );
+      auto cleanup = std::async( std::launch::async, [ & ] { pool->erase_invalid(); } );
       checking.wait();
       TEST_ASSERT( pool->statistics().processing == 1 );
       check_exhausted( [ & ] { std::ignore = pool->connection(); } );
       held.reset();
       TEST_ASSERT( pool->size() == 1 );
       resume.count_down();
-      cleanup.join();
+      cleanup.get();
       TEST_ASSERT( pool->statistics().total() == 1 );
       TEST_ASSERT( pool->size() == 1 );
 
@@ -1272,8 +1272,8 @@ namespace
       const auto snapshot = pool->statistics();
       pause = true;
       const auto borrow = [ & ] { std::ignore = pool->connection(); };
-      std::jthread worker1( borrow );
-      std::jthread worker2( borrow );
+      auto worker1 = std::async( std::launch::async, borrow );
+      auto worker2 = std::async( std::launch::async, borrow );
       started.wait();
       pause = false;
       check_exhausted( [ & ] { std::ignore = pool->connection(); } );
@@ -1296,8 +1296,8 @@ namespace
       pool->erase_invalid();
       check( 1, 0, 2, 0 );
       resume.count_down();
-      worker1.join();
-      worker2.join();
+      worker1.get();
+      worker2.get();
       check( 3, 0, 0, 0 );
       TEST_ASSERT( snapshot.borrowed == 2 && snapshot.total() == 2 );
    }

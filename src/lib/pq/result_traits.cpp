@@ -67,7 +67,7 @@ namespace tao::pq::internal
       text += message;
       conversion_error error( text, location );
       error.diagnostics = std::move( diagnostics );
-      throw error;
+      throw error;  // NOLINT(misc-throw-by-value-catch-by-reference)
    }
 
    auto value_message( const std::string_view target, const std::string_view reason, const std::string_view input ) -> std::string

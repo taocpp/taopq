@@ -16,9 +16,9 @@
 #include <vector>
 
 #ifndef _WIN32
+#include <future>
 #include <latch>
 #include <locale.h>
-#include <thread>
 #ifdef __APPLE__
 #include <xlocale.h>
 #endif
@@ -98,7 +98,7 @@ namespace
          }
          TEST_ASSERT( uselocale( nullptr ) == current );
       };
-      const std::jthread worker( [ & ] {
+      auto worker = std::async( std::launch::async, [ & ] {
          const auto locale = newlocale( LC_NUMERIC_MASK, "C", nullptr );
          TEST_ASSERT( locale != nullptr );
          const auto previous = uselocale( locale );
@@ -108,6 +108,7 @@ namespace
          freelocale( locale );
       } );
       convert();
+      worker.get();
    }
 #endif
 

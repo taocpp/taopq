@@ -49,10 +49,18 @@ namespace tao::pq
          std::string_view m_pending;
          std::size_t m_queued = 0;
 
+         [[nodiscard]] auto release_access() noexcept -> nonblocking_guard
+         {
+            if( m_access.active() ) {
+               return m_access.release();
+            }
+            // Conversion can fail before successful submission activates COPY.
+            return nonblocking_guard( m_guard->connection() );
+         }
+
          void release() noexcept
          {
-            // Conversion can fail before successful submission activates COPY.
-            const auto cleanup = m_access.active() ? m_access.release() : nonblocking_guard( m_guard->connection() );
+            const auto cleanup = release_access();
             m_phase = phase::finished;
             m_result.reset();
             m_pending = {};

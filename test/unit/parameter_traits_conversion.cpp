@@ -209,14 +209,19 @@ namespace
 
    struct throwing_copy
    {
+      bool fail = true;
+
       throwing_copy() = default;
 
       // Direct initialization prefers this constructor. Returning by value ignores it.
       explicit throwing_copy( throwing_copy& ) noexcept = default;
 
-      throwing_copy( const throwing_copy& )
+      throwing_copy( const throwing_copy& other )
+         : fail( other.fail )
       {
-         throw std::bad_alloc();
+         if( fail ) {
+            throw std::bad_alloc();
+         }
       }
 
       [[nodiscard]] auto to_taopq() const noexcept -> int
@@ -321,7 +326,8 @@ namespace
       catch( const std::bad_alloc& ) {
          TEST_ASSERT( params.size() == 1 );
       }
-      params.bind( 2 );
+      original.fail = false;
+      params.bind( ref );
       TEST_ASSERT( params.size() == 2 );
    }
 

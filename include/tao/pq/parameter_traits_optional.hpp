@@ -36,19 +36,28 @@ public:
    // An implicit conversion to input_t could leave the traits borrowing a temporary.
    explicit constexpr parameter_traits( const std::same_as< input_t > auto& v ) noexcept( std::is_nothrow_constructible_v< traits_t, const T& > )
       requires parameter_type_direct< const T& >
-      : m_traits( v ? std::optional< traits_t >( std::in_place, *v ) : std::nullopt )
-   {}
+   {
+      if( v ) {
+         m_traits.emplace( *v );
+      }
+   }
 
    // Adding const to an owning optional would also make its character buffers const.
    explicit constexpr parameter_traits( std::same_as< input_t > auto& v ) noexcept( std::is_nothrow_constructible_v< traits_t, T& > )
       requires( internal::has_character_buffer< T > && parameter_type_direct< T& > )
-      : m_traits( v ? std::optional< traits_t >( std::in_place, *v ) : std::nullopt )
-   {}
+   {
+      if( v ) {
+         m_traits.emplace( *v );
+      }
+   }
 
    explicit constexpr parameter_traits( std::same_as< input_t > auto&& v ) noexcept( std::is_nothrow_constructible_v< traits_t, T&& > )
       requires parameter_type_direct< T >
-      : m_traits( v ? std::optional< traits_t >( std::in_place, std::forward< T >( *v ) ) : std::nullopt )
-   {}
+   {
+      if( v ) {
+         m_traits.emplace( std::forward< T >( *v ) );
+      }
+   }
 
    // Only instance-dependent metadata falls back to the defaults for pq::null.
    template< std::size_t I >
@@ -60,19 +69,19 @@ public:
 
    template< std::size_t I >
       requires( !internal::has_static_type< traits_t, I > )
-   [[nodiscard]] constexpr auto type() const noexcept( noexcept( m_traits->template type< I >() ) ) -> oid
+   [[nodiscard]] constexpr auto type() const noexcept( noexcept( std::declval< const traits_t& >().template type< I >() ) ) -> oid
    {
       return m_traits ? m_traits->template type< I >() : oid::invalid;
    }
 
    template< std::size_t I >
-   [[nodiscard]] constexpr auto value() const noexcept( noexcept( m_traits->template value< I >() ) ) -> const char*
+   [[nodiscard]] constexpr auto value() const noexcept( noexcept( std::declval< const traits_t& >().template value< I >() ) ) -> const char*
    {
       return m_traits ? m_traits->template value< I >() : nullptr;
    }
 
    template< std::size_t I >
-   [[nodiscard]] constexpr auto length() const noexcept( noexcept( m_traits->template length< I >() ) ) -> int
+   [[nodiscard]] constexpr auto length() const noexcept( noexcept( std::declval< const traits_t& >().template length< I >() ) ) -> int
    {
       return m_traits ? m_traits->template length< I >() : 0;
    }
@@ -86,7 +95,7 @@ public:
 
    template< std::size_t I >
       requires( !internal::has_static_format< traits_t, I > )
-   [[nodiscard]] constexpr auto format() const noexcept( noexcept( m_traits->template format< I >() ) ) -> int
+   [[nodiscard]] constexpr auto format() const noexcept( noexcept( std::declval< const traits_t& >().template format< I >() ) ) -> int
    {
       return m_traits ? m_traits->template format< I >() : 0;
    }
