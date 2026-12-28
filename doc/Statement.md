@@ -249,9 +249,23 @@ params.reset( 42 );               // size() == 1
 params.reset();                   // empty() == true
 ```
 
-**Input lists.** When binding parameters or submitting a statement, you must keep each input list alive and unchanged until the call returns.
+**Input lists.** You can pass several lists and ordinary arguments to `execute()` or `send()`. Each list contributes its bound positions in order.
+
+```c++
+const tao::pq::parameter<> ages( 18, 30 );
+const tao::pq::parameter<> page( 10, 0 );
+const auto rows = connection->execute(
+   "SELECT name FROM users WHERE age BETWEEN $1 AND $2 "
+   "AND name LIKE $3 ORDER BY name LIMIT $4 OFFSET $5",
+   ages, "M%", page );
+```
+
+Submission borrows the lists’ captured values and [combines their parameter arrays](Performance.md#building-dynamic-parameter-lists).
+It captures ordinary arguments as `bind()` would, even when the only list is empty.
+When binding parameters or submitting a statement, you must keep each input list alive and unchanged until the call returns.
 This includes [pool checkout](Connection-Pool.md#executing-statements), conversion and logging callbacks.
 Binding or submitting a list leaves its bindings available even if you pass it with `std::move`. [Move construction and move assignment](#copying-and-combining-lists) transfer the bindings.
+After `send()` returns, you can reuse or destroy the lists before reading the result.
 Keep ordinary arguments and their referenced data valid until conversion finishes.
 
 **Self-binding.** You can pass the destination itself to `bind()`, `bind_placeholders()` or `reset()`.
@@ -411,7 +425,7 @@ connection->execute(
    combined );
 ```
 
-Copying or combining lists shares the captured values without converting them again.
+Copying a list or binding it into another list shares ownership of the captured values without converting them again.
 Each list owns its [parameter arrays](Performance.md#building-dynamic-parameter-lists).
 Copy construction, copy assignment and `reset(other)` can allocate and throw. If copying fails, the source and any existing destination remain unchanged.
 You can append to, reset or destroy the original list without invalidating the other lists.

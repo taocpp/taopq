@@ -6,7 +6,10 @@
 #define TAO_PQ_TRANSACTION_BASE_HPP
 
 #include <cstddef>
+#include <initializer_list>
 #include <memory>
+#include <memory_resource>
+#include <new>
 #include <optional>
 #include <tuple>
 #include <utility>
@@ -34,6 +37,37 @@ namespace tao::pq
    namespace internal
    {
       class transaction_operation;
+
+      [[nodiscard]] constexpr auto submission_bytes( const std::size_t columns, const std::size_t bindings ) noexcept -> std::size_t
+      {
+         constexpr auto column_bytes = sizeof( Oid ) + sizeof( const char* ) + 2 * sizeof( int );
+         // The resource aligns each of the four libpq arrays and the owner array.
+         return columns * column_bytes + bindings * sizeof( std::shared_ptr< const void > ) + 5 * alignof( std::max_align_t );
+      }
+
+      class submission_buffer final
+      {
+      private:
+         static constexpr std::size_t inline_columns = 16;
+
+         struct deleter
+         {
+            void operator()( void* p ) const noexcept
+            {
+               ::operator delete( p );
+            }
+         };
+
+         alignas( std::max_align_t ) std::byte m_local[ submission_bytes( inline_columns, inline_columns ) ];
+         std::unique_ptr< void, deleter > m_heap;
+         std::pmr::monotonic_buffer_resource m_resource;
+
+      public:
+         basic_parameter_storage< std::pmr::polymorphic_allocator< std::byte > > storage{ &m_resource };
+
+         submission_buffer( std::size_t columns, std::size_t bindings );
+      };
+
    }  // namespace internal
 
    class transaction_base
@@ -131,19 +165,48 @@ namespace tao::pq
          send_traits( statement, internal::direct_parameter_traits< As >( std::forward< As >( as ) )... );
       }
 
+      template< typename Allocator >
+      void send_arrays( const internal::statement statement, const internal::basic_parameter_storage< Allocator >& arrays )
+      {
+         send_params( statement, static_cast< int >( arrays.size() ), arrays.types.data(), arrays.values.data(), arrays.lengths.data(), arrays.formats.data() );
+      }
+
       template< typename... As >
          requires internal::has_dynamic_parameter< As... >
       void bind_and_send( const internal::statement statement, As&&... as )
       {
-         const parameter< PQ_QUERY_PARAM_MAX_LIMIT > p( std::forward< As >( as )... );
-         bind_and_send( statement, p );
+         // Check the whole pack before converting or moving any argument.
+         std::size_t remaining = PQ_QUERY_PARAM_MAX_LIMIT;
+         static_cast< void >( std::initializer_list< int >{ ( internal::count_parameter( as, remaining ), 0 )... } );
+         const auto columns = PQ_QUERY_PARAM_MAX_LIMIT - remaining;
+         if( columns == 0 ) {
+            bind_and_send( statement );
+            return;
+         }
+
+         constexpr auto bindings = internal::column_count( { !parameter_type_dynamic< As >... } );
+         internal::submission_buffer buffer( columns, bindings );
+         auto& storage = buffer.storage;
+         const auto append = [ & ]< typename A >( A&& a ) {
+            if constexpr( parameter_type_dynamic< A > ) {
+               // Input lists keep their values alive until submission returns.
+               if( a.m_storage ) {
+                  storage.append_columns( *a.m_storage );
+               }
+            }
+            else {
+               storage.append( std::forward< A >( a ) );
+            }
+         };
+         static_cast< void >( std::initializer_list< int >{ ( append( std::forward< As >( as ) ), 0 )... } );
+         send_arrays( statement, storage );
       }
 
       template< parameter_type_dynamic A >
       void bind_and_send( const internal::statement statement, A&& p )
       {
          if( const auto& storage = p.m_storage ) {
-            send_params( statement, static_cast< int >( storage->size() ), storage->types.data(), storage->values.data(), storage->lengths.data(), storage->formats.data() );
+            send_arrays( statement, *storage );
          }
          else {
             bind_and_send( statement );

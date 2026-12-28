@@ -57,7 +57,12 @@ Converting values, traversing inputs and generating SQL have their own costs.
 
 Copying a list or calling `reset(other)` takes linear time in the number of source positions, plus the cost of releasing any old bindings.
 Copies share the captured values. Moving a list transfers its arrays in constant time, plus any cleanup of the destination.
-For repeated execution with the same values, reuse the finished list. Sending a single list reuses its arrays without copying the bindings.
+When you pass one list as the only parameter argument, `execute()` and `send()` reuse its arrays directly.
+With [several lists or a mix of lists and ordinary arguments](Statement.md#dynamic-parameters), taoPQ builds temporary arrays of types, value pointers, lengths and formats.
+These arrays and the owner pointers for ordinary arguments share one buffer. The current implementation provides inline space for up to 16 SQL positions and requests one heap buffer for larger submissions.
+The limit counts bound positions across all arguments, including each column of a composite value. Empty lists contribute no positions.
+taoPQ borrows the lists’ encoded values without copying their shared owners. Capturing ordinary arguments can still allocate separately.
+If you repeatedly submit the same combination, bind it into one list to avoid rebuilding the arrays on every call.
 
 ## Bulk Transfer
 

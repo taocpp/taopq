@@ -89,32 +89,75 @@ namespace tao::pq
                                    bindable_direct< std::ranges::range_value_t< R > > ) );
       // clang-format on
 
-      // Mixing in a dynamic list routes the entire pack through parameter::bind().
+      // A dynamic list selects the same argument access rules as parameter::bind().
       template< typename... As >
       concept statement_parameters = ( has_dynamic_parameter< As... > ? bindable_parameters< As... > : direct_parameters< As... > ) && valid_parameter_count< As... >;
 
-      struct parameter_storage
+      inline void check_parameter_size( const std::size_t width, const std::size_t remaining )
       {
-         // One owner per binding, which may supply several libpq columns.
-         std::vector< std::shared_ptr< const void > > owners;
-         std::vector< Oid > types;
-         std::vector< const char* > values;
-         std::vector< int > lengths;
-         std::vector< int > formats;
+         if( width > remaining ) {
+            throw std::length_error( "too many parameters!" );
+         }
+      }
+
+      template< typename A >
+      void count_parameter( A& a, std::size_t& remaining )
+      {
+         std::size_t width;
+         if constexpr( parameter_type_dynamic< A > ) {
+            width = a.size();
+         }
+         else {
+            width = parameter_traits< std::decay_t< A > >::columns;
+         }
+         check_parameter_size( width, remaining );
+         remaining -= width;
+      }
+
+      template< typename Allocator >
+      struct basic_parameter_storage
+      {
+         template< typename T >
+         using vector = std::vector< T, typename std::allocator_traits< Allocator >::template rebind_alloc< T > >;
+
+         vector< Oid > types;
+         vector< const char* > values;
+         vector< int > lengths;
+         vector< int > formats;
+         // One owner per captured binding, which may supply several libpq columns.
+         vector< std::shared_ptr< const void > > owners;
+
+         explicit basic_parameter_storage( const Allocator& allocator = {} )
+            : types( allocator ),
+              values( allocator ),
+              lengths( allocator ),
+              formats( allocator ),
+              owners( allocator )
+         {}
+
+         [[nodiscard]] auto size() const noexcept -> std::size_t
+         {
+            return values.size();
+         }
+
+         void reserve( const std::size_t columns, const std::size_t bindings, const std::size_t limit )
+         {
+            // Reserving exactly one more slot on each bind would defeat geometric growth.
+            const auto grow = [ limit ]( auto& array, const std::size_t count ) {
+               if( count > array.capacity() ) {
+                  array.reserve( std::clamp( 2 * array.capacity(), count, limit ) );
+               }
+            };
+            grow( types, columns );
+            grow( values, columns );
+            grow( lengths, columns );
+            grow( formats, columns );
+            grow( owners, bindings );
+         }
 
          void reserve( const std::size_t columns, const std::size_t limit )
          {
-            // Reserving exactly one more slot on each bind would defeat geometric growth.
-            const auto grow = [ columns, limit ]( auto& array ) {
-               if( columns > array.capacity() ) {
-                  array.reserve( std::clamp( 2 * array.capacity(), columns, limit ) );
-               }
-            };
-            grow( owners );
-            grow( types );
-            grow( values );
-            grow( lengths );
-            grow( formats );
+            reserve( columns, columns, limit );
          }
 
          void rollback( const std::size_t columns, const std::size_t bindings ) noexcept
@@ -129,19 +172,19 @@ namespace tao::pq
             truncate( owners, bindings );
          }
 
-         [[nodiscard]] auto size() const noexcept -> std::size_t
+         void append_columns( const basic_parameter_storage< std::allocator< std::byte > >& source )
          {
-            return values.size();
+            types.insert( types.end(), source.types.begin(), source.types.end() );
+            values.insert( values.end(), source.values.begin(), source.values.end() );
+            lengths.insert( lengths.end(), source.lengths.begin(), source.lengths.end() );
+            formats.insert( formats.end(), source.formats.begin(), source.formats.end() );
          }
 
-         void append( const parameter_storage* source )
+         void append( const basic_parameter_storage* source )
          {
             if( source ) {
                owners.insert( owners.end(), source->owners.begin(), source->owners.end() );
-               types.insert( types.end(), source->types.begin(), source->types.end() );
-               values.insert( values.end(), source->values.begin(), source->values.end() );
-               lengths.insert( lengths.end(), source->lengths.begin(), source->lengths.end() );
-               formats.insert( formats.end(), source->formats.begin(), source->formats.end() );
+               append_columns( *source );
             }
          }
 
@@ -210,6 +253,8 @@ namespace tao::pq
          }
       };
 
+      using parameter_storage = basic_parameter_storage< std::allocator< std::byte > >;
+
    }  // namespace internal
 
    template< std::size_t Max >
@@ -229,13 +274,6 @@ namespace tao::pq
       [[nodiscard]] static auto copy( const internal::parameter_storage* source ) -> storage
       {
          return source ? std::make_unique< internal::parameter_storage >( *source ) : nullptr;
-      }
-
-      static void check_size( const std::size_t width, const std::size_t remaining )
-      {
-         if( width > remaining ) {
-            throw std::length_error( "too many parameters!" );
-         }
       }
 
       template< internal::bindable A >
@@ -285,16 +323,10 @@ namespace tao::pq
             auto remaining = Max - previous;
             bool self = false;
             const auto check = [ & ]< typename A >( A& a ) {
-               std::size_t n;
+               internal::count_parameter( a, remaining );
                if constexpr( parameter_type_dynamic< A > ) {
-                  n = a.size();
                   self = self || m_storage == a.m_storage;
                }
-               else {
-                  n = parameter_traits< std::decay_t< A > >::columns;
-               }
-               check_size( n, remaining );
-               remaining -= n;
             };
             static_cast< void >( std::initializer_list< int >{ ( check( as ), 0 )... } );
             const auto columns = Max - remaining;
@@ -317,7 +349,7 @@ namespace tao::pq
       static void check_capacity( const parameter< N >& source ) noexcept( N <= Max )
       {
          if constexpr( N > Max ) {
-            check_size( source.size(), Max );
+            internal::check_parameter_size( source.size(), Max );
          }
       }
 
@@ -427,14 +459,14 @@ namespace tao::pq
             return;
          }
          if constexpr( !std::ranges::sized_range< R > ) {
-            check_size( columns, Max - size() );
+            internal::check_parameter_size( columns, Max - size() );
             reserve += columns;
          }
 
          extend( reserve, false, [ & ]( internal::parameter_storage& target ) {
             do {
                if constexpr( !std::ranges::sized_range< R > ) {
-                  check_size( columns, Max - target.size() );
+                  internal::check_parameter_size( columns, Max - target.size() );
                }
                if constexpr( direct ) {
                   target.append( *it );

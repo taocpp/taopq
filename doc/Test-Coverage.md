@@ -18,12 +18,17 @@ It also checks that allocation failures during `as_array()` and subsequent bindi
 It bounds the number of allocations when appending one existing binding at a time to detect repeated array reconstruction.
 It compares the allocation count for a sized range with one equivalent variadic bind. Each attempt and the reference bind start with a fresh list containing `42` so both measurements exclude setup and start with the same capacity.
 It blocks the next allocation while appending empty lists and ranges.
+It blocks allocations up to the send callback for a single list, two empty lists and multiple lists with up to 16 positions.
+At 17 positions, it fails the buffer allocation, checks that the connection and bindings are reusable, then allows one allocation for the combined arrays.
+Mixed calls with an integer allow one more allocation for the captured value on both paths.
 It also blocks allocation during a successful integer conversion to detect eager copying of a long column name for diagnostics.
 The [`parameter_type` unit test](Development.md#fixed-width-parameter-expansion) checks range constraints, capacity checks before and during traversal, single-pass consumption and rollback after iterator failure.
 The `placeholder` unit test checks compile-time constraints, numbering and range limits. The `parameter` integration test executes generated SQL with repeated positions, multi-row inserts, optional multi-column values and aliased lists.
 The `parameter_type` and `parameter` tests exercise a custom conversion that can return an integer or throw. They check that failed conversions preserve earlier bindings.
 The `parameter_traits_array` test checks that a disengaged `std::optional< std::vector< oid > >` retains its array type and encodes SQL NULL in query parameters, array elements and COPY fields.
 The `parameter` test checks that a list passed with `std::move` remains usable during checkout and after execution. It also executes a copy saved by a logging callback.
+A prepared pipeline submission combines a repeated list with a binary conversion temporary. The test checks that the ordinary argument was captured before the temporary expired and that the list can be reset before reading the result.
+An oversized argument pack must fail before invoking a throwing conversion.
 The `parameter_traits` test checks the pointers and byte counts returned by text parameter validation, including a substring, a partially used buffer, an empty view and a null pointer.
 It also checks that the traits for `binary_parameter` borrow the input, reject implicit conversions and exclude array and typed COPY serialization.
 The `prepared` integration test checks all 256 byte values, dynamic snapshots and the distinction between empty and NULL.

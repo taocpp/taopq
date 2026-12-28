@@ -26,6 +26,7 @@
 #include <tao/pq/parameter_traits_array.hpp>
 #include <tao/pq/parameter_traits_pair.hpp>
 #include <tao/pq/pipeline.hpp>
+#include <tao/pq/placeholder.hpp>
 #include <tao/pq/prepared.hpp>
 #include <tao/pq/result_traits_array.hpp>
 #include <tao/pq/transaction.hpp>
@@ -346,6 +347,54 @@ namespace
       }
    }
 
+   void check_submission_allocation( tao::pq::connection& c )
+   {
+      const auto log = std::make_shared< tao::pq::log >();
+      log->connection.send_query.before = []( const auto&... ) { allocations_before_failure = -1; };
+      c.set_log_handler( log );
+
+      const tao::pq::parameter<> first( 40 );
+      const tao::pq::parameter<> second( 2 );
+      const tao::pq::parameter<> empty;
+      const auto sql = "SELECT $1::int + $2::int";
+
+      allocations_before_failure = 0;
+      TEST_ASSERT( c.execute( sql, first, second ).as< int >() == 42 );
+
+      // The integer's captured traits still need one allocation.
+      const auto tr = c.direct();
+      allocations_before_failure = 1;
+      tr->send( sql, first, 2 );
+      TEST_ASSERT( tr->get_result().as< int >() == 42 );
+      allocations_before_failure = 0;
+      TEST_ASSERT( tr->execute( "SELECT 42", empty, empty ).as< int >() == 42 );
+      allocations_before_failure = 0;
+      TEST_ASSERT( tr->execute( "SELECT $1::int", first ).as< int >() == 40 );
+
+      // Exercise the last inline position and the first heap-backed one.
+      tao::pq::parameter< 16 > prefix;
+      prefix.bind_range( std::views::iota( 1, 16 ) );
+      const auto query = []( const std::size_t n ) {
+         return "SELECT ARRAY[" + tao::pq::placeholders( n ) + "]::int[]";
+      };
+      const auto small = query( 16 );
+      const auto large = query( 17 );
+      allocations_before_failure = 0;
+      const auto inline_result = tr->execute( small, prefix, first ).as< std::vector< int > >();
+      TEST_ASSERT( inline_result.size() == 16 && inline_result.back() == 40 );
+
+      allocations_before_failure = 0;
+      tao::pq::internal::expect< std::bad_alloc >( [ & ] { tr->send( large, prefix, first, second ); } );
+      TEST_ASSERT( c.is_idle() && prefix.size() == 15 );
+      allocations_before_failure = 1;
+      tr->send( large, prefix, first, second );
+      const auto result = tr->get_result().as< std::vector< int > >();
+      TEST_ASSERT( result.size() == 17 && result[ 15 ] == 40 && result.back() == 2 );
+      allocations_before_failure = 2;
+      TEST_ASSERT( tr->execute( large, prefix, 40, second ).as< std::vector< int > >() == result );
+      c.reset_log_handler();
+   }
+
    void check_execute_allocation( tao::pq::connection_pool& pool )
    {
       const auto log = std::make_shared< tao::pq::log >();
@@ -626,6 +675,7 @@ try {
    TEST_ASSERT( pool->snapshot().idle_created_at.size() == 1 );
    check_notice_allocation( *pool->connection() );
    check_parameter_allocation( *pool->connection() );
+   check_submission_allocation( *pool->connection() );
    check_execute_allocation( *pool );
    check_result_allocation( *pool->connection() );
    check_pipeline_allocation( *pool->connection() );

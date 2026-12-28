@@ -4,9 +4,12 @@
 
 #include <tao/pq/transaction_base.hpp>
 
+#include <cstddef>
 #include <cstdio>
 #include <format>
 #include <memory>
+#include <memory_resource>
+#include <new>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -22,6 +25,13 @@
 
 namespace tao::pq
 {
+   internal::submission_buffer::submission_buffer( const std::size_t columns, const std::size_t bindings )
+      : m_heap( columns > inline_columns ? ::operator new( submission_bytes( columns, bindings ) ) : nullptr ),
+        m_resource( m_heap ? m_heap.get() : m_local, m_heap ? submission_bytes( columns, bindings ) : sizeof( m_local ), std::pmr::new_delete_resource() )
+   {
+      storage.reserve( columns, bindings, PQ_QUERY_PARAM_MAX_LIMIT );
+   }
+
    transaction_base::transaction_base( const std::shared_ptr< pq::connection >& connection ) noexcept
       : m_connection( connection )
    {}
