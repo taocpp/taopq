@@ -26,7 +26,8 @@ By default, taoPQ sends hexadecimal text. To skip hexadecimal encoding, use the 
 ```c++
 const auto id = conn->prepare( "echo_bytes", "SELECT $1::bytea" );
 const std::string input( "a\0b", 3 );
-const auto result = conn->execute( id, tao::pq::to_binary_view( input ) ).as< tao::pq::binary >();
+const auto result = conn->execute( id, tao::pq::to_binary_view( input ) )
+   .as< tao::pq::binary >();
 ```
 
 The parameter traits read the input during conversion and own a NUL-terminated hexadecimal string.
@@ -53,7 +54,8 @@ Both calls below return `3`, counting the embedded zero.
 ```c++
 const std::string input( "a\0b", 3 );
 const auto bytes = tao::pq::binary_parameter( input );
-const auto direct = conn->execute( "SELECT octet_length($1)", bytes ).as< int >();
+const auto direct = conn->execute( "SELECT octet_length($1)", bytes )
+   .as< int >();
 const auto id = conn->prepare( "byte_count", "SELECT octet_length($1::bytea)" );
 const auto prepared = conn->execute( id, bytes ).as< int >();
 ```
@@ -79,7 +81,7 @@ Use `tao::pq::to_binary_view()` to borrow bytes or `tao::pq::to_binary()` to mak
 std::string data = "abc";
 const auto view = tao::pq::to_binary_view( data );
 const auto copy = tao::pq::to_binary( data );
-data[ 0 ] = 'x';  // The view now starts with 'x'. The copy still starts with 'a'.
+data[ 0 ] = 'x';  // The view starts with 'x', the copy with 'a'.
 ```
 
 ### Ranges and lifetimes
@@ -94,9 +96,10 @@ Passing a temporary span or string view does not extend the lifetime of the stor
 
 ```c++
 const std::string source = "abcdef";
-const auto part = tao::pq::to_binary_view( std::string_view( source ).substr( 1, 3 ) );
+const auto part =
+   tao::pq::to_binary_view( std::string_view( source ).substr( 1, 3 ) );
 const auto owned = tao::pq::to_binary( std::string( "abc" ) );
-// tao::pq::to_binary_view( std::string( "abc" ) );  // Rejected at compile time.
+// tao::pq::to_binary_view( std::string( "abc" ) );  // Compile-time error.
 ```
 
 ### Character arrays

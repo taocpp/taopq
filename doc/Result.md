@@ -34,7 +34,7 @@ A count mismatch throws [`tao::pq::result_error`](Error-Handling.md#result-error
 ```c++
 const auto rows = connection->execute( "SELECT $1, $2 WHERE FALSE", 1, 2 );
 const auto pairs = rows.vector< std::pair< int, int > >();  // Empty vector.
-const auto value = rows.optional< int >();                  // Throws result_error.
+const auto value = rows.optional< int >();                  // result_error
 ```
 
 Commands without a result set have zero columns, so `optional<int>()` and `vector<int>()` both throw. Use `rows_affected()` when the command reports an affected row count.
@@ -77,7 +77,8 @@ If PostgreSQL supplies no affected row count, as for `CREATE TABLE`, `expect_row
 An `UPDATE` that matches no rows reports zero, so `expect_rows_affected( 0 )` succeeds.
 
 ```c++
-const auto rows = connection->execute( "SELECT id, name FROM users WHERE id = $1", id );
+const auto rows =
+   connection->execute( "SELECT id, name FROM users WHERE id = $1", id );
 rows.expect_rows( 1 );
 rows.expect_columns( 2 );
 const auto name = rows[ 0 ].get< std::string >( 1 );
@@ -138,8 +139,11 @@ You can use `operator[]` and `at()` on a temporary result to inspect a field or 
 Finish using borrowed data within the same full expression. In the following declarations the temporary result is destroyed at the semicolon.
 
 ```c++
-const auto name = connection->execute( "SELECT $1 AS name", "Ada" ).at( 0 ).at( "name" ).as< std::string >();
-const bool matches = connection->execute( "SELECT $1", "Ada" )[ 0 ][ 0 ].view() == "Ada";
+const auto name =
+   connection->execute( "SELECT $1 AS name", "Ada" )
+      .at( 0 ).at( "name" ).as< std::string >();
+const bool matches =
+   connection->execute( "SELECT $1", "Ada" )[ 0 ][ 0 ].view() == "Ada";
 
 // These compile, but both would dangle after the semicolon.
 // const auto row = connection->execute( "SELECT $1", "Ada" )[ 0 ];
@@ -163,7 +167,8 @@ The same restrictions apply to `std::move( rows )`.
 A range-based loop keeps the result alive through the loop. Copy any data you want to keep afterwards.
 
 ```c++
-for( const auto row : connection->execute( "VALUES ($1), ($2)", "Ada", "Grace" ) ) {
+for( const auto row :
+   connection->execute( "VALUES ($1), ($2)", "Ada", "Grace" ) ) {
    const auto name = row.as< std::string_view >();
    // Use name here.
 }
@@ -207,7 +212,9 @@ The lookup borrows the name only for the call. Unquoted names fold to lower case
 **A returned name might need quoting for lookup.** These lookups select different columns.
 
 ```c++
-const auto rows = connection->execute( R"(SELECT $1 AS a, $2 AS B, $3 AS "C", $4 AS "A")", 1, 2, 3, 4 );
+const auto rows = connection->execute(
+   R"(SELECT $1 AS a, $2 AS B, $3 AS "C", $4 AS "A")",
+   1, 2, 3, 4 );
 const auto row = rows.at( 0 );
 const auto first = row.index( "A" );     // 0, also row.index( row.name( 3 ) )
 const auto last = row.index( "\"A\"" );  // 3
@@ -391,7 +398,8 @@ Here `borrowed_range` means iterators can outlive the row object. It does not ex
 Range adaptors can copy the row coordinates, and algorithms such as `std::ranges::find_if` can return a field iterator from a temporary slice.
 
 ```c++
-const auto it = std::ranges::find_if( row.slice( 1, 3 ), []( const auto& field ) { return field.is_null(); } );
+const auto it = std::ranges::find_if(
+   row.slice( 1, 3 ), []( const auto& field ) { return field.is_null(); } );
 ```
 
 **Lifetime.** Keep the original result alive and unchanged while using its iterators, rows or fields.
@@ -399,7 +407,8 @@ Each field and field iterator stores a copy of the lightweight row or slice view
 Destroying or reassigning the source row or slice leaves those copies valid. A field's `index()` stays relative to the view that produced it.
 
 ```c++
-const auto result = connection->execute( "VALUES ($1, $2), ($3, $4)", 1, 2, 3, 4 );
+const auto result =
+   connection->execute( "VALUES ($1, $2), ($3, $4)", 1, 2, 3, 4 );
 auto it = result.begin();
 const auto first = *it;
 ++it;
@@ -423,8 +432,10 @@ With a single type, `T` itself must be a result type. Use `iter<int>()` for inte
 For a blocking COPY stream, [`table_reader::iter()`](Bulk-Transfer.md#typed-copy-iteration) uses the same syntax. Starting or advancing that view reads from the stream and can block.
 
 ```c++
-const auto rows = connection->execute( "SELECT id, name, age FROM users ORDER BY id" );
-for( const auto& [ id, name, age ] : rows.iter< int, std::string_view, std::optional< int > >() ) {
+const auto rows =
+   connection->execute( "SELECT id, name, age FROM users ORDER BY id" );
+for( const auto& [ id, name, age ] :
+   rows.iter< int, std::string_view, std::optional< int > >() ) {
    // Use id, name and age here.
 }
 ```
@@ -443,7 +454,8 @@ If you only need the ten highest IDs, let PostgreSQL sort and limit the result b
 These examples assume `users.id` is an integer primary key and `process_id()` handles one ID.
 
 ```c++
-const auto rows = connection->execute( "SELECT id FROM users ORDER BY id DESC LIMIT $1", 10 );
+const auto rows =
+   connection->execute( "SELECT id FROM users ORDER BY id DESC LIMIT $1", 10 );
 for( const int id : rows.iter< int >() ) {
    process_id( id );
 }
@@ -468,13 +480,14 @@ Keep the view itself alive while using its iterators. A range-based loop keeps a
 const auto rows = connection->execute( "SELECT $1", 42 );
 const auto ids = rows.iter< int >();
 auto it = ids.begin();                    // Valid while ids and rows live.
-// auto bad = rows.iter< int >().begin(); // The temporary view would expire here.
+// auto bad = rows.iter< int >().begin(); // The view expires here.
 ```
 
 Skipping rows by position can avoid a conversion entirely. A filter on converted values must dereference the view to test each candidate and can convert a matching row again when you read it.
 
 ```c++
-const auto rows = connection->execute( "VALUES ($1), ($2), ($3)", "1", "reject", "3" );
+const auto rows =
+   connection->execute( "VALUES ($1), ($2), ($3)", "1", "reject", "3" );
 const auto numbers = rows.iter< int >();
 const auto last = numbers | std::views::drop( 2 );
 const int three = last.front();     // Skips 'reject' without converting it.
@@ -491,8 +504,12 @@ Keep the referenced widgets alive at stable addresses while using the references
 
 ```c++
 const auto widgets = rows.iter< const widget& >();
-static_assert( std::same_as< std::ranges::range_reference_t< decltype( widgets ) >, const widget& > );
-static_assert( std::same_as< std::ranges::range_value_t< decltype( widgets ) >, widget > );
+static_assert(
+   std::same_as< std::ranges::range_reference_t< decltype( widgets ) >,
+                 const widget& > );
+static_assert(
+   std::same_as< std::ranges::range_value_t< decltype( widgets ) >,
+                 widget > );
 
 for( const auto& item : widgets ) {
    std::cout << item.name << '\n';
@@ -507,7 +524,8 @@ Check for `__cpp_lib_ranges_to_container >= 202202L` in `<version>` if you suppo
 For example, select the even IDs from a result you already have.
 
 ```c++
-const auto rows = connection->execute( "SELECT generate_series(1, $1) ORDER BY 1", 6 );
+const auto rows =
+   connection->execute( "SELECT generate_series(1, $1) ORDER BY 1", 6 );
 const auto ids = rows.iter< int >()
                  | std::views::filter( []( int id ) { return id % 2 == 0; } )
                  | std::ranges::to< std::vector >();  // { 2, 4, 6 }
@@ -546,8 +564,9 @@ The index `i` starts at zero and is relative to the current slice. An invalid in
 Ordinary table attribute numbers start at one and can have gaps after columns are dropped. Aliasing a table column changes its result name but preserves its origin. Computed expressions generally have no reported origin.
 
 ```c++
-const auto rows = connection->execute( "SELECT name AS alias, upper(name) FROM users WHERE FALSE" );
-const auto source = rows.table( 0 );  // OID of users for a direct table reference.
+const auto rows = connection->execute(
+   "SELECT name AS alias, upper(name) FROM users WHERE FALSE" );
+const auto source = rows.table( 0 );  // Direct reference to users.
 const auto derived = rows.table( 1 );  // tao::pq::oid::invalid
 ```
 
@@ -564,14 +583,16 @@ Include `<tao/pq/oid.hpp>` or `<tao/pq.hpp>` to use standard integer format spec
 
 ```c++
 using tao::pq::oid;
-const auto ids = std::format( "{}, {}, {}", oid::invalid, oid::int4,
-                              static_cast< oid >( 123456 ) );  // "0, 23, 123456"
+const auto ids = std::format(
+   "{}, {}, {}", oid::invalid, oid::int4, static_cast< oid >( 123456 ) );
+// "0, 23, 123456"
 const auto padded = std::format( "{:06}", oid::int4 );  // "000023"
 std::cout << std::hex << std::showbase << oid::int4;  // 0x17
 ```
 
 ```c++
-const auto rows = connection->execute( "SELECT $1::int[]", std::vector{ 1, 2, 3 } );
+const auto rows =
+   connection->execute( "SELECT $1::int[]", std::vector{ 1, 2, 3 } );
 if( rows.type( 0 ) == tao::pq::oid::int4_array ) {
    const auto values = rows.as< std::vector< int > >();
 }
@@ -581,7 +602,8 @@ Use `builtin_type_name()` when you know an OID identifies a type, for example wh
 It is available in `<tao/pq/oid.hpp>` and `<tao/pq.hpp>`.
 
 ```c++
-[[nodiscard]] constexpr auto tao::pq::builtin_type_name( tao::pq::oid type ) noexcept
+[[nodiscard]] constexpr auto tao::pq::builtin_type_name(
+   tao::pq::oid type ) noexcept
    -> std::string_view;
 ```
 
@@ -596,8 +618,9 @@ static_assert( tao::pq::builtin_type_name( oid::int4_array ) == "_int4" );
 
 const auto type = field.type();
 const auto name = tao::pq::builtin_type_name( type );
-const auto label = name.empty() ? std::format( "{}", type )
-                                : std::format( "{} ({})", name, type );  // e.g. "int4 (23)"
+const auto label = name.empty()
+   ? std::format( "{}", type )
+   : std::format( "{} ({})", name, type );  // e.g. "int4 (23)"
 ```
 
 The function takes the OID by value and returns a view into static storage. It never allocates or contacts the server.
@@ -634,7 +657,8 @@ static_assert( tao::pq::builtin_element_type( oid::int4_array ) == oid::int4 );
 
 const std::vector< std::vector< int > > matrix{ { 1, 2 }, { 3, 4 } };
 const auto rows = connection->execute( "SELECT $1::int[]", matrix );
-const auto element = tao::pq::builtin_element_type( rows.type( 0 ) );  // oid::int4
+const auto element =
+   tao::pq::builtin_element_type( rows.type( 0 ) );  // oid::int4
 ```
 
 PostgreSQL uses the same array OID for every dimension. The element of an `integer[][]` value is still `integer`.

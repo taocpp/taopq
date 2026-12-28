@@ -158,9 +158,12 @@ If the reader detects a malformed row, such as an invalid escape or an unexpecte
 Iteration and container conversion propagate the exception. See [recovering from read errors](#recovering-from-read-errors) for the reader state after a failure.
 
 ```c++
-tao::pq::table_reader reader( connection->direct(), "COPY users ( name, age ) TO STDOUT" );
+tao::pq::table_reader reader(
+   connection->direct(),
+   "COPY users ( name, age ) TO STDOUT" );
 while( reader.get_row() ) {
-   const auto [ name, age ] = reader.row().as< std::tuple< std::string, int > >();
+   const auto [ name, age ] =
+      reader.row().as< std::tuple< std::string, int > >();
    std::cout << name << ' ' << age << '\n';
 }
 ```
@@ -169,7 +172,9 @@ You can also iterate over `table_reader` as a C++23 input range. Its public `con
 Calling `begin()` or `cbegin()` fetches the next row. Each increment reads another row, and reaching the end completes the transfer.
 
 ```c++
-tao::pq::table_reader reader( connection->direct(), "COPY users ( name, age ) TO STDOUT" );
+tao::pq::table_reader reader(
+   connection->direct(),
+   "COPY users ( name, age ) TO STDOUT" );
 for( const auto row : reader ) {
    for( const auto field : row ) {
       if( !field.is_null() ) {
@@ -196,7 +201,9 @@ Use `as_container<C>()` for other containers. For example, a multimap keeps all 
 #include <map>
 #include <string>
 
-tao::pq::table_reader reader( connection->direct(), "COPY users ( age, name ) TO STDOUT" );
+tao::pq::table_reader reader(
+   connection->direct(),
+   "COPY users ( age, name ) TO STDOUT" );
 const auto names = reader.as_container< std::multimap< int, std::string > >();
 ```
 
@@ -218,14 +225,19 @@ The complete type must support [`table_row::as<T>()`](Result-Type-Conversion.md#
 You need permission to create temporary tables. Run this setup once on the same connection as the following examples.
 
 ```c++
-connection->execute( "CREATE TEMP TABLE people (id integer PRIMARY KEY, name text NOT NULL)" );
-connection->execute( "INSERT INTO people (id, name) VALUES ($1, $2), ($3, $4)", 1, "Ada", 2, "Grace" );
+connection->execute(
+   "CREATE TEMP TABLE people (id integer PRIMARY KEY, name text NOT NULL)" );
+connection->execute(
+   "INSERT INTO people (id, name) VALUES ($1, $2), ($3, $4)",
+   1, "Ada", 2, "Grace" );
 ```
 
 Read the two columns in the order expected by `iter()`.
 
 ```c++
-tao::pq::table_reader reader( connection->direct(), "COPY people (id, name) TO STDOUT" );
+tao::pq::table_reader reader(
+   connection->direct(),
+   "COPY people (id, name) TO STDOUT" );
 for( const auto& [ id, name ] : reader.iter< int, std::string_view >() ) {
    std::cout << id << ' ' << name << '\n';
 }
@@ -261,10 +273,14 @@ With [C++23 `std::ranges::to`](Result.md#collecting-a-view-with-stdrangesto), yo
 Here each string view is used only to count bytes. The vector stores the counts and remains valid after COPY finishes.
 
 ```c++
-tao::pq::table_reader reader( connection->direct(), "COPY (SELECT name FROM people ORDER BY id) TO STDOUT" );
+tao::pq::table_reader reader(
+   connection->direct(),
+   "COPY (SELECT name FROM people ORDER BY id) TO STDOUT" );
 const auto lengths = reader.iter< std::string_view >()
-                     | std::views::transform( []( std::string_view name ) { return name.size(); } )
-                     | std::ranges::to< std::vector >();  // { 3, 5 }
+   | std::views::transform( []( std::string_view name ) {
+      return name.size();
+   } )
+   | std::ranges::to< std::vector >();  // { 3, 5 }
 ```
 
 To send the values as one array, [`tao::pq::as_array()`](Parameter-Type-Conversion.md#explicit-array-conversion) encodes each view before the next read.
@@ -273,7 +289,9 @@ If conversion throws, the reader might be partway through the transfer.
 See [finishing a transfer](#finishing-a-transfer) before reusing the connection.
 
 ```c++
-tao::pq::table_reader reader( connection->direct(), "COPY people (name) TO STDOUT" );
+tao::pq::table_reader reader(
+   connection->direct(),
+   "COPY people (name) TO STDOUT" );
 const auto names = tao::pq::as_array( reader.iter< std::string_view >() );
 const auto rows = connection->execute( "SELECT $1::text[]", names );
 ```
@@ -282,7 +300,9 @@ const auto rows = connection->execute( "SELECT $1::text[]", names );
 This example reads two rows and then collects the remaining two.
 
 ```c++
-tao::pq::table_reader reader( connection->direct(), "COPY (SELECT generate_series(1, 4)) TO STDOUT" );
+tao::pq::table_reader reader(
+   connection->direct(),
+   "COPY (SELECT generate_series(1, 4)) TO STDOUT" );
 for( int i = 0; i < 2 && reader.get_row(); ++i ) {
    std::cout << reader.row().as< int >() << '\n';  // 1, 2
 }
@@ -293,7 +313,9 @@ By comparison, a loop over `reader | std::views::take( 2 )` or `reader.iter<int>
 With the same four rows and a fresh reader, the third row is still accessible through `row()`. The next read advances past it.
 
 ```c++
-tao::pq::table_reader reader( connection->direct(), "COPY (SELECT generate_series(1, 4)) TO STDOUT" );
+tao::pq::table_reader reader(
+   connection->direct(),
+   "COPY (SELECT generate_series(1, 4)) TO STDOUT" );
 for( const auto row : reader | std::views::take( 2 ) ) {
    std::cout << row.as< int >() << '\n';           // 1, 2
 }
@@ -317,7 +339,9 @@ The example below retains the entire export in memory. For larger transfers, pro
 ```c++
 tao::pq::table_reader reader( tr, "COPY users (name, age) TO STDOUT" );
 std::vector< std::string > chunks;
-for( auto chunk = reader.get_raw_data(); !chunk.empty(); chunk = reader.get_raw_data() ) {
+for( auto chunk = reader.get_raw_data();
+   !chunk.empty();
+   chunk = reader.get_raw_data() ) {
    chunks.emplace_back( chunk );
 }
 ```
@@ -326,9 +350,11 @@ You can still collect self-contained values directly from a temporary reader.
 A range-based loop also keeps a temporary reader alive until the loop ends. Finish using each borrowed value before advancing.
 
 ```c++
-const auto names = tao::pq::table_reader( tr, "COPY users ( name ) TO STDOUT" ).vector< std::string >();
+const auto names = tao::pq::table_reader( tr, "COPY users ( name ) TO STDOUT" )
+   .vector< std::string >();
 
-for( const auto row : tao::pq::table_reader( tr, "COPY users ( name ) TO STDOUT" ) ) {
+for( const auto row :
+   tao::pq::table_reader( tr, "COPY users ( name ) TO STDOUT" ) ) {
    std::cout << row.as< std::string_view >() << '\n';
 }
 ```
@@ -498,7 +524,9 @@ Each nonempty view borrows a chunk of bytes that can contain embedded NULs. Use 
 
 ```c++
 tao::pq::table_reader reader( tr, "COPY users TO STDOUT WITH (FORMAT binary)" );
-for( auto chunk = reader.get_raw_data(); !chunk.empty(); chunk = reader.get_raw_data() ) {
+for( auto chunk = reader.get_raw_data();
+   !chunk.empty();
+   chunk = reader.get_raw_data() ) {
    process_bytes( chunk );
 }
 ```

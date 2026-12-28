@@ -39,8 +39,9 @@ Call `connection_pool::create()` once for each configuration you want to share.
 
 ```c++
 template< tao::pq::text_type T >
-auto tao::pq::connection_pool::create( T&& connection_info,
-                                       tao::pq::connection_pool_options options = {} )
+auto tao::pq::connection_pool::create(
+   T&& connection_info,
+   tao::pq::connection_pool_options options = {} )
     -> std::shared_ptr< tao::pq::connection_pool >;
 ```
 
@@ -234,10 +235,15 @@ Choose how much work the caller should perform.
 | `add_connection()` | No | Yes, exactly one per successful call | Returns `false` |
 
 ```c++
-auto tao::pq::connection_pool::connection() -> std::shared_ptr< tao::pq::connection >;
-auto tao::pq::connection_pool::connection( std::chrono::steady_clock::time_point deadline ) -> std::shared_ptr< tao::pq::connection >;
-auto tao::pq::connection_pool::connection_start() -> tao::pq::connection_pool_attempt;
-auto tao::pq::connection_pool::try_borrow() -> std::shared_ptr< tao::pq::connection >;
+auto tao::pq::connection_pool::connection()
+   -> std::shared_ptr< tao::pq::connection >;
+auto tao::pq::connection_pool::connection(
+   std::chrono::steady_clock::time_point deadline )
+   -> std::shared_ptr< tao::pq::connection >;
+auto tao::pq::connection_pool::connection_start()
+   -> tao::pq::connection_pool_attempt;
+auto tao::pq::connection_pool::try_borrow()
+   -> std::shared_ptr< tao::pq::connection >;
 auto tao::pq::connection_pool::add_connection() -> bool;
 ```
 
@@ -365,7 +371,9 @@ void replenish( tao::pq::connection_pool& pool, const std::size_t target_idle )
 {
    pool.erase_invalid();
    constexpr std::size_t max_additions = 4;
-   for( std::size_t i = 0; i < max_additions && pool.size() < target_idle; ++i ) {
+   for( std::size_t i = 0;
+      i < max_additions && pool.size() < target_idle;
+      ++i ) {
       if( !pool.add_connection() ) {
          break;
       }
@@ -493,7 +501,8 @@ You can call `statistics()` from an initialization, validation or logging callba
 ```c++
 const auto stats = pool->statistics();
 std::clog << stats.idle << " idle, " << stats.borrowed << " borrowed, "
-          << stats.creating << " opening, " << stats.processing << " being checked or returned, "
+          << stats.creating << " opening, "
+          << stats.processing << " being checked or returned, "
           << stats.total() << " total\n";
 ```
 
@@ -618,7 +627,8 @@ The pool owns its logger, so capturing `pool` by value in one of its callbacks c
 auto log = std::make_shared< tao::pq::log >();
 log->connection.timeout = [ weak_pool = std::weak_ptr{ pool } ]( const auto& ) {
    if( const auto owner = weak_pool.lock() ) {
-      std::clog << "Connections on loan at timeout: " << owner->borrowed() << '\n';
+      std::clog << "Connections on loan at timeout: "
+         << owner->borrowed() << '\n';
    }
 };
 pool->set_log_handler( std::move( log ) );
@@ -711,7 +721,8 @@ auto poll_callback() const noexcept
 The pool stores the supplied function by value. These operations are non-throwing, though constructing or copying the argument can throw before the setter runs.
 
 ```c++
-void set_poll_callback( std::function< tao::pq::poll::callback > poll_cb ) noexcept;
+void set_poll_callback(
+   std::function< tao::pq::poll::callback > poll_cb ) noexcept;
 void reset_poll_callback() noexcept;
 ```
 

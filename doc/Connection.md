@@ -56,7 +56,8 @@ If either setting is missing or differs from `UTF8`, taoPQ closes the connection
 If your client defaults to another encoding, override it in the connection string.
 
 ```c++
-const auto connection = tao::pq::connection::create( "dbname=example client_encoding=UTF8" );
+const auto connection =
+   tao::pq::connection::create( "dbname=example client_encoding=UTF8" );
 ```
 
 This setting cannot change the database encoding. Keep the client encoding at `UTF8` for the lifetime of the connection.
@@ -146,11 +147,13 @@ They check the clock before each poll and around each blocking socket wait. The 
 In an event loop, use readiness and timer callbacks.
 
 ```c++
-auto open_connection( const std::string& info ) -> std::shared_ptr< tao::pq::connection >
+auto open_connection( const std::string& info )
+   -> std::shared_ptr< tao::pq::connection >
 {
    const auto deadline = PQgetCurrentTimeUSec() + 5'000'000;
    check_deadline( deadline );
-   auto connection = complete( tao::pq::connection::connect_start( info ), deadline );
+   auto connection =
+      complete( tao::pq::connection::connect_start( info ), deadline );
    check_deadline( deadline );
    return connection;
 }
@@ -171,7 +174,8 @@ A deadline cannot interrupt blocking work inside libpq. For a pooled connection,
 ### Connection age
 
 ```c++
-auto tao::pq::connection::created_at() const noexcept -> std::chrono::steady_clock::time_point;
+auto tao::pq::connection::created_at() const noexcept
+   -> std::chrono::steady_clock::time_point;
 ```
 
 Both `create()` and `connect_start()` record this timestamp before asking libpq to open the connection.
@@ -226,12 +230,16 @@ For [nonblocking transaction control](Transaction.md#nonblocking-transaction-con
 auto tao::pq::connection::transaction()
     -> std::shared_ptr< tao::pq::transaction >;
 
-auto tao::pq::connection::transaction( const tao::pq::isolation_level il,
-                                       const tao::pq::access_mode am = tao::pq::access_mode::default_access_mode )
+auto tao::pq::connection::transaction(
+   const tao::pq::isolation_level il,
+   const tao::pq::access_mode am =
+      tao::pq::access_mode::default_access_mode )
     -> std::shared_ptr< tao::pq::transaction >;
 
-auto tao::pq::connection::transaction( const tao::pq::access_mode am,
-                                       const tao::pq::isolation_level il = tao::pq::isolation_level::default_isolation_level )
+auto tao::pq::connection::transaction(
+   const tao::pq::access_mode am,
+   const tao::pq::isolation_level il =
+      tao::pq::isolation_level::default_isolation_level )
     -> std::shared_ptr< tao::pq::transaction >;
 ```
 

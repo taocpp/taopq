@@ -135,7 +135,8 @@ In an event loop, submit the regular query once and use the [query readiness cal
 
 ```c++
 tr->send( "SELECT 1" );
-auto open_pipeline = [ tr ]( bool readable, bool& watch_write ) -> std::shared_ptr< tao::pq::pipeline > {
+auto open_pipeline = [ tr ]( bool readable, bool& watch_write )
+   -> std::shared_ptr< tao::pq::pipeline > {
    if( advance( *tr, readable, watch_write ) ) {
       return tr->pipeline();
    }

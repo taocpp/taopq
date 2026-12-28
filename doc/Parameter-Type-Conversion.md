@@ -103,7 +103,8 @@ The same rules apply to dynamic parameters and pipelines.
 ```cpp
 const auto id = conn->prepare( "parse_integer", "SELECT $1::integer" );
 const auto n = conn->execute( id, std::string( "1234" ) ).as< int >();  // 1234
-const auto m = conn->execute( "SELECT $1 + 1", std::string_view( "41" ) ).as< int >();  // 42
+const auto m = conn->execute( "SELECT $1 + 1", std::string_view( "41" ) )
+   .as< int >();  // 42
 ```
 
 The parameter traits borrow character arrays, C strings and `std::string` objects. Keep them alive and unchanged through the call, including during callbacks.
@@ -200,8 +201,9 @@ For arbitrary bytes, use [binary data](Binary-Data.md).
 ```cpp
 const std::string input( "a\0b", 3 );
 conn->execute( "SELECT $1", input.c_str() );                      // Sends "a".
-conn->execute( "SELECT $1", tao::pq::to_binary_view( input ) );  // Sends all three bytes.
-conn->execute( "SELECT $1", input );                              // Throws std::invalid_argument.
+conn->execute( "SELECT $1", tao::pq::to_binary_view( input ) );  // All 3 bytes.
+// Throws std::invalid_argument.
+conn->execute( "SELECT $1", input );
 ```
 
 ## Array parameter types
@@ -285,15 +287,19 @@ inline constexpr bool tao::pq::is_array< byte_buffer > = false;
 template<>
 struct tao::pq::bind< byte_buffer >
 {
-   [[nodiscard]] static auto to_taopq( const byte_buffer& value ) -> tao::pq::binary_view
+   [[nodiscard]] static auto to_taopq( const byte_buffer& value )
+      -> tao::pq::binary_view
    {
       return tao::pq::to_binary_view( value );
    }
 
-   [[nodiscard]] static auto from_taopq( const tao::pq::binary& value ) -> byte_buffer
+   [[nodiscard]] static auto from_taopq( const tao::pq::binary& value )
+      -> byte_buffer
    {
       byte_buffer result( value.size() );
-      std::ranges::transform( value, result.begin(), []( const std::byte b ) { return std::to_integer< unsigned char >( b ); } );
+      std::ranges::transform( value, result.begin(), []( const std::byte b ) {
+         return std::to_integer< unsigned char >( b );
+      } );
       return result;
    }
 };
@@ -320,7 +326,8 @@ For a supported container such as `std::vector<int>`, pass it directly unless yo
 Use [`parameter::bind_range()`](Statement.md#binding-a-range) when each element should supply separate SQL parameters.
 
 ```c++
-auto even = std::views::iota( 1, 6 ) | std::views::filter( []( int n ) { return n % 2 == 0; } );
+auto even = std::views::iota( 1, 6 )
+   | std::views::filter( []( int n ) { return n % 2 == 0; } );
 const auto ids = tao::pq::as_array( even );
 const auto rows = connection->execute( "SELECT $1::int[]", ids );
 const auto values = rows.as< std::vector< int > >();  // { 2, 4 }
@@ -755,7 +762,8 @@ concept copy_insertable = requires( Writer& writer, Ts&&... values ) {
 };
 
 static_assert( copy_insertable< tao::pq::table_writer, int, double > );
-static_assert( !copy_insertable< tao::pq::nonblocking_table_writer, tao::pq::parameter<> > );
+static_assert( !copy_insertable< tao::pq::nonblocking_table_writer,
+                                 tao::pq::parameter<> > );
 ```
 
 ### Testing parameter traits

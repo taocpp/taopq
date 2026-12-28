@@ -20,10 +20,13 @@ If execution fails, rethrow that exception first. A simultaneous notice failure 
 
 <!-- source: test/integration/notices.cpp -->
 ```c++
-auto collect_notices( tao::pq::connection& c, const std::string& sql ) -> std::vector< tao::pq::notice >
+auto collect_notices( tao::pq::connection& c, const std::string& sql )
+   -> std::vector< tao::pq::notice >
 {
    std::vector< tao::pq::notice > messages;
-   c.set_notice_handler( [ &messages ]( const tao::pq::notice& n ) { messages.push_back( n ); } );
+   c.set_notice_handler( [ &messages ]( const tao::pq::notice& n ) {
+      messages.push_back( n );
+   } );
    try {
       c.execute( sql );
    }
@@ -215,9 +218,11 @@ Direct invocation propagates exceptions to the caller. Use `handler->target<T>()
 
 ```c++
 auto tao::pq::connection::notification_handler() const noexcept
-   -> std::shared_ptr< const std::function< void( const tao::pq::notification& ) > >;
+   -> std::shared_ptr<
+      const std::function< void( const tao::pq::notification& ) > >;
 
-void tao::pq::connection::set_notification_handler( std::function< void( const tao::pq::notification& ) > handler );
+void tao::pq::connection::set_notification_handler(
+   std::function< void( const tao::pq::notification& ) > handler );
 void tao::pq::connection::reset_notification_handler() noexcept;
 ```
 
@@ -232,8 +237,9 @@ auto tao::pq::connection::notification_handler( C&& channel ) const noexcept
    -> std::shared_ptr< const std::function< void( const char* ) > >;
 
 template< tao::pq::text_type C >
-void tao::pq::connection::set_notification_handler( C&& channel,
-                                                    std::function< void( const char* ) > handler );
+void tao::pq::connection::set_notification_handler(
+   C&& channel,
+   std::function< void( const char* ) > handler );
 
 template< tao::pq::text_type C >
 void tao::pq::connection::reset_notification_handler( C&& channel ) noexcept;

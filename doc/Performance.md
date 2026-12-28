@@ -19,7 +19,9 @@ When a statement is executed repeatedly with different parameters, [prepared sta
 * Each execution sends the prepared statement name and parameter values, so the SQL text only needs to be sent when preparing the statement.
 
 ```c++
-const auto insert_user = conn->prepare( "insert_user", "INSERT INTO users ( name, age ) VALUES ( $1, $2 )" );
+const auto insert_user = conn->prepare(
+   "insert_user",
+   "INSERT INTO users ( name, age ) VALUES ( $1, $2 )" );
 
 conn->execute( insert_user, "Morgan", 42 );
 conn->execute( insert_user, "Tom", 41 );

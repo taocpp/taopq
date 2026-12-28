@@ -49,7 +49,8 @@ Choose the rounding policy explicitly when the source has finer precision.
 using namespace std::chrono;
 
 const auto now = round< microseconds >( system_clock::now() );
-const auto stored = connection->execute( "SELECT $1", now ).as< sys_time< microseconds > >();
+const auto stored = connection->execute( "SELECT $1", now )
+   .as< sys_time< microseconds > >();
 ```
 
 Use `floor`, `ceil` or `time_point_cast` instead when those semantics suit the application.

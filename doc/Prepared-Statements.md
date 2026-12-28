@@ -33,7 +33,8 @@ Use `prepare()` to [register a statement](https://www.postgresql.org/docs/curren
 
 ```c++
 template< tao::pq::text_type N, tao::pq::text_type T >
-auto tao::pq::connection::prepare( N&& name, T&& statement ) -> tao::pq::prepared;
+auto tao::pq::connection::prepare( N&& name, T&& statement )
+   -> tao::pq::prepared;
 ```
 
 Pass the name and SQL text. On success, `prepare()` returns an owning [prepared statement identifier](Statement.md#prepared-statements).
@@ -72,7 +73,9 @@ Pass a prepared identifier or the exact statement name. As with [`deallocate()`]
 This example releases the statement before inspecting the description to show that the result owns its metadata.
 
 ```c++
-const auto id = connection->prepare( "labelled_id", "SELECT $1::integer AS id, $2 AS label" );
+const auto id = connection->prepare(
+   "labelled_id",
+   "SELECT $1::integer AS id, $2 AS label" );
 const auto description = connection->describe( id );
 connection->deallocate( id );
 
@@ -114,7 +117,8 @@ Use the [example helpers](../example/attempt.hpp) to check the deadline before e
 
 ```c++
 check_deadline( deadline );
-const auto id = complete( connection->prepare_start( "echo_id", "SELECT $1 AS id" ), deadline );
+const auto id = complete(
+   connection->prepare_start( "echo_id", "SELECT $1 AS id" ), deadline );
 check_deadline( deadline );
 const auto description = complete( connection->describe_start( id ), deadline );
 description.expect_columns( 1 );

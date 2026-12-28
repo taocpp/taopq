@@ -51,7 +51,8 @@ The [borrowed field rules](Bulk-Transfer.md#accessing-copy-fields-directly) appl
 
 ```c++
 check_deadline( deadline );
-auto reader = tao::pq::table_reader::start( tr, "COPY users (name, age) TO STDOUT" );
+auto reader =
+   tao::pq::table_reader::start( tr, "COPY users (name, age) TO STDOUT" );
 complete( reader, deadline );
 
 while( true ) {
@@ -125,7 +126,8 @@ Keep reading through the final response so that late server errors propagate. Di
 
 ```c++
 check_deadline( deadline );
-auto writer = tao::pq::table_writer::start( tr, "COPY users (name, age) FROM STDIN" );
+auto writer =
+   tao::pq::table_writer::start( tr, "COPY users (name, age) FROM STDIN" );
 complete( writer, deadline );
 for( const auto& user : users ) {
    check_deadline( deadline );

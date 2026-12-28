@@ -12,11 +12,14 @@
 auto main() -> int
 try {
    const auto connection = tao::pq::connection::create( connection_info() );
-   const auto greeting = connection->execute( "SELECT 'Hello, ' || $1", "Ada" ).as< std::string >();
-   std::cout << greeting << '\n';
+   const auto result = connection->execute( "SELECT 'Hello, ' || $1", "Ada" );
+   std::cout << result.as< std::string >() << '\n';
 
-   connection->execute( "CREATE TEMP TABLE readers (name text PRIMARY KEY, city text)" );
-   const auto insert = connection->prepare( "add_reader", "INSERT INTO readers (name, city) VALUES ($1, $2)" );
+   connection->execute(
+      "CREATE TEMP TABLE readers (name text PRIMARY KEY, city text)" );
+   const auto insert = connection->prepare(
+      "add_reader",
+      "INSERT INTO readers (name, city) VALUES ($1, $2)" );
    const auto tr = connection->transaction();
    tr->execute( insert, "Ada", "London" ).expect_rows_affected( 1 );
    tr->execute( insert, "Grace", tao::pq::null ).expect_rows_affected( 1 );
@@ -33,7 +36,8 @@ try {
    }
    tr->commit();
 
-   const auto rows = connection->execute( "SELECT name, city FROM readers ORDER BY name" );
+   const auto rows = connection->execute(
+      "SELECT name, city FROM readers ORDER BY name" );
    rows.expect_rows( 2 );
    for( const auto& row : rows ) {
       const auto name = row[ "name" ].view();

@@ -79,8 +79,10 @@ If automatic close fails, including when another operation prevents it, `log->la
 To [create➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-CREATE) a new large object, call
 
 ```c++
-static auto tao::pq::large_object::create( const std::shared_ptr<tao::pq::transaction>& transaction,
-                                           const tao::pq::oid desired_id = tao::pq::oid::invalid ) -> tao::pq::oid;
+static auto tao::pq::large_object::create(
+   const std::shared_ptr<tao::pq::transaction>& transaction,
+   const tao::pq::oid desired_id = tao::pq::oid::invalid )
+   -> tao::pq::oid;
 ```
 
 Omit `desired_id` to let PostgreSQL select the OID. An existing OID causes a [large object error](#exception-guarantees).
@@ -92,7 +94,9 @@ Keep both changes in one transaction so a rollback undoes both.
 ```c++
 const auto tr = connection->transaction();
 const auto id = tao::pq::large_object::create( tr );
-tr->execute( "INSERT INTO documents (id, content) VALUES ($1, $2)", document_id, id ).expect_rows_affected( 1 );
+tr->execute(
+   "INSERT INTO documents (id, content) VALUES ($1, $2)", document_id, id )
+   .expect_rows_affected( 1 );
 tao::pq::large_object object( tr, id, std::ios::out );
 for( const auto& chunk : chunks ) {
    object.write( chunk );
@@ -106,8 +110,9 @@ This example expects one matching row. For the entire document, [read in a loop]
 
 ```c++
 const auto tr = connection->transaction();
-const auto stored = tr->execute( "SELECT content FROM documents WHERE id = $1", document_id )
-                       .as< tao::pq::oid >();
+const auto stored = tr->execute(
+   "SELECT content FROM documents WHERE id = $1", document_id )
+   .as< tao::pq::oid >();
 tao::pq::large_object object( tr, stored, std::ios::in );
 const auto prefix = object.read( 4096 );
 object.close();
@@ -119,7 +124,9 @@ tr->commit();
 To [remove➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-UNLINK) a large object from the database, call
 
 ```c++
-static void tao::pq::large_object::remove( const std::shared_ptr<tao::pq::transaction>& transaction, const tao::pq::oid id );
+static void tao::pq::large_object::remove(
+   const std::shared_ptr<tao::pq::transaction>& transaction,
+   const tao::pq::oid id );
 ```
 
 **Close every descriptor for this object on the connection before removing it.**
@@ -138,9 +145,11 @@ To [import➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-IMP
 
 ```c++
 template< tao::pq::text_type T >
-auto tao::pq::large_object::import_file( const std::shared_ptr<tao::pq::transaction>& transaction,
-                                         T&& filename,
-                                         const tao::pq::oid desired_id = tao::pq::oid::invalid ) -> tao::pq::oid;
+auto tao::pq::large_object::import_file(
+   const std::shared_ptr<tao::pq::transaction>& transaction,
+   T&& filename,
+   const tao::pq::oid desired_id = tao::pq::oid::invalid )
+   -> tao::pq::oid;
 ```
 
 Omit `desired_id` to let PostgreSQL select the OID. An existing OID causes a [large object error](#exception-guarantees).
@@ -158,9 +167,10 @@ To [export➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-EXP
 
 ```c++
 template< tao::pq::text_type T >
-void tao::pq::large_object::export_file( const std::shared_ptr<tao::pq::transaction>& transaction,
-                                                const tao::pq::oid id,
-                                                T&& filename );
+void tao::pq::large_object::export_file(
+   const std::shared_ptr<tao::pq::transaction>& transaction,
+   const tao::pq::oid id,
+   T&& filename );
 ```
 
 `export_file()` writes a file on the client machine and uses the same [filename validation and borrowing rules](#importing-a-large-object) as `import_file()`.
@@ -170,9 +180,10 @@ void tao::pq::large_object::export_file( const std::shared_ptr<tao::pq::transact
 To [open➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-OPEN) an existing large object for reading or writing, call
 
 ```c++
-tao::pq::large_object::large_object( const std::shared_ptr<tao::pq::transaction>& transaction,
-                                     const tao::pq::oid id,
-                                     const std::ios_base::openmode m );
+tao::pq::large_object::large_object(
+   const std::shared_ptr<tao::pq::transaction>& transaction,
+   const tao::pq::oid id,
+   const std::ios_base::openmode m );
 ```
 
 Use `std::ios_base::in`, `std::ios_base::out` or both. You may add `std::ios_base::binary` to any of these modes. Large objects always store bytes.
@@ -224,16 +235,19 @@ To [write➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-WRIT
 
 ```c++
 void tao::pq::large_object::write( const char* data, const std::size_t size );
-void tao::pq::large_object::write( const std::byte* data, const std::size_t size );
+void tao::pq::large_object::write(
+   const std::byte* data, const std::size_t size );
 
 void tao::pq::large_object::write( std::nullptr_t, const std::size_t size );
 void tao::pq::large_object::write( std::nullptr_t );
 
 template< typename T >
-   requires( std::is_object_v< T > && !std::is_volatile_v< T > && sizeof( T ) == 1 )
+   requires( std::is_object_v< T > && !std::is_volatile_v< T >
+      && sizeof( T ) == 1 )
 void tao::pq::large_object::write( const T* data, const std::size_t size );
 
-template< typename T >  // C strings, sized buffers and contiguous sized ranges of one-byte elements
+// C strings, sized buffers and contiguous sized ranges of one-byte elements
+template< typename T >
 void tao::pq::large_object::write( T&& data );
 ```
 
@@ -269,13 +283,17 @@ Some data may already have been written. Roll back the transaction to discard it
 To [read➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-READ) data from a large object, several methods are available.
 
 ```c++
-auto tao::pq::large_object::read( char* data, const std::size_t size ) -> std::size_t;
-auto tao::pq::large_object::read( std::nullptr_t, const std::size_t size ) -> std::size_t;
+auto tao::pq::large_object::read( char* data, const std::size_t size )
+   -> std::size_t;
+auto tao::pq::large_object::read( std::nullptr_t, const std::size_t size )
+   -> std::size_t;
 
 template< typename T >  // writable byte element
-auto tao::pq::large_object::read( T* data, const std::size_t size ) -> std::size_t;
+auto tao::pq::large_object::read( T* data, const std::size_t size )
+   -> std::size_t;
 
-auto tao::pq::large_object::read( const std::span< std::byte > data ) -> std::size_t;
+auto tao::pq::large_object::read( const std::span< std::byte > data )
+   -> std::size_t;
 
 template< typename R >  // borrowed, contiguous, sized range of writable bytes
 auto tao::pq::large_object::read( R&& data ) -> std::size_t;
@@ -314,7 +332,10 @@ See [exception guarantees](#exception-guarantees) for the state after a failed o
 To change the [current read or write➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-SEEK) location associated with a large object, call
 
 ```c++
-auto tao::pq::large_object::seek( const std::int64_t offset, const std::ios_base::seekdir whence ) -> std::int64_t;
+auto tao::pq::large_object::seek(
+   const std::int64_t offset,
+   const std::ios_base::seekdir whence )
+   -> std::int64_t;
 ```
 
 This method moves the descriptor by a signed 64-bit byte offset and returns its new absolute position.

@@ -36,7 +36,9 @@ These are alternative ways to run the same query.
 ```c++
 conn->execute( "SELECT name FROM users WHERE id = $1", 42 );
 
-const auto by_id = conn->prepare( "user_by_id", "SELECT name FROM users WHERE id = $1" );
+const auto by_id = conn->prepare(
+   "user_by_id",
+   "SELECT name FROM users WHERE id = $1" );
 conn->execute( by_id, 42 );
 ```
 
@@ -115,7 +117,7 @@ Passing `view.data()` loses the length and requires a valid NUL-terminated strin
 using namespace std::string_view_literals;
 
 const auto sql = "SELECT $1; SELECT 0"sv;
-conn->execute( sql.substr( 0, 9 ), 42 );  // Sends only SELECT $1 with one parameter.
+conn->execute( sql.substr( 0, 9 ), 42 );  // Sends SELECT $1 with 42.
 ```
 
 The view must refer to valid storage when passed to taoPQ. For SQL, the copy happens before pool checkout,
@@ -133,7 +135,9 @@ Write unquoted [positional parameters➚](https://www.postgresql.org/docs/curren
 Pass the original values in order, without SQL escaping.
 
 ```c++
-tr->execute( "INSERT INTO users ( name, age ) VALUES ( $1, $2 )", "Morgan", 42 );
+tr->execute(
+   "INSERT INTO users ( name, age ) VALUES ( $1, $2 )",
+   "Morgan", 42 );
 ```
 
 PostgreSQL treats bound values as data even when they contain quotes or other SQL syntax.
@@ -142,7 +146,8 @@ You can bind values directly with `execute()` or `send()` without calling `prepa
 ```c++
 auto find_user( tao::pq::connection& connection, const std::string& name )
 {
-   return connection.execute( "SELECT name, age FROM users WHERE name = $1", name );
+   return connection.execute(
+      "SELECT name, age FROM users WHERE name = $1", name );
 }
 ```
 
@@ -202,7 +207,8 @@ For dynamic queries, you can also [generate placeholders while binding](#binding
 namespace tao::pq
 {
    [[nodiscard]] auto placeholder( std::size_t position ) -> std::string;
-   [[nodiscard]] auto placeholders( std::size_t count, std::size_t first = 1 ) -> std::string;
+   [[nodiscard]] auto placeholders( std::size_t count, std::size_t first = 1 )
+      -> std::string;
 }
 ```
 
@@ -218,7 +224,8 @@ A position or range beyond `PQ_QUERY_PARAM_MAX_LIMIT` (65,535) throws `std::leng
 The functions return owning strings and have no connection or binding state. Supply any parentheses or casts in the surrounding SQL.
 
 ```c++
-const auto sql = "INSERT INTO users (name, age) VALUES (" + tao::pq::placeholders( 2 ) + ")";
+const auto sql = "INSERT INTO users (name, age) VALUES ("
+   + tao::pq::placeholders( 2 ) + ")";
 connection->execute( sql, "Morgan", 42 );
 ```
 
@@ -299,7 +306,9 @@ It captures each name before the next read invalidates the string view. If bindi
 This example uses the [two-row temporary table](Bulk-Transfer.md#typed-copy-iteration) on the same connection.
 
 ```c++
-tao::pq::table_reader reader( connection->direct(), "COPY (SELECT id, name FROM people ORDER BY id) TO STDOUT" );
+tao::pq::table_reader reader(
+   connection->direct(),
+   "COPY (SELECT id, name FROM people ORDER BY id) TO STDOUT" );
 tao::pq::parameter< 4 > params;
 params.bind_range( reader.iter< int, std::string_view >() );
 const auto rows = connection->execute( "VALUES ($1, $2), ($3, $4)", params );
@@ -319,7 +328,8 @@ Even an empty view supplies one position. Conversion traverses the view before `
 ```c++
 tao::pq::parameter< 1 > params;
 params.bind( tao::pq::as_array( std::views::iota( 10, 13 ) ) );
-const auto rows = connection->execute( "SELECT $1::int[]", params );  // {10,11,12}
+const auto rows =
+   connection->execute( "SELECT $1::int[]", params );  // {10,11,12}
 ```
 
 ### Binding and generating placeholders
@@ -353,8 +363,9 @@ It returns only the newly appended positions, separated by a comma and space. Ca
 
 ```c++
 tao::pq::parameter<> params( 7 );
-const auto row = params.bind_placeholders( std::pair( "Alice", 21 ) );  // "$2, $3"
-const auto all = params.placeholders();                                 // "$1, $2, $3"
+const auto row =
+   params.bind_placeholders( std::pair( "Alice", 21 ) );  // "$2, $3"
+const auto all = params.placeholders();  // "$1, $2, $3"
 ```
 
 Each SQL position counts, including every NULL. With no arguments or only empty lists, `bind_placeholders()` returns an empty string and leaves the bindings unchanged.
@@ -396,7 +407,9 @@ user.reset();
 
 tao::pq::parameter< 4 > combined( copy, true );
 copy.reset();
-connection->execute( "INSERT INTO users ( name, age, active ) VALUES ( $1, $2, $3 )", combined );
+connection->execute(
+   "INSERT INTO users ( name, age, active ) VALUES ( $1, $2, $3 )",
+   combined );
 ```
 
 Copying or combining lists shares the captured values without converting them again.
@@ -439,7 +452,9 @@ Prepare it once per session. To replace it, [deallocate the old statement](Prepa
 Check [statement migration](Migration.md#statement-and-session-changes) when upgrading.
 
 ```c++
-const auto insert_user = connection->prepare( "insert_user", "INSERT INTO users ( name, age ) VALUES ( $1, $2 )" );
+const auto insert_user = connection->prepare(
+   "insert_user",
+   "INSERT INTO users ( name, age ) VALUES ( $1, $2 )" );
 
 connection->execute( insert_user, "Morgan", 42 );
 connection->execute( insert_user, "Tom", 41 );

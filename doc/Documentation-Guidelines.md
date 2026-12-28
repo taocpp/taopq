@@ -58,6 +58,9 @@ See [Checking documentation](Development.md#checking-documentation) for register
   and expected results. Simplify setup, explain omitted steps and identify
   intentional misuse. Link to tested examples for complex workflows and
   recovery.
+- Aim for at most 80 columns per line in code blocks, including indentation.
+  Break long calls between arguments and keep shell commands copyable.
+  Preserve literal output when wrapping would change what readers see.
 
 ### SQL
 

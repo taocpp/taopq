@@ -21,8 +21,8 @@ The tutorial uses [`connection_info()`](example/connection_info.hpp) to read the
 <!-- source: example/tutorial/main.cpp -->
 ```c++
 const auto connection = tao::pq::connection::create( connection_info() );
-const auto greeting = connection->execute( "SELECT 'Hello, ' || $1", "Ada" ).as< std::string >();
-std::cout << greeting << '\n';
+const auto result = connection->execute( "SELECT 'Hello, ' || $1", "Ada" );
+std::cout << result.as< std::string >() << '\n';
 ```
 
 To prevent SQL injection, [bind application values](doc/Statement.md#positional-parameters) as separate arguments.

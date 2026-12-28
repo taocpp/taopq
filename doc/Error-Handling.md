@@ -192,8 +192,12 @@ namespace tao::pq
    struct error
       : std::runtime_error
    {
-      explicit error( const char* message, std::source_location location = std::source_location::current() );
-      explicit error( const std::string& message, std::source_location location = std::source_location::current() );
+      explicit error(
+         const char* message,
+         std::source_location location = std::source_location::current() );
+      explicit error(
+         const std::string& message,
+         std::source_location location = std::source_location::current() );
 
       [[nodiscard]] auto location() const noexcept -> std::source_location;
    };
@@ -204,12 +208,14 @@ namespace tao::pq
       std::string sqlstate;
       sql_diagnostics diagnostics;
 
-      sql_error( const char* what, std::string_view in_sqlstate,
-                 sql_diagnostics&& in_diagnostics = {},
-                 std::source_location location = std::source_location::current() );
-      sql_error( const char* what, std::string_view in_sqlstate,
-                 const sql_diagnostics& in_diagnostics,
-                 std::source_location location = std::source_location::current() );
+      sql_error(
+         const char* what, std::string_view in_sqlstate,
+         sql_diagnostics&& in_diagnostics = {},
+         std::source_location location = std::source_location::current() );
+      sql_error(
+         const char* what, std::string_view in_sqlstate,
+         const sql_diagnostics& in_diagnostics,
+         std::source_location location = std::source_location::current() );
    };
 }
 ```
@@ -226,7 +232,7 @@ try {
 catch( const tao::pq::unique_violation& e ) {
    if( e.diagnostics.table_name == "users" &&
        e.diagnostics.constraint_name == "users_email_key" ) {
-      // Avoid printing e.what() here. The duplicate key can include the email address.
+      // e.what() can include the email address in the duplicate key.
       throw duplicate_email();
    }
    throw;
@@ -410,13 +416,15 @@ parent->commit();
 
 ```c++
 const auto tr = connection->transaction();
-tr->execute( "CREATE TEMP TABLE ids (id integer UNIQUE DEFERRABLE INITIALLY DEFERRED)" );
+tr->execute(
+   "CREATE TEMP TABLE ids (id integer UNIQUE DEFERRABLE INITIALLY DEFERRED)" );
 tr->execute( "INSERT INTO ids (id) VALUES ($1), ($1)", 1 );
 try {
    tr->commit();
 }
 catch( const tao::pq::unique_violation& e ) {
-   std::cerr << "Commit rejected. SQLSTATE " << e.sqlstate << ": " << e.what() << '\n';
+   std::cerr << "Commit rejected. SQLSTATE "
+      << e.sqlstate << ": " << e.what() << '\n';
 }
 ```
 
@@ -432,7 +440,8 @@ try {
    tr->commit();
 }
 catch( const tao::pq::transaction_outcome_unknown& e ) {
-   std::cerr << e.what() << "\nCheck whether the transaction committed before retrying.\n";
+   std::cerr << e.what()
+      << "\nCheck whether the transaction committed before retrying.\n";
    throw;  // The caller must reconcile the outcome.
 }
 ```
@@ -567,14 +576,16 @@ catch( const tao::pq::transaction_outcome_unknown& e ) {
       std::rethrow_if_nested( e );
    }
    catch( const tao::pq::sql_error& cause ) {
-      std::cerr << "SQLSTATE " << cause.sqlstate << ": " << cause.what() << '\n';
+      std::cerr << "SQLSTATE " << cause.sqlstate << ": "
+         << cause.what() << '\n';
    }
    catch( const std::exception& cause ) {
       std::cerr << "Cause: " << cause.what() << '\n';
    }
    catch( ... ) {
       // A custom polling callback can throw a type without what().
-      std::cerr << "The nested exception does not derive from std::exception.\n";
+      std::cerr
+         << "The nested exception does not derive from std::exception.\n";
    }
    throw;  // Preserve the uncertain outcome for the caller.
 }

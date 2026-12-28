@@ -52,9 +52,12 @@ Set `TAOPQ_BUILD_INTEGRATION_TESTS=OFF` to build only unit tests or `BUILD_TESTI
 To run the unit tests without a server, use a separate build directory.
 
 ```sh
-cmake -S . -B build/unit -DTAOPQ_BUILD_INTEGRATION_TESTS=OFF -DTAOPQ_BUILD_EXAMPLES=OFF
+cmake -S . -B build/unit \
+   -DTAOPQ_BUILD_INTEGRATION_TESTS=OFF \
+   -DTAOPQ_BUILD_EXAMPLES=OFF
 cmake --build build/unit --config Debug --parallel 4
-ctest --test-dir build/unit -C Debug --parallel 4 --output-on-failure --no-tests=error
+ctest --test-dir build/unit -C Debug --parallel 4 \
+   --output-on-failure --no-tests=error
 ```
 
 The `ubsan` preset enables `TAOPQ_TEST_UBSAN` to verify that sanitizer errors terminate the test process.
@@ -486,7 +489,8 @@ The test fails if the locale is unavailable or uses another decimal separator.
 Linux CI requires this check with both libstdc++ and libc++.
 
 ```sh
-TAOPQ_TEST_NUMERIC_LOCALE=de_DE.UTF-8 ctest --preset dev -R '^floating_point_parameters$' -V
+TAOPQ_TEST_NUMERIC_LOCALE=de_DE.UTF-8 \
+   ctest --preset dev -R '^floating_point_parameters$' -V
 ```
 
 ### Checking standard library support
@@ -532,7 +536,8 @@ The guard borrows a flag from the connection, COPY reader or COPY writer for the
 Run the unit test and the PostgreSQL integration tests together with
 
 ```sh
-ctest --preset dev -R '^(recursion_guard|callback_reentrancy|notifications|table_reader|table_writer)$'
+ctest --preset dev -R \
+   '^(recursion_guard|callback_reentrancy|notifications|table_(reader|writer))$'
 ```
 
 The [writer tests](../test/integration/table_writer.cpp) exercise recursive calls during conversion, serialization, chunked writes and cleanup.
@@ -664,9 +669,11 @@ After building the `release` preset, run the following commands.
 
 ```sh
 cmake --install build/release --config Release --prefix "$PWD/build/stage"
-cmake -S test/installation -B build/consumer -DCMAKE_PREFIX_PATH="$PWD/build/stage" -DTAOPQ_TEST_PKG_CONFIG=ON
+cmake -S test/installation -B build/consumer \
+   -DCMAKE_PREFIX_PATH="$PWD/build/stage" -DTAOPQ_TEST_PKG_CONFIG=ON
 cmake --build build/consumer --config Release --parallel 4
-ctest --test-dir build/consumer -C Release --parallel 4 --output-on-failure --no-tests=error
+ctest --test-dir build/consumer -C Release --parallel 4 \
+   --output-on-failure --no-tests=error
 ```
 
 ## Other targets and presets

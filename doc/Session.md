@@ -177,7 +177,8 @@ Configure how libpq formats future SQL errors and [server notices](Notifications
 
 ```c++
 connection->set_error_verbosity( tao::pq::error_verbosity::verbose );
-connection->set_error_context_visibility( tao::pq::error_context_visibility::always );
+connection->set_error_context_visibility(
+   tao::pq::error_context_visibility::always );
 ```
 
 | `error_verbosity` | Formatted message |

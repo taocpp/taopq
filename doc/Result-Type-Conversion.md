@@ -44,7 +44,8 @@ The application expects unsigned quantities. If a quantity is negative, the hand
 
 ```c++
 const auto rows = connection->execute(
-   "SELECT sku, quantity FROM order_items WHERE order_id = $1 ORDER BY sku", order_id );
+   "SELECT sku, quantity FROM order_items WHERE order_id = $1 ORDER BY sku",
+   order_id );
 
 using item = std::pair< std::string, unsigned >;
 std::vector< item > items;
@@ -54,7 +55,8 @@ try {
 catch( const tao::pq::conversion_error& e ) {
    const auto& d = e.diagnostics;
    if( d.row && d.column == 1 ) {
-      std::cerr << "SKU " << rows.at( *d.row ).get< std::string_view >( 0 ) << ", ";
+      std::cerr << "SKU "
+         << rows.at( *d.row ).get< std::string_view >( 0 ) << ", ";
    }
    std::cerr << e.what() << '\n';
    return EXIT_FAILURE;
@@ -201,7 +203,9 @@ taoPQ checks that the number of ranges matches the nesting depth and that each i
 Malformed bounds, reversed ranges and mismatched lengths throw `tao::pq::conversion_error`.
 
 ```c++
-const auto result = connection->execute( "SELECT $1::int[]", "[-2:-1][0:1]={{10,20},{30,40}}" );
+const auto result = connection->execute(
+   "SELECT $1::int[]",
+   "[-2:-1][0:1]={{10,20},{30,40}}" );
 const auto values = result.as< std::vector< std::vector< int > > >();
 // PostgreSQL element [-2][0] is values[0][0] (10).
 // PostgreSQL element [-1][1] is values[1][1] (40).
@@ -223,9 +227,10 @@ You can also select a row or field with `operator[]` or `at()`. Conversions thro
 
 ```c++
 const auto rows = connection->execute( "SELECT name FROM users" );
-const auto names = rows.vector< std::string_view >();  // Each view points into rows.
+const auto names = rows.vector< std::string_view >();  // Views into rows.
 
-const auto array = connection->execute( "SELECT ARRAY[$1, $2]", "Ada", "Grace" );
+const auto array =
+   connection->execute( "SELECT ARRAY[$1, $2]", "Ada", "Grace" );
 const auto values = array.as< std::vector< std::string > >();
 ```
 
@@ -240,8 +245,10 @@ Use the `tao::pq::self_contained_result_type<T>` concept to check that `T` is a 
 Optionals, pairs, tuples and registered aggregates inherit this property when all their components are self-contained.
 
 ```c++
-static_assert( tao::pq::self_contained_result_type< std::optional< std::string > > );
-static_assert( !tao::pq::self_contained_result_type< std::pair< int, std::string_view > > );
+static_assert(
+   tao::pq::self_contained_result_type< std::optional< std::string > > );
+static_assert(
+   !tao::pq::self_contained_result_type< std::pair< int, std::string_view > > );
 ```
 
 ### References in result types
@@ -356,7 +363,9 @@ const auto label = reader.transform( []( const city& value ) {
 If both kinds of absence mean the same thing to the application, `and_then()` returns the inner optional directly.
 
 ```c++
-const auto known_city = reader.and_then( []( const city& value ) { return value; } );
+const auto known_city = reader.and_then( []( const city& value ) {
+   return value;
+} );
 ```
 
 | `name` | Query result | `label` | `known_city` |
@@ -372,7 +381,9 @@ For example, if you already have a row with nullable columns `nickname` and `giv
 
 ```c++
 const auto preferred = row[ "nickname" ].optional< std::string >()
-                          .or_else( [ & ] { return row[ "given_name" ].optional< std::string >(); } );
+   .or_else( [ & ] {
+      return row[ "given_name" ].optional< std::string >();
+   } );
 ```
 
 These operations do not catch exceptions. Row count, column count and conversion errors still propagate.
@@ -471,7 +482,8 @@ struct some_coordinates
 template<>
 struct tao::pq::bind< some_coordinates >
 {
-   static auto from_taopq( const double x, const double y, const double z ) noexcept
+   static auto from_taopq(
+      const double x, const double y, const double z ) noexcept
    {
       return some_coordinates{ x, y, z };
    }
@@ -501,7 +513,8 @@ struct text_length
 };
 
 template<>
-inline constexpr bool tao::pq::result_traits_self_contained< text_length > = true;
+inline constexpr bool
+   tao::pq::result_traits_self_contained< text_length > = true;
 ```
 
 The specialization takes precedence over the inferred value. Its value must be a `bool` constant expression.
@@ -594,7 +607,8 @@ struct tao::pq::result_traits< user_id >
    static constexpr bool self_contained = true;
 
    template< typename Row >
-      requires( std::same_as< Row, tao::pq::row > || std::same_as< Row, tao::pq::table_row > )
+      requires( std::same_as< Row, tao::pq::row >
+         || std::same_as< Row, tao::pq::table_row > )
    static auto from( const Row& input ) -> user_id
    {
       return { input.template as< int >() };
@@ -623,7 +637,7 @@ concept readable_from_copy = requires( const tao::pq::table_row& r ) {
 };
 
 static_assert( readable_from_copy< std::optional< user_id > > );
-static_assert( readable_from_copy< std::string_view > );  // Borrows the current row.
+static_assert( readable_from_copy< std::string_view > );  // Borrows the row.
 ```
 
 The check includes the components of optionals, pairs, tuples, registered aggregates and arguments of both forms of `from_taopq()`.

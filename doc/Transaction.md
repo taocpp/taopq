@@ -90,7 +90,8 @@ Unlike connection establishment and cancellation, a transaction attempt can need
 
 ```c++
 check_deadline( deadline );
-const auto tr = complete( c->transaction_start( tao::pq::access_mode::read_only ), deadline );
+const auto tr = complete(
+   c->transaction_start( tao::pq::access_mode::read_only ), deadline );
 try {
    // Use send() and try_get_result() here.
    commit( *tr, deadline );
@@ -161,14 +162,23 @@ Otherwise two members could each see the other on duty and both leave.
 
 <!-- source: test/integration/retry_transaction.cpp -->
 ```c++
-const auto leave_shift = [ shift = 7, member = 42 ]( const std::shared_ptr< tao::pq::transaction >& tr ) {
-   const auto count = tr->execute( "SELECT count(*) FROM on_call WHERE shift_id = $1", shift ).as< long long >();
-   if( count < 2 ) {
+using transaction_ptr = std::shared_ptr< tao::pq::transaction >;
+const auto leave_shift = [ shift = 7, member = 42 ](
+                            const transaction_ptr& tr ) {
+   const auto count = tr->execute(
+      "SELECT count(*) FROM on_call WHERE shift_id = $1", shift );
+   if( count.as< long long >() < 2 ) {
       return false;
    }
-   return tr->execute( "DELETE FROM on_call WHERE shift_id = $1 AND member_id = $2", shift, member ).rows_affected() == 1;
+   const auto deletion = tr->execute(
+      "DELETE FROM on_call WHERE shift_id = $1 AND member_id = $2",
+      shift,
+      member );
+   return deletion.rows_affected() == 1;
 };
-const bool removed = conn->retry_transaction( leave_shift, { .isolation = tao::pq::isolation_level::serializable } );
+const bool removed = conn->retry_transaction(
+   leave_shift,
+   { .isolation = tao::pq::isolation_level::serializable } );
 ```
 
 If two members try to leave a two-person shift concurrently, PostgreSQL can reject one transaction.
@@ -189,7 +199,8 @@ namespace tao::pq
       isolation_level isolation = isolation_level::default_isolation_level;
       access_mode access = access_mode::default_access_mode;
       std::function< void( std::size_t, const sql_error& ) > on_retry = {};
-      std::optional< std::chrono::steady_clock::time_point > deadline = std::nullopt;
+      std::optional< std::chrono::steady_clock::time_point > deadline =
+         std::nullopt;
    };
 }
 ```
@@ -222,7 +233,8 @@ const bool removed = pool->retry_transaction(
    { .max_attempts = 5,
      .isolation = tao::pq::isolation_level::serializable,
      .on_retry = [ deadline ]( std::size_t, const tao::pq::sql_error& ) {
-        std::this_thread::sleep_until( std::min( deadline, std::chrono::steady_clock::now() + 10ms ) );
+        std::this_thread::sleep_until(
+           std::min( deadline, std::chrono::steady_clock::now() + 10ms ) );
      },
      .deadline = deadline } );
 ```
@@ -299,7 +311,8 @@ If taoPQ cannot finish draining the response, it closes the connection.
 ### Nonblocking result retrieval
 
 ```c++
-auto tao::pq::transaction_base::try_get_result() -> std::optional< tao::pq::result >;
+auto tao::pq::transaction_base::try_get_result()
+   -> std::optional< tao::pq::result >;
 ```
 
 After `send()`, use `try_get_result()` on the same transaction or pipeline to process input already buffered by libpq.
@@ -405,8 +418,10 @@ so `direct()` cannot keep it open between statements. Use `NO SCROLL` for forwar
 
 ```c++
 auto tr = connection->transaction();
-tr->execute( "DECLARE active_users NO SCROLL CURSOR FOR "
-             "SELECT id, name FROM users WHERE active AND id > $1 ORDER BY id", last_id );
+tr->execute(
+   "DECLARE active_users NO SCROLL CURSOR FOR "
+   "SELECT id, name FROM users WHERE active AND id > $1 ORDER BY id",
+   last_id );
 
 while( true ) {
    const auto batch = tr->execute( "FETCH FORWARD 100 FROM active_users" );

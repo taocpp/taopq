@@ -24,7 +24,9 @@ Paired operations have two independent callbacks, `.before` and `.result`.
 tao::pq::log config;
 auto& flush = config.connection.flush;
 flush.before = []( const tao::pq::connection& ) { /* about to flush */ };
-flush.result = []( const tao::pq::connection&, int status ) { /* inspect status */ };
+flush.result = []( const tao::pq::connection&, int status ) {
+   /* inspect status */
+};
 connection->set_log_handler( std::make_shared< const tao::pq::log >( config ) );
 ```
 
@@ -129,8 +131,9 @@ This callback logs each parameter's position and format or NULL status. It omits
 
 ```cpp
 auto log = std::make_shared< tao::pq::log >();
-log->connection.send_query.before = []( const tao::pq::connection&, const char*, int n, const Oid[],
-                                        const char* const values[], const int[], const int formats[] ) {
+log->connection.send_query.before = [](
+   const tao::pq::connection&, const char*, int n, const Oid[],
+   const char* const values[], const int[], const int formats[] ) {
    for( int i = 0; i < n; ++i ) {
       std::clog << '$' << ( i + 1 ) << ' ';
       if( values[ i ] == nullptr ) {

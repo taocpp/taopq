@@ -31,8 +31,8 @@ Pass application data as separate arguments. Concatenating or formatting user in
 <!-- source: example/tutorial/main.cpp -->
 ```c++
 const auto connection = tao::pq::connection::create( connection_info() );
-const auto greeting = connection->execute( "SELECT 'Hello, ' || $1", "Ada" ).as< std::string >();
-std::cout << greeting << '\n';
+const auto result = connection->execute( "SELECT 'Hello, ' || $1", "Ada" );
+std::cout << result.as< std::string >() << '\n';
 ```
 
 `create()` opens a connection and returns a shared owner. `execute()` waits for a result.
@@ -40,14 +40,17 @@ PostgreSQL receives the SQL and the name for [`$1`](Statement.md#positional-para
 The SQL operator `||` joins the fixed greeting and the name when PostgreSQL runs the query.
 You can replace `"Ada"` with a variable without changing the SQL, even if the name contains an apostrophe.
 Use [identifier quoting](Connection.md#quoting-identifiers) for dynamic table or column names.
-`as<std::string>()` requires one row and one column. The string owns its contents, so it survives the temporary result.
+`as<std::string>()` requires one row and one column. The returned string owns its contents and can outlive the result.
 
 ## Insert two rows together
 
 <!-- source: example/tutorial/main.cpp -->
 ```c++
-connection->execute( "CREATE TEMP TABLE readers (name text PRIMARY KEY, city text)" );
-const auto insert = connection->prepare( "add_reader", "INSERT INTO readers (name, city) VALUES ($1, $2)" );
+connection->execute(
+   "CREATE TEMP TABLE readers (name text PRIMARY KEY, city text)" );
+const auto insert = connection->prepare(
+   "add_reader",
+   "INSERT INTO readers (name, city) VALUES ($1, $2)" );
 const auto tr = connection->transaction();
 tr->execute( insert, "Ada", "London" ).expect_rows_affected( 1 );
 tr->execute( insert, "Grace", tao::pq::null ).expect_rows_affected( 1 );
@@ -102,7 +105,8 @@ It returns one when PostgreSQL inserts a row and zero when it skips a duplicate.
 
 <!-- source: example/tutorial/main.cpp -->
 ```c++
-const auto rows = connection->execute( "SELECT name, city FROM readers ORDER BY name" );
+const auto rows = connection->execute(
+   "SELECT name, city FROM readers ORDER BY name" );
 rows.expect_rows( 2 );
 for( const auto& row : rows ) {
    const auto name = row[ "name" ].view();

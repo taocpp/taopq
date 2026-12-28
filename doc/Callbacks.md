@@ -18,9 +18,9 @@ The getters are `noexcept`. A shared pointer is empty when no handler or logger 
 The way you store the result of `poll_callback()` determines whether you borrow or copy the function.
 
 ```c++
-const auto& current = connection->poll_callback();  // Borrow the registration.
-auto saved = connection->poll_callback();           // Copy the current callable.
-auto notice = connection->notice_handler();         // Share the registered callable, if any.
+const auto& current = connection->poll_callback();  // Borrow.
+auto saved = connection->poll_callback();           // Copy.
+auto notice = connection->notice_handler();         // Share, if set.
 ```
 
 Copying a `std::function` can allocate or throw. If a mutable lambda captures a counter by value, `saved` has its own copy of that counter.

@@ -70,7 +70,10 @@ const auto tr = connection->transaction();
 tr->execute( "SELECT set_config('lock_timeout', $1, true), "
              "set_config('statement_timeout', $2, true)",
              "250ms", "2s" );
-tr->execute( "UPDATE accounts SET balance = balance + $1 WHERE id = $2", amount, id ).expect_rows_affected( 1 );
+tr->execute(
+   "UPDATE accounts SET balance = balance + $1 WHERE id = $2",
+   amount, id )
+   .expect_rows_affected( 1 );
 tr->commit();
 ```
 
@@ -154,8 +157,14 @@ const auto deadline = std::chrono::steady_clock::now() + 5s;
 const auto c = pool->connection( deadline );
 c->set_timeout( 2s );
 const auto tr = c->transaction();
-tr->execute( "UPDATE accounts SET balance = balance - $1 WHERE id = $2", amount, from_id ).expect_rows_affected( 1 );
-tr->execute( "UPDATE accounts SET balance = balance + $1 WHERE id = $2", amount, to_id ).expect_rows_affected( 1 );
+tr->execute(
+   "UPDATE accounts SET balance = balance - $1 WHERE id = $2",
+   amount, from_id )
+   .expect_rows_affected( 1 );
+tr->execute(
+   "UPDATE accounts SET balance = balance + $1 WHERE id = $2",
+   amount, to_id )
+   .expect_rows_affected( 1 );
 tr->commit();
 c->reset_deadline();
 ```

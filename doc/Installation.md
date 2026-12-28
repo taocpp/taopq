@@ -68,8 +68,8 @@ An empty connection string uses [libpq defaults and environment variables](Conne
 auto main() -> int
 try {
    const auto connection = tao::pq::connection::create( "" );
-   const auto greeting = connection->execute( "SELECT 'Hello, ' || $1", "Ada" ).as< std::string >();
-   std::cout << greeting << '\n';
+   const auto result = connection->execute( "SELECT 'Hello, ' || $1", "Ada" );
+   std::cout << result.as< std::string >() << '\n';
    return EXIT_SUCCESS;
 }
 catch( const std::exception& e ) {
@@ -126,7 +126,8 @@ Configuration fails if the selected tool cannot report valid directories or the 
 For example, to use Homebrew's standalone libpq, run
 
 ```sh
-cmake --fresh --preset release -DTAOPQ_PG_CONFIG="$(brew --prefix libpq)/bin/pg_config"
+cmake --fresh --preset release \
+   -DTAOPQ_PG_CONFIG="$(brew --prefix libpq)/bin/pg_config"
 ```
 
 Use a fresh build directory or `--fresh` when switching installations because CMake caches the discovered headers and library.
@@ -159,19 +160,22 @@ Run `pkg-config --modversion libpq`. If it fails or reports a version below 17, 
 For example, if that file is under `$(pg_config --libdir)/pkgconfig`, run
 
 ```sh
-export PKG_CONFIG_PATH="$(pg_config --libdir)/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+pc_dir="$(pg_config --libdir)/pkgconfig"
+export PKG_CONFIG_PATH="$pc_dir${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 ```
 
-For Homebrew's standalone libpq, use the following command if `pg_config` is missing or points to a different installation.
+For Homebrew's standalone libpq, use the following commands if `pg_config` is missing or points to a different installation.
 
 ```sh
-export PKG_CONFIG_PATH="$(brew --prefix libpq)/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+pc_dir="$(brew --prefix libpq)/lib/pkgconfig"
+export PKG_CONFIG_PATH="$pc_dir${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 ```
 
 For the local prefix above, compile [`main.cpp`](#run-a-first-query) as follows. If you set `CMAKE_INSTALL_LIBDIR`, substitute that directory for `lib`.
 
 ```sh
-export PKG_CONFIG_PATH="$HOME/.local/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+pc_dir="$HOME/.local/lib/pkgconfig"
+export PKG_CONFIG_PATH="$pc_dir${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 pkg-config --modversion taopq
 c++ -std=c++23 main.cpp $(pkg-config --cflags --libs taopq) -o example
 ```
