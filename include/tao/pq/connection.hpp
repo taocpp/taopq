@@ -213,6 +213,11 @@ namespace tao::pq
       static void check_retry_deadline( const std::optional< std::chrono::steady_clock::time_point >& deadline, bool replay = false );
 
       template< typename Source, typename F >
+#if defined( __clang__ ) && defined( _MSC_VER )
+      // When inlined, clang-cl can restore stale caller locals after a rethrow.
+      // Remove once supported versions preserve callback writes during unwinding.
+      [[clang::noinline]]
+#endif
       static auto retry_transaction_impl( const std::shared_ptr< Source >& source, F& f, transaction_retry_options&& options )
       {
          const auto [ max_attempts, isolation, access, on_retry, deadline ] = std::move( options );

@@ -137,7 +137,7 @@ For retry limits, interruptions and deadline failures, `check_count()` prints th
 After an interrupted pooled operation, compare the work count with the pool's idle, borrowed, creating and processing counts.
 The `interrupted commits` counter records calls to the work function before it installs the throwing poll callback.
 The work must run exactly once even though the commit outcome is unknown, and the test pool must have no idle connection.
-For inconsistent counts on Windows, [compare the two clang-cl builds](Development.md#checking-toolchain-versions).
+Both [Windows clang-cl builds](Development.md#checking-toolchain-versions) check the same local counter after unwinding to detect lost callback writes.
 
 The `prepared_attempt` test drives preparation, description and deallocation with an external socket wait. It checks SQL errors, exclusive access, callback lifetimes, pool return and abandonment.
 The `prepared_attempt` and `text_input` tests reuse SQL that shares storage with the name after `prepare_start()` returns and before polling.

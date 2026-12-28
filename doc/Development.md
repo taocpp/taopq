@@ -602,11 +602,14 @@ To reproduce the comparison, use the workflow's two Release configurations and b
 With the [test database configured](#build-and-test), run `ctest -V -R '^retry_transaction$'` in each build directory in turn.
 Compare the counters and pool state before attributing a failure to optimization.
 
-On Windows x64, clang-cl 22.1.3 reported zero interrupted commits with `/O2` and one with `/Od`.
-If this recurs, trace the local counter through the exception handlers in the generated assembly.
-In an isolated build of `check_interruption()`, clang-cl 22.1.6 increments the counter but reads an earlier copy after unwinding.
-A standalone test with a local increment, a nested catch that rethrows and a guard destructor reproduces the stale value with clang-cl 22.1.6 and 23.1.3 under `/O2`.
-Keep the expected count at one in both builds.
+When clang-cl inlines [`retry_transaction_impl()`](../include/tao/pq/connection.hpp), the caller's exception handler can read a stale copy of a local variable updated by the work callback.
+On Windows x64, clang-cl 22.1.3 reported zero interrupted commits with `/O2` and one with `/Od` without the workaround.
+The same problem affects both direct and pooled callers in optimized probes with clang-cl 22.1.6 and 23.1.3.
+For Clang targeting the MSVC ABI, `[[clang::noinline]]` keeps the retry loop and its exception handlers separate from the caller while allowing the compiler to inline the callback.
+
+Before removing the attribute, verify that supported clang-cl versions preserve callback writes without it.
+Test both direct and pooled calls with an exception from the work function or commit, including after a retry.
+Check the optimized assembly to confirm that the compiler actually inlined the retry loop and that the caller reads the updated value after unwinding.
 
 The [macOS workflow](../.github/workflows/macos.yml) runs GCC in Debug mode because inlining can mask a conflict between libstdc++ and libc++.
 The [nested exception test](../test/unit/nested_exception.cpp) checks for a stored cause before rethrowing it. Run it without a database with `ctest --preset dev -R '^nested_exception$'`.
