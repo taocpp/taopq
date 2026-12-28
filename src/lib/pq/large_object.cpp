@@ -285,10 +285,10 @@ namespace tao::pq
    {
       auto& conn = checked_connection();
       check_transfer_size( size );
-      if( size == 0 ) {
-         return {};
-      }
       std::string nrv;
+      if( size == 0 ) {
+         return nrv;
+      }
       int result = 0;
       nrv.resize_and_overwrite( size, [ & ]( char* buf, std::size_t buf_size ) noexcept {
          result = read_noexcept( conn, m_fd, buf, buf_size );
@@ -303,10 +303,10 @@ namespace tao::pq
    {
       auto& conn = checked_connection();
       check_transfer_size( size );
-      if( size == 0 ) {
-         return {};
-      }
       binary nrv( size );
+      if( size == 0 ) {
+         return nrv;
+      }
       const auto result = read_noexcept( conn, m_fd, reinterpret_cast< char* >( nrv.data() ), size );
       check_read_result( conn, result );
       nrv.resize( result );

@@ -33,12 +33,12 @@ namespace tao::pq::internal
       static_assert( std::is_same_v< decltype( std::as_const( attempt ).interest() ), socket_interest > );
       const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
       while( true ) {
-         if( auto&& value = attempt.poll() ) {
+         if( auto value = attempt.poll() ) {
             if constexpr( requires { value.has_value(); } ) {
                return std::move( *value );
             }
             else {
-               return std::move( value );
+               return value;
             }
          }
          wait_for_interest( attempt.interest(), deadline );

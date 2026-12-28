@@ -176,6 +176,13 @@ namespace tao::pq
          if( value[ 0 ] == '{' && value[ 1 ] == '}' && value[ 2 ] == '\0' ) {
             return T();
          }
+         return parse_nonempty( value );
+      }
+
+      // Mixing the empty return with the named container prevents NRVO on
+      // GCC 16 and can copy every element of a copy-only container.
+      static auto parse_nonempty( const char* value ) -> T
+      {
          internal::array_shape< T > shape;
          if( *value == '[' ) {
             shape.parse_dimensions( value );

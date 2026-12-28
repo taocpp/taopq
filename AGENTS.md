@@ -203,6 +203,11 @@ order with evidence of the costs and benefits.
 - Eliminate unnecessary work first. For representative workloads, identify
   who pays, how often and how costs scale in typical and worst cases.
   Minimize costs to callers who never use the feature.
+- Return same-type prvalues directly to preserve guaranteed copy elision.
+  Return named locals without `std::move` to allow named return value
+  optimization (NRVO) and implicit moves. Keep code correct without NRVO.
+  Use explicit moves when transferring from members or other expressions
+  that do not move implicitly.
 - Assess compile time, runtime, peak and retained memory, and binary size
   separately. Compare algorithms and data structures by scans, allocations,
   copies and synchronization. Assess absolute costs and their share of

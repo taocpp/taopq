@@ -298,11 +298,11 @@ namespace tao::pq
             };
             static_cast< void >( std::initializer_list< int >{ ( check( as ), 0 )... } );
             const auto columns = Max - remaining;
+            std::string sql;
             // At PostgreSQL's parameter limit, even pq::placeholders( 0, size() + 1 ) would throw.
             if( columns == previous ) {
-               return {};
+               return sql;
             }
-            std::string sql;
             extend( columns, self, [ & ]( internal::parameter_storage& target ) {
                static_cast< void >( std::initializer_list< int >{ ( target.append( binding_argument( std::forward< As >( as ) ) ), 0 )... } );
                if constexpr( with_placeholders ) {
