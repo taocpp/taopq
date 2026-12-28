@@ -137,6 +137,12 @@ namespace
       }
    }
 
+   void report_attempts( const connection& c, const int attempts )
+   {
+      std::cerr << "Attempts " << attempts << ", connection " << taopq_format_as( c.status() )
+                << ", transaction " << taopq_format_as( c.transaction_status() ) << '\n';
+   }
+
    template< typename E >
    void check_once( connection& c, const auto& work, const std::source_location location = std::source_location::current() )
    {
@@ -154,8 +160,7 @@ namespace
             } } );
       },
                    location );
-      std::cerr << "Attempts " << attempts << ", connection " << taopq_format_as( c.status() )
-                << ", transaction " << taopq_format_as( c.transaction_status() ) << '\n';
+      report_attempts( c, attempts );
       TEST_ASSERT( attempts == 1 );
       TEST_ASSERT( c.is_idle() );
    }
@@ -182,9 +187,16 @@ namespace
                ++attempts;
                tr->execute( fail );
             },
-            { .on_retry = []( auto, const auto& ) { throw deadlock_detected( "callback failed", "40P01" ); } } );
+            { .on_retry = [ & ]( const std::size_t attempt, const sql_error& e ) {
+               std::cerr << "Throwing from on_retry after attempt " << attempt << " (SQLSTATE " << e.sqlstate << ")\n";
+               report_attempts( c, attempts );
+               throw deadlock_detected( "callback failed", "40P01" );
+            } } );
       } );
-      TEST_ASSERT( attempts == 1 && c.is_idle() );
+      std::cerr << "Caught deadlock_detected from on_retry\n";
+      report_attempts( c, attempts );
+      TEST_ASSERT( attempts == 1 );
+      TEST_ASSERT( c.is_idle() );
       const auto parent = c.transaction();
       expect< std::logic_error >( [ & ] { c.retry_transaction( []( const handle& ) { TEST_FAILED; } ); } );
       parent->rollback();

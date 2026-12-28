@@ -73,7 +73,12 @@ namespace
    {
       constexpr auto event = &tao::pq::log::connection_t::flush;
       std::vector< std::string > events;
+      bool fail = false;
       const auto call = [ & ] {
+         if( fail ) {
+            events.emplace_back( "failure" );
+            throw 3;
+         }
          events.emplace_back( "call" );
          return -1;
       };
@@ -97,11 +102,9 @@ namespace
       TEST_ASSERT( events == std::vector< std::string >{ "before", "call", "result" } );
 
       events.clear();
+      fail = true;
       try {
-         logger.call( event, conn, [ & ]() -> int {
-            events.emplace_back( "failure" );
-            throw 3;
-         } );
+         logger.call( event, conn, call );
          TEST_FAILED;
       }
       catch( int error ) {

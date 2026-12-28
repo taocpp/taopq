@@ -82,6 +82,17 @@ target_sources(taopq_test_parameter_type PRIVATE
 )
 set_target_properties(taopq_test_parameter_type PROPERTIES UNITY_BUILD OFF)
 
+# Compiling both wide packs concurrently can exhaust cl.exe's heap.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND CMAKE_GENERATOR MATCHES "^Ninja")
+  set_property(GLOBAL APPEND PROPERTY JOB_POOLS taopq_wide_parameters=1)
+  if(CMAKE_VERSION VERSION_LESS 4.2)
+    set_property(TARGET taopq_test_parameter_type PROPERTY JOB_POOL_COMPILE taopq_wide_parameters)
+  else()
+    set_property(SOURCE unit/parameter_type_arguments.cpp unit/parameter_type_tuple.cpp
+      PROPERTY JOB_POOL_COMPILE taopq_wide_parameters)
+  endif()
+endif()
+
 if(TAOPQ_TEST_UBSAN)
   taopq_add_tests(unit ubsan)
   # CTest treats an abort as a failure even with WILL_FAIL.

@@ -42,6 +42,9 @@ It also checks that diagnostics outlive the result and still identify the origin
 
 ## Cancellation and callbacks
 
+The [logging test](../test/integration/log.cpp) runs the same operation with and without a logger, then makes the operation throw.
+It checks that exceptions from logging callbacks do not interrupt the operation and that a failed operation propagates its exception without invoking the result callback.
+
 The `cancel_handle` test uses a second connection with the same role to observe the target backend in `pg_stat_activity`.
 It exercises blocking and nonblocking dispatch, including checkout retention, abandonment and transaction and pipeline recovery.
 It waits for the `PgSleep` wait event before dispatching cancellation and requires the server's default `track_activities = on` setting.
@@ -119,12 +122,15 @@ One case uses a second connection to terminate its own blocked test backend. The
 ## Transactions, retries and prepared statements
 
 The `retry_transaction` test creates a serialization conflict by committing a competing update between the first read and write.
-For failures that must not trigger a retry, `check_once()` logs the expected exception and call site, then reports the attempt count and connection and transaction states.
-An unexpected retry reports the attempt number and SQLSTATE.
 It checks that the next attempt sees a fresh snapshot and uses a deferred constraint trigger to reject a commit.
 It also injects rollback and commit cleanup failures, verifies pool release before retry callbacks and checks callable constraints at compile time.
 It keeps a finished child across a retry to check that the child releases its managed parent.
 The timed cases exercise a retry inside a pool initializer, deadline restoration, and expiry during pool return and backoff. They inspect nested SQL diagnostics and wait until the deadline at the final response separator to check confirmed commit and attempt exhaustion.
+
+For failures that must not trigger a retry, `check_once()` logs the expected exception and call site, then reports the attempt count and connection and transaction states.
+An unexpected retry reports the attempt number and SQLSTATE.
+When `on_retry` deliberately throws `deadlock_detected`, the [retry test](../test/integration/retry_transaction.cpp) prints the callback's attempt number and the original SQLSTATE.
+It reports the work function's attempt count and both states inside the callback and again after catching the exception.
 
 The `prepared_attempt` test drives preparation, description and deallocation with an external socket wait. It checks SQL errors, exclusive access, callback lifetimes, pool return and abandonment.
 The `prepared_attempt` and `text_input` tests reuse SQL that shares storage with the name after `prepare_start()` returns and before polling.
