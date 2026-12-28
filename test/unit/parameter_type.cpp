@@ -591,9 +591,9 @@ namespace
 
    // On these toolchains a fold in libstdc++'s tuple exceeds Clang's default nesting limit at 257.
    // clang-format off
-#if defined( __clang__ ) && defined( _GLIBCXX_RELEASE ) && \
-   ( ( ( __clang_major__ == 16 ) && ( _GLIBCXX_RELEASE == 13 ) ) || \
-     ( ( __clang_major__ >= 17 ) && ( __clang_major__ <= 20 ) && ( _GLIBCXX_RELEASE >= 13 ) && ( _GLIBCXX_RELEASE <= 16 ) ) )
+#if defined( __clang__ ) && ( __clang_major__ < 21 ) && \
+    defined( _GLIBCXX_RELEASE ) && \
+    ( ( __clang_major__ >= 17 ) || ( _GLIBCXX_RELEASE == 13 ) )
    // clang-format on
    static_assert( check_wide_tuple( std::make_index_sequence< 256 >() ) );
 #else
