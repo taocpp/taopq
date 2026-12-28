@@ -3,7 +3,15 @@
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
 A prepared statement belongs to one session. Keep the same [pool checkout](Connection-Pool.md#borrowing-connections) for preparation and execution or [prepare it on every session](Connection-Pool.md#initializing-new-connections).
-Use the [returned identifier](Statement.md#prepared-statements) to execute it. A plain string means SQL.
+Both `"find_user"_prepared` and the identifier returned by `prepare( "find_user", sql )` select [prepared execution](Statement.md#prepared-statements) by name.
+A plain string passed to `execute()` or `send()` means SQL.
+
+```c++
+using namespace tao::pq::literals;
+
+// Session setup prepared find_user with one parameter.
+connection->execute( "find_user"_prepared, 42 );
+```
 
 | Synchronous call | Nonblocking start | Completed `poll()` |
 |---|---|---|
@@ -41,7 +49,7 @@ Pass the name and SQL text. On success, `prepare()` returns an owning [prepared 
 Both `prepare()` and `prepare_start()` borrow SQL for the call, copying a [string view](Statement.md#string-views) for NUL termination.
 Both copy the name even when passed an rvalue `std::string`. This keeps the SQL valid if it uses the same string or a pointer into it.
 The [standalone identifier constructor](Statement.md#prepared-statements) can still move from an rvalue string.
-You may ignore the return value and later use `tao::pq::prepared( "name" )` or `"name"_prepared` with `using namespace tao::pq::literals;`.
+Discarding the returned identifier leaves the statement prepared. For a name known only at runtime, use `tao::pq::prepared( name )`.
 
 Use `deallocate()` to release a prepared statement before the session ends.
 
@@ -129,8 +137,9 @@ check_deadline( deadline );
 complete( connection->deallocate_start( id ), deadline );
 ```
 
-The [runnable example](../example/event_loop/main.cpp) executes the statement in a transaction.
-It [handles deallocation separately](../example/event_loop/transaction.hpp) so optional cleanup cannot change the confirmed commit outcome.
+In the [runnable example](../example/event_loop/main.cpp), `main()` uses the returned identifier to describe and deallocate `sum_int`.
+The query function sends the statement on the same session with `tr.send( "sum_int"_prepared, 19, 23 )`.
+The example [handles deallocation separately](../example/event_loop/transaction.hpp) so optional cleanup cannot change the confirmed commit outcome.
 The application supplies the deadline. The attempts never wait for socket readiness or use the connection timeout or polling callback.
 Logging, notice and notification callbacks still run synchronously.
 
@@ -165,10 +174,11 @@ Names created with SQL [`PREPARE`➚](https://www.postgresql.org/docs/current/sq
 Use the exact server-side spelling. PostgreSQL folds unquoted SQL names to lower case.
 
 ```c++
+using namespace tao::pq::literals;
+
 connection->execute( "PREPARE answer(int) AS SELECT $1 + 1" );
-const tao::pq::prepared answer( "answer" );
-const int value = connection->execute( answer, 41 ).as< int >();
-connection->deallocate( answer );
+const int value = connection->execute( "answer"_prepared, 41 ).as< int >();
+connection->deallocate( "answer" );
 ```
 
 ---

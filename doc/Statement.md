@@ -30,16 +30,15 @@ It constrains the statement argument of `execute()`, transaction and pipeline `s
 * Only a [`tao::pq::prepared` identifier](#prepared-statements) selects prepared execution.
 
 The argument type determines how taoPQ sends the statement. Passing `id.name()` or a view of that name sends the text as ordinary SQL, even when a prepared statement with that name exists.
-For a single lookup, pass the SQL directly. For repeated lookups on one session, you can prepare it once and reuse the returned identifier.
-These are alternative ways to run the same query.
+For a single lookup, pass the SQL directly. If session setup already prepared the same query as `find_user`, use the `_prepared` literal instead.
 
 ```c++
+using namespace tao::pq::literals;
+
 conn->execute( "SELECT name FROM users WHERE id = $1", 42 );
 
-const auto by_id = conn->prepare(
-   "user_by_id",
-   "SELECT name FROM users WHERE id = $1" );
-conn->execute( by_id, 42 );
+// Alternatively, after session setup
+conn->execute( "find_user"_prepared, 42 );
 ```
 
 taoPQ copies SQL supplied as a [string view](#string-views). It borrows other SQL text and prepared names for the duration of the call.
@@ -447,8 +446,19 @@ Each call to `execute()` accepts a single SQL command, including when you pass z
 
 ## Prepared Statements
 
-**Strings always mean SQL.** Pass the identifier returned by `prepare()` to execute the statement.
-Prepare it once per session. To replace it, [deallocate the old statement](Prepared-Statements.md#preparing-and-deallocating) before reusing the name.
+**Plain strings passed to `execute()` or `send()` always mean SQL.** For prepared execution, pass a `tao::pq::prepared` identifier.
+It owns the case-sensitive name. PostgreSQL looks up that name on the session executing the command.
+
+When a [pool initializer](Connection-Pool.md#initializing-new-connections) prepares `find_user` on every session, the calling code only needs the name.
+
+```c++
+using namespace tao::pq::literals;
+
+const auto name = pool->execute( "find_user"_prepared, 42 ).as< std::string >();
+```
+
+When you prepare and execute together, keep the identifier returned by `prepare()` to avoid repeating the name.
+Prepare the statement once per session. To replace it, [deallocate the old statement](Prepared-Statements.md#preparing-and-deallocating) before reusing the name.
 Check [statement migration](Migration.md#statement-and-session-changes) when upgrading.
 
 ```c++
@@ -461,7 +471,7 @@ connection->execute( insert_user, "Tom", 41 );
 connection->execute( insert_user, "Jerry", 29 );
 ```
 
-A `tao::pq::prepared` owns its case-sensitive name. It is copyable and movable.
+Identifiers are copyable and movable.
 The return type of `name()` depends on the identifier.
 
 | Identifier | Return type | Ownership |
@@ -485,20 +495,17 @@ Execution resolves the name on the current connection, so the same identifier ca
 After deallocation and preparation under the same name, an existing identifier refers to the new statement.
 When using [`binary_parameter`](Binary-Data.md#binary-wire-format), you must ensure that the corresponding parameter has type `bytea` on each session where you execute the statement.
 
-If another part of the application already prepared the statement, construct an identifier explicitly or use the opt-in `_prepared` literal.
-For example, a [pool initializer](Connection-Pool.md#initializing-new-connections) can prepare the same statement on every session.
-Both forms [validate the name](Prepared-Statements.md#choosing-a-name) at runtime and throw `std::invalid_argument` without including the supplied text in the diagnostic.
+For a name supplied at runtime, construct `tao::pq::prepared` explicitly.
+
+```c++
+connection->execute( tao::pq::prepared( statement_name ), "Alice", 32 );
+```
+
+The constructor and the `_prepared` literal both [validate the name](Prepared-Statements.md#choosing-a-name) at runtime. Both throw `std::invalid_argument` for invalid names without including the supplied text in the diagnostic.
 The literal checks its entire range, including any embedded NUL. For example, `prepared( "bad\0name" )` and `"bad\0name"_prepared` both reject the embedded NUL.
 The constructor accepts [text arguments](#text-arguments) and validates the name before copying it or moving it from an rvalue `std::string`.
 If validation fails, the original string remains unchanged.
-Neither form sends a database request until you use the identifier.
-
-```c++
-using namespace tao::pq::literals;
-
-connection->execute( tao::pq::prepared( "insert_user" ), "Alice", 32 );
-connection->execute( "insert_user"_prepared, "Bob", 19 );
-```
+Neither form prepares a statement or checks whether it exists on the server.
 
 When executing a missing statement, PostgreSQL reports the error as `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`).
 This server error can abort an active database transaction. There is no fallback to SQL. [Deallocating a missing statement](Prepared-Statements.md#prepared-statements) succeeds.

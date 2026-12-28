@@ -41,7 +41,7 @@ For named fields, check [case and quoting](Result.md#basics). For a struct, [reg
 ## Reuse a connection safely
 
 1. [Choose a pool limit](Connection-Pool.md#connection-limits). The default preserves session state. If borrowers require a reset, [configure it before checkout](Connection-Pool.md#resetting-sessions-on-checkout).
-2. [Borrow once](Connection-Pool.md#borrowing-connections) for work sharing a transaction, prepared statement, temporary table or notification subscription.
+2. [Borrow once](Connection-Pool.md#borrowing-connections) for work sharing a transaction, temporary table, notification subscription or statement prepared on that session. To execute a statement by name across checkouts, [prepare it on every session](Connection-Pool.md#initializing-new-connections).
 3. [Finish pending work](Error-Handling.md#recovery). To prevent reuse of that session, [mark it for discard](Connection-Pool.md#discard-on-return).
 4. [Release all owners](Connection-Pool.md#ownership-and-return), including saved connection pointers. For pool exhaustion see [capacity recovery](Error-Handling.md#pool-exhaustion).
 

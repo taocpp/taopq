@@ -18,11 +18,13 @@
 
 namespace
 {
-   auto query( tao::pq::transaction& tr, const tao::pq::prepared& id, const pg_usec_time_t deadline ) -> int
+   auto query( tao::pq::transaction& tr, const pg_usec_time_t deadline ) -> int
    {
+      using namespace tao::pq::literals;
+
       auto& c = *tr.connection();
       check_deadline( deadline );
-      tr.send( id, 19, 23 );
+      tr.send( "sum_int"_prepared, 19, 23 );
       while( true ) {
          check_deadline( deadline );
          const bool write = !c.try_flush();
@@ -38,12 +40,12 @@ namespace
       }
    }
 
-   auto run_query( tao::pq::connection& c, const tao::pq::prepared& id, const pg_usec_time_t deadline ) -> int
+   auto run_query( tao::pq::connection& c, const pg_usec_time_t deadline ) -> int
    {
       check_deadline( deadline );
       const auto tr = complete( c.transaction_start(), deadline );
       try {
-         const auto answer = query( *tr, id, deadline );
+         const auto answer = query( *tr, deadline );
          commit( *tr, deadline );
          return answer;
       }
@@ -77,7 +79,7 @@ auto main() -> int
       if( description.parameters() != 2 || description.columns() != 1 || description.type( 0 ) != tao::pq::oid::int4 ) {
          throw std::runtime_error( "unexpected prepared statement metadata" );
       }
-      const auto answer = run_query( *connection, id, deadline );
+      const auto answer = run_query( *connection, deadline );
       deallocate_after_commit( *connection, id, deadline );
       std::cout << answer << '\n';
       return answer == 42 ? EXIT_SUCCESS : EXIT_FAILURE;

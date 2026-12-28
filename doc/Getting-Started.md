@@ -56,7 +56,8 @@ tr->execute( insert, "Ada", "London" ).expect_rows_affected( 1 );
 tr->execute( insert, "Grace", tao::pq::null ).expect_rows_affected( 1 );
 ```
 
-`prepare()` returns an identifier for this session. Pass it to `execute()` to reuse the statement.
+`prepare()` registers the statement on this session. The tutorial reuses the returned identifier for all three inserts.
+If another part of your application prepares the statement, you can [execute it by name](Statement.md#prepared-statements) with `"add_reader"_prepared`.
 `transaction()` starts a database transaction. Each assertion checks the number of affected rows before commit.
 `tao::pq::null` sends SQL NULL. An empty string would store a known, empty city name.
 

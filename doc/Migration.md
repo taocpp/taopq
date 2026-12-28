@@ -43,7 +43,8 @@ Calling `std::move(id).name()` consumes the name. Use `id.name()` to borrow it i
 
 Plain strings passed to `execute()`, `send()` and the COPY constructors always mean SQL.
 Existing calls such as `connection->execute( "insert_user", name, age )` still compile and send `insert_user` as SQL.
-Replace the string with the value returned by [`prepare()`](Prepared-Statements.md#prepared-statements).
+If session setup already prepared the statement, add `using namespace tao::pq::literals;` and call `connection->execute( "insert_user"_prepared, name, age )`.
+For a name held in a variable, pass `tao::pq::prepared( statement_name )`. If you prepare locally, you can pass the identifier returned by [`prepare()`](Prepared-Statements.md#prepared-statements).
 
 Code that relies on an error for a missing name can explicitly execute SQL [`DEALLOCATE`➚](https://www.postgresql.org/docs/current/sql-deallocate.html).
 Logging handlers now receive `send_close_prepared` instead of `send_query` for `deallocate()`.

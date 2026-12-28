@@ -32,6 +32,10 @@ Use a [transaction](Transaction.md#creating-transactions) when the writes must s
 For a batch, consider a [multi-row insert](Statement.md#binding-and-generating-placeholders) or [COPY](#bulk-transfer).
 For independent commands, [pipeline mode](#pipeline-mode) can reduce waits.
 
+If a [pool initializer](Connection-Pool.md#initializing-new-connections) prepares the statement, you can use `"insert_user"_prepared` at the call site.
+Each evaluation constructs an identifier and validates the name locally, with no round trip.
+In a loop, keep the identifier outside the loop to do that work once.
+
 ## Building Dynamic Parameter Lists
 
 The capacity of a [dynamic parameter list](Statement.md#dynamic-parameters) limits the number of SQL positions.
