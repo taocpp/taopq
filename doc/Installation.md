@@ -66,15 +66,18 @@ An empty connection string uses [libpq defaults and environment variables](Conne
 #include <tao/pq.hpp>
 
 auto main() -> int
-try {
-   const auto connection = tao::pq::connection::create( "" );
-   const auto result = connection->execute( "SELECT 'Hello, ' || $1", "Ada" );
-   std::cout << result.as< std::string >() << '\n';
-   return EXIT_SUCCESS;
-}
-catch( const std::exception& e ) {
-   std::cerr << e.what() << '\n';
-   return EXIT_FAILURE;
+{
+   try {
+      const auto connection = tao::pq::connection::create( "" );
+      const auto result = connection->execute(
+         "SELECT 'Hello, ' || $1", "Ada" );
+      std::cout << result.as< std::string >() << '\n';
+      return EXIT_SUCCESS;
+   }
+   catch( const std::exception& e ) {
+      std::cerr << e.what() << '\n';
+      return EXIT_FAILURE;
+   }
 }
 ```
 
