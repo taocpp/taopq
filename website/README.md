@@ -46,13 +46,12 @@ and development manual are indexable. The 404 page is excluded.
 
 Every push or manual run on `main` in `taocpp/taopq` deploys the
 site after the checks pass. Pull requests, forks and local commands never deploy.
-Configure GitHub Pages before the first push to `main` to avoid a failed deployment.
 
 1. Under **Settings → Pages → Build and deployment**, select **GitHub Actions**
    as the source.
-2. Under **Settings → Environments**, restrict the `github-pages` environment
-   to deployments from the `main` branch.
-3. Push the workflow to `main`. If it is already there, run it on `main`
-   under **Actions → Documentation**.
-4. Confirm that the deployment URL opens the homepage, a chapter loads
+2. Push to `main` or run the workflow on `main` under **Actions → Documentation**.
+3. Confirm that the deployment URL opens the homepage, a chapter loads
    directly and search finds `connection_pool`.
+
+GitHub creates the `github-pages` environment automatically. You can optionally
+restrict it to `main` under **Settings → Environments → github-pages**.
