@@ -115,7 +115,7 @@ Never read the borrowed socket directly. [`PQconsumeInput()`](https://www.postgr
 This pseudocode assumes a one-shot watch that checks current readiness and queues callbacks for later dispatch. Call `advance()` once immediately. Keep the attempt and a deadline timer in the operation's state.
 Use this pattern for attempts that can be abandoned on expiry. Handle [a submitted commit](Transaction.md#ownership-and-recovery) separately.
 
-```text
+```pseudocode
 advance():
     disable_previous_watch()
     try:

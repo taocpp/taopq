@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "doc"
 TOC = DOC / "TOC.md"
 API = DOC / "API.md"
+CODE_WIDTH = 80
 
 
 def slug(title):
@@ -58,6 +59,8 @@ def check():
             where = f"{page.relative_to(ROOT)}:{number}"
             if fence:
                 if line.strip() != "```":
+                    if not literal_output and (width := len(line.expandtabs())) > CODE_WIDTH:
+                        errors.append(f"{where}: code line is {width} columns (maximum {CODE_WIDTH})")
                     code.append(line)
                     continue
                 if source:
@@ -75,6 +78,7 @@ def check():
                 source = None
             if line.lstrip().startswith("```"):
                 fence = where
+                literal_output = line.lstrip()[3:].strip() == "text"
                 code = []
                 continue
             if line.startswith("<!-- source:"):

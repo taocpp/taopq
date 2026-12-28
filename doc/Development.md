@@ -88,12 +88,13 @@ python3 test/check_docs.py
 ```
 
 The check validates local links and heading targets, manual navigation, public header coverage and marked C++ excerpts against their source files.
+It enforces the [80-column limit](Documentation-Guidelines.md#examples) in fenced code blocks in the README and manual, except for literal output marked with `text`.
 Keep the [SQLSTATE index](SQLSTATE.md) aligned with the [dispatch tests](../test/unit/sqlstate.cpp). The check compares both class prefixes and full codes.
 Keep a complete example in `example/` and register it in [CMake](../example/CMakeLists.txt).
 Use the [shared connection helper](../example/connection_info.hpp) so CTest requires a dedicated database and standalone runs honor libpq defaults.
 Place `<!-- source: example/tutorial/main.cpp -->` immediately above a `c++` fence for a contiguous excerpt. Use the same convention for a regression test.
 Build the examples and run `ctest --preset dev -L example -V` with a dedicated database. Run any integration tests referenced by excerpts too.
-Review the surrounding prose, overload constraints, defaults, lifetime requirements and failure paths separately. The check does not validate remote links or unmarked fragments.
+Review the surrounding prose, overload constraints, defaults, lifetime requirements and failure paths separately. The check does not validate remote links or compare unmarked fragments with source files.
 
 ## Contributor resources
 

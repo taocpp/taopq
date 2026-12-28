@@ -100,7 +100,7 @@ To share the event loop with other work, limit how many rows a callback processe
 In this pseudocode, the application retains the reader across callbacks and schedules the same callback again on readiness or after yielding.
 Arm a timer as well so the deadline can expire while the socket is quiet. On expiry, remove pending callbacks before [abandoning the reader](#copy-ownership-and-recovery).
 
-```text
+```pseudocode
 read_batch():
     repeat up to 64 times:
         check_deadline(deadline)
