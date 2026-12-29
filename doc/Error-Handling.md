@@ -423,7 +423,7 @@ The recovery tables assume an ordinary SQL error with a complete response and su
 
 | Failure | State and next step |
 |---|---|
-| [Pending results or an expired deadline prevent submission](Transaction.md#before-submission) | The transaction remains active. Clear or extend an expired deadline and finish any pending reads before committing or rolling back. |
+| [Pending results or an expired deadline prevent submission](Transaction.md#before-submission) | The transaction remains active. Clear or extend an expired deadline. Finish pending reads before committing. A database transaction or savepoint can [discard unread results during rollback](Transaction.md#draining-and-failure). |
 | PostgreSQL definitively rejects a top-level `COMMIT` or confirms rollback (`commit_rolled_back`) | The transaction has ended without committing. Handle the rejection or earlier SQL error. No further rollback is needed. |
 | [`transaction_outcome_unknown`](#taopqtransaction_outcome_unknown) | The connection is closed. Reconcile the operation on a new connection before deciding whether to repeat it. |
 

@@ -21,7 +21,7 @@ const auto answer = rows.as< int >();         // Still 42.
 ```
 
 The parent stays alive while the child is current. Releasing the savepoint restores the parent's command access.
-Any writes made in the savepoint would still be undone by the parent's rollback. The result remains readable because it owns its data.
+The parent can still roll back changes to table rows. The result remains readable because it owns its data.
 
 When combining operations, ask what keeps each object alive, what invalidates its views, who can act next and what PostgreSQL has confirmed.
 
