@@ -2,43 +2,65 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
-Use the installed library with [CMake](#using-the-installed-package) or [pkg-config](#using-pkg-config).
-To build taoPQ as part of your CMake project, use [FetchContent](#using-fetchcontent).
+For a first application, [install from source](#using-cmake) and
+use the installed CMake package. The example prints `Hello, Ada` without creating tables.
 
-[Install from source](#installing-from-source) · [Run a first query](#run-a-first-query) · [Select libpq](#selecting-libpq) · [Use Conan](#using-conan)
+| Goal | Start here |
+|---|---|
+| Try taoPQ from a checkout without installing it | [Tutorial](Getting-Started.md#build-and-run) |
+| Install the library and headers | [Build from source](#using-cmake) |
+| Use an existing installation with CMake | [Installed package](#using-the-installed-package) |
+| Build taoPQ as part of your application | [FetchContent](#using-fetchcontent) |
+| Compile with another build system | [pkg-config](#using-pkg-config) |
+| Find a community package | [Conan](#using-conan) |
 
 ## Using CMake
 
 You need CMake 3.25 or newer, a [C++23 toolchain](Requirements.md) and the headers and library for libpq 17 or newer.
-If you use GCC on macOS, [configure both builds for nested exceptions](#gcc-on-macos).
-If you have multiple PostgreSQL installations, [select the matching libpq](#selecting-libpq) for both builds.
+The installation and application build commands work in a POSIX shell or
+PowerShell. Use the same toolchain for taoPQ and your application.
+
+Before configuring either build, check the [GCC workaround](#gcc-on-macos)
+if you use GCC on macOS. If you have multiple PostgreSQL installations,
+[select the same libpq](#selecting-libpq) for both builds.
 
 Ubuntu 24.04 ships libpq 16. Use the [PostgreSQL apt repository➚](https://www.postgresql.org/download/linux/ubuntu/) to install a newer `libpq-dev`.
 
 ### Installing from source
 
-From the taoPQ checkout, build and install the static library and headers without tests or examples.
+If you already have a checkout, start in its root. Otherwise, clone the
+development branch from the directory where you keep your projects.
+
+```sh
+git clone https://github.com/taocpp/taopq.git
+cd taopq
+```
+
+For reproducible builds, check out a specific [release](https://github.com/taocpp/taopq/releases)
+or commit and use the documentation from that revision.
+
+From the checkout, install the static library and headers under `$HOME/.local`.
+The release preset skips tests and examples.
 
 ```sh
 cmake --preset release
 cmake --build --preset release
-cmake --install build/release --config Release \
-   --prefix "$HOME/.local"
+cmake --install build/release --config Release --prefix "$HOME/.local"
 ```
-
-### Explicit text lengths
-
-The CMake option `TAOPQ_USE_EXPLICIT_TEXT_LENGTHS` defaults to `OFF`.
-To enable [explicit lengths for direct text parameters](Parameter-Type-Conversion.md#explicit-text-lengths), configure taoPQ with `cmake --preset release -DTAOPQ_USE_EXPLICIT_TEXT_LENGTHS=ON` before building and installing.
-With FetchContent, set the option before `FetchContent_MakeAvailable()`.
-The generated headers record the setting. Rebuild consumers when changing it.
-
-**Enable this only with a tested runtime libpq.** The option relies on undocumented behavior.
-Run the [text input integration test](../maintenance/Testing.md#testing-explicit-text-lengths) with the option enabled before deployment and after each libpq update.
 
 ### Using the installed package
 
-In your application directory, put the following in `CMakeLists.txt` alongside [`main.cpp`](#run-a-first-query).
+Check the [CMake prerequisites](#using-cmake) and use a separate application
+directory. For example, keep your project alongside the checkout.
+
+```text
+taopq/
+my-application/
+    CMakeLists.txt
+    main.cpp
+```
+
+In `my-application`, save the following as `CMakeLists.txt`.
 
 ```cmake
 cmake_minimum_required(VERSION 3.25)
@@ -50,15 +72,13 @@ target_link_libraries(example PRIVATE taocpp::taopq)
 ```
 
 The `taocpp::taopq` target supplies the include paths, libpq and the C++23 requirement.
-
-For a specific pre-1.0 release, give all three version components, for example `find_package(taopq 0.10.0 EXACT CONFIG REQUIRED)`.
-The [version policy](Development.md#versioning) explains which versions CMake accepts. Pin a commit when you need a specific development revision.
+You can also [request a specific version](#requesting-a-specific-cmake-package-version).
 
 ### Run a first query
 
-Save this program as `main.cpp` next to the [application's `CMakeLists.txt`](#using-the-installed-package). It needs a [UTF-8 database](Requirements.md#text-encoding) and creates no tables.
+Save this program as `main.cpp` in the same directory as the
+[application's `CMakeLists.txt`](#using-the-installed-package).
 An empty connection string uses [libpq defaults and environment variables](Connection.md#creating-a-connection).
-[Check diagnostics for sensitive data](Error-Handling.md#reporting-errors) before sharing error output.
 
 ```c++
 #include <cstdlib>
@@ -85,22 +105,49 @@ auto main() -> int
 }
 ```
 
-Build from the application directory. Set `CMAKE_PREFIX_PATH` to your [installation prefix](#installing-from-source).
-The last command assumes a local database named `taopq_demo`. Substitute your own database name.
+From the application directory, build the example. If you installed taoPQ
+elsewhere, replace `$HOME/.local` with your installation prefix.
 
 ```sh
 cmake -S . -B build -DCMAKE_PREFIX_PATH="$HOME/.local"
 cmake --build build --config Release
+```
+
+### Run the application
+
+Substitute the name of an existing [UTF-8 database](Requirements.md#text-encoding)
+for `taopq_demo`. If you have a local server and permission to create databases,
+you can create one with `createdb -E UTF8 taopq_demo`.
+
+In a POSIX shell with a single-configuration generator, run
+
+```sh
 PGDATABASE=taopq_demo ./build/example
 ```
 
-With a multi-configuration generator, look under `build/Release`. With [pkg-config](#using-pkg-config), run `PGDATABASE=taopq_demo ./example`.
-The program prints `Hello, Ada`. The [tutorial](Getting-Started.md) continues with inserts, transactions and nullable results.
+In PowerShell with Visual Studio, run
 
-### Using FetchContent
+```powershell
+$env:PGDATABASE = 'taopq_demo'
+.\build\Release\example.exe
+```
+
+Multi-configuration generators normally put the executable in `build/Release`.
+With single-configuration Ninja on Windows, use `.\build\example.exe`.
+
+Expect `Hello, Ada`. If the connection fails, check the database name and
+[connection settings](Connection.md#creating-a-connection).
+[Check diagnostics for sensitive data](Error-Handling.md#reporting-errors)
+before sharing error output.
+
+The [tutorial](Getting-Started.md) continues with inserts, transactions and nullable results.
+
+## Using FetchContent
 
 To build without installing taoPQ separately, replace the `find_package` line in the [application's `CMakeLists.txt`](#using-the-installed-package) with the following block.
-Replace `<full-commit-hash>` with the full hash of a published commit that matches these instructions.
+Replace `<full-commit-hash>` with the full hash of a [published commit](https://github.com/taocpp/taopq/commits/main/)
+matching these instructions. With a matching checkout, run `git rev-parse HEAD`
+in that checkout to obtain its hash.
 
 ```cmake
 include(FetchContent)
@@ -112,12 +159,81 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(taocpp-taopq)
 ```
 
-CMake downloads taoPQ during configuration. Run these commands from the application directory.
+You need Git and the [same build prerequisites](#using-cmake) as a source
+installation. CMake downloads taoPQ during configuration. From the application
+directory containing [`main.cpp`](#run-a-first-query), run
 
 ```sh
 cmake -S . -B build
 cmake --build build --config Release
 ```
+
+[Run the application](#run-the-application) to check the result.
+
+## Using pkg-config
+
+[Installing from source](#installing-from-source) also installs `taopq.pc` under `<libdir>/pkgconfig`.
+Building and installing taoPQ does not require pkg-config.
+
+From the application directory, check that pkg-config finds libpq 17 or newer
+and the intended taoPQ installation. If either check fails,
+[set the search path](#setting-the-pkg-config-search-path) and repeat it.
+
+```sh
+pkg-config --modversion libpq
+pkg-config --modversion taopq
+```
+
+In a POSIX shell with GCC or Clang, compile [`main.cpp`](#run-a-first-query)
+and run it against [your database](#run-the-application).
+
+```sh
+c++ -std=c++23 main.cpp -o example \
+   $(pkg-config --cflags --libs taopq)
+PGDATABASE=taopq_demo ./example
+```
+
+Expect `Hello, Ada`. For static linking, use
+`pkg-config --static --cflags --libs taopq` to include private dependencies.
+Your linker determines which archives or shared libraries to use.
+On Windows, prefer the [CMake target](#using-the-installed-package).
+It links Winsock automatically. The pkg-config metadata lists `ws2_32`
+as a private dependency.
+
+### Setting the pkg-config search path
+
+Prepend the directories containing the missing `.pc` files to `PKG_CONFIG_PATH`.
+For the [local installation](#installing-from-source), use the following
+in the same POSIX shell. If you set `CMAKE_INSTALL_LIBDIR`, substitute that
+directory for `lib`.
+
+```sh
+pc_dir="$HOME/.local/lib/pkgconfig"
+export PKG_CONFIG_PATH="$pc_dir${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+```
+
+If `libpq.pc` is missing from the search path or the version is too old,
+set `pc_dir` to the directory containing the desired `libpq.pc` and repeat
+the `export` command. Common locations include
+
+- `$(pg_config --libdir)/pkgconfig` for the PostgreSQL installation on your path
+- `$(brew --prefix libpq)/lib/pkgconfig` for Homebrew's standalone libpq
+
+## Using Conan
+
+The [community recipe on ConanCenter](https://conan.io/center/recipes/taocpp-taopq)
+may package a different revision from this development manual. Check the
+available versions and follow the recipe's integration instructions.
+Pin a compatible version for reproducible builds. The following command
+accepts any available version.
+
+```bash
+conan install --requires="taocpp-taopq/[*]" --build=missing
+```
+
+## Configuration and troubleshooting
+
+The examples in this section use a POSIX shell.
 
 ### Selecting libpq
 
@@ -159,49 +275,20 @@ CXX=g++-16 cmake --fresh --preset release \
 With `FetchContent`, set the option when configuring the parent project. With other build systems, compile both with `-fvisibility-inlines-hidden`.
 The installed target and pkg-config metadata do not propagate this option. Rebuild both taoPQ and the application.
 
-## Using pkg-config
+### Explicit text lengths
 
-[Installing from source](#installing-from-source) also installs `taopq.pc` under `<libdir>/pkgconfig`.
-Building and installing taoPQ does not require pkg-config.
+**Enable this only with a tested runtime libpq.** The option relies on undocumented behavior.
+The CMake option `TAOPQ_USE_EXPLICIT_TEXT_LENGTHS` defaults to `OFF`.
+To enable [explicit lengths for direct text parameters](Parameter-Type-Conversion.md#explicit-text-lengths), configure taoPQ with `cmake --preset release -DTAOPQ_USE_EXPLICIT_TEXT_LENGTHS=ON` before building and installing.
+With FetchContent, set the option before `FetchContent_MakeAvailable()`.
+The generated headers record the setting. Rebuild consumers when changing it.
 
-Run `pkg-config --modversion libpq`. If it fails or reports a version below 17, add the directory containing the desired `libpq.pc` to `PKG_CONFIG_PATH`.
-For example, if that file is under `$(pg_config --libdir)/pkgconfig`, run
+Run the [text input integration test](../maintenance/Testing.md#testing-explicit-text-lengths) with the option enabled before deployment and after each libpq update.
 
-```sh
-pc_dir="$(pg_config --libdir)/pkgconfig"
-old_path=${PKG_CONFIG_PATH:-}
-export PKG_CONFIG_PATH="$pc_dir${old_path:+:$old_path}"
-```
+### Requesting a specific CMake package version
 
-For Homebrew's standalone libpq, use the following commands if `pg_config` is missing or points to a different installation.
-
-```sh
-pc_dir="$(brew --prefix libpq)/lib/pkgconfig"
-old_path=${PKG_CONFIG_PATH:-}
-export PKG_CONFIG_PATH="$pc_dir${old_path:+:$old_path}"
-```
-
-For the local prefix above, compile [`main.cpp`](#run-a-first-query) as follows. If you set `CMAKE_INSTALL_LIBDIR`, substitute that directory for `lib`.
-
-```sh
-pc_dir="$HOME/.local/lib/pkgconfig"
-old_path=${PKG_CONFIG_PATH:-}
-export PKG_CONFIG_PATH="$pc_dir${old_path:+:$old_path}"
-pkg-config --modversion taopq
-c++ -std=c++23 main.cpp -o example \
-   $(pkg-config --cflags --libs taopq)
-```
-
-For static linking, use `pkg-config --static --cflags --libs taopq` to include private dependencies.
-The `--static` option supplies additional linker flags. Your linker determines which archives or shared libraries to use.
-
-## Using Conan
-
-Check the [community Conan recipe](https://github.com/conan-io/conan-center-index) for the version you need. The following command accepts any available version. Pin a compatible release for reproducible builds.
-
-```bash
-conan install --requires="taocpp-taopq/[*]" --build=missing
-```
+For a specific pre-1.0 release, give all three version components, for example `find_package(taopq 0.10.0 EXACT CONFIG REQUIRED)`.
+The [version policy](Development.md#versioning) explains which versions CMake accepts. Pin a commit when you need a specific development revision.
 
 ---
 

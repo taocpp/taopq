@@ -62,6 +62,14 @@
 - Build the tutorial around one example. Keep code close to its explanation
   and introduce example-specific helpers before using them. Move optional
   variations after the main walkthrough when they interrupt the sequence.
+- Make the minimum supported setup easy to identify. Separate mandatory
+  prerequisites, feature-specific requirements and optional settings.
+- Organize installation by starting point and goal. Keep the recommended
+  path to a working application together. Link to any setup exceptions
+  before the commands they affect and leave optional tuning for later.
+- Identify the working directory and shell where they matter. Show
+  alternatives when commands, environment variables or output paths
+  differ materially across supported platforms.
 
 ### How-to guides
 
