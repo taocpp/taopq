@@ -1,10 +1,11 @@
 # Specialized testing and CI
 
-[Maintenance](README.md) · [Contributing](../CONTRIBUTING.md)
+[Maintenance](README.md)
 
 For everyday builds, see [Build and test](../doc/Development.md#build-and-test).
 Use [Test coverage](Test-Coverage.md) to find tests by behavior.
 
+- [Adding a test](#adding-a-test) · [Examples and excerpts](#examples-and-excerpts)
 - [Public headers](#testing-public-headers) · [Floating point](#floating-point-conversion-contract) · [Encodings](#testing-connection-encodings) · [Callbacks](#testing-callback-reentrancy) · [COPY](#testing-the-text-copy-parser)
 - [Static analysis](#static-analysis) · [Toolchains](#checking-toolchain-versions) · [PostgreSQL versions](#postgresql-version-coverage) · [Installation](#test-an-installation)
 
@@ -59,13 +60,39 @@ ctest --preset dev --parallel "$(nproc)"
 * Use `ci` for Release builds with tests or [`release` for installation](../doc/Installation.md#installing-from-source).
 * With a supported compiler, substitute `asan`, `ubsan`, `tsan` or `lsan` for `dev` in the separate configure, build and test commands to run with AddressSanitizer, UndefinedBehaviorSanitizer, ThreadSanitizer or LeakSanitizer respectively.
 
-## Examples
+## Examples and excerpts
+
+Put each complete example in `example/<name>/main.cpp` and add its directory
+name to the list in [example/CMakeLists.txt](../example/CMakeLists.txt).
+Use the [shared connection helper](../example/connection_info.hpp) so CTest
+requires a dedicated database and standalone runs honor libpq defaults.
+
+For a contiguous excerpt, place `<!-- source: example/tutorial/main.cpp -->`
+immediately above the `c++` fence, substituting the actual source path.
+Use the same convention for excerpts from regression tests under `test/`.
 
 The README and website share their first query with the standalone program in [Installation](../doc/Installation.md#run-a-first-query). The README marks the excerpt with `<!-- source: doc/Installation.md -->`.
 
+Run the [documentation checks](../doc/Development.md#checking-documentation).
+Review the surrounding prose against the overload constraints, defaults,
+lifetime requirements and failure paths.
+
+### Running examples
+
+With the [dev preset and a dedicated test database](../doc/Development.md#full-suite)
+configured, run these commands from the repository root.
+
+```sh
+cmake --build --preset dev
+ctest --preset dev -L example -V
+```
+
+Run any integration tests referenced by excerpts too.
+
 With `TAOPQ_BUILD_EXAMPLES=ON` (the default), the integration suite includes the `get_version`, [`tutorial`](../example/tutorial/main.cpp), [`aggregate_readers`](../example/aggregate_readers/main.cpp), [`aggregate_users`](../example/aggregate_users/main.cpp), [`listen_notify`](../example/listen_notify/main.cpp), [`event_loop`](../example/event_loop/main.cpp), [`nonblocking_copy`](../example/nonblocking_copy/main.cpp) and [`multiplexed`](../example/multiplexed/main.cpp) examples.
 The notification, event-loop and COPY examples share a [polling helper](../example/attempt.hpp). The [integration test helper](../test/utils/attempt.hpp) checks the `interest()` return type at compile time and validates the descriptor and requested events before waiting.
-CTest requires `TAOPQ_TEST_DATABASE` for these examples too. Use `-V` to see CTest output.
+
+CTest requires `TAOPQ_TEST_DATABASE` for these examples. Use `-V` to see CTest output.
 When run directly, each example uses `TAOPQ_TEST_DATABASE` if set to a nonempty connection string or URI.
 Otherwise it passes an empty connection string to libpq, which reads its [environment variables](https://www.postgresql.org/docs/17/libpq-envars.html).
 For example, set `PGDATABASE=taopq_test` to select a database by name.

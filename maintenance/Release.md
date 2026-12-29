@@ -1,6 +1,6 @@
 # Release preparation
 
-[Maintenance](README.md) · [Contributing](../CONTRIBUTING.md)
+[Maintenance](README.md)
 
 [Review roadmap](#release-review-roadmap) · [Release checklist](#release-checklist) · [Versioning](../doc/Development.md#versioning)
 

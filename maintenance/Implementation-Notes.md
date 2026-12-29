@@ -1,6 +1,6 @@
 # Implementation notes
 
-[Maintenance](README.md) · [Contributing](../CONTRIBUTING.md)
+[Maintenance](README.md)
 
 [Connections and pools](#connection-implementation) · [Views](#row-and-field-views) · [Containers](#collecting-rows-into-containers) · [Parameter expansion](#fixed-width-parameter-expansion) · [Dynamic storage](#dynamic-parameter-storage)
 

@@ -82,17 +82,11 @@ python3 test/check_docs.py
 ```
 
 The check validates local links and heading targets, manual navigation, public header coverage and marked C++ excerpts against their source files.
-Keep fenced code within 80 columns, except literal output marked with `text`.
+It skips remote links and unmarked excerpts. Keep fenced code within 80 columns, except literal output marked with `text`.
+
+See [Examples and excerpts](../maintenance/Testing.md#examples-and-excerpts) to register an example or link a code block to its source.
 For a local preview and the full [CI checks](../.github/workflows/documentation.yml),
 follow the [website instructions](../website/README.md).
-
-### Examples and excerpts
-
-Keep a complete example in `example/` and register it in [CMake](../example/CMakeLists.txt).
-Use the [shared connection helper](../example/connection_info.hpp) so CTest requires a dedicated database and standalone runs honor libpq defaults.
-Place `<!-- source: example/tutorial/main.cpp -->` immediately above a `c++` fence for a contiguous excerpt. Use the same convention for a regression test.
-Build the examples and run `ctest --preset dev -L example -V` with a [dedicated database](#full-suite). Run any integration tests referenced by excerpts too.
-Review the surrounding prose, overload constraints, defaults, lifetime requirements and failure paths separately. The check does not validate remote links or compare unmarked fragments with source files.
 
 ## Formatting
 

@@ -3,7 +3,9 @@
 [Agent instructions](../AGENTS.md)
 
 Use these guidelines when writing or reviewing taoPQ documentation and examples.
-See [Checking documentation](../doc/Development.md#checking-documentation) for registering examples, linking excerpts to source files and verifying changes.
+Follow [Examples and excerpts](../maintenance/Testing.md#examples-and-excerpts)
+to register examples and link excerpts to source files. Verify changes with
+the [documentation checks](../doc/Development.md#checking-documentation).
 
 ## Respect readers’ and maintainers’ time
 

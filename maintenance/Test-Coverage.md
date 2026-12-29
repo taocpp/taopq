@@ -1,6 +1,6 @@
 # Test coverage
 
-[Maintenance](README.md) · [Contributing](../CONTRIBUTING.md)
+[Maintenance](README.md)
 
 Use [Build and test](../doc/Development.md#build-and-test) to configure the database and select a test. These notes describe the purpose and setup of specific tests.
 
