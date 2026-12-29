@@ -48,6 +48,17 @@ See [Checking documentation](Development.md#checking-documentation) for register
   up an operation. Link to the common tasks and the reference near the top.
   Structure each part as you would a standalone guide or reference page.
 
+### Reading on screen
+
+- Design for developers on desktops and laptops. Review the rendered page
+  on a typical 14-inch laptop, both full screen and beside an editor.
+  Check that readers can find an operation, compare table entries and
+  read examples and expanded declarations in both layouts.
+- Keep reference lookup practical on tablets. Support phones where practical
+  without compromising laptop or desktop readability. On narrow screens,
+  let wide tables and code blocks scroll horizontally when wrapping would
+  obscure their structure. Keep prose within the window.
+
 ## Information hierarchy
 
 - Lead task-oriented sections with the simplest safe solution. State essential
@@ -138,6 +149,13 @@ exceptions explicitly. Preserve scope in summaries and examples.
   overloads. Preserve attributes, template parameters, constraints, defaults,
   `explicit`, `constexpr`, cv- and ref-qualifiers and exception specifications.
   Explain deduced return types and conditional `noexcept`.
+- For long or repetitive overload sets, summarize the common case first.
+  Explain meaningful differences directly so readers can choose a call
+  without comparing declarations.
+- Group the exact declarations in a clearly named subsection or expandable
+  block. Keep requirements, ownership, lifetimes and consequential failures
+  visible when the block is closed. Link to a visible heading and name the
+  operations in the summary so readers can find them by searching.
 - Where a declaration exposes internal machinery, identify and define any
   exposition-only notation used in its place. Explain precise constraints
   and overload selection in plain language. Link to public concepts and
@@ -195,9 +213,9 @@ Can a reader answer these questions without reading the implementation?
 - Limit lines to 80 columns including indentation. The checker expands
   tabs to eight-column stops. Label pseudocode blocks `pseudocode`.
   Reserve `text` for literal output, which is exempt from the limit.
-- Check the rendered example on desktop and narrow screens. Choose line
-  breaks that keep related expressions together even when the browser
-  wraps long lines. Keep linked excerpts in sync with their source files.
+- Check [both laptop layouts](#reading-on-screen). Choose line breaks
+  that keep related expressions together. Keep linked excerpts in sync
+  with their source files.
 
 ### SQL
 
