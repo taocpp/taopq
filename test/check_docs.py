@@ -82,7 +82,7 @@ def check():
                 code = []
                 continue
             if line.startswith("<!-- source:"):
-                marker = re.fullmatch(r"<!-- source: ((?:example|test)/[\w/.-]+) -->", line)
+                marker = re.fullmatch(r"<!-- source: ((?:example|test)/[\w/.-]+|doc/Installation\.md) -->", line)
                 if marker and ".." not in marker[1]:
                     source = ROOT / marker[1]
                 else:

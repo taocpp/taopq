@@ -24,8 +24,10 @@ template< tao::pq::internal::storable_result_element T >
 struct tao::pq::result_traits< std::tuple< T > >
    : tao::pq::internal::builtin_result< std::tuple< T > >
 {
+private:
    using DT = std::remove_cv_t< T >;
 
+public:
    static constexpr std::size_t size = result_traits_size< DT >;
    static constexpr bool self_contained = result_traits_self_contained< DT >;
 
@@ -51,17 +53,19 @@ struct tao::pq::result_traits< std::tuple< Ts... > >
    static constexpr std::size_t size = internal::composite_result_size< Ts... >;
    static constexpr bool self_contained = ( result_traits_self_contained< std::remove_cv_t< Ts > > && ... );
 
+private:
    template< typename Row, std::size_t... Ns >
-   [[nodiscard]] static auto from( const Row& row, std::index_sequence< Ns... > /*unused*/ )
+   [[nodiscard]] static auto from_impl( const Row& row, std::index_sequence< Ns... > /*unused*/ )
    {
       return std::tuple< Ts... >( row.template get< std::remove_cv_t< Ts > >( Ns )... );
    }
 
+public:
    template< internal::result_row Row >
       requires( internal::result_type_for< std::remove_cv_t< Ts >, Row > && ... )
    [[nodiscard]] static auto from( const Row& row ) -> std::tuple< Ts... >
    {
-      return result_traits::from( row, internal::exclusive_scan_t< std::index_sequence< result_traits_size< std::remove_cv_t< Ts > >... > >() );
+      return result_traits::from_impl( row, internal::exclusive_scan_t< std::index_sequence< result_traits_size< std::remove_cv_t< Ts > >... > >() );
    }
 };
 

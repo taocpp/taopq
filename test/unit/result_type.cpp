@@ -851,6 +851,25 @@ namespace
    using enum conversion;
    using enum lifetime;
 
+   template< typename T >
+   concept accepts_offsets = requires( const tao::pq::row& row ) {
+      tao::pq::result_traits< T >::from( row, std::make_index_sequence< tao::pq::result_traits_size< T > >{} );
+   };
+
+   static_assert( !accepts_offsets< std::tuple< int, int > > );
+   static_assert( !accepts_offsets< example::user_view > );
+   static_assert( !accepts_offsets< example::length > );
+
+   template< typename T >
+   concept exposes_dt = requires { typename tao::pq::result_traits< T >::DT; };
+
+   template< typename T >
+   concept exposes_du = requires { typename tao::pq::result_traits< T >::DU; };
+
+   static_assert( !exposes_dt< std::pair< int, int > > );
+   static_assert( !exposes_du< std::pair< int, int > > );
+   static_assert( !exposes_dt< std::tuple< int > > );
+
    constexpr auto max_width = std::numeric_limits< std::size_t >::max();
    using exact = std::pair< const example::wide_result< max_width - 1 >, int >;
    static_assert( check_result< exact, composite, self_contained, max_width >() );

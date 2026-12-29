@@ -479,17 +479,19 @@ namespace tao::pq
             return builtin_result< R >::from( value );
          }
 
+      private:
          template< typename Row, std::size_t... Ns >
-         [[nodiscard]] static auto from( const Row& row, std::index_sequence< Ns... > /*unused*/ ) -> R
+         [[nodiscard]] static auto from_impl( const Row& row, std::index_sequence< Ns... > /*unused*/ ) -> R
          {
             return T::from_taopq( row.template get< std::decay_t< As > >( Ns )... );
          }
 
+      public:
          template< result_row Row >
             requires( result_type_for< std::decay_t< As >, Row > && ... )
          [[nodiscard]] static auto from( const Row& row ) -> R
          {
-            return from_taopq::from( row, exclusive_scan_t< std::index_sequence< result_traits_size< std::decay_t< As > >... > >() );
+            return from_taopq::from_impl( row, exclusive_scan_t< std::index_sequence< result_traits_size< std::decay_t< As > >... > >() );
          }
       };
 

@@ -15,9 +15,11 @@ template< tao::pq::internal::storable_result_element T, tao::pq::internal::stora
    requires( tao::pq::internal::composite_result_size< T, U > > 0 )
 struct tao::pq::result_traits< std::pair< T, U > >
 {
+private:
    using DT = std::remove_cv_t< T >;
    using DU = std::remove_cv_t< U >;
 
+public:
    static constexpr std::size_t size = internal::composite_result_size< T, U >;
    static constexpr bool self_contained = result_traits_self_contained< DT > && result_traits_self_contained< DU >;
 

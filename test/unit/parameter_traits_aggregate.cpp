@@ -21,8 +21,13 @@ namespace example
 template<>
 inline constexpr bool tao::pq::is_aggregate_parameter< example::flags > = true;
 
-// The aggregate header must provide the tuple traits used by its implementation.
+// The aggregate header alone must suffice for these member types.
 static_assert( tao::pq::parameter_type_direct< example::flags > );
+
+template< typename T >
+concept exposes_result_type = requires { typename tao::pq::parameter_traits< T >::result_t; };
+
+static_assert( !exposes_result_type< example::flags > );
 
 #include "utils/macros.hpp"
 #include "utils/parameter_traits.hpp"
@@ -37,6 +42,7 @@ static_assert( tao::pq::parameter_type_direct< example::flags > );
 #include <vector>
 
 #include <tao/pq/parameter_traits_optional.hpp>
+#include <tao/pq/parameter_traits_tuple.hpp>
 #include <tao/pq/result_traits_aggregate.hpp>
 #include <tao/pq/result_traits_tuple.hpp>
 
@@ -46,6 +52,13 @@ namespace example
    {
       off,
       on
+   };
+
+   using fields = std::tuple< const const_input&, const int& >;
+
+   struct sql_only
+   {
+      tao::pq::binary_parameter data;
    };
 
    struct bit_field
@@ -95,6 +108,24 @@ namespace example
 }  // namespace example
 
 template<>
+struct tao::pq::parameter_traits< example::fields >
+   : tao::pq::parameter_traits< int >
+{
+   explicit parameter_traits( const example::fields& fields )
+      : tao::pq::parameter_traits< int >( std::get< 1 >( fields ) )
+   {}
+};
+
+template<>
+struct tao::pq::parameter_traits< std::tuple< const example::sql_only& > >
+   : tao::pq::parameter_traits< tao::pq::binary_parameter >
+{
+   explicit parameter_traits( const std::tuple< const example::sql_only& >& input )
+      : tao::pq::parameter_traits< tao::pq::binary_parameter >( std::get< 0 >( input ).data )
+   {}
+};
+
+template<>
 inline constexpr bool tao::pq::is_aggregate_parameter< example::bit_field > = true;
 
 // Borrow the bit-field copy stored in the aggregate adapter.
@@ -140,6 +171,8 @@ namespace
    using tao::pq::parameter_type;
    using tao::pq::result_type;
 
+   static_assert( check_scalar_serialization< record< std::tuple< const example::sql_only& > >, false, false >() );
+   static_assert( check_argument< record< example::sql_only >, calls{} >() );
    static_assert( check_argument< record< example::rvalue_only >, calls{} >() );
    static_assert( check_argument< record< tao::pq::parameter<> >, calls{} >() );
    static_assert( check_single_component< record, example::throwing_metadata >() );
@@ -204,6 +237,18 @@ namespace
       check_encoding( refs, std::array{ plain_text_column( "13" ), plain_text_column( "42" ) } );
    }
 
+   void check_tuple_customization()
+   {
+      const entry< int, const_input > row{ {}, 17 };
+      static_assert( std::same_as< decltype( tao::pq::internal::tie_aggregate( row ) ), example::fields > );
+      static_assert( check_argument< decltype( row )&, all_calls, 2 >() );
+      check_encoding( row, std::array{ plain_text_column( "42" ), plain_text_column( "17" ) } );
+
+      const example::fields fields{ row.id, row.value };
+      check_plain_text( fields, "17" );
+      check_plain_text( record< example::fields >{ fields }, "17" );
+   }
+
    void check_nested()
    {
       // One member can supply several columns with different metadata and COPY support.
@@ -228,6 +273,9 @@ namespace
       using example::bit;
       using example::bit_field;
       static_assert( check_parameter_adapter< bit_field >() );
+      using tuple_traits = parameter_traits< std::tuple< bit > >;
+      static_assert( std::is_copy_constructible_v< tuple_traits > );
+      static_assert( !std::is_convertible_v< const parameter_traits< bit_field >&, const tuple_traits& > );
       static_assert( !parameter_traits< bit_field >::self_contained );
       bit_field flag{ bit::on };
       const parameter_traits< bit_field > saved( flag );
@@ -294,6 +342,7 @@ auto main() -> int
    check_singleton();
    tao::pq::test::check_number_serialization< example::record >();
    check_access();
+   check_tuple_customization();
    check_nested();
    check_bit_fields();
    check_buffers();
