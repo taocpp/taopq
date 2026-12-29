@@ -45,8 +45,7 @@ The [API index](API.md) maps public names and headers to their contracts. Use th
 
 ## Development
 
-- [Build, test and contribute](Development.md) · [Test coverage](Test-Coverage.md) · [Documentation and example guidelines](Documentation-Guidelines.md)
-- [Review roadmap](Development.md#release-review-roadmap) · [Compatibility](Development.md#compatibility) · [Versioning](Development.md#versioning) · [Release checklist](Development.md#release-checklist)
+[Contributing](../CONTRIBUTING.md) · [Build and test](Development.md#build-and-test) · [Compatibility](Development.md#compatibility) · [Versioning](Development.md#versioning)
 
 ---
 

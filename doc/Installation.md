@@ -34,7 +34,7 @@ With FetchContent, set the option before `FetchContent_MakeAvailable()`.
 The generated headers record the setting. Rebuild consumers when changing it.
 
 **Enable this only with a tested runtime libpq.** The option relies on undocumented behavior.
-Run the [text input integration test](Test-Coverage.md#allocation-and-binding) with the option enabled before deployment and after each libpq update.
+Run the [text input integration test](../maintenance/Test-Coverage.md#allocation-and-binding) with the option enabled before deployment and after each libpq update.
 
 ### Using the installed package
 

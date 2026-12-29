@@ -54,6 +54,7 @@ class Page(HTMLParser):
 
 def check():
     sources = {BASE + "dev/" + p.stem + ".html": p for p in (ROOT / "doc").glob("*.md")}
+    sources[BASE + "dev/CONTRIBUTING.html"] = ROOT / "CONTRIBUTING.md"
     files = {BASE + p.relative_to(DIST).as_posix(): p for p in DIST.rglob("*") if p.is_file()}
     pages = {url: Page(p) for url, p in files.items() if p.suffix == ".html"}
     expected = set(sources) | {BASE + "index.html", BASE + "404.html"}
@@ -91,6 +92,9 @@ def check():
                 errors.append(f"{path}: broken link {href}")
 
         if path in sources:
+            source = sources[path].relative_to(ROOT).as_posix()
+            if "https://github.com/taocpp/taopq/blob/main/" + source not in page.links:
+                errors.append(f"{path}: missing GitHub source link to {source}")
             markdown = sources[path].read_text(encoding="utf-8")
             examples = re.findall(r"^```[^\n]*\n(.*?)^```$", markdown, re.MULTILINE | re.DOTALL)
         elif path == BASE + "index.html":

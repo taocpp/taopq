@@ -52,8 +52,7 @@ export const sections = {
   },
   'Project reference': {
     Headers: 'Headers and versions',
-    Development: 'Building and testing',
-    'Test-Coverage': 'Test coverage',
-    'Documentation-Guidelines': 'Documentation guidelines'
+    CONTRIBUTING: 'Contributing',
+    Development: 'Build and test'
   }
 }

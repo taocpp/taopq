@@ -1,8 +1,8 @@
 # Test coverage
 
-[Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
+[Maintenance](README.md) · [Contributing](../CONTRIBUTING.md)
 
-Use [Build and test](Development.md#build-and-test) to configure the database and select a test. These notes describe the purpose and setup of specific tests.
+Use [Build and test](../doc/Development.md#build-and-test) to configure the database and select a test. These notes describe the purpose and setup of specific tests.
 
 - **Conversion** · [Allocation and binding](#allocation-and-binding) · [Result conversions](#result-conversions) · [COPY](#copy)
 - **Execution** · [Transactions and retries](#transactions-retries-and-prepared-statements) · [Pool lifecycle](#pool-lifecycle) · [Nonblocking I/O](#nonblocking-io-and-pipelines)
@@ -26,7 +26,7 @@ It blocks allocations up to the send callback for a single list, two empty lists
 At 17 positions, it fails the buffer allocation, checks that the connection and bindings are reusable, then allows one allocation for the combined arrays.
 Mixed calls with an integer allow one more allocation for the captured value on both paths.
 It also blocks allocation during a successful integer conversion to detect eager copying of a long column name for diagnostics.
-The [`parameter_type` unit test](Development.md#fixed-width-parameter-expansion) checks range constraints, capacity checks before and during traversal, single-pass consumption and rollback after iterator failure.
+The [`parameter_type` unit test](Implementation-Notes.md#fixed-width-parameter-expansion) checks range constraints, capacity checks before and during traversal, single-pass consumption and rollback after iterator failure.
 The `placeholder` unit test checks compile-time constraints, numbering and range limits. The `parameter` integration test executes generated SQL with repeated positions, multi-row inserts, optional multi-column values and aliased lists.
 The `parameter_type` and `parameter` tests exercise a custom conversion that can return an integer or throw. They check that failed conversions preserve earlier bindings.
 The `parameter_traits_array` test checks that a disengaged `std::optional< std::vector< oid > >` retains its array type and encodes SQL NULL in query parameters, array elements and COPY fields.
@@ -39,7 +39,7 @@ The `prepared` integration test checks all 256 byte values, dynamic snapshots an
 It also checks that changing and destroying the input after a direct `send()` leaves the pipelined value intact.
 The `log` test checks hexadecimal text and binary byte counts for ordinary and prepared statements.
 
-Run `text_input` with [the test database configured](Development.md#build-and-test) and the libpq you intend to deploy.
+Run `text_input` with [the test database configured](../doc/Development.md#build-and-test) and the libpq you intend to deploy.
 Configure with `cmake --preset dev -DTAOPQ_USE_EXPLICIT_TEXT_LENGTHS=ON`, build with `cmake --build --preset dev` and run `ctest --preset dev -R '^text_input$'`. Repeat with `OFF` for the default path.
 The test checks formats and lengths in both send callbacks for strings, formatted scalars, hexadecimal bytea, chrono values, direct arrays and `as_array()`.
 It also checks an optional value in the same call and the fallback for a call containing an empty dynamic parameter list. It binds the first four bytes of `12345` as an integer and expects `1234` for ordinary and prepared queries.
@@ -47,7 +47,7 @@ This detects both a scan to the terminator and binary interpretation of the text
 
 ## Result conversions
 
-The [result traits unit test](../test/unit/result_traits.cpp) checks [conversion diagnostics](Result-Type-Conversion.md#conversion-errors), including numeric failure reasons, array positions and truncated value previews.
+The [result traits unit test](../test/unit/result_traits.cpp) checks [conversion diagnostics](../doc/Result-Type-Conversion.md#conversion-errors), including numeric failure reasons, array positions and truncated value previews.
 The [floating-point unit test](../test/unit/floating_point.cpp) checks parsing and rounding near the smallest normal and subnormal values.
 The [result integration test](../test/integration/result.cpp) checks structured field positions in aggregates, slices and COPY rows, the original source location and preservation of diagnostics supplied by custom converters.
 It also checks that diagnostics outlive the result and still identify the original field when an array element converter reassigns the caller's row view.
@@ -149,7 +149,7 @@ For retry limits, interruptions and deadline failures, `check_count()` prints th
 After an interrupted pooled operation, compare the work count with the pool's idle, borrowed, creating and processing counts.
 The `interrupted commits` counter records calls to the work function before it installs the throwing poll callback.
 The work must run exactly once even though the commit outcome is unknown, and the test pool must have no idle connection.
-Both [Windows clang-cl builds](Development.md#checking-toolchain-versions) check the same local counter after unwinding to detect lost callback writes.
+Both [Windows clang-cl builds](Testing.md#checking-toolchain-versions) check the same local counter after unwinding to detect lost callback writes.
 
 The `prepared_attempt` test drives preparation, description and deallocation with an external socket wait. It checks SQL errors, exclusive access, callback lifetimes, pool return and abandonment.
 For synchronous and nonblocking description and deallocation, the send callbacks verify that the name points directly into the prepared literal.
@@ -165,7 +165,7 @@ It exercises the event-loop example's deadline helpers with already expired dead
 A second session holds an advisory lock to keep a substituted response pending after commit confirmation. The test then closes the connection or abandons the attempt.
 The `pool_allocation` test also checks allocation failures before nonblocking start, savepoint creation, rollback and commit.
 
-The `cursor` test exercises [PostgreSQL cursors](Transaction.md#postgresql-cursors) with bound parameters, interleaved queries, early close, transaction cleanup, savepoint rollback and `WITH HOLD`.
+The `cursor` test exercises [PostgreSQL cursors](../doc/Transaction.md#postgresql-cursors) with bound parameters, interleaved queries, early close, transaction cleanup, savepoint rollback and `WITH HOLD`.
 The `nonblocking` test also drives cursor commands through `send()` and `try_get_result()` with blocking waits disabled.
 
 The `transaction` test compares the SQL for top-level transactions started from a connection and from a direct transaction.

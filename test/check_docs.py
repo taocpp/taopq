@@ -45,7 +45,9 @@ def check_sqlstate(errors):
 
 
 def check():
-    pages = [ROOT / "README.md", *sorted(DOC.glob("*.md"))]
+    pages = [ROOT / name for name in ("README.md", "CONTRIBUTING.md", "AGENTS.md", "website/README.md")]
+    for directory in (DOC, ROOT / "agents", ROOT / "maintenance"):
+        pages.extend(sorted(directory.glob("*.md")))
     anchors = {page: set() for page in pages}
     links = []
     chapters = set()

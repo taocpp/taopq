@@ -104,7 +104,7 @@ You can also use [FetchContent](doc/Installation.md#using-fetchcontent) or [pkg-
 This README describes the development branch. Before 1.0, releases may introduce incompatible changes.
 Check the [release history](https://github.com/taocpp/taopq/releases) and [compatibility policy](doc/Development.md#compatibility) when choosing a version.
 
-[Build and test taoPQ](doc/Development.md) · [Test coverage](doc/Test-Coverage.md)
+[Contributing](CONTRIBUTING.md) · [Build and test taoPQ](doc/Development.md#build-and-test) · [Maintenance notes](maintenance/README.md)
 
 [![clang-analyze](https://github.com/taocpp/taopq/workflows/clang-analyze/badge.svg)](https://github.com/taocpp/taopq/actions?query=workflow%3Aclang-analyze)
 [![clang-tidy](https://github.com/taocpp/taopq/workflows/clang-tidy/badge.svg)](https://github.com/taocpp/taopq/actions?query=workflow%3Aclang-tidy)

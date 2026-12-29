@@ -1,9 +1,9 @@
 # Documentation and example guidelines
 
-[Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
+[Agent instructions](../AGENTS.md)
 
 Use these guidelines when writing or reviewing taoPQ documentation and examples.
-See [Checking documentation](Development.md#checking-documentation) for registering examples, linking excerpts to source files and verifying changes.
+See [Checking documentation](../doc/Development.md#checking-documentation) for registering examples, linking excerpts to source files and verifying changes.
 
 ## Respect readers’ and maintainers’ time
 
@@ -26,15 +26,18 @@ See [Checking documentation](Development.md#checking-documentation) for register
   explain design choices. Separate migration and contributor guidance from
   current usage.
 - Write each section for its intended audience. Keep information that helps
-  readers make decisions, perform tasks or diagnose problems. Put maintenance
-  rationale and verification procedures in contributor documentation.
+  readers make decisions, perform tasks or diagnose problems. Keep [CONTRIBUTING.md](../CONTRIBUTING.md)
+  a brief invitation to share work at any stage. Leave conventions, testing
+  and documentation follow-up to maintainers. Keep build instructions in
+  the manual, specialized checks and rationale in the [maintenance notes](../maintenance/README.md)
+  and agent instructions in this directory.
   Omit details that serve neither audience.
 - Before removing or merging instructions, check that the remaining guidance
   covers the same tasks, supported setups and failure cases. Keep distinct
   prerequisites, alternatives and recovery steps.
 - Describe current behavior and its rationale in documentation and code
   comments. Avoid narrating implementation history. Keep comparisons with
-  earlier taoPQ versions in the [migration guide](Migration.md).
+  earlier taoPQ versions in the [migration guide](../doc/Migration.md).
 - Document the conclusions of experiments where they affect usage or
   maintenance. Leave discarded designs and one-off measurements in Git
   history or review reports.
@@ -163,9 +166,9 @@ beside the example or instruction.
 
 Use this checklist to decide what to cover. Choose the order and format
 that make the contract easiest to look up. Omit inapplicable items.
-Use compact prose or inline labels for [row access](Result.md#row-access),
-a table to compare [result conversions](Result.md#expected-rows-and-columns)
-or subsections for [transaction outcomes](Transaction.md#committing-a-transaction).
+Use compact prose or inline labels for [row access](../doc/Result.md#row-access),
+a table to compare [result conversions](../doc/Result.md#expected-rows-and-columns)
+or subsections for [transaction outcomes](../doc/Transaction.md#committing-a-transaction).
 
 - **Purpose and declarations** — Name the operation, say what it does and
   show its [public declarations](#signatures-and-constraints).
@@ -194,10 +197,10 @@ next. Keep each trigger, exception and resulting state together. Consider
 overlapping failures and specify precedence where callers can rely on it.
 
 Define the scope of shared rules such as
-[allocation failures](Error-Handling.md#standard-exceptions)
+[allocation failures](../doc/Error-Handling.md#standard-exceptions)
 once. Entries within that scope can rely on the rule without repeating or
 linking it each time. Link directly to rules needed to interpret a call,
-such as [SQL exception mapping](Error-Handling.md#sql-errors). State local
+such as [SQL exception mapping](../doc/Error-Handling.md#sql-errors). State local
 exceptions explicitly. Preserve scope in summaries and examples.
 
 ### Signatures and constraints
@@ -216,8 +219,8 @@ exceptions explicitly. Preserve scope in summaries and examples.
   visible heading.
 - Present closely related operations consistently, even when their overload
   sets differ in complexity. For example, use the same format for
-  [selecting a row](Result.md#row-access) and
-  [selecting a field](Result.md#selecting-a-field). Put call summaries
+  [selecting a row](../doc/Result.md#row-access) and
+  [selecting a field](../doc/Result.md#selecting-a-field). Put call summaries
   near the start of each entry so readers can compare them quickly.
 - For expandable declarations, show the common call and its result in the
   summary, as in `result.vector<T>() → std::vector<T>`. Include the receiver
@@ -271,7 +274,7 @@ Can a reader answer these questions without reading the implementation?
 
 ### Formatting code examples
 
-- Follow the [project style](Development.md#formatting) for C++ spacing,
+- Follow the [project style](../doc/Development.md#formatting) for C++ spacing,
   braces and indentation. Indent each level by three spaces and align
   continuation lines consistently.
 - Use blank lines to separate logical steps such as setup, execution and

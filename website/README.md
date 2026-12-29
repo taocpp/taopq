@@ -17,7 +17,7 @@ linked assets and code blocks. It does not fetch external links.
 
 From `website/`, run one of these commands and open the local URL it prints.
 
-- `npm run dev` watches existing chapters, the homepage and the README query.
+- `npm run dev` watches existing chapters, the contribution guide, the homepage and the README query.
 - `npm run preview` serves the last successful build. Run `npm run build` to
   rebuild without running the checks.
 
@@ -31,7 +31,7 @@ independently.
 
 ## Editing
 
-Edit the manual in [doc/](../doc/). The [homepage](index.md) includes the
+Edit the manual in [doc/](../doc/) and the contribution guide in [CONTRIBUTING.md](../CONTRIBUTING.md). The [homepage](index.md) includes the
 first-query excerpt from the [project README](../README.md).
 The sidebar groups chapters by task. When adding, renaming or removing a
 chapter, update [navigation.mjs](navigation.mjs) and the

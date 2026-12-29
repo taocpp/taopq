@@ -16,8 +16,9 @@ function homepage() {
 }
 
 function chapter(file) {
-  // Drop only the manual's shared navigation and trailing copyright block.
-  const text = read('../doc/' + file)
+  // The GitHub contribution guide lives one directory above the manual.
+  const text = read(file === 'CONTRIBUTING.md' ? '../CONTRIBUTING.md' : '../doc/' + file)
+    .replaceAll('](../CONTRIBUTING.md', '](CONTRIBUTING.md')
     .replace(/^(# [^\n]+\n\n)\[Manual\]\(TOC\.md\).*\n\n/, '$1')
     .replace(/\n---\n\nThis document is part of \[taoPQ\][^\n]*\n\nCopyright [^\n]*\n.*\n.*\n?$/, '')
     .replace(/^```pseudocode$/gm, '```text')
@@ -25,7 +26,7 @@ function chapter(file) {
 }
 
 export function prepare() {
-  deepStrictEqual(files, chapters('../doc'),
+  deepStrictEqual(files, [...chapters('../doc'), 'CONTRIBUTING.md'].sort(),
     'Include each manual page exactly once in navigation.mjs')
 
   mkdirSync('content/dev', { recursive: true })
@@ -55,6 +56,7 @@ export function watchSources(server) {
   })
   observe('..', file => {
     if (file === 'README.md') homepage()
+    if (file === 'CONTRIBUTING.md') chapter(file)
   })
   observe('.', file => {
     if (file === 'index.md') homepage()

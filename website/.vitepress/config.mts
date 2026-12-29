@@ -49,7 +49,8 @@ export default defineConfig({
       { text: 'How-to guides', link: '/dev/How-To' },
       api,
       { text: 'Development', items: [
-        { text: 'Building and testing', link: '/dev/Development' },
+        { text: 'Contributing', link: '/dev/CONTRIBUTING' },
+        { text: 'Building and testing', link: '/dev/Development#build-and-test' },
         { text: 'Migration guide', link: '/dev/Migration' },
         { text: 'Releases', link: repo + '/releases' }
       ] }
@@ -78,7 +79,8 @@ export default defineConfig({
     },
     socialLinks: [{ icon: 'github', link: repo }],
     editLink: {
-      pattern: ({ filePath }) => 'https://github.com/taocpp/taopq/blob/main/' + filePath.replace(/^dev\//, 'doc/'),
+      pattern: ({ filePath }) => 'https://github.com/taocpp/taopq/blob/main/' +
+        (filePath === 'dev/CONTRIBUTING.md' ? 'CONTRIBUTING.md' : filePath.replace(/^dev\//, 'doc/')),
       text: 'View source on GitHub'
     },
     footer: {
