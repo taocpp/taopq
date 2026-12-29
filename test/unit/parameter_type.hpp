@@ -48,11 +48,7 @@ struct tao::pq::parameter_traits< missing_value >
 namespace tao::pq::test
 {
    // On these toolchains a fold in libstdc++'s tuple exceeds Clang's default nesting limit at 257.
-   // clang-format off
-#if defined( __clang__ ) && ( __clang_major__ < 21 ) && \
-    defined( _GLIBCXX_RELEASE ) && \
-    ( ( __clang_major__ >= 17 ) || ( _GLIBCXX_RELEASE == 13 ) )
-   // clang-format on
+#if defined( __clang__ ) && ( __clang_major__ < 21 ) && defined( _GLIBCXX_RELEASE )
    using wide_indices = std::make_index_sequence< 256 >;
 #else
    using wide_indices = std::make_index_sequence< 257 >;

@@ -37,21 +37,15 @@ jobs:
             server: 18
             packages: g++-16
           - runner: ubuntu-24.04
-            compiler: clang++-16
+            compiler: clang++-18
+            libpq: 19
+            server: 19
+          - runner: ubuntu-24.04
+            compiler: clang++-18
             libpq: 19
             server: 15
-            # Clang 16 cannot parse <ranges> from Ubuntu 24.04's libstdc++ 13 or 14.
             flags: -stdlib=libc++
             packages: libc++-18-dev locales
-          - runner: ubuntu-24.04
-            compiler: clang++-18
-            libpq: 19
-            server: 19
-          - runner: ubuntu-24.04
-            compiler: clang++-18
-            server: 19
-            flags: -stdlib=libc++
-            packages: libc++-18-dev
           - runner: ubuntu-24.04
             compiler: clang++-18
             server: 19
@@ -114,7 +108,7 @@ jobs:
       run: cmake --build --preset ci
 
     - name: Require a decimal-comma locale for floating-point tests
-      if: matrix.compiler == 'g++-13' || matrix.compiler == 'clang++-16'
+      if: contains(matrix.packages, 'locales')
       run: |
         sudo localedef -i de_DE -f UTF-8 de_DE.UTF-8
         echo "TAOPQ_TEST_NUMERIC_LOCALE=de_DE.UTF-8" >> "$GITHUB_ENV"

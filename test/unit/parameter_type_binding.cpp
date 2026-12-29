@@ -15,7 +15,7 @@ namespace tao::pq::test
 {
    void check_wide_binding()
    {
-      // Expand more than Clang 16's default fold limit in a single binding.
+      // Exceed Clang 18's default fold limit with a single binding.
       constexpr std::size_t width = 257;
       using wide = wide_parameter< width >;
       tao::pq::parameter< 2 * width > params;

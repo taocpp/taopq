@@ -42,7 +42,7 @@ namespace
                                           tao::pq::table_writer& writer,
                                           tao::pq::nonblocking_table_writer& async_writer )
    {
-      // Two arguments expand to 257 fields, exceeding Clang 16's default fold limit.
+      // Two arguments expand to 257 fields, exceeding Clang 18's default fold limit.
       c.execute( "SELECT " + tao::pq::placeholders( 257 ), wide_parameter< 256 >{}, 42 );
       writer.insert( wide_parameter< 256 >{}, 42 );
       async_writer.insert( wide_parameter< 256 >{}, 42 );
