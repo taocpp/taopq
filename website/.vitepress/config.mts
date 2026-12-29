@@ -44,6 +44,8 @@ export default defineConfig({
     }
   },
   themeConfig: {
+    logo: { src: '/logo.svg', alt: 'taoPQ' },
+    siteTitle: false,
     nav: [
       manual,
       { text: 'How-to guides', link: '/dev/How-To' },

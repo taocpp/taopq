@@ -1,8 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="7" fill="#155e9a"/>
-  <g fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round">
-    <path d="M6 23V9h4a4 4 0 0 1 0 8H6"/>
-    <ellipse cx="22" cy="16" rx="5" ry="7"/>
-    <path d="m23 20 4 5"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="276 -8 124 116" fill="#155e9a">
+  <style>
+    @media (prefers-color-scheme: dark) {
+      svg { fill: #83caff }
+    }
+  </style>
+  <path fill-rule="evenodd" d="M354 90A47 47 0 1 1 372 70C366 81 386 82 383 73Q382 70 379 70
+             C384 60 399 64 395 80C391 99 368 101 354 90Z
+             M349 64A24 25 0 1 0 337 74L331 68 342 58Z
+             M368 41a4.5 4.5 0 1 0-9 0 4.5 4.5 0 1 0 9 0Z"/>
 </svg>

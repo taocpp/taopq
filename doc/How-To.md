@@ -2,7 +2,7 @@
 
 [Manual](TOC.md) · [By API](API.md)
 
-[Run a first query](Installation.md#run-a-first-query) or [work through the tutorial](Getting-Started.md).
+[Run a first query](Installation.md#run-a-first-query), [work through the tutorial](Getting-Started.md) or [find a runnable example](../example/README.md).
 Check the [database settings](Requirements.md#database-requirements) for the types you use.
 
 - **Query** · [Build filters](#build-a-query-with-optional-filters) · [Write rows](#write-rows) · [Read results](#choose-a-result-conversion)

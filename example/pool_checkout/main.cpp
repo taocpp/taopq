@@ -1,0 +1,41 @@
+// Copyright (c) 2026 Daniel Frey and Dr. Colin Hirsch
+// Distributed under the Boost Software License, Version 1.0.
+// (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
+
+#include "../connection_info.hpp"
+
+#include <cstdlib>
+#include <exception>
+#include <iostream>
+#include <string>
+
+#include <tao/pq.hpp>
+
+auto main() -> int
+{
+   try {
+      const auto pool = tao::pq::connection_pool::create(
+         connection_info(), { .max_connections = 1 } );
+
+      const auto original = pool->execute( "SHOW TimeZone" ).as< std::string >();
+      {
+         const auto connection = pool->connection();
+         const auto tr = connection->transaction();
+         tr->execute( "SET LOCAL TIME ZONE 'UTC'" );
+         const auto zone = tr->execute( "SHOW TimeZone" ).as< std::string >();
+         tr->commit();
+         std::cout << "In the transaction: " << zone << '\n';
+         if( zone != "UTC" ) {
+            return EXIT_FAILURE;
+         }
+      }  // Release the last owner before borrowing from the pool again.
+
+      const auto restored = pool->execute( "SHOW TimeZone" ).as< std::string >();
+      std::cout << "After commit: " << restored << '\n';
+      return restored == original ? EXIT_SUCCESS : EXIT_FAILURE;
+   }
+   catch( const std::exception& e ) {
+      std::cerr << e.what() << '\n';
+      return EXIT_FAILURE;
+   }
+}

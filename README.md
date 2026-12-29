@@ -1,4 +1,4 @@
-# taoPQ — PostgreSQL for modern C++
+# <img src="website/logo.svg" alt="taoPQ" width="160" align="middle"> — PostgreSQL for modern C++
 
 [![Windows CI](https://github.com/taocpp/taopq/workflows/Windows/badge.svg)](https://github.com/taocpp/taopq/actions?query=workflow%3AWindows)
 [![macOS CI](https://github.com/taocpp/taopq/workflows/macOS/badge.svg)](https://github.com/taocpp/taopq/actions?query=workflow%3AmacOS)

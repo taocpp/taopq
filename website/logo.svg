@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100" fill="#152b42" fill-rule="evenodd">
+  <title>taoPQ</title>
+  <style>
+    .pq { fill: #155e9a }
+    @media (prefers-color-scheme: dark) {
+      svg { fill: #e7f2ff }
+      .pq { fill: #83caff }
+    }
+  </style>
+  <path d="M11 7h22v18h16v18H33v24q0 12 16 7v19q-38 10-38-24V43H1V25h10Z"/>
+  <path d="M103 25h21v70h-21v-7q-7 9-19 9C65 97 52 81 52 60S65 23 84 23q12 0 19 9Z
+           M103 60a15 16 0 1 0-30 0 15 16 0 1 0 30 0Z"/>
+  <path d="M202 60a36 37 0 1 0-72 0 36 37 0 1 0 72 0Z
+           M181 60a15 16 0 1 0-30 0 15 16 0 1 0 30 0Z"/>
+  <g class="pq">
+    <path d="M209 95V5h38c41 0 41 61 0 61h-15v29Z
+             M232 25v21h12c16 0 16-21 0-21Z"/>
+    <path d="M354 90A47 47 0 1 1 372 70C366 81 386 82 383 73Q382 70 379 70
+             C384 60 399 64 395 80C391 99 368 101 354 90Z
+             M349 64A24 25 0 1 0 337 74L331 68 342 58Z
+             M368 41a4.5 4.5 0 1 0-9 0 4.5 4.5 0 1 0 9 0Z"/>
+  </g>
+</svg>

@@ -13,7 +13,7 @@
   --vp-c-text-2: #afc0d2;
   --vp-c-bg-soft: #1d2734;
 }
-.VPNavBarTitle .title { font-size: 22px; letter-spacing: -.05em; }
+.VPNavBarTitle .logo { width: 96px; height: 24px; margin-right: 0; }
 .vp-doc .custom-block,
 .vp-doc th,
 .vp-doc td { font-size: inherit; }

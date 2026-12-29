@@ -113,6 +113,11 @@ tr->commit();
 The setting lasts until the transaction ends. Use `tr->execute()` for all statements in this transaction.
 Calling `pool->execute()` would request a second checkout and could [exhaust the pool](#connection-limits).
 
+The [runnable example](../example/pool_checkout/main.cpp) uses a pool with one slot.
+It sets the time zone to UTC for one transaction, releases the connection at the
+end of the block and checks the original time zone with `pool->execute()`.
+Both values can be UTC.
+
 `connection()` checks idle connections for reuse and opens a new connection if none is suitable.
 Opening a session or resetting one can block. Use [`connection(deadline)`](#checkout-with-a-deadline) to share a time budget, [`connection_start()`](#nonblocking-checkout) to drive socket waits or [`try_borrow()`](#application-managed-creation) to use only an idle connection.
 

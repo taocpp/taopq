@@ -2,12 +2,13 @@
 
 [Build and run](#build-and-run) · [Use the code in your application](#use-the-code-in-your-application)
 
-## First queries
+## Queries and connections
 
 | Task | Source | Manual |
 |---|---|---|
 | Connect and print the server version | [get_version](../example/get_version/main.cpp) | [Connections](../doc/Connection.md#creating-a-connection) |
 | Bind values, recover from a duplicate and read nullable columns | [tutorial](../example/tutorial/main.cpp) | [Tutorial](../doc/Getting-Started.md) |
+| Borrow one connection for a transaction and return it to the pool | [pool_checkout](../example/pool_checkout/main.cpp) | [Connection pool](../doc/Connection-Pool.md#borrowing-connections) |
 
 ## Working with data
 
@@ -15,6 +16,8 @@
 |---|---|---|
 | Insert two structs and collect the returned rows in a vector | [aggregate_readers](../example/aggregate_readers/main.cpp) | [Aggregates](../doc/Aggregate-Support.md) |
 | Bind a struct to a prepared statement and iterate over typed rows | [aggregate_users](../example/aggregate_users/main.cpp) | [Typed rows](../doc/Aggregate-Support.md#example) |
+| Write and read typed rows with COPY | [bulk_transfer](../example/bulk_transfer/main.cpp) | [Bulk transfer](../doc/Bulk-Transfer.md#writing-rows) |
+| Process a large query result one chunk at a time | [streaming](../example/streaming/main.cpp) | [Streaming](../doc/Transaction.md#streaming-query-results) |
 | Send a notification and wait for it on a second connection | [listen_notify](../example/listen_notify/main.cpp) | [Notifications](../doc/Notifications.md#receiving-a-notification) |
 
 ## Nonblocking operations

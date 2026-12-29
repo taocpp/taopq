@@ -10,14 +10,15 @@ These calls can block. For event loops, use [Nonblocking COPY](Nonblocking-COPY.
 ## Writing Rows
 
 Start with an [idle connection](Connection.md#creating-a-connection) named `connection` and permission to create temporary tables.
-This example creates a temporary `users` table and writes two rows in PostgreSQL's [default text format](#copy-format-and-encoding).
+The [runnable example](../example/bulk_transfer/main.cpp) creates a temporary `users` table and writes two rows in PostgreSQL's [default text format](#copy-format-and-encoding).
 
 > [!WARNING]
 > `writer.commit()` finishes COPY. Call `tr->commit()` separately to keep the changes.
 > Without that second commit, the transaction in this example rolls back on scope exit.
 
+<!-- source: example/bulk_transfer/main.cpp -->
 ```c++
-auto tr = connection->transaction();
+const auto tr = connection->transaction();
 tr->execute(
    "CREATE TEMP TABLE users "
    "(name text NOT NULL, age int NOT NULL)" );
@@ -46,19 +47,21 @@ If a write fails, see [aborting COPY and handling errors](#aborting-copy-and-han
 On the same connection, use `tao::pq::table_reader` to read the two rows back.
 Each successful `reader.get_row()` decodes one text row and returns `true`. Keep reading until it returns `false` to [finish the transfer](#finishing-a-transfer).
 
+<!-- source: example/bulk_transfer/main.cpp -->
 ```c++
+std::size_t rows_read = 0;
 tao::pq::table_reader reader(
    connection->direct(),
    "COPY users (name, age) TO STDOUT" );
 
 while( reader.get_row() ) {
-   const auto [ name, age ] =
-      reader.row().as< std::tuple< std::string, int > >();
+   const auto [ name, age ] = reader.row().pair< std::string, int >();
+   ++rows_read;
    std::cout << name << ' ' << age << '\n';
 }
 ```
 
-The loop prints each name and age in no guaranteed order. Here `std::string` owns the name.
+The loop prints `Morgan 42` and `Tom 41` in either order. Here `std::string` owns the name.
 If you borrow text instead, finish using it before the next read, cancellation or reader destruction.
 
 To convert rows as you iterate, use [`iter<Ts...>()`](#typed-copy-iteration).

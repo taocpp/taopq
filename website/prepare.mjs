@@ -38,6 +38,7 @@ export function prepare() {
   mkdirSync('content/dev', { recursive: true })
   mkdirSync('content/public', { recursive: true })
   copyFileSync('favicon.svg', 'content/public/favicon.svg')
+  copyFileSync('logo.svg', 'content/public/logo.svg')
   for (const file of chapters('content/dev')) {
     if (!files.includes(file)) unlinkSync('content/dev/' + file)
   }

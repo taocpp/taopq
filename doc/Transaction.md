@@ -785,6 +785,9 @@ void set_chunk_mode( const int rows );
 
 Read each [row or chunk](Result.md#result-status) until the final empty `tuples_ok` result or an exception. With `try_get_result()`, `std::nullopt` means the next result is still pending.
 
+The [runnable example](../example/streaming/main.cpp) sums 100,000 integers in chunks of up to 256 rows.
+It keeps only the current chunk and prints `100000 rows, sum = 5000050000` after the final result confirms success.
+
 A nonpositive chunk size throws `std::invalid_argument`. Both mode setters throw `std::logic_error` if there is no pending query or a synchronization marker is next.
 These checks run before the native mode call and its logging callbacks. You can correct the size and retry without resending the query.
 A closed connection raises `tao::pq::connection_error`. If libpq rejects a mode change, taoPQ throws `tao::pq::error` and leaves the query pending. Continue reading without resending it.
