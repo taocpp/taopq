@@ -4,33 +4,26 @@
 
 ## Design and Decision-Making
 
-- Question requirements first. Does the problem need solving? Does it
-  belong in taoPQ? Look for requirements, features, state, dependencies
-  and restrictions to remove before refining what remains.
-- Identify a concrete use case for each feature, customization point,
-  guarantee, restriction and safeguard. Justify enforcement separately
-  from the rule it protects. Defer speculative functionality. Avoid
-  promising incidental behavior.
-- Separate requirements from assumptions, preferences and incidental
-  behavior. Investigate discrepancies among requirements, documentation,
-  tests and implementation.
-- Judge existing and proposed solutions by the same criteria on the same
-  use cases. Require evidence that benefits justify costs and risks.
-- Design for simplicity and efficiency from the outset. Choose the simplest
-  satisfactory solution. Consider removal, composing existing facilities
-  and relying on documented preconditions. Identify which work, state and
-  failure paths disappear and which move to callers. Count the marginal
-  cost to the API, implementation, tests, documentation and maintenance.
-  Line counts alone prove little.
+- During design, ask whether the problem belongs in taoPQ and which
+  requirements are necessary. During implementation, follow settled
+  decisions. Revisit only decisions affected by new evidence, changed
+  requirements or conflicts between the contract, documentation, tests
+  and implementation.
+- Compare alternatives on the same concrete use cases. Require evidence
+  that the benefits justify the costs and risks. Consider removing
+  a restriction, composing existing facilities or relying on a documented
+  precondition before adding a feature or safeguard. Avoid speculative
+  functionality and promises about incidental behavior.
+- Choose the simplest solution that meets the requirements. Account for
+  work, state and failure paths removed or shifted to callers, including
+  costs to the API, tests, documentation and maintenance.
 - Keep related logic, state and invariants together for local reasoning.
   Make control flow, dependencies, ordering and side effects clear.
 - Prefer direct code. Use abstractions to improve usability, isolate
   complexity, enforce invariants or share rules. Allow repetition when
   sharing would obscure differences or couple independent changes.
-- Preserve agreed functionality and contracts unless explicitly revised.
-  Review and verify refactoring separately from fixes and behavior changes.
-- Record reasons for significant decisions. When requirements, assumptions,
-  evidence or guidelines change, revisit only affected conclusions.
+- Record the reasons for significant decisions. Review and verify
+  refactoring separately from fixes and behavior changes.
 
 ## Public API Design
 
@@ -62,8 +55,8 @@
 
 ## Ownership and Lifetime
 
-- Follow C++ conventions. Distinguish object lifetime, storage validity,
-  resource usability and permission to act.
+- Distinguish object lifetime, storage validity, resource usability and
+  permission to act.
 - Prefer value semantics, direct ownership and RAII. Share ownership when
   independent lifetimes require it. Avoid cycles and needless retention.
 - Prefer borrowing during calls and owning retained data. Allow longer
@@ -145,12 +138,6 @@
 
 - Follow [project formatting](../doc/Development.md#formatting). Prefer standard
   C++ and minimal dependencies.
-- Use clear `snake_case` names for project-defined identifiers, including
-  types and concepts. Single-word template parameters may start with a
-  capital letter, as in `Max` or `Row`. Short names such as `T`, `Ts` and
-  `I` are fine. Never use camelCase or PascalCase for multiword names.
-  Use `UPPER_SNAKE_CASE` for macros. Preserve externally defined names.
-  Apply these rules to tests, examples and documentation snippets too.
 - Use brief comments to explain non-obvious constraints and invariants.
   If correct code looks like a mistake, explain what the apparent fix
   would break. Explain current behavior and rationale without narrating
@@ -171,6 +158,15 @@
   and when the workaround can be removed, if known. Include a diagnostic
   identifier or upstream issue reference when useful. Apply this to tests
   and build scripts too. Remove obsolete workarounds.
+
+### Naming
+
+- Use clear `snake_case` names for project-defined identifiers, including
+  types and concepts. Single-word template parameters may start with a
+  capital letter, as in `Max` or `Row`. Short names such as `T`, `Ts` and
+  `I` are fine. Never use camelCase or PascalCase for multiword names.
+  Use `UPPER_SNAKE_CASE` for macros. Preserve externally defined names.
+  Apply these rules to tests, examples and documentation snippets too.
 
 ## Performance
 

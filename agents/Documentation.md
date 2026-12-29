@@ -2,38 +2,26 @@
 
 [Agent instructions](../AGENTS.md)
 
-Use these guidelines when writing or reviewing taoPQ documentation and examples.
-Follow [Examples and excerpts](../maintenance/Testing.md#examples-and-excerpts)
-to register examples and link excerpts to source files. Verify changes with
-the [documentation checks](../doc/Development.md#checking-documentation).
+## Writing for the reader
 
-## Respect readers’ and maintainers’ time
-
-- Minimize the effort needed to find, understand and apply a complete
-  answer. Consider what readers must read, follow, remember or infer.
-- Prefer the shortest complete explanation. Preserve distinctions that
-  affect correct use, safety and recovery.
-- Keep related information together. Repeat essential advice where it
-  prevents mistakes or saves a trip to another section.
+- Give the shortest complete answer. Preserve distinctions that affect
+  correct use, safety and recovery. Keep related information together.
 - Give each guarantee one authoritative location. Keep summaries easy to
-  check against it when the contract changes.
-- Weigh the time spent writing and maintaining a passage against the
-  time it saves each reader and how often readers need it.
+  check against it. Repeat essential advice where it prevents mistakes
+  or saves a trip to another section.
+- Weigh the cost of maintaining a passage against the time it saves readers
+  and how often they need it.
 
 ## Audience and organization
 
-- Review structure and coverage before individual pages. Support lookup by
-  task and API name. Reconsider APIs that make simple tasks hard to explain.
-- Orient readers, teach through tutorials, solve tasks in how-to guides and
-  explain design choices. Separate migration and contributor guidance from
-  current usage.
-- Write each section for its intended audience. Keep information that helps
-  readers make decisions, perform tasks or diagnose problems. Keep [CONTRIBUTING.md](../CONTRIBUTING.md)
-  a brief invitation to share work at any stage. Leave conventions, testing
-  and documentation follow-up to maintainers. Keep build instructions in
-  the manual, specialized checks and rationale in the [maintenance notes](../maintenance/README.md)
-  and agent instructions in this directory.
-  Omit details that serve neither audience.
+- Keep what helps the intended audience make decisions, perform tasks or
+  diagnose problems. For a broad review, check structure and coverage
+  before individual pages. Support lookup by task and API name.
+- Keep [CONTRIBUTING.md](../CONTRIBUTING.md) a brief invitation to share
+  work at any stage. Leave conventions, testing and documentation follow-up
+  to maintainers. Keep build instructions in the manual, specialized checks
+  and rationale in the [maintenance notes](../maintenance/README.md) and
+  agent instructions in this directory.
 - Before removing or merging instructions, check that the remaining guidance
   covers the same tasks, supported setups and failure cases. Keep distinct
   prerequisites, alternatives and recovery steps.
@@ -48,7 +36,9 @@ the [documentation checks](../doc/Development.md#checking-documentation).
 
 - **Guides** lead with the task and a short working example where practical.
 - **Reference pages** lead with the purpose of the API. On longer pages,
-  follow it with a compact, linked [overview of operations](#reference-layout).
+  follow it with a compact, linked overview of operations. Apply the
+  [API reference guidelines](API-Reference.md) to indexes and entries,
+  including those in mixed chapters.
 - **Mixed chapters** can explain a concept, show a procedure and document
   an API. Link to each part near the top and make it usable on its own.
 
@@ -118,9 +108,9 @@ the [documentation checks](../doc/Development.md#checking-documentation).
   prerequisites, then show a short working example where practical. Aim for
   5–10 lines when that leaves room for required setup and cleanup.
 - Show recommended usage and common operations first. In guides, link to
-  the reference for less common overloads and advanced options. Explain
-  serious failure modes alongside the operations they affect, even when
-  those failures are rare.
+  the full contract for overloads and advanced options. Keep essential
+  safety advice and serious failure modes beside the affected operations,
+  even when failures are rare.
 - Keep paragraphs and lists short and focused. Group items by what readers
   want to accomplish. Use descriptive headings to break up long lists,
   synopses, tables and navigation menus. Keep closely related items together.
@@ -133,128 +123,6 @@ the [documentation checks](../doc/Development.md#checking-documentation).
 When reviewing a page, check whether readers can find the recommended
 solution, identify its requirements and discover alternatives without
 reading the whole page.
-
-## API reference
-
-Keep the API reference authoritative and complete for human readers and
-AI assistants. Apply these requirements to detailed entries, including
-those in mixed chapters. Tutorials, guides, explanations and overviews should
-link to the full contract and keep the safety advice needed for the task
-beside the example or instruction.
-
-### Reference layout
-
-- Group operations by purpose. Present common operations first. Separate
-  advanced and low-level facilities where this improves navigation.
-- Organize the API index by what readers want to accomplish. Make purpose
-  labels understandable before readers know the API names or which object
-  provides an operation. Link to the same entry from each place readers
-  are likely to look for it.
-- Choose the simplest useful overview. Use a summary table when readers
-  benefit from comparing operations, their purpose and important differences.
-  A linked list or synopsis may suffice. Keep detailed contracts in the
-  corresponding entries.
-- Link named operations and types directly to their authoritative entries,
-  including from indexes, tables and related chapters. Use broader links
-  for readers exploring a topic.
-- When a synopsis, call summary, table and prose overlap, keep each only
-  if it answers a distinct question or makes lookup easier.
-- Give each logical operation a descriptive heading and a stable link target.
-  Document overloads together. Explain shared behavior once and identify
-  differences explicitly. Group closely related operations under one heading
-  when separate entries would repeat the same information.
-
-### Detailed reference entries
-
-Use this checklist to decide what to cover. Choose the order and format
-that make the contract easiest to look up. Omit inapplicable items.
-Use compact prose or inline labels for [row access](../doc/Result.md#row-access),
-a table to compare [result conversions](../doc/Result.md#expected-rows-and-columns)
-or subsections for [transaction outcomes](../doc/Transaction.md#committing-a-transaction).
-
-- **Purpose and declarations** — Name the operation, say what it does and
-  show its [public declarations](#signatures-and-constraints).
-- **Requirements** — Specify availability, constraints, accepted inputs and
-  limitations. Distinguish caller preconditions from conditions taoPQ checks.
-- **Effects** — Describe state changes, database interaction and blocking.
-  Explain pending work, completion, cancellation and abandonment.
-- **Return value** — Cover special cases. State what the operation and its
-  result borrow, copy, retain or consume. Define lifetimes and invalidation.
-- **Exceptions** — Name operation-specific exceptions and their triggers.
-  Use exception families and shared rules where they precisely describe
-  what can reach the caller. Identify sources of propagated exceptions,
-  including user code. Explain translation, nesting, suppression and separate
-  reporting. A simple `noexcept` declaration can speak for itself.
-- **Exception safety** — Say what stays unchanged, what can change, what
-  remains usable and how to recover. Identify the objects and arguments
-  covered by each guarantee. For database operations, distinguish local
-  state, protocol and transaction state, and external effects. Separate
-  failures before submission, uncertain outcomes and cleanup after confirmation.
-- **Complexity** — State guaranteed time and resource bounds and when they apply.
-- **Notes and examples** — Explain non-obvious consequences or illustrate use
-  when this helps the reader.
-
-Group failures by outcome when readers need to know what they can do
-next. Keep each trigger, exception and resulting state together. Consider
-overlapping failures and specify precedence where callers can rely on it.
-
-Define the scope of shared rules such as
-[allocation failures](../doc/Error-Handling.md#standard-exceptions)
-once. Entries within that scope can rely on the rule without repeating or
-linking it each time. Link directly to rules needed to interpret a call,
-such as [SQL exception mapping](../doc/Error-Handling.md#sql-errors). State local
-exceptions explicitly. Preserve scope in summaries and examples.
-
-### Signatures and constraints
-
-- Show the exact public declarations of all overloads, including deleted
-  overloads. Preserve attributes, template parameters, constraints, defaults,
-  `explicit`, `constexpr`, cv- and ref-qualifiers and exception specifications.
-  Explain deduced return types and conditional `noexcept`.
-- For long or repetitive overload sets, summarize the common case first.
-  Explain meaningful differences directly so readers can choose a call
-  without comparing declarations.
-- Keep short, straightforward declarations visible. Use an expandable block
-  when a simplified call is clearer or when overloads and constraints
-  interrupt the explanation. Keep requirements, ownership, lifetimes and
-  consequential failures visible when the block is closed. Link to a
-  visible heading.
-- Present closely related operations consistently, even when their overload
-  sets differ in complexity. For example, use the same format for
-  [selecting a row](../doc/Result.md#row-access) and
-  [selecting a field](../doc/Result.md#selecting-a-field). Put call summaries
-  near the start of each entry so readers can compare them quickly.
-- For expandable declarations, show the common call and its result in the
-  summary, as in `result.vector<T>() → std::vector<T>`. Include the receiver
-  and arguments for member calls. Name the operations so readers can find
-  them by searching. Group calls only when the same result applies. Explain
-  this shorthand once per page and keep exact declarations inside the block.
-- Use a descriptive summary when naming the operation or guarantee tells
-  readers more than a sample call. For example, group copy, move and
-  destruction declarations under one label. Keep the ownership rules visible.
-- Where a declaration exposes internal machinery, identify and define any
-  exposition-only notation used in its place. Explain precise constraints
-  and overload selection in plain language. Link to public concepts and
-  customization requirements.
-- In overviews and guides, label simplified signatures and explain the
-  notation. Preserve distinctions that affect valid calls, overload selection,
-  defaults, ownership, lifetime, return types and exception guarantees.
-  Link combined overloads to the entry that explains their differences.
-
-### Reviewing a reference entry
-
-Check the entry against the headers, implementation, tests and existing
-contract. Distinguish taoPQ guarantees from implementation details and
-PostgreSQL or libpq behavior. Resolve new commitments before publishing them.
-Can a reader answer these questions without reading the implementation?
-
-- Which calls compile, which overload is selected and what must the caller ensure?
-- What does taoPQ check, do, return, retain or invalidate?
-- Can the call block or communicate with PostgreSQL?
-- Which exceptions can reach the caller, and under what conditions?
-- If several conditions apply, which outcome, if any, is guaranteed?
-- What can the caller rely on after success and after each failure?
-- Which shared rules apply, and where does the operation differ?
 
 ## Language and instructions
 
@@ -269,14 +137,16 @@ Can a reader answer these questions without reading the implementation?
 
 ## Examples
 
-- Show realistic tasks using the recommended APIs safely. State prerequisites
-  and expected results. Simplify setup, explain omitted steps and identify
-  intentional misuse. Link to tested examples for complex workflows and
-  recovery.
+Show realistic tasks using the recommended APIs safely. State prerequisites
+and expected results. Explain omitted steps and identify intentional misuse.
+Link to tested examples for complex workflows and recovery. Follow
+[Examples and excerpts](../maintenance/Testing.md#examples-and-excerpts)
+to register programs and link excerpts to source files.
 
 ### Formatting code examples
 
-- Follow the [project style](../doc/Development.md#formatting) for C++ spacing,
+- Follow the [naming conventions](Development.md#naming) and the
+  [project style](../doc/Development.md#formatting) for C++ spacing,
   braces and indentation. Indent each level by three spaces and align
   continuation lines consistently.
 - Use blank lines to separate logical steps such as setup, execution and

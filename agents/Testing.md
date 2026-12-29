@@ -2,50 +2,49 @@
 
 [Agent instructions](../AGENTS.md)
 
-## Testing
+## Every change
 
-- Test new behavior, both sides of changed boundaries and failure paths.
-  Add regression tests for fixes. Where practical, verify that each fails
-  for the expected reason on the original code.
-- Check state, resource release, recovery and reuse after failure. Inject
-  failures to reach otherwise hard-to-test paths. Keep checks active in
-  release builds.
-- Test static guarantees at compile time. Pair rejected inputs with nearby
-  valid cases. Instantiate function bodies with types that exercise the
-  affected overloads, customizations and fallbacks.
-- Use PostgreSQL integration tests for database behavior.
-- Prefer deterministic synchronization over sleeps and deterministic tests
-  for allocation and round-trip guarantees. Keep timing benchmarks separate.
+- Review the diff against the request and starting state. Account for
+  pre-existing edits, omissions and unintended changes.
+- Update affected documentation, examples and comments in the same change.
+  Run the [documentation checks](../doc/Development.md#checking-documentation).
+- Report relevant checks, results and limitations. Explain material gaps
+  and distinguish new failures or findings from the baseline.
 
-## Verification
+## Checks by risk
 
-- Review the final diff against the starting state and the request. Account
-  for pre-existing edits. Check for omissions and unintended changes to
-  accepted and rejected inputs, results, side effects and guarantees.
-- Follow [doc/Development.md](../doc/Development.md). Choose checks that would
-  expose the failure modes of the change. Where practical, run affected
-  tests locally and the full suite for shared or wide-ranging changes.
-- Check formatting and warnings. Test changed public headers independently.
-  Use relevant sanitizers for lifetime, memory or concurrency changes.
-- For each change in the final diff, search beyond the edited files for
-  affected names, the previous behavior and the reasons behind existing
-  advice. Check the README, user and contributor guides, reference pages,
-  examples and comments. Correct stale claims about costs, guarantees and
-  test coverage, including explanations of why an example uses an API.
-- Before finishing, compare the affected guidance with the previous
-  contract and related pages. Verify signatures, defaults and behavior
-  against requirements, headers, implementation and tests. Include
-  passages left unchanged. Link and snippet checks cannot verify prose.
-- Run the [documentation checks](../doc/Development.md#checking-documentation)
-  for every change. Verify affected navigation and snippets in context.
-  Where practical, test commands and compile and run complete
-  examples under the stated prerequisites.
-- When assessing compatibility, build and run representative unchanged
+Choose checks that could expose the failure modes of the change. Use
+[Build and test](../doc/Development.md#build-and-test) for local setup and
+[specialized testing](../maintenance/Testing.md) for targeted checks.
+Where practical, run affected tests locally and the full suite for shared
+or wide-ranging changes.
+
+- **Code** — Check formatting and warnings. Test new behavior, both sides
+  of changed boundaries and failure paths. Add regression tests for fixes
+  and, where practical, verify they fail for the expected reason before
+  the fix. Keep checks active in release builds.
+- **Failure and recovery** — Check state, resource release and reuse.
+  Inject failures to reach otherwise hard-to-test paths.
+- **Database behavior** — Use PostgreSQL integration tests.
+- **Headers and templates** — Compile changed public headers independently.
+  Test static guarantees at compile time. Pair rejected inputs with nearby
+  valid cases. Instantiate bodies that exercise affected overloads,
+  customizations and fallbacks.
+- **Lifetime and concurrency** — Use relevant sanitizers for lifetime,
+  memory or concurrency changes. Prefer deterministic synchronization
+  over sleeps.
+- **Behavior, requirements or technical guidance** — Search beyond the diff
+  for affected names, prior behavior and the reasons behind existing advice.
+  Check related passages, including unchanged ones, against the previous
+  contract, headers, implementation and tests. Verify signatures, defaults,
+  costs, guarantees and coverage claims. Automated checks cannot verify prose.
+- **Documentation and examples** — Check affected navigation and snippets
+  in context. Where practical, test changed commands and compile and run
+  affected complete examples under the stated prerequisites.
+- **Compatibility assessments** — Build and run representative unchanged
   clients from a prior release, including generic code and customizations.
-- Show work avoided through analysis or instrumentation. Verify speedups
-  against equivalent baselines on representative workloads. Repeat runs in
-  optimized builds. Report environment, absolute and relative results,
-  variability and regressions.
-- Report checks, results, assumptions and limitations. For material gaps,
-  explain what prevented verification and what remains uncertain. Distinguish
-  new failures and static analysis findings from the baseline.
+- **Performance** — Use deterministic tests for allocation and round-trip
+  guarantees. Show work avoided through analysis or instrumentation.
+  Verify speedups separately with repeated optimized runs against equivalent
+  baselines on representative workloads. Report environment, absolute and
+  relative results, variability and regressions.

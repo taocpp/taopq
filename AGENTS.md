@@ -4,7 +4,7 @@ taoPQ is a lightweight, modern C++ client library for PostgreSQL.
 Preserve direct access to SQL and native PostgreSQL functionality.
 Leave application policy and architecture to callers.
 
-## Working with the Maintainer
+## Working with the maintainer
 
 - Leave files unchanged during reviews and design discussions unless
   explicitly asked to edit them. The report serves as the review record.
@@ -28,46 +28,36 @@ Correctness is mandatory. Honor public contracts and explicit maintainer
 decisions. Weigh preferences in priority order. Justify exceptions to that
 order with evidence of the costs and benefits.
 
-## Respect Users’ and Maintainers’ Time
+## Respect users’ and maintainers’ time
 
-- Consider who spends time learning, using, diagnosing, reviewing and
-  changing a feature. Count repeated work and waiting, including builds
-  and tests. Look for work that a design shifts to callers or maintainers.
-- Spend time once to save recurring effort when the benefit justifies the
-  ongoing cost. For example, a clear diagnostic can save every caller
-  from tracing the same failure through the implementation.
-- Make decisions and their consequences easy to find. In reviews, lead
-  with what matters most and give enough evidence to act on it.
+Match investigation, implementation, verification and reporting to the scope
+and risk of the task. Focus on decisions and failure modes that could affect
+the outcome. Avoid unnecessary work, ceremony and repetition.
+
+Consider who pays for a decision and how often, including time spent learning,
+diagnosing, building and testing. Spend time once to save recurring effort
+when the benefit justifies the maintenance cost.
 
 ## Task instructions
 
-Read and follow the relevant instructions before starting each task.
-Combine them when a change spans several areas.
+Read and follow the relevant sections for the task. Combine them as needed.
 
-- [Development](agents/Development.md) for design, implementation,
-  refactoring and code review.
-- [Testing and verification](agents/Testing.md) for every change,
-  including documentation, and for assessing test coverage.
-- [Documentation and examples](agents/Documentation.md) when writing
-  or reviewing documentation or examples.
-- [Reviews](agents/Reviews.md) for focused reviews and release assessments.
-
-Use the [maintenance notes](maintenance/README.md) for subsystem rationale,
-specialized checks and release procedures.
-
-## Documentation
-
-- Check documentation with every change, including refactoring and changes
-  to requirements, tests or tooling. Update all affected documentation,
-  examples and comments in the same change, even when the API is unchanged.
-
-## Compatibility
-
-- Follow the [compatibility](doc/Development.md#compatibility) and
-  [versioning](doc/Development.md#versioning) policies. Check for changes
-  to public contracts even in fixes and documentation-only changes.
-
-## Release Readiness
-
-- Follow the [release checklist](maintenance/Release.md#release-checklist).
+- **Every change** — Follow [verification](agents/Testing.md#every-change).
+  Check for effects on documentation and public contracts, even in fixes,
+  refactoring or documentation-only changes. Apply the
+  [compatibility](doc/Development.md#compatibility) and
+  [versioning](doc/Development.md#versioning) policies to contract changes.
+- **Design, implementation and code review** — Use the
+  [development guidelines](agents/Development.md).
+- **Tests and coverage** — Select [checks by risk](agents/Testing.md#checks-by-risk)
+  for the behavior affected by the change.
+- **Writing or reviewing documentation and examples** — Use the
+  [documentation guidelines](agents/Documentation.md). For API indexes and
+  detailed entries, including those in mixed chapters, also use the
+  [API reference guidelines](agents/API-Reference.md).
+- **Reviews** — Follow the [review guidelines](agents/Reviews.md).
+- **Releases** — Follow the [release checklist](maintenance/Release.md#release-checklist).
   Resolve blockers before release and record the release decision.
+
+Consult the [maintenance notes](maintenance/README.md) for subsystem
+rationale, specialized checks and release procedures.
