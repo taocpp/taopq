@@ -17,8 +17,8 @@
 | [Server](#database-requirements) | PostgreSQL with protocol version 3 |
 | [Text encoding](#text-encoding) | UTF-8 for both client and database |
 
-**libpq 17** is the minimum client version. You can connect to older
-PostgreSQL servers, including when using [chunked results](Transaction.md#streaming-query-results).
+You can use an older PostgreSQL server, even for
+[chunked results](Transaction.md#streaming-query-results).
 
 [Install taoPQ](Installation.md) · [Try the tutorial](Getting-Started.md#build-and-run)
 
@@ -38,11 +38,10 @@ All builds support single-row mode, pipelines and chunked results.
 
 The optional [explicit text lengths](Installation.md#explicit-text-lengths) optimization additionally depends on undocumented behavior in the loaded libpq. The minimum version alone cannot guarantee support.
 
-Check the settings below on the session that runs your query. For example, run `SHOW bytea_output` if decoding a binary result fails.
+These settings depend on the features you use. Check them on the session that runs your query. For example, run `SHOW bytea_output` if decoding a binary result fails.
 
 | When | Setting | Required value |
 |---|---|---|
-| [Every connection](#text-encoding) | `server_encoding`, `client_encoding` | `UTF8` for both |
 | Decoding `bytea` results as [`tao::pq::binary`](Binary-Data.md#receiving-binary-data) | `bytea_output` | [`hex`➚](https://www.postgresql.org/docs/current/datatype-binary.html) |
 | Sending [arrays with NULL elements](Parameter-Type-Conversion.md#null) | `array_nulls` | `on` (the default) |
 | Reading [dates and timestamps](Chrono.md#dates-and-time-zones) as `std::chrono` types | `DateStyle` | `ISO` with any date ordering |
@@ -53,8 +52,8 @@ Check the settings below on the session that runs your query. For example, run `
 Use UTF-8 for all text exchanged with PostgreSQL, including SQL statements, identifiers, text parameters and results, notification channels and payloads, and [typed COPY data](Bulk-Transfer.md#copy-format-and-encoding).
 Binary data such as `bytea` values can contain arbitrary bytes.
 
-taoPQ [checks both encodings when opening a connection](Connection.md#creating-a-connection).
-Keep `client_encoding` set to `UTF8` throughout the session, including in pool initializers.
+When opening a connection, taoPQ [checks](Connection.md#checking-the-encoding) that `server_encoding` and `client_encoding` are both `UTF8`.
+Keep the client encoding unchanged throughout the session, including in pool initializers.
 The [connection pool](Connection-Pool.md#reuse-checks) rechecks the client encoding when validating connections.
 taoPQ does not monitor individual statements, transcode text or validate every byte sequence for UTF-8.
 Convert text from other encodings before passing it to taoPQ.

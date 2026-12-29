@@ -32,8 +32,8 @@ Use [identifier quoting](Connection.md#quoting-identifiers) for dynamic table or
 
 ## Build and run
 
-You need a [C++23 toolchain, CMake 3.25 or newer and libpq 17 or newer](Requirements.md).
-Use a dedicated UTF-8 PostgreSQL database where your role can create temporary tables. The tutorial leaves no permanent tables.
+Check the [build requirements](Requirements.md#at-a-glance).
+Use a dedicated database where your role can create temporary tables. The tutorial leaves no permanent tables.
 Keep credentials out of source code and logs.
 
 Run these commands from the checkout in a POSIX shell. If you already have a suitable database, skip `createdb` and substitute its name.

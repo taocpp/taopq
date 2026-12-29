@@ -2,31 +2,31 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
-For a first application, [install from source](#using-cmake) and
+For a first application, [install from source](#installing-from-source) and
 use the installed CMake package. The example prints `Hello, Ada` without creating tables.
 
 | Goal | Start here |
 |---|---|
 | Try taoPQ from a checkout without installing it | [Tutorial](Getting-Started.md#build-and-run) |
-| Install the library and headers | [Build from source](#using-cmake) |
+| Install the library and headers | [Build from source](#installing-from-source) |
 | Use an existing installation with CMake | [Installed package](#using-the-installed-package) |
 | Build taoPQ as part of your application | [FetchContent](#using-fetchcontent) |
 | Compile with another build system | [pkg-config](#using-pkg-config) |
 | Find a community package | [Conan](#using-conan) |
 
-## Using CMake
+<a name="using-cmake"></a>
 
-You need CMake 3.25 or newer, a [C++23 toolchain](Requirements.md) and the headers and library for libpq 17 or newer.
-The installation and application build commands work in a POSIX shell or
-PowerShell. Use the same toolchain for taoPQ and your application.
+## Installing from source
+
+Check the [build requirements](Requirements.md#at-a-glance) and install the
+libpq development files. Use the same toolchain for taoPQ and your application.
+The CMake build commands work in a POSIX shell or PowerShell.
 
 Before configuring either build, check the [GCC workaround](#gcc-on-macos)
 if you use GCC on macOS. If you have multiple PostgreSQL installations,
 [select the same libpq](#selecting-libpq) for both builds.
 
 Ubuntu 24.04 ships libpq 16. Use the [PostgreSQL apt repository➚](https://www.postgresql.org/download/linux/ubuntu/) to install a newer `libpq-dev`.
-
-### Installing from source
 
 If you already have a checkout, start in its root. Otherwise, clone the
 development branch from the directory where you keep your projects.
@@ -48,9 +48,9 @@ cmake --build --preset release
 cmake --install build/release --config Release --prefix "$HOME/.local"
 ```
 
-### Using the installed package
+## Using the installed package
 
-Check the [CMake prerequisites](#using-cmake) and use a separate application
+Check the [CMake prerequisites](#installing-from-source) and use a separate application
 directory. For example, keep your project alongside the checkout.
 
 ```text
@@ -74,7 +74,7 @@ target_link_libraries(example PRIVATE taocpp::taopq)
 The `taocpp::taopq` target supplies the include paths, libpq and the C++23 requirement.
 You can also [request a specific version](#requesting-a-specific-cmake-package-version).
 
-### Run a first query
+## Run a first query
 
 Save this program as `main.cpp` in the same directory as the
 [application's `CMakeLists.txt`](#using-the-installed-package).
@@ -115,9 +115,9 @@ cmake --build build --config Release
 
 ### Run the application
 
-Substitute the name of an existing [UTF-8 database](Requirements.md#text-encoding)
-for `taopq_demo`. If you have a local server and permission to create databases,
-you can create one with `createdb -E UTF8 taopq_demo`.
+Replace `taopq_demo` with the name of an existing database. If you have a
+local server and permission to create databases, you can create one with
+`createdb taopq_demo`.
 
 In a POSIX shell with a single-configuration generator, run
 
@@ -159,7 +159,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(taocpp-taopq)
 ```
 
-You need Git and the [same build prerequisites](#using-cmake) as a source
+You need Git and the [same build prerequisites](#installing-from-source) as a source
 installation. CMake downloads taoPQ during configuration. From the application
 directory containing [`main.cpp`](#run-a-first-query), run
 
@@ -183,6 +183,9 @@ and the intended taoPQ installation. If either check fails,
 pkg-config --modversion libpq
 pkg-config --modversion taopq
 ```
+
+With GCC on macOS, add [`-fvisibility-inlines-hidden`](#gcc-on-macos) when
+compiling both taoPQ and your application. pkg-config omits this flag.
 
 In a POSIX shell with GCC or Clang, compile [`main.cpp`](#run-a-first-query)
 and run it against [your database](#run-the-application).
@@ -240,7 +243,7 @@ The examples in this section use a POSIX shell.
 For native builds, taoPQ looks for `pg_config` and uses its `--includedir` and `--libdir` output as CMake search hints.
 This works with versioned Homebrew installations even when CMake does not know the PostgreSQL release.
 If the tool is missing or cannot report both directories, CMake uses its normal PostgreSQL search.
-In all cases, CMake checks for libpq 17 or newer.
+CMake checks the [minimum libpq version](Requirements.md#at-a-glance) in either case.
 
 To select a specific installation, pass `-DTAOPQ_PG_CONFIG=/path/to/pg_config` when configuring taoPQ or an application that uses the installed package.
 This restricts the client search to the reported directories even when `CMAKE_PREFIX_PATH` contains another installation.

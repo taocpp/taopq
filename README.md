@@ -81,12 +81,9 @@ See the [complete example](example/aggregate_readers/main.cpp), [aggregate suppo
 
 ## Installation
 
-taoPQ supports Linux, macOS and Windows.
-Both the client and the database must use UTF-8.
-See [requirements](doc/Requirements.md) for supported toolchains and database settings.
-
-To [install from source](doc/Installation.md#installing-from-source), use CMake 3.25 or newer.
-Then link your application against the installed target.
+On Linux, macOS or Windows, check the [requirements](doc/Requirements.md)
+and [install from source](doc/Installation.md#installing-from-source).
+Link your application against the installed CMake target.
 
 ```cmake
 find_package(taopq CONFIG REQUIRED)

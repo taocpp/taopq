@@ -7,7 +7,7 @@
 ## Build and test
 
 Run commands from the repository root.
-Install the [build requirements](Requirements.md), including the development files for libpq 17 or newer.
+Install the [build requirements](Requirements.md#at-a-glance), including the libpq development files.
 
 CTest comes with CMake. The presets use CMake's default generator, typically Unix Makefiles on macOS and Linux or Visual Studio on Windows.
 To opt into Ninja, set `CMAKE_GENERATOR=Ninja` before the first configure.
@@ -31,13 +31,13 @@ It builds integration tests and examples too. To skip building them, see
 ### Full suite
 
 > [!WARNING]
-> Set `TAOPQ_TEST_DATABASE` to a libpq connection string or URI for a dedicated UTF-8 PostgreSQL database. Integration tests create and drop tables.
+> Set `TAOPQ_TEST_DATABASE` to a libpq connection string or URI for a dedicated PostgreSQL database. Integration tests create and drop tables.
 
 If the variable is missing, empty or contains only whitespace, integration tests fail before connecting.
 With a local server and a role allowed to create databases, run the following from the repository root. Skip `createdb` if you already have a dedicated test database.
 
 ```sh
-createdb -E UTF8 taopq_test
+createdb taopq_test
 export TAOPQ_TEST_DATABASE='dbname=taopq_test'
 cmake --workflow --preset dev
 ```
@@ -62,7 +62,7 @@ ctest --preset dev --rerun-failed
 
 If many tests fail immediately, read the first error with `ctest --preset dev -L integration -V --stop-on-failure`.
 For `missing "=" after "taopq_test_db"`, the value is a bare database name.
-Use a connection string in the shell that starts CTest. The example below assumes an existing, dedicated UTF-8 test database.
+Use a connection string in the shell that starts CTest. Replace `taopq_test_db` with your test database name.
 Keep connection strings out of logs. [Review diagnostics](Error-Handling.md#reporting-errors) before sharing test output.
 
 ```sh

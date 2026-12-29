@@ -382,7 +382,7 @@ const auto name = result.as< std::string >();
 ```
 
 Creating the pool opens no connections. When checkout or `add_connection()` opens a new connection, the pool applies its timeout, polling callback and log handler, then calls `initialize`. With the default policy this happens only once per physical connection.
-Each new connection must pass the [UTF-8 checks](Connection.md#creating-a-connection) before initialization.
+Each new connection must pass the [encoding checks](Connection.md#checking-the-encoding) before initialization.
 If a check fails, the operation that opened the connection throws `tao::pq::connection_error`, releases the reserved slot and skips `initialize`.
 Set `client_encoding=UTF8` in the connection string if needed. The initializer runs too late to correct an unsupported encoding.
 
@@ -489,7 +489,7 @@ For example, `pool->execute( "BEGIN" )` leaves a transaction open when the tempo
 Use a [transaction](Transaction.md) to keep related statements on one connection.
 
 The built-in checks inspect local state without querying the server. Only connections that pass them reach the [validation callback](#custom-validation).
-Keep `client_encoding` set to `UTF8` throughout a checkout. The pool cannot detect a change while the connection is borrowed.
+Keep the client encoding unchanged during checkout. The pool cannot detect changes while the connection is borrowed.
 An idle connection can still fail on its next operation.
 If the pool cannot allocate storage for a returned connection, it discards it.
 

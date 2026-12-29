@@ -20,7 +20,7 @@ const auto bytes = result.as< tao::pq::binary >();
 
 ## The [`BYTEA`➚](https://www.postgresql.org/docs/current/datatype-binary.html) Data Type
 
-taoPQ requires [UTF-8](Requirements.md#text-encoding) for text. PostgreSQL text values cannot contain NUL.
+PostgreSQL text values cannot contain NUL.
 Use `BYTEA` for arbitrary byte sequences, including embedded NULs and invalid UTF-8.
 
 ## C++ Binary Data

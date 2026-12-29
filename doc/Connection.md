@@ -9,7 +9,6 @@ A `tao::pq::connection` owns one PostgreSQL session. Use [`create()`](#creating-
 ## Creating a Connection
 
 Include `<tao/pq.hpp>`, `<iostream>` and `<string>`. Supply a libpq connection string or URI as `connection_info`.
-The database and client must use [UTF-8](#checking-the-encoding).
 This example waits for setup and prints the database name.
 
 ```c++
@@ -463,7 +462,7 @@ auto operator=( connection_attempt&& ) noexcept
 
 </details>
 
-On success, `poll()` returns a fully initialized connection after the same UTF-8 checks as `create()`.
+On success, `poll()` returns a fully initialized connection after the same [encoding checks](#checking-the-encoding) as `create()`.
 Connection failures throw `tao::pq::connection_error` either immediately from `connect_start()` or later from `poll()`.
 If libpq has no valid socket, `interest()` throws `tao::pq::connection_error`.
 

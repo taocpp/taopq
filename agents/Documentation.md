@@ -9,6 +9,9 @@
 - Give each guarantee one authoritative location. Keep summaries easy to
   check against it. Repeat essential advice where it prevents mistakes
   or saves a trip to another section.
+- State general prerequisites in the requirements section. Assume readers
+  meet them. Repeat a prerequisite only when it affects a decision,
+  explains a failure or prevents a likely mistake.
 - Weigh the cost of maintaining a passage against the time it saves readers
   and how often they need it.
 

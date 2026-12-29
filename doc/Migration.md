@@ -20,7 +20,7 @@ New features include [nonblocking operations](Event-Loop.md), [cancellation](Can
 ## Build changes
 
 - The [minimum supported versions](Requirements.md#compiler-support) are now Xcode 16.4 for Apple Clang and Clang 18 for upstream Clang.
-- Build with C++23 or newer and CMake 3.25 or newer. Use libpq 17 or newer at build time and runtime. The libpq minimum applies to the client. Check the [requirements](Requirements.md), including UTF-8 for both client and database.
+- Build with C++23 or newer and CMake 3.25 or newer. Use libpq 17 or newer at build time and runtime.
 - Replace `taopq_BUILD_TESTS` with `BUILD_TESTING` in standalone builds. Use `TAOPQ_BUILD_EXAMPLES` to control examples separately. The [release preset](Installation.md#installing-from-source) disables both.
 - Link [`taocpp::taopq`](Installation.md#using-the-installed-package) in place of `${taopq_LIBRARIES}`. The target supplies the required language level, libpq and the generated [version header](Headers.md#version-macros). Adding just the source include directory is insufficient.
 - taoPQ now always builds a static library, even with `BUILD_SHARED_LIBS=ON`. Rebuild and relink applications when upgrading.
@@ -46,6 +46,9 @@ New features include [nonblocking operations](Event-Loop.md), [cancellation](Can
 | [Exception handlers](#choosing-handlers) | A catch for `tao::pq::error` misses local logic errors. |
 
 ## Statement and session changes
+
+taoPQ now [checks the database and client encodings](Connection.md#checking-the-encoding) when connecting.
+If either setting is missing or differs from `UTF8`, connection setup throws `tao::pq::connection_error`.
 
 ### Factories and borrowed arguments
 
