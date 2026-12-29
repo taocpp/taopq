@@ -26,6 +26,28 @@ See [Checking documentation](Development.md#checking-documentation) for register
   maintenance. Leave discarded designs and one-off measurements in Git
   history or review reports.
 
+## Information hierarchy
+
+- Lead task-oriented sections with the simplest safe solution. State essential
+  prerequisites, then show a short working example where practical. Aim for
+  5–10 lines when that leaves room for required setup and cleanup.
+- Show recommended usage and common operations first. Link to separate
+  sections for less common overloads and advanced options. Keep the API
+  reference complete. Explain serious failure modes alongside the operations
+  they affect, even when those failures are rare.
+- Keep paragraphs and lists short and focused. Group items by what readers
+  want to accomplish. Use descriptive headings to break up long lists,
+  synopses, tables and navigation menus. Keep closely related items together.
+- Use GitHub-style alerts sparingly. Place `> [!WARNING]` immediately before
+  an action where a mistake could have serious consequences. Explain what
+  can go wrong and how to avoid it, especially for borrowed data, concurrent
+  access and PostgreSQL transaction state. Reserve `> [!TIP]` for useful,
+  optional advice. Keep routine instructions in prose.
+
+When reviewing a page, check whether readers can find the recommended
+solution, identify its requirements and discover alternatives without
+reading the whole page.
+
 ## API reference
 
 - Keep the API reference authoritative and complete. Humans and AI assistants
