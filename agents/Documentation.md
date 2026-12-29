@@ -87,6 +87,18 @@
 - Verify advice against both versions. Where practical, compile and run
   the same client against both, then check the recommended replacement.
 
+### Maintenance notes
+
+- Preserve knowledge that would be expensive to reconstruct. Explain
+  non-obvious constraints, invariants, trade-offs and failure modes.
+- Organize implementation notes by subsystem, test coverage by behavior
+  and procedures by task. Link to sources, tests and authoritative contracts.
+- Lead procedures with prerequisites, commands and expected outcomes.
+  Keep specialized investigations separately accessible.
+- Explain what a test protects and why. Include implementation details
+  only when they help reproduce, understand or diagnose a failure.
+  Avoid duplicating details likely to change without affecting the guarantee.
+
 ### Reading on screen
 
 - Design for developers on desktops and laptops. Review the rendered page

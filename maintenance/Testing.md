@@ -2,12 +2,13 @@
 
 [Maintenance](README.md)
 
-For everyday builds, see [Build and test](../doc/Development.md#build-and-test).
-Use [Test coverage](Test-Coverage.md) to find tests by behavior.
+Run commands from the repository root. Start with [Build and test](../doc/Development.md#build-and-test) for setup and [Test coverage](Test-Coverage.md) to choose tests.
+For integration tests, configure a [dedicated database](../doc/Development.md#full-suite). Tests create and drop tables.
 
-- [Adding a test](#adding-a-test) · [Examples and excerpts](#examples-and-excerpts)
-- [Public headers](#testing-public-headers) · [Floating point](#floating-point-conversion-contract) · [Encodings](#testing-connection-encodings) · [Callbacks](#testing-callback-reentrancy) · [COPY](#testing-the-text-copy-parser)
-- [Static analysis](#static-analysis) · [Toolchains](#checking-toolchain-versions) · [PostgreSQL versions](#postgresql-version-coverage) · [Installation](#test-an-installation)
+- **Build** · [Options](#build-options) · [Presets and sanitizers](#other-targets-and-presets) · [Public headers](#testing-public-headers) · [Installation](#test-an-installation)
+- **Tests** · [Adding a test](#adding-a-test) · [Examples](#examples-and-excerpts) · [Floating point](#floating-point-conversion-contract) · [Text lengths](#testing-explicit-text-lengths) · [Encodings](#testing-connection-encodings) · [Callbacks](#testing-callback-reentrancy) · [COPY](#testing-the-text-copy-parser) · [SQLSTATE](#sqlstate-coverage)
+- **CI** · [Static analysis](#static-analysis) · [Toolchain versions](#checking-toolchain-versions) · [PostgreSQL versions](#postgresql-version-coverage) · [Explicit text lengths](#explicit-text-lengths-in-ci)
+- **Investigations** · [clang-cl retry failures](#investigating-clang-cl-retry-failures) · [Nested exceptions on macOS](#investigating-nested-exceptions-on-macos)
 
 ## Adding a test
 
@@ -114,37 +115,20 @@ cmake --build build/headers \
 
 ## Floating-point conversion contract
 
-taoPQ uses the same decimal representation for `float`, `double` and `long double` in every locale.
-This applies to scalar and dynamic parameters, result conversions, array elements and typed COPY.
-Neither the [formatter](../doc/Parameter-Type-Conversion.md#floating-point-parameters) nor the [parser](../doc/Result-Type-Conversion.md#floating-point-results) changes the application's locale.
-The precision and range guarantees assume the default floating-point environment with rounding to nearest.
-taoPQ leaves the rounding mode unchanged. Other rounding modes can affect the last digit or whether a very small value rounds to zero.
-
-* Format finite values with general format and `std::numeric_limits<T>::max_digits10` significant digits of precision.
-  Use a decimal point, omit grouping and preserve negative zero. Emit `INF`, `-INF` and `NAN` for non-finite values.
-* Parse decimal numbers with an optional leading minus and an optional signed decimal exponent.
-  Allow `.5`, `1.`, `-1.25` and `1e+2`. Accept `inf`, `infinity` and `nan` case-insensitively with an optional leading minus. Reject NaN payloads.
-  Require complete input. Reject whitespace, decimal commas, hexadecimal input and malformed signs.
-* Preserve the target type's precision and range. Accept nonzero subnormals and reject overflow or underflow to zero.
-  Report invalid results with `tao::pq::conversion_error`. Never truncate formatted text.
+Check the [formatting](../doc/Parameter-Type-Conversion.md#floating-point-parameters)
+and [parsing](../doc/Result-Type-Conversion.md#floating-point-results) guarantees
+with the default rounding mode. Use the [unit test](#checking-standard-library-support)
+for standard library support and the integration test for PostgreSQL round trips.
 
 ### Testing formatting and parsing
 
-The formatter uses `std::to_chars` with general format and explicit precision when available.
-On targets where libc++ narrows an extended `long double` to `double`, or when the overload is missing, it uses an output stream with `std::locale::classic()`.
-The stream has its own locale.
+With the test database configured, run
 
-taoPQ handles infinities and NaNs directly because native parsers differ in the NaN payloads they accept.
-For decimal numbers, the parser selects `std::from_chars` independently of the formatter. Both parsing paths reject a leading `+` and require complete consumption.
-When `long double` and `double` have the same precision and exponent range, the parser can use the `double` overload for both.
-The parser uses the POSIX fallback only when the selected type lacks a `std::from_chars` overload.
-The choice is made at compile time. Failed conversions are never retried with a different parser.
+```sh
+ctest --preset dev -R '^floating_point_parameters$' -V
+```
 
-Each fallback call owns a private C locale for `strtof_l`, `strtod_l` or `strtold_l` and releases it on success or failure.
-This keeps conversions usable during static destruction. If locale creation fails, that call throws `tao::pq::error` and the next call can try again.
-
-Run `ctest --preset dev -R '^floating_point_parameters$' -V` against the test database.
-This [integration test](../test/integration/floating_point_parameters.cpp) checks array cardinality and values, dynamic bindings and typed COPY using PostgreSQL comparisons.
+The [integration test](../test/integration/floating_point_parameters.cpp) checks array cardinality and values, dynamic bindings and typed COPY using PostgreSQL comparisons.
 It also reads decimal results into all three floating-point types, rejects decimal commas and leading plus signs, and accepts positive exponent signs.
 It reads arrays back through ordinary results and typed COPY. Round trips through PostgreSQL `text` check signed zero and precision without rounding `long double` to `float8`.
 
@@ -184,6 +168,46 @@ Check the reported significand width and exponent range. The value immediately a
 The smallest subnormal and largest finite values also test the exponent range.
 Results on platforms where `long double` matches `double` cannot establish extended-precision support.
 
+### Diagnosing conversion fallbacks
+
+The formatter uses `std::to_chars` with general format and explicit precision when available.
+On targets where libc++ narrows an extended `long double` to `double`, or when the overload is missing, it uses an output stream with `std::locale::classic()`.
+The stream has its own locale.
+
+taoPQ handles infinities and NaNs directly because native parsers differ in the NaN payloads they accept.
+For decimal numbers, the parser selects `std::from_chars` independently of the formatter. Both parsing paths reject a leading `+` and require complete consumption.
+When `long double` and `double` have the same precision and exponent range, the parser can use the `double` overload for both.
+The parser uses the POSIX fallback only when the selected type lacks a `std::from_chars` overload.
+The choice is made at compile time. Failed conversions are never retried with a different parser.
+
+Each fallback call owns a private C locale for `strtof_l`, `strtod_l` or `strtold_l` and releases it on success or failure.
+This keeps conversions usable during static destruction. If locale creation fails, that call throws `tao::pq::error` and the next call can try again.
+
+## Testing explicit text lengths
+
+Use the [dedicated database](../doc/Development.md#full-suite) and the libpq
+you intend to deploy. Run from the repository root in a POSIX shell.
+Separate build directories leave the existing `dev` configuration intact.
+
+```sh
+(
+   set -e
+   for setting in ON OFF; do
+      dir="build/text-input-$setting"
+      cmake --preset dev -B "$dir" \
+         -DTAOPQ_USE_EXPLICIT_TEXT_LENGTHS="$setting"
+      cmake --build "$dir" --config Debug --parallel 4 \
+         --target taopq_test_text_input
+      ctest --test-dir "$dir" -C Debug -R '^text_input$' \
+         --output-on-failure --no-tests=error
+   done
+)
+```
+
+Both runs should pass. If only `ON` fails, check the runtime libpq and
+the [text length probe](Test-Coverage.md#allocation-and-binding) before
+enabling the option. The default is `OFF`.
+
 ## Testing connection encodings
 
 Use a UTF-8 test database and a UTF-8 client connection. The `connection` test also requests a LATIN1 client to check that direct and pooled connections reject it.
@@ -204,7 +228,7 @@ ctest --preset dev -R '^connection$'
 The [recursion guard unit test](../test/unit/recursion_guard.cpp) checks that rejecting a nested call leaves the outer guard active and that returning or throwing clears the flag.
 The guard borrows a flag from the connection, COPY reader or COPY writer for the duration of the operation. It provides no synchronization between threads.
 
-Run the unit test and the PostgreSQL integration tests together with
+Run the unit test and the PostgreSQL integration tests with
 
 ```sh
 ctest --preset dev -R \
@@ -226,12 +250,7 @@ For tests that need a specific delivery path, use `wait_for_input()` with the sa
 ## Testing the text COPY parser
 
 The [copy_parser unit test](../test/unit/copy_parser.cpp) exercises `tao::pq::internal::parse_copy_row()` independently of libpq and the reader.
-Run it without a database after configuring the development build.
-
-```sh
-cmake --build --preset dev --target taopq_test_copy_parser
-ctest --preset dev -R '^copy_parser$'
-```
+Use the [single-test commands](#adding-a-test) to build and run it without a database.
 
 The parser borrows two non-overlapping writable spans. The first contains exactly one default text COPY row,
 including the final newline. No trailing NUL is required. The second has one pointer slot per expected column.
@@ -246,8 +265,7 @@ The tests cover truncated rows, buffers without a trailing NUL and writes at the
 
 ## SQLSTATE coverage
 
-Keep the [SQLSTATE index](../doc/SQLSTATE.md) aligned with the [dispatch tests](../test/unit/sqlstate.cpp). The check compares both class prefixes and full codes.
-
+Keep the [SQLSTATE index](../doc/SQLSTATE.md) aligned with the [dispatch tests](../test/unit/sqlstate.cpp). The [documentation check](../doc/Development.md#checking-documentation) compares both class prefixes and full codes.
 
 ## Static analysis
 
@@ -265,27 +283,6 @@ Use [`internal::expect<E>()`](../test/utils/expect.hpp) to check the exception t
 When the test also checks the exception's contents, keep the operation and its handler together in a helper so the caller can check the resulting state.
 
 ## Checking toolchain versions
-
-The [Windows clang-cl job](../.github/workflows/windows.yml) runs [`retry_transaction`](Test-Coverage.md#transactions-retries-and-prepared-statements) with `/O2` in the full Release suite.
-It then builds the test and its library dependencies in `build/ci-od` with `/Od /DNDEBUG` and runs only that test with verbose output.
-The second run uses the same compiler, SDK, PostgreSQL installation and text length setting. It runs even if the optimized suite fails, and either failure fails the job.
-
-To reproduce the comparison, use the workflow's two Release configurations and build `taopq_test_retry_transaction` in each.
-With the [test database configured](../doc/Development.md#build-and-test), run `ctest -V -R '^retry_transaction$'` in each build directory in turn.
-Compare the counters and pool state before attributing a failure to optimization.
-
-When clang-cl inlines [`retry_transaction_impl()`](../include/tao/pq/connection.hpp), the caller's exception handler can read a stale copy of a local variable updated by the work callback.
-[LLVM issue #256723](https://github.com/llvm/llvm-project/issues/256723) includes a standalone reproducer.
-On Windows x64, clang-cl 22.1.3 reported zero interrupted commits with `/O2` and one with `/Od` without the workaround.
-The same problem affects both direct and pooled callers in optimized probes with clang-cl 22.1.6 and 23.1.3.
-For Clang targeting the MSVC ABI, `[[clang::noinline]]` keeps the retry loop and its exception handlers separate from the caller while allowing the compiler to inline the callback.
-
-Before removing the attribute, verify that supported clang-cl versions preserve callback writes without it.
-Test both direct and pooled calls with an exception from the work function or commit, including after a retry.
-Check the optimized assembly to confirm that the compiler actually inlined the retry loop and that the caller reads the updated value after unwinding.
-
-The [macOS workflow](../.github/workflows/macos.yml) runs GCC in Debug mode because inlining can mask a conflict between libstdc++ and libc++.
-The [nested exception test](../test/unit/nested_exception.cpp) checks for a stored cause before rethrowing it. Run it without a database with `ctest --preset dev -R '^nested_exception$'`.
 
 The `ci` preset enables version reporting by default.
 For other presets, enable it at configure time with `-DTAOPQ_REPORT_VERSIONS=ON`.
@@ -316,7 +313,7 @@ Sanitizers and coverage use PostgreSQL 18. The minimum-CMake job runs without a 
 
 Most compiler jobs enable [explicit text lengths](../doc/Parameter-Type-Conversion.md#explicit-text-lengths) to exercise the undocumented libpq behavior across platforms.
 This includes Linux jobs pinned to each supported libpq major and jobs that pick up the runner's installed client.
-The [`text_input` integration test](Test-Coverage.md#allocation-and-binding) checks that ordinary and prepared queries respect the supplied length and retain text semantics.
+The [`text_input` integration test](#testing-explicit-text-lengths) checks that ordinary and prepared queries respect the supplied length and retain text semantics.
 
 The following jobs keep the default path on each platform.
 
@@ -327,23 +324,69 @@ The following jobs keep the default path on each platform.
 ASan and UBSan enable explicit lengths. TSan, LSan and code coverage use the default path.
 The workflows set `TAOPQ_USE_EXPLICIT_TEXT_LENGTHS` at configure time. The CMake presets leave it off by default.
 
+## Investigating clang-cl retry failures
+
+The [Windows clang-cl job](../.github/workflows/windows.yml) runs [`retry_transaction`](Test-Coverage.md#transactions-retries-and-prepared-statements) with `/O2` in the full Release suite.
+It then builds the test and its library dependencies in `build/ci-od` with `/Od /DNDEBUG` and runs only that test with verbose output.
+The second run uses the same compiler, SDK, PostgreSQL installation and text length setting. It runs even if the optimized suite fails, and either failure fails the job.
+
+To reproduce the comparison, use the workflow's two Release configurations and build `taopq_test_retry_transaction` in each.
+With the [test database configured](../doc/Development.md#build-and-test), run `ctest -V -R '^retry_transaction$'` in each build directory in turn.
+Compare the counters and pool state before attributing a failure to optimization.
+
+When clang-cl inlines [`retry_transaction_impl()`](../include/tao/pq/connection.hpp), the caller's exception handler can read a stale copy of a local variable updated by the work callback.
+[LLVM issue #256723](https://github.com/llvm/llvm-project/issues/256723) includes a standalone reproducer.
+On Windows x64, clang-cl 22.1.3 reported zero interrupted commits with `/O2` and one with `/Od` without the workaround.
+The same problem affects both direct and pooled callers in optimized probes with clang-cl 22.1.6 and 23.1.3.
+For Clang targeting the MSVC ABI, `[[clang::noinline]]` keeps the retry loop and its exception handlers separate from the caller while allowing the compiler to inline the callback.
+
+Before removing the attribute, verify that supported clang-cl versions preserve callback writes without it.
+Test both direct and pooled calls with an exception from the work function or commit, including after a retry.
+Check the optimized assembly to confirm that the compiler actually inlined the retry loop and that the caller reads the updated value after unwinding.
+
+## Investigating nested exceptions on macOS
+
+The [macOS workflow](../.github/workflows/macos.yml) runs GCC in Debug mode because inlining can mask a conflict between libstdc++ and libc++.
+The [nested exception test](../test/unit/nested_exception.cpp) checks for a stored cause before rethrowing it. Run it without a database with `ctest --preset dev -R '^nested_exception$'`.
+
 ## Test an installation
 
-The standalone consumer project checks the installed CMake package, including version acceptance and rejection.
-Pass `-DTAOPQ_PG_CONFIG=/path/to/pg_config` to the consumer configure step to check that a competing installation cannot supply unrelated server headers.
-Enable `TAOPQ_TEST_PKG_CONFIG` to check the pkg-config metadata as well.
-After building the `release` preset, run the following commands.
+Use a POSIX shell with `mktemp` and the [build requirements](../doc/Requirements.md).
+Run from the repository root. No database server is needed.
+Check that `pkg-config --modversion libpq` reports the intended libpq version
+(17 or newer). If necessary, [set `PKG_CONFIG_PATH`](../doc/Installation.md#using-pkg-config)
+before configuring the consumer.
+
+Install into a fresh directory, then move it **before** configuring the
+[standalone consumer](../test/installation/CMakeLists.txt). This catches
+references to the original prefix. A fresh consumer build avoids cached
+package locations from previous runs.
 
 ```sh
-cmake --install build/release --config Release \
-   --prefix "$PWD/build/stage"
-cmake -S test/installation -B build/consumer \
-   -DCMAKE_PREFIX_PATH="$PWD/build/stage" \
-   -DTAOPQ_TEST_PKG_CONFIG=ON
-cmake --build build/consumer --config Release --parallel 4
-ctest --test-dir build/consumer -C Release --parallel 4 \
-   --output-on-failure --no-tests=error
+(
+   set -e
+   cmake --preset release
+   cmake --build --preset release
+   work=$(mktemp -d "$PWD/build/relocate.XXXXXX")
+   cmake --install build/release --config Release \
+      --prefix "$work/stage"
+   mv "$work/stage" "$work/relocated"
+   cmake -S test/installation -B "$work/consumer" \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_PREFIX_PATH="$work/relocated" \
+      -DTAOPQ_TEST_PKG_CONFIG=ON
+   cmake --build "$work/consumer" --config Release --parallel 4
+   ctest --test-dir "$work/consumer" -C Release --parallel 4 \
+      --output-on-failure --no-tests=error
+)
 ```
+
+Expect `installed_package`, `pkg_config_requires` and `installed_pkg_config`
+to pass. The consumer also checks version acceptance and rejection during
+configuration. To test isolation from competing server headers, pass
+`-DTAOPQ_PG_CONFIG=/path/to/pg_config` to the consumer configure step.
+[Linux CI](../.github/workflows/linux.yml) additionally puts a competing
+taoPQ installation on the pkg-config search path.
 
 ---
 

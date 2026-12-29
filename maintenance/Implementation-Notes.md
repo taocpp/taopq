@@ -2,7 +2,10 @@
 
 [Maintenance](README.md)
 
-[Connections and pools](#connection-implementation) · [Views](#row-and-field-views) · [Containers](#collecting-rows-into-containers) · [Parameter expansion](#fixed-width-parameter-expansion) · [Dynamic storage](#dynamic-parameter-storage)
+- **Connections** · [Source files](#connection-implementation) · [Protocol access](#protocol-access-and-command-eligibility) · [Nonblocking operations](#exclusive-nonblocking-operations) · [Pool checkout](#connection-pool-checkout)
+- **Results** · [Retrieval and ownership](#result-retrieval-and-ownership) · [Pipeline accounting](#pipeline-accounting) · [Views](#row-and-field-views) · [Diagnostics](#result-conversion-diagnostics) · [Containers](#collecting-rows-into-containers)
+- **Parameters** · [Expansion](#fixed-width-parameter-expansion) · [Adapter lifetimes](#adapter-lifetimes) · [Owned text](#single-column-parameters-that-own-their-text) · [Aggregates](#aggregate-member-counting) · [Pairs and tuples](#pair-and-tuple-parameters) · [Dynamic storage](#dynamic-parameter-storage)
+- **Build constraints** · [Application conversions](#keeping-application-conversions-out-of-library-code) · [Compiler limits](#compiler-nesting-limits) · [Wide tests](#building-wide-parameter-tests)
 
 ## Connection implementation
 
@@ -120,8 +123,10 @@ Update the [pool counters](../doc/Connection-Pool.md#pool-statistics) under the 
 Use the idle entry's reset marker for both validation and checkout. A fresh idle entry can move straight to ready, including with `discard_all`.
 Only a returned entry awaiting `DISCARD ALL` can retain streaming mode during idle storage, cleanup and selection.
 The ordinary send clears the mode. Require it to be clear both before and after the initializer.
+
 Apply the [checkout settings](../doc/Connection-Pool.md#borrowing-connections) once. Move the polling callback into the connection before reset, initialization or direct handoff so the borrower keeps its state and any initializer overrides.
 Keep the pool logger snapshot and checkout deadline independent of the connection settings. The initializer can replace the connection logger and shorten its own deadline.
+
 Attachment commits the reservation and moves the candidate into the ready phase before notifications and logging. Keep phase changes nonthrowing. Expiry during handoff follows the usual return path.
 
 On failure, call `fail()` while handling the exception so the logger can inspect it. Destruction cancels any remaining creation or reset as abandoned.
@@ -209,11 +214,15 @@ COPY consumes the remaining rows and requires self-contained elements because ea
 [`internal::gen`](../include/tao/pq/internal/gen.hpp) maps each output column to an argument and a column within that argument.
 For example, a scalar, a two-column pair and another scalar produce argument indices `0, 1, 1, 2` and column indices `0, 0, 1, 0`.
 
+### Compiler nesting limits
+
 Clang counts each operand of a fold expression against its expression nesting limit.
 This affects a single trait with many columns, a tuple with many elements and a call with many separate arguments.
 Constraining a template parameter pack directly introduces an implicit fold, so check the pack with a named concept and expand the individual checks into a Boolean initializer list.
 Use `internal::column_count()` to sum fixed widths and list initialization to sequence calls that must run in order.
 Keep the overflow-safe SQL limit check separate from the sum.
+
+### Adapter lifetimes
 
 `std::tie()` borrows the temporary traits objects by reference. An owning tuple would require copying or moving traits that can be immovable.
 Keep the tuple and any pointers into these objects within the call that constructs the traits.
@@ -232,14 +241,17 @@ Even when the traits own the encoding, destroying the stored value can use an al
 Construct both members in place. The returned type can be immovable and its traits can be `final`.
 Forward static and instance operations separately for each column. An empty optional still needs static metadata, and array OID lookup requires a constant expression.
 
+### Forwarding array and COPY operations
+
 The [optional adapter](../include/tao/pq/parameter_traits_optional.hpp) returns the engaged or empty optional directly from separate branches.
 Keep the [aggregate test](../test/unit/parameter_traits_aggregate.cpp) building with immovable traits on MSVC and the [array integration test](../test/integration/array.cpp) warning-free with optimization on GCC 15 and 16.
 The [array adapter](../include/tao/pq/parameter_traits_array.hpp) uses a named concept for constant OIDs. Inlining the requirement into the variable template's lambda makes MSVC 19.44 select `oid::invalid` for typed arrays.
 
 Keep the array and COPY checks local to the operations that use them. Constrain forwarding members too, since checking a call does not generally instantiate its body.
 The [shared conformance checks](../test/utils/parameter_traits.hpp) verify that single-column wrappers preserve array and COPY support independently.
-The [parameter serialization test](../test/integration/parameter_serialization.cpp) exercises both writers with custom traits.
-It also copies and moves dynamic lists and verifies the captured values after the original inputs and source list are destroyed.
+See [binding and serialization tests](Test-Coverage.md#allocation-and-binding) for the corresponding lifetime and rollback checks.
+
+### Building wide parameter tests
 
 The [parameter type test](../test/unit/parameter_type.cpp) instantiates both SQL and both COPY paths with immovable traits.
 The `taopq_test_parameter_type` target compiles four expensive cases separately so the build log identifies slow compilations by filename.
@@ -259,10 +271,6 @@ Direct SQL and COPY binding call `std::tie()`, so separate arguments also instan
 With libstdc++ 13–16, the affected combinations exceed Clang's default nesting limit in a fold expression when instantiating the 257-element `std::tuple` alone.
 Clang 21 raised the default limit from 256 to 2048. To reproduce the old limit on newer Clang versions, compile with `-fbracket-depth=256`.
 Remove the workaround once the minimum supported Clang version reaches 21.
-
-The [parameter test](../test/integration/parameter.cpp) checks ordinary and prepared SQL with a nullable pair and embedded binary zeros.
-It verifies that a wide binding checks capacity before conversion and preserves the previous values and argument order on retry.
-The [COPY stream test](../test/integration/copy_stream.cpp) checks the same mixed-width row with both writers after a conversion failure.
 
 ### Single-column parameters that own their text
 
@@ -284,9 +292,6 @@ The adapter for `as_array()` borrows the existing literal through the call.
 Pass each scalar's temporary traits object to `internal::serialize_array_element()` by const reference so overload resolution matches `internal::has_element`.
 Keep construction and serialization in one full-expression. A separate local declaration can destroy an implicit conversion temporary before `element<0>()` reads it.
 
-The [chrono](../test/unit/parameter_traits_chrono.cpp) and [array](../test/unit/parameter_traits_array.cpp) unit tests check ownership after copying and moving, type metadata and escaping.
-The [chrono integration test](../test/integration/chrono_types.cpp) round-trips nullable timestamp arrays and checks that a failed conversion leaves the COPY writer ready for the next row.
-
 ### Aggregate member counting
 
 [Aggregate decomposition](../include/tao/pq/internal/aggregate.hpp) uses a structured binding pack when the compiler and language mode support it.
@@ -298,9 +303,6 @@ Some members, including mutable references, require a value. In that case, try c
 Parenthesized aggregate initialization prevents brace elision and can identify the count directly, including for a single large array between references.
 Otherwise, find the full initializer count and measure how many positions each `{}` consumes. A required trailing member can make only one initializer count valid, so failed probes cannot discard all shorter or longer counts.
 This last search can increase compilation time for aggregates combining multiple large arrays with required references.
-
-The [aggregate parameter test](../test/unit/parameter_traits_aggregate.cpp) checks member counting, unsupported result types and the 99-member boundary.
-The [text input test](../test/integration/text_input.cpp) exercises bounded array members through SQL, dynamic binding and COPY.
 
 ### Pair and tuple parameters
 
