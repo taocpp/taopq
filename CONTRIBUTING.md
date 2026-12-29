@@ -1,7 +1,8 @@
 # Contributing to taoPQ
 
-Contributions are welcome, big or small. A bug report, a question about
-the documentation or a partial fix can all help improve taoPQ.
+Everyone is welcome here, whatever your background or level of experience.
+We appreciate contributions of any size,
+whether it's a bug report, a question about the documentation or a partial fix.
 
 [Open an issue](https://github.com/taocpp/taopq/issues),
 [start a discussion](https://github.com/taocpp/taopq/discussions)
