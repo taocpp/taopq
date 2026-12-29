@@ -130,11 +130,12 @@ See [reference conventions](#reading-the-reference) for notation, constraints an
 
 | Purpose | Public names |
 |---|---|
-| Inspect a command | [`result`, `result_status`, `status`, `command_tag`](Result.md#non-query-results) |
+| Inspect a command | [`result`, `result_status`, `status`](Result.md#result-status) · [`command_tag`](Result.md#non-query-results) |
 | Count changes | [`has_rows_affected`, `rows_affected`](Result.md#non-query-results) |
 | Check expectations | [`expect_rows`, `expect_columns`, `expect_rows_affected`](Result.md#explicit-result-assertions) |
 | Inspect rows | [`size`, `empty`, `columns`, `name`, `index`, `get`, `is_null`](Result.md#basics) |
-| Convert a result | [`as`, `optional`](Result.md#expected-rows-and-columns) · [`iter`](Result.md#typed-iteration) |
+| Select a row | [`at`, `operator[]`](Result.md#row-access) |
+| Convert a result | [`as`, `optional`, `pair`, `tuple`](Result.md#expected-rows-and-columns) · [`iter`](Result.md#typed-iteration) |
 | Collect rows | [`as_container`, `vector`, `map`](Result.md#container-conversions) |
 | Iterate | [`begin`, `end`, `cbegin`, `cend`, `rbegin`, `rend`, `crbegin`, `crend`](Result.md#row-and-field-iterators) |
 | Inspect metadata | [`parameters`, `parameter_type`](Result.md#prepared-statement-parameters) · [`type`, `type_modifier`, `table`, `table_column`](Result.md#column-metadata) |
@@ -147,7 +148,8 @@ See [reference conventions](#reading-the-reference) for notation, constraints an
 | Purpose | Public names |
 |---|---|
 | Select columns | [`row`, `at`, `operator[]`, `slice`](Result.md#field-access) |
-| Read a field | [`field`, `view`, `get`, `is_null`](Result.md#fields) |
+| Inspect a field | [`field`, `name`, `index`, `size`](Result.md#fields) |
+| Read a field | [`view`, `get`, `is_null`](Result.md#fields) |
 | Convert a row | [`as`, `optional`, `pair`, `tuple`](Result.md#row-data-conversion) |
 | Handle SQL NULL | [`null`, `null_t`](Parameter-Type-Conversion.md#null), [NULL comparisons](Result.md#fields) |
 
@@ -269,6 +271,7 @@ See [reference conventions](#reading-the-reference) for notation, constraints an
 |---|---|
 | Receive notices | [`notice`, `notice_handler`, `set_notice_handler`, `reset_notice_handler`, `take_notice_exception`](Notifications.md#server-notices-and-warnings) |
 | Exchange messages | [`notification`, `channel`, `payload`, `listen`, `unlisten`, `notify`](Notifications.md#notification-framework) |
+| Access libpq | [`notification::underlying_raw_ptr`](Notifications.md#notification-framework) |
 | Handle notifications | [`notification_handler`, `set_notification_handler`, `reset_notification_handler`](Notifications.md#handling-messages) |
 | Dispatch messages | [`dispatch_notifications`, `read_and_dispatch_notifications`, `take_notification_exception`](Notifications.md#asynchronous-notifications) |
 

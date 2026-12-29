@@ -86,17 +86,33 @@ If you use these callbacks for tracing or counting outstanding operations, handl
 
 ## Connection Events
 
+All callbacks on `log->connection` return `void` and take a `const tao::pq::connection&` first. The callback tables below list the remaining arguments in order.
+
+### Waiting for results
+
+| Callback | Additional arguments |
+|---|---|
+| `get_result.before` | `std::chrono::steady_clock::time_point end` |
+| `get_result.result` | Borrowed `const PGresult*`, possibly null |
+| `wait` | `bool wait_for_write`, `std::chrono::steady_clock::time_point end` |
+| `poll.before` | `int socket`, `bool wait_for_write`, `int timeout_ms` |
+| `poll.result` | `int socket`, `tao::pq::poll::status status` |
+
+A single `wait` event can be followed by several calls to the [poll callback](Callbacks.md#customizable-poll-callback). Each call waits for input and, when `wait_for_write` is true, also for writable space.
+
 `get_result.before` and `wait` receive the effective deadline for a finite wait and the operation start time for an unlimited wait.
-If the absolute deadline expires during a submission's `before` callback, taoPQ skips the native send and its `result` callback.
 `poll.before` reports an unlimited interval as `-1`. A finite timeout can produce a zero interval if the deadline has already passed.
 
-`poll.before` receives the next polling interval in milliseconds at callback entry. After the callback returns, taoPQ recalculates the interval from the original deadline before polling. Each retry uses that same deadline.
+`poll.before` receives the next polling interval in milliseconds at callback entry. If the absolute deadline expires during `poll.before`, taoPQ skips polling and `poll.result` and raises `timeout_reached`. Otherwise, taoPQ recalculates the interval from the original deadline before polling. Each retry uses that same deadline.
 
 `log->connection.is_busy.before` receives the connection just before each `PQisBusy` call, including checks while waiting for a query result. `is_busy.result` receives the connection and the raw integer returned by libpq. Zero means the next native result retrieval would not block. See [Checking Status](Session.md#checking-status) for the distinction between readiness and a pending result.
 
-The following `.before` callbacks on `log->connection` run just before the corresponding libpq call. Each receives a `const tao::pq::connection&` first.
+### Native operations
+
+The following `.before` callbacks run just before the corresponding libpq call.
 The matching `.result` callback receives the connection and the integer returned by libpq, including a zero on failure.
 Neither callback runs if the initial checks reject the operation.
+If the absolute deadline expires during a submission's `.before` callback, taoPQ skips the native send and its `.result` callback.
 
 | Operation | libpq call | Additional arguments |
 | --- | --- | --- |
@@ -106,12 +122,15 @@ Neither callback runs if the initial checks reject the operation.
 | `cancel` | `PQcancelBlocking` during COPY cleanup | None |
 | `send_flush_request` | `PQsendFlushRequest` | None |
 | `enter_pipeline_mode` | `PQenterPipelineMode` | None |
+| `pipeline_sync` | `PQpipelineSync` | None |
+| `exit_pipeline_mode` | `PQexitPipelineMode` | None |
 | `set_single_row_mode` | `PQsetSingleRowMode` | None |
 | `set_chunk_mode` | `PQsetChunkedRowsMode` | Requested row count as `int` |
 
 Public `cancel_handle::cancel()` does not invoke the connection's cancellation callbacks from the dispatching thread.
 
 A successful `send_flush_request.result` means libpq queued a [server flush request](Pipeline.md#pipeline-flush-requests). There is no corresponding result or synchronization marker.
+A successful `pipeline_sync.result` means libpq queued a synchronization request. You still need to [consume the marker](Pipeline.md#consuming-synchronization-markers).
 Repeated manual entry or exit that has no effect, conflicting ownership changes and premature [sync consumption](Pipeline.md#consuming-synchronization-markers) produce no native-operation log events.
 
 When a pending response prevents query submission, prepared statement management or pipeline entry, taoPQ rejects the operation before invoking the corresponding libpq logging callbacks.
@@ -131,7 +150,20 @@ Leave [borrowed statement storage](Statement.md#statement-types) unchanged, even
 
 **Redact parameter data before logging.** Text logs can include complete strings and binary values encoded as hexadecimal.
 
-The `send_query.before` and `send_query_prepared.before` callbacks receive parameter buffers that are valid only during the callback. Check `values[i]` first. A null pointer represents SQL `NULL` regardless of format.
+After the connection, `send_query.before` and `send_query_prepared.before` receive these arguments in order. **Prepared queries omit the type array** so `values` follows `n_params` directly.
+
+| Argument | Meaning |
+|---|---|
+| `const char* statement` | SQL text or prepared statement name |
+| `int n_params` | Parameter count |
+| `const Oid types[]` | Parameter type OIDs for `send_query.before` only |
+| `const char* const values[]` | Parameter buffers |
+| `const int lengths[]` | Byte lengths for formats that use them |
+| `const int formats[]` | Format codes |
+
+Both `.result` callbacks receive the connection and the `int` returned by `PQsendQueryParams` or `PQsendQueryPrepared`. Zero indicates submission failure. Read the server response separately.
+
+The parameter buffers are valid only during the `.before` callback. Check `values[i]` first. A null pointer represents SQL `NULL` regardless of format.
 You must keep [parameter lists supplied to the statement](Statement.md#dynamic-parameters) alive and unchanged. Resetting a list can invalidate buffers that libpq still needs.
 
 For a non-null value, `formats[i] == 0` indicates a zero-terminated text string. Ignore `lengths[i]` in this case.

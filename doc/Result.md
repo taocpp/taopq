@@ -39,7 +39,7 @@ Choose by the number of rows you expect. Use [`result_traits`](Result-Type-Conve
 | Look up a column | [`name(i)`, `index(name)`](#basics) |
 | Borrow rows | [`at(i)`, `operator[](i)`](#row-access) or [`begin()`, `end()`](#row-and-field-iterators) |
 | Test for NULL or borrow text | [`is_null(i, j)`, `get(i, j)`](#basics) |
-| Check completion | [`status()`, `command_tag()`, `has_rows_affected()`, `rows_affected()`](#non-query-results) |
+| Check completion | [`status()`](#result-status) · [`command_tag()`, `has_rows_affected()`, `rows_affected()`](#non-query-results) |
 | Assert counts | [`expect_rows(n)`, `expect_columns(n)`, `expect_rows_affected(n)`](#explicit-result-assertions) return `void` on success |
 
 ### Metadata and native access
@@ -226,6 +226,30 @@ Copies of a result share the underlying `PGresult`. Rows, fields and iterators r
 Keep that object alive and [unchanged](#copying-moving-and-assigning-results) even if another result shares its storage.
 The compiler cannot detect all lifetime errors, such as returning a view into a local result from a function.
 
+## Result Status
+
+Use `status()` to distinguish a completed command from a batch of streamed rows or a pipeline marker.
+
+```c++
+auto tao::pq::result::status() const noexcept
+   -> tao::pq::result_status;
+```
+
+| `result_status` returned by `status()` | Meaning |
+|---|---|
+| `command_ok` | A command succeeded without returning rows. This includes a successful prepared statement description. |
+| `tuples_ok` | A query completed, possibly with zero rows. In [streaming mode](Transaction.md#streaming-query-results), this is the final empty result. |
+| `single_tuple` | One streamed row. Keep reading. |
+| `tuples_chunk` | A batch of streamed rows. Keep reading even after a short batch. |
+| `pipeline_sync` | Reading this result consumed a [synchronization marker](Pipeline.md#consuming-synchronization-markers). |
+| `pipeline_aborted` | PostgreSQL skipped this command after an earlier failure. Continue through the next synchronization marker. |
+
+The enum also names six native statuses that never reach `result::status()`.
+
+- `empty_query` throws `tao::pq::error`.
+- `bad_response`, `nonfatal_error` and `fatal_error` raise [exceptions](Error-Handling.md#sql-errors). Catch the exception when executing the command or reading its result.
+- `copy_in` and `copy_out` start a [COPY transfer](Bulk-Transfer.md). Use a COPY writer or reader to handle the data.
+
 ## Non-Query Results
 
 For both queries and other commands, `command_tag()` copies PostgreSQL's command completion tag into an owning `std::string`. It is safe to call on a temporary result.
@@ -233,8 +257,6 @@ For example, an update can return `"UPDATE 3"` as its tag, `result_status::comma
 Check `has_rows_affected()` before requesting the count if the command might omit it. Without a count, `rows_affected()` throws `std::logic_error`.
 
 ```c++
-auto tao::pq::result::status() const noexcept
-   -> tao::pq::result_status;
 auto tao::pq::result::command_tag() const -> std::string;
 bool tao::pq::result::has_rows_affected() const noexcept;
 auto tao::pq::result::rows_affected() const -> std::size_t;

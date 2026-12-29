@@ -187,6 +187,22 @@ After a transport failure, use the exception's `what()` message. The exception o
 
 Configure how libpq formats future SQL errors and [server notices](Notifications.md#server-notices-and-warnings) on this connection.
 
+These simplified `tao::pq::connection` signatures use `pq` for `tao::pq`.
+
+```c++
+auto error_verbosity() const noexcept -> pq::error_verbosity;
+void set_error_verbosity( pq::error_verbosity value );
+void reset_error_verbosity() noexcept;
+
+auto error_context_visibility() const noexcept
+   -> pq::error_context_visibility;
+void set_error_context_visibility(
+   pq::error_context_visibility value );
+void reset_error_context_visibility() noexcept;
+```
+
+For example, include detailed diagnostics and show available context even for notices.
+
 ```c++
 connection->set_error_verbosity(
    tao::pq::error_verbosity::verbose );
