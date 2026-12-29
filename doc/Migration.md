@@ -35,6 +35,7 @@ New features include [nonblocking operations](Event-Loop.md), [cancellation](Can
 | [Statement names passed as strings](#prepared-statement-names) | Plain strings run as SQL. Use a prepared identifier. |
 | [`deallocate()` on a missing name](#deallocating-a-missing-statement) | The call succeeds if the name is valid but absent. |
 | [Factory calls with `{}`](#factories-and-borrowed-arguments) | An empty argument can select an expired connection deadline. |
+| [Views into `error_message()`](#saving-connection-errors) | Keep the returned string alive. A view into the temporary dangles. |
 | [Saved `tr->connection()` references](#retaining-a-connection) | A retained owner can keep a pool checkout occupied. |
 | [Reused parameter lists](#dynamic-parameter-lists) | Bind again after changing the original values. |
 | [Default-constructed views](#empty-values-and-sql-null) | Empty text and bytes are distinct from SQL NULL. |
