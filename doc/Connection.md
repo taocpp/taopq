@@ -544,6 +544,7 @@ For a connection opened directly with `connection::create()`, the call has no ef
 
 Use one thread at a time for each connection. This includes status and metadata queries, callback configuration and access through the native pointer.
 You can transfer a connection between threads after synchronizing the handoff. A copied `std::shared_ptr` extends the lifetime of the same connection. It provides no synchronization for database operations.
+[Callback guards](Callbacks.md#callback-reentrancy) detect recursive use within a call. They do not synchronize threads.
 
 > [!WARNING]
 > Serialize the entire operation, including the interval between `send()` and the final `get_result()`.
@@ -552,12 +553,12 @@ You can transfer a connection between threads after synchronizing the handoff. A
 | Object | Access rule |
 |---|---|
 | Independent connections | Different threads can execute commands concurrently. |
+| [Completed result and its views](Result.md#reading-results-across-threads) | Threads can read the same data concurrently. Keep the result behind each view alive and unchanged. |
 | Transaction, savepoint, pipeline, COPY reader or writer, large object | Share the underlying connection's exclusive access requirement. |
 | [Connection pool](Connection-Pool.md#thread-safety) | Concurrent checkouts and returns are supported. Each checkout still needs exclusive access. |
 | [Cancellation handle](Cancellation.md#query-cancellation) | Create it while you have exclusive access to the connection. Another thread can dispatch it while the database thread waits. |
 | Connection or cancellation attempt | Synchronize transfers between threads and access each attempt from one thread at a time. |
 
-[Callback guards](Callbacks.md#callback-reentrancy) detect recursive use within a call. They do not synchronize threads.
 For concurrent commands use separate connections, as required by [libpq](https://www.postgresql.org/docs/17/libpq-threading.html). Protect any mutable state shared by their callbacks.
 
 ## Timeouts

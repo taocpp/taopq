@@ -3,16 +3,34 @@
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
 A connection owns a PostgreSQL session. A transaction determines who can issue commands. A result owns data that the application can read after the session closes.
-Track those lifetimes separately when passing objects between functions.
 
-[Ownership](#what-must-stay-alive) · [Completion](#what-a-return-value-establishes) · [Abandonment](#blocking-and-abandonment) · [Failure](#exceptions-and-external-effects) · [Threads](#callbacks-and-threads)
+[Command access](#who-can-issue-commands) · [Ownership](#what-must-stay-alive) · [Completion](#what-a-return-value-establishes) · [Abandonment](#blocking-and-abandonment) · [Failure](#exceptions-and-external-effects) · [Threads](#callbacks-and-threads)
+
+## Who can issue commands
+
+When transactions are nested, issue commands through the [innermost transaction](Transaction.md#transaction-ordering).
+Start with an idle connection and follow how command access changes.
+
+```c++
+const auto parent = connection->transaction();
+const auto child = parent->subtransaction();  // Child is current.
+const auto rows = child->execute( "SELECT 42" );
+child->commit();                              // Parent is current.
+parent->rollback();                           // Connection is idle.
+const auto answer = rows.as< int >();         // Still 42.
+```
+
+The parent stays alive while the child is current. Releasing the savepoint restores the parent's command access.
+Any writes made in the savepoint would still be undone by the parent's rollback. The result remains readable because it owns its data.
+
+When combining operations, ask what keeps each object alive, what invalidates its views, who can act next and what PostgreSQL has confirmed.
 
 ## What must stay alive
 
 | Value you retain | What it keeps alive | When to stop using it |
 |---|---|---|
 | [Connection pointer](Connection.md#closing-a-connection) | The same connection object or pool checkout | A closed session cannot run commands. Release all checkout owners before expecting reuse. |
-| [Transaction or pipeline](Transaction.md#transaction-ordering) | Its connection and, while needed, the parent | A child takes command access until it finishes. A finished handle cannot run new commands. |
+| [Transaction](Transaction.md#transaction-ordering) or [pipeline](Pipeline.md#pipeline-ownership) | Its connection and any parent until it finishes | A finished handle cannot issue commands or retain a checkout. A [saved connection pointer](Connection-Pool.md#ownership-and-return) still retains it. |
 | [Prepared identifier](Statement.md#prepared-statements) | A statement name | Execution needs a matching statement on the selected session. Reset or deallocation can remove it. |
 | [Dynamic parameter list](Statement.md#copying-and-combining-lists) | A snapshot of encoded arguments | Rebinding changes that list. Copies keep the old bindings. Follow the [custom trait rules](Parameter-Type-Conversion.md#return-values-and-lifetimes) for retained references. |
 | [Query result](Result.md#copying-moving-and-assigning-results) | Shared result data independent of the connection | A row, field, slice or iterator still refers to the particular C++ result that produced it. Keep that object unchanged. |
@@ -24,6 +42,14 @@ For example, `vector<std::string_view>()` owns the vector and its views but stil
 Choose `vector<std::string>()` to take the text away. Check the same distinction for [aggregates and user conversions](Result-Type-Conversion.md#self-contained-and-borrowed-results).
 
 ## What a return value establishes
+
+### Statements and transactions
+
+| Observation | Meaning | Remaining work |
+|---|---|---|
+| [`execute()`](Transaction.md#statement-execution) returns | The statement succeeded. | Finish any explicit transaction. A later conversion failure cannot undo an autocommit write. |
+| [A savepoint is released](Transaction.md#releasing-a-savepoint) | Its changes belong to the parent. | Finish the enclosing transaction. |
+| [A top-level database transaction commits](Transaction.md#top-level-commit-outcomes) | PostgreSQL confirmed the commit. | Preserve that outcome even if subsequent cleanup closes the connection. |
 
 ### Submission and pending work
 
@@ -55,14 +81,15 @@ A synchronous operation can wait for socket readiness. The [relative timeout](Ti
 Use a [shared deadline](Timeouts.md#one-deadline-for-a-request) across operations. Neither setting preempts application code.
 [Large objects](Large-Object.md) use blocking native operations outside these waits.
 
-For nonblocking work, keep the owner and drive the [next pending step](Event-Loop.md#polling-an-attempt).
+For nonblocking work, keep the owner and [poll the attempt](Event-Loop.md#polling-an-attempt) or [drive the query](Event-Loop.md#driving-a-query).
 The application controls scheduling, deadlines and abandonment. Callbacks and conversions still run synchronously.
 A synchronous transaction destructor can wait for rollback. Abandoning a transaction created with `transaction_start()` or `subtransaction_start()` closes its session.
 See [transaction destruction](Transaction.md#transaction-destruction) for mixed cases and [COPY abandonment](Nonblocking-COPY.md#copy-ownership-and-recovery) for unfinished transfers.
 
 ## Exceptions and external effects
 
-A failure before submission can leave the database untouched. A conversion can throw after a successful write.
+If parameter conversion fails before submission, the statement never reaches PostgreSQL.
+If [result conversion fails](Error-Handling.md#conversion-and-statement-failures), the statement has already run. Inspect the retained result before considering another write.
 Loss of confirmation during commit can leave the outcome unknown. Conversely, cleanup can close the connection after PostgreSQL has confirmed success.
 Use the [recovery table](Error-Handling.md#recovery) to decide what to do with the owner, session and application data independently.
 
@@ -70,6 +97,7 @@ Use the [recovery table](Error-Handling.md#recovery) to decide what to do with t
 
 An owner keeps an object alive. It does not serialize access.
 [Coordinate the entire command](Connection.md#thread-safety) across threads, including reads and cleanup. Use separate sessions for concurrent commands.
+Threads can [read a completed result](Result.md#reading-results-across-threads) independently of the connection.
 Within a call, [reentrancy rules](Callbacks.md#callback-reentrancy) restrict operations on the observed connection.
 [Callback failures](Error-Handling.md#application-exceptions) propagate, are saved for retrieval or are suppressed according to the callback's role.
 

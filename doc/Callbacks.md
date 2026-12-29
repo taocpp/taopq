@@ -2,10 +2,57 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
-A connection invokes user code on the calling thread. [Serialize access](Connection.md#thread-safety) even when callbacks prevent recursive calls.
-For callback failure handling, see [application exceptions](Error-Handling.md#application-exceptions).
+A connection invokes user code on the calling thread. [Serialize access across threads](Connection.md#thread-safety) even when taoPQ checks for recursive calls.
 
-[Keep a callback](#callback-getter-ownership) · [Check reentrancy](#callback-reentrancy) · [Manage lifetimes](#lifetime-during-calls) · [Replace the poller](#customizable-poll-callback)
+[Allowed operations](#callback-reentrancy) · [Lifetimes](#lifetime-during-calls) · [Failures](#callback-failures) · [Keep a callback](#callback-getter-ownership) · [Replace the poller](#customizable-poll-callback)
+
+## Callback reentrancy
+
+While a logging, polling, notice or notification callback runs, use another connection for independent database work.
+The following rules apply to the **same connection**, including its transactions, pipelines, COPY transfers and large objects.
+They also apply during parameter conversion for a statement or COPY write and to the connection supplied to a pool lifecycle logger.
+
+| Rule | Examples |
+|---|---|
+| Permitted | Inspect status, metadata or the socket. Change timeouts, replace notice or notification handlers, retrieve saved exceptions or mark a checkout for discard. |
+| Rejected with `std::logic_error` | Send commands, retrieve results, start or finish transactions, change result or pipeline modes, transfer data through COPY or large objects, process input or dispatch notifications. |
+| Caller precondition | [Keep active objects alive](#lifetime-during-calls). Leave the [connection logger](Logging.md#logging) unchanged throughout a call. Violating these rules can cause undefined behavior. |
+
+**Why is `is_busy()` restricted?** It can process buffered input.
+The guard rejects it along with `close()`, `try_get_result()`, `try_flush()`, `quote_identifier()` and `make_cancel_handle()`.
+You can still dispatch a previously created [cancellation handle](Cancellation.md#query-cancellation).
+
+The guard remains active if a callback on a second connection calls back into the first.
+Direct calls through [the native pointer](Session.md#underlying-connection-pointer) bypass these checks.
+
+Pool initialization can run SQL on the new connection. You can also replace the [pool logger](Connection-Pool.md#pool-wide-logging) from a callback.
+See [pool callback ownership](Connection-Pool.md#callback-ownership).
+
+## Lifetime during calls
+
+You must keep connections, transactions, pipelines, COPY readers and writers, and large objects alive until each call on them returns or unwinds.
+This includes callbacks, parameter conversions and operations through another object, such as calling `connection->pipeline_sync()` on a managed pipeline.
+Destroying an object during a call on it can cause undefined behavior.
+
+You may release a shared pointer if another owner keeps the object alive. For example, if a notification handler can erase a connection from a registry of shared pointers, copy the pointer before dispatch.
+
+```c++
+const auto listener = connections.at( id );
+listener->read_and_dispatch_notifications();
+```
+
+During a callback, do not release the last owner of a separate active object on the same connection. If its destructor would have to roll back, exit pipeline mode or finish COPY, taoPQ closes the connection.
+
+Keep [borrowed statement data](Statement.md#statement-types) and [input parameter lists](Statement.md#dynamic-parameters) alive and unchanged, including during callbacks.
+Move, replace or destroy an [attempt](Event-Loop.md#attempt-lifetime) only between calls, after any callbacks have returned.
+Move or replace a [nonblocking COPY handle](Nonblocking-COPY.md#copy-ownership-and-recovery) only between calls, after any callbacks and conversions of borrowed rows or fields have returned.
+
+## Callback failures
+
+A rejected operation sends no command. Whether the outer call continues depends on the [callback's exception policy](Error-Handling.md#application-exceptions).
+For example, calling `tr->rollback()` inside `send_query.before` throws before rollback can run. If the logger lets the exception escape, taoPQ suppresses it and submits the statement in the original transaction.
+
+Explicit notification delivery propagates handler exceptions. During automatic delivery, retrieve the first saved failure with `take_notification_exception()`. For notices use `take_notice_exception()`.
 
 ## Callback getter ownership
 
@@ -35,45 +82,6 @@ Invoking a notice or notification snapshot updates the same callable state as de
 Keep the connection or pool alive while using a polling reference. For a pooled connection, keep the checkout alive.
 Replacement or reset can invalidate pointers obtained from `std::function::target<T>()`. Obtain a fresh pointer before inspecting the new target.
 See [pool callback ownership](Connection-Pool.md#callback-ownership) for checkout and return.
-
-## Callback reentrancy
-
-While taoPQ invokes a logging, polling, notice or notification callback, a protocol operation on the **same connection** throws `std::logic_error`.
-This also applies during parameter conversion for a statement or COPY write and to the connection supplied to a pool lifecycle logger.
-The restriction follows the connection through its transactions, pipelines, COPY transfers and large objects.
-
-* You can inspect status, metadata and the socket, change timeouts, replace notice or notification handlers, retrieve saved exceptions and mark a checkout for discard.
-* You cannot send commands, retrieve results, finish or start a transaction, change result or pipeline modes, perform COPY or large object transfers, or process input or notifications.
-  This includes `close()`, `try_get_result()`, `is_busy()`, `try_flush()`, `quote_identifier()` and `make_cancel_handle()`. You can still dispatch a previously created [cancellation handle](Cancellation.md#query-cancellation).
-* Use another connection for independent database work. The guard applies even when a callback on that second connection calls back into the first.
-  Pool initialization can still run SQL on the new connection. Follow the [pool callback ownership rules](Connection-Pool.md#callback-ownership).
-
-A rejected operation sends no command. The [callback's exception policy](Error-Handling.md) still applies.
-For example, calling `tr->rollback()` inside `send_query.before` throws before rollback can run. If the logger lets the exception escape, taoPQ suppresses it and submits the statement in the original transaction.
-
-These checks do not synchronize threads. Direct calls through [the native pointer](Session.md#underlying-connection-pointer) bypass them.
-
-You must not install, replace or reset the [connection logger](Logging.md#logging) during a call. taoPQ does not check this precondition.
-You may replace the [pool logger](Connection-Pool.md#pool-wide-logging) from a callback.
-
-## Lifetime during calls
-
-You must keep connections, transactions, pipelines, COPY readers and writers, and large objects alive until each call on them returns or unwinds.
-This includes callbacks, parameter conversions and operations through another object, such as calling `connection->pipeline_sync()` on a managed pipeline.
-Destroying an object during a call on it can cause undefined behavior.
-
-You may release a shared pointer if another owner keeps the object alive. For example, if a notification handler can erase a connection from a registry of shared pointers, copy the pointer before dispatch.
-
-```c++
-const auto listener = connections.at( id );
-listener->read_and_dispatch_notifications();
-```
-
-During a callback, do not release the last owner of a separate active object on the same connection. If its destructor would have to roll back, exit pipeline mode or finish COPY, taoPQ closes the connection.
-
-Keep [borrowed statement data](Statement.md#statement-types) and [input parameter lists](Statement.md#dynamic-parameters) alive and unchanged, including during callbacks.
-Move, replace or destroy an [attempt](Event-Loop.md#attempt-lifetime) only between calls, after any callbacks have returned.
-Move or replace a [nonblocking COPY handle](Nonblocking-COPY.md#copy-ownership-and-recovery) only between calls, after any callbacks and conversions of borrowed rows or fields have returned.
 
 ## Customizable `poll()`-callback
 

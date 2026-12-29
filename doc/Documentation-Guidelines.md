@@ -44,9 +44,19 @@ See [Checking documentation](Development.md#checking-documentation) for register
 - **Guides** lead with the task and a short working example where practical.
 - **Reference pages** lead with the purpose of the API. On longer pages,
   follow it with a compact, linked [overview of operations](#reference-layout).
-- **Mixed chapters** serve both readers following a task and readers looking
-  up an operation. Link to the common tasks and the reference near the top.
-  Structure each part as you would a standalone guide or reference page.
+- **Mixed chapters** can explain a concept, show a procedure and document
+  an API. Link to each part near the top and make it usable on its own.
+
+### Concepts
+
+- Start with the rule that helps readers predict behavior. Explain the
+  ordinary case before exceptions and distinguish ideas that are easy
+  to confuse, such as ownership and permission to issue commands.
+- Use a short example, comparison or diagram when it clarifies a
+  relationship or state change. Explain the consequences for callers
+  and link to procedures and detailed contracts.
+- Check a combination of operations. Can readers tell what stays alive
+  and valid, who can act next, what has completed and how to recover?
 
 ### Onboarding
 

@@ -2,7 +2,11 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
-Choose a handler by the failure you can address. Before retrying, establish what PostgreSQL confirmed and whether the connection is still usable.
+Choose a handler by the failure you can address. Before retrying, answer three questions separately.
+
+1. **Can I reuse the connection?** Check for closure and [unfinished work](#recovery).
+2. **Can I continue the transaction?** A [statement error](#conversion-and-statement-failures) can require rollback even when the connection stays open.
+3. **Did the operation take effect?** A conversion can fail after a successful write. A lost response can leave the [commit outcome](#transaction-outcomes) unknown.
 
 [Catch an exception](#choosing-an-exception-handler) · [Read diagnostics](#structured-diagnostics) · [Recover](#recovery) · [Check a commit](#transaction-outcomes) · [Decide whether to retry](#retry-decisions)
 
@@ -394,11 +398,11 @@ The [condition list](SQLSTATE.md#conditions) includes the specializations for SQ
 
 [Statements](#conversion-and-statement-failures) · [Commit](#transaction-outcomes) · [Timeouts](#timeouts-and-interrupted-waits) · [Examples](#recovery-examples) · [Retries](#retry-decisions)
 
-After an exception, answer three questions separately.
+If taoPQ closed the connection, obtain another one. Otherwise finish any outstanding response or transfer.
+[Connection status](Session.md#checking-status) alone cannot establish that the connection is ready for new work.
+If the transaction is in `transaction_status::error`, roll back the current savepoint or transaction before continuing.
 
-1. **Can I reuse the connection?** If taoPQ closed it, obtain another one. Otherwise finish any outstanding response or transfer. [Connection status](Session.md#checking-status) alone cannot establish that the connection is ready for new work.
-2. **Can I continue the transaction?** A server error can leave the connection open with the database transaction in `transaction_status::error`. Roll back the current savepoint or the transaction before continuing.
-3. **Did the operation take effect?** A conversion can fail after a write succeeds. A confirmed commit stands even if cleanup closes the connection. Losing the response to an autocommit write can leave the outcome unknown.
+A confirmed commit stands even if cleanup closes the connection. Losing the response to an autocommit write can leave the outcome unknown.
 
 **If you see `in_failed_sql_transaction` (`25P02`), look for the first error in the transaction.**
 PostgreSQL has rejected a later command because the transaction is already aborted.
@@ -419,7 +423,8 @@ The recovery tables assume an ordinary SQL error with a complete response and su
 
 | Failure | State and next step |
 |---|---|
-| Rejected top-level commit or `commit_rolled_back` | The transaction has ended without committing. Handle the rejection or earlier SQL error. No further rollback is needed. |
+| [Pending results or an expired deadline prevent submission](Transaction.md#before-submission) | The transaction remains active. Clear or extend an expired deadline and finish any pending reads before committing or rolling back. |
+| PostgreSQL definitively rejects a top-level `COMMIT` or confirms rollback (`commit_rolled_back`) | The transaction has ended without committing. Handle the rejection or earlier SQL error. No further rollback is needed. |
 | [`transaction_outcome_unknown`](#taopqtransaction_outcome_unknown) | The connection is closed. Reconcile the operation on a new connection before deciding whether to repeat it. |
 
 ### Timeouts and interrupted waits

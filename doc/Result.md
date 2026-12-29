@@ -318,6 +318,14 @@ current = connection->execute( "SELECT $1", "Grace" );
 Copying a view does not extend the lifetime of the data. Use `std::swap` to exchange two row views without throwing.
 To add behavior, store a view as a member.
 
+### Reading results across threads
+
+After a synchronized handoff, several threads can read a completed result concurrently, even while another thread uses the connection.
+Keep each result alive and unchanged while anyone reads it or uses its views. When passing a copy to a worker, take views from the worker's copy.
+
+Copies share the same [native result](#native-result-access). Follow [libpq's threading rules➚](https://www.postgresql.org/docs/17/libpq-threading.html) and exclude all other access to that data during native mutation.
+Synchronize any mutable state shared by custom conversions.
+
 ### Native result access
 
 `underlying_raw_ptr()` borrows the native result from an lvalue. A const result gives read-only access.
