@@ -53,7 +53,8 @@ See [Checking documentation](Development.md#checking-documentation) for register
 - Design for developers on desktops and laptops. Review the rendered page
   on a typical 14-inch laptop, both full screen and beside an editor.
   Check that readers can find an operation, compare table entries and
-  read examples and expanded declarations in both layouts.
+  read examples and expanded declarations in both layouts. Check that the
+  page outline and section links work with the sidebar open and closed.
 - Keep reference lookup practical on tablets. Support phones where practical
   without compromising laptop or desktop readability. On narrow screens,
   let wide tables and code blocks scroll horizontally when wrapping would
@@ -154,8 +155,12 @@ exceptions explicitly. Preserve scope in summaries and examples.
   without comparing declarations.
 - Group the exact declarations in a clearly named subsection or expandable
   block. Keep requirements, ownership, lifetimes and consequential failures
-  visible when the block is closed. Link to a visible heading and name the
-  operations in the summary so readers can find them by searching.
+  visible when the block is closed. Link to a visible heading.
+- For expandable declarations, show the common call and its result in the
+  summary, as in `result.vector<T>() → std::vector<T>`. Include the receiver
+  and arguments for member calls. Name the operations so readers can find
+  them by searching. Group calls only when the same result applies. Explain
+  this shorthand once per page and keep exact declarations inside the block.
 - Where a declaration exposes internal machinery, identify and define any
   exposition-only notation used in its place. Explain precise constraints
   and overload selection in plain language. Link to public concepts and
