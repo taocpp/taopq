@@ -29,6 +29,7 @@
 #include <vector>
 
 #include <tao/pq.hpp>
+#include <tao/pq/internal/config.hpp>
 
 namespace
 {
@@ -143,16 +144,29 @@ namespace
 
       int queries = 0;
       const auto log = std::make_shared< tao::pq::log >();
-      log->connection.send_query.before = [ & ]( const auto&, const std::string_view sql, const int count, const auto*, const auto* values, const auto&... ) {
+      constexpr auto payload = std::string_view( "it's $1!" ).substr( 0, 7 );
+      log->connection.send_query.before = [ & ]( const auto&, const std::string_view sql, const int count, const Oid* types, const auto* values, const int* lengths, const int* formats ) {
          TEST_ASSERT( sql == "SELECT pg_catalog.pg_notify( $1, $2 )" );
          TEST_ASSERT( count == 2 );
-         TEST_ASSERT( values[ 1 ] != nullptr );
+         TEST_ASSERT( types[ 0 ] == 0 && types[ 1 ] == 0 );
+         TEST_ASSERT( values[ 0 ] && values[ 1 ] );
+         const auto expected = queries == 2 ? payload : std::string_view{};
+         if constexpr( TAOPQ_USE_EXPLICIT_TEXT_LENGTHS ) {
+            TEST_ASSERT( formats[ 0 ] == 0x10000 && formats[ 1 ] == 0x10000 );
+            TEST_ASSERT( lengths[ 0 ] == static_cast< int >( channel.size() ) );
+            TEST_ASSERT( lengths[ 1 ] == static_cast< int >( expected.size() ) );
+         }
+         else {
+            TEST_ASSERT( formats[ 0 ] == 0 && formats[ 1 ] == 0 );
+            TEST_ASSERT( lengths[ 0 ] == 0 && lengths[ 1 ] == 0 );
+            TEST_ASSERT( values[ 0 ] == channel && values[ 1 ] == expected );
+         }
          ++queries;
       };
       c.set_log_handler( log );
       c.notify( channel );
       c.notify( channel, "" );
-      c.notify( channel, "it's $1" );
+      c.notify( channel, payload );
       c.reset_log_handler();
       TEST_ASSERT( queries == 3 );
       TEST_ASSERT( received == std::vector< std::string >{ "", "", "it's $1" } );

@@ -4,6 +4,7 @@
 
 #include <tao/pq/connection.hpp>
 
+#include <cstddef>
 #include <cstdio>
 #include <exception>
 #include <format>
@@ -18,16 +19,59 @@
 
 #include <tao/pq/exception.hpp>
 #include <tao/pq/internal/callback_guard.hpp>
+#include <tao/pq/internal/config.hpp>
+#include <tao/pq/internal/direct_parameter_traits.hpp>
 #include <tao/pq/internal/log.hpp>
+#include <tao/pq/internal/parameter_traits_helper.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
 #include <tao/pq/notice.hpp>
 #include <tao/pq/notification.hpp>
+#include <tao/pq/oid.hpp>
+#include <tao/pq/parameter_traits.hpp>
 
 #include "internal/connection_receive.hpp"
 
 namespace tao::pq
 {
    using events = log::connection_t;
+
+   namespace internal
+   {
+      // Even execute()'s constraints would instantiate the application's string_view traits.
+      struct notification_text
+      {
+         std::string_view value;
+      };
+   }  // namespace internal
+
+#if TAOPQ_USE_EXPLICIT_TEXT_LENGTHS
+   template<>
+   struct parameter_traits< internal::notification_text >
+      : internal::explicit_text_format< internal::explicit_text_parameter<> >
+   {
+      explicit parameter_traits( const internal::notification_text text )
+         : internal::explicit_text_format< internal::explicit_text_parameter<> >( text.value )
+      {}
+   };
+#else
+   template<>
+   struct parameter_traits< internal::notification_text >
+      : internal::owned_text_helper
+   {
+      explicit parameter_traits( const internal::notification_text text )
+      {
+         // notify() has validated the text. libpq still needs a terminator.
+         static_cast< void >( internal::checked_parameter_length( text.value.size() ) );
+         m_text.assign( text.value );
+      }
+
+      template< std::size_t I >
+      [[nodiscard]] static constexpr auto type() noexcept -> oid
+      {
+         return oid::invalid;
+      }
+   };
+#endif
 
    void connection::dispatch_notices( const std::span< const pq::notice > notices ) const noexcept
    {
@@ -119,7 +163,7 @@ namespace tao::pq
 
    void connection::notify_impl( const std::string_view channel, const std::string_view payload )
    {
-      connection::execute( "SELECT pg_catalog.pg_notify( $1, $2 )", channel, payload );
+      connection::execute( "SELECT pg_catalog.pg_notify( $1, $2 )", internal::notification_text{ channel }, internal::notification_text{ payload } );
    }
 
    void connection::dispatch_notifications_impl( const notification_delivery mode )
