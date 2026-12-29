@@ -117,11 +117,25 @@ reading the whole page.
   and expected results. Simplify setup, explain omitted steps and identify
   intentional misuse. Link to tested examples for complex workflows and
   recovery.
-- Limit code blocks to 80 columns per line, including indentation.
-  The checker expands tabs to eight-column stops.
-  Break long calls between arguments and keep shell commands copyable.
-  Label pseudocode blocks `pseudocode`. Reserve `text` for literal output,
-  which is exempt from the limit.
+
+### Formatting code examples
+
+- Follow the [project style](Development.md#formatting) for C++ spacing,
+  braces and indentation. Indent each level by three spaces and align
+  continuation lines consistently.
+- Use blank lines to separate logical steps such as setup, execution and
+  result handling. Use a block with braces on their own lines when it
+  helps readers see where a resource's lifetime ends.
+- Aim for about 60 columns so examples fit beside the manual's sidebar.
+  Break long calls between arguments, SQL between clauses and method
+  chains before the next call. Move long comments above the code.
+  Keep shell commands copyable.
+- Limit lines to 80 columns including indentation. The checker expands
+  tabs to eight-column stops. Label pseudocode blocks `pseudocode`.
+  Reserve `text` for literal output, which is exempt from the limit.
+- Check the rendered example on desktop and narrow screens. Choose line
+  breaks that keep related expressions together even when the browser
+  wraps long lines. Keep linked excerpts in sync with their source files.
 
 ### SQL
 
