@@ -4,6 +4,10 @@
 
 Use [Build and test](Development.md#build-and-test) to configure the database and select a test. These notes describe the purpose and setup of specific tests.
 
+- **Conversion** · [Allocation and binding](#allocation-and-binding) · [Result conversions](#result-conversions) · [COPY](#copy)
+- **Execution** · [Transactions and retries](#transactions-retries-and-prepared-statements) · [Pool lifecycle](#pool-lifecycle) · [Nonblocking I/O](#nonblocking-io-and-pipelines)
+- **Failure paths** · [Cancellation and callbacks](#cancellation-and-callbacks) · [Transport and recovery](#transport-deadlines-and-recovery) · [Diagnostics](#diagnostics)
+
 ## Allocation and binding
 
 The `pool_allocation` integration test injects allocation failures while opening, returning and inspecting real pooled connections. It uses the same dedicated database as the other integration tests.

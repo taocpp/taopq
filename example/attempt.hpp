@@ -41,7 +41,8 @@ namespace
       }
    }
 
-   auto complete( auto&& attempt, const pg_usec_time_t deadline )
+   auto complete( auto&& attempt,
+                  const pg_usec_time_t deadline )
    {
       while( true ) {
          check_deadline( deadline );
@@ -53,7 +54,8 @@ namespace
                return value;
             }
          }
-         // Refresh both the descriptor and the flags after every incomplete poll.
+
+         // Each poll can change the socket and flags.
          wait_for_socket( attempt.interest(), deadline );
       }
    }

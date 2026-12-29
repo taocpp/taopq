@@ -5,6 +5,16 @@
 Use a **notice** handler for server diagnostics and **notification** handlers for LISTEN/NOTIFY messages.
 The two delivery mechanisms have separate callbacks and saved exceptions. See [callback ownership and reentrancy](Callbacks.md).
 
+| Task | Connection methods | Important notes |
+|---|---|---|
+| Collect diagnostics | [`set_notice_handler()`](#server-notices-and-warnings) | Independent of query success |
+| Receive events | [`set_notification_handler()`](#handling-messages), [`listen()`](#receiving-messages) | Register before subscribing |
+| Publish an event | [`notify()`](#sending-messages) | Optional payload |
+| Stop listening | [`unlisten()`](#receiving-messages), [`reset_notification_handler()`](#per-channel-handlers) | Remove both subscription and handler |
+| Process events | [`dispatch_notifications()`, `read_and_dispatch_notifications()`](#asynchronous-notifications) | Keep the connection alive |
+
+[Receive a notification](#receiving-a-notification) · [Delivery order](#notification-delivery-order) · [Handler exceptions](#ownership-of-saved-notification-exceptions)
+
 ## Server Notices and Warnings
 
 PostgreSQL can send informational messages and warnings even when a command succeeds.
@@ -15,18 +25,24 @@ Use a connection's notice handler to collect these messages independently of que
 `reset_notice_handler() noexcept` removes it. `take_notice_exception() noexcept` retrieves and clears the saved `std::exception_ptr`.
 
 Use a connection with no existing notice handler or pending notice exception. This [tested helper](../test/integration/notices.cpp) runs trusted SQL synchronously.
-The handler borrows `messages`. Remove the registration on **both** exit paths before the vector dies.
+
+> [!WARNING]
+> The handler borrows `messages`. Remove the registration on **both** exit paths before the vector dies.
+
 If execution fails, rethrow that exception first. A simultaneous notice failure remains available via `take_notice_exception()`.
 
 <!-- source: test/integration/notices.cpp -->
 ```c++
-auto collect_notices( tao::pq::connection& c, const std::string& sql )
+auto collect_notices( tao::pq::connection& c,
+                      const std::string& sql )
    -> std::vector< tao::pq::notice >
 {
    std::vector< tao::pq::notice > messages;
-   c.set_notice_handler( [ &messages ]( const tao::pq::notice& n ) {
-      messages.push_back( n );
-   } );
+   c.set_notice_handler(
+      [ &messages ]( const tao::pq::notice& n ) {
+         messages.push_back( n );
+      } );
+
    try {
       c.execute( sql );
    }
@@ -35,6 +51,7 @@ auto collect_notices( tao::pq::connection& c, const std::string& sql )
       throw;
    }
    c.reset_notice_handler();
+
    if( auto failure = c.take_notice_exception() ) {
       std::rethrow_exception( failure );
    }
@@ -98,20 +115,25 @@ The five-second deadline covers the wait for delivery. The [socket helper](../ex
 bool ready = false;
 const auto listener = tao::pq::connection::create( info );
 const auto sender = tao::pq::connection::create( info );
-const auto channel = "report_" + std::to_string( listener->backend_pid() );
+const auto pid = listener->backend_pid();
+const auto channel = "report_" + std::to_string( pid );
 
-listener->set_notification_handler( channel, [ &ready ]( const char* payload ) {
-   if( std::string_view( payload ) == "ready" ) {
-      ready = true;
-   }
-} );
+listener->set_notification_handler(
+   channel,
+   [ &ready ]( const char* payload ) {
+      if( std::string_view( payload ) == "ready" ) {
+         ready = true;
+      }
+   } );
+
 listener->listen( channel );
 sender->notify( channel, "ready" );
 
 const auto deadline = PQgetCurrentTimeUSec() + 5'000'000;
 listener->dispatch_notifications();
 while( !ready ) {
-   wait_for_socket( { listener->socket(), true, false }, deadline );
+   wait_for_socket(
+      { listener->socket(), true, false }, deadline );
    listener->read_and_dispatch_notifications();
 }
 ```
@@ -159,7 +181,7 @@ taoPQ does not query the server limit. On custom PostgreSQL builds, keep names w
 
 ### Sending Messages
 
-You can send events with `notify()`, providing a channel name and optionally a payload as the second parameter.
+Use `notify(channel)` or `notify(channel, payload)` to publish an event. Both calls take [text arguments](Statement.md#text-arguments) and return `void`.
 Both overloads call `pg_catalog.pg_notify` with the channel and payload as separate query parameters.
 Omitting the payload sends an empty string, so `notify( channel )` and `notify( channel, "" )` are equivalent.
 Use `""` or `std::string_view{}` for an explicit empty payload. A bare `{}` cannot deduce a text type.
@@ -170,25 +192,10 @@ The 63-byte channel limit does not apply to payloads. PostgreSQL enforces its ow
 With the default server configuration, a UTF-8 payload must be **shorter than 8,000 bytes**.
 If the server rejects an oversized payload, `notify()` throws `tao::pq::invalid_parameter_value` (SQLSTATE `22023`).
 
-```c++
-template< tao::pq::text_type C >
-void tao::pq::connection::notify( C&& channel );
-
-template< tao::pq::text_type C, tao::pq::text_type P >
-void tao::pq::connection::notify( C&& channel, P&& payload );
-```
-
 ### Receiving Messages
 
 Call `listen(channel)` to subscribe and `unlisten(channel)` to unsubscribe.
-
-```c++
-template< tao::pq::text_type C >
-void tao::pq::connection::listen( C&& channel );
-
-template< tao::pq::text_type C >
-void tao::pq::connection::unlisten( C&& channel );
-```
+Both calls accept a [text channel name](#channel-names) and return `void`.
 
 PostgreSQL subscriptions belong to a single connection.
 Calling `listen(channel)` or `unlisten(channel)` leaves the local handler registration unchanged, even if the command fails.
@@ -209,41 +216,26 @@ It does not itself keep the connection alive or extend the lifetime of objects c
 Check the pointer before dereferencing it. For example, to invoke a channel handler directly, use
 
 ```c++
-if( const auto handler = connection->notification_handler( "events" ) ) {
+if( const auto handler =
+       connection->notification_handler( "events" ) ) {
    ( *handler )( "payload" );
 }
 ```
 
 Direct invocation propagates exceptions to the caller. Use `handler->target<T>()` to inspect the target or copy `*handler` if you need a separate function object. Copying can throw.
 
-```c++
-auto tao::pq::connection::notification_handler() const noexcept
-   -> std::shared_ptr<
-      const std::function< void( const tao::pq::notification& ) > >;
+### Global handler
 
-void tao::pq::connection::set_notification_handler(
-   std::function< void( const tao::pq::notification& ) > handler );
-void tao::pq::connection::reset_notification_handler() noexcept;
-```
+Use `set_notification_handler(handler)` with a `std::function<void(const tao::pq::notification&)>` to receive the full notification.
+`notification_handler() const noexcept` returns a `std::shared_ptr` to the const function. Use `reset_notification_handler() noexcept` to remove it. Both setter and reset return `void`.
 
 ### Per Channel Handlers
 
 Channel handlers receive only the payload.
 Registering or resetting a handler alone leaves the PostgreSQL subscription unchanged.
 
-```c++
-template< tao::pq::text_type C >
-auto tao::pq::connection::notification_handler( C&& channel ) const noexcept
-   -> std::shared_ptr< const std::function< void( const char* ) > >;
-
-template< tao::pq::text_type C >
-void tao::pq::connection::set_notification_handler(
-   C&& channel,
-   std::function< void( const char* ) > handler );
-
-template< tao::pq::text_type C >
-void tao::pq::connection::reset_notification_handler( C&& channel ) noexcept;
-```
+Use `set_notification_handler(channel, handler)` with a [text channel name](#channel-names) and a `std::function<void(const char*)>`.
+`notification_handler(channel) const noexcept` returns a `std::shared_ptr` to the const function. Use `reset_notification_handler(channel) noexcept` to remove it. Both setter and reset return `void`.
 
 Register the handler first so it is available if the connection delivers notifications during `listen()`.
 
@@ -278,12 +270,14 @@ It uses the notification as a signal and ignores the payload. Keep payloads out 
 
 ```c++
 const std::string channel = "events";
+const std::weak_ptr weak{ connection };
+
 connection->set_notification_handler(
    channel,
-   [ weak = std::weak_ptr( connection ), channel ]( const char* ) {
+   [ weak, channel ]( const char* ) {
       if( const auto c = weak.lock() ) {
          c->reset_notification_handler( channel );
-         // Schedule a refresh on the application event loop.
+         // Schedule a refresh on the event loop.
       }
    } );
 ```
@@ -326,8 +320,11 @@ taoPQ delivers notifications automatically while processing database responses, 
 
 ```c++
 tr->commit();
-if( auto failure = connection->take_notification_exception() ) {
-   std::rethrow_exception( failure );  // The transaction has already committed.
+
+// The transaction has already committed.
+if( auto failure =
+       connection->take_notification_exception() ) {
+   std::rethrow_exception( failure );
 }
 ```
 

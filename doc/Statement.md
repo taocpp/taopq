@@ -3,18 +3,30 @@
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
 Use [positional parameters](#positional-parameters) to pass values separately from the SQL command text.
+
+With an [open connection](Connection.md#creating-a-connection), bind one value for each position in the SQL.
+This query returns `42` as an `int`.
+
+```c++
+const auto result = connection->execute(
+   "SELECT $1::integer + $2", 19, 23 );
+const auto sum = result.as< int >();
+```
+
+[Execute a statement](#execute) · [Choose an input type](#statement-types) · [Build a parameter list](#dynamic-parameters) · [Reuse a statement](#prepared-statements)
+
 For a variable number of values, [match a list with one array](#matching-a-list-of-values) or [build a query with optional filters](#binding-and-generating-placeholders).
 
 ## `execute()`
 
-Use `execute()` on a transaction, connection, or connection pool to send a statement and wait for its result. For separate send and receive operations, see [Statement Execution](Transaction.md#statement-execution).
+Use `execute()` on a transaction, connection, or connection pool to send a statement and wait for its result. For separate send and receive operations, see [sending and receiving separately](Transaction.md#sending-and-receiving-separately).
 All three accept ordinary SQL or a [prepared statement identifier](#prepared-statements).
 
 | Call | Session and transaction |
 |---|---|
-| `connection.execute(statement, args...)` | Uses a temporary direct transaction on this session. |
-| `transaction.execute(statement, args...)` | Runs in the current transaction or savepoint. |
-| `pool.execute(statement, args...)` | [Checks out a session](Connection-Pool.md#executing-statements) for this call. |
+| [`connection.execute(statement, args...)`](Connection.md#executing-statements) | Uses a temporary direct transaction on this session. |
+| [`transaction.execute(statement, args...)`](Transaction.md#statement-execution) | Runs in the current transaction or savepoint. |
+| [`pool.execute(statement, args...)`](Connection-Pool.md#executing-statements) | [Checks out a session](Connection-Pool.md#executing-statements) for this call. |
 
 Pass the statement first, followed by its [positional parameters](#positional-parameters).
 The [parameter constraints](Parameter-Type-Conversion.md#checking-parameter-support) depend on whether any argument is a dynamic list.
@@ -101,8 +113,11 @@ auto query( tao::pq::connection& conn, S&& sql )
 ```c++
 char buffer[ 32 ] = "SELECT 1";
 query( *conn, buffer );  // Uses the first NUL.
-query( *conn, std::string_view( buffer, sizeof( "SELECT 1" ) - 1 ) );
-query( *conn, std::as_const( buffer ) );  // Throws std::invalid_argument.
+query( *conn,
+       std::string_view( buffer, sizeof( "SELECT 1" ) - 1 ) );
+
+// Throws std::invalid_argument.
+query( *conn, std::as_const( buffer ) );
 ```
 
 ### String views
@@ -116,7 +131,7 @@ Passing `view.data()` loses the length and requires a valid NUL-terminated strin
 using namespace std::string_view_literals;
 
 const auto sql = "SELECT $1; SELECT 0"sv;
-conn->execute( sql.substr( 0, 9 ), 42 );  // Sends SELECT $1 with 42.
+conn->execute( sql.substr( 0, 9 ), 42 );  // SELECT $1
 ```
 
 The view must refer to valid storage when passed to taoPQ. For SQL, the copy happens before pool checkout,
@@ -135,7 +150,7 @@ Pass the original values in order, without SQL escaping.
 
 ```c++
 tr->execute(
-   "INSERT INTO users ( name, age ) VALUES ( $1, $2 )",
+   "INSERT INTO users (name, age) VALUES ($1, $2)",
    "Morgan", 42 );
 ```
 
@@ -143,7 +158,8 @@ PostgreSQL treats bound values as data even when they contain quotes or other SQ
 You can bind values directly with `execute()` or `send()` without calling `prepare()`.
 
 ```c++
-auto find_user( tao::pq::connection& connection, const std::string& name )
+auto find_user( tao::pq::connection& connection,
+                const std::string& name )
 {
    return connection.execute(
       "SELECT name, age FROM users WHERE name = $1", name );
@@ -169,10 +185,15 @@ The SQL stays the same for any list length, so you can [prepare it once](#prepar
 This example uses the [tutorial's readers](Getting-Started.md#read-the-rows) on the same connection.
 
 ```c++
-const std::vector< std::string > names{ "Grace", "Ada", "Ada" };
+const std::vector< std::string > names{
+   "Grace", "Ada", "Ada"
+};
+
 const auto matches = connection->execute(
-   "SELECT name FROM readers WHERE name = ANY($1) ORDER BY name", names
-).vector< std::string >();  // "Ada", "Grace"
+   "SELECT name FROM readers "
+   "WHERE name = ANY($1) ORDER BY name",
+   names )
+   .vector< std::string >();  // "Ada", "Grace"
 ```
 
 An empty vector matches no rows. Repeating a name does not duplicate a matching row. The `ORDER BY` clause determines the output order.
@@ -205,8 +226,11 @@ For dynamic queries, you can also [generate placeholders while binding](#binding
 ```c++
 namespace tao::pq
 {
-   [[nodiscard]] auto placeholder( std::size_t position ) -> std::string;
-   [[nodiscard]] auto placeholders( std::size_t count, std::size_t first = 1 )
+   [[nodiscard]] auto placeholder( std::size_t position )
+      -> std::string;
+
+   [[nodiscard]] auto placeholders(
+      std::size_t count, std::size_t first = 1 )
       -> std::string;
 }
 ```
@@ -232,13 +256,25 @@ connection->execute( sql, "Morgan", 42 );
 
 Use `tao::pq::parameter< Max >` to build a parameter list before calling `execute()` or `send()`.
 `Max` defaults to 16 and must be between 1 and `PQ_QUERY_PARAM_MAX_LIMIT` (65,535), inclusive.
-The static `capacity()` method returns this limit at compile time.
+
+| Task | Methods | Important notes |
+|---|---|---|
+| Inspect a list | [`capacity()`, `size()`, `empty()`](#inspecting-a-parameter-list) | Count SQL positions |
+| Add or replace values | [`bind()`, `reset()`](#appending-and-replacing-values) | `reset()` clears the list |
+| Expand a range | [`bind_range()`](#binding-a-range) | One element at a time |
+| Build SQL as you bind | [`bind_placeholder()`, `bind_placeholders()`](#binding-and-generating-placeholders) | Return placeholder text |
+
+### Inspecting a parameter list
+
+The static `capacity()` method returns `Max` at compile time. Both `capacity()` and `size()` return `std::size_t`.
 `size()` counts the SQL parameter positions currently bound, including NULLs. A pair of scalar values takes two positions.
 `empty()` returns `true` when no positions are bound. All three methods are `noexcept`.
 
-`bind()` appends values in order. Appending only empty lists leaves the bindings unchanged, even at full capacity.
+### Appending and replacing values
+
+`bind(args...)` appends values in order. Both `bind()` and `reset()` return `void`. Appending only empty lists leaves the bindings unchanged, even at full capacity.
 Use [`bind_range()`](#binding-a-range) to append each element of a range in one operation.
-`reset()` replaces the current bindings. It clears the destination when called without arguments or with only empty lists.
+`reset(args...)` replaces the current bindings. It clears the destination when called without arguments or with only empty lists.
 The [argument access rules](Parameter-Type-Conversion.md#argument-access-during-dynamic-binding) explain which traits constructor taoPQ selects for values and references.
 
 ```c++
@@ -249,11 +285,14 @@ params.reset( 42 );               // size() == 1
 params.reset();                   // empty() == true
 ```
 
-**Input lists.** You can pass several lists and ordinary arguments to `execute()` or `send()`. Each list contributes its bound positions in order.
+### Combining input lists
+
+You can pass several lists and ordinary arguments to `execute()` or `send()`. Each list contributes its bound positions in order.
 
 ```c++
 const tao::pq::parameter<> ages( 18, 30 );
 const tao::pq::parameter<> page( 10, 0 );
+
 const auto rows = connection->execute(
    "SELECT name FROM users WHERE age BETWEEN $1 AND $2 "
    "AND name LIKE $3 ORDER BY name LIMIT $4 OFFSET $5",
@@ -271,9 +310,10 @@ Keep ordinary arguments and their referenced data valid until conversion finishe
 **Self-binding.** You can pass the destination itself to `bind()`, `bind_placeholders()` or `reset()`.
 Each occurrence supplies the bindings from the start of the call. For example, `params.reset( params )` preserves the bindings.
 
-**Reentrancy.** While an operation modifies a list, you must keep the destination alive. Your code must not access it, even to inspect or copy it.
-This applies during conversion, range traversal and cleanup, including destruction of old bindings.
-You may still pass the destination itself as an explicit binding argument as described above.
+> [!WARNING]
+> While an operation modifies a list, you must keep the destination alive. Your code must not access it, even to inspect or copy it.
+> This applies during conversion, range traversal and cleanup, including destruction of old bindings.
+> You may still pass the destination itself as an explicit binding argument as described above.
 
 **Exception safety.** Except for [unsized ranges](#binding-a-range), taoPQ checks capacity before converting arguments and throws `std::length_error` if the complete list would exceed `Max`.
 For example, binding a pair of scalars to a `parameter< 1 >` compiles and throws `std::length_error` at runtime.
@@ -285,10 +325,8 @@ Self-assignment and zero-argument `bind()` and `bind_placeholders()` do nothing.
 
 ### Binding a range
 
-```c++
-template< std::ranges::input_range R >  // directly bindable elements
-void bind_range( R&& range );
-```
+Use `params.bind_range(range)` to bind each element of an input range separately. It returns `void`.
+Each position needs a [direct binding](Parameter-Type-Conversion.md#checking-parameter-support). Proxy elements can also convert to a bindable value type as described below.
 
 `bind_range()` appends the elements in iteration order. Each element expands exactly as a separate argument to `bind()`, with the same [argument access rules](Parameter-Type-Conversion.md#argument-access-during-dynamic-binding).
 For example, a pair of integers contributes two positions. A SQL NULL occupies a position. An empty range leaves the list unchanged even at capacity.
@@ -298,6 +336,7 @@ const std::array ids{ 10, 20 };
 tao::pq::parameter<> params;
 params.bind( ids );        // $1 is one PostgreSQL array.
 params.bind_range( ids );  // $2 is 10 and $3 is 20.
+
 const bool same = connection->execute(
    "SELECT $1 = ARRAY[$2::int, $3]", params ).as< bool >();
 ```
@@ -321,10 +360,14 @@ This example uses the [two-row temporary table](Bulk-Transfer.md#typed-copy-iter
 ```c++
 tao::pq::table_reader reader(
    connection->direct(),
-   "COPY (SELECT id, name FROM people ORDER BY id) TO STDOUT" );
+   "COPY (SELECT id, name FROM people ORDER BY id) "
+   "TO STDOUT" );
+
 tao::pq::parameter< 4 > params;
 params.bind_range( reader.iter< int, std::string_view >() );
-const auto rows = connection->execute( "VALUES ($1, $2), ($3, $4)", params );
+
+const auto rows = connection->execute(
+   "VALUES ($1, $2), ($3, $4)", params );
 ```
 
 **Capacity and failure.** The limit counts SQL positions, including any previous bindings.
@@ -340,9 +383,11 @@ Even an empty view supplies one position. Conversion traverses the view before `
 
 ```c++
 tao::pq::parameter< 1 > params;
-params.bind( tao::pq::as_array( std::views::iota( 10, 13 ) ) );
-const auto rows =
-   connection->execute( "SELECT $1::int[]", params );  // {10,11,12}
+params.bind(
+   tao::pq::as_array( std::views::iota( 10, 13 ) ) );
+
+const auto rows = connection->execute(
+   "SELECT $1::int[]", params );  // 10, 11, 12
 ```
 
 ### Binding and generating placeholders
@@ -359,11 +404,14 @@ std::string sql = "SELECT name FROM users WHERE TRUE";
 
 if( pattern ) {
    const auto search = params.bind_placeholder( *pattern );
-   sql += " AND (name ILIKE " + search + " OR email ILIKE " + search + ")";
+   sql += " AND (name ILIKE " + search
+      + " OR email ILIKE " + search + ")";
 }
 if( min_age ) {
-   sql += " AND age >= " + params.bind_placeholder( *min_age );
+   sql += " AND age >= "
+      + params.bind_placeholder( *min_age );
 }
+
 const auto users = connection->execute( sql, params );
 ```
 
@@ -376,8 +424,8 @@ It returns only the newly appended positions, separated by a comma and space. Ca
 
 ```c++
 tao::pq::parameter<> params( 7 );
-const auto row =
-   params.bind_placeholders( std::pair( "Alice", 21 ) );  // "$2, $3"
+const auto row = params.bind_placeholders(
+   std::pair( "Alice", 21 ) );  // "$2, $3"
 const auto all = params.placeholders();  // "$1, $2, $3"
 ```
 
@@ -392,6 +440,7 @@ Generate one parenthesized group per row. This example starts with an empty list
 ```c++
 tao::pq::parameter< 1024 > params;
 params.bind_range( users );
+
 std::string sql = "INSERT INTO users (name, age) VALUES ";
 for( std::size_t i = 0; i < params.size(); i += 2 ) {
    if( i != 0 ) {
@@ -399,6 +448,7 @@ for( std::size_t i = 0; i < params.size(); i += 2 ) {
    }
    sql += "(" + tao::pq::placeholders( 2, i + 1 ) + ")";
 }
+
 if( !params.empty() ) {
    connection->execute( sql, params );
 }
@@ -421,7 +471,8 @@ user.reset();
 tao::pq::parameter< 4 > combined( copy, true );
 copy.reset();
 connection->execute(
-   "INSERT INTO users ( name, age, active ) VALUES ( $1, $2, $3 )",
+   "INSERT INTO users (name, age, active) "
+   "VALUES ($1, $2, $3)",
    combined );
 ```
 
@@ -444,6 +495,7 @@ std::string name = "Morgan";
 tao::pq::parameter params( std::string_view{ name } );
 name = "Tom";
 connection->execute( "SELECT $1", params );  // Sends Morgan.
+
 params.reset( name );
 connection->execute( "SELECT $1", params );  // Sends Tom.
 ```
@@ -467,7 +519,8 @@ When a [pool initializer](Connection-Pool.md#initializing-new-connections) prepa
 ```c++
 using namespace tao::pq::literals;
 
-const auto name = pool->execute( "find_user"_prepared, 42 ).as< std::string >();
+const auto name = pool->execute( "find_user"_prepared, 42 )
+   .as< std::string >();
 ```
 
 The `_prepared` literal produces a `tao::pq::prepared_literal`. The compiler [checks the entire name](Prepared-Statements.md#choosing-a-name), including embedded NULs. An invalid literal such as `"bad\0name"_prepared` fails to compile.
@@ -481,7 +534,7 @@ Check [statement migration](Migration.md#statement-and-session-changes) when upg
 ```c++
 const auto insert_user = connection->prepare(
    "insert_user",
-   "INSERT INTO users ( name, age ) VALUES ( $1, $2 )" );
+   "INSERT INTO users (name, age) VALUES ($1, $2)" );
 
 connection->execute( insert_user, "Morgan", 42 );
 connection->execute( insert_user, "Tom", 41 );
@@ -523,7 +576,8 @@ When using [`binary_parameter`](Binary-Data.md#binary-wire-format), you must ens
 For a name supplied at runtime, construct `tao::pq::prepared` explicitly.
 
 ```c++
-connection->execute( tao::pq::prepared( statement_name ), "Alice", 32 );
+connection->execute(
+   tao::pq::prepared( statement_name ), "Alice", 32 );
 ```
 
 The `prepared` constructor for text arguments [checks the name](Prepared-Statements.md#choosing-a-name) at runtime and throws `std::invalid_argument` for invalid names without including the supplied text in the diagnostic.

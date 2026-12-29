@@ -6,35 +6,65 @@ A `tao::pq::result` owns a response from PostgreSQL. It can contain rows, a comm
 Row and column counts are independent. A row can have zero fields.
 All access and conversion here is local. Reading another [streamed result](Transaction.md#streaming-query-results) requires a separate operation.
 
+For one value, call `as<T>()` on the result. With an [open connection](Connection.md#creating-a-connection), this prints the current database name. Include `<tao/pq.hpp>`, `<string>` and `<iostream>`.
+
+```c++
+const auto result = connection->execute(
+   "SELECT current_database()" );
+const auto name = result.as< std::string >();
+std::cout << name << '\n';
+```
+
+[Choose a conversion](#expected-rows-and-columns) · [Read many rows](#typed-iteration) · [Check a command](#non-query-results) · [Synopsis](#synopsis)
+
 ## Synopsis
 
 Choose by the number of rows you expect. Use [`result_traits`](Result-Type-Conversion.md) for conversion and [check lifetimes](#temporary-results-and-borrowing) before returning a view.
 
-| Operation | Return and use |
+### Converting rows
+
+| Method | Expected rows | Result |
+|---|---|---|
+| [`as<T>()`](#expected-rows-and-columns) | One | `T` |
+| [`pair<T, U>()`, `tuple<Ts...>()`](#expected-rows-and-columns) | One | `std::pair` or `std::tuple` |
+| [`optional<T>()`](#expected-rows-and-columns) | Zero or one | `std::optional<T>` |
+| [`iter<Ts...>()`](#typed-iteration) | Any | Lazy view of a named result |
+| [`as_container<C>()`, `vector<T>()`, `map<K, V>()`](#container-conversions) | Any | New container, possibly holding borrows |
+
+### Inspecting a result
+
+| Purpose | Methods |
 |---|---|
-| `as<T>()`, `pair<T, U>()`, `tuple<Ts...>()` | One row as `T`, `std::pair` or `std::tuple`. |
-| `optional<T>()` | [Zero or one row](#expected-rows-and-columns) as `std::optional<T>`. Use a nullable `T` to represent SQL NULL as well. |
-| `iter<Ts...>()` | [Lazy typed view](#typed-iteration) on a named result. |
-| `as_container<C>()`, `vector<T>()`, `map<K, V>()` | [Collect all rows](#container-conversions). The container can itself contain borrows. |
-| `size()`, `empty()`, `columns()`, `name(i)`, `index(name)` | [Dimensions and column lookup](#basics). |
-| `at(i)`, `operator[](i)`, `begin()`, `end()` | [Row views](#row-access) or [random-access iterators](#row-and-field-iterators). |
-| `is_null(i, j)`, `get(i, j)` | [Test for NULL or borrow text](#basics). |
-| `status()`, `command_tag()`, `has_rows_affected()`, `rows_affected()` | [Inspect command completion](#non-query-results). |
-| `expect_rows(n)`, `expect_columns(n)`, `expect_rows_affected(n)` | [Assert counts](#explicit-result-assertions). Return `void` on success. |
-| `parameters()`, `parameter_type(i)`, `type(j)`, `type_modifier(j)`, `table(j)`, `table_column(j)` | [Input](#prepared-statement-parameters) and [output metadata](#column-metadata). |
-| `underlying_raw_ptr()` | Borrow a `PGresult*` or `const PGresult*` from an lvalue, `noexcept`. Never free it or invalidate shared data. |
+| Count rows and columns | [`size()`, `empty()`, `columns()`](#basics) |
+| Look up a column | [`name(i)`, `index(name)`](#basics) |
+| Borrow rows | [`at(i)`, `operator[](i)`](#row-access) or [`begin()`, `end()`](#row-and-field-iterators) |
+| Test for NULL or borrow text | [`is_null(i, j)`, `get(i, j)`](#basics) |
+| Check completion | [`status()`, `command_tag()`, `has_rows_affected()`, `rows_affected()`](#non-query-results) |
+| Assert counts | [`expect_rows(n)`, `expect_columns(n)`, `expect_rows_affected(n)`](#explicit-result-assertions) return `void` on success |
+
+### Metadata and native access
+
+- **Prepared inputs** · [`parameters()`, `parameter_type(i)`](#prepared-statement-parameters)
+- **Output columns** · [`type(j)`, `type_modifier(j)`, `table(j)`, `table_column(j)`](#column-metadata)
+- **Native result** · [`underlying_raw_ptr()`](#temporary-results-and-borrowing) borrows a `PGresult*` or `const PGresult*` from an lvalue. It is `noexcept`. Never free the pointer or invalidate shared data.
 
 ## Expected rows and columns
 
 `result::as<T>()` requires exactly one row. `result::optional<T>()` accepts zero or one row and returns `std::nullopt` for zero rows.
-Both require the number of columns expected by `T`, even when `optional<T>()` returns `std::nullopt`. The same column check applies to `row::as<T>()` and `table_row::as<T>()`, including slices.
+Both `as<T>()` and `optional<T>()` require the number of columns expected by `T`, even when `optional<T>()` returns `std::nullopt`. The same column check applies to `row::as<T>()` and `table_row::as<T>()`, including slices.
+`pair<T, U>()` and `tuple<Ts...>()` convert one row as `std::pair<T, U>` and `std::tuple<Ts...>` respectively.
 Container conversions such as `vector()` and `map()` check the column count against the container's `value_type` before constructing the container, even for an empty result.
 A count mismatch throws [`tao::pq::result_error`](Error-Handling.md#result-errors).
 
 ```c++
-const auto rows = connection->execute( "SELECT $1, $2 WHERE FALSE", 1, 2 );
-const auto pairs = rows.vector< std::pair< int, int > >();  // Empty vector.
-const auto value = rows.optional< int >();                  // result_error
+const auto rows = connection->execute(
+   "SELECT $1, $2 WHERE FALSE", 1, 2 );
+
+// Two columns match the pair, so the vector is empty.
+const auto pairs = rows.vector< std::pair< int, int > >();
+
+// A single int requires one column. Throws result_error.
+const auto value = rows.optional< int >();
 ```
 
 Commands without a result set have zero columns, so `optional<int>()` and `vector<int>()` both throw. Use `rows_affected()` when the command reports an affected row count.
@@ -52,8 +82,9 @@ If a duplicate email should leave the existing row unchanged, use a [targeted co
 ```c++
 const auto id = connection->execute(
    "INSERT INTO users (email) VALUES ($1) "
-   "ON CONFLICT (email) DO NOTHING RETURNING id", email
-).optional< std::int64_t >();
+   "ON CONFLICT (email) DO NOTHING RETURNING id",
+   email )
+   .optional< std::int64_t >();
 ```
 
 A successful insert returns the new ID. A skipped duplicate returns no row, so `id` is empty. To require an insert, omit the conflict clause and use `as<std::int64_t>()`.
@@ -77,10 +108,12 @@ If PostgreSQL supplies no affected row count, as for `CREATE TABLE`, `expect_row
 An `UPDATE` that matches no rows reports zero, so `expect_rows_affected( 0 )` succeeds.
 
 ```c++
-const auto rows =
-   connection->execute( "SELECT id, name FROM users WHERE id = $1", id );
+const auto rows = connection->execute(
+   "SELECT id, name FROM users WHERE id = $1", id );
+
 rows.expect_rows( 1 );
 rows.expect_columns( 2 );
+
 const auto name = rows[ 0 ].get< std::string >( 1 );
 ```
 
@@ -96,15 +129,20 @@ For example, an optimistic update can require exactly one matching document vers
 
 ```c++
 const auto tr = connection->transaction();
+
 try {
-   tr->execute( "UPDATE documents SET content = $1, version = version + 1 "
-                "WHERE id = $2 AND version = $3",
-                content, id, version ).expect_rows_affected( 1 );
+   tr->execute(
+      "UPDATE documents "
+      "SET content = $1, version = version + 1 "
+      "WHERE id = $2 AND version = $3",
+      content, id, version )
+      .expect_rows_affected( 1 );
 }
 catch( const tao::pq::result_error& ) {
    tr->rollback();
    throw;
 }
+
 tr->commit();
 ```
 
@@ -129,6 +167,7 @@ To keep using the old data, copy the result **before** borrowing from it and tak
 auto current = connection->execute( "SELECT $1", "Ada" );
 const auto previous = current;
 const auto name = previous.as< std::string_view >();
+
 current = connection->execute( "SELECT $1", "Grace" );
 // name still refers to "Ada" through previous.
 ```
@@ -136,24 +175,32 @@ current = connection->execute( "SELECT $1", "Grace" );
 ## Temporary results and borrowing
 
 You can use `operator[]` and `at()` on a temporary result to inspect a field or convert it to a [self-contained value](Result-Type-Conversion.md#self-contained-and-borrowed-results).
-Finish using borrowed data within the same full expression. In the following declarations the temporary result is destroyed at the semicolon.
+
+> [!WARNING]
+> Finish using borrowed data within the same full expression. In the following declarations the temporary result is destroyed at the semicolon.
 
 ```c++
 const auto name =
    connection->execute( "SELECT $1 AS name", "Ada" )
       .at( 0 ).at( "name" ).as< std::string >();
+
 const bool matches =
-   connection->execute( "SELECT $1", "Ada" )[ 0 ][ 0 ].view() == "Ada";
+   connection->execute( "SELECT $1", "Ada" )
+      [ 0 ][ 0 ].view() == "Ada";
 
 // These compile, but both would dangle after the semicolon.
-// const auto row = connection->execute( "SELECT $1", "Ada" )[ 0 ];
-// const auto text = connection->execute( "SELECT $1", "Ada" )[ 0 ][ 0 ].view();
+// const auto row =
+//    connection->execute( "SELECT $1", "Ada" )[ 0 ];
+// const auto text =
+//    connection->execute( "SELECT $1", "Ada" )
+//       [ 0 ][ 0 ].view();
 ```
 
 Saving a row, field, slice or view does not extend the result's lifetime. To use one later, give the result a name.
 
 ```c++
-const auto rows = connection->execute( "VALUES ($1), ($2)", "Ada", "Grace" );
+const auto rows = connection->execute(
+   "VALUES ($1), ($2)", "Ada", "Grace" );
 const auto first = rows.at( 0 ).as< std::string_view >();
 const auto names = rows.vector< std::string_view >();
 ```
@@ -168,7 +215,8 @@ A range-based loop keeps the result alive through the loop. Copy any data you wa
 
 ```c++
 for( const auto row :
-   connection->execute( "VALUES ($1), ($2)", "Ada", "Grace" ) ) {
+     connection->execute(
+        "VALUES ($1), ($2)", "Ada", "Grace" ) ) {
    const auto name = row.as< std::string_view >();
    // Use name here.
 }
@@ -185,7 +233,8 @@ For example, an update can return `"UPDATE 3"` as its tag, `result_status::comma
 Check `has_rows_affected()` before requesting the count if the command might omit it. Without a count, `rows_affected()` throws `std::logic_error`.
 
 ```c++
-auto tao::pq::result::status() const noexcept -> tao::pq::result_status;
+auto tao::pq::result::status() const noexcept
+   -> tao::pq::result_status;
 auto tao::pq::result::command_tag() const -> std::string;
 bool tao::pq::result::has_rows_affected() const noexcept;
 auto tao::pq::result::rows_affected() const -> std::size_t;
@@ -216,8 +265,9 @@ const auto rows = connection->execute(
    R"(SELECT $1 AS a, $2 AS B, $3 AS "C", $4 AS "A")",
    1, 2, 3, 4 );
 const auto row = rows.at( 0 );
-const auto first = row.index( "A" );     // 0, also row.index( row.name( 3 ) )
+const auto first = row.index( "A" );     // 0
 const auto last = row.index( "\"A\"" );  // 3
+// row.index( row.name( 3 ) ) also returns 0.
 ```
 
 Use distinct, lower-case aliases or keep numeric indices when selecting columns programmatically.
@@ -275,7 +325,7 @@ Both SQL NULL and empty text have size zero. Use `is_null()` to distinguish them
 
 ```c++
 const auto rows = connection->execute( "SELECT $1", "Ada" );
-const auto name = rows[ 0 ][ 0 ].view();  // Borrows three bytes from rows.
+const auto name = rows[ 0 ][ 0 ].view();  // Borrows rows.
 ```
 
 ## Field Data Conversion
@@ -322,18 +372,20 @@ When using `as_container<C>()` directly, supply a valid container type. Invalid 
 #include <deque>
 
 template< typename T >
-concept query_vector = requires( const tao::pq::result& rows ) {
-   rows.vector< T >();
-};
+concept query_vector =
+   requires( const tao::pq::result& rows ) {
+      rows.vector< T >();
+   };
 
 static_assert( query_vector< int > );
 static_assert( !query_vector< const int > );
 static_assert( !query_vector< int& > );
 
 template< typename C >
-concept query_container = requires( const tao::pq::result& rows ) {
-   rows.as_container< C >();
-};
+concept query_container =
+   requires( const tao::pq::result& rows ) {
+      rows.as_container< C >();
+   };
 
 static_assert( query_container< std::deque< int > > );
 static_assert( !query_container< std::array< int, 3 > > );
@@ -399,7 +451,8 @@ Range adaptors can copy the row coordinates, and algorithms such as `std::ranges
 
 ```c++
 const auto it = std::ranges::find_if(
-   row.slice( 1, 3 ), []( const auto& field ) { return field.is_null(); } );
+   row.slice( 1, 3 ),
+   []( const auto& field ) { return field.is_null(); } );
 ```
 
 **Lifetime.** Keep the original result alive and unchanged while using its iterators, rows or fields.
@@ -407,11 +460,14 @@ Each field and field iterator stores a copy of the lightweight row or slice view
 Destroying or reassigning the source row or slice leaves those copies valid. A field's `index()` stays relative to the view that produced it.
 
 ```c++
-const auto result =
-   connection->execute( "VALUES ($1, $2), ($3, $4)", 1, 2, 3, 4 );
+const auto result = connection->execute(
+   "VALUES ($1, $2), ($3, $4)", 1, 2, 3, 4 );
+
 auto it = result.begin();
 const auto first = *it;
+
 ++it;
+
 const auto a = first.get< int >( 0 );  // 1
 const auto b = it->get< int >( 0 );     // 3
 const auto last = result.end()[ -1 ];  // the second row
@@ -432,10 +488,12 @@ With a single type, `T` itself must be a result type. Use `iter<int>()` for inte
 For a blocking COPY stream, [`table_reader::iter()`](Bulk-Transfer.md#typed-copy-iteration) uses the same syntax. Starting or advancing that view reads from the stream and can block.
 
 ```c++
-const auto rows =
-   connection->execute( "SELECT id, name, age FROM users ORDER BY id" );
-for( const auto& [ id, name, age ] :
-   rows.iter< int, std::string_view, std::optional< int > >() ) {
+const auto rows = connection->execute(
+   "SELECT id, name, age FROM users ORDER BY id" );
+const auto users = rows.iter<
+   int, std::string_view, std::optional< int > >();
+
+for( const auto& [ id, name, age ] : users ) {
    // Use id, name and age here.
 }
 ```
@@ -454,8 +512,10 @@ If you only need the ten highest IDs, let PostgreSQL sort and limit the result b
 These examples assume `users.id` is an integer primary key and `process_id()` handles one ID.
 
 ```c++
-const auto rows =
-   connection->execute( "SELECT id FROM users ORDER BY id DESC LIMIT $1", 10 );
+const auto rows = connection->execute(
+   "SELECT id FROM users ORDER BY id DESC LIMIT $1",
+   10 );
+
 for( const int id : rows.iter< int >() ) {
    process_id( id );
 }
@@ -465,9 +525,13 @@ If another operation already needs **all** IDs in ascending order, reuse that re
 The following adaptors limit conversions. The full result has already crossed the network and stays in memory.
 
 ```c++
-// rows contains the result of SELECT id FROM users ORDER BY id.
+// rows comes from SELECT id FROM users ORDER BY id.
 const auto ids = rows.iter< int >();
-for( const int id : ids | std::views::reverse | std::views::take( 10 ) ) {
+const auto latest = ids
+   | std::views::reverse
+   | std::views::take( 10 );
+
+for( const int id : latest ) {
    process_id( id );
 }
 ```
@@ -479,19 +543,22 @@ Keep the view itself alive while using its iterators. A range-based loop keeps a
 ```c++
 const auto rows = connection->execute( "SELECT $1", 42 );
 const auto ids = rows.iter< int >();
-auto it = ids.begin();                    // Valid while ids and rows live.
-// auto bad = rows.iter< int >().begin(); // The view expires here.
+auto it = ids.begin();  // Keep ids and rows alive.
+
+// The temporary view would expire here.
+// auto bad = rows.iter< int >().begin();
 ```
 
 Skipping rows by position can avoid a conversion entirely. A filter on converted values must dereference the view to test each candidate and can convert a matching row again when you read it.
 
 ```c++
-const auto rows =
-   connection->execute( "VALUES ($1), ($2), ($3)", "1", "reject", "3" );
+const auto rows = connection->execute(
+   "VALUES ($1), ($2), ($3)", "1", "reject", "3" );
 const auto numbers = rows.iter< int >();
 const auto last = numbers | std::views::drop( 2 );
-const int three = last.front();     // Skips 'reject' without converting it.
-const int one = numbers.front();    // The original range is still available.
+
+const int three = last.front();   // Skips "reject".
+const int one = numbers.front();  // Still starts at 1.
 ```
 
 Use [`vector<T>()`](#container-conversions) to convert and store all values at once. Choose an owning type such as `std::string` if the values must outlive the result.
@@ -505,11 +572,13 @@ Keep the referenced widgets alive at stable addresses while using the references
 ```c++
 const auto widgets = rows.iter< const widget& >();
 static_assert(
-   std::same_as< std::ranges::range_reference_t< decltype( widgets ) >,
-                 const widget& > );
+   std::same_as<
+      std::ranges::range_reference_t< decltype( widgets ) >,
+      const widget& > );
 static_assert(
-   std::same_as< std::ranges::range_value_t< decltype( widgets ) >,
-                 widget > );
+   std::same_as<
+      std::ranges::range_value_t< decltype( widgets ) >,
+      widget > );
 
 for( const auto& item : widgets ) {
    std::cout << item.name << '\n';
@@ -524,11 +593,14 @@ Check for `__cpp_lib_ranges_to_container >= 202202L` in `<version>` if you suppo
 For example, select the even IDs from a result you already have.
 
 ```c++
-const auto rows =
-   connection->execute( "SELECT generate_series(1, $1) ORDER BY 1", 6 );
+const auto rows = connection->execute(
+   "SELECT generate_series(1, $1) ORDER BY 1", 6 );
+
 const auto ids = rows.iter< int >()
-                 | std::views::filter( []( int id ) { return id % 2 == 0; } )
-                 | std::ranges::to< std::vector >();  // { 2, 4, 6 }
+   | std::views::filter( []( int id ) {
+      return id % 2 == 0;
+   } )
+   | std::ranges::to< std::vector >();  // { 2, 4, 6 }
 ```
 
 `iter<int>()` checks the column count immediately. `std::ranges::to` traverses the view and builds a `std::vector<int>`.
@@ -565,9 +637,11 @@ Ordinary table attribute numbers start at one and can have gaps after columns ar
 
 ```c++
 const auto rows = connection->execute(
-   "SELECT name AS alias, upper(name) FROM users WHERE FALSE" );
-const auto source = rows.table( 0 );  // Direct reference to users.
-const auto derived = rows.table( 1 );  // tao::pq::oid::invalid
+   "SELECT name AS alias, upper(name) "
+   "FROM users WHERE FALSE" );
+
+const auto source = rows.table( 0 );  // Refers to users.
+const auto derived = rows.table( 1 );  // oid::invalid
 ```
 
 ## PostgreSQL Type OIDs
@@ -584,15 +658,19 @@ Include `<tao/pq/oid.hpp>` or `<tao/pq.hpp>` to use standard integer format spec
 ```c++
 using tao::pq::oid;
 const auto ids = std::format(
-   "{}, {}, {}", oid::invalid, oid::int4, static_cast< oid >( 123456 ) );
+   "{}, {}, {}",
+   oid::invalid, oid::int4, static_cast< oid >( 123456 ) );
 // "0, 23, 123456"
-const auto padded = std::format( "{:06}", oid::int4 );  // "000023"
+
+const auto padded =
+   std::format( "{:06}", oid::int4 );  // "000023"
 std::cout << std::hex << std::showbase << oid::int4;  // 0x17
 ```
 
 ```c++
-const auto rows =
-   connection->execute( "SELECT $1::int[]", std::vector{ 1, 2, 3 } );
+const auto rows = connection->execute(
+   "SELECT $1::int[]", std::vector{ 1, 2, 3 } );
+
 if( rows.type( 0 ) == tao::pq::oid::int4_array ) {
    const auto values = rows.as< std::vector< int > >();
 }
@@ -613,14 +691,18 @@ The C++ enumerator `boolean` maps to `bool`. Array names have a leading undersco
 
 ```c++
 using tao::pq::oid;
-static_assert( tao::pq::builtin_type_name( oid::boolean ) == "bool" );
-static_assert( tao::pq::builtin_type_name( oid::int4_array ) == "_int4" );
+static_assert(
+   tao::pq::builtin_type_name( oid::boolean )
+   == "bool" );
+static_assert(
+   tao::pq::builtin_type_name( oid::int4_array )
+   == "_int4" );
 
 const auto type = field.type();
 const auto name = tao::pq::builtin_type_name( type );
 const auto label = name.empty()
    ? std::format( "{}", type )
-   : std::format( "{} ({})", name, type );  // e.g. "int4 (23)"
+   : std::format( "{} ({})", name, type );  // "int4 (23)"
 ```
 
 The function takes the OID by value and returns a view into static storage. It never allocates or contacts the server.
@@ -652,13 +734,21 @@ Both functions are available in `<tao/pq/oid.hpp>` and `<tao/pq.hpp>`. They take
 
 ```c++
 using tao::pq::oid;
-static_assert( tao::pq::builtin_array_type( oid::int4 ) == oid::int4_array );
-static_assert( tao::pq::builtin_element_type( oid::int4_array ) == oid::int4 );
+static_assert(
+   tao::pq::builtin_array_type( oid::int4 )
+   == oid::int4_array );
+static_assert(
+   tao::pq::builtin_element_type( oid::int4_array )
+   == oid::int4 );
 
-const std::vector< std::vector< int > > matrix{ { 1, 2 }, { 3, 4 } };
-const auto rows = connection->execute( "SELECT $1::int[]", matrix );
+const std::vector< std::vector< int > > matrix{
+   { 1, 2 },
+   { 3, 4 }
+};
+const auto rows = connection->execute(
+   "SELECT $1::int[]", matrix );
 const auto element =
-   tao::pq::builtin_element_type( rows.type( 0 ) );  // oid::int4
+   tao::pq::builtin_element_type( rows.type( 0 ) );  // int4
 ```
 
 PostgreSQL uses the same array OID for every dimension. The element of an `integer[][]` value is still `integer`.

@@ -5,6 +5,10 @@
 [Run a first query](Installation.md#run-a-first-query) or [work through the tutorial](Getting-Started.md).
 Check the [database settings](Requirements.md#database-requirements) for the types you use.
 
+- **Query** · [Build filters](#build-a-query-with-optional-filters) · [Write rows](#write-rows) · [Read results](#choose-a-result-conversion)
+- **Manage sessions** · [Reuse a connection](#reuse-a-connection-safely) · [Move data](#move-data-or-reduce-waits) · [Observe a session](#observe-a-session)
+- **Handle errors** · [Recover from failure](#recover-from-failure)
+
 ## Build a query with optional filters
 
 Pass values separately to [`execute()`](Statement.md#execute). Choose the SQL according to what an absent or empty input means.

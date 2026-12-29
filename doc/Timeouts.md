@@ -6,7 +6,26 @@ For a query that should stop after two seconds, set PostgreSQL's `statement_time
 This gives the server time to report the cancellation and the client time to read it. If the client times out first, taoPQ closes the connection.
 For a limit covering several operations, use a [shared deadline](#one-deadline-for-a-request).
 
+On an idle connection with no existing timeout or deadline, this sets a transaction-local server limit and a five-second client wait. The client setting persists until reset.
+
+```c++
+using namespace std::chrono_literals;
+
+connection->set_timeout( 5s );
+{
+   const auto tr = connection->transaction();
+   tr->execute( "SET LOCAL statement_timeout = '2s'" );
+   tr->execute( "SELECT 1" );
+   tr->commit();
+}
+connection->reset_timeout();
+```
+
+If a call throws, handle [recovery](#errors-and-recovery) and restore the client setting before reusing the connection.
+
 ## Choosing a timeout
+
+### Connection and checkout limits
 
 | Mechanism | What it limits | What happens on expiry |
 |---|---|---|
@@ -16,12 +35,18 @@ For a limit covering several operations, use a [shared deadline](#one-deadline-f
 | `connection::set_deadline()` | Synchronous operations on one connection until changed or cleared | Reject a new submission or close a connection with unfinished work |
 | [`transaction_retry_options::deadline`](Transaction.md#one-deadline-across-attempts) | All attempts, including checkout, rollback and backoff | Stop retries and preserve confirmed commit outcomes |
 | `connection_pool::set_timeout()` | Default operation timeout on borrowed connections | Same behavior as the connection setting |
+
+### PostgreSQL limits
+
+| Mechanism | What it limits | What happens on expiry |
+|---|---|---|
 | PostgreSQL `statement_timeout` | One statement, including lock waits | PostgreSQL cancels the statement |
 | PostgreSQL `lock_timeout` | Each individual lock acquisition attempt | PostgreSQL cancels the statement |
 | PostgreSQL `idle_in_transaction_session_timeout` | Time waiting for the client inside an open transaction | PostgreSQL terminates the session |
 | PostgreSQL `idle_session_timeout` | Time waiting for the client outside a transaction | PostgreSQL terminates the session |
 | PostgreSQL `transaction_timeout` | Total transaction duration, including a single implicit transaction | PostgreSQL terminates the session |
-| Application deadline | Work chosen by the application, such as checkout through commit | The application decides how to stop and recover |
+
+For an application deadline, choose which work to cover, such as checkout through commit. The application decides how to stop and recover.
 
 Check the [server settings➚](https://www.postgresql.org/docs/17/runtime-config-client.html) available on your PostgreSQL version.
 For example, `transaction_timeout` requires PostgreSQL 17 or newer. The [libpq version requirement](Requirements.md#database-requirements) applies to the client.
@@ -66,15 +91,20 @@ The client allows extra time to receive PostgreSQL's response.
 using namespace std::chrono_literals;
 
 connection->set_timeout( 5s );
-const auto tr = connection->transaction();
-tr->execute( "SELECT set_config('lock_timeout', $1, true), "
-             "set_config('statement_timeout', $2, true)",
-             "250ms", "2s" );
-tr->execute(
-   "UPDATE accounts SET balance = balance + $1 WHERE id = $2",
-   amount, id )
-   .expect_rows_affected( 1 );
-tr->commit();
+{
+   const auto tr = connection->transaction();
+   tr->execute(
+      "SELECT set_config('lock_timeout', $1, true), "
+      "set_config('statement_timeout', $2, true)",
+      "250ms", "2s" );
+
+   tr->execute(
+      "UPDATE accounts SET balance = balance + $1 "
+      "WHERE id = $2",
+      amount, id )
+      .expect_rows_affected( 1 );
+   tr->commit();
+}
 ```
 
 The server settings revert on commit or rollback. The five-second client setting remains in effect.
@@ -90,9 +120,10 @@ If the statement timeout is a `std::chrono::milliseconds` value, use the followi
 using namespace std::chrono_literals;
 
 const auto timeout = 2000ms;
-tr->execute( "SELECT set_config('lock_timeout', $1, true), "
-             "set_config('statement_timeout', $2, true)",
-             "250ms", std::to_string( timeout.count() ) + "ms" );
+tr->execute(
+   "SELECT set_config('lock_timeout', $1, true), "
+   "set_config('statement_timeout', $2, true)",
+   "250ms", std::to_string( timeout.count() ) + "ms" );
 ```
 
 A direct transaction uses autocommit. A transaction-local setting made in a separate autocommit statement cannot govern the next statement.
@@ -156,16 +187,22 @@ using namespace std::chrono_literals;
 const auto deadline = std::chrono::steady_clock::now() + 5s;
 const auto c = pool->connection( deadline );
 c->set_timeout( 2s );
-const auto tr = c->transaction();
-tr->execute(
-   "UPDATE accounts SET balance = balance - $1 WHERE id = $2",
-   amount, from_id )
-   .expect_rows_affected( 1 );
-tr->execute(
-   "UPDATE accounts SET balance = balance + $1 WHERE id = $2",
-   amount, to_id )
-   .expect_rows_affected( 1 );
-tr->commit();
+{
+   const auto tr = c->transaction();
+
+   tr->execute(
+      "UPDATE accounts SET balance = balance - $1 "
+      "WHERE id = $2",
+      amount, from_id )
+      .expect_rows_affected( 1 );
+
+   tr->execute(
+      "UPDATE accounts SET balance = balance + $1 "
+      "WHERE id = $2",
+      amount, to_id )
+      .expect_rows_affected( 1 );
+   tr->commit();
+}
 c->reset_deadline();
 ```
 

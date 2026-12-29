@@ -9,9 +9,15 @@ The first two characters select a class derived from `sql_error`. An unlisted co
 An unknown class selects `sql_error`. The original code remains in `sqlstate`. Catch a specific condition before its class.
 For example, `unique_violation` (`23505`) derives from `integrity_constraint_violation`, which catches other class `23` errors too.
 
-See [diagnostics](Error-Handling.md#structured-diagnostics) and [recovery](Error-Handling.md#recovery).
+[Find a class](#classes) · [Look up a condition](#conditions) · [Read diagnostics](Error-Handling.md#structured-diagnostics) · [Recover](Error-Handling.md#recovery)
 
 ## Classes
+
+Jump to conditions by the first two characters of the code.
+
+[00–21](#conditions-00-to-21) · [22](#conditions-22) · [23–2F](#conditions-23-to-2f) · [34–40](#conditions-34-to-40) · [42–44](#conditions-42-to-44) · [53–72](#conditions-53-to-72) · [F0–XX](#conditions-f0-to-xx)
+
+**00 to 21** · [Completion, connection and other early classes](#conditions-00-to-21)
 
 | Prefix | Exception for the class |
 |---|---|
@@ -30,7 +36,17 @@ See [diagnostics](Error-Handling.md#structured-diagnostics) and [recovery](Error
 | `10` | `xquery_error` |
 | `20` | `case_not_found` |
 | `21` | `cardinality_violation` |
+
+**22** · [Data exceptions](#conditions-22)
+
+| Prefix | Exception for the class |
+|---|---|
 | `22` | `data_exception` |
+
+**23 to 2F** · [Constraints and transaction state](#conditions-23-to-2f)
+
+| Prefix | Exception for the class |
+|---|---|
 | `23` | `integrity_constraint_violation` |
 | `24` | `invalid_cursor_state` |
 | `25` | `invalid_transaction_state` |
@@ -40,6 +56,11 @@ See [diagnostics](Error-Handling.md#structured-diagnostics) and [recovery](Error
 | `2B` | `dependent_privilege_descriptors_still_exist` |
 | `2D` | `invalid_transaction_termination` |
 | `2F` | `sql_routine_exception` |
+
+**34 to 40** · [Routines, savepoints and rollback](#conditions-34-to-40)
+
+| Prefix | Exception for the class |
+|---|---|
 | `34` | `invalid_cursor_name` |
 | `38` | `external_routine_exception` |
 | `39` | `external_routine_invocation_exception` |
@@ -47,14 +68,29 @@ See [diagnostics](Error-Handling.md#structured-diagnostics) and [recovery](Error
 | `3D` | `invalid_catalog_name` |
 | `3F` | `invalid_schema_name` |
 | `40` | `transaction_rollback` |
+
+**42 to 44** · [SQL syntax and access rules](#conditions-42-to-44)
+
+| Prefix | Exception for the class |
+|---|---|
 | `42` | `syntax_error_or_access_rule_violation` |
 | `44` | `with_check_option_violation` |
+
+**53 to 72** · [Resources and server state](#conditions-53-to-72)
+
+| Prefix | Exception for the class |
+|---|---|
 | `53` | `insufficient_resources` |
 | `54` | `program_limit_exceeded` |
 | `55` | `object_not_in_prerequisite_state` |
 | `57` | `operator_intervention` |
 | `58` | `system_error` |
 | `72` | `snapshot_too_old` |
+
+**F0 to XX** · [Configuration, external data and internal errors](#conditions-f0-to-xx)
+
+| Prefix | Exception for the class |
+|---|---|
 | `F0` | `config_file_error` |
 | `HV` | `fdw_error` |
 | `P0` | `plpgsql_error` |
@@ -62,7 +98,11 @@ See [diagnostics](Error-Handling.md#structured-diagnostics) and [recovery](Error
 
 ## Conditions
 
-The table includes [supported and legacy codes](Error-Handling.md#sqlstate). Several names take the error class as a template argument.
+The tables include [supported and legacy codes](Error-Handling.md#sqlstate). Several names take the error class as a template argument.
+
+### Conditions 00 to 21
+
+Completion, connection and other early classes
 
 | SQLSTATE | Exception |
 |---|---|
@@ -98,6 +138,13 @@ The table includes [supported and legacy codes](Error-Handling.md#sqlstate). Sev
 | `10608` | `invalid_argument_for_xquery` |
 | `20000` | `case_not_found` |
 | `21000` | `cardinality_violation` |
+
+### Conditions 22
+
+Data exceptions
+
+| SQLSTATE | Exception |
+|---|---|
 | `22000` | `data_exception` |
 | `22001` | `string_data_right_truncation< data_exception >` |
 | `22002` | `null_value_no_indicator_parameter` |
@@ -167,6 +214,13 @@ The table includes [supported and legacy codes](Error-Handling.md#sqlstate). Sev
 | `22P05` | `untranslatable_character` |
 | `22P06` | `nonstandard_use_of_escape_character` |
 | `22P07` | `datum_version_mismatch` |
+
+### Conditions 23 to 2F
+
+Constraints and transaction state
+
+| SQLSTATE | Exception |
+|---|---|
 | `23000` | `integrity_constraint_violation` |
 | `23001` | `restrict_violation` |
 | `23502` | `not_null_violation` |
@@ -200,6 +254,13 @@ The table includes [supported and legacy codes](Error-Handling.md#sqlstate). Sev
 | `2F003` | `prohibited_sql_statement_attempted< sql_routine_exception >` |
 | `2F004` | `reading_sql_data_not_permitted< sql_routine_exception >` |
 | `2F005` | `function_executed_no_return_statement` |
+
+### Conditions 34 to 40
+
+Routines, savepoints and rollback
+
+| SQLSTATE | Exception |
+|---|---|
 | `34000` | `invalid_cursor_name` |
 | `38000` | `external_routine_exception` |
 | `38001` | `containing_sql_not_permitted` |
@@ -221,6 +282,13 @@ The table includes [supported and legacy codes](Error-Handling.md#sqlstate). Sev
 | `40002` | `transaction_integrity_constraint_violation` |
 | `40003` | `statement_completion_unknown` |
 | `40P01` | `deadlock_detected` |
+
+### Conditions 42 to 44
+
+SQL syntax and access rules
+
+| SQLSTATE | Exception |
+|---|---|
 | `42000` | `syntax_error_or_access_rule_violation` |
 | `42501` | `insufficient_privilege` |
 | `42601` | `syntax_error` |
@@ -266,6 +334,13 @@ The table includes [supported and legacy codes](Error-Handling.md#sqlstate). Sev
 | `42P21` | `collation_mismatch` |
 | `42P22` | `indeterminate_collation` |
 | `44000` | `with_check_option_violation` |
+
+### Conditions 53 to 72
+
+Resources and server state
+
+| SQLSTATE | Exception |
+|---|---|
 | `53000` | `insufficient_resources` |
 | `53100` | `disk_full` |
 | `53200` | `out_of_memory` |
@@ -293,6 +368,13 @@ The table includes [supported and legacy codes](Error-Handling.md#sqlstate). Sev
 | `58P02` | `duplicate_file` |
 | `58P03` | `file_name_too_long` |
 | `72000` | `snapshot_too_old` |
+
+### Conditions F0 to XX
+
+Configuration, external data and internal errors
+
+| SQLSTATE | Exception |
+|---|---|
 | `F0000` | `config_file_error` |
 | `F0001` | `lock_file_exists` |
 | `HV000` | `fdw_error` |

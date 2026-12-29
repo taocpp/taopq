@@ -2,9 +2,26 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
+To open a connection without using taoPQ's blocking waits, start an attempt and poll it immediately.
+This example uses [`complete()` and `check_deadline()`](../example/attempt.hpp) from the examples. Include `<tao/pq.hpp>` and the helper header. Supply a [connection string](Connection.md#connection-strings) as `info` and an absolute `deadline` in libpq microseconds.
+
+```c++
+check_deadline( deadline );
+auto attempt = tao::pq::connection::connect_start( info );
+const auto connection = complete( attempt, deadline );
+check_deadline( deadline );
+```
+
+The helper waits with `PQsocketPoll()`. In an event loop, [register the requested events](#readiness-and-event-triggering) and resume from a callback.
+
+[Poll an attempt](#polling-an-attempt) · [Drive a query](#driving-a-query) · [Handle concurrent work](#multiple-concurrent-operations) · [Set deadlines](#notifications-and-deadlines)
+
+## Managing sockets and lifetimes
+
 The [runnable example](../example/event_loop/main.cpp) opens and reuses a pooled connection, prepares and describes a statement, then executes it in a transaction. It uses [one deadline](#notifications-and-deadlines) for the entire sequence, including commit, rollback on failure and optional statement deallocation.
-It uses `PQsocketPoll()` as the external wait. In an application, register the socket interests and timer with your event loop instead.
-The socket is borrowed. Never close it yourself. Remove registrations before closing or releasing the connection.
+
+> [!WARNING]
+> The socket is borrowed. Never close it yourself. Remove registrations before closing or releasing the connection.
 
 Keep an owning reference to each transaction until you explicitly finish it. A pipeline or COPY operation can temporarily keep its parent alive.
 If a nonblocking operation releases the last owner of a transaction that needs rollback, taoPQ [closes the connection](Transaction.md#transaction-destruction) and reports `transaction.abandoned` instead of waiting for rollback.
@@ -59,7 +76,8 @@ Use [separate handling for an in-flight commit](Transaction.md#ownership-and-rec
 
 <!-- source: example/attempt.hpp -->
 ```c++
-auto complete( auto&& attempt, const pg_usec_time_t deadline )
+auto complete( auto&& attempt,
+               const pg_usec_time_t deadline )
 {
    while( true ) {
       check_deadline( deadline );
@@ -71,7 +89,8 @@ auto complete( auto&& attempt, const pg_usec_time_t deadline )
             return value;
          }
       }
-      // Refresh both the descriptor and the flags after every incomplete poll.
+
+      // Each poll can change the socket and flags.
       wait_for_socket( attempt.interest(), deadline );
    }
 }
@@ -125,7 +144,9 @@ advance():
             finish(value)
             return
         interest = attempt.interest()
-        watch_once(interest.socket, interest.read, interest.write, advance)
+        watch_once(
+            interest.socket, interest.read,
+            interest.write, advance)
     catch error:
         fail(error)
 ```
@@ -218,13 +239,16 @@ For an ordinary, non-streaming query, a readiness callback can use a function li
 The caller registers the next interests only when the function returns `std::nullopt`.
 
 ```c++
-auto advance( tao::pq::transaction& tr, bool readable, bool& watch_write )
+auto advance( tao::pq::transaction& tr,
+              bool readable,
+              bool& watch_write )
    -> std::optional< tao::pq::result >
 {
    const auto& c = tr.connection();
    if( readable ) {
       c->consume_input();
    }
+
    watch_write = !c->try_flush();
    return tr.try_get_result();
 }
@@ -254,7 +278,8 @@ Check **before** calling a start function. C++ evaluates the arguments to `compl
 
 ```c++
 check_deadline( deadline );
-const auto tr = complete( connection->transaction_start(), deadline );
+const auto tr = complete(
+   connection->transaction_start(), deadline );
 ```
 
 Check the deadline during [buffered processing](#buffered-data-and-fairness) too. A series of immediately successful calls can run without a single socket wait.

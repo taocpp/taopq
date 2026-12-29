@@ -21,10 +21,12 @@ auto main() -> int
 {
    try {
       const auto connection = tao::pq::connection::create( connection_info() );
-      connection->execute( "CREATE TEMP TABLE readers (name text, city text)" );
+      connection->execute(
+         "CREATE TEMP TABLE readers (name text, city text)" );
 
       const auto rows = connection->execute(
-         "INSERT INTO readers (name, city) VALUES ($1, $2), ($3, $4) "
+         "INSERT INTO readers (name, city) "
+         "VALUES ($1, $2), ($3, $4) "
          "RETURNING name, city",
          reader{ "Ada", "London" },
          reader{ "Grace", std::nullopt } );

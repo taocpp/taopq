@@ -2,10 +2,16 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
+Choose a handler by the failure you can address. Before retrying, establish what PostgreSQL confirmed and whether the connection is still usable.
+
+[Catch an exception](#choosing-an-exception-handler) · [Read diagnostics](#structured-diagnostics) · [Recover](#recovery) · [Check a commit](#transaction-outcomes) · [Decide whether to retry](#retry-decisions)
+
 ## Choosing an exception handler
 
 `tao::pq::error` is the common base of taoPQ's operational exception types.
 Choose a more specific handler when your application can respond to that failure differently.
+
+### Arguments and results
 
 | Failure | Exception to catch |
 |---|---|
@@ -13,20 +19,35 @@ Choose a more specific handler when your application can respond to that failure
 | Excessive size or count | `std::length_error` |
 | Invalid index | `std::out_of_range` |
 | Operation unavailable in the current state | [`std::logic_error`](#standard-exceptions) |
+| Unexpected row or column count during conversion or a count mismatch in an [explicit result assertion](Result.md#explicit-result-assertions) | [`tao::pq::result_error`](#result-errors) |
+| Invalid field value or unexpected SQL NULL | [`tao::pq::conversion_error`](#result-errors) |
+
+### Connections, capacity and waits
+
+| Failure | Exception to catch |
+|---|---|
 | Connection establishment fails without a SQLSTATE | `tao::pq::connection_error` |
 | libpq reports a failed flush or input read without a retained server error | [`tao::pq::connection_error`](#transport-failures) |
 | PostgreSQL reports SQLSTATE class `08` | `tao::pq::connection_exception` |
+| The default polling function reports a network failure | `tao::pq::network_error` |
+| A wait or absolute deadline expires outside commit | [`tao::pq::timeout_reached`](Timeouts.md#errors-and-recovery) |
+| A bounded pool has no available capacity | [`tao::pq::pool_exhausted`](#pool-exhaustion) |
+
+### SQL and cancellation
+
+| Failure | Exception to catch |
+|---|---|
 | PostgreSQL reports [query cancellation](Cancellation.md#query-cancellation) (SQLSTATE `57014`) | `tao::pq::query_canceled` on the thread processing the result, except during [COPY writer abort](Bulk-Transfer.md#aborting-copy-and-handling-errors), which accepts any `57014` |
 | Native cancellation request fails | `tao::pq::error` on the thread sending the request |
 | Any SQLSTATE exception, including class `08` | `tao::pq::sql_error` |
-| Unexpected row or column count during conversion or a count mismatch in an [explicit result assertion](Result.md#explicit-result-assertions) | [`tao::pq::result_error`](#result-errors) |
-| Invalid field value or unexpected SQL NULL | [`tao::pq::conversion_error`](#result-errors) |
-| The default polling function reports a network failure | `tao::pq::network_error` |
-| A wait or absolute deadline expires outside commit | [`tao::pq::timeout_reached`](Timeouts.md#errors-and-recovery) |
+
+### Commit and other failures
+
+| Failure | Exception to catch |
+|---|---|
 | The server confirms rollback with the `ROLLBACK` command tag at commit | [`tao::pq::commit_rolled_back`](#transaction-outcomes) |
-| A bounded pool has no available capacity | [`tao::pq::pool_exhausted`](#pool-exhaustion) |
-| Other operational failure, including a libpq error result without a usable SQLSTATE | `tao::pq::error` |
 | The outcome of a commit is uncertain | [`tao::pq::transaction_outcome_unknown`](#taopqtransaction_outcome_unknown) |
+| Other operational failure, including a libpq error result without a usable SQLSTATE | `tao::pq::error` |
 
 A handler for `tao::pq::error` covers the library exceptions above. Standard exceptions and exceptions propagated from application code can also reach the caller.
 
@@ -65,8 +86,9 @@ try {
 }
 catch( const tao::pq::error& e ) {
    const auto where = e.location();
-   std::cerr << where.file_name() << ':' << where.line() << " in "
-             << where.function_name() << ": " << e.what() << '\n';
+   std::cerr << where.file_name() << ':' << where.line()
+             << " in " << where.function_name()
+             << ": " << e.what() << '\n';
    throw;
 }
 ```
@@ -192,14 +214,19 @@ namespace tao::pq
    struct error
       : std::runtime_error
    {
+
       explicit error(
          const char* message,
-         std::source_location location = std::source_location::current() );
+         std::source_location location =
+            std::source_location::current() );
+
       explicit error(
          const std::string& message,
-         std::source_location location = std::source_location::current() );
+         std::source_location location =
+            std::source_location::current() );
 
-      [[nodiscard]] auto location() const noexcept -> std::source_location;
+      [[nodiscard]] auto location() const noexcept
+         -> std::source_location;
    };
 
    struct sql_error
@@ -211,11 +238,14 @@ namespace tao::pq
       sql_error(
          const char* what, std::string_view in_sqlstate,
          sql_diagnostics&& in_diagnostics = {},
-         std::source_location location = std::source_location::current() );
+         std::source_location location =
+            std::source_location::current() );
+
       sql_error(
          const char* what, std::string_view in_sqlstate,
          const sql_diagnostics& in_diagnostics,
-         std::source_location location = std::source_location::current() );
+         std::source_location location =
+            std::source_location::current() );
    };
 }
 ```
@@ -227,12 +257,13 @@ Use these fields to identify the affected object without parsing localized error
 
 ```c++
 try {
-   conn->execute( "INSERT INTO users (email) VALUES ($1)", email );
+   conn->execute(
+      "INSERT INTO users (email) VALUES ($1)", email );
 }
 catch( const tao::pq::unique_violation& e ) {
    if( e.diagnostics.table_name == "users" &&
        e.diagnostics.constraint_name == "users_email_key" ) {
-      // e.what() can include the email address in the duplicate key.
+      // e.what() can expose the email address.
       throw duplicate_email();
    }
    throw;
@@ -250,8 +281,9 @@ When constructing an exception manually, use designated initializers to supply o
 Omitted fields are absent. Passing just the message and SQLSTATE leaves all fields absent.
 
 ```c++
-throw tao::pq::unique_violation( "duplicate email address", "23505",
-                                 { .constraint_name = "users_email_key" } );
+throw tao::pq::unique_violation(
+   "duplicate email address", "23505",
+   { .constraint_name = "users_email_key" } );
 ```
 
 Passing an existing `sql_diagnostics` lvalue copies its fields. Use `std::move` to transfer them from a mutable value.
@@ -326,6 +358,8 @@ The [condition list](SQLSTATE.md#conditions) includes the specializations for SQ
 
 ## Recovery
 
+[Statements](#conversion-and-statement-failures) · [Commit](#transaction-outcomes) · [Timeouts](#timeouts-and-interrupted-waits) · [Examples](#recovery-examples) · [Retries](#retry-decisions)
+
 After an exception, answer three questions separately.
 
 1. **Can I reuse the connection?** If taoPQ closed it, obtain another one. Otherwise finish any outstanding response or transfer. [Connection status](Session.md#checking-status) alone cannot establish that the connection is ready for new work.
@@ -336,7 +370,9 @@ After an exception, answer three questions separately.
 PostgreSQL has rejected a later command because the transaction is already aborted.
 Keep the original [SQL diagnostics](#structured-diagnostics). [Roll back](#recovery-examples) to a savepoint created before the failure or roll back the transaction.
 
-The table assumes an ordinary SQL error with a complete response and successful cleanup unless stated otherwise. A connection failure or a second error during cleanup can change what remains usable.
+The recovery tables assume an ordinary SQL error with a complete response and successful cleanup unless stated otherwise. A connection failure or a second error during cleanup can change what remains usable.
+
+### Conversion and statement failures
 
 | Failure | State and next step |
 |---|---|
@@ -344,16 +380,36 @@ The table assumes an ordinary SQL error with a complete response and successful 
 | [Conversion of a returned result](Result-Type-Conversion.md#after-a-conversion-failure) | The command has already run. Inspect the retained result without repeating the command. Finish any remaining stream. |
 | SQL error in autocommit | The statement failed. After consuming its response you can send another command. |
 | SQL error in a database transaction | Roll back the transaction. If a savepoint contains the error, roll back that savepoint to recover the parent. |
+
+### Commit failures
+
+| Failure | State and next step |
+|---|---|
 | Rejected top-level commit or `commit_rolled_back` | The transaction has ended without committing. Handle the rejection or earlier SQL error. No further rollback is needed. |
 | [`transaction_outcome_unknown`](#taopqtransaction_outcome_unknown) | The connection is closed. Reconcile the operation on a new connection before deciding whether to repeat it. |
+
+### Timeouts and interrupted waits
+
+| Failure | State and next step |
+|---|---|
 | [Absolute deadline](Timeouts.md#one-deadline-for-a-request) before submission | Clear or replace the deadline. The connection and current transaction remain usable. Rollback that cannot perform required cleanup closes the connection. |
 | [Client polling timeout](Timeouts.md#client-side-waits) | The connection is closed. During commit, use the [commit outcome rules](Transaction.md#committing-a-transaction). |
 | [Interrupted synchronous command](Connection.md#interrupted-synchronous-operations) | After submission, failure to obtain the response closes the connection. Check the outcome of an autocommit write. |
 | Poll callback interrupts an asynchronous read | If the connection remains open and the next result has yet to be retrieved, resume with `get_result()` or [`try_get_result()`](Transaction.md#nonblocking-result-retrieval) on the same owner. |
 | [Nonblocking transaction control](Transaction.md#ownership-and-recovery) reaches a hard deadline | Close the connection and poll the attempt once more. A confirmed commit keeps its outcome. An unconfirmed commit raises `transaction_outcome_unknown`. |
+
+### Closure and cleanup
+
+| Failure | State and next step |
+|---|---|
 | [Explicit closure](Connection.md#closing-a-connection) or unexpected COPY during nonblocking retrieval | Obtain a new connection. Check the outcome before repeating a write. |
 | [Direct transaction](Transaction.md#direct-transactions) abandoned with unread results outside pipeline mode | The connection is closed. The command may have completed. |
 | Failed transaction rollback or failed savepoint release after dispatch | The connection is closed. Discard the transaction and obtain a new connection. |
+
+### Pipelines, cancellation and callbacks
+
+| Failure | State and next step |
+|---|---|
 | [Pipeline](Pipeline.md#pipeline-mode) SQL error | Consume skipped results and the synchronization marker. Finish the pipeline before rolling back an explicit transaction. |
 | [Query cancellation](Cancellation.md#query-cancellation) | Keep reading the original response even if cancellation dispatch failed. Handle `query_canceled` like any other SQL error. |
 | [COPY read error](Bulk-Transfer.md#recovering-from-read-errors) | A field conversion leaves the current row available. Finish or cancel an active reader before using the transaction again. |
@@ -387,12 +443,14 @@ Each example assumes a fresh, idle `connection` created with `tao::pq::connectio
 
 ```c++
 const auto tr = connection->transaction();
+
 try {
    tr->execute( "SELECT 1 / 0" );
 }
 catch( const tao::pq::division_by_zero& ) {
    tr->rollback();
 }
+
 connection->execute( "SELECT 1" );
 ```
 
@@ -401,6 +459,7 @@ connection->execute( "SELECT 1" );
 ```c++
 const auto parent = connection->transaction();
 const auto child = parent->subtransaction();
+
 try {
    child->execute( "SELECT 1 / 0" );
    child->commit();
@@ -408,6 +467,7 @@ try {
 catch( const tao::pq::division_by_zero& ) {
    child->rollback();
 }
+
 parent->execute( "SELECT 1" );
 parent->commit();
 ```
@@ -417,14 +477,16 @@ parent->commit();
 ```c++
 const auto tr = connection->transaction();
 tr->execute(
-   "CREATE TEMP TABLE ids (id integer UNIQUE DEFERRABLE INITIALLY DEFERRED)" );
+   "CREATE TEMP TABLE ids "
+   "(id integer UNIQUE DEFERRABLE INITIALLY DEFERRED)" );
 tr->execute( "INSERT INTO ids (id) VALUES ($1), ($1)", 1 );
+
 try {
    tr->commit();
 }
 catch( const tao::pq::unique_violation& e ) {
    std::cerr << "Commit rejected. SQLSTATE "
-      << e.sqlstate << ": " << e.what() << '\n';
+             << e.sqlstate << ": " << e.what() << '\n';
 }
 ```
 
@@ -433,15 +495,18 @@ catch( const tao::pq::unique_violation& e ) {
 ```c++
 const auto tr = connection->transaction();
 tr->execute( "SELECT 1" );
-connection->set_poll_callback( []( int, bool, int ) -> tao::pq::poll::status {
-   throw std::runtime_error( "Interrupted wait" );
-} );
+
+connection->set_poll_callback(
+   []( int, bool, int ) -> tao::pq::poll::status {
+      throw std::runtime_error( "Interrupted wait" );
+   } );
+
 try {
    tr->commit();
 }
 catch( const tao::pq::transaction_outcome_unknown& e ) {
    std::cerr << e.what()
-      << "\nCheck whether the transaction committed before retrying.\n";
+             << "\nCheck commit status before retrying.\n";
    throw;  // The caller must reconcile the outcome.
 }
 ```
@@ -450,11 +515,15 @@ catch( const tao::pq::transaction_outcome_unknown& e ) {
 
 ```c++
 struct interrupted {};
+
 const auto tr = connection->direct();
 tr->send( "SELECT $1", 42 );
-connection->set_poll_callback( []( int, bool, int ) -> tao::pq::poll::status {
-   throw interrupted{};
-} );
+
+connection->set_poll_callback(
+   []( int, bool, int ) -> tao::pq::poll::status {
+      throw interrupted{};
+   } );
+
 try {
    (void)tr->get_result();
    connection->reset_poll_callback();
@@ -472,16 +541,20 @@ const auto pl = connection->pipeline();
 pl->send( "SELECT 1 / 0" );
 pl->send( "SELECT 1" );
 pl->sync();
+
 try {
    (void)pl->get_result();
 }
 catch( const tao::pq::division_by_zero& e ) {
    std::cerr << "First command failed. " << e.what() << '\n';
 }
+
 const auto second = pl->get_result();
-if( second.status() == tao::pq::result_status::pipeline_aborted ) {
+if( second.status() ==
+    tao::pq::result_status::pipeline_aborted ) {
    std::cerr << "Second command skipped\n";
 }
+
 pl->consume_sync();
 pl->finish();
 ```
@@ -492,7 +565,8 @@ pl->finish();
 {
    const auto checkout = pool->connection();
    checkout->discard_on_return();
-   checkout->execute( "CREATE TEMP TABLE private_work (id integer)" );
+   checkout->execute(
+      "CREATE TEMP TABLE private_work (id integer)" );
 }
 ```
 
@@ -572,20 +646,21 @@ try {
 }
 catch( const tao::pq::transaction_outcome_unknown& e ) {
    std::cerr << e.what() << '\n';
+
    try {
       std::rethrow_if_nested( e );
    }
    catch( const tao::pq::sql_error& cause ) {
       std::cerr << "SQLSTATE " << cause.sqlstate << ": "
-         << cause.what() << '\n';
+                << cause.what() << '\n';
    }
    catch( const std::exception& cause ) {
       std::cerr << "Cause: " << cause.what() << '\n';
    }
    catch( ... ) {
-      // A custom polling callback can throw a type without what().
+      // A polling callback can throw any type.
       std::cerr
-         << "The nested exception does not derive from std::exception.\n";
+         << "Nested cause is not a std::exception.\n";
    }
    throw;  // Preserve the uncertain outcome for the caller.
 }

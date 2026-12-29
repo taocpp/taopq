@@ -6,6 +6,23 @@
 taoPQ matches members to SQL positions in declaration order. List the columns explicitly, especially when two members have the same type.
 The [complete example](#example) uses one struct for inserts and queries.
 
+Include `<tao/pq.hpp>` and `<string>`. Register the type at namespace scope before using it in a query.
+
+<!-- source: example/aggregate_users/main.cpp -->
+```c++
+struct user
+{
+   std::string name;
+   unsigned age;
+   std::string planet;
+};
+
+template<>
+inline constexpr bool tao::pq::is_aggregate< user > = true;
+```
+
+This registers both conversion directions. See [requirements](#requirements), [one-way registration](#registration) and [reading a row](#direct-result-conversion).
+
 ## Requirements
 
 Use a [C++ aggregate](https://en.cppreference.com/w/cpp/types/is_aggregate) with no base classes and at most 99 direct members.
@@ -49,7 +66,8 @@ struct user_input
 };
 
 template<>
-inline constexpr bool tao::pq::is_aggregate_parameter< user_input > = true;
+inline constexpr bool
+   tao::pq::is_aggregate_parameter< user_input > = true;
 ```
 
 Registering this type for both directions with `is_aggregate` would still leave `tao::pq::result_type< user_input >` false.
@@ -67,7 +85,8 @@ struct label_row
 };
 
 template<>
-inline constexpr bool tao::pq::is_aggregate_parameter< label_row > = true;
+inline constexpr bool
+   tao::pq::is_aggregate_parameter< label_row > = true;
 ```
 
 In a mutable row, the first NUL ends the text. In a const row, the buffer must contain exactly one NUL in its last position.
@@ -87,7 +106,9 @@ A registered aggregate can be initialized directly from a `tao::pq::row` or a `t
 For example, given a registered `user` with members for name, age and planet, both loops convert one row at a time.
 
 ```c++
-const auto result = conn->execute( "SELECT name, age, planet FROM users" );
+const auto result = conn->execute(
+   "SELECT name, age, planet FROM users" );
+
 for( const user u : result ) {
    process( u );
 }
@@ -95,6 +116,7 @@ for( const user u : result ) {
 tao::pq::table_reader reader(
    conn->direct(),
    "COPY (SELECT name, age, planet FROM users) TO STDOUT" );
+
 for( const user u : reader ) {
    process( u );
 }
@@ -111,35 +133,29 @@ For query rows, keep the result alive and unchanged. For COPY, use borrowed memb
 Use the [tutorial database and build](Getting-Started.md#build-and-run).
 Build `taopq_example_aggregate_users` and run `ctest --preset dev -R '^aggregate_users$' -V`.
 The [complete example](../example/aggregate_users/main.cpp) registers one type for both directions.
-
-<!-- source: example/aggregate_users/main.cpp -->
-```c++
-struct user
-{
-   std::string name;
-   unsigned age;
-   std::string planet;
-};
-
-template<>
-inline constexpr bool tao::pq::is_aggregate< user > = true;
-```
+It uses the `user` registration at the start of this chapter.
 
 Each `user` expands into three parameters in member order.
 The temporary table belongs to this connection. The query returns the same three columns in the same order.
 
 <!-- source: example/aggregate_users/main.cpp -->
 ```c++
-const auto conn = tao::pq::connection::create( connection_info() );
+const auto conn = tao::pq::connection::create(
+   connection_info() );
+
 conn->execute(
    "CREATE TEMP TABLE users (name text PRIMARY KEY, "
    "age integer NOT NULL, planet text NOT NULL)" );
 
 const auto insert = conn->prepare(
    "insert_user",
-   "INSERT INTO users (name, age, planet) VALUES ($1, $2, $3)" );
-conn->execute( insert, user{ "Ada", 36, "Earth" } ).expect_rows_affected( 1 );
-conn->execute( insert, user{ "Grace", 85, "Earth" } ).expect_rows_affected( 1 );
+   "INSERT INTO users (name, age, planet) "
+   "VALUES ($1, $2, $3)" );
+
+conn->execute( insert, user{ "Ada", 36, "Earth" } )
+   .expect_rows_affected( 1 );
+conn->execute( insert, user{ "Grace", 85, "Earth" } )
+   .expect_rows_affected( 1 );
 
 const auto rows = conn->execute(
    "SELECT name, age, planet FROM users ORDER BY name" );

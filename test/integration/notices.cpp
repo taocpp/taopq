@@ -35,13 +35,16 @@ namespace
       }
    }
 
-   auto collect_notices( tao::pq::connection& c, const std::string& sql )
+   auto collect_notices( tao::pq::connection& c,
+                         const std::string& sql )
       -> std::vector< tao::pq::notice >
    {
       std::vector< tao::pq::notice > messages;
-      c.set_notice_handler( [ &messages ]( const tao::pq::notice& n ) {
-         messages.push_back( n );
-      } );
+      c.set_notice_handler(
+         [ &messages ]( const tao::pq::notice& n ) {
+            messages.push_back( n );
+         } );
+
       try {
          c.execute( sql );
       }
@@ -50,6 +53,7 @@ namespace
          throw;
       }
       c.reset_notice_handler();
+
       if( auto failure = c.take_notice_exception() ) {
          std::rethrow_exception( failure );
       }

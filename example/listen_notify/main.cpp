@@ -22,20 +22,25 @@ auto main() -> int
       bool ready = false;
       const auto listener = tao::pq::connection::create( info );
       const auto sender = tao::pq::connection::create( info );
-      const auto channel = "report_" + std::to_string( listener->backend_pid() );
+      const auto pid = listener->backend_pid();
+      const auto channel = "report_" + std::to_string( pid );
 
-      listener->set_notification_handler( channel, [ &ready ]( const char* payload ) {
-         if( std::string_view( payload ) == "ready" ) {
-            ready = true;
-         }
-      } );
+      listener->set_notification_handler(
+         channel,
+         [ &ready ]( const char* payload ) {
+            if( std::string_view( payload ) == "ready" ) {
+               ready = true;
+            }
+         } );
+
       listener->listen( channel );
       sender->notify( channel, "ready" );
 
       const auto deadline = PQgetCurrentTimeUSec() + 5'000'000;
       listener->dispatch_notifications();
       while( !ready ) {
-         wait_for_socket( { listener->socket(), true, false }, deadline );
+         wait_for_socket(
+            { listener->socket(), true, false }, deadline );
          listener->read_and_dispatch_notifications();
       }
       std::cout << "Report ready\n";

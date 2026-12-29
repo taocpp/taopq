@@ -4,8 +4,15 @@
 
 ## 0.10.0 (unreleased)
 
+- **Build and connect** · [Build changes](#build-changes) · [Sessions and statements](#statement-and-session-changes) · [Pools](#migrating-derived-pools)
+- **Move data** · [Parameters and binary data](#parameters-and-binary-data) · [Results and COPY](#results-and-copy)
+- **Handle completion** · [Event loops and callbacks](#event-loops-and-callbacks) · [Exceptions](#exception-handling)
+
 The comparison release, `v1.0.0-beta.3`, reported `0.9.0` in its headers and CMake package.
-**Rebuild taoPQ and all dependent code with matching headers.** Public layouts have changed, including `connection`, `parameter<>` and `table_writer`.
+
+> [!WARNING]
+> **Rebuild taoPQ and all dependent code with matching headers.** Public layouts have changed, including `connection`, `parameter<>` and `table_writer`.
+
 During development, the underlying type of [`session_reset`](Connection-Pool.md#resetting-sessions-on-checkout) and [`copy_read_status`](Nonblocking-COPY.md#reading-without-waiting) changed from `int` to `std::uint8_t`.
 
 New facilities include [nonblocking database operations](Event-Loop.md), [query cancellation](Cancellation.md), [connection limits and session reset](Connection-Pool.md), [chrono conversions](Chrono.md) and [structured logging](Logging.md).
@@ -147,12 +154,15 @@ using namespace std::chrono_literals;
 
 const auto start = std::chrono::steady_clock::now();
 const auto c = pool->connection( start + 5s );
+
 const auto pl = c->pipeline();
 pl->send( "SELECT $1", 42 );
 pl->sync();
+
 const auto result = pl->get_result();
 pl->consume_sync();
 pl->finish();
+
 const auto answer = result.as< int >();
 ```
 
@@ -307,12 +317,14 @@ Keep the reader [alive and unchanged during conversion](Bulk-Transfer.md#reader-
 Replace checks such as `if( const auto* text = row.get( 0 ) )` with an explicit nullable conversion.
 
 ```c++
-if( const auto text = row.optional< std::string_view >( 0 ) ) {
+if( const auto text =
+       row.optional< std::string_view >( 0 ) ) {
    std::cout << *text << '\n';  // Includes empty text.
 }
 
 // For an API that expects a nullable C string.
-const char* value = row.optional< const char* >( 0 ).value_or( nullptr );
+const char* value = row.optional< const char* >( 0 )
+   .value_or( nullptr );
 ```
 
 The low-level reader methods are part of the supported public API. The following renames have no compatibility aliases.
@@ -371,7 +383,8 @@ catch( const tao::pq::connection_error& e ) {
    std::cerr << e.what() << '\n';
 }
 catch( const tao::pq::sql_error& e ) {
-   std::cerr << "SQLSTATE " << e.sqlstate << ": " << e.what() << '\n';
+   std::cerr << "SQLSTATE " << e.sqlstate
+             << ": " << e.what() << '\n';
 }
 ```
 

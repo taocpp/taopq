@@ -19,8 +19,11 @@ The program binds `"Ada"` to `$1` and prints `Hello, Ada`.
 
 <!-- source: example/tutorial/main.cpp -->
 ```c++
-const auto connection = tao::pq::connection::create( connection_info() );
-const auto result = connection->execute( "SELECT 'Hello, ' || $1", "Ada" );
+const auto connection = tao::pq::connection::create(
+   connection_info() );
+
+const auto result = connection->execute(
+   "SELECT 'Hello, ' || $1", "Ada" );
 std::cout << result.as< std::string >() << '\n';
 ```
 
@@ -47,10 +50,12 @@ Reuse the connection above. You need permission to create temporary tables.
 
 <!-- source: example/aggregate_readers/main.cpp -->
 ```c++
-connection->execute( "CREATE TEMP TABLE readers (name text, city text)" );
+connection->execute(
+   "CREATE TEMP TABLE readers (name text, city text)" );
 
 const auto rows = connection->execute(
-   "INSERT INTO readers (name, city) VALUES ($1, $2), ($3, $4) "
+   "INSERT INTO readers (name, city) "
+   "VALUES ($1, $2), ($3, $4) "
    "RETURNING name, city",
    reader{ "Ada", "London" },
    reader{ "Grace", std::nullopt } );

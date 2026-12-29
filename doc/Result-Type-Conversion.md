@@ -3,11 +3,25 @@
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
 Use [result and row operations](Result.md#synopsis) such as `row.as<T>()` to read PostgreSQL values as C++ types.
+
+For a single row, choose a C++ type for each column. With an [open connection](Connection.md#creating-a-connection), this reads an owned name and a nullable age.
+
+```c++
+const auto result = connection->execute(
+   "SELECT 'Ada', NULL::integer" );
+const auto [ name, age ] =
+   result.pair< std::string, std::optional< int > >();
+```
+
+`name` is `"Ada"` and `age` is empty. For a query that can also return no row, see [composing optional results](#composing-optional-results).
+
 Choose a [built-in type](#built-in-types), [register an aggregate](#aggregates) or [define a conversion](#custom-data-types). For a failed conversion, [find the row and column](#find-the-failing-row).
 
 <a name="fundamental-types"></a>
 
 ## Built-in types
+
+### Scalars and nullable values
 
 | Value to read | C++ result type |
 |---|---|
@@ -18,14 +32,19 @@ Choose a [built-in type](#built-in-types), [register an aggregate](#aggregates) 
 | Text to keep | `std::string` |
 | [Borrowed text](#self-contained-and-borrowed-results) | `std::string_view` or `const char*` |
 | [Nullable value](#stdoptional-t-) | `std::optional<T>` |
-| [Binary data](Binary-Data.md#receiving-binary-data) | `tao::pq::binary` (`std::vector<std::byte>`) |
-| [Array](#array-syntax-and-dimensions) | `std::vector`, `std::list`, `std::set` or `std::unordered_set` of [self-contained elements](#array-result-containers). Vectors of `std::byte` are excluded from array conversion. |
 | [Object identifier](#object-identifier-results) | `tao::pq::oid` |
 | [Date, time or interval](Chrono.md) | Supported `std::chrono` types |
-| Multiple columns | [`std::pair`](#stdpair-t-u-), a [nonempty tuple](#stdtuple-ts-) or a [registered aggregate](#aggregates) |
 
 Conversion to `char` requires exactly one byte in the range `0x01` through `0x7f`.
 For example, converting `é` to `char` throws `tao::pq::conversion_error`. Use `std::string` to retain the complete UTF-8 character.
+
+### Buffers, arrays and multiple columns
+
+| Value to read | C++ result type |
+|---|---|
+| [Binary data](Binary-Data.md#receiving-binary-data) | `tao::pq::binary` (`std::vector<std::byte>`) |
+| [Array](#array-syntax-and-dimensions) | `std::vector`, `std::list`, `std::set` or `std::unordered_set` of [self-contained elements](#array-result-containers). Vectors of `std::byte` are excluded from array conversion. |
+| Multiple columns | [`std::pair`](#stdpair-t-u-), a [nonempty tuple](#stdtuple-ts-) or a [registered aggregate](#aggregates) |
 
 ## Conversion errors
 
@@ -44,7 +63,8 @@ The application expects unsigned quantities. If a quantity is negative, the hand
 
 ```c++
 const auto rows = connection->execute(
-   "SELECT sku, quantity FROM order_items WHERE order_id = $1 ORDER BY sku",
+   "SELECT sku, quantity FROM order_items "
+   "WHERE order_id = $1 ORDER BY sku",
    order_id );
 
 using item = std::pair< std::string, unsigned >;
@@ -55,8 +75,9 @@ try {
 catch( const tao::pq::conversion_error& e ) {
    const auto& d = e.diagnostics;
    if( d.row && d.column == 1 ) {
-      std::cerr << "SKU "
-         << rows.at( *d.row ).get< std::string_view >( 0 ) << ", ";
+      const auto sku =
+         rows.at( *d.row ).get< std::string_view >( 0 );
+      std::cerr << "SKU " << sku << ", ";
    }
    std::cerr << e.what() << '\n';
    return EXIT_FAILURE;
@@ -131,7 +152,8 @@ PostgreSQL [OID aliases](https://www.postgresql.org/docs/current/datatype-oid.ht
 
 ```c++
 const auto id = connection->execute(
-   "SELECT $1::regclass::oid", "pg_catalog.pg_class" ).as< tao::pq::oid >();
+   "SELECT $1::regclass::oid", "pg_catalog.pg_class" )
+   .as< tao::pq::oid >();
 ```
 
 taoPQ performs no catalog lookup. You can pass the returned value directly as an [object identifier parameter](Parameter-Type-Conversion.md#object-identifier-parameters).
@@ -206,7 +228,9 @@ Malformed bounds, reversed ranges and mismatched lengths throw `tao::pq::convers
 const auto result = connection->execute(
    "SELECT $1::int[]",
    "[-2:-1][0:1]={{10,20},{30,40}}" );
-const auto values = result.as< std::vector< std::vector< int > > >();
+
+using matrix = std::vector< std::vector< int > >;
+const auto values = result.as< matrix >();
 // PostgreSQL element [-2][0] is values[0][0] (10).
 // PostgreSQL element [-1][1] is values[1][1] (40).
 ```
@@ -219,18 +243,23 @@ If you need to retain the original subscripts, select `array_lower(column, dimen
 
 A conversion is *self-contained* if its return value remains valid after the input storage is released.
 For example, `std::string` copies the text, while `std::string_view` and `const char*` borrow it.
-Keep the query result alive and [unchanged](Result.md#copying-moving-and-assigning-results) for as long as you use any borrowed values, including those inside a container.
-Custom conversion code must also leave the result in place while reading it, even if it has a mutable reference to the same object.
+
+> [!WARNING]
+> Keep the query result alive and [unchanged](Result.md#copying-moving-and-assigning-results) for as long as you use any borrowed values, including those inside a container.
+> Custom conversion code must also leave the result in place while reading it, even if it has a mutable reference to the same object.
+
 Conversions called directly on [temporary results](Result.md#temporary-results-and-borrowing) require self-contained values. For container methods such as `vector()` and `map()`, this applies to the container's `value_type`.
 You can also select a row or field with `operator[]` or `at()`. Conversions through that row or field can borrow data, so use any borrowed value before the full expression ends.
 [Typed iteration](Result.md#typed-iteration) always requires a named result because the view borrows it for later conversions, even when each converted value is self-contained.
 
 ```c++
-const auto rows = connection->execute( "SELECT name FROM users" );
-const auto names = rows.vector< std::string_view >();  // Views into rows.
+const auto rows = connection->execute(
+   "SELECT name FROM users" );
+// Each name borrows its storage from rows.
+const auto names = rows.vector< std::string_view >();
 
-const auto array =
-   connection->execute( "SELECT ARRAY[$1, $2]", "Ada", "Grace" );
+const auto array = connection->execute(
+   "SELECT ARRAY[$1, $2]", "Ada", "Grace" );
 const auto values = array.as< std::vector< std::string > >();
 ```
 
@@ -245,10 +274,13 @@ Use the `tao::pq::self_contained_result_type<T>` concept to check that `T` is a 
 Optionals, pairs, tuples and registered aggregates inherit this property when all their components are self-contained.
 
 ```c++
+using owned_name = std::optional< std::string >;
+using borrowed_name = std::pair< int, std::string_view >;
+
 static_assert(
-   tao::pq::self_contained_result_type< std::optional< std::string > > );
+   tao::pq::self_contained_result_type< owned_name > );
 static_assert(
-   !tao::pq::self_contained_result_type< std::pair< int, std::string_view > > );
+   !tao::pq::self_contained_result_type< borrowed_name > );
 ```
 
 ### References in result types
@@ -267,11 +299,14 @@ Wrapping such a type in an optional or another composite result cannot extend th
 ```c++
 using invalid = std::pair< int, const std::string& >;
 static_assert( !tao::pq::result_type< invalid > );
-static_assert( !tao::pq::result_type< std::optional< invalid > > );
+static_assert(
+   !tao::pq::result_type< std::optional< invalid > > );
 
-const auto rows = connection->execute( "SELECT $1, $2", 42, "Ada" );
+const auto rows = connection->execute(
+   "SELECT $1, $2", 42, "Ada" );
 const auto owned = rows.pair< const int, std::string >();
-const auto borrowed = rows.as< std::pair< int, std::string_view > >();
+const auto borrowed =
+   rows.as< std::pair< int, std::string_view > >();
 ```
 
 The `const int` key is stored by value, as it is in a `std::map`.
@@ -289,13 +324,14 @@ Only the columns belonging to the optional participate in this check.
 For example, a left join can return a user with no matching address.
 
 ```c++
-using address = std::pair< std::string, std::optional< std::string > >;
+using address =
+   std::pair< std::string, std::optional< std::string > >;
 using entry = std::pair< int, std::optional< address > >;
 
 const auto entries = connection->execute(
    "SELECT u.id, a.street, a.city FROM users u "
-   "LEFT JOIN addresses a ON a.user_id = u.id"
-).vector< entry >();
+   "LEFT JOIN addresses a ON a.user_id = u.id" )
+   .vector< entry >();
 ```
 
 | Street | City | Address |
@@ -349,23 +385,25 @@ The primary key guarantees at most one row. In `optional<std::optional<T>>()`, t
 using city = std::optional< std::string >;
 const std::string name = "Grace";
 const auto reader = connection->execute(
-   "SELECT city FROM readers WHERE name = $1", name ).optional< city >();
+   "SELECT city FROM readers WHERE name = $1", name )
+   .optional< city >();
 ```
 
 Use `transform()` to choose a label for an existing reader. The outer `value_or()` supplies the label for a missing reader.
 
 ```c++
-const auto label = reader.transform( []( const city& value ) {
-   return value.value_or( "Unknown city" );
-} ).value_or( "Unknown reader" );
+const auto label = reader
+   .transform( []( const city& value ) {
+      return value.value_or( "Unknown city" );
+   } )
+   .value_or( "Unknown reader" );
 ```
 
 If both kinds of absence mean the same thing to the application, `and_then()` returns the inner optional directly.
 
 ```c++
-const auto known_city = reader.and_then( []( const city& value ) {
-   return value;
-} );
+const auto known_city = reader.and_then(
+   []( const city& value ) { return value; } );
 ```
 
 | `name` | Query result | `label` | `known_city` |
@@ -380,7 +418,8 @@ Use `or_else()` to compute a fallback only when an optional is empty.
 For example, if you already have a row with nullable columns `nickname` and `given_name`, read the given name only if the nickname is NULL.
 
 ```c++
-const auto preferred = row[ "nickname" ].optional< std::string >()
+const auto preferred = row[ "nickname" ]
+   .optional< std::string >()
    .or_else( [ & ] {
       return row[ "given_name" ].optional< std::string >();
    } );
@@ -455,15 +494,19 @@ struct score
 {
    int value;
 
-   static auto from_taopq( std::optional< int > input ) -> score
+   static auto from_taopq( std::optional< int > input )
+      -> score
    {
       return { input.value_or( -1 ) };
    }
 };
 
-const auto rows = connection->execute( "SELECT $1", tao::pq::null );
-const auto fallback = rows.as< score >();                    // score{ -1 }
-const auto absent = rows.as< std::optional< score > >();     // std::nullopt
+const auto rows = connection->execute(
+   "SELECT $1", tao::pq::null );
+
+const auto fallback = rows.as< score >();  // score{ -1 }
+const auto absent =
+   rows.as< std::optional< score > >();  // std::nullopt
 ```
 
 With an outer optional, the NULL check precedes the conversion to `score`.
@@ -476,14 +519,16 @@ For a class you cannot modify, define the same static `from_taopq()` member in a
 ```c++
 struct some_coordinates
 {
-   double x,y,z;
+   double x, y, z;
 };
 
 template<>
 struct tao::pq::bind< some_coordinates >
 {
    static auto from_taopq(
-      const double x, const double y, const double z ) noexcept
+      const double x,
+      const double y,
+      const double z ) noexcept
    {
       return some_coordinates{ x, y, z };
    }
@@ -506,7 +551,8 @@ struct text_length
 {
    std::size_t bytes;
 
-   static auto from_taopq( std::string_view text ) noexcept -> text_length
+   static auto from_taopq( std::string_view text ) noexcept
+      -> text_length
    {
       return { text.size() };
    }
@@ -514,7 +560,8 @@ struct text_length
 
 template<>
 inline constexpr bool
-   tao::pq::result_traits_self_contained< text_length > = true;
+   tao::pq::result_traits_self_contained< text_length > =
+      true;
 ```
 
 The specialization takes precedence over the inferred value. Its value must be a `bool` constant expression.
@@ -632,12 +679,14 @@ Check the operation you intend to use in a `requires` expression.
 
 ```c++
 template< typename T >
-concept readable_from_copy = requires( const tao::pq::table_row& r ) {
-   r.as< T >();
-};
+concept readable_from_copy =
+   requires( const tao::pq::table_row& r ) {
+      r.as< T >();
+   };
 
-static_assert( readable_from_copy< std::optional< user_id > > );
-static_assert( readable_from_copy< std::string_view > );  // Borrows the row.
+static_assert(
+   readable_from_copy< std::optional< user_id > > );
+static_assert( readable_from_copy< std::string_view > );
 ```
 
 The check includes the components of optionals, pairs, tuples, registered aggregates and arguments of both forms of `from_taopq()`.
@@ -659,13 +708,20 @@ Only `label` has the direct conversion required for a SQL array element.
 Use the `readable_from_copy` concept defined [above](#checking-conversion-support) to check COPY support for the pair.
 
 ```c++
-using named_user = std::pair< user_id, std::optional< label > >;
+using named_user =
+   std::pair< user_id, std::optional< label > >;
+
 static_assert( tao::pq::result_type_direct< label > );
 static_assert( tao::pq::result_type_composite< user_id > );
-static_assert( tao::pq::result_type< std::vector< label > > );
-static_assert( !tao::pq::result_type< std::vector< user_id > > );
-static_assert( tao::pq::result_traits_size< named_user > == 2 );
-static_assert( tao::pq::self_contained_result_type< named_user > );
+static_assert(
+   tao::pq::result_type< std::vector< label > > );
+static_assert(
+   !tao::pq::result_type< std::vector< user_id > > );
+
+static_assert(
+   tao::pq::result_traits_size< named_user > == 2 );
+static_assert(
+   tao::pq::self_contained_result_type< named_user > );
 static_assert( readable_from_copy< named_user > );
 ```
 
@@ -675,7 +731,9 @@ Test a direct conversion without a database. Pass a pointer variable to `from()`
 ```c++
 std::string source = "Ada";
 const char* value = source.c_str();
-const auto decoded = tao::pq::result_traits< label >::from( value );
+const auto decoded =
+   tao::pq::result_traits< label >::from( value );
+
 source.front() = 'E';
 if( decoded.text != "Ada" ) {
    throw std::runtime_error( "label borrowed its input" );
@@ -688,10 +746,13 @@ With an open [connection](Getting-Started.md), read the same SQL NULL through th
 This also exercises the row conversion for `user_id` inside a pair.
 
 ```c++
-const auto rows = connection->execute( "SELECT $1, $2", 42, tao::pq::null );
+const auto rows = connection->execute(
+   "SELECT $1, $2", 42, tao::pq::null );
 const auto [ id, nickname ] = rows.as< named_user >();
 const auto fallback = rows[ 0 ][ 1 ].as< label >();
-if( id.value != 42 || nickname || fallback.text != "(unlabelled)" ) {
+
+if( id.value != 42 || nickname
+    || fallback.text != "(unlabelled)" ) {
    throw std::runtime_error( "unexpected user conversion" );
 }
 ```

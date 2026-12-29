@@ -5,6 +5,8 @@
 Use `#include <tao/pq.hpp>` for the public API and all built-in conversions.
 Link [`taocpp::taopq`](Installation.md#using-the-installed-package) for the source and generated include directories.
 
+[Check the version](#version-macros) · [Choose individual headers](#choosing-headers) · [Customize conversions](#customizing-taopq)
+
 ## Version macros
 
 `<tao/pq/version.hpp>` exposes the version of the taoPQ headers used at compile time.

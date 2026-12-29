@@ -5,6 +5,8 @@
 A connection owns a PostgreSQL session. A transaction determines who can issue commands. A result owns data that the application can read after the session closes.
 Track those lifetimes separately when passing objects between functions.
 
+[Ownership](#what-must-stay-alive) · [Completion](#what-a-return-value-establishes) · [Abandonment](#blocking-and-abandonment) · [Failure](#exceptions-and-external-effects) · [Threads](#callbacks-and-threads)
+
 ## What must stay alive
 
 | Value you retain | What it keeps alive | When to stop using it |
@@ -23,14 +25,26 @@ Choose `vector<std::string>()` to take the text away. Check the same distinction
 
 ## What a return value establishes
 
+### Submission and pending work
+
 | Observation | Meaning | Remaining work |
 |---|---|---|
 | `send()` returns | The client has submitted a statement to libpq. | Drive output and consume the response on the same owner. |
 | `try_flush()` returns true | The client output buffer is empty. | Read the server response. |
 | `try_get_result()` returns an empty optional | No complete result is available yet. | [Drive the query](Event-Loop.md#driving-a-query). Never resubmit just because it is pending. |
+
+### Rows and fields
+
+| Observation | Meaning | Remaining work |
+|---|---|---|
 | A complete query result has zero rows | The query returned no rows. | Choose [cardinality checks](Result.md#expected-rows-and-columns) appropriate to the query. |
 | A field is SQL NULL | The row exists and this column has no value. | [Use a nullable conversion](Result-Type-Conversion.md#composing-optional-results). Empty text is a value. |
 | A stream yields a row or chunk | Part of the response arrived. | [Read through completion](Transaction.md#streaming-query-results). A late error can still follow. |
+
+### Pipeline, cancellation and COPY
+
+| Observation | Meaning | Remaining work |
+|---|---|---|
 | A pipeline yields a command result | One response in a group arrived. | [Consume all responses and markers](Pipeline.md#consuming-synchronization-markers). |
 | Cancellation dispatch succeeds | The request was sent. | [Read the original response](Cancellation.md). The command might have finished first. |
 | A COPY writer finishes successfully | PostgreSQL accepted the transfer. | [Commit an enclosing transaction separately](Bulk-Transfer.md#writing-rows). |

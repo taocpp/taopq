@@ -20,16 +20,22 @@ inline constexpr bool tao::pq::is_aggregate< user > = true;
 auto main() -> int
 {
    try {
-      const auto conn = tao::pq::connection::create( connection_info() );
+      const auto conn = tao::pq::connection::create(
+         connection_info() );
+
       conn->execute(
          "CREATE TEMP TABLE users (name text PRIMARY KEY, "
          "age integer NOT NULL, planet text NOT NULL)" );
 
       const auto insert = conn->prepare(
          "insert_user",
-         "INSERT INTO users (name, age, planet) VALUES ($1, $2, $3)" );
-      conn->execute( insert, user{ "Ada", 36, "Earth" } ).expect_rows_affected( 1 );
-      conn->execute( insert, user{ "Grace", 85, "Earth" } ).expect_rows_affected( 1 );
+         "INSERT INTO users (name, age, planet) "
+         "VALUES ($1, $2, $3)" );
+
+      conn->execute( insert, user{ "Ada", 36, "Earth" } )
+         .expect_rows_affected( 1 );
+      conn->execute( insert, user{ "Grace", 85, "Earth" } )
+         .expect_rows_affected( 1 );
 
       const auto rows = conn->execute(
          "SELECT name, age, planet FROM users ORDER BY name" );

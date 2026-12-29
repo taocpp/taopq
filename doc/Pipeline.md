@@ -3,24 +3,9 @@
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
 Use a pipeline to submit more than one statement before reading responses. Preserve the command order, including each synchronization marker.
-A managed `pipeline` shares the [`transaction_base` operations](Transaction.md#synopsis) and adds four `void` operations.
+[Operations](#operations) · [Ownership](#pipeline-ownership) · [Synchronization](#consuming-synchronization-markers) · [Flush requests](#pipeline-flush-requests)
 
-| Managed operation | Manual equivalent | Effect |
-|---|---|---|
-| `sync()` | `connection::pipeline_sync()` | Submit a synchronization point. Consume the marker separately. |
-| `send_flush_request()` | `connection::send_flush_request()` | Ask the server for buffered responses without ending the group. |
-| `consume_sync()` | `transaction_base::consume_pipeline_sync()` | Wait for and consume the next due marker. |
-| `finish()` | `connection::exit_pipeline_mode()` | Leave after all commands and markers have been consumed. Restore the parent. |
-
-For a nonblocking loop, use [`try_get_result()`](Transaction.md#nonblocking-result-retrieval) for both commands and markers and [drive client output](Event-Loop.md#driving-a-query).
-
-See the [pipeline recovery example](Error-Handling.md#recovery-examples) for a failed command followed by a skipped command.
-
-In pipeline mode, `execute()` throws `std::logic_error` before submitting a statement. Use `send()` to queue commands.
-
-Use `connection->pipeline()` to open a pipeline directly or `tr->pipeline()` to open one within an existing transaction. Queue commands with `send()`, then call `sync()` to send a synchronization point and flush the queued commands. Read each result in send order. At each synchronization point, either call `consume_sync()` or read the marker with `get_result()`, which returns a result with status `tao::pq::result_status::pipeline_sync`.
-
-Select single-row or chunked mode separately for each pipelined query. For the first query, call `pipeline->set_single_row_mode()` or `pipeline->set_chunk_mode(rows)` before reading results. For the next query, call it immediately after reading the previous query's final result (the empty result in single-row mode). If a synchronization point separates the queries, consume the sync marker first. Do this before checking `is_busy()` or reading any more input.
+Start with an [idle connection](Connection.md#creating-a-connection). This example reads `42` and `43` in submission order.
 
 For a small group of independent queries, keep the results until you have consumed the marker and left pipeline mode.
 Then even a [conversion failure](Error-Handling.md#result-errors) leaves the connection ready for the next command.
@@ -46,6 +31,27 @@ If you process results as they arrive, a conversion or callback can throw with w
 To resume ordinary queries, consume all pending results, including [skipped commands and synchronization markers](#consuming-synchronization-markers), then leave pipeline mode.
 If you cannot complete recovery, close the connection.
 For writes, establish the [transaction outcome](Error-Handling.md#transaction-outcomes) before retrying.
+
+## Operations
+
+A managed `pipeline` shares the [`transaction_base` operations](Transaction.md#synopsis) and adds four `void` operations.
+
+| Managed operation | Manual equivalent | Effect |
+|---|---|---|
+| [`sync()`](#consuming-synchronization-markers) | `connection::pipeline_sync()` | Submit a synchronization point. Consume the marker separately. |
+| [`send_flush_request()`](#pipeline-flush-requests) | `connection::send_flush_request()` | Ask the server for buffered responses without ending the group. |
+| [`consume_sync()`](#consuming-synchronization-markers) | `transaction_base::consume_pipeline_sync()` | Wait for and consume the next due marker. |
+| [`finish()`](#pipeline-ownership) | `connection::exit_pipeline_mode()` | Leave after all commands and markers have been consumed. Restore the parent. |
+
+For a nonblocking loop, use [`try_get_result()`](Transaction.md#nonblocking-result-retrieval) for both commands and markers and [drive client output](Event-Loop.md#driving-a-query).
+
+See the [pipeline recovery example](Error-Handling.md#recovery-examples) for a failed command followed by a skipped command.
+
+In pipeline mode, `execute()` throws `std::logic_error` before submitting a statement. Use `send()` to queue commands.
+
+Use `connection->pipeline()` to open a pipeline directly or `tr->pipeline()` to open one within an existing transaction. Queue commands with `send()`, then call `sync()` to send a synchronization point and flush the queued commands. Read each result in send order. At each synchronization point, either call `consume_sync()` or read the marker with `get_result()`, which returns a result with status `tao::pq::result_status::pipeline_sync`.
+
+Select single-row or chunked mode separately for each pipelined query. For the first query, call `pipeline->set_single_row_mode()` or `pipeline->set_chunk_mode(rows)` before reading results. For the next query, call it immediately after reading the previous query's final result (the empty result in single-row mode). If a synchronization point separates the queries, consume the sync marker first. Do this before checking `is_busy()` or reading any more input.
 
 ## Pipeline ownership
 
@@ -135,13 +141,15 @@ In an event loop, submit the regular query once and use the [query readiness cal
 
 ```c++
 tr->send( "SELECT 1" );
-auto open_pipeline = [ tr ]( bool readable, bool& watch_write )
-   -> std::shared_ptr< tao::pq::pipeline > {
-   if( advance( *tr, readable, watch_write ) ) {
-      return tr->pipeline();
-   }
-   return nullptr;
-};
+
+auto open_pipeline =
+   [ tr ]( bool readable, bool& watch_write )
+      -> std::shared_ptr< tao::pq::pipeline > {
+      if( advance( *tr, readable, watch_write ) ) {
+         return tr->pipeline();
+      }
+      return nullptr;
+   };
 ```
 
 Call `open_pipeline(false, watch_write)` immediately, then retry on socket readiness until it returns a pipeline. Keep the transaction and pipeline alive across callbacks.
@@ -161,9 +169,11 @@ const auto first = pl->get_result().as< int >();
 
 pl->send( "SELECT $1 + 1", first );
 pl->sync();
+
 const auto second_result = pl->get_result();
 pl->consume_sync();
 pl->finish();
+
 const auto second = second_result.as< int >();
 ```
 

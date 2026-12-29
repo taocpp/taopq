@@ -256,20 +256,26 @@ namespace
       conn->execute( "CREATE TEMP TABLE on_call (shift_id integer, member_id integer, PRIMARY KEY (shift_id, member_id))" );
       conn->execute( "INSERT INTO on_call (shift_id, member_id) VALUES ($1, $2), ($1, $3)", 7, 42, 43 );
 
-      using transaction_ptr = std::shared_ptr< tao::pq::transaction >;
-      const auto leave_shift = [ shift = 7, member = 42 ](
-                                  const transaction_ptr& tr ) {
-         const auto count = tr->execute(
-            "SELECT count(*) FROM on_call WHERE shift_id = $1", shift );
-         if( count.as< long long >() < 2 ) {
-            return false;
-         }
-         const auto deletion = tr->execute(
-            "DELETE FROM on_call WHERE shift_id = $1 AND member_id = $2",
-            shift,
-            member );
-         return deletion.rows_affected() == 1;
-      };
+      using tr_ptr = std::shared_ptr< tao::pq::transaction >;
+
+      const auto leave_shift =
+         [ shift = 7, member = 42 ]( const tr_ptr& tr ) {
+            const auto count = tr->execute(
+               "SELECT count(*) FROM on_call "
+               "WHERE shift_id = $1",
+               shift );
+            if( count.as< long long >() < 2 ) {
+               return false;
+            }
+
+            const auto deletion = tr->execute(
+               "DELETE FROM on_call "
+               "WHERE shift_id = $1 AND member_id = $2",
+               shift,
+               member );
+            return deletion.rows_affected() == 1;
+         };
+
       const bool removed = conn->retry_transaction(
          leave_shift,
          { .isolation = tao::pq::isolation_level::serializable } );

@@ -35,7 +35,8 @@ The [API index](API.md) maps public names and headers to their contracts. Use th
 | Values | [Parameter conversion](Parameter-Type-Conversion.md) · [Results and views](Result.md) · [Result conversion](Result-Type-Conversion.md) |
 | Data types | [Aggregates](Aggregate-Support.md) · [Dates, times and intervals](Chrono.md) · [Binary data](Binary-Data.md) |
 | Data transfer | [COPY](Bulk-Transfer.md) · [Nonblocking COPY](Nonblocking-COPY.md) · [Large objects](Large-Object.md) |
-| Control and diagnostics | [Cancellation](Cancellation.md) · [Notices and notifications](Notifications.md) · [Logging](Logging.md) · [Error handling](Error-Handling.md) · [SQLSTATE index](SQLSTATE.md) |
+| Cancellation and messages | [Cancellation](Cancellation.md) · [Notices and notifications](Notifications.md) |
+| Diagnostics | [Logging](Logging.md) · [Error handling](Error-Handling.md) · [SQLSTATE index](SQLSTATE.md) |
 
 ## Migration
 

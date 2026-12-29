@@ -16,6 +16,11 @@
 .VPNavBarTitle .title { font-size: 22px; letter-spacing: -.05em; }
 .vp-doc td { vertical-align: top; }
 .vp-doc :not(pre) > code { overflow-wrap: anywhere; }
+.vp-doc [class*="language-"] pre > code {
+  padding-inline: 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 .landing { max-width: 1200px; margin: auto; padding: 0 32px; }
 .hero {
@@ -74,8 +79,6 @@
   min-width: 0;
   font-size: 13px;
   line-height: 2;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 .editor .shiki span { color: var(--shiki-dark) !important; }
 .editor .lang { display: none; }

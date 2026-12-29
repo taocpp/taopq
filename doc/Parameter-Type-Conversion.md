@@ -3,6 +3,18 @@
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
 Pass parameter values to `execute()` after the SQL statement or prepared identifier.
+
+With an [open connection](Connection.md#creating-a-connection), this passes text and an integer separately. PostgreSQL returns `Ada is 42`.
+
+```c++
+const std::string name = "Ada";
+const auto result = connection->execute(
+   "SELECT $1 || ' is ' || $2", name, 42 );
+const auto label = result.as< std::string >();
+```
+
+[Built-in types](#built-in-types) · [Arrays](#array-parameter-types) · [Custom types](#custom-data-types) · [Borrowed data](#return-values-and-lifetimes)
+
 Each fixed-width argument supplies 1 to 65,535 [positional parameters](Statement.md#positional-parameters), counting all columns of nested pairs, tuples and registered aggregates.
 A [PostgreSQL array](#array-parameter-types) occupies one position regardless of its length. To give each element separate positions, use [`bind_range()`](Statement.md#binding-a-range).
 For generic code, [check parameter support](#checking-parameter-support) for the argument types you pass.
@@ -10,6 +22,8 @@ For generic code, [check parameter support](#checking-parameter-support) for the
 <a name="fundamental-types"></a>
 
 ## Built-in types
+
+### Scalars and nullable values
 
 | Value to bind | C++ argument |
 |---|---|
@@ -19,18 +33,23 @@ For generic code, [check parameter support](#checking-parameter-support) for the
 | [Floating-point number](#floating-point-parameters) | `float`, `double`, `long double` |
 | [Text](#string-parameters) | `std::string`, `std::string_view`, `char*`, `const char*`, bounded character arrays including string literals |
 | [SQL NULL](#null) | `tao::pq::null` or a disengaged [`std::optional<T>`](#stdoptional-t-) |
-| [Binary data](Binary-Data.md#binary-parameters) | `std::vector<std::byte>` with any allocator, `std::span<std::byte>` or `std::span<const std::byte>` of any extent |
-| [Binary wire format](Binary-Data.md#binary-wire-format) | `tao::pq::binary_parameter` for a single `bytea` SQL parameter |
-| [Array](#array-parameter-types) | `std::array`, `std::list`, `std::set`, `std::span`, `std::unordered_set`, `std::vector` or [`as_array(range)`](#explicit-array-conversion). Byte vectors and byte spans bind as `bytea`. |
 | [Object identifier](#object-identifier-parameters) | `tao::pq::oid` |
 | [Date, time or interval](Chrono.md) | Supported `std::chrono` types |
-| Multiple positions | [`std::pair`](#stdpair-t-u-), a [nonempty tuple](#stdtuple-ts-), a [registered aggregate](#aggregates) or a [dynamic list](Statement.md#dynamic-parameters) |
 
 A plain `char` represents one character in a single UTF-8 byte. Values outside `0x01` through `0x7f` throw `std::invalid_argument` before sending data.
 For a multibyte character, pass its complete UTF-8 representation as a string or string view. Use `signed char` or `unsigned char` for integers.
 
 If you construct `parameter_traits<T>` directly for a signed or unsigned integer type, the argument must have type `T` after removing cv-qualifiers and references.
 Ordinary binding selects the matching specialization automatically.
+
+### Buffers, arrays and multiple positions
+
+| Value to bind | C++ argument |
+|---|---|
+| [Binary data](Binary-Data.md#binary-parameters) | `std::vector<std::byte>` with any allocator, `std::span<std::byte>` or `std::span<const std::byte>` of any extent |
+| [Binary wire format](Binary-Data.md#binary-wire-format) | `tao::pq::binary_parameter` for a single `bytea` SQL parameter |
+| [Array](#array-parameter-types) | `std::array`, `std::list`, `std::set`, `std::span`, `std::unordered_set`, `std::vector` or [`as_array(range)`](#explicit-array-conversion). Byte vectors and byte spans bind as `bytea`. |
+| Multiple positions | [`std::pair`](#stdpair-t-u-), a [nonempty tuple](#stdtuple-ts-), a [registered aggregate](#aggregates) or a [dynamic list](Statement.md#dynamic-parameters) |
 
 ## NULL
 
@@ -50,8 +69,10 @@ Use `IS NOT DISTINCT FROM` to match equal values or two NULLs. This query finds 
 ```c++
 const std::optional< std::string > city;
 const auto names = connection->execute(
-   "SELECT name FROM readers WHERE city IS NOT DISTINCT FROM $1", city
-).vector< std::string >();
+   "SELECT name FROM readers "
+   "WHERE city IS NOT DISTINCT FROM $1",
+   city )
+   .vector< std::string >();
 ```
 
 If an empty optional should include **all** cities, [omit the filter](Statement.md#binding-and-generating-placeholders).
@@ -101,9 +122,14 @@ PostgreSQL infers the type from the SQL context. For a prepared statement, Postg
 The same rules apply to dynamic parameters and pipelines.
 
 ```cpp
-const auto id = conn->prepare( "parse_integer", "SELECT $1::integer" );
-const auto n = conn->execute( id, std::string( "1234" ) ).as< int >();  // 1234
-const auto m = conn->execute( "SELECT $1 + 1", std::string_view( "41" ) )
+const auto id = conn->prepare(
+   "parse_integer", "SELECT $1::integer" );
+
+const auto n = conn->execute( id, std::string( "1234" ) )
+   .as< int >();  // 1234
+
+const auto m = conn->execute(
+   "SELECT $1 + 1", std::string_view( "41" ) )
    .as< int >();  // 42
 ```
 
@@ -186,9 +212,12 @@ The same rules apply to SQL, dynamic binding, [array elements](#array-parameter-
 ```c++
 using names = std::array< char[ 8 ], 1 >;
 std::optional< names > value( names{ "Ada" } );
-connection->execute( "SELECT $1::text[]", value );  // One element, "Ada".
-tao::pq::parameter<> params( value );               // Captures the same array.
-// Passing std::as_const( value ) to either call throws std::invalid_argument.
+
+// Both calls use the array with one element, "Ada".
+// Either throws std::invalid_argument if passed
+// std::as_const( value ) instead.
+connection->execute( "SELECT $1::text[]", value );
+tao::pq::parameter<> params( value );
 ```
 
 Passing an array through a pointer loses its bound. Use forwarding references in your own wrappers to preserve the bound and mutability.
@@ -200,8 +229,11 @@ For arbitrary bytes, use [binary data](Binary-Data.md).
 
 ```cpp
 const std::string input( "a\0b", 3 );
-conn->execute( "SELECT $1", input.c_str() );                      // Sends "a".
-conn->execute( "SELECT $1", tao::pq::to_binary_view( input ) );  // All 3 bytes.
+conn->execute( "SELECT $1", input.c_str() );  // Sends "a".
+conn->execute(
+   "SELECT $1",
+   tao::pq::to_binary_view( input ) );  // All 3 bytes.
+
 // Throws std::invalid_argument.
 conn->execute( "SELECT $1", input );
 ```
@@ -229,6 +261,7 @@ This applies to direct, dynamic and nonblocking bindings, including custom trait
 ```c++
 using tao::pq::oid;
 const std::vector< oid > ids{ oid::int4, oid::text };
+
 const auto rows = connection->execute( "SELECT $1", ids );
 assert( rows.type( 0 ) == oid::oid_array );
 ```
@@ -282,24 +315,29 @@ If you also need its default array conversion, use a distinct wrapper type for t
 using byte_buffer = std::vector< unsigned char >;
 
 template<>
-inline constexpr bool tao::pq::is_array< byte_buffer > = false;
+inline constexpr bool
+   tao::pq::is_array< byte_buffer > = false;
 
 template<>
 struct tao::pq::bind< byte_buffer >
 {
-   [[nodiscard]] static auto to_taopq( const byte_buffer& value )
+   [[nodiscard]] static auto to_taopq(
+      const byte_buffer& value )
       -> tao::pq::binary_view
    {
       return tao::pq::to_binary_view( value );
    }
 
-   [[nodiscard]] static auto from_taopq( const tao::pq::binary& value )
+   [[nodiscard]] static auto from_taopq(
+      const tao::pq::binary& value )
       -> byte_buffer
    {
       byte_buffer result( value.size() );
-      std::ranges::transform( value, result.begin(), []( const std::byte b ) {
-         return std::to_integer< unsigned char >( b );
-      } );
+      std::ranges::transform(
+         value, result.begin(),
+         []( const std::byte b ) {
+            return std::to_integer< unsigned char >( b );
+         } );
       return result;
    }
 };
@@ -311,7 +349,9 @@ Each buffer occupies one array element, even when the buffers have different len
 const byte_buffer data{ 0, 255 };
 using batch = std::vector< byte_buffer >;
 const batch values{ data, {} };
-const auto rows = connection->execute( "SELECT $1, $2", data, values );
+
+const auto rows = connection->execute(
+   "SELECT $1, $2", data, values );
 const auto one = rows[ 0 ].get< byte_buffer >( 0 );  // bytea
 const auto many = rows[ 0 ].get< batch >( 1 );      // bytea[]
 ```
@@ -328,17 +368,17 @@ Use [`parameter::bind_range()`](Statement.md#binding-a-range) when each element 
 ```c++
 auto even = std::views::iota( 1, 6 )
    | std::views::filter( []( int n ) { return n % 2 == 0; } );
+
 const auto ids = tao::pq::as_array( even );
-const auto rows = connection->execute( "SELECT $1::int[]", ids );
-const auto values = rows.as< std::vector< int > >();  // { 2, 4 }
+
+const auto rows = connection->execute(
+   "SELECT $1::int[]", ids );
+const auto values = rows.as< std::vector< int > >();  // 2, 4
 ```
 
 Declared in `<tao/pq/parameter_traits_array.hpp>` and included by `<tao/pq.hpp>`.
 
-```c++
-template< std::ranges::input_range R >  // array-serializable elements
-[[nodiscard]] auto as_array( R&& range );
-```
+`as_array(range)` accepts an input range of array-serializable elements. Keep its `[[nodiscard]]` return value for binding.
 
 The function traverses the range once in iteration order and encodes each element before advancing.
 Keep the range valid during traversal and any borrowed element data valid until that element is encoded.
@@ -393,7 +433,8 @@ struct box_text
 };
 
 template<>
-inline constexpr char tao::pq::array_delimiter< box_text > = ';';
+inline constexpr char
+   tao::pq::array_delimiter< box_text > = ';';
 ```
 
 Declare the specialization alongside the scalar type, before its first array conversion.
@@ -406,8 +447,13 @@ Both parameter and result conversions reject non-ASCII bytes, the zero byte, bra
 The last three can split the unquoted SQL NULL marker. For example, with `U` as the delimiter, `{NULL}` could also represent the two strings `N` and `LL`.
 
 ```c++
-const std::vector< box_text > boxes{ { "(1,1),(0,0)" }, { "(3,3),(2,2)" } };
-const auto result = connection->execute( "SELECT $1::box[]", boxes );
+const std::vector< box_text > boxes{
+   { "(1,1),(0,0)" },
+   { "(3,3),(2,2)" }
+};
+
+const auto result = connection->execute(
+   "SELECT $1::box[]", boxes );
 const auto values = result.as< std::vector< box_text > >();
 ```
 
@@ -480,6 +526,7 @@ For example, both calls supply an `oid` and a `bytea` parameter. The first call 
 using record = std::pair< tao::pq::oid, tao::pq::binary >;
 std::optional< record > value;
 connection->execute( "SELECT $1, $2", value );
+
 value.emplace( tao::pq::oid::int4, tao::pq::binary{} );
 connection->execute( "SELECT $1, $2", value );
 ```
@@ -570,14 +617,17 @@ namespace app
       double x, y, z;
    };
 
-   [[nodiscard]] inline auto to_taopq( const coordinates& value ) noexcept
+   [[nodiscard]] inline auto to_taopq(
+      const coordinates& value ) noexcept
    {
       return std::tie( value.x, value.y, value.z );
    }
 }
 
 static_assert( tao::pq::parameter_type< app::coordinates > );
-static_assert( tao::pq::parameter_traits< app::coordinates >::columns == 3 );
+static_assert(
+   tao::pq::parameter_traits< app::coordinates >::columns
+   == 3 );
 ```
 
 Each `app::coordinates` supplies three positional parameters in the order `x`, `y`, `z`.
@@ -609,13 +659,15 @@ In your conversion header, include the third-party header and define the special
 template<>
 struct tao::pq::bind< vendor::product_id >
 {
-   [[nodiscard]] static auto to_taopq( const vendor::product_id& value ) -> int
+   [[nodiscard]] static auto to_taopq(
+      const vendor::product_id& value ) -> int
    {
       return value.number;
    }
 };
 
-static_assert( tao::pq::parameter_type< vendor::product_id > );
+static_assert(
+   tao::pq::parameter_type< vendor::product_id > );
 ```
 
 #### Return values and lifetimes
@@ -628,8 +680,10 @@ Each step can use a `final` specialization of `parameter_traits`. When a convers
 * The member and `bind<T>` adapters return by value. If your function returns a reference, the adapter must be able to initialize its return value implicitly from that reference.
   This excludes `explicit` constructors when copying from `const U&` or moving from `U&&`. If this initialization fails, the adapter does not participate in overload resolution.
 
-A view or a tuple of references can borrow from the input. Keep the referenced data alive and unchanged through the call.
-Never return a view or reference to storage that expires when the conversion returns, such as a local string or a copy of the input.
+> [!WARNING]
+> A view or a tuple of references can borrow from the input. Keep the referenced data alive and unchanged through the call.
+> Never return a view or reference to storage that expires when the conversion returns, such as a local string or a copy of the input.
+
 Keep resources needed to destroy the result alive through the call, including the memory resource of a returned `std::pmr::vector`.
 A [dynamic parameter list](Statement.md#dynamic-parameters) captures the converted values during binding.
 
@@ -653,10 +707,11 @@ Suppose `x` is a mutable object of copyable type `T` and `parameter_traits<T>` h
 
 ```c++
 tao::pq::parameter<> params;
-params.bind( x );                              // const T&
-params.bind( std::tuple{ x } );                // const T& to the stored copy
-params.bind( std::tie( x ) );                  // T& to x
-params.bind( std::tie( std::as_const( x ) ) ); // const T& to x
+params.bind( x );                // const T& to x
+params.bind( std::tuple{ x } );  // const T& to the copy
+params.bind( std::tie( x ) );    // T& to x
+params.bind(
+   std::tie( std::as_const( x ) ) );  // const T& to x
 ```
 
 Use `std::as_const(x)` when forming the reference if you want the const overload. Making the tuple itself const leaves a `T&` element unchanged.
@@ -757,13 +812,16 @@ If a function inserts a typed COPY row, check the intended call instead of relyi
 #include <tao/pq.hpp>
 
 template< typename Writer, typename... Ts >
-concept copy_insertable = requires( Writer& writer, Ts&&... values ) {
-   writer.insert( std::forward< Ts >( values )... );
-};
+concept copy_insertable =
+   requires( Writer& writer, Ts&&... values ) {
+      writer.insert( std::forward< Ts >( values )... );
+   };
 
-static_assert( copy_insertable< tao::pq::table_writer, int, double > );
-static_assert( !copy_insertable< tao::pq::nonblocking_table_writer,
-                                 tao::pq::parameter<> > );
+static_assert(
+   copy_insertable< tao::pq::table_writer, int, double > );
+static_assert( !copy_insertable<
+   tao::pq::nonblocking_table_writer,
+   tao::pq::parameter<> > );
 ```
 
 ### Testing parameter traits
@@ -779,7 +837,8 @@ struct tao::pq::parameter_traits< label >
    : tao::pq::parameter_traits< std::string >
 {
    explicit parameter_traits( const label& value )
-      : tao::pq::parameter_traits< std::string >( value.text )
+      : tao::pq::parameter_traits< std::string >(
+           value.text )
    {}
 };
 ```
@@ -789,11 +848,14 @@ Use the `copy_insertable` concept defined in the [serialization example](#array-
 
 ```c++
 using label_traits = tao::pq::parameter_traits< label >;
-static_assert( tao::pq::parameter_type_direct< const label& > );
+static_assert(
+   tao::pq::parameter_type_direct< const label& > );
 static_assert( label_traits::columns == 1 );
 static_assert( !label_traits::self_contained );
-static_assert( tao::pq::parameter_type< std::vector< label > > );
-static_assert( copy_insertable< tao::pq::table_writer, const label& > );
+static_assert(
+   tao::pq::parameter_type< std::vector< label > > );
+static_assert(
+   copy_insertable< tao::pq::table_writer, const label& > );
 ```
 
 Exercise the encoding without a database. Keep the input alive and unchanged while the traits borrow it.
@@ -804,9 +866,12 @@ Starting with a nonempty buffer also checks that `copy_to()` appends to it.
 const label input{ R"(\N)" };
 const label_traits encoded( input );
 const char* text = encoded.value< 0 >();
+
 std::string field = "prefix";
 encoded.copy_to< 0 >( field );
-if( !text || text != input.text || field != R"(prefix\\N)" ) {
+
+if( !text || text != input.text
+    || field != R"(prefix\\N)" ) {
    throw std::runtime_error( "unexpected label encoding" );
 }
 ```
@@ -823,9 +888,13 @@ Read it back as a string so a matching error in a custom result conversion canno
 label name{ "Ada" };
 tao::pq::parameter<> params;
 params.bind( name );
+
 name.text.front() = 'E';
-if( connection->execute( "SELECT $1", params ).as< std::string >() != "Ada" ) {
-   throw std::runtime_error( "bound label changed with its input" );
+
+const auto result = connection->execute(
+   "SELECT $1", params );
+if( result.as< std::string >() != "Ada" ) {
+   throw std::runtime_error( "bound label changed" );
 }
 ```
 

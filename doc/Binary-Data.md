@@ -6,6 +6,18 @@ PostgreSQL stores binary data either as a field with the [`BYTEA`➚](https://ww
 
 Large Objects in taoPQ have their own representation discussed in the [Large Object](Large-Object.md) chapter.
 
+To keep embedded NULs, bind a byte view and read back an owning value. With an [open connection](Connection.md#creating-a-connection) named `conn`, this preserves all three bytes.
+
+```c++
+const std::string input( "a\0b", 3 );
+
+const auto result = conn->execute(
+   "SELECT $1", tao::pq::to_binary_view( input ) );
+const auto bytes = result.as< tao::pq::binary >();
+```
+
+[Bind bytes](#binary-parameters) · [Choose the wire format](#binary-wire-format) · [Borrow a buffer](#ranges-and-lifetimes) · [Read bytes](#receiving-binary-data)
+
 ## The [`BYTEA`➚](https://www.postgresql.org/docs/current/datatype-binary.html) Data Type
 
 taoPQ requires [UTF-8](Requirements.md#text-encoding) for text. PostgreSQL text values cannot contain NUL.
@@ -24,9 +36,12 @@ An empty vector or span represents an empty value. Use `tao::pq::null` or a dise
 By default, taoPQ sends hexadecimal text. To skip hexadecimal encoding, use the [binary wire format](#binary-wire-format).
 
 ```c++
-const auto id = conn->prepare( "echo_bytes", "SELECT $1::bytea" );
+const auto id = conn->prepare(
+   "echo_bytes", "SELECT $1::bytea" );
 const std::string input( "a\0b", 3 );
-const auto result = conn->execute( id, tao::pq::to_binary_view( input ) )
+
+const auto result = conn->execute(
+   id, tao::pq::to_binary_view( input ) )
    .as< tao::pq::binary >();
 ```
 
@@ -54,9 +69,13 @@ Both calls below return `3`, counting the embedded zero.
 ```c++
 const std::string input( "a\0b", 3 );
 const auto bytes = tao::pq::binary_parameter( input );
-const auto direct = conn->execute( "SELECT octet_length($1)", bytes )
+
+const auto direct = conn->execute(
+   "SELECT octet_length($1)", bytes )
    .as< int >();
-const auto id = conn->prepare( "byte_count", "SELECT octet_length($1::bytea)" );
+
+const auto id = conn->prepare(
+   "byte_count", "SELECT octet_length($1::bytea)" );
 const auto prepared = conn->execute( id, bytes ).as< int >();
 ```
 
@@ -81,7 +100,8 @@ Use `tao::pq::to_binary_view()` to borrow bytes or `tao::pq::to_binary()` to mak
 std::string data = "abc";
 const auto view = tao::pq::to_binary_view( data );
 const auto copy = tao::pq::to_binary( data );
-data[ 0 ] = 'x';  // The view starts with 'x', the copy with 'a'.
+
+data[ 0 ] = 'x';  // View starts with x, copy with a.
 ```
 
 ### Ranges and lifetimes
@@ -96,10 +116,14 @@ Passing a temporary span or string view does not extend the lifetime of the stor
 
 ```c++
 const std::string source = "abcdef";
-const auto part =
-   tao::pq::to_binary_view( std::string_view( source ).substr( 1, 3 ) );
-const auto owned = tao::pq::to_binary( std::string( "abc" ) );
-// tao::pq::to_binary_view( std::string( "abc" ) );  // Compile-time error.
+const auto part = tao::pq::to_binary_view(
+   std::string_view( source ).substr( 1, 3 ) );
+
+const auto owned = tao::pq::to_binary(
+   std::string( "abc" ) );
+
+// Compile-time error
+// tao::pq::to_binary_view( std::string( "abc" ) );
 ```
 
 ### Character arrays
@@ -109,10 +133,12 @@ Initialize every byte you intend to expose. Supply a count or a shorter view to 
 
 ```c++
 char buffer[ 8 ] = "abc";
-auto all = tao::pq::to_binary_view( buffer );                  // 8 bytes
-auto text = tao::pq::to_binary_view( buffer, 3 );              // 3 bytes
-auto literal = tao::pq::to_binary( "abc" );                    // 4 bytes
-auto bytes = tao::pq::to_binary( std::string_view( "abc" ) );  // 3 bytes
+auto all = tao::pq::to_binary_view( buffer );  // 8 bytes
+auto text = tao::pq::to_binary_view( buffer, 3 );  // 3 bytes
+
+auto literal = tao::pq::to_binary( "abc" );  // 4 bytes
+auto bytes = tao::pq::to_binary(
+   std::string_view( "abc" ) );  // 3 bytes
 ```
 
 ### Pointers and errors

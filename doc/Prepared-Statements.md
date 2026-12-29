@@ -3,6 +3,21 @@
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
 A prepared statement belongs to one session. Keep the same [pool checkout](Connection-Pool.md#borrowing-connections) for preparation and execution or [prepare it on every session](Connection-Pool.md#initializing-new-connections).
+
+On an idle connection with the name `greet` available, prepare once and pass the returned identifier to `execute()`.
+The two results contain `Hello, Ada` and `Hello, Grace`. See [operations](#operations) for all three calls and their nonblocking equivalents.
+
+```c++
+const auto greet = connection->prepare(
+   "greet", "SELECT 'Hello, ' || $1" );
+
+const auto first = connection->execute( greet, "Ada" );
+const auto second = connection->execute( greet, "Grace" );
+connection->deallocate( greet );
+```
+
+## Executing by name
+
 Both `"find_user"_prepared` and the identifier returned by `prepare( "find_user", sql )` select [prepared execution](Statement.md#prepared-statements) by name.
 A plain string passed to `execute()` or `send()` means SQL.
 
@@ -13,11 +28,15 @@ using namespace tao::pq::literals;
 connection->execute( "find_user"_prepared, 42 );
 ```
 
+## Operations
+
+[Choose a name](#choosing-a-name) · [Prepare and deallocate](#preparing-and-deallocating) · [Describe](#describing-prepared-statements) · [Use an event loop](#nonblocking-prepared-statement-management)
+
 | Synchronous call | Nonblocking start | Completed `poll()` |
 |---|---|---|
-| `prepare(name, sql) → prepared` | `prepare_start(name, sql) → prepare_attempt` | Engaged `std::optional<prepared>` |
-| `describe(id) → result` | `describe_start(id) → describe_attempt` | Engaged `std::optional<result>` |
-| `deallocate(id) → void` | `deallocate_start(id) → deallocate_attempt` | `true` |
+| [`prepare(name, sql) → prepared`](#preparing-a-statement) | [`prepare_start(name, sql) → prepare_attempt`](#nonblocking-prepared-statement-management) | Engaged `std::optional<prepared>` |
+| [`describe(id) → result`](#describing-prepared-statements) | [`describe_start(id) → describe_attempt`](#nonblocking-prepared-statement-management) | Engaged `std::optional<result>` |
+| [`deallocate(id) → void`](#deallocating-a-statement) | [`deallocate_start(id) → deallocate_attempt`](#nonblocking-prepared-statement-management) | `true` |
 
 `name` and `sql` each accept a [text argument](Statement.md#text-arguments). `id` accepts a text name, a `prepared` or a `prepared_literal`.
 With a literal such as `"find_user"_prepared`, `describe()`, `deallocate()` and their nonblocking counterparts use the literal directly. They perform no runtime validation, copying or allocation for the name.
@@ -38,13 +57,9 @@ As with other [text arguments](Statement.md#text-arguments), a raw pointer suppl
 
 ## Preparing and deallocating
 
-Use `prepare()` to [register a statement](https://www.postgresql.org/docs/current/sql-prepare.html) on this session.
+### Preparing a statement
 
-```c++
-template< tao::pq::text_type N, tao::pq::text_type T >
-auto tao::pq::connection::prepare( N&& name, T&& statement )
-   -> tao::pq::prepared;
-```
+Use `connection->prepare(name, sql)` to [register a statement](https://www.postgresql.org/docs/current/sql-prepare.html) on this session.
 
 Pass the name and SQL text. On success, `prepare()` returns an owning [prepared statement identifier](Statement.md#prepared-statements).
 Both `prepare()` and `prepare_start()` borrow SQL for the call, copying a [string view](Statement.md#string-views) for NUL termination.
@@ -52,15 +67,10 @@ Both copy the name even when passed an rvalue `std::string`. This keeps the SQL 
 The [standalone identifier constructor](Statement.md#prepared-statements) can still move from an rvalue string.
 Discarding the returned identifier leaves the statement prepared. For a name known only at runtime, use `tao::pq::prepared( name )`.
 
-Use `deallocate()` to release a prepared statement before the session ends.
+### Deallocating a statement
 
-```c++
-template< tao::pq::text_type T >
-void tao::pq::connection::deallocate( T&& name );
-
-void tao::pq::connection::deallocate( const tao::pq::prepared& id );
-void tao::pq::connection::deallocate( tao::pq::prepared_literal id );
-```
+Use `connection->deallocate(id)` to release a prepared statement before the session ends. It returns `void`.
+Both `deallocate(id)` and [`describe(id)`](#describing-prepared-statements) accept a [text name](Statement.md#text-arguments), a `const prepared&` or a `prepared_literal` by value.
 
 For a `std::string_view`, `prepare()`, `describe()` and `deallocate()` use exactly the supplied range.
 For example, `deallocate( std::string_view( "lookup_suffix", 6 ) )` closes `lookup`.
@@ -89,12 +99,14 @@ const auto id = connection->prepare(
 const auto description = connection->describe( id );
 connection->deallocate( id );
 
+using tao::pq::oid;
 assert( description.parameters() == 2 );
-assert( description.parameter_type( 0 ) == tao::pq::oid::int4 );  // $1
-assert( description.parameter_type( 1 ) == tao::pq::oid::text );  // $2
+assert( description.parameter_type( 0 ) == oid::int4 );  // $1
+assert( description.parameter_type( 1 ) == oid::text );  // $2
+
 assert( description.columns() == 2 );
 assert( description.name( 1 ) == "label" );
-assert( description.type( 1 ) == tao::pq::oid::text );
+assert( description.type( 1 ) == oid::text );
 ```
 
 The returned [result](Result.md#prepared-statement-parameters) owns a snapshot of the description. It has no rows, even for a query that would return data.
@@ -128,12 +140,15 @@ Use the [example helpers](../example/attempt.hpp) to check the deadline before e
 ```c++
 check_deadline( deadline );
 const auto id = complete(
-   connection->prepare_start( "echo_id", "SELECT $1 AS id" ), deadline );
+   connection->prepare_start( "echo_id", "SELECT $1 AS id" ),
+   deadline );
+
 check_deadline( deadline );
-const auto description = complete( connection->describe_start( id ), deadline );
+const auto description = complete(
+   connection->describe_start( id ), deadline );
 description.expect_columns( 1 );
 
-// Execute on this session and read the complete response before deallocation.
+// Execute and read the full response on this session.
 
 check_deadline( deadline );
 complete( connection->deallocate_start( id ), deadline );
@@ -181,7 +196,8 @@ Use the exact server-side spelling. PostgreSQL folds unquoted SQL names to lower
 using namespace tao::pq::literals;
 
 connection->execute( "PREPARE answer(int) AS SELECT $1 + 1" );
-const int value = connection->execute( "answer"_prepared, 41 ).as< int >();
+const int value = connection->execute( "answer"_prepared, 41 )
+   .as< int >();
 connection->deallocate( "answer"_prepared );
 ```
 

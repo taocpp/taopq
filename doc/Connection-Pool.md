@@ -3,47 +3,162 @@
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
 Use `tao::pq::connection_pool` to reuse sessions across independent requests.
+Include `<tao/pq.hpp>`, `<iostream>` and `<string>`. Supply a [connection string or URI](Connection.md#connection-strings) as `connection_info`.
 
-A pool keeps idle connections open for reuse. Each checkout gives the borrower exclusive use of one connection.
-**By default, checking out a valid idle connection requires no database round trip.** The pool preserves [PostgreSQL session state](#session-state), so separate borrowers can affect each other.
-Choose [`session_reset::discard_all`](#resetting-sessions-on-checkout) to reset and reinitialize a session before lending it again.
+```c++
+const auto pool = tao::pq::connection_pool::create(
+   connection_info, { .max_connections = 4 } );
+
+const auto result =
+   pool->execute( "SELECT current_database()" );
+std::cout << result.as< std::string >() << '\n';
+```
+
+This prints the database name. The pool opens its first connection on demand and can manage up to four.
+By default, checking out a valid idle connection requires no database round trip.
+
+> [!WARNING]
+> The default policy preserves [session state](#session-state). A later borrower can inherit a changed role or search path.
+> Use separate pools for different security contexts. To reset and reinitialize sessions before reuse, configure [`session_reset::discard_all`](#resetting-sessions-on-checkout).
+
+[Run a statement](#executing-statements) · [Keep one session](#borrowing-connections) · [Set limits](#connection-limits) · [Synopsis](#synopsis)
 
 ## Synopsis
 
-`connection_pool::create(info, options = {})` returns a `std::shared_ptr<connection_pool>`. The pool is final, noncopyable and nonmovable.
-It accepts the same [connection information](Connection.md#synopsis) as `connection::create`.
-Pass `connection_pool_options` by value at creation. Its callback fields use `std::function` and both limits use `std::optional<std::size_t>`.
+### Using a pool
 
-| Option | Default | Contract |
+| Method | Purpose | Important notes |
 |---|---|---|
-| `validate` | Empty | [`bool(const connection&)`](#custom-validation) |
-| `initialize` | Empty | [`void(connection&)`](#initializing-new-connections) |
-| `max_connections`, `max_idle_connections` | `std::nullopt` | [Optional size limits](#connection-limits) |
-| `on_change` | Empty | [`void()` maintenance notification](#maintenance-notifications) |
-| `reset` | `session_reset::preserve` | [Choose whether to reset reused sessions](#resetting-sessions-on-checkout) |
+| [`create()`](#creating-connection-pools) | Configure a pool | Opens no connections |
+| [`execute()`](#executing-statements) | Run one statement | Borrows for this call |
+| [`connection()`](#borrowing-connections) | Keep one session | Optional [deadline](#checkout-with-a-deadline) |
+| [`retry_transaction()`](#retrying-a-transaction) | Retry a unit of work | New checkout per attempt |
 
-| Operation | Return and contract |
-|---|---|
-| `connection()`, `connection(deadline)` | [`std::shared_ptr<connection>`](#borrowing-connections). Can open a session and wait for I/O. |
-| `connection_start()` | [`connection_pool_attempt`](#nonblocking-checkout). `interest() const` reports `socket_interest`. `poll()` returns an empty shared pointer until ready. |
-| `try_borrow()`, `add_connection()` | [Use existing capacity or open one connection](#application-managed-creation). Return a shared pointer and `bool` respectively. |
-| `execute(statement, args...)`, `retry_transaction(f, options = {})` | [Borrow for a statement](#executing-statements) or [retry a transaction](Transaction.md#retrying-transactions). |
-| `empty()`, `size()`, `borrowed()`, `statistics()` | [Nonthrowing snapshots](#pool-statistics) of idle availability, idle count, checkout count or all counts. |
-| `snapshot() const` | [`connection_pool_snapshot`](#idle-connection-ages) including idle creation times. |
-| `erase_invalid()` | [Clean up idle sessions](#cleanup). |
-| `timeout()`, `poll_callback()`, `log_handler()` and their `set_` and `reset_` operations | [Checkout defaults](#callback-ownership), [polling](#customizable-poll-callback) and [logging](#pool-wide-logging). |
+If all slots are occupied and no idle session qualifies, ordinary checkout throws [`pool_exhausted`](#connection-limits) immediately.
+
+### Controlling checkout and capacity
+
+| Method | Purpose | Important notes |
+|---|---|---|
+| [`connection_start()`](#nonblocking-checkout) | Drive socket waits | Poll immediately |
+| [`try_borrow()`](#application-managed-creation) | Borrow only if idle | Requires `preserve` |
+| [`add_connection()`](#adding-an-idle-connection) | Open one idle session | `false` if no room |
+| [`erase_invalid()`](#cleanup) | Check idle sessions | Leaves borrowers alone |
+
+- **Session policy** · [Options](#pool-options) · [Initialization](#initializing-new-connections) · [Reset](#resetting-sessions-on-checkout) · [Validation](#custom-validation)
+- **Monitoring** · [`empty()`, `size()`, `borrowed()`, `statistics()`](#pool-statistics) · [`snapshot()`](#idle-connection-ages) · [Maintenance notifications](#maintenance-notifications)
+- **Checkout defaults** · [`timeout()`](#operation-timeout) · [`poll_callback()`](#customizable-poll-callback) · [`log_handler()`](#pool-wide-logging)
+
+## Executing Statements
+
+Use `pool->execute(statement, args...)` for one independent statement. It [borrows a connection](#borrowing-connections), waits for a [`result`](Result.md) and releases its owner after execution.
+Pass [SQL or a prepared identifier](Statement.md#statement-types) followed by zero or more [parameters](Statement.md#positional-parameters).
+The [parameter requirements](Parameter-Type-Conversion.md#checking-parameter-support) depend on whether you supply a dynamic list.
+
+`connection_pool::execute()` validates SQL and copies SQL [string views](Statement.md#string-views) before checkout.
+It borrows parameter arguments during checkout and converts them only after the transaction checks succeed.
+Keep [borrowed SQL text](Statement.md#statement-types), [prepared statement identifiers](Statement.md#prepared-statements) and [dynamic parameter lists](Statement.md#dynamic-parameters) alive and unchanged throughout the call, including during initialization and validation.
+
+A prepared name resolves on whichever session the pool lends for that call. Use [initialization](#initializing-new-connections) to provide the same definition on every session, or borrow a single connection for both preparation and execution.
+A missing name raises `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`). This `execute()` call never retries on a different session.
+
+### Retrying a transaction
+
+For a replayable unit of work, [`pool->retry_transaction(f, options = {})`](Transaction.md#retrying-transactions) borrows a connection for each attempt and releases it before the retry callback.
+With a [retry deadline](Transaction.md#one-deadline-across-attempts), every attempt passes the same time point to [checkout](#checkout-with-a-deadline). Time spent in the retry callback counts even while no connection is borrowed.
+The next attempt can use a different session. The usual [validation rules](#custom-validation) apply. If checkout throws, `retry_transaction()` propagates the exception without retrying.
+
+## Borrowing Connections
+
+Use `pool->connection()` when several operations must share a session. It returns a `std::shared_ptr<connection>` for exclusive use by the borrower.
+A transaction retains its connection, so you can borrow and start a transaction in one expression.
+
+```c++
+const auto tr = pool->connection()->transaction();
+tr->execute( "SET LOCAL search_path TO pg_catalog" );
+// Further operations on tr use the same session.
+tr->commit();
+```
+
+The setting lasts until the transaction ends. Use `tr->execute()` for all statements in this transaction.
+Calling `pool->execute()` would request a second checkout and could [exhaust the pool](#connection-limits).
+
+`connection()` checks idle connections for reuse and opens a new connection if none is suitable.
+Opening a session or resetting one can block. Use [`connection(deadline)`](#checkout-with-a-deadline) to share a time budget, [`connection_start()`](#nonblocking-checkout) to drive socket waits or [`try_borrow()`](#application-managed-creation) to use only an idle connection.
+
+### Ownership and return
+
+Copies of the shared pointer share a single checkout. [Serialize access](Connection.md#thread-safety) to that connection.
+Saving the result of [`tr->connection()`](Transaction.md#accessing-the-connection) or `pipeline->connection()` retains the checkout even after commit, rollback or pipeline completion.
+
+The connection returns to the pool when the last shared owner releases it.
+A `std::weak_ptr` from that checkout expires at this point, even if a later borrower reuses the same connection.
+
+A [cancellation handle](Cancellation.md#query-cancellation) created by a borrower also expires at this point. An unused handle does not keep the connection checked out.
+Dispatch holds the checkout alive until the request finishes. If it releases the last owner, pool return and its callbacks can run on the cancelling thread.
+
+Destroying the pool closes its idle connections. Borrowed connections remain usable and close when their last owner releases them.
+
+### Checkout settings
+
+Each checkout copies the pool timeout and polling callback and shares the current logger before removing an idle entry or reserving capacity.
+If copying the callback throws, the pool keeps its idle entries and the exception propagates.
+Changing pool defaults during checkout leaves this snapshot unchanged.
+
+The pool applies the snapshot once, before [session reset](#resetting-sessions-on-checkout), [initialization](#initializing-new-connections) or direct handoff of an idle connection.
+The borrower receives the operation timeout, polling callback and connection logger in effect after initialization.
+To configure every checkout, set the pool defaults. With `preserve`, reusing an idle session skips initialization.
+
+### Checkout with a deadline
+
+Pass a `std::chrono::steady_clock::time_point` to `pool->connection(deadline)` to bound checkout and subsequent work on the returned `std::shared_ptr<connection>`.
+
+> [!WARNING]
+> The connection keeps the same [deadline](Timeouts.md#one-deadline-for-a-request) after checkout.
+> Call `c->reset_deadline()` immediately after checkout if the limit applies only to borrowing.
+
+```c++
+using namespace std::chrono_literals;
+
+const auto deadline = std::chrono::steady_clock::now() + 5s;
+const auto c = pool->connection( deadline );
+```
+
+The pool copies the absolute limit. It covers idle selection, [establishment](Connection.md#connection-establishment-with-a-deadline), any `DISCARD ALL`, initialization, validation and handoff.
+A valid idle connection under `preserve` still requires no database round trip. A full pool without a reusable connection still throws `pool_exhausted` immediately.
+
+* Timed establishment uses internal socket waits. It ignores libpq's `connect_timeout`, the pool timeout and the pool polling callback.
+* Reset and synchronous SQL in `initialize` use the usual polling callback and the earlier of the operation timeout and the checkout deadline.
+  During initialization, `deadline()` initially returns the checkout deadline. The initializer can shorten it. Setting a later deadline or calling `reset_deadline()` restores at most the checkout deadline.
+  The borrower receives the original checkout deadline even if the initializer shortened it. Changing the relative timeout cannot extend this deadline.
+* An already expired deadline throws `tao::pq::timeout_reached` before removing an idle entry or reserving a slot.
+  Expiry during creation or reset discards the unfinished session, releases capacity and triggers the usual `create_failed` or `reset_failed` event.
+  If a final callback consumes the remaining time after attachment, checkout throws and releases the healthy connection through the normal return path.
+* A deadline cannot interrupt blocking work in libpq or application callbacks. The pool checks the time again after initialization and before returning.
+
+Use [nonblocking checkout](#nonblocking-checkout) for caller-managed socket waits.
+Code taking the address of the overloaded `connection` member needs a target member function pointer type or a lambda.
+
+## Thread Safety
+
+Each checkout follows the [connection access rules](Connection.md#thread-safety). Borrow separate connections for concurrent commands.
+
+Multiple threads can borrow, return or add connections simultaneously.
+You can also call `erase_invalid()` concurrently.
+Set pool-wide timeout and polling options before concurrent use, or synchronize changes with `connection()`, `connection_start()`, `execute()`, `try_borrow()`, `add_connection()` and the corresponding getters.
+You can read, replace or reset the pool logger concurrently. `log_handler()` returns a shared pointer by value. Configure the logger before installing it and ensure its callbacks are thread-safe.
 
 ## Creating Connection Pools
 
-Call `connection_pool::create()` once for each configuration you want to share.
+Call `connection_pool::create(info, options = {})` once per shared configuration. The static factory returns a `std::shared_ptr<connection_pool>`.
+The pool is final, noncopyable and nonmovable.
 
-```c++
-template< tao::pq::text_type T >
-auto tao::pq::connection_pool::create(
-   T&& connection_info,
-   tao::pq::connection_pool_options options = {} )
-    -> std::shared_ptr< tao::pq::connection_pool >;
-```
+All three overloads accept the same optional second argument, [`connection_pool_options`](#pool-options) by value.
+For `info`, use the same [connection information](Connection.md#connection-settings) as `connection::create`.
+
+- A [text argument](Statement.md#text-arguments) containing a connection string or URI
+- A reusable `const connection_parameters&`
+- Keyword and value pairs in a `std::initializer_list<connection_parameters::entry>`
 
 At creation the pool copies the [connection string➚](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING), URI or [structured connection parameters](Connection.md#structured-connection-parameters) and reuses its copy for every new connection.
 The [text argument rules](Statement.md#text-arguments) apply even though the pool opens connections lazily.
@@ -66,7 +181,17 @@ Invalid text and empty keywords fail during parameter construction. An unknown o
 
 To configure the default polling function, call [`set_poll_callback()`](#customizable-poll-callback) on the pool.
 
-Pass a `connection_pool_options` object as the second argument to `create()` to configure limits, initialization, validation, [session reset](#resetting-sessions-on-checkout) and [maintenance notifications](#maintenance-notifications). The pool stores the options for its lifetime.
+### Pool options
+
+The pool stores its options for its lifetime. Callback fields use `std::function` and both limits use `std::optional<std::size_t>`.
+
+| Option | Default | Contract |
+|---|---|---|
+| `validate` | Empty | [`bool(const connection&)`](#custom-validation) |
+| `initialize` | Empty | [`void(connection&)`](#initializing-new-connections) |
+| `max_connections`, `max_idle_connections` | `std::nullopt` | [Optional size limits](#connection-limits) |
+| `on_change` | Empty | [`void()` maintenance notification](#maintenance-notifications) |
+| `reset` | `session_reset::preserve` | [Choose whether to reset reused sessions](#resetting-sessions-on-checkout) |
 
 ### Connection limits
 
@@ -100,21 +225,74 @@ The pool checks the idle limit when storing a returned connection and when resto
 If another return has filled the last idle slot, the pool discards the connection it just checked.
 A borrowed connection remains usable even when the idle pool is full.
 
+## Session State
+
+The default `preserve` policy keeps PostgreSQL session state between borrowers. To clear it before reuse, enable [session reset](#resetting-sessions-on-checkout). A connection can be idle and still carry changes from its previous user.
+Use [transaction-local timeouts](Timeouts.md#connection-pools) to avoid changing the next borrower's statement and lock limits.
+There is no guarantee that consecutive calls to `connection()` or `execute()` use the same session.
+
+| Session state | Effect on later borrowers |
+| --- | --- |
+| Prepared statements | Names remain available and can conflict with new definitions. |
+| Temporary tables | Tables and rows can remain visible, subject to their `ON COMMIT` rules. |
+| Session settings | Changes such as `SET search_path` affect how later statements resolve names. |
+| Role changes | A session-level `SET ROLE` can change the privileges used by later statements. |
+| Session-level advisory locks | Locks remain held until explicitly released or the session ends. |
+| `LISTEN` subscriptions | A new handler can receive notifications for a channel a previous borrower subscribed to. |
+
+Prefer [`SET LOCAL`➚](https://www.postgresql.org/docs/current/sql-set.html) inside a transaction for temporary settings and [transaction-level advisory locks➚](https://www.postgresql.org/docs/current/explicit-locking.html#ADVISORY-LOCKS) for work scoped to a transaction.
+Call `unlisten()` on the same connection before releasing it if a subscription should end with the checkout.
+
+> [!WARNING]
+> Sharing a pool across identities can expose one user's data or privileges to another.
+> Use separate pools for different security contexts unless your application reliably isolates session state, including on error paths.
+
+### Discard on return
+
+Call [`discard_on_return()`](Connection.md#discard-on-return) before making session changes that should never reach another borrower.
+Marking the connection first also covers exceptions during subsequent operations.
+Choose an authorized schema before changing `search_path`. [Quote the schema name](Connection.md#quoting-identifiers) so PostgreSQL reads it as one entry in the path.
+
+```c++
+{
+   const auto conn = pool->connection();
+   conn->discard_on_return();
+   const auto schema = conn->quote_identifier( "tenant_a" );
+   conn->execute(
+      "SELECT set_config('search_path', $1, false)",
+      schema );
+
+   // Use this session for tenant-specific work.
+}
+```
+
+Marking a connection performs no database operation and leaves current transactions and other shared owners free to continue using it.
+The mark is permanent for that connection. Repeated calls have the same effect as one call.
+The connection still occupies a borrowed slot until its last owner releases it, including any transaction holding the connection.
+The pool then closes the connection through its normal discard path, skipping the custom validation callback.
+The `release` and `discard` logging events run during return. The maintenance notification follows once the slot is free.
+Marking alone triggers no notification.
+
 ### Initializing new connections
 
 Use `initialize` to configure each new PostgreSQL session before its first checkout.
 For example, prepare the same statements on every connection so that any borrower can execute them.
+This example assumes a `users` table with exactly one row for `id = 42` and a non-null `name` for that row.
 
 ```c++
 using namespace tao::pq::literals;
 
 tao::pq::connection_pool_options options;
 options.initialize = []( tao::pq::connection& c ) {
-   c.prepare( "find_user", "SELECT name FROM users WHERE id = $1" );
+   c.prepare( "find_user",
+              "SELECT name FROM users WHERE id = $1" );
 };
 
-const auto pool = tao::pq::connection_pool::create( connection_info, options );
-const auto name = pool->execute( "find_user"_prepared, 42 ).as< std::string >();
+const auto pool = tao::pq::connection_pool::create(
+   connection_info, options );
+
+const auto result = pool->execute( "find_user"_prepared, 42 );
+const auto name = result.as< std::string >();
 ```
 
 Creating the pool opens no connections. When checkout or `add_connection()` opens a new connection, the pool applies its timeout, polling callback and log handler, then calls `initialize`. With the default policy this happens only once per physical connection.
@@ -147,7 +325,7 @@ If a borrower deallocates a shared prepared statement or runs `DISCARD ALL`, sub
 
 ### Resetting sessions on checkout
 
-The pool copies or moves its options at creation. The reset policy is fixed for the pool's lifetime.
+Set `options.reset` when creating the pool to control what happens before a session is lent again. The reset policy is fixed for the pool's lifetime.
 The `session_reset` enum in `<tao/pq/session_reset.hpp>` has underlying type `std::uint8_t`.
 Stream insertion and `std::format` produce `preserve`, `discard_all` or `<unknown>` for an unrecognized value.
 
@@ -163,16 +341,19 @@ tao::pq::connection_pool_options options;
 options.max_connections = 16;
 options.reset = tao::pq::session_reset::discard_all;
 options.initialize = []( tao::pq::connection& c ) {
-   c.prepare( "find_user", "SELECT name FROM users WHERE id = $1" );
+   c.prepare( "find_user",
+              "SELECT name FROM users WHERE id = $1" );
 };
-const auto pool = tao::pq::connection_pool::create( connection_info, options );
+
+const auto pool = tao::pq::connection_pool::create(
+   connection_info, options );
 ```
 
 A new session is initialized once before first use. This includes sessions created by `add_connection()`, even if they spend time in the idle pool before checkout.
 **Return never runs reset SQL.** Session-level advisory locks, temporary objects and subscriptions can persist while the connection sits idle.
 Release resources explicitly or use [`discard_on_return()`](#discard-on-return) if cleanup cannot wait for the next checkout.
 
-On reuse, `connection()`, `connection_start()` and implicit checkouts such as `pool->execute()` follow these steps.
+With `discard_all`, `connection()`, `connection_start()` and implicit checkouts such as `pool->execute()` follow these steps when reusing a previously borrowed session.
 
 1. Apply the usual [reuse checks](#reuse-checks), including custom validation. Skip rejected candidates. A connection marked for discard never reaches reset.
 2. Keep the candidate in [`processing`](#pool-statistics) and apply the checkout's client settings. Run [`DISCARD ALL`➚](https://www.postgresql.org/docs/current/sql-discard.html) outside a transaction on the same backend.
@@ -189,6 +370,43 @@ It preserves the physical connection, authentication and creation timestamp. It 
 Notifications already sent to the old session can be processed during reset, before the next borrower installs handlers. Pool logging can observe them.
 Use separate pools for different security contexts. To close every returned session, set `max_idle_connections` to zero.
 
+## Validation and reuse
+
+### Reuse checks
+
+See [Recovery](Error-Handling.md#recovery) for when to discard a checkout and how to assess the outcome of an interrupted command.
+
+The pool checks new connections before lending them. It checks existing connections on return, before reuse and during [cleanup](#cleanup).
+After a [transport failure](Error-Handling.md#transport-failures), the native connection is already closed. The checkout still occupies a slot until its last owner releases it, including any transaction or attempt that retains it. The pool then discards it.
+
+It discards a connection if any of the following conditions hold.
+
+**Transaction and protocol state**
+
+- libpq reports a transaction status other than idle. This includes an active command, an open or failed transaction, and an unknown status.
+- taoPQ still holds a [provisional result](Transaction.md#nonblocking-result-retrieval), even if libpq reports an idle connection.
+- Pipeline mode is still enabled.
+- The connection retains single-row or chunked mode outside a pipeline and no reset is pending.
+
+**Connection settings and disposal**
+
+- The connection was marked with [`discard_on_return()`](#discard-on-return).
+- libpq is in blocking mode. The pool checks `PQisnonblocking()` and discards the connection without attempting to restore the mode.
+- libpq reports a `client_encoding` other than `UTF8` or cannot report it. The pool discards the connection without attempting to restore the encoding.
+
+Even a fully drained stream can leave libpq in a mode that [prevents pipeline entry](Pipeline.md#opening-a-pipeline-after-streaming).
+With `preserve`, finish a regular query on the same connection before returning it to make it eligible for reuse.
+With [`discard_all`](#resetting-sessions-on-checkout), the pool can keep an otherwise valid connection after the borrower drains the stream.
+Sending the scheduled `DISCARD ALL` clears the mode before initialization and handoff. No extra query is needed.
+
+For example, `pool->execute( "BEGIN" )` leaves a transaction open when the temporary connection is released, so the pool discards it.
+Use a [transaction](Transaction.md) to keep related statements on one connection.
+
+The built-in checks inspect local state without querying the server. Only connections that pass them reach the [validation callback](#custom-validation).
+Keep `client_encoding` set to `UTF8` throughout a checkout. The pool cannot detect a change while the connection is borrowed.
+An idle connection can still fail on its next operation.
+If the pool cannot allocate storage for a returned connection, it discards it.
+
 ### Custom validation
 
 Use `validate` to apply additional checks. With no validation callback, only the [built-in checks](#reuse-checks) apply.
@@ -200,10 +418,12 @@ using namespace std::chrono_literals;
 
 tao::pq::connection_pool_options options;
 options.validate = []( const tao::pq::connection& c ) {
-   return std::chrono::steady_clock::now() - c.created_at() < 55min;
+   const auto now = std::chrono::steady_clock::now();
+   return now - c.created_at() < 55min;
 };
 
-const auto pool = tao::pq::connection_pool::create( connection_info, options );
+const auto pool = tao::pq::connection_pool::create(
+   connection_info, options );
 ```
 
 The pool checks the connection when it opens, before lending an idle connection, on return and during `erase_invalid()`.
@@ -222,70 +442,12 @@ Inspect only local state. Follow the [callback ownership rules](#callback-owners
 Make sure any captured references remain valid for the lifetime of the pool.
 For new connections, validation follows initialization. For idle connections, validation precedes application of checkout defaults. On return it runs after the pool clears the borrower's timeout, deadline and callbacks.
 
-## Borrowing Connections
-
-Choose how much work the caller should perform.
-
-| Method | Uses idle connections | Can open a session | When capacity is unavailable |
-| --- | --- | --- | --- |
-| `connection()` | Yes | Yes, if needed | Throws `pool_exhausted` |
-| [`connection(deadline)`](#checkout-with-a-deadline) | Yes | Yes, within the shared budget | Throws `pool_exhausted` while time remains |
-| [`connection_start()`](#nonblocking-checkout) | Yes | Yes, with caller-managed socket waits | Throws `pool_exhausted` |
-| `try_borrow()` | Yes, with `preserve` only | No | Returns an empty `shared_ptr` |
-| `add_connection()` | No | Yes, exactly one per successful call | Returns `false` |
-
-```c++
-auto tao::pq::connection_pool::connection()
-   -> std::shared_ptr< tao::pq::connection >;
-auto tao::pq::connection_pool::connection(
-   std::chrono::steady_clock::time_point deadline )
-   -> std::shared_ptr< tao::pq::connection >;
-auto tao::pq::connection_pool::connection_start()
-   -> tao::pq::connection_pool_attempt;
-auto tao::pq::connection_pool::try_borrow()
-   -> std::shared_ptr< tao::pq::connection >;
-auto tao::pq::connection_pool::add_connection() -> bool;
-```
-
-`connection()` checks idle connections for reuse and opens a new connection if none is suitable.
-Borrowing a second connection while holding the first can open another session, subject to the [connection limits](#connection-limits).
-
-Each checkout copies the pool timeout and polling callback and shares the current logger before removing an idle entry or reserving capacity.
-If copying the callback throws, the pool keeps its idle entries and the exception propagates.
-Changing pool defaults during checkout leaves this snapshot unchanged.
-
-The pool applies the snapshot once, before [session reset](#resetting-sessions-on-checkout), [initialization](#initializing-new-connections) or direct handoff of an idle connection.
-The borrower receives the operation timeout, polling callback and connection logger in effect after initialization.
-To configure every checkout, set the pool defaults. With `preserve`, reusing an idle session skips initialization.
-
-### Checkout with a deadline
-
-```c++
-using namespace std::chrono_literals;
-
-const auto deadline = std::chrono::steady_clock::now() + 5s;
-const auto c = pool->connection( deadline );
-```
-
-The pool copies the absolute limit for this checkout. It covers idle selection, [establishment](Connection.md#connection-establishment-with-a-deadline), any `DISCARD ALL`, initialization, validation and handoff.
-The returned connection keeps the same deadline for [subsequent work](Timeouts.md#one-deadline-for-a-request). Call `c->reset_deadline()` to end the limit after checkout.
-A valid idle connection under `preserve` still requires no database round trip. A full pool without a reusable connection still throws `pool_exhausted` immediately.
-
-* Timed establishment uses internal socket waits. It ignores libpq's `connect_timeout`, the pool timeout and the pool polling callback.
-* Reset and synchronous SQL in `initialize` use the usual polling callback and the earlier of the operation timeout and the checkout deadline.
-  During initialization, `deadline()` initially returns the checkout deadline. The initializer can shorten it. Setting a later deadline or calling `reset_deadline()` restores at most the checkout deadline.
-  The borrower receives the original checkout deadline even if the initializer shortened it. Changing the relative timeout cannot extend this deadline.
-* An already expired deadline throws `tao::pq::timeout_reached` before removing an idle entry or reserving a slot.
-  Expiry during creation or reset discards the unfinished session, releases capacity and triggers the usual `create_failed` or `reset_failed` event.
-  If a final callback consumes the remaining time after attachment, checkout throws and releases the healthy connection through the normal return path.
-* A deadline cannot interrupt blocking work in libpq or application callbacks. The pool checks the time again after initialization and before returning.
-
-Use [nonblocking checkout](#nonblocking-checkout) for caller-managed socket waits.
-Code taking the address of the overloaded `connection` member needs a target member function pointer type or a lambda.
+## Event loops and application-managed connections
 
 ### Nonblocking checkout
 
 Use `pool->connection_start()` when the application drives socket waits. Call `poll()` **immediately**.
+The returned `connection_pool_attempt` produces a `std::shared_ptr<connection>` from `poll()`. While the pointer is empty, use `interest() const` to get the next `socket_interest`.
 The [event-loop example](../example/event_loop/main.cpp) uses the [common polling protocol](Event-Loop.md#polling-an-attempt) for both a new session and an idle checkout.
 If checkout needs I/O, follow the [readiness and rearming rules](Event-Loop.md#readiness-and-event-triggering) for each fresh interest.
 
@@ -293,11 +455,13 @@ The [example helpers](../example/attempt.hpp) check the caller's deadline before
 Check once more before passing the connection to the caller. Initialization or validation can consume the remaining time.
 
 ```c++
-auto checkout( tao::pq::connection_pool& pool, const pg_usec_time_t deadline )
+auto checkout( tao::pq::connection_pool& pool,
+               const pg_usec_time_t deadline )
    -> std::shared_ptr< tao::pq::connection >
 {
    check_deadline( deadline );
    auto c = complete( pool.connection_start(), deadline );
+
    check_deadline( deadline );
    return c;
 }
@@ -319,7 +483,7 @@ This application deadline does not set a deadline on the returned connection.
 - **No capacity.** `connection_start()` throws `tao::pq::pool_exhausted` immediately.
   The pool keeps no wait queue. To retry later, use [maintenance notifications](#maintenance-notifications) to wake your scheduler and recheck availability.
 
-`connection_start()` captures the [checkout defaults](#borrowing-connections) when it starts the attempt.
+`connection_start()` captures the [checkout defaults](#checkout-settings) when it starts the attempt.
 Establishment uses neither the polling callback nor the pool timeout. Set your own deadline and abandon the attempt on expiry.
 The [libpq limitations](Connection.md#nonblocking-connection-establishment) apply, including DNS lookups and ignored `connect_timeout`.
 Initialization, validation, logging and maintenance callbacks still run synchronously on the calling thread.
@@ -340,11 +504,13 @@ Destroying or overwriting a ready attempt returns its checkout through the usual
 
 ### Application-managed creation
 
+Use `pool->try_borrow()` to avoid opening a connection on the request path.
+It returns a `std::shared_ptr<connection>`. To replenish the pool separately, call [`add_connection()`](#adding-an-idle-connection).
+
 `try_borrow()` requires `session_reset::preserve`. With `discard_all` it throws `std::logic_error` before inspecting the idle pool, even when the pool is empty or a fresh connection is available.
 Use [`connection_start()`](#nonblocking-checkout) for caller-managed socket waits with reset enabled.
 
-Use `try_borrow()` on request paths where establishing a connection would take too long.
-It skips and discards invalid idle connections, applies the current checkout defaults to a valid connection and returns it.
+`try_borrow()` skips and discards invalid idle connections, applies the current checkout defaults to a valid connection and returns it.
 If no valid idle connection is available, it returns an empty pointer even when the pool has room to grow.
 It never waits for capacity, initiates a connection, runs the initializer or sends a query.
 It still takes the pool mutex briefly and can run validation and logging callbacks.
@@ -354,9 +520,11 @@ if( const auto conn = pool->try_borrow() ) {
    // Use conn for this request.
 }
 else {
-   // Defer the request or report that no connection is available.
+   // Defer the request or report an unavailable connection.
 }
 ```
+
+### Adding an idle connection
 
 Call `add_connection()` from startup code or an application-owned maintenance thread to open, initialize and validate one new connection synchronously.
 Existing idle connections remain available to borrowers.
@@ -367,13 +535,16 @@ Bound the number of additions per pass. Other threads can borrow new connections
 Here `target_idle` is the desired idle count. The caller handles exceptions and schedules the next pass.
 
 ```c++
-void replenish( tao::pq::connection_pool& pool, const std::size_t target_idle )
+void replenish( tao::pq::connection_pool& pool,
+                const std::size_t target_idle )
 {
    pool.erase_invalid();
+
    constexpr std::size_t max_additions = 4;
+
    for( std::size_t i = 0;
-      i < max_additions && pool.size() < target_idle;
-      ++i ) {
+        i < max_additions && pool.size() < target_idle;
+        ++i ) {
       if( !pool.add_connection() ) {
          break;
       }
@@ -393,34 +564,112 @@ Failure releases both reservations. The pool clears the operation timeout and [c
 Keep ordinary requests on `try_borrow()` if the application must control all connection creation.
 Calling `connection()`, `connection_start()` or `pool->execute()` can still open a connection independently of the maintenance thread.
 
+## Monitoring and maintenance
+
+### Pool statistics
+
+`size()` counts idle connections. `empty()` returns `true` when that count is zero.
+`borrowed()` counts each connection on loan once, even when several owners share it.
+The count includes connections held by ready checkout attempts. It excludes connections being created, validated, reset or returned.
+Both counts use `std::size_t`. All three methods and `statistics()` are `const noexcept`.
+These observations can change between calls in a multithreaded application. Use [`statistics()`](#pool-statistics) when you need several counts from the same instant.
+
+`statistics()` returns a `tao::pq::connection_pool_statistics` value. This independent snapshot captures all counts at the same instant.
+You can call `statistics()` from an initialization, validation or logging callback.
+
+```c++
+const auto stats = pool->statistics();
+std::clog << stats.idle << " idle, "
+          << stats.borrowed << " borrowed, "
+          << stats.creating << " opening, "
+          << stats.processing << " processing, "
+          << stats.total() << " total\n";
+```
+
+Each connection or pending creation occupies exactly one slot in the snapshot.
+
+| Field | What it counts |
+| --- | --- |
+| `idle` | Connections available for checkout, equivalent to `size()` at that instant. |
+| `borrowed` | Connections on loan, equivalent to `borrowed()` at that instant. |
+| `creating` | Reservations for new connections, including establishment, initialization and initial validation. |
+| `processing` | Existing connections removed from the idle list for checkout or cleanup, or being returned by their last owner. This includes reset, reinitialization and discarding these connections. |
+
+`total()` adds the four counts. It measures the pool's current commitments. A pending creation counts even before PostgreSQL has accepted a connection.
+A checkout reserves a new slot in `creating` only when no connection is idle and the total limit allows it.
+The pool releases that slot on failure or transfers it to `borrowed` on success.
+Returning a connection moves its slot from `borrowed` to `processing` until the pool stores or discards it.
+A connection marked for discard still counts toward the total until disposal finishes.
+
+Concurrent checkouts and `add_connection()` calls cannot exceed `max_connections`.
+Reading the counts reserves no capacity. Another caller can take the last slot before your next checkout.
+
+### Idle connection ages
+
+Use `snapshot() const` when a maintenance decision depends on both pool counts and the ages of idle connections.
+The snapshot includes the [creation timestamp](Connection.md#connection-age) of each connection that was idle when the pool recorded the counts.
+The resulting `tao::pq::connection_pool_snapshot` owns its data and remains valid after the pool changes or is destroyed.
+
+For example, with a lifetime of 60 minutes and a replacement lead time of five minutes, count connections that will reach the limit within five minutes or have already reached it.
+
+```c++
+using namespace std::chrono_literals;
+
+const auto state = pool->snapshot();
+const auto cutoff = std::chrono::steady_clock::now() - 55min;
+const auto expiring = std::ranges::count_if(
+   state.idle_created_at,
+   [ cutoff ]( const auto t ) { return t <= cutoff; } );
+```
+
+`state.statistics.idle == state.idle_created_at.size()` always holds.
+Timestamps have no guaranteed order. They measure age since connection establishment began, regardless of how long a session has been idle.
+Borrowed connections and those undergoing creation or processing contribute to the counts only.
+Taking a snapshot performs no validation, checkout or database operation and triggers no notification.
+
+`statistics()` takes constant time and does not allocate. `snapshot()` takes time and storage proportional to the number of idle connections.
+An allocation failure propagates to the caller and leaves the pool unchanged.
+Allow room under both limits for old and replacement connections to coexist.
+
+### Cleanup
+
+Call `erase_invalid()` to apply the [reuse checks](#reuse-checks) to idle connections. It returns `void`. Borrowed connections are unaffected. The pool runs no background cleanup thread. Cleanup checks one idle connection at a time. While it is being checked, that connection is temporarily unavailable and excluded from `size()`. Concurrent checkouts and returns can change which connections a cleanup pass examines.
+
 ### Maintenance notifications
 
 Set `connection_pool_options::on_change` to wake an application-owned maintenance thread when the pool changes.
-**Run a maintenance pass before waiting.** A new pool is empty. If every request uses `try_borrow()`, an empty pool can stay empty indefinitely because a failed borrow alone produces no notification.
+
+> [!WARNING]
+> Run a maintenance pass before waiting. A new pool is empty. If every request uses `try_borrow()`, an empty pool can stay empty indefinitely because a failed borrow alone produces no notification.
 
 One worker can use a shared flag to remember a change that arrives before it starts waiting. Include `<atomic>`, `<memory>` and `<stop_token>`.
 
 ```c++
-const auto pending = std::make_shared< std::atomic< bool > >( false );
+const auto pending =
+   std::make_shared< std::atomic< bool > >( false );
 const auto wake = [ pending ] {
    pending->store( true );
    pending->notify_one();
 };
+
 const auto pool = tao::pq::connection_pool::create(
-   connection_info, { .max_connections = 16, .on_change = wake } );
+   connection_info,
+   { .max_connections = 16, .on_change = wake } );
 ```
 
-In the worker, use the [bounded maintenance pass](#application-managed-creation) above.
+In the worker, use the [bounded maintenance pass](#adding-an-idle-connection) above.
 The worker receives a `std::stop_token stop` and keeps copies of `pool`, `pending` and `wake`.
 Handle creation failures at the worker boundary. If you retry, apply a delay or a retry deadline even when a failure wakes the worker.
 
 ```c++
 std::stop_callback wake_on_stop( stop, wake );
+
 while( true ) {
    pending->store( false );
    if( stop.stop_requested() ) {
       break;
    }
+
    replenish( *pool, 4 );
    pending->wait( false );
 }
@@ -446,140 +695,43 @@ Time passing alone does not trigger a callback. For age-based replacement, arran
 
 Maintenance notifications operate independently of logging. If the callback throws, the pool reports the exception through [`on_change_failed`](#pool-lifecycle-events) and preserves the original operation's result or exception.
 
-### Ownership and return
+## Checkout defaults and callbacks
 
-The returned `std::shared_ptr` represents one checkout. Copies share that checkout.
-Transactions also hold a shared pointer to their connection, so you can safely write the following.
+### Operation timeout
 
-```c++
-const auto tr = pool->connection()->transaction();
-tr->execute( "SET LOCAL search_path TO pg_catalog" );
-// Further operations on tr use the same session.
-tr->commit();
-```
+Use `pool->set_timeout(duration)` with `std::chrono::milliseconds` to limit [synchronous waits](Connection.md#timeouts) on future checkouts.
+Call `reset_timeout()` to remove the limit. Both return `void`.
+`timeout() const` returns a copy as `std::optional<std::chrono::milliseconds>`, initially `std::nullopt`.
+All three operations are `noexcept`.
 
-Saving the result of [`tr->connection()`](Transaction.md#accessing-the-connection) or `pipeline->connection()` retains the checkout even after commit, rollback or pipeline completion.
-The connection returns to the pool when the last shared owner releases it.
-A `std::weak_ptr` from that checkout expires at this point, even if a later borrower reuses the same connection.
-A [cancellation handle](Cancellation.md#query-cancellation) created by a borrower also expires at this point. An unused handle does not keep the connection checked out.
-Dispatch holds the checkout alive until the request finishes. If it releases the last owner, pool return and its callbacks can run on the cancelling thread.
-Destroying the pool closes its idle connections. Borrowed connections remain usable and close when their last owner releases them.
+The operation timeout does not limit connection establishment. For a budget that includes setup, use [checkout with a deadline](#checkout-with-a-deadline).
 
-`size()` counts idle connections and `empty()` tests whether that count is zero.
-`borrowed()` counts each connection on loan once, even when several owners share it.
-The count includes connections held by ready checkout attempts. It excludes connections being created, validated, reset or returned.
-These observations can change between calls in a multithreaded application. Use [`statistics()`](#pool-statistics) when you need several counts from the same instant.
+### Customizable `poll()`-callback
 
-### Discard on return
+Use `set_poll_callback()` to choose the [polling function](Callbacks.md#customizable-poll-callback) for future checkouts.
 
-Call [`discard_on_return()`](Connection.md#discard-on-return) before making session changes that should never reach another borrower.
-Marking the connection first also covers exceptions during subsequent operations.
-Choose an authorized schema before changing `search_path`. [Quote the schema name](Connection.md#quoting-identifiers) so PostgreSQL reads it as one entry in the path.
+`poll_callback()` returns a const reference to the pool’s default polling callback. [Copy the function](Callbacks.md#callback-getter-ownership) to keep the current callback after replacement, reset or destruction of the pool.
 
 ```c++
-{
-   const auto conn = pool->connection();
-   conn->discard_on_return();
-   const auto schema = conn->quote_identifier( "tenant_a" );
-   conn->execute( "SELECT set_config('search_path', $1, false)", schema );
-   // Use this session for tenant-specific work.
-}
+auto poll_callback() const noexcept
+   -> const std::function< tao::pq::poll::callback >&;
 ```
 
-Marking a connection performs no database operation and leaves current transactions and other shared owners free to continue using it.
-The mark is permanent for that connection. Repeated calls have the same effect as one call.
-The connection still occupies a borrowed slot until its last owner releases it, including any transaction holding the connection.
-The pool then closes the connection through its normal discard path, skipping the custom validation callback.
-The `release` and `discard` logging events run during return. The maintenance notification follows once the slot is free.
-Marking alone triggers no notification.
-
-### Pool statistics
-
-`statistics()` returns a `tao::pq::connection_pool_statistics` value. This independent snapshot captures all counts at the same instant.
-You can call `statistics()` from an initialization, validation or logging callback.
+The pool stores the supplied function by value. These operations are non-throwing, though constructing or copying the argument can throw before the setter runs.
 
 ```c++
-const auto stats = pool->statistics();
-std::clog << stats.idle << " idle, " << stats.borrowed << " borrowed, "
-          << stats.creating << " opening, "
-          << stats.processing << " being checked or returned, "
-          << stats.total() << " total\n";
+void set_poll_callback(
+   std::function< tao::pq::poll::callback > ) noexcept;
+void reset_poll_callback() noexcept;
 ```
 
-Each connection or pending creation occupies exactly one slot in the snapshot.
+Calling `reset_poll_callback()` or passing `{}`, `nullptr` or an empty `std::function` to `set_poll_callback()` restores the built-in poller for future checkouts.
+Each checkout copies the pool callback once at startup, including when reusing an idle connection.
+Synchronous reset, initialization and the borrower use the same callable, including its mutable state, until the connection callback is replaced or reset.
+Changing the pool default leaves existing checkouts and pending nonblocking checkout attempts unchanged.
 
-| Field | What it counts |
-| --- | --- |
-| `idle` | Connections available for checkout, equivalent to `size()` at that instant. |
-| `borrowed` | Connections on loan, equivalent to `borrowed()` at that instant. |
-| `creating` | Reservations for new connections, including establishment, initialization and initial validation. |
-| `processing` | Existing connections removed from the idle list for checkout or cleanup, or being returned by their last owner. This includes reset, reinitialization and discarding these connections. |
-
-`total()` adds the four counts. It measures the pool's current commitments. A pending creation counts even before PostgreSQL has accepted a connection.
-A checkout reserves a new slot in `creating` only when no connection is idle and the total limit allows it.
-The pool releases that slot on failure or transfers it to `borrowed` on success.
-Returning a connection moves its slot from `borrowed` to `processing` until the pool stores or discards it.
-A connection marked for discard still counts toward the total until disposal finishes.
-
-Concurrent checkouts and `add_connection()` calls cannot exceed `max_connections`.
-Reading the counts reserves no capacity. Another caller can take the last slot before your next checkout.
-
-### Idle connection ages
-
-Use `snapshot()` when a maintenance decision depends on both pool counts and the ages of idle connections.
-The snapshot includes the [creation timestamp](Connection.md#connection-age) of each connection that was idle when the pool recorded the counts.
-The resulting `tao::pq::connection_pool_snapshot` owns its data and remains valid after the pool changes or is destroyed.
-
-For example, with a lifetime of 60 minutes and a replacement lead time of five minutes, count connections that will reach the limit within five minutes or have already reached it.
-
-```c++
-using namespace std::chrono_literals;
-
-const auto state = pool->snapshot();
-const auto cutoff = std::chrono::steady_clock::now() - 55min;
-const auto expiring = std::ranges::count_if(
-   state.idle_created_at,
-   [ cutoff ]( const auto t ) { return t <= cutoff; } );
-```
-
-`state.statistics.idle == state.idle_created_at.size()` always holds.
-Timestamps have no guaranteed order. They measure age since connection establishment began, regardless of how long a session has been idle.
-Borrowed connections and those undergoing creation or processing contribute to the counts only.
-Taking a snapshot performs no validation, checkout or database operation and triggers no notification.
-
-`statistics()` takes constant time and does not allocate. `snapshot()` takes time and storage proportional to the number of idle connections.
-An allocation failure propagates to the caller and leaves the pool unchanged.
-Allow room under both limits for old and replacement connections to coexist.
-
-### Reuse checks
-
-See [Recovery](Error-Handling.md#recovery) for when to discard a checkout and how to assess the outcome of an interrupted command.
-
-The pool checks new connections before lending them. It checks existing connections on return, before reuse and during [cleanup](#cleanup).
-After a [transport failure](Error-Handling.md#transport-failures), the native connection is already closed. The checkout still occupies a slot until its last owner releases it, including any transaction or attempt that retains it. The pool then discards it.
-
-It discards a connection if any of the following conditions hold.
-
-- The connection was marked with [`discard_on_return()`](#discard-on-return).
-- libpq reports a transaction status other than idle. This includes an active command, an open or failed transaction, and an unknown status.
-- taoPQ still holds a [provisional result](Transaction.md#nonblocking-result-retrieval), even if libpq reports an idle connection.
-- Pipeline mode is still enabled.
-- libpq is in blocking mode. The pool checks `PQisnonblocking()` and discards the connection without attempting to restore the mode.
-- libpq reports a `client_encoding` other than `UTF8` or cannot report it. The pool discards the connection without attempting to restore the encoding.
-- The connection retains single-row or chunked mode outside a pipeline and no reset is pending.
-
-Even a fully drained stream can leave libpq in a mode that [prevents pipeline entry](Pipeline.md#opening-a-pipeline-after-streaming).
-With `preserve`, finish a regular query on the same connection before returning it to make it eligible for reuse.
-With [`discard_all`](#resetting-sessions-on-checkout), the pool can keep an otherwise valid connection after the borrower drains the stream.
-Sending the scheduled `DISCARD ALL` clears the mode before initialization and handoff. No extra query is needed.
-
-For example, `pool->execute( "BEGIN" )` leaves a transaction open when the temporary connection is released, so the pool discards it.
-Use a [transaction](Transaction.md) to keep related statements on one connection.
-
-The built-in checks inspect local state without querying the server. Only connections that pass them reach the [validation callback](#custom-validation).
-Keep `client_encoding` set to `UTF8` throughout a checkout. The pool cannot detect a change while the connection is borrowed.
-An idle connection can still fail on its next operation.
-If the pool cannot allocate storage for a returned connection, it discards it.
+Resetting the callback [on a borrowed connection](Callbacks.md#customizable-poll-callback) selects the built-in poller for that checkout, even if the pool has a custom default.
+Returning the connection releases its callback. The next checkout applies the pool's current default.
 
 ### Callback Ownership
 
@@ -594,7 +746,7 @@ The pool clears the [connection deadline](Connection.md#timeouts) on return unde
 Each borrower starts with the deadline supplied at checkout, or none by default. Deadlines set by the initializer do not carry over.
 To include checkout in [one request deadline](Timeouts.md#one-deadline-for-a-request), pass it to [`connection(deadline)`](#checkout-with-a-deadline) or drive a [nonblocking checkout](#nonblocking-checkout).
 
-You can override the [checkout settings](#borrowing-connections) on a borrowed connection. A transaction that holds the connection keeps its callbacks active. On return, the connection clears its operation timeout and releases its log handler, polling callback and all notice and notification handlers. It also clears their saved exceptions. Install application handlers each time you borrow a connection.
+You can override the [checkout settings](#checkout-settings) on a borrowed connection. A transaction that holds the connection keeps its callbacks active. On return, the connection clears its operation timeout and releases its log handler, polling callback and all notice and notification handlers. It also clears their saved exceptions. Install application handlers each time you borrow a connection.
 Use the active connection logger's `log->connection.notice` callback for [server notices and warnings](Notifications.md#server-notices-and-warnings), including during `pool->execute()`. Retrieve any saved notice exception before returning a borrowed connection.
 Keep the checkout alive [throughout notification delivery](Callbacks.md#lifetime-during-calls). Exceptions from explicit delivery propagate to the caller.
 The next borrower inherits neither the handlers nor any saved exception, even when reusing the same PostgreSQL session.
@@ -614,9 +766,10 @@ The pool can clear pending exceptions only once the connection is returned. Take
 
 ### Pool-Wide Logging
 
-The same [logging exception policy](Logging.md#logging) applies to pool-wide and connection-specific handlers.
+Logging is disabled by default. Call `pool->set_log_handler(log)` with a configured `std::shared_ptr<const tao::pq::log>` to enable it. The pool retains the handler until you replace it, call `pool->reset_log_handler()`, or destroy the pool. `log_handler() const` returns a copy of the shared pointer. The setter and reset function return `void`. All three operations are `noexcept`.
 
-Logging is disabled by default. Call `pool->set_log_handler(log)` with a configured `std::shared_ptr<const tao::pq::log>` to enable it. The pool retains the handler until you replace it, call `pool->reset_log_handler()`, or destroy the pool. Changes apply to subsequent borrows. Connections already in use keep their current handler.
+The same [logging exception policy](Logging.md#logging) applies to pool-wide and connection-specific handlers.
+Changes apply to subsequent borrows. Connections already in use keep their current handler.
 
 To customize logging for one borrow, change the [connection logger](Logging.md#logging) only between calls on that connection.
 Use `connection->set_log_handler()` to install a separate handler or `connection->reset_log_handler()` to disable logging. The initializer can also [override the connection logger](#initializing-new-connections) for the current checkout. Never modify it through a retained mutable alias.
@@ -625,12 +778,14 @@ The pool owns its logger, so capturing `pool` by value in one of its callbacks c
 
 ```cpp
 auto log = std::make_shared< tao::pq::log >();
-log->connection.timeout = [ weak_pool = std::weak_ptr{ pool } ]( const auto& ) {
+const std::weak_ptr weak_pool{ pool };
+log->connection.timeout = [ weak_pool ]( const auto& ) {
    if( const auto owner = weak_pool.lock() ) {
       std::clog << "Connections on loan at timeout: "
-         << owner->borrowed() << '\n';
+                << owner->borrowed() << '\n';
    }
 };
+
 pool->set_log_handler( std::move( log ) );
 ```
 
@@ -638,16 +793,28 @@ pool->set_log_handler( std::move( log ) );
 
 Install callbacks on `log->connection_pool` to trace the pool itself. A connection-specific logger override only affects operations on that connection.
 
+#### Opening a session
+
 | Callback | When it runs |
 | --- | --- |
 | `create.before` | After reserving a slot in `creating`, before attempting to open a connection. |
 | `create.result` | After initialization and validation succeed. For synchronous and nonblocking checkout the slot has moved to `borrowed`. For `add_connection()` it is still in `creating` until the callback finishes. |
 | `create_failed` | After releasing the failed creation reservation. Use `std::current_exception()` to inspect the exception before taoPQ rethrows it. |
 | `create_abandoned` | After closing a pending connection and releasing its reservation on destruction or move assignment. Abandonment does not emit `create_failed`. |
+
+#### Resetting a session
+
+| Callback | When it runs |
+| --- | --- |
 | `reset.before` | After selecting a reusable session, before applying client settings and submitting `DISCARD ALL`. The slot is in `processing`. |
 | `reset.result` | After reset, initialization and validation succeed and the slot moves to `borrowed`, before `borrow`. |
 | `reset_failed` | After discard and capacity release. Inspect `std::current_exception()` before the exception propagates. |
 | `reset_abandoned` | After discard and capacity release when a pending reset is abandoned. No `reset_failed` is emitted. |
+
+#### Borrowing, returning and discarding
+
+| Callback | When it runs |
+| --- | --- |
 | `borrow` | When the connection is ready, with the settings the borrower receives. |
 | `release` | After the last borrower releases the connection and the slot moves to `processing`, before clearing callbacks and checking whether it can be reused. |
 | `on_change_failed` | When the maintenance callback throws. Inspect the exception using `std::current_exception()`. |
@@ -662,86 +829,11 @@ To [avoid unbounded recursion](Logging.md#logging), defer additional checkouts u
 An exhausted checkout or an addition refused for lack of capacity emits no `create` or `create_failed` events.
 A successful `add_connection()` emits `create.before` and `create.result` without `borrow` or `release`.
 A successful `try_borrow()` emits `borrow` and the usual `release` when the last owner lets go.
-A checkout uses the same pool logger for creation, reset and borrowing even if the initializer changes the connection logger. The connection logger also observes the reset SQL. Release and discard each use the pool's current logger. A failed initialization or rejected new connection emits `discard` followed by `create_failed`, without `borrow` or `release`. An invalid return emits both `release` and `discard`. Destroying the pool does not emit discard events for idle connections. Connections that outlive the pool no longer report lifecycle events.
+A checkout uses the same pool logger for creation, reset and borrowing even if the initializer changes the connection logger. The connection logger also observes the reset SQL.
 
-### Session State
+Release and discard each use the pool's current logger. A failed initialization or rejected new connection emits `discard` followed by `create_failed`, without `borrow` or `release`. An invalid return emits both `release` and `discard`.
 
-The default `preserve` policy keeps PostgreSQL session state between borrowers. To clear it before reuse, enable [session reset](#resetting-sessions-on-checkout). A connection can be idle and still carry changes from its previous user.
-Use [transaction-local timeouts](Timeouts.md#connection-pools) to avoid changing the next borrower's statement and lock limits.
-There is no guarantee that consecutive calls to `connection()` or `execute()` use the same session.
-
-| Session state | Effect on later borrowers |
-| --- | --- |
-| Prepared statements | Names remain available and can conflict with new definitions. |
-| Temporary tables | Tables and rows can remain visible, subject to their `ON COMMIT` rules. |
-| Session settings | Changes such as `SET search_path` affect how later statements resolve names. |
-| Role changes | A session-level `SET ROLE` can change the privileges used by later statements. |
-| Session-level advisory locks | Locks remain held until explicitly released or the session ends. |
-| `LISTEN` subscriptions | A new handler can receive notifications for a channel a previous borrower subscribed to. |
-
-Prefer [`SET LOCAL`➚](https://www.postgresql.org/docs/current/sql-set.html) inside a transaction for temporary settings and [transaction-level advisory locks➚](https://www.postgresql.org/docs/current/explicit-locking.html#ADVISORY-LOCKS) for work scoped to a transaction.
-Call `unlisten()` on the same connection before releasing it if a subscription should end with the checkout.
-
-**Sharing a pool across identities** can expose one user's data or privileges to another.
-Use separate pools for different security contexts unless your application reliably isolates session state, including on error paths.
-
-## Executing Statements
-
-`connection_pool::execute()` [borrows a connection](#borrowing-connections) for one statement and releases its owner after execution.
-
-`connection_pool::execute()` validates SQL and copies SQL [string views](Statement.md#string-views) before checkout.
-It borrows parameter arguments during checkout and converts them only after the transaction checks succeed.
-Keep [borrowed SQL text](Statement.md#statement-types), [prepared statement identifiers](Statement.md#prepared-statements) and [dynamic parameter lists](Statement.md#dynamic-parameters) alive and unchanged throughout the call, including during initialization and validation.
-A prepared name resolves on whichever session the pool lends for that call. Use [initialization](#initializing-new-connections) to provide the same definition on every session, or borrow a single connection for both preparation and execution.
-A missing name raises `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`). This `execute()` call never retries on a different session.
-
-For a replayable unit of work, [`pool->retry_transaction()`](Transaction.md#retrying-transactions) borrows a connection for each attempt and releases it before the retry callback.
-With a [retry deadline](Transaction.md#one-deadline-across-attempts), every attempt passes the same time point to [checkout](#checkout-with-a-deadline). Time spent in the retry callback counts even while no connection is borrowed.
-The next attempt can use a different session. The usual [validation rules](#custom-validation) apply. If checkout throws, `retry_transaction()` propagates the exception without retrying.
-
-## Cleanup
-
-Call `erase_invalid()` to apply the [reuse checks](#reuse-checks) to idle connections. Borrowed connections are unaffected. The pool runs no background cleanup thread. Cleanup checks one idle connection at a time. While it is being checked, that connection is temporarily unavailable and excluded from `size()`. Concurrent checkouts and returns can change which connections a cleanup pass examines.
-
-```c++
-void tao::pq::connection_pool::erase_invalid();
-```
-
-## Customizable `poll()`-callback
-
-Use `set_poll_callback()` to choose the [polling function](Callbacks.md#customizable-poll-callback) for future checkouts.
-
-`poll_callback()` returns a const reference to the pool’s default polling callback. [Copy the function](Callbacks.md#callback-getter-ownership) to keep the current callback after replacement, reset or destruction of the pool.
-
-```c++
-auto poll_callback() const noexcept
-   -> const std::function< tao::pq::poll::callback >&;
-```
-
-The pool stores the supplied function by value. These operations are non-throwing, though constructing or copying the argument can throw before the setter runs.
-
-```c++
-void set_poll_callback(
-   std::function< tao::pq::poll::callback > poll_cb ) noexcept;
-void reset_poll_callback() noexcept;
-```
-
-Calling `reset_poll_callback()` or passing `{}`, `nullptr` or an empty `std::function` to `set_poll_callback()` restores the built-in poller for future checkouts.
-Each checkout copies the pool callback once at startup, including when reusing an idle connection.
-Synchronous reset, initialization and the borrower use the same callable, including its mutable state, until the connection callback is replaced or reset.
-Changing the pool default leaves existing checkouts and pending nonblocking checkout attempts unchanged.
-
-Resetting the callback [on a borrowed connection](Callbacks.md#customizable-poll-callback) selects the built-in poller for that checkout, even if the pool has a custom default.
-Returning the connection releases its callback. The next checkout applies the pool's current default.
-
-## Thread Safety
-
-Each checkout follows the [connection access rules](Connection.md#thread-safety). Borrow separate connections for concurrent commands.
-
-Multiple threads can borrow, return or add connections simultaneously.
-You can also call `erase_invalid()` concurrently.
-Set pool-wide timeout and polling options before concurrent use, or synchronize changes with `connection()`, `connection_start()`, `execute()`, `try_borrow()`, `add_connection()` and the corresponding getters.
-You can read, replace or reset the pool logger concurrently. `log_handler()` returns a shared pointer by value. Configure the logger before installing it and ensure its callbacks are thread-safe.
+Destroying the pool does not emit discard events for idle connections. Connections that outlive the pool no longer report lifecycle events.
 
 ## Related pages
 

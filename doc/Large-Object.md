@@ -5,27 +5,53 @@
 PostgreSQL has a [large object➚](https://www.postgresql.org/docs/current/largeobjects.html) facility, which provides stream-style access to user data that is stored in a special large-object structure.
 Streaming access is useful when working with data values that are too large to manipulate conveniently as a whole.
 
+To read up to 4 KiB, start with an [idle connection](Connection.md#creating-a-connection) and the `tao::pq::oid` of an existing object you can read. Include `<tao/pq.hpp>` and `<ios>`.
+
+```c++
+const auto tr = connection->transaction();
+
+tao::pq::large_object object( tr, id, std::ios::in );
+const auto bytes = object.read( 4096 );
+object.close();
+
+tr->commit();
+```
+
+`bytes` owns up to 4,096 bytes and remains usable after commit. For a new object, [create it and save its ID](#creating-a-large-object).
+
+[Read](#reading-data-from-a-large-object) · [Write](#writing-data-to-a-large-object) · [Handle errors](#exception-guarantees) · [Synopsis](#synopsis)
+
 ## Synopsis
 
 `large_object` is a move-only descriptor. Its operations can block. Use a current database transaction (`tr`) and a PostgreSQL `oid` (`id`).
 
-| Operation | Return and effect |
-|---|---|
-| `large_object::create(tr, desired_id = oid::invalid)` | [New object ID](#creating-a-large-object) |
-| `large_object::remove(tr, id)` | [Remove an object](#removing-a-large-object) |
-| `large_object::import_file(tr, filename, desired_id = oid::invalid)` | [New object ID from a local file](#importing-a-large-object) |
-| `large_object::export_file(tr, id, filename)` | [Write a local file](#exporting-a-large-object) |
-| `large_object(tr, id, mode)` | [Open](#opening-an-existing-large-object) with `std::ios_base::openmode` |
-| `is_open() const noexcept`, `close()` | [Inspect or close](#closing-a-large-object) the descriptor |
-| `write(buffer)`, `write(pointer, size)` | [Send bytes](#writing-data-to-a-large-object) |
-| `read<T = binary>(size)`, `read(buffer)`, `read(pointer, size)` | [Return an owning value or a byte count](#reading-data-from-a-large-object) |
-| `seek(offset, whence)`, `tell() const`, `resize(size)` | [Position](#seeking-in-a-large-object) and [length](#truncating-a-large-object) use signed 64-bit byte counts. |
+### Managing objects
+
+| Operation | Purpose | Important notes |
+|---|---|---|
+| [`create()`](#creating-a-large-object) | Allocate an object | Returns its OID |
+| [`large_object(tr, id, mode)`](#opening-an-existing-large-object) | Open a descriptor | Requires a database transaction |
+| [`is_open()`, `close()`](#closing-a-large-object) | Inspect or close a descriptor | Close before commit |
+| [`remove()`](#removing-a-large-object) | Delete the object | Close all descriptors first |
+
+### Transferring bytes
+
+| Operation | Purpose | Important notes |
+|---|---|---|
+| [`read()`](#reading-data-from-a-large-object) | Fetch bytes | Return owned data or fill a buffer |
+| [`write()`](#writing-data-to-a-large-object) | Send bytes | Length depends on input type |
+| [`seek()`](#seeking-in-a-large-object), [`tell()`](#obtaining-the-seek-position-of-a-large-object) | Change or read position | Signed 64-bit byte offset |
+| [`resize()`](#truncating-a-large-object) | Set length | Signed 64-bit byte count |
+| [`import_file()`](#importing-a-large-object), [`export_file()`](#exporting-a-large-object) | Transfer a file | Path on the client |
+
+### Transaction requirements
 
 Use the current database transaction for large object operations. This can be a transaction from `connection->transaction()` or a current subtransaction, including one started with `direct->subtransaction()`.
 A direct transaction itself is rejected even if you issued `BEGIN` manually.
 
-Large object operations use synchronous libpq calls and can block, including during automatic close.
-taoPQ's polling callback, client-side timeout and shared deadline do not control these calls. There is no event-loop interface for them.
+> [!WARNING]
+> Large object operations use synchronous libpq calls and can block, including during automatic close.
+> taoPQ's polling callback, client-side timeout and shared deadline do not control these calls. There is no event-loop interface for them.
 
 The constructor, the static functions and the descriptor operations `read()`, `write()`, `resize()`, `seek()` and `tell()` check the transaction before invoking large object logging callbacks or calling the corresponding libpq function.
 They leave pending results and active transfers untouched when validation fails.
@@ -55,35 +81,10 @@ The descriptor stays owned by the same C++ object, but the operation may have ch
 A server error can abort the transaction. Roll back the affected transaction or savepoint before continuing.
 Rolling back database changes cannot undo writes to a local file by `export_file()`.
 
-## Logging
-
-Configure `log->large_object` on the [connection's logger](Logging.md#logging). Each `.before` callback receives a `const tao::pq::connection&` and the arguments below. Its `.result` callback receives the connection and the return value before taoPQ checks for errors. The callbacks omit data buffers and local filenames.
-
-| Operation | Additional `.before` arguments | `.result` value |
-| --- | --- | --- |
-| `create`, `import_file` | Requested `oid` | Assigned `oid` or `oid::invalid` on failure |
-| `remove`, `export_file` | Object `oid` | Integer status |
-| `open` | Object `oid`, `std::ios_base::openmode` | Integer descriptor |
-| `close` | Descriptor | Integer status |
-| `read`, `write` | Descriptor, requested byte count as `std::size_t` | Actual byte count as `int` |
-| `resize` | Descriptor, new size as `std::int64_t` | Integer status |
-| `seek` | Descriptor, `std::int64_t` offset, `std::ios_base::seekdir` | New position as `std::int64_t` |
-| `tell` | Descriptor | Current position as `std::int64_t` |
-
-Integer results use `-1` for failure. A read at end of file returns zero. The `close` callbacks run only when taoPQ calls `lo_close()`.
-Exceptions from logging callbacks are suppressed, including during allocating reads and destructor cleanup.
-If automatic close fails, including when another operation prevents it, `log->large_object.destructor_close_failed` receives a `const tao::pq::large_object&` and can inspect the exception with `std::current_exception()`.
-
 ## Creating a Large Object
 
-To [create➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-CREATE) a new large object, call
-
-```c++
-static auto tao::pq::large_object::create(
-   const std::shared_ptr<tao::pq::transaction>& transaction,
-   const tao::pq::oid desired_id = tao::pq::oid::invalid )
-   -> tao::pq::oid;
-```
+Use `large_object::create(tr, desired_id = oid::invalid)` to [create➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-CREATE) a new object and return its `oid`.
+The static functions and constructor take `tr` by `const std::shared_ptr<transaction>&` and object IDs by value.
 
 Omit `desired_id` to let PostgreSQL select the OID. An existing OID causes a [large object error](#exception-guarantees).
 
@@ -94,14 +95,18 @@ Keep both changes in one transaction so a rollback undoes both.
 ```c++
 const auto tr = connection->transaction();
 const auto id = tao::pq::large_object::create( tr );
+
 tr->execute(
-   "INSERT INTO documents (id, content) VALUES ($1, $2)", document_id, id )
+   "INSERT INTO documents (id, content) VALUES ($1, $2)",
+   document_id, id )
    .expect_rows_affected( 1 );
+
 tao::pq::large_object object( tr, id, std::ios::out );
 for( const auto& chunk : chunks ) {
    object.write( chunk );
 }
 object.close();
+
 tr->commit();
 ```
 
@@ -111,28 +116,26 @@ This example expects one matching row. For the entire document, [read in a loop]
 ```c++
 const auto tr = connection->transaction();
 const auto stored = tr->execute(
-   "SELECT content FROM documents WHERE id = $1", document_id )
+   "SELECT content FROM documents WHERE id = $1",
+   document_id )
    .as< tao::pq::oid >();
+
 tao::pq::large_object object( tr, stored, std::ios::in );
 const auto prefix = object.read( 4096 );
 object.close();
+
 tr->commit();
 ```
 
 ## Removing a Large Object
 
-To [remove➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-UNLINK) a large object from the database, call
+> [!WARNING]
+> **Close every descriptor for this object on the connection before removing it.**
+> PostgreSQL invalidates those descriptors on removal and can reuse their numbers within the same transaction.
+> taoPQ cannot detect this reuse. Even the destructor of an old wrapper could close a newly opened descriptor.
+> The same precaution applies when calling `lo_unlink` through SQL.
 
-```c++
-static void tao::pq::large_object::remove(
-   const std::shared_ptr<tao::pq::transaction>& transaction,
-   const tao::pq::oid id );
-```
-
-**Close every descriptor for this object on the connection before removing it.**
-PostgreSQL invalidates those descriptors on removal and can reuse their numbers within the same transaction.
-taoPQ cannot detect this reuse. Even the destructor of an old wrapper could close a newly opened descriptor.
-The same precaution applies when calling `lo_unlink` through SQL.
+Call `large_object::remove(tr, id)` to [remove➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-UNLINK) the object. It returns `void`.
 
 ```c++
 lo.close();
@@ -141,16 +144,7 @@ tao::pq::large_object::remove( tr, id );
 
 ## Importing a Large Object
 
-To [import➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-IMPORT) an operating system file as a large object, call
-
-```c++
-template< tao::pq::text_type T >
-auto tao::pq::large_object::import_file(
-   const std::shared_ptr<tao::pq::transaction>& transaction,
-   T&& filename,
-   const tao::pq::oid desired_id = tao::pq::oid::invalid )
-   -> tao::pq::oid;
-```
+Call `large_object::import_file(tr, filename, desired_id = oid::invalid)` to [import➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-IMPORT) a file and return the new object's `oid`.
 
 Omit `desired_id` to let PostgreSQL select the OID. An existing OID causes a [large object error](#exception-guarantees).
 
@@ -163,28 +157,13 @@ An empty filename is passed to libpq, which reports file errors through `tao::pq
 
 ## Exporting a Large Object
 
-To [export➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-EXPORT) a large object into an operating system file, call
-
-```c++
-template< tao::pq::text_type T >
-void tao::pq::large_object::export_file(
-   const std::shared_ptr<tao::pq::transaction>& transaction,
-   const tao::pq::oid id,
-   T&& filename );
-```
+Call `large_object::export_file(tr, id, filename)` to [export➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-EXPORT) an object. It returns `void`.
 
 `export_file()` writes a file on the client machine and uses the same [filename validation and borrowing rules](#importing-a-large-object) as `import_file()`.
 
 ## Opening an Existing Large Object
 
-To [open➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-OPEN) an existing large object for reading or writing, call
-
-```c++
-tao::pq::large_object::large_object(
-   const std::shared_ptr<tao::pq::transaction>& transaction,
-   const tao::pq::oid id,
-   const std::ios_base::openmode m );
-```
+Use `large_object(tr, id, mode)` to [open➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-OPEN) an existing object. Pass `mode` as a `std::ios_base::openmode`.
 
 Use `std::ios_base::in`, `std::ios_base::out` or both. You may add `std::ios_base::binary` to any of these modes. Large objects always store bytes.
 An empty mode, `binary` alone and any other flags (including `app`, `ate`, `trunc` and `noreplace`) throw `std::invalid_argument`.
@@ -200,12 +179,12 @@ You can assign another large object to a closed or moved-from object.
 
 ## Closing a Large Object
 
-`is_open() const noexcept` checks local descriptor ownership without logging or contacting the server.
+`is_open() const noexcept` returns a `bool`. It checks local descriptor ownership without logging or contacting the server.
 It returns false after a successful close, a move from the object, completion of the owning transaction or subtransaction, or detected connection loss.
 It can still return true during a child transaction, pending command, pipeline or COPY, and in an aborted transaction until rollback.
 A failed close retains ownership. Always handle errors from the operation itself. The observer cannot detect removal or descriptor reuse on the server.
 
-Call `close()` explicitly to handle errors from [closing the descriptor➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-CLOSE).
+Call `close()` (returns `void`) explicitly to handle errors from [closing the descriptor➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-CLOSE).
 Repeated calls after a successful close have no effect. Closing a moved-from object is also safe.
 
 * After the owning transaction or subtransaction finishes, or the connection is lost, `close()` releases local ownership without sending a command.
@@ -231,25 +210,14 @@ A zero-length read returns zero or an empty result. A zero-length write does not
 
 ## Writing Data to a Large Object
 
-To [write➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-WRITE) data to a large object, several methods are available.
+Call `write()` to [send bytes➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-WRITE) at the current position. All overloads return `void`.
 
-```c++
-void tao::pq::large_object::write( const char* data, const std::size_t size );
-void tao::pq::large_object::write(
-   const std::byte* data, const std::size_t size );
-
-void tao::pq::large_object::write( std::nullptr_t, const std::size_t size );
-void tao::pq::large_object::write( std::nullptr_t );
-
-template< typename T >
-   requires( std::is_object_v< T > && !std::is_volatile_v< T >
-      && sizeof( T ) == 1 )
-void tao::pq::large_object::write( const T* data, const std::size_t size );
-
-// C strings, sized buffers and contiguous sized ranges of one-byte elements
-template< typename T >
-void tao::pq::large_object::write( T&& data );
-```
+| Call | Accepted input |
+|---|---|
+| `write(data, size)` | `const char*`, `const std::byte*` or a pointer to another non-volatile one-byte object, with a `std::size_t` byte count |
+| `write(buffer)` | A C string, sized buffer or contiguous sized range as described below |
+| `write(nullptr)` | The `std::nullptr_t` overload throws `std::invalid_argument`. |
+| `write(nullptr, size)` | The `std::nullptr_t` overload accepts only a [zero count](#buffer-lifetimes-and-empty-transfers). |
 
 With a pointer and a size, `write()` writes exactly `size` bytes, including any NULs.
 The pointer template accepts non-volatile object types of size one, such as `unsigned char`.
@@ -280,27 +248,14 @@ Some data may already have been written. Roll back the transaction to discard it
 
 ## Reading Data from a Large Object
 
-To [read➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-READ) data from a large object, several methods are available.
+Call `read()` to [fetch bytes➚](https://www.postgresql.org/docs/current/lo-interfaces.html#LO-READ) from the current position. Explicit sizes use `std::size_t`.
 
-```c++
-auto tao::pq::large_object::read( char* data, const std::size_t size )
-   -> std::size_t;
-auto tao::pq::large_object::read( std::nullptr_t, const std::size_t size )
-   -> std::size_t;
-
-template< typename T >  // writable byte element
-auto tao::pq::large_object::read( T* data, const std::size_t size )
-   -> std::size_t;
-
-auto tao::pq::large_object::read( const std::span< std::byte > data )
-   -> std::size_t;
-
-template< typename R >  // borrowed, contiguous, sized range of writable bytes
-auto tao::pq::large_object::read( R&& data ) -> std::size_t;
-
-template< typename T = tao::pq::binary >
-auto tao::pq::large_object::read( const std::size_t size ) -> T;
-```
+| Call | Destination | Return |
+|---|---|---|
+| `read<T>(size)` | New owning value | `T`, default `binary` |
+| `read(data, size)` | `char*` or another writable byte pointer | `std::size_t` byte count |
+| `read(nullptr, size)` | `std::nullptr_t`, [zero count only](#buffer-lifetimes-and-empty-transfers) | `std::size_t` zero |
+| `read(buffer)` | `std::span<std::byte>` or a writable borrowed range | `std::size_t` byte count |
 
 The pointer overloads read up to `size` bytes. The range overloads use the current size of a contiguous, sized buffer.
 Both accept writable elements of type `std::byte`, `char`, `signed char`, `unsigned char` or `char8_t`. Const or volatile elements, `bool`, enums other than `std::byte` and arbitrary one-byte structs are excluded.
@@ -363,6 +318,25 @@ void tao::pq::large_object::resize( const std::int64_t size );
 
 The size is a signed 64-bit byte count. Negative sizes throw `std::invalid_argument` locally.
 If `size` is greater than the large object's current length, the large object is extended to the specified length with null bytes ('\0').
+
+## Logging
+
+Configure `log->large_object` on the [connection's logger](Logging.md#logging). Each `.before` callback receives a `const tao::pq::connection&` and the arguments below. Its `.result` callback receives the connection and the return value before taoPQ checks for errors. The callbacks omit data buffers and local filenames.
+
+| Operation | Additional `.before` arguments | `.result` value |
+| --- | --- | --- |
+| `create`, `import_file` | Requested `oid` | Assigned `oid` or `oid::invalid` on failure |
+| `remove`, `export_file` | Object `oid` | Integer status |
+| `open` | Object `oid`, `std::ios_base::openmode` | Integer descriptor |
+| `close` | Descriptor | Integer status |
+| `read`, `write` | Descriptor, requested byte count as `std::size_t` | Actual byte count as `int` |
+| `resize` | Descriptor, new size as `std::int64_t` | Integer status |
+| `seek` | Descriptor, `std::int64_t` offset, `std::ios_base::seekdir` | New position as `std::int64_t` |
+| `tell` | Descriptor | Current position as `std::int64_t` |
+
+Integer results use `-1` for failure. A read at end of file returns zero. The `close` callbacks run only when taoPQ calls `lo_close()`.
+Exceptions from logging callbacks are suppressed, including during allocating reads and destructor cleanup.
+If automatic close fails, including when another operation prevents it, `log->large_object.destructor_close_failed` receives a `const tao::pq::large_object&` and can inspect the exception with `std::current_exception()`.
 
 ---
 

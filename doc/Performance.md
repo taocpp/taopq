@@ -4,6 +4,13 @@
 
 Measure the complete operation, including conversion, network waits and server execution. For large results, compare peak memory and time to the first row as well as total time.
 
+| Cost to investigate | Where to start |
+|---|---|
+| Session setup | [Reuse connections](#reuse-connections) |
+| Repeated SQL | [Prepare statements](#use-prepared-statements) |
+| Network waits | [Pipeline commands](#pipeline-mode) or [transfer rows with COPY](#bulk-transfer) |
+| Client allocations | [Build parameter lists](#building-dynamic-parameter-lists) and [choose conversions](#type-conversion) |
+
 ## Reuse Connections
 
 Reuse a connection for sequential commands to avoid repeated connection setup, authentication and TLS negotiation.
@@ -25,7 +32,7 @@ When a statement is executed repeatedly with different parameters, [prepared sta
 ```c++
 const auto insert_user = conn->prepare(
    "insert_user",
-   "INSERT INTO users ( name, age ) VALUES ( $1, $2 )" );
+   "INSERT INTO users (name, age) VALUES ($1, $2)" );
 
 conn->execute( insert_user, "Morgan", 42 );
 conn->execute( insert_user, "Tom", 41 );

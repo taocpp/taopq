@@ -5,6 +5,21 @@
 Include `<tao/pq.hpp>` or `<tao/pq/chrono.hpp>` to use the standard C++ calendar and clock types.
 The same conversions apply to direct and prepared statements, dynamic parameters, arrays and typed text COPY.
 
+With an [open connection](Connection.md#creating-a-connection), bind a calendar date directly and read it back as the same C++ type.
+
+```c++
+using namespace std::chrono;
+
+const auto date = 2024y / February / 29;
+
+const auto result = connection->execute( "SELECT $1", date );
+const auto day = result.as< year_month_day >();
+```
+
+`day` equals `date`. See [precision](#exact-conversions), [time zones](#dates-and-time-zones) and [intervals](#intervals) when choosing a representation.
+
+## Mapping C++ and PostgreSQL types
+
 | C++ type in `std::chrono` | PostgreSQL type | Meaning |
 |---|---|---|
 | `year_month_day` | `date` | Calendar date |
@@ -12,6 +27,8 @@ The same conversions apply to direct and prepared statements, dynamic parameters
 | `local_time<D>` | `timestamp` | Local date and clock reading with no time zone |
 | `hh_mm_ss<D>` | `time` | Time of day, including exactly `24:00:00` |
 | `duration<Rep, Period>` | `interval` | Calendar months, calendar days or elapsed time, depending on the period |
+
+This independent example binds several types in column order.
 
 ```c++
 using namespace std::chrono;
@@ -22,7 +39,8 @@ const auto local = local_days( date ) + 12h + 30min;
 const auto clock_time = hh_mm_ss( 12h + 30min );
 
 const auto result = connection->execute(
-   "SELECT $1, $2, $3, $4, $5", date, instant, local, clock_time, days( 1 ) );
+   "SELECT $1, $2, $3, $4, $5",
+   date, instant, local, clock_time, days( 1 ) );
 
 const auto row = result.at( 0 );
 const auto day = row.get< year_month_day >( 0 );

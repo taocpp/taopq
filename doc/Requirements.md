@@ -2,6 +2,9 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
+Check the [compiler](#compiler-support), [C++ language settings](#language-requirements) and [database requirements](#database-requirements) before [installation](Installation.md).
+Check [text encoding](#text-encoding) before connecting.
+
 ## Operating System Support
 
 taoPQ supports Windows, macOS and Linux.
@@ -14,8 +17,9 @@ Building taoPQ from source requires CMake 3.25 or newer.
 * GCC 13 or newer
 * Clang 16 or newer
 
-On macOS, GCC with libstdc++ can lose nested exceptions. Inspecting the cause with `std::rethrow_if_nested()` can then terminate the process.
-See [GCC on macOS](Installation.md#gcc-on-macos) before building taoPQ or an application that uses it.
+> [!WARNING]
+> On macOS, GCC with libstdc++ can lose nested exceptions. Inspecting the cause with `std::rethrow_if_nested()` can then terminate the process.
+> See [GCC on macOS](Installation.md#gcc-on-macos) before building taoPQ or an application that uses it.
 
 ## Language Requirements
 

@@ -4,6 +4,21 @@
 
 This tutorial builds a [program](../example/tutorial/main.cpp) from a taoPQ checkout. It inserts two readers and recovers from a duplicate name.
 For a standalone application, start with [a first query in your own project](Installation.md#run-a-first-query).
+
+The program starts with a query that prints `Hello, Ada`. Its [connection helper](../example/connection_info.hpp) reads the database settings described below.
+
+<!-- source: example/tutorial/main.cpp -->
+```c++
+const auto connection = tao::pq::connection::create(
+   connection_info() );
+
+const auto result = connection->execute(
+   "SELECT 'Hello, ' || $1", "Ada" );
+std::cout << result.as< std::string >() << '\n';
+```
+
+[Build and run](#build-and-run) · [Bind a value](#bind-a-value) · [Write rows](#insert-two-rows-together) · [Recover](#recover-from-an-expected-error) · [Read rows](#read-the-rows)
+
 You need a [C++23 toolchain, CMake and libpq](Requirements.md) and access to a UTF-8 PostgreSQL database.
 On macOS, check the [GCC build instructions](Installation.md#gcc-on-macos) first.
 
@@ -28,13 +43,6 @@ Keep credentials out of source code and logs.
 
 Pass application data as separate arguments. Concatenating or formatting user input into SQL can cause SQL injection.
 
-<!-- source: example/tutorial/main.cpp -->
-```c++
-const auto connection = tao::pq::connection::create( connection_info() );
-const auto result = connection->execute( "SELECT 'Hello, ' || $1", "Ada" );
-std::cout << result.as< std::string >() << '\n';
-```
-
 `create()` opens a connection and returns a shared owner. `execute()` waits for a result.
 PostgreSQL receives the SQL and the name for [`$1`](Statement.md#positional-parameters) separately.
 The SQL operator `||` joins the fixed greeting and the name when PostgreSQL runs the query.
@@ -47,13 +55,18 @@ Use [identifier quoting](Connection.md#quoting-identifiers) for dynamic table or
 <!-- source: example/tutorial/main.cpp -->
 ```c++
 connection->execute(
-   "CREATE TEMP TABLE readers (name text PRIMARY KEY, city text)" );
+   "CREATE TEMP TABLE readers "
+   "(name text PRIMARY KEY, city text)" );
+
 const auto insert = connection->prepare(
    "add_reader",
    "INSERT INTO readers (name, city) VALUES ($1, $2)" );
+
 const auto tr = connection->transaction();
-tr->execute( insert, "Ada", "London" ).expect_rows_affected( 1 );
-tr->execute( insert, "Grace", tao::pq::null ).expect_rows_affected( 1 );
+tr->execute( insert, "Ada", "London" )
+   .expect_rows_affected( 1 );
+tr->execute( insert, "Grace", tao::pq::null )
+   .expect_rows_affected( 1 );
 ```
 
 `prepare()` registers the statement on this session. The tutorial reuses the returned identifier for all three inserts.
@@ -67,6 +80,9 @@ The next insert deliberately violates the primary key so you can practice recove
 Put it in a savepoint so that rolling it back preserves the earlier inserts.
 If a duplicate should simply leave the existing row unchanged, see [ignoring a duplicate](#ignoring-a-duplicate) below.
 
+> [!WARNING]
+> After a statement error, roll back the failed savepoint before using the parent transaction again. Rolling back the parent would also undo both earlier inserts.
+
 <!-- source: example/tutorial/main.cpp -->
 ```c++
 const auto child = tr->subtransaction();
@@ -77,7 +93,8 @@ try {
 }
 catch( const tao::pq::unique_violation& e ) {
    child->rollback();
-   std::clog << "Expected duplicate name. " << e.what() << '\n';
+   std::clog << "Expected duplicate name. "
+             << e.what() << '\n';
 }
 tr->commit();
 ```
@@ -94,8 +111,10 @@ If the application should keep the existing city when a name is already present,
 Use this statement **in place of the savepoint and its error handler**, before `tr->commit()`.
 
 ```c++
-tr->execute( "INSERT INTO readers (name, city) VALUES ($1, $2) "
-             "ON CONFLICT (name) DO NOTHING", "Ada", "Paris" );
+tr->execute(
+   "INSERT INTO readers (name, city) VALUES ($1, $2) "
+   "ON CONFLICT (name) DO NOTHING",
+   "Ada", "Paris" );
 ```
 
 PostgreSQL skips the duplicate without raising an error. Ada's city remains `"London"`.
@@ -112,7 +131,8 @@ rows.expect_rows( 2 );
 for( const auto& row : rows ) {
    const auto name = row[ "name" ].view();
    const auto city = row[ "city" ].optional< std::string >();
-   std::cout << name << " - " << city.value_or( "unknown" ) << '\n';
+   std::cout << name << " - "
+             << city.value_or( "unknown" ) << '\n';
 }
 ```
 

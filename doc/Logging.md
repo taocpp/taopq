@@ -2,35 +2,50 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
-Install, replace or reset a connection's logger **only between calls**. Use `set_log_handler()` to install a shared `tao::pq::log` and `reset_log_handler()` to disable logging on that connection.
+> [!WARNING]
+> Install, replace or reset a connection's logger **only between calls**. Use `set_log_handler()` to install a shared `tao::pq::log` and `reset_log_handler()` to disable logging on that connection.
+> Changing the registration during a call can destroy a callback while it runs and cause undefined behavior.
+
+Include `<tao/pq.hpp>` and `<iostream>`. This logger reports a failed flush on `connection` without printing SQL or parameter values.
+
+Paired operations have two independent callbacks, `.before` and `.result`.
+
+```cpp
+tao::pq::log config;
+
+auto& flush = config.connection.flush;
+flush.before = []( const auto& ) { /* about to flush */ };
+flush.result = []( const auto&, int status ) {
+   if( status < 0 ) {
+      std::clog << "Flush failed\n";
+   }
+};
+
+connection->set_log_handler(
+   std::make_shared< const tao::pq::log >( config ) );
+```
+
+In the configuration, assign `nullptr` to either member to clear just that callback. Copying an operation copies both callbacks, and `flush = {};` clears both. The example installs a const copy, so further edits to `config` leave the installed callbacks unchanged.
+
+[Connection events](#connection-events) · [Query parameters](#logging-query-parameters) · [COPY events](#copy-events) · [Failure and cleanup](#failure-and-cleanup-events)
+
+## Installing a logger
+
 You may change the logger between `send()` and `get_result()` or between calls to a nonblocking attempt's `poll()`.
 
 Each operation borrows the logger owned by the connection. You must leave the registration unchanged until the call returns or unwinds, including during callbacks, parameter conversion and cleanup.
 This also applies to calls through transactions, pipelines, COPY transfers and other objects that use the connection.
-Changing the registration during a call can destroy a callback while it runs and cause undefined behavior.
 
 You may change the [pool-wide logger](Connection-Pool.md#pool-wide-logging) concurrently. Each checkout keeps its own snapshot for creation, reset and borrow events.
 The [pool initializer](Connection-Pool.md#initializing-new-connections) can change the connection logger between calls. The borrower keeps that change for the checkout.
 
 Connections and pools take and return `std::shared_ptr<const tao::pq::log>` by value. Passing an lvalue to `set_log_handler()` shares ownership. Passing `std::move(log)` transfers that pointer's ownership and leaves `log` empty. A pointer returned by `log_handler()` keeps the logger alive even after replacement or reset.
 
+### Configuring callbacks
+
 Configure callbacks before installation. You can pass a `std::shared_ptr<tao::pq::log>` directly, but installation shares the object without copying it. Do not edit an installed logger through a retained mutable pointer or reference. To change callbacks, configure a new logger and replace the old one.
 
 Logging callbacks receive const references to the objects they observe. Use `const tao::pq::connection&` or `const auto&` for the connection parameter. The `get_result.result` callback receives a borrowed `const PGresult*` that can be null. Inspect it only during the callback, for example with `PQresultStatus()` or `PQntuples()`. For affected row counts, use [`result::rows_affected()`](Result.md) on the returned result.
-
-Paired operations have two independent callbacks, `.before` and `.result`.
-
-```cpp
-tao::pq::log config;
-auto& flush = config.connection.flush;
-flush.before = []( const tao::pq::connection& ) { /* about to flush */ };
-flush.result = []( const tao::pq::connection&, int status ) {
-   /* inspect status */
-};
-connection->set_log_handler( std::make_shared< const tao::pq::log >( config ) );
-```
-
-In the configuration, assign `nullptr` to either member to clear just that callback. Copying an operation copies both callbacks, and `flush = {};` clears both. The example installs a const copy, so further edits to `config` leave the installed callbacks unchanged.
 
 The connection invokes callbacks synchronously. Both callbacks of a paired operation use the same logger.
 
@@ -49,9 +64,11 @@ Use the connection reference supplied to the callback. This also ensures a share
 
 ```cpp
 auto log = std::make_shared< tao::pq::log >();
+
 log->connection.timeout = []( const tao::pq::connection& c ) {
    std::clog << "Timeout on connection " << &c << '\n';
 };
+
 connection->set_log_handler( std::move( log ) );
 ```
 
@@ -131,19 +148,24 @@ This callback logs each parameter's position and format or NULL status. It omits
 
 ```cpp
 auto log = std::make_shared< tao::pq::log >();
+
 log->connection.send_query.before = [](
-   const tao::pq::connection&, const char*, int n, const Oid[],
-   const char* const values[], const int[], const int formats[] ) {
+   const tao::pq::connection&, const char*,
+   int n, const Oid[], const char* const values[],
+   const int[], const int formats[] ) {
    for( int i = 0; i < n; ++i ) {
       std::clog << '$' << ( i + 1 ) << ' ';
       if( values[ i ] == nullptr ) {
          std::clog << "NULL\n";
       }
       else {
-         std::clog << ( formats[ i ] == 1 ? "binary\n" : "text\n" );
+         std::clog << ( formats[ i ] == 1
+                           ? "binary\n"
+                           : "text\n" );
       }
    }
 };
+
 connection->set_log_handler( std::move( log ) );
 ```
 
@@ -153,7 +175,8 @@ Set `log->connection.notice` to observe [server notices and warnings](Notificati
 The logger borrows both arguments and runs before the notice handler.
 
 ```c++
-void( const tao::pq::connection&, const tao::pq::notice& )
+void( const tao::pq::connection&,
+      const tao::pq::notice& )
 ```
 
 ## Received Notifications
@@ -161,7 +184,8 @@ void( const tao::pq::connection&, const tao::pq::notice& )
 Set `log->connection.notification` to observe each notification that libpq delivers to the connection. The callback has the following signature.
 
 ```c++
-void( const tao::pq::connection&, const tao::pq::notification& )
+void( const tao::pq::connection&,
+      const tao::pq::notification& )
 ```
 
 taoPQ calls the logger once per notification, before the global and per-channel handlers, even when neither handler is registered. An exception from the logger leaves application dispatch unaffected. Copy any channel or payload data you need to keep beyond the callback.
@@ -186,15 +210,27 @@ Catch the exception inside the callback if you need to observe it.
 
 Each callback receives a const reference to the object named by its group. For example, `log->pipeline.destructor_finish_failed` receives a `const tao::pq::pipeline&`. Only use the reference during the callback.
 
+### Connection state
+
 | Callback | When it runs |
 | --- | --- |
 | `connection.timeout` | A wait times out or taoPQ detects absolute expiry during pending work, just before closing the connection. Submission checks emit no timeout event. |
 | `connection.invalidated` | taoPQ has closed the connection after an explicit `close()`, transport failure, timeout, interrupted synchronous command, abandoned direct query or database transaction, unfinished attempt or abandoned nonblocking COPY transfer, unexpected nonblocking COPY response, uncertain commit or failed cleanup. |
+
+### Transaction outcomes and cleanup
+
+| Callback | When it runs |
+| --- | --- |
 | `transaction.commit_rolled_back` | PostgreSQL returns a `ROLLBACK` command tag for `COMMIT`, before `commit()` throws `tao::pq::commit_rolled_back`. |
 | `transaction.commit_outcome_unknown` | taoPQ cannot determine the outcome of `COMMIT`, including when an unfinished commit attempt is abandoned before confirmation. |
 | `transaction.commit_cleanup_failed` | The outcome is known, but draining the response failed or the connection did not return to idle. |
 | `transaction.abandoned` | A transaction or savepoint destructor closes the connection to avoid a blocking rollback. |
 | `transaction.destructor_rollback_failed` | An automatic rollback fails. |
+
+### Pipeline, COPY and large object cleanup
+
+| Callback | When it runs |
+| --- | --- |
 | `pipeline.destructor_finish_failed` | The destructor cannot exit pipeline mode. |
 | `table_reader.destructor_cleanup_failed` | Draining unread rows fails or the final COPY response reports a server error. |
 | `table_writer.destructor_cleanup_failed` | Automatic COPY abort fails during destruction or while handling a write failure. The original write exception still propagates. |

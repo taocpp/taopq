@@ -5,6 +5,8 @@
 Use the installed library with [CMake](#using-the-installed-package) or [pkg-config](#using-pkg-config).
 To build taoPQ as part of your CMake project, use [FetchContent](#using-fetchcontent).
 
+[Install from source](#installing-from-source) · [Run a first query](#run-a-first-query) · [Select libpq](#selecting-libpq) · [Use Conan](#using-conan)
+
 ## Using CMake
 
 You need CMake 3.25 or newer, a [C++23 toolchain](Requirements.md) and the headers and library for libpq 17 or newer.
@@ -20,7 +22,8 @@ From the taoPQ checkout, build and install the static library and headers withou
 ```sh
 cmake --preset release
 cmake --build --preset release
-cmake --install build/release --config Release --prefix "$HOME/.local"
+cmake --install build/release --config Release \
+   --prefix "$HOME/.local"
 ```
 
 ### Explicit text lengths
@@ -68,7 +71,9 @@ An empty connection string uses [libpq defaults and environment variables](Conne
 auto main() -> int
 {
    try {
-      const auto connection = tao::pq::connection::create( "" );
+      const auto connection = tao::pq::connection::create(
+         "" );
+
       const auto result = connection->execute(
          "SELECT 'Hello, ' || $1", "Ada" );
       std::cout << result.as< std::string >() << '\n';
@@ -148,7 +153,8 @@ If you compare addresses of inline functions across shared libraries, review [GC
 With CMake, add [`-DCMAKE_VISIBILITY_INLINES_HIDDEN=ON`](https://cmake.org/cmake/help/latest/variable/CMAKE_VISIBILITY_INLINES_HIDDEN.html) when configuring each project. For example, configure a fresh release build of taoPQ as follows.
 
 ```sh
-CXX=g++-16 cmake --fresh --preset release -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON
+CXX=g++-16 cmake --fresh --preset release \
+   -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON
 ```
 
 With `FetchContent`, set the option when configuring the parent project. With other build systems, compile both with `-fvisibility-inlines-hidden`.
@@ -164,23 +170,27 @@ For example, if that file is under `$(pg_config --libdir)/pkgconfig`, run
 
 ```sh
 pc_dir="$(pg_config --libdir)/pkgconfig"
-export PKG_CONFIG_PATH="$pc_dir${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+old_path=${PKG_CONFIG_PATH:-}
+export PKG_CONFIG_PATH="$pc_dir${old_path:+:$old_path}"
 ```
 
 For Homebrew's standalone libpq, use the following commands if `pg_config` is missing or points to a different installation.
 
 ```sh
 pc_dir="$(brew --prefix libpq)/lib/pkgconfig"
-export PKG_CONFIG_PATH="$pc_dir${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+old_path=${PKG_CONFIG_PATH:-}
+export PKG_CONFIG_PATH="$pc_dir${old_path:+:$old_path}"
 ```
 
 For the local prefix above, compile [`main.cpp`](#run-a-first-query) as follows. If you set `CMAKE_INSTALL_LIBDIR`, substitute that directory for `lib`.
 
 ```sh
 pc_dir="$HOME/.local/lib/pkgconfig"
-export PKG_CONFIG_PATH="$pc_dir${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+old_path=${PKG_CONFIG_PATH:-}
+export PKG_CONFIG_PATH="$pc_dir${old_path:+:$old_path}"
 pkg-config --modversion taopq
-c++ -std=c++23 main.cpp $(pkg-config --cflags --libs taopq) -o example
+c++ -std=c++23 main.cpp -o example \
+   $(pkg-config --cflags --libs taopq)
 ```
 
 For static linking, use `pkg-config --static --cflags --libs taopq` to include private dependencies.

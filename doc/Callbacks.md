@@ -5,6 +5,8 @@
 A connection invokes user code on the calling thread. [Serialize access](Connection.md#thread-safety) even when callbacks prevent recursive calls.
 For callback failure handling, see [application exceptions](Error-Handling.md#application-exceptions).
 
+[Keep a callback](#callback-getter-ownership) · [Check reentrancy](#callback-reentrancy) · [Manage lifetimes](#lifetime-during-calls) · [Replace the poller](#customizable-poll-callback)
+
 ## Callback getter ownership
 
 | Getter | What the caller receives | After replacement or reset |
@@ -20,13 +22,15 @@ The way you store the result of `poll_callback()` determines whether you borrow 
 ```c++
 const auto& current = connection->poll_callback();  // Borrow.
 auto saved = connection->poll_callback();           // Copy.
-auto notice = connection->notice_handler();         // Share, if set.
+auto notice = connection->notice_handler();         // Share.
 ```
 
 Copying a `std::function` can allocate or throw. If a mutable lambda captures a counter by value, `saved` has its own copy of that counter.
 Invoking a notice or notification snapshot updates the same callable state as delivery through the connection.
-Neither copying a function nor sharing a handler extends the lifetime of objects captured by reference.
-Shared ownership does not synchronize access to mutable state.
+
+> [!WARNING]
+> Neither copying a function nor sharing a handler extends the lifetime of objects captured by reference.
+> Shared ownership does not synchronize access to mutable state.
 
 Keep the connection or pool alive while using a polling reference. For a pooled connection, keep the checkout alive.
 Replacement or reset can invalidate pointers obtained from `std::function::target<T>()`. Obtain a fresh pointer before inspecting the new target.
@@ -97,7 +101,8 @@ auto poll_callback() const noexcept
 Use `set_poll_callback()` to replace the callback.
 
 ```c++
-void set_poll_callback( std::function< tao::pq::poll::callback > poll_cb );
+void set_poll_callback(
+   std::function< tao::pq::poll::callback > poll_cb );
 void reset_poll_callback();
 ```
 

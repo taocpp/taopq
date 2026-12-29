@@ -5,6 +5,8 @@
 Use the [connection](Connection.md) for a single session. A [pool](Connection-Pool.md#session-state) can lend the same session to successive borrowers.
 Finish pending work before reuse. An open socket alone cannot establish that the session is ready.
 
+[Check readiness](#checking-status) · [Inspect the server](#connection-and-server-metadata) · [Check TLS](#ssl-and-tls-attributes) · [Read errors](#error-messages) · [Use libpq](#underlying-connection-pointer)
+
 ## Checking Status
 
 These accessors are const. All except `is_busy()` are `noexcept`. They use local libpq state. None sends a probe to the server or guarantees that the next command will succeed.
@@ -57,18 +59,22 @@ The pool applies additional [reuse checks](Connection-Pool.md#reuse-checks). For
 These accessors read [libpq's connection state](https://www.postgresql.org/docs/17/libpq-status.html) without sending SQL or consuming input.
 These members are const. `backend_pid()`, `server_version()` and `protocol_version()` return `int`. `ssl_in_use()` returns `bool`. All four are `noexcept`.
 `parameter_status(name)` and `ssl_attribute(name)` return `std::optional<std::string>`. `ssl_attribute_names()` returns `std::vector<std::string>`.
-The other accessors in the table below return `std::string`.
+The database, user and endpoint accessors return `std::string`.
 You can inspect a connection while a result is pending. The usual requirement for exclusive access to the connection still applies.
 
 ```c++
 const auto pid = connection->backend_pid();
 const auto database = connection->database();
-const bool supports_merge = connection->server_version() >= 150000;
+const bool supports_merge =
+   connection->server_version() >= 150000;
 
-if( const auto zone = connection->parameter_status( "TimeZone" ) ) {
+const auto zone = connection->parameter_status( "TimeZone" );
+if( zone ) {
    std::cout << *zone << '\n';
 }
 ```
+
+### Backend and protocol
 
 | Accessor | Value on an open connection |
 |---|---|
@@ -76,6 +82,11 @@ if( const auto zone = connection->parameter_status( "TimeZone" ) ) {
 | `server_version()` | Numeric server version as returned by `PQserverVersion`, for example `170002` for PostgreSQL 17.2 |
 | `protocol_version()` | Major version of the negotiated wire protocol, for example `3` |
 | `ssl_in_use()` | Whether libpq is using SSL/TLS for this connection |
+
+### Database, endpoint and settings
+
+| Accessor | Value on an open connection |
+|---|---|
 | `database()` | Database name |
 | `user()` | Connection user name, unchanged by `SET ROLE` |
 | `host()` | Host selected by libpq, which can be a host name, address or Unix socket directory |
@@ -98,7 +109,8 @@ Use `ssl_attribute(name)` for a single value or `ssl_attribute_names()` to disco
 
 ```c++
 for( const auto& name : connection->ssl_attribute_names() ) {
-   if( const auto value = connection->ssl_attribute( name ) ) {
+   if( const auto value =
+          connection->ssl_attribute( name ) ) {
       std::cout << name << " = " << *value << '\n';
    }
 }
@@ -117,14 +129,11 @@ This operation computes a password representation. It does not change the role's
 
 ## Underlying Connection Pointer
 
-Call `underlying_raw_ptr()` to borrow the native libpq connection.
+> [!WARNING]
+> The pointer is borrowed. Keep the connection alive and open while using it, and never call `PQfinish()` on it.
 
-```c++
-auto tao::pq::connection::underlying_raw_ptr() noexcept -> PGconn*;
-auto tao::pq::connection::underlying_raw_ptr() const noexcept -> const PGconn*;
-```
+Call `underlying_raw_ptr()` to borrow the native libpq connection. Both overloads are `noexcept`. A const connection returns `const PGconn*` and a non-const connection returns `PGconn*`.
 
-The pointer is borrowed. Keep the connection alive and open while using it, and never call `PQfinish()` on it.
 Use taoPQ throughout a [pipeline](Pipeline.md#pipeline-mode). Changing mode, submitting commands or syncs, or reading results directly through libpq bypasses taoPQ's tracking and can leave the two out of sync.
 taoPQ enables libpq's nonblocking mode on every connection and relies on it even for synchronous operations.
 If native code disables it, restore it with `PQsetnonblocking(ptr, 1)` and check for a zero return value before resuming taoPQ operations.
@@ -146,10 +155,12 @@ This example uses a dedicated connection and a stream that outlives it. If execu
 void trace_example( const std::string& info )
 {
    const auto conn = tao::pq::connection::create( info );
-   PQtrace( conn->underlying_raw_ptr(), stderr );
-   PQsetTraceFlags( conn->underlying_raw_ptr(), PQTRACE_SUPPRESS_TIMESTAMPS );
+   auto* raw = conn->underlying_raw_ptr();
+
+   PQtrace( raw, stderr );
+   PQsetTraceFlags( raw, PQTRACE_SUPPRESS_TIMESTAMPS );
    conn->execute( "SELECT $1", 42 );
-   PQuntrace( conn->underlying_raw_ptr() );
+   PQuntrace( raw );
 }
 ```
 
@@ -164,7 +175,8 @@ void trace_example( const std::string& info )
 `error_message()` copies the current libpq diagnostic, preserving its formatting and any trailing newline.
 
 ```c++
-auto tao::pq::connection::error_message() const -> std::string;
+auto tao::pq::connection::error_message() const
+   -> std::string;
 ```
 
 The returned string remains valid across further commands, pool return and connection destruction. Copying can throw an allocation exception.
@@ -176,7 +188,8 @@ After a transport failure, use the exception's `what()` message. The exception o
 Configure how libpq formats future SQL errors and [server notices](Notifications.md#server-notices-and-warnings) on this connection.
 
 ```c++
-connection->set_error_verbosity( tao::pq::error_verbosity::verbose );
+connection->set_error_verbosity(
+   tao::pq::error_verbosity::verbose );
 connection->set_error_context_visibility(
    tao::pq::error_context_visibility::always );
 ```

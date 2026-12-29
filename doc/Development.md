@@ -2,6 +2,8 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
+[Build and test](#build-and-test) · [Check documentation](#checking-documentation) · [Format changes](#formatting) · [Review a release](#release-review-roadmap) · [Release checklist](#release-checklist)
+
 Install the [build requirements](Requirements.md), including the development files for libpq 17 or newer.
 CTest comes with CMake. The presets use CMake's default generator, typically Unix Makefiles on macOS and Linux or Visual Studio on Windows.
 To opt into Ninja, set `CMAKE_GENERATOR=Ninja` before the first configure.
@@ -10,7 +12,9 @@ If you have several PostgreSQL installations, [select libpq](Installation.md#sel
 
 ## Build and test
 
-Set `TAOPQ_TEST_DATABASE` to a libpq connection string or URI for a dedicated PostgreSQL database. Integration tests create and drop tables.
+> [!WARNING]
+> Set `TAOPQ_TEST_DATABASE` to a libpq connection string or URI for a dedicated PostgreSQL database. Integration tests create and drop tables.
+
 If the variable is missing, empty or contains only whitespace, integration tests fail before connecting.
 Unit tests do not require a database.
 With a local server and a role allowed to create databases, run the following from the repository root.
@@ -441,7 +445,8 @@ It excludes internal headers. The check runs during the build and is enabled in 
 
 ```sh
 cmake --preset dev -B build/headers -DTAOPQ_TEST_HEADERS=ON
-cmake --build build/headers --target taopq_test_headers --parallel 4
+cmake --build build/headers \
+   --target taopq_test_headers --parallel 4
 ```
 
 ## Floating-point conversion contract
@@ -524,8 +529,10 @@ If `PGCLIENTENCODING` specifies another default, include `client_encoding=UTF8` 
 To exercise rejection of a non-UTF-8 database independently, optionally provide a second connection string.
 
 ```sh
-createdb --template=template0 --locale=C --encoding=LATIN1 taopq_latin1
-export TAOPQ_TEST_NON_UTF8_DATABASE='dbname=taopq_latin1 client_encoding=UTF8'
+createdb --template=template0 --locale=C --encoding=LATIN1 \
+   taopq_latin1
+db='dbname=taopq_latin1 client_encoding=UTF8'
+export TAOPQ_TEST_NON_UTF8_DATABASE="$db"
 ctest --preset dev -R '^connection$'
 ```
 
@@ -538,7 +545,9 @@ Run the unit test and the PostgreSQL integration tests together with
 
 ```sh
 ctest --preset dev -R \
-   '^(recursion_guard|callback_reentrancy|notifications|table_(reader|writer))$'
+   '^(recursion_guard|callback_reentrancy)$'
+ctest --preset dev -R \
+   '^(notifications|table_(reader|writer))$'
 ```
 
 The [writer tests](../test/integration/table_writer.cpp) exercise recursive calls during conversion, serialization, chunked writes and cleanup.
@@ -580,7 +589,8 @@ CI uses the latest available 23.x release. If the results differ, follow CI.
 Run this check from the repository root to verify all tracked C++ files without modifying them.
 
 ```sh
-git ls-files -z -- '*.hpp' '*.cpp' | xargs -0 clang-format --dry-run --Werror
+git ls-files -z -- '*.hpp' '*.cpp' |
+   xargs -0 clang-format --dry-run --Werror
 ```
 
 ## Static analysis
@@ -669,9 +679,11 @@ Enable `TAOPQ_TEST_PKG_CONFIG` to check the pkg-config metadata as well.
 After building the `release` preset, run the following commands.
 
 ```sh
-cmake --install build/release --config Release --prefix "$PWD/build/stage"
+cmake --install build/release --config Release \
+   --prefix "$PWD/build/stage"
 cmake -S test/installation -B build/consumer \
-   -DCMAKE_PREFIX_PATH="$PWD/build/stage" -DTAOPQ_TEST_PKG_CONFIG=ON
+   -DCMAKE_PREFIX_PATH="$PWD/build/stage" \
+   -DTAOPQ_TEST_PKG_CONFIG=ON
 cmake --build build/consumer --config Release --parallel 4
 ctest --test-dir build/consumer -C Release --parallel 4 \
    --output-on-failure --no-tests=error

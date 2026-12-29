@@ -6,7 +6,12 @@ Use a `tao::pq::cancel_handle` to request cancellation while another thread wait
 Create the handle on the connection's owning thread before starting a blocking operation, or between `send()` and `get_result()`.
 Creating a handle prepares an independent libpq cancellation object without sending a request.
 
-For example, the database thread can hand the handle to a controller through a `std::promise< tao::pq::cancel_handle >` named `ready`.
+[Blocking dispatch](#dispatching-a-request) · [Handle lifetime](#handle-ownership) · [Event loop](#nonblocking-query-cancellation)
+
+## Dispatching a request
+
+The database thread uses `connection->make_cancel_handle()` to create a move-only handle. Pass it to a controller through a `std::promise< tao::pq::cancel_handle >` named `ready`.
+Check [diagnostics for sensitive data](Error-Handling.md#reporting-errors) before sharing error output.
 
 ```c++
 ready.set_value( connection->make_cancel_handle() );
@@ -14,11 +19,17 @@ try {
    connection->execute( "SELECT pg_sleep($1)", 30 );
 }
 catch( const tao::pq::query_canceled& e ) {
-   std::cerr << "SQLSTATE " << e.sqlstate << ": " << e.what() << '\n';
+   std::cerr << "SQLSTATE " << e.sqlstate
+             << ": " << e.what() << '\n';
 }
 ```
 
 The controller obtains the handle through the corresponding future. Choose either blocking dispatch or [nonblocking dispatch](#nonblocking-query-cancellation). For blocking dispatch, call `cancel()` once during the query.
+
+> [!WARNING]
+> **Coordinate the request with the query's lifetime.** Receiving the handle does not mean the query has started.
+> PostgreSQL targets the command currently running on that backend. An early request can have no effect and a late request can interrupt a subsequent command.
+> Retire the handle and wait for any cancellation attempt to finish before starting unrelated work or returning the checkout.
 
 ```c++
 auto handle = future.get();
@@ -26,10 +37,9 @@ auto handle = future.get();
 handle.cancel();
 ```
 
-**Coordinate the request with the query's lifetime.** Receiving the handle does not mean the query has started.
-PostgreSQL targets the command currently running on that backend. An early request can have no effect and a late request can interrupt a subsequent command.
-Retire the handle and wait for any cancellation attempt to finish before starting unrelated work or returning the checkout.
 The [integration test](../test/integration/cancel_handle.cpp) shows how a second connection can observe a running query.
+
+## Handle ownership
 
 * The handle is move-only. Moving transfers ownership. Destroying an unused handle or overwriting it by move assignment releases its resources without sending a request.
 * Both `cancel()` and `cancel_start()` consume the handle even if dispatch fails. Calling either on a moved-from, consumed or expired handle throws `std::logic_error`.
