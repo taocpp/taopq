@@ -3,6 +3,7 @@
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
 #include "utils/macros.hpp"
+#include "utils/parameter_traits.hpp"
 #include "utils/result_traits.hpp"
 
 #include <array>
@@ -19,6 +20,15 @@
 #include <vector>
 
 #include <tao/pq.hpp>
+
+template<>
+struct tao::pq::parameter_traits< tao::pq::binary_view > final
+   : tao::pq::parameter_traits< int >
+{
+   explicit parameter_traits( const tao::pq::binary_view bytes )
+      : tao::pq::parameter_traits< int >( static_cast< int >( bytes.size() ) )
+   {}
+};
 
 namespace
 {
@@ -111,6 +121,15 @@ namespace
       }
    }
 
+   void check_view_customization()
+   {
+      tao::pq::binary bytes{ std::byte{ 0xab } };
+      check_plain_text( tao::pq::binary_view( bytes ), "1" );
+      constexpr column expected{ tao::pq::oid::bytea, 0, 0, R"(\xab)", R"(\\xab)" };
+      check_encoding( bytes, std::array{ expected }, expected.copy );
+      check_encoding( std::span( bytes ), std::array{ expected }, expected.copy );
+   }
+
    void check_null( const auto pointer )
    {
       TEST_ASSERT( tao::pq::to_binary_view( pointer, 0 ).empty() );
@@ -123,6 +142,7 @@ namespace
 
 int main()
 {
+   check_view_customization();
    check_null( nullptr );
    check_null( static_cast< const char* >( nullptr ) );
    check_null( static_cast< std::byte* >( nullptr ) );

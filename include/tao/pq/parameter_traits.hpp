@@ -459,44 +459,46 @@ namespace tao::pq
       }
    };
 
-   template< std::size_t Extent >
-   struct parameter_traits< std::span< const std::byte, Extent > >
-      : internal::owned_text_helper
+   namespace internal
+   {
+      struct bytea_helper
+         : owned_text_helper
+      {
+         explicit bytea_helper( const binary_view bytes )
+            : owned_text_helper( internal::encode_bytea( bytes ) )
+         {}
+
+         template< std::size_t I >
+         [[nodiscard]] static constexpr auto type() noexcept -> oid
+         {
+            return oid::bytea;
+         }
+
+         template< std::size_t I >
+         void element( std::string& data ) const
+         {
+            // Array and COPY input each consume one level of backslash escaping.
+            data += '\\';
+            data += m_text;
+         }
+
+         template< std::size_t I >
+         void copy_to( std::string& data ) const
+         {
+            element< I >( data );
+         }
+      };
+
+   }  // namespace internal
+
+   template< typename Byte, std::size_t Extent >
+      requires( std::same_as< Byte, std::byte > || std::same_as< Byte, const std::byte > )
+   struct parameter_traits< std::span< Byte, Extent > >
+      : internal::bytea_helper
    {
       explicit parameter_traits( const std::span< const std::byte, Extent > v )
-         : internal::owned_text_helper( internal::encode_bytea( v ) )
+         : internal::bytea_helper( v )
       {}
-
-      template< std::size_t I >
-      [[nodiscard]] static constexpr auto type() noexcept -> oid
-      {
-         return oid::bytea;
-      }
-
-      template< std::size_t I >
-      void element( std::string& data ) const
-      {
-         // Array and COPY input each consume one level of backslash escaping.
-         data += '\\';
-         data += m_text;
-      }
-
-      template< std::size_t I >
-      void copy_to( std::string& data ) const
-      {
-         element< I >( data );
-      }
-
-   private:
-      friend struct internal::direct_parameter_selector;
-      using owned_text_traits = parameter_traits;
-   };
-
-   template< std::size_t Extent >
-   struct parameter_traits< std::span< std::byte, Extent > >
-      : parameter_traits< std::span< const std::byte, Extent > >
-   {
-      using parameter_traits< std::span< const std::byte, Extent > >::parameter_traits;
 
    private:
       friend struct internal::direct_parameter_selector;
@@ -505,11 +507,11 @@ namespace tao::pq
 
    template< typename Allocator >
    struct parameter_traits< std::vector< std::byte, Allocator > >
-      : parameter_traits< binary_view >
+      : internal::bytea_helper
    {
       // Some allocator pointer types prevent vector-to-span conversion on libstdc++.
       explicit parameter_traits( const std::vector< std::byte, Allocator >& v )
-         : parameter_traits< binary_view >( binary_view( v.data(), v.size() ) )
+         : internal::bytea_helper( binary_view( v.data(), v.size() ) )
       {}
 
    private:

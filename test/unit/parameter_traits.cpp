@@ -40,6 +40,15 @@ template<>
 inline constexpr bool tao::pq::is_array_parameter< custom_array > = true;
 
 template<>
+struct tao::pq::parameter_traits< std::span< const std::byte, 1 > > final
+   : tao::pq::parameter_traits< int >
+{
+   explicit parameter_traits( const std::span< const std::byte, 1 > bytes )
+      : tao::pq::parameter_traits< int >( std::to_integer< int >( bytes.front() ) )
+   {}
+};
+
+template<>
 struct tao::pq::parameter_traits< custom_array > final
    : tao::pq::parameter_traits< std::vector< int > >
 {
@@ -412,6 +421,9 @@ namespace
       check( std::span< const std::byte, 4 >( bytes ), payload );
       const std::span< std::byte, 4 > fixed( bytes );
       check( fixed, payload );
+
+      check_plain_text( std::span< const std::byte, 1 >( fixed.first< 1 >() ), "65" );
+      check( fixed.first< 1 >(), column{ oid::bytea, 0, 0, R"(\x41)", R"(\\x41)" } );
 
       const parameter_traits< std::span< std::byte, 4 > > owned( fixed );
       bytes.front() = std::byte{ 1 };
