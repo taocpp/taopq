@@ -3,7 +3,7 @@
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
 Find a five-character SQLSTATE or a C++ exception name. Names below are in `tao::pq`.
-The [SQL error contract](Error-Handling.md#sql-errors) explains when taoPQ has a usable code. A successful statement does not throw.
+The [SQL error contract](Error-Handling.md#sql-errors) explains when taoPQ has a usable code. A successful PostgreSQL response does not trigger a SQL exception.
 
 The first two characters select a class derived from `sql_error`. An unlisted code in a known class selects that class.
 An unknown class selects `sql_error`. The original code remains in `sqlstate`. Catch a specific condition before its class.

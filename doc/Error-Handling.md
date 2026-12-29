@@ -387,7 +387,7 @@ In both cases, `sqlstate` preserves the full five-character code.
 
 Exception names generally follow PostgreSQL's condition names. Two mappings use distinct names:
 
-* `00000` (`successful_completion`) maps to `tao::pq::success`. Successful statements do not throw.
+* `00000` (`successful_completion`) maps to `tao::pq::success`. A successful PostgreSQL response does not trigger a SQL exception.
 * `39004` maps to `tao::pq::external_null_value_not_allowed` to distinguish it from `22004` (`tao::pq::null_value_not_allowed`).
 
 When PostgreSQL uses a condition name in several classes, the C++ name takes a class argument.
@@ -415,6 +415,7 @@ The recovery tables assume an ordinary SQL error with a complete response and su
 | Failure | State and next step |
 |---|---|
 | Parameter conversion before submission | The statement was never sent. Correct the input. |
+| Allocation failure (`std::bad_alloc`) | Constructing the C++ result can fail after PostgreSQL has executed the statement. Check whether a write took effect before retrying it. |
 | [Conversion of a returned result](Result-Type-Conversion.md#after-a-conversion-failure) | The command has already run. Inspect the retained result without repeating the command. Finish any remaining stream. |
 | SQL error in autocommit | The statement failed. After consuming its response you can send another command. |
 | SQL error in a database transaction | Roll back the transaction. If a savepoint contains the error, roll back that savepoint to recover the parent. |
