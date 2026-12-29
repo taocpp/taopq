@@ -1,0 +1,62 @@
+# Examples
+
+[Build and run](#build-and-run) · [Use the code in your application](#use-the-code-in-your-application)
+
+## First queries
+
+| Task | Source | Manual |
+|---|---|---|
+| Connect and print the server version | [get_version](../example/get_version/main.cpp) | [Connections](../doc/Connection.md#creating-a-connection) |
+| Bind values, recover from a duplicate and read nullable columns | [tutorial](../example/tutorial/main.cpp) | [Tutorial](../doc/Getting-Started.md) |
+
+## Working with data
+
+| Task | Source | Manual |
+|---|---|---|
+| Insert two structs and collect the returned rows in a vector | [aggregate_readers](../example/aggregate_readers/main.cpp) | [Aggregates](../doc/Aggregate-Support.md) |
+| Bind a struct to a prepared statement and iterate over typed rows | [aggregate_users](../example/aggregate_users/main.cpp) | [Typed rows](../doc/Aggregate-Support.md#example) |
+| Send a notification and wait for it on a second connection | [listen_notify](../example/listen_notify/main.cpp) | [Notifications](../doc/Notifications.md#receiving-a-notification) |
+
+## Nonblocking operations
+
+| Task | Source | Manual |
+|---|---|---|
+| Run a transaction under one deadline. Start with `query()` | [event_loop](../example/event_loop/main.cpp) | [Event loop](../doc/Event-Loop.md#driving-a-query) |
+| Transfer 100,000 rows. See `write_rows()` and `read_rows()` | [nonblocking_copy](../example/nonblocking_copy/main.cpp) | [COPY](../doc/Nonblocking-COPY.md) |
+| Keep two streams moving while a third connection waits for a lock. Start with `run()` | [multiplexed](../example/multiplexed/main.cpp) | [Concurrency](../doc/Event-Loop.md#multiple-concurrent-operations) |
+
+## Build and run
+
+Follow the [tutorial setup](../doc/Getting-Started.md#build-and-run) through
+`cmake --preset dev`, including setting `TAOPQ_TEST_DATABASE` to a dedicated
+database. From the checkout root in the same shell, run
+
+```sh
+cmake --build --preset dev --target taopq_example_aggregate_readers
+ctest --preset dev -R '^aggregate_readers$' -V
+```
+
+Look for `Ada - London` and `Grace - unknown` in either order and a passing test.
+To run another example, replace `aggregate_readers` in both commands with
+the name in the **Source** column. The tutorial deliberately triggers a
+duplicate-key error and recovers.
+
+## Use the code in your application
+
+The [connection helper](../example/connection_info.hpp) reads `TAOPQ_TEST_DATABASE`.
+When you run a program directly without that variable, it uses libpq defaults.
+In your own code, pass your [connection settings](../doc/Connection.md#creating-a-connection)
+directly to taoPQ.
+
+The [socket waits](../example/attempt.hpp) and [multi-socket poller](../example/multiplexed/poll.hpp)
+belong to the examples. When adapting them to your event loop, preserve the
+[readiness checks](../doc/Event-Loop.md#readiness-and-event-triggering)
+and choose [deadlines](../doc/Event-Loop.md#notifications-and-deadlines) for your application.
+
+---
+
+This document is part of [taoPQ](https://github.com/taocpp/taopq).
+
+Copyright (c) 2026 Daniel Frey and Dr. Colin Hirsch<br>
+Distributed under the Boost Software License, Version 1.0<br>
+See accompanying file [LICENSE_1_0.txt](../LICENSE_1_0.txt) or copy at https://www.boost.org/LICENSE_1_0.txt

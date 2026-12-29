@@ -80,7 +80,8 @@ export default defineConfig({
     socialLinks: [{ icon: 'github', link: repo }],
     editLink: {
       pattern: ({ filePath }) => 'https://github.com/taocpp/taopq/blob/main/' +
-        (filePath === 'dev/CONTRIBUTING.md' ? 'CONTRIBUTING.md' : filePath.replace(/^dev\//, 'doc/')),
+        (filePath === 'dev/CONTRIBUTING.md' ? 'CONTRIBUTING.md' :
+          filePath === 'dev/Examples.md' ? 'example/README.md' : filePath.replace(/^dev\//, 'doc/')),
       text: 'View source on GitHub'
     },
     footer: {

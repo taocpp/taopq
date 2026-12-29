@@ -10,6 +10,7 @@ Check the [requirements](Requirements.md) for your toolchain, libpq and database
 
 - **[Tutorial](Getting-Started.md)** · [Build and run from a checkout](Getting-Started.md#build-and-run) without installing taoPQ. Learn to bind values, handle SQL NULL and recover from a failed insert using a savepoint.
 - **[Installation](Installation.md)** · Add taoPQ to your own project and [run a first query](Installation.md#run-a-first-query) without creating any tables.
+- **[Examples](../example/README.md)** · Choose a runnable program by task, from a single query to several concurrent operations.
 
 ## How-to guides
 

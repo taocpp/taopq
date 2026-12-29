@@ -64,7 +64,7 @@ ctest --preset dev --parallel "$(nproc)"
 ## Examples and excerpts
 
 Put each complete example in `example/<name>/main.cpp` and add its directory
-name to the list in [example/CMakeLists.txt](../example/CMakeLists.txt).
+name to [example/CMakeLists.txt](../example/CMakeLists.txt) and the [examples index](../example/README.md).
 Use the [shared connection helper](../example/connection_info.hpp) so CTest
 requires a dedicated database and standalone runs honor libpq defaults.
 
@@ -90,7 +90,8 @@ ctest --preset dev -L example -V
 
 Run any integration tests referenced by excerpts too.
 
-With `TAOPQ_BUILD_EXAMPLES=ON` (the default), the integration suite includes the `get_version`, [`tutorial`](../example/tutorial/main.cpp), [`aggregate_readers`](../example/aggregate_readers/main.cpp), [`aggregate_users`](../example/aggregate_users/main.cpp), [`listen_notify`](../example/listen_notify/main.cpp), [`event_loop`](../example/event_loop/main.cpp), [`nonblocking_copy`](../example/nonblocking_copy/main.cpp) and [`multiplexed`](../example/multiplexed/main.cpp) examples.
+With `TAOPQ_BUILD_EXAMPLES=ON` (the default), the integration suite includes
+all [example programs](../example/README.md).
 The notification, event-loop and COPY examples share a [polling helper](../example/attempt.hpp). The [integration test helper](../test/utils/attempt.hpp) checks the `interest()` return type at compile time and validates the descriptor and requested events before waiting.
 
 CTest requires `TAOPQ_TEST_DATABASE` for these examples. Use `-V` to see CTest output.

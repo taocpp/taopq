@@ -31,7 +31,7 @@ independently.
 
 ## Editing
 
-Edit the manual in [doc/](../doc/) and the contribution guide in [CONTRIBUTING.md](../CONTRIBUTING.md). The [homepage](index.md) includes the
+Edit the manual in [doc/](../doc/), the [examples index](../example/README.md) and the contribution guide in [CONTRIBUTING.md](../CONTRIBUTING.md). The [homepage](index.md) includes the
 first-query excerpt from the [project README](../README.md).
 The sidebar groups chapters by task. When adding, renaming or removing a
 chapter, update [navigation.mjs](navigation.mjs) and the

@@ -2,6 +2,10 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+// Drive three connections on one thread. A waits for a lock held by B.
+// B streams query results while C reads COPY rows. Once both streams finish,
+// B rolls back to release the lock. Waiting for A alone would stall all three.
+
 #include "../attempt.hpp"
 #include "../connection_info.hpp"
 #include "query.hpp"

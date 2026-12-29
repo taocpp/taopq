@@ -55,6 +55,7 @@ class Page(HTMLParser):
 def check():
     sources = {BASE + "dev/" + p.stem + ".html": p for p in (ROOT / "doc").glob("*.md")}
     sources[BASE + "dev/CONTRIBUTING.html"] = ROOT / "CONTRIBUTING.md"
+    sources[BASE + "dev/Examples.html"] = ROOT / "example/README.md"
     files = {BASE + p.relative_to(DIST).as_posix(): p for p in DIST.rglob("*") if p.is_file()}
     pages = {url: Page(p) for url, p in files.items() if p.suffix == ".html"}
     expected = set(sources) | {BASE + "index.html", BASE + "404.html"}

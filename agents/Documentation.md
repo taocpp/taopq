@@ -160,6 +160,15 @@ reading the whole page.
 
 ## Examples
 
+- Give each program a clear learning objective. Keep the relevant taoPQ
+  operations easy to find. Move supporting code and test-specific checks
+  out of the main flow where practical.
+- List complete programs in the [examples index](../example/README.md)
+  by task. Share build and run instructions and show how to recognize success.
+- Explain non-obvious scenarios and distinguish example helpers and application
+  policy from library functionality. Preserve the error handling and lifetime
+  management readers need when adapting the code.
+
 Show realistic tasks using the recommended APIs safely. State prerequisites
 and expected results. Explain omitted steps and identify intentional misuse.
 Link to tested examples for complex workflows and recovery. Follow

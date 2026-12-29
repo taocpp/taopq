@@ -15,10 +15,16 @@ function homepage() {
   writeFileSync('content/index.md', read('index.md').replace('<!-- first query -->', () => match[1]))
 }
 
+const extraPages = {
+  'CONTRIBUTING.md': 'CONTRIBUTING.md',
+  'Examples.md': 'example/README.md'
+}
+
 function chapter(file) {
-  // The GitHub contribution guide lives one directory above the manual.
-  const text = read(file === 'CONTRIBUTING.md' ? '../CONTRIBUTING.md' : '../doc/' + file)
+  const text = read('../' + (extraPages[file] ?? 'doc/' + file))
     .replaceAll('](../CONTRIBUTING.md', '](CONTRIBUTING.md')
+    .replaceAll('](../example/README.md', '](Examples.md')
+    .replaceAll('](../doc/', '](')
     .replace(/^(# [^\n]+\n\n)\[Manual\]\(TOC\.md\).*\n\n/, '$1')
     .replace(/\n---\n\nThis document is part of \[taoPQ\][^\n]*\n\nCopyright [^\n]*\n.*\n.*\n?$/, '')
     .replace(/^```pseudocode$/gm, '```text')
@@ -26,7 +32,7 @@ function chapter(file) {
 }
 
 export function prepare() {
-  deepStrictEqual(files, [...chapters('../doc'), 'CONTRIBUTING.md'].sort(),
+  deepStrictEqual(files, [...chapters('../doc'), ...Object.keys(extraPages)].sort(),
     'Include each manual page exactly once in navigation.mjs')
 
   mkdirSync('content/dev', { recursive: true })
@@ -53,6 +59,9 @@ export function watchSources(server) {
   }
   observe('../doc', file => {
     if (files.includes(file)) chapter(file)
+  })
+  observe('../example', file => {
+    if (file === 'README.md') chapter('Examples.md')
   })
   observe('..', file => {
     if (file === 'README.md') homepage()

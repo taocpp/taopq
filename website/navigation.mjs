@@ -8,6 +8,7 @@ export const sections = {
     Requirements: 'Requirements',
     Installation: 'Installation',
     'Getting-Started': 'Tutorial',
+    Examples: 'Examples',
     Migration: 'Migration guide'
   },
   Concepts: {

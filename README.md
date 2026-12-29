@@ -94,7 +94,7 @@ You can also use [FetchContent](doc/Installation.md#using-fetchcontent) or [pkg-
 
 ## Documentation
 
-[Examples](example/) · [Ownership, lifetimes and completion](doc/Concepts.md) · [Performance](doc/Performance.md) · [Migration guide](doc/Migration.md)
+[Examples](example/README.md) · [Ownership, lifetimes and completion](doc/Concepts.md) · [Performance](doc/Performance.md) · [Migration guide](doc/Migration.md)
 
 ## Development
 

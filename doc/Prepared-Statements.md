@@ -275,7 +275,7 @@ check_deadline( deadline );
 complete( connection->deallocate_start( id ), deadline );
 ```
 
-In the [runnable example](../example/event_loop/main.cpp), `main()` uses the returned identifier to describe and deallocate `sum_int`.
+In the [runnable example](../example/event_loop/main.cpp), `main()` passes the identifier for `sum_int` to `check_description()` and `deallocate_after_commit()`.
 The query function sends the statement on the same session with `tr.send( "sum_int"_prepared, 19, 23 )`.
 The example [handles deallocation separately](../example/event_loop/transaction.hpp) so optional cleanup cannot change the confirmed commit outcome.
 The application supplies the deadline. The attempts never wait for socket readiness or use the connection timeout or polling callback.
