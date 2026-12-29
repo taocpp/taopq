@@ -26,15 +26,24 @@ See [Checking documentation](Development.md#checking-documentation) for register
   maintenance. Leave discarded designs and one-off measurements in Git
   history or review reports.
 
+### Choosing the page structure
+
+- **Guides** lead with the task and a short working example where practical.
+- **Reference pages** lead with the purpose of the API. On longer pages,
+  follow it with a compact, linked [overview of operations](#reference-layout).
+- **Mixed chapters** serve both readers following a task and readers looking
+  up an operation. Link to the common tasks and the reference near the top.
+  Structure each part as you would a standalone guide or reference page.
+
 ## Information hierarchy
 
 - Lead task-oriented sections with the simplest safe solution. State essential
   prerequisites, then show a short working example where practical. Aim for
   5–10 lines when that leaves room for required setup and cleanup.
-- Show recommended usage and common operations first. Link to separate
-  sections for less common overloads and advanced options. Keep the API
-  reference complete. Explain serious failure modes alongside the operations
-  they affect, even when those failures are rare.
+- Show recommended usage and common operations first. In guides, link to
+  the reference for less common overloads and advanced options. Explain
+  serious failure modes alongside the operations they affect, even when
+  those failures are rare.
 - Keep paragraphs and lists short and focused. Group items by what readers
   want to accomplish. Use descriptive headings to break up long lists,
   synopses, tables and navigation menus. Keep closely related items together.
@@ -53,15 +62,43 @@ reading the whole page.
 - Keep the API reference authoritative and complete. Humans and AI assistants
   should be able to determine whether a call is valid, what it does and what
   it guarantees afterward without reading the implementation.
-- Group related operations. Specify accepted inputs, defaults, preconditions,
-  results, effects, blocking, availability and limitations. State what APIs
-  borrow, copy, retain or consume. Define lifetimes and invalidation.
+- Specify accepted inputs, defaults, preconditions, results, effects,
+  blocking, availability and limitations. State what APIs borrow, copy,
+  retain or consume. Define lifetimes and invalidation.
 - Explain pending work, completion, cancellation and abandonment. Describe
   exception guarantees, what remains usable and how to recover.
 - State which operations, types and conditions each rule covers. Preserve
   that scope in tables, summaries and examples. Link to shared rules and
   state exceptions locally. Distinguish taoPQ guarantees from implementation
   details and PostgreSQL or libpq behavior.
+
+### Reference layout
+
+- Group operations by purpose. Present common operations first. Separate
+  advanced and low-level facilities where this improves navigation.
+- Choose the simplest useful overview. Use a summary table when readers
+  benefit from comparing operations, their purpose and important differences.
+  A linked list or synopsis may suffice. Keep detailed contracts in the
+  corresponding entries.
+- Give each logical operation a descriptive heading and a stable link target.
+  Document overloads together. Explain shared behavior once and identify
+  differences explicitly. Group closely related operations under one heading
+  when separate entries would repeat the same information.
+- Lead each entry with the operation's purpose and a readable signature or
+  call form. Follow with applicable requirements, results, effects, failure
+  guarantees, recovery and examples. Omit unnecessary boilerplate.
+
+### Signatures and constraints
+
+- Omit implementation machinery from primary signatures. Explain constraints
+  in plain language and link to public concepts and customization requirements
+  where useful.
+- Identify simplified signatures and explain their notation. Preserve
+  distinctions that affect valid calls, overload selection, defaults,
+  ownership, lifetime, return types and exception guarantees.
+- Give the complete overload set and precise constraints in the detailed
+  reference. When an overview combines overloads, link directly to the
+  entry that explains their differences.
 
 ## Language and instructions
 
