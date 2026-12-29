@@ -79,6 +79,19 @@ See [Checking documentation](Development.md#checking-documentation) for register
   each link lands and what readers must search for or infer before acting
   safely.
 
+### Migration
+
+- Identify the source and target versions. Separate changes since the
+  previous release from changes between development revisions.
+- Lead with required build steps and a short checklist of changes that
+  can affect data, ownership, diagnostics or recovery even when code
+  still compiles. Link each check to its migration instructions.
+- Use names and call patterns readers know from the old version. Explain
+  what changed, why it matters and what to do. Use replacement tables for
+  mechanical edits and short before-and-after examples for changed behavior.
+- Verify advice against both versions. Where practical, compile and run
+  the same client against both, then check the recommended replacement.
+
 ### Reading on screen
 
 - Design for developers on desktops and laptops. Review the rendered page

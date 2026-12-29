@@ -4,23 +4,18 @@
 
 ## 0.10.0 (unreleased)
 
-- **Build and connect** · [Build changes](#build-changes) · [Sessions and statements](#statement-and-session-changes) · [Transactions and pipelines](#transaction-and-pipeline-handles) · [Pools](#migrating-derived-pools)
-- **Move data** · [Parameters and binary data](#parameters-and-binary-data) · [Results and COPY](#results-and-copy)
-- **Handle completion** · [Event loops and callbacks](#event-loops-and-callbacks) · [Exceptions](#exception-handling)
-
-The comparison release, `v1.0.0-beta.3`, reported `0.9.0` in its headers and CMake package.
+This guide covers upgrading from **`v1.0.0-beta.3`** (reported as `0.9.0` in the headers and CMake package) to **`0.10.0`**.
+If you followed development between releases, also check [intermediate revisions](#intermediate-development-revisions).
 
 > [!WARNING]
 > **Rebuild taoPQ and all dependent code with matching headers.** Public layouts have changed, including `connection`, `transaction`, `pipeline`, `parameter<>` and `table_writer`.
 
-During development, the underlying type of [`session_reset`](Connection-Pool.md#resetting-sessions-on-checkout) and [`copy_read_status`](Nonblocking-COPY.md#reading-without-waiting) changed from `int` to `std::uint8_t`.
+1. [Check build requirements](#build-changes) and relink your application.
+2. [Review code that still compiles](#changes-to-check-even-if-your-code-compiles). Test these paths before deploying.
+3. Update affected [statements and sessions](#statement-and-session-changes), [callbacks](#event-loops-and-callbacks), [parameters](#parameters-and-binary-data), [results and COPY](#results-and-copy) and [exception handlers](#exception-handling).
 
-New facilities include [nonblocking database operations](Event-Loop.md), [query cancellation](Cancellation.md), [connection limits and session reset](Connection-Pool.md), [chrono conversions](Chrono.md) and [structured logging](Logging.md).
-The [synchronous COPY writer](Bulk-Transfer.md#writing-rows) now flushes after at most 1 MiB of payload, so even a small insertion can wait.
-
-Check calls that still compile first. Review [prepared statement names](#prepared-execution-and-retained-owners), [callback delivery](#event-loops-and-callbacks) and [parameter values and types](#parameters-and-binary-data).
-Some sections also cover changes between development revisions.
-For current usage, see [tasks](How-To.md) and [API reference](API.md).
+For current usage, see [common tasks](How-To.md) and the [API reference](API.md).
+New features include [nonblocking operations](Event-Loop.md), [cancellation](Cancellation.md), [pool limits and reset](Connection-Pool.md), [chrono conversions](Chrono.md) and [structured logging](Logging.md).
 
 ## Build changes
 
@@ -30,6 +25,24 @@ For current usage, see [tasks](How-To.md) and [API reference](API.md).
 - Link [`taocpp::taopq`](Installation.md#using-the-installed-package) in place of `${taopq_LIBRARIES}`. The target supplies the required language level, libpq and the generated [version header](Headers.md#version-macros). Adding just the source include directory is insufficient.
 - taoPQ now always builds a static library, even with `BUILD_SHARED_LIBS=ON`. Rebuild and relink applications when upgrading.
 - Update versioned CMake requests to the full `0.10.0` version. Before 1.0, [package matching](Development.md#versioning) requires the same major, minor and patch.
+
+## Changes to check even if your code compiles
+
+| Search your application for | What to verify |
+|---|---|
+| [Parameter logging](#binary-parameters-and-logging) | Logs can expose text and bytes previously reported as lengths. |
+| [Commit after a caught SQL error](#commit-outcomes) | A confirmed rollback now throws. Handle an unknown outcome separately. |
+| [Statement names passed as strings](#prepared-statement-names) | Plain strings run as SQL. Use a prepared identifier. |
+| [`deallocate()` on a missing name](#deallocating-a-missing-statement) | The call succeeds if the name is valid but absent. |
+| [Factory calls with `{}`](#factories-and-borrowed-arguments) | An empty argument can select an expired connection deadline. |
+| [Saved `tr->connection()` references](#retaining-a-connection) | A retained owner can keep a pool checkout occupied. |
+| [Reused parameter lists](#dynamic-parameter-lists) | Bind again after changing the original values. |
+| [Default-constructed views](#empty-values-and-sql-null) | Empty text and bytes are distinct from SQL NULL. |
+| [String parameters](#string-parameters-and-type-inference) | Check inferred types and overloaded SQL functions. |
+| [Notification handlers](#notification-delivery) | Check saved failures and register handlers on each checkout. |
+| [COPY readers](#migrating-earlier-copy-reader-code) | Reading SQL NULL with `get()` now throws. |
+| [Custom result conversions](#custom-result-conversions) | Test NULL handling and overload selection. |
+| [Exception handlers](#choosing-handlers) | A catch for `tao::pq::error` misses local logic errors. |
 
 ## Statement and session changes
 
@@ -45,25 +58,29 @@ For a custom [polling callback](Callbacks.md#customizable-poll-callback), call `
 To manage socket waits during connection establishment, use [`connect_start()`](Connection.md#nonblocking-connection-establishment).
 
 Keep [prepared names and SQL](Prepared-Statements.md), [filenames](Large-Object.md#importing-a-large-object) and [notification arguments](Notifications.md#channel-names) alive and unchanged through the call, including callbacks.
-Calling `std::move(id).name()` consumes the name. Use `id.name()` to borrow it instead.
 
-### Prepared execution and retained owners
+<a name="prepared-execution-and-retained-owners"></a>
+
+### Prepared statement names
 
 Plain strings passed to `execute()`, `send()` and the COPY constructors always mean SQL.
 Existing calls such as `connection->execute( "insert_user", name, age )` still compile and send `insert_user` as SQL.
 If session setup already prepared the statement, add `using namespace tao::pq::literals;` and call `connection->execute( "insert_user"_prepared, name, age )`.
 For a name held in a variable, pass `tao::pq::prepared( statement_name )`. If you prepare locally, you can pass the identifier returned by [`prepare()`](Prepared-Statements.md#prepared-statements).
 
-The `_prepared` literal now returns [`tao::pq::prepared_literal`](Statement.md#prepared-statements). Its `name()` returns a `std::string_view`. Conversion to `tao::pq::prepared` is explicit.
-If you need the owning type, use `tao::pq::prepared id( "insert_user"_prepared );`. Pass `id` to functions that require `const tao::pq::prepared&`.
-Invalid literals now fail to compile. Use the `prepared` text constructor for runtime validation.
+### Deallocating a missing statement
 
+In beta.3, `deallocate()` threw `std::runtime_error` for a name missing from the connection's registry.
+Now [`deallocate()`](Prepared-Statements.md#deallocating-a-statement) succeeds if a valid name is already absent.
 Code that relies on an error for a missing name can explicitly execute SQL [`DEALLOCATE`➚](https://www.postgresql.org/docs/current/sql-deallocate.html).
-Logging handlers now receive `send_close_prepared` instead of `send_query` for `deallocate()`.
 
-Rebuild dependent code for the new return type. Replace a saved `const char*` with `const auto message = connection->error_message();`.
+### Saving connection errors
+
+`connection->error_message()` now returns an owning `std::string`. Replace a saved `const char*` with `const auto message = connection->error_message();`.
 Use `message.c_str()` while that string is alive when passing the text to a C API. A pointer or view into a temporary string expires at the end of the expression.
 For direct access to libpq's borrowed buffer, use `PQerrorMessage()` with a valid `underlying_raw_ptr()` and copy the text before any further connection operation.
+
+### Retaining a connection
 
 Previously, `const auto& saved = tr->connection();` referred to the transaction's internal pointer.
 It now retains a separate owner, even when obtained from a temporary such as `connection->direct()->connection()`.
@@ -111,35 +128,22 @@ Replace `pool->attached()` with `pool->borrowed()`. The count has the same meani
 Replace `connection_pool::detach( conn )` with `conn->discard_on_return()` when the goal is to prevent reuse.
 If you previously transferred connections between pools, borrow from the destination pool so its connection settings, initialization and limits apply.
 
-### Pool initializer settings
-
-Earlier development versions restored the pool's timeout, polling callback and connection logger after initialization.
-The [current checkout](Connection-Pool.md#borrowing-connections) keeps changes made by the initializer, including mutable polling callback state.
-If an override should apply only during initialization, save the original setting by value and restore it before returning.
-Check the lifetime of callback captures. A borrower can outlive the initializer and the pool.
-The [checkout deadline](Connection-Pool.md#checkout-with-a-deadline) remains independent of these settings.
-If a validator inspects the relative timeout on return, expect it to be cleared before validation.
-
 ## Event loops and callbacks
 
-**Keep connections, transactions and pipelines alive [throughout each call](Callbacks.md#lifetime-during-calls).**
-Earlier development versions retained these objects across callbacks. If a callback or parameter conversion can release the last owner, keep a local copy of the shared pointer until the call returns or unwinds.
+### Callback lifetime and reentrancy
 
-Paired operations have two independent callbacks, `.before` and `.result`. If you previously assigned a callback directly to an operation, change `log->connection.flush = handler` to `log->connection.flush.before = handler`. Standalone callbacks such as `log->connection.wait` keep their existing syntax.
+Keep connections, transactions and pipelines alive [throughout each call](Callbacks.md#lifetime-during-calls).
+If a callback or parameter conversion can release the last owner, keep a local copy of the shared pointer until the call returns or unwinds.
 
-If a callback installs, replaces or resets a [connection logger](Logging.md#logging), defer that change until the enclosing call returns or unwinds.
-You can still change the pool logger from a callback.
+`is_busy()` and `set_poll_callback()` are no longer `noexcept`. Calling `is_busy()` on the observed connection during a callback or replacing a poller while it runs throws `std::logic_error`.
+Defer those calls until the callback returns. See [callback reentrancy](Callbacks.md#callback-reentrancy).
 
-Earlier development versions skipped recursive calls to the same logging callback on the same object and thread.
-Check [logging callbacks](Logging.md#logging) for operations that can trigger them again. For example, an unconditional checkout from the same pool inside `borrow` can exhaust connections or overflow the stack.
+### Custom polling
 
-Replace attempt-level `socket()` and `wait_for_write()` with `interest()`. For connection and cancellation attempts, move the first `poll()` ahead of the first wait.
-Manual queries and pipelines still use `connection::socket()`, `try_flush()`, `consume_input()` and `try_get_result()`.
+Passing an empty function to `set_poll_callback()` now restores the built-in poller. In beta.3 the next wait could throw `std::bad_function_call`.
+If your application must control all waiting, use the [nonblocking APIs](Event-Loop.md).
 
-If a callback moves, replaces or destroys a pool checkout, transaction or prepared statement attempt during `poll()`, defer that action until the call returns.
-Earlier development versions kept the operation alive independently of its handle. Follow the [attempt lifetime rules](Event-Loop.md#attempt-lifetime) and rebuild code that stores these handles.
-
-`try_flush()` replaces `flush()` and reverses its return value. Change `watch_write = c->flush();` to `watch_write = !c->try_flush();`. Renaming alone reverses when the event loop watches for writes.
+### Notification delivery
 
 Replace `listen(channel, handler)` with [registration followed by subscription](Notifications.md#per-channel-handlers).
 The following delivery methods invoke callbacks synchronously.
@@ -158,10 +162,6 @@ Explicit delivery through either method above still propagates exceptions immedi
 **Register handlers on each checkout.** [Returning a connection](Connection-Pool.md#ownership-and-return) clears its handlers and saved exceptions.
 The default reset policy preserves the server's `LISTEN` subscriptions. A reused session can therefore receive notifications without a matching handler.
 Take any saved exception before releasing the checkout. Use a dedicated connection for continuous listening.
-
-Recursive `is_busy()` and `try_flush()` calls on the observed connection now throw `std::logic_error` under the [callback reentrancy rules](Callbacks.md#callback-reentrancy).
-
-Previously an empty registration could cause `std::bad_function_call` on a later socket wait. A reset now allows normal blocking waits. Use the [nonblocking APIs](Event-Loop.md#event-loop) when the application must control all waiting.
 
 ### Migrating calls that passed a start time
 
@@ -194,62 +194,73 @@ Manual `send()` and `sync()` leave timing to the caller. Check the budget before
 
 ## Parameters and binary data
 
+### Dynamic parameter lists
+
 **Dynamic lists capture values at binding time.** In beta.3, a bound string could still refer to the caller's storage.
 Changing its characters in place could change the next execution. A [`parameter<>` list](Statement.md#dynamic-parameters) now keeps the original value.
 To send updated values, call `params.reset( name, age )` before the next execution or pass the values directly to `execute()`.
-
-If you used development versions that allowed callbacks to replace input lists, defer changes until the binding or statement call returns.
-Alternatively, pass a separate [copy of the list](Statement.md#copying-and-combining-lists) and keep that copy unchanged throughout the call.
 
 During binding, remove all access to the destination from conversions, range operations and cleanup code.
 Do not rely on `std::logic_error` to detect recursive changes.
 If a conversion needs the original bindings, copy them before the call. Explicit self-binding such as `params.bind( params )` remains valid.
 
-If you relied on constant-time, nonthrowing copies of `parameter<>`, review exception specifications and copies in loops.
-Copying a list or calling `reset(other)` copies the parameter arrays and can allocate. Pass a const reference to borrow a list, or move it to transfer ownership.
+### Empty values and SQL NULL
 
-Earlier versions treated empty views with a null `data()` pointer as SQL `NULL` in statement parameters.
-If you used `std::string_view{}` or `tao::pq::binary_view{}` to indicate a missing value, pass `tao::pq::null` or a disengaged optional instead.
+A default-constructed `std::string_view` or `tao::pq::binary_view` now sends an empty value. In beta.3 a null `data()` pointer sent SQL NULL.
+To send SQL NULL, pass [`tao::pq::null` or a disengaged optional](Parameter-Type-Conversion.md#null).
 
-Earlier versions sent `std::string` and `std::string_view` in binary format with an explicit `text` OID for ordinary SQL.
-Prepared execution could interpret those bytes as a binary integer or boolean and silently return the wrong value.
+### String parameters and type inference
+
+In beta.3, `std::string` and `std::string_view` used binary format with an explicit `text` OID for ordinary SQL.
+taoPQ now [sends strings as text](Parameter-Type-Conversion.md#string-parameters) and lets PostgreSQL infer the type.
+Previously, prepared execution could interpret the original bytes as a binary integer or boolean and silently return the wrong value.
 For ordinary SQL, type inference can now change overload resolution or fail when the context leaves the type ambiguous.
 Use an explicit cast where needed, for example `SELECT pg_typeof($1::text)` or `SELECT $1::text IS NULL`.
 
 Earlier versions silently truncated a parameter such as `"abc\0def"` to `"abc"`. Passing that literal directly now throws.
 
-Empty optional composites and arrays of single-column composites can now supply OIDs that earlier versions left unspecified.
-Check SQL that relies on type inference or overloaded functions. Use explicit casts where necessary.
-Prepared statements retain their declared or inferred parameter types. COPY uses the target column types.
-If you take the address of a composite accessor that became static, its address is now a function pointer instead of a pointer to a member function.
+### Binary parameters and logging
 
-If you use generated traits directly, construct them in place and pass them by const reference.
-Aggregate parameter traits no longer expose the intermediate tuple as `result_t` or derive from its `parameter_traits` specialization.
-If you specialized that tuple, check the [aggregate's column count, order and encoding](Parameter-Type-Conversion.md#aggregates). Customize the individual members or replace aggregate parameter registration with a conversion for the whole type.
-If you include individual headers and use the built-in tuple conversion, include `<tao/pq/parameter_traits_tuple.hpp>` explicitly.
-Call inherited non-static accessors such as `traits.value<0>()` directly. A pointer to a member of the private composite base cannot be applied to the adapter.
-The `to_taopq()` adapter still exposes its conversion result as `result_t`.
-The `to_taopq()` adapter no longer derives from `parameter_traits<result_t>`. Code that upcasts to that base or uses additional inherited members must change.
-For helpers that read encoded columns, accept the adapter itself by const reference and use the [column operations](Parameter-Type-Conversion.md#taopqparameter_traits-t-).
-For reusable SQL bindings, bind the original values to a [`tao::pq::parameter<>` list](Statement.md#copying-and-combining-lists). You can copy or move the list and destroy the original values after binding.
+> [!WARNING]
+> Review [parameter logging](Logging.md#logging-query-parameters) before deploying. A logger that prints text and counts binary bytes can now expose the contents of strings, string views, byte vectors and byte spans. Omit or redact sensitive values.
 
-If your traits provide both `const &` and `&&` overloads of `element<0>()`, direct arrays and `as_array()` now use the `const &` overload. Check the encoding if the two overloads differ.
-
-Direct array parameters now have the same [encoded size limit](Parameter-Type-Conversion.md#parameter-lengths) as `as_array()`.
-Conversion throws `std::length_error` if the complete array text exceeds `INT_MAX` bytes.
-
-Earlier versions sent byte vectors and spans using libpq's binary format. An incompatible prepared statement could interpret the bytes as a binary integer or boolean.
+In beta.3, byte vectors and spans used libpq's binary format. An incompatible prepared statement could interpret the bytes as a binary integer or boolean.
 The new text representation prevents that interpretation. PostgreSQL still accepts the hexadecimal string for a prepared `text` parameter, and types such as `integer` and `boolean` reject it as invalid input.
-Check the [encoded size limit](Parameter-Type-Conversion.md#parameter-lengths) and review any [parameter logging](Logging.md#logging-query-parameters).
+Check the [encoded size limit](Parameter-Type-Conversion.md#parameter-lengths).
 If you need the binary wire format, use [`binary_parameter`](Binary-Data.md#binary-wire-format) and ensure that each corresponding prepared parameter has type `bytea`.
 
 For a temporary owning buffer, keep it in a named variable before taking a view or use `to_binary()` for an independent copy.
 For a custom buffer with only `data()` and `size()`, pass those arguments explicitly.
 The view overloads no longer promise `noexcept`.
 
-Loggers that print text parameters and count bytes for binary parameters now print the contents of C++ strings, string views, byte vectors and byte spans where they previously printed byte counts. Omit or redact sensitive values before writing application logs.
+### Arrays and composite parameters
 
-### Trait and buffer changes
+Empty optional composites and arrays of single-column composites can now supply OIDs that earlier versions left unspecified.
+Check SQL that relies on type inference or overloaded functions. Use explicit casts where necessary.
+Prepared statements retain their declared or inferred parameter types. COPY uses the target column types.
+If you take the address of a composite accessor that became static, its address is now a function pointer instead of a pointer to a member function.
+
+If your traits provide both `const &` and `&&` overloads of `element<0>()`, direct arrays and `as_array()` now use the `const &` overload. Check the encoding if the two overloads differ.
+
+Direct array parameters now have the same [encoded size limit](Parameter-Type-Conversion.md#parameter-lengths) as `as_array()`.
+Conversion throws `std::length_error` if the complete array text exceeds `INT_MAX` bytes.
+
+### Custom parameter traits
+
+If you use generated traits directly, construct them in place and pass them by const reference.
+Aggregate parameter traits no longer expose the intermediate tuple as `result_t` or derive from its `parameter_traits` specialization.
+If you specialized that tuple, check the [aggregate's column count, order and encoding](Parameter-Type-Conversion.md#aggregates). Customize the individual members or replace aggregate parameter registration with a conversion for the whole type.
+
+If you include individual headers and use the built-in tuple conversion, include `<tao/pq/parameter_traits_tuple.hpp>` explicitly.
+Call inherited non-static accessors such as `traits.value<0>()` directly. A pointer to a member of the private composite base cannot be applied to the adapter.
+
+The `to_taopq()` adapter still exposes its conversion result as `result_t`. It no longer derives from `parameter_traits<result_t>`. Code that upcasts to that base or uses additional inherited members must change.
+For helpers that read encoded columns, accept the adapter itself by const reference and use the [column operations](Parameter-Type-Conversion.md#taopqparameter_traits-t-).
+For reusable SQL bindings, bind the original values to a [`tao::pq::parameter<>` list](Statement.md#copying-and-combining-lists). You can copy or move the list and destroy the original values after binding.
+
+<a name="trait-and-buffer-changes"></a>
+
+### Constructing parameter traits directly
 
 Direct construction of [integer parameter traits](Parameter-Type-Conversion.md#fundamental-types) now requires the matching integer type.
 For example, change `parameter_traits<unsigned>(42)` to `parameter_traits<unsigned>(42u)`.
@@ -281,30 +292,34 @@ The constructor throws `std::length_error` if the [text length](Parameter-Type-C
 Review `noexcept` on custom constructors that delegate to these traits.
 
 Floating-point parameter constructors can throw. [SQL parameter constraints](Parameter-Type-Conversion.md#array-and-copy-serialization) accept SQL-only specializations and check every column accessor.
-Check typed COPY separately. Pass the size explicitly when [writing a mutable character array](Large-Object.md#writing-data-to-a-large-object) as a binary buffer.
+Check typed COPY separately.
+
+### Large object buffers
+
+Pass the size explicitly when [writing a mutable character array](Large-Object.md#writing-data-to-a-large-object) as a binary buffer.
 
 ## Results and COPY
+
+### Borrowing from results
 
 Keep a [named result](Result.md#temporary-results-and-borrowing) when borrowing text or obtaining iterators.
 For example, replace `connection->execute( sql ).get( 0, 0 )` with `const auto rows = connection->execute( sql );` followed by `rows.get( 0, 0 )`.
 For a single owned value, use `connection->execute( sql ).as< std::string >()`.
 
+### Array results
+
 SQL array elements must be [self-contained](Result-Type-Conversion.md#array-result-containers). The parser's element text is temporary even when the result remains alive.
 Replace `as< std::list< std::string_view > >()` with `as< std::list< std::string > >()` and update generic code that checks `result_type`.
 
-[Array delimiters](Parameter-Type-Conversion.md#array-delimiters) can no longer be `N`, `U` or `L`. These letters can split a SQL NULL into multiple elements.
-If a PostgreSQL type uses one of these delimiters, use a custom conversion for the entire array or select individual elements.
-If you specialize `result_traits<std::optional<std::string>>`, array decoding now calls your conversion for non-null elements too.
+### Custom result conversions
 
 For tuples, aggregates and `from_taopq()` conversions, replace `result_traits<T>::from(row, offsets)` with `row.as<T>()` when the columns are in conversion order and the row has the expected width.
 For custom column order, [read the columns individually](Result.md#row-data-conversion) with `get<T>()`.
-Pair result traits no longer expose `DT` and `DU`, and single-element tuple result traits no longer expose `DT`. Use `std::remove_cv_t` on the corresponding element type.
+
+Pair result traits no longer expose `DT` and `DU`. Use `std::remove_cv_t` on the corresponding element type.
 
 Generated [aggregate result conversions](Aggregate-Support.md#requirements) reject bit-fields to prevent silent truncation.
 Use ordinary members or register only `is_aggregate_parameter<T>` and supply a checked result conversion.
-
-[Decimal result conversions](Result-Type-Conversion.md#floating-point-results) reject a leading `+`, NaN payloads, hexadecimal floating-point text and locale-specific decimal separators. Earlier acceptance could depend on the platform.
-For [field optionals](Result.md#field-data-conversion), check the widths of both `T` and `std::optional<T>`. Use a row or slice for a multi-column optional.
 
 **SQL NULL in custom results.** A single direct argument now receives its type's `null()` value for SQL NULL, just as a nullable argument in a multi-column conversion does.
 Previously the single-argument conversion threw before calling `from_taopq()`.
@@ -316,35 +331,32 @@ If your specialization overloads `from()` for lvalue and rvalue pointers, taoPQ 
 Previously, SQL array elements and fields whose traits omit `null()` could select the rvalue overload.
 If it provides both `from( const Row& )` and `from( Row&& )`, taoPQ now selects the const reference overload consistently. Check the converted values if the overloads differ.
 
-Earlier versions copied or moved the referenced object on dereference. A mutable reference now lets you modify the original object, and moving from an rvalue reference can consume it.
-If you relied on a copy, use `for( auto item : widgets )` for a copyable widget. The view does not cache the conversion or extend the object's lifetime.
+### Decimal and optional fields
+
+[Decimal result conversions](Result-Type-Conversion.md#floating-point-results) reject a leading `+`, NaN payloads, hexadecimal floating-point text and locale-specific decimal separators. Earlier acceptance could depend on the platform.
+For [field optionals](Result.md#field-data-conversion), check the widths of both `T` and `std::optional<T>`. Use a row or slice for a multi-column optional.
 
 ### Migrating container conversions
 
 The following shortcuts have been removed from both `result` and the blocking [`table_reader`](Bulk-Transfer.md).
-Include the standard header for your container and pass its full type to `as_container()`. Keep any additional template arguments inside the container type.
+Pass the full container type to `as_container()`, including any additional template arguments.
+Include `<list>` for lists, `<set>` or `<unordered_set>` for sets and `<map>` or `<unordered_map>` for maps.
 
-| Removed call | Replacement | Header |
-| --- | --- | --- |
-| `r.list<T>()` | `r.as_container<std::list<T>>()` | `<list>` |
-| `r.set<T>()` | `r.as_container<std::set<T>>()` | `<set>` |
-| `r.multiset<T>()` | `r.as_container<std::multiset<T>>()` | `<set>` |
-| `r.unordered_set<T>()` | `r.as_container<std::unordered_set<T>>()` | `<unordered_set>` |
-| `r.unordered_multiset<T>()` | `r.as_container<std::unordered_multiset<T>>()` | `<unordered_set>` |
-| `r.multimap<K, V>()` | `r.as_container<std::multimap<K, V>>()` | `<map>` |
-| `r.unordered_map<K, V>()` | `r.as_container<std::unordered_map<K, V>>()` | `<unordered_map>` |
-| `r.unordered_multimap<K, V>()` | `r.as_container<std::unordered_multimap<K, V>>()` | `<unordered_map>` |
+| Removed call | Replacement |
+|---|---|
+| `r.list<T>()` | `r.as_container<std::list<T>>()` |
+| `r.set<T>()` | `r.as_container<std::set<T>>()` |
+| `r.multiset<T>()` | `r.as_container<std::multiset<T>>()` |
+| `r.unordered_set<T>()` | `r.as_container<std::unordered_set<T>>()` |
+| `r.unordered_multiset<T>()` | `r.as_container<std::unordered_multiset<T>>()` |
+| `r.multimap<K, V>()` | `r.as_container<std::multimap<K, V>>()` |
+| `r.unordered_map<K, V>()` | `r.as_container<std::unordered_map<K, V>>()` |
+| `r.unordered_multimap<K, V>()` | `r.as_container<std::unordered_multimap<K, V>>()` |
 
 Using the same container preserves its ordering and duplicate handling. For example, `std::multimap` retains every row with the same key, while `map()` keeps only the first.
 Use `as_container<C>()` to collect rows and [`as<C>()`](Result-Type-Conversion.md#array-result-containers) to decode a single PostgreSQL array.
 
 ### Migrating earlier COPY reader code
-
-The layouts of `table_reader`, `nonblocking_table_reader` and `nonblocking_table_writer` changed with exclusive ownership of nonblocking COPY state.
-Rebuild the library and applications together. Check callbacks against the [handle lifetime requirements](Nonblocking-COPY.md#copy-ownership-and-recovery).
-
-Earlier development versions rejected recursive reader operations during standalone COPY row and field conversions with `std::logic_error`.
-Keep the reader [alive and unchanged during conversion](Bulk-Transfer.md#reader-callbacks). Defer advancing, cancelling or draining it until the conversion returns or unwinds.
 
 **Behavior change for SQL NULL.** Earlier versions returned `nullptr` from `table_row::get(column)` and `table_field::get()` for SQL NULL. Both now throw `tao::pq::conversion_error`.
 Replace checks such as `if( const auto* text = row.get( 0 ) )` with an explicit nullable conversion.
@@ -370,23 +382,40 @@ The low-level reader methods are part of the supported public API. The following
 
 Code that used `capacity()` on the former vector should use `reader.columns()` for the expected field count.
 
+### COPY writer waits
+
+The [synchronous COPY writer](Bulk-Transfer.md#writing-rows) now flushes after at most 1 MiB of payload, so even a small insertion can wait.
+
 ## Exception handling
+
+### Commit outcomes
+
+If you catch a SQL error and then call `commit()` on the aborted top-level transaction, PostgreSQL can report `ROLLBACK`.
+In beta.3, `commit()` returned normally in this case. It now throws [`tao::pq::commit_rolled_back`](Error-Handling.md#taopqcommit_rolled_back).
+The transaction has ended without committing. Handle the original error and skip any work that depends on a successful commit.
+
+If you catch a statement error inside a transaction, [roll back the transaction or the failed savepoint](Error-Handling.md#recovery-examples) before continuing.
+
+If taoPQ cannot confirm the outcome after attempting `COMMIT`, catch [`tao::pq::transaction_outcome_unknown`](Error-Handling.md#taopqtransaction_outcome_unknown).
+A timeout or connection failure can be the nested cause. Reconcile the write on another connection before retrying.
+
+### Choosing handlers
 
 Storing the [C++ source location](Error-Handling.md#c-source-locations) changes the layout of `tao::pq::error` and its derived exceptions.
 Rebuild taoPQ and all dependent code with matching headers.
 
 The [SQLSTATE index](SQLSTATE.md) includes specific exceptions for `10608`, `22P07`, `2203G`, `25P04`, `57P05` and `58P03`. Existing class handlers catch the subclasses.
 
-Catch `tao::pq::error` for libpq failures while escaping a channel identifier or computing a password (formerly `std::invalid_argument`) and savepoint identifier exhaustion (formerly `std::overflow_error`).
-For an unconfirmed top-level commit, catch `transaction_outcome_unknown` before inspecting a nested timeout or connection failure.
+Catch `tao::pq::error` for libpq failures while escaping a channel identifier or computing a password (formerly `std::invalid_argument`).
 
 The [exception reference](Error-Handling.md) describes the current hierarchy. Review local argument errors, SQL errors and connection failures separately.
 
-Pending results, unavailable streaming modes, invalid chunk sizes and several other [local errors](Error-Handling.md#standard-exceptions) previously raised exceptions derived from `tao::pq::error`. Handlers for `tao::pq::error` or `std::runtime_error` no longer catch them, and standard exceptions have no `location()`.
+Review handlers for [local errors](Error-Handling.md#standard-exceptions). For example, selecting a streaming mode without a pending query now throws `std::logic_error`. A nonpositive chunk size throws `std::invalid_argument`.
+Handlers for `tao::pq::error` or `std::runtime_error` do not catch these exceptions. Standard exceptions have no `location()`.
 Catch `std::invalid_argument`, `std::length_error` and `std::out_of_range` before their base `std::logic_error` if you need to distinguish them.
 A missing connection socket now raises `tao::pq::connection_error`, which remains catchable as `tao::pq::error`.
 
-Empty queries, unsuccessful streaming mode changes, unexpected results and large object operation failures previously threw `std::runtime_error` directly. Existing handlers for `std::runtime_error` still catch them because `tao::pq::error` derives from it.
+Empty queries, mode changes rejected by libpq, unexpected results and large object operation failures previously threw `std::runtime_error` directly. Existing handlers for `std::runtime_error` still catch them because `tao::pq::error` derives from it.
 
 ### Migrating result handlers
 
@@ -396,12 +425,11 @@ Both types derive indirectly from `std::runtime_error`. Explicit invalid indices
 Exceptions from [user-defined conversions](Result-Type-Conversion.md#conversion-errors) propagate unchanged.
 
 Use [`conversion_error::diagnostics`](Result-Type-Conversion.md#conversion-errors) to locate a failing value without parsing `what()`.
-The new member also changes the layout of `conversion_error`.
-Catch `conversion_error` by `const` reference. Copying it can now allocate memory and throw.
+Catch `conversion_error` by `const` reference. Copying it can allocate memory and throw.
 
 ### Migrating connection error handlers
 
-A failed [flush or input read](Error-Handling.md#transport-failures) closes the connection. A failed flush formerly threw the less specific `tao::pq::error`, and manual I/O could leave the native handle attached.
+A failed [flush or input read](Error-Handling.md#transport-failures) closes the connection. A failed flush formerly threw the less specific `tao::pq::error`.
 
 Previously, `connection_error` also represented SQLSTATE class `08` and supplied a synthetic `08000` for local failures.
 It no longer has a `sqlstate` member. Keep `connection_error` for local connection failures and use `connection_exception` for class `08`.
@@ -420,6 +448,91 @@ catch( const tao::pq::sql_error& e ) {
              << ": " << e.what() << '\n';
 }
 ```
+
+## Intermediate development revisions
+
+Skip this section if you are upgrading directly from beta.3. These changes affect code written against intermediate versions of the development branch.
+
+### Layouts and prepared identifiers
+
+During development, the underlying type of [`session_reset`](Connection-Pool.md#resetting-sessions-on-checkout) and [`copy_read_status`](Nonblocking-COPY.md#reading-without-waiting) changed from `int` to `std::uint8_t`.
+
+The `_prepared` literal now returns [`tao::pq::prepared_literal`](Statement.md#prepared-statements). Its `name()` returns a `std::string_view`. Conversion to `tao::pq::prepared` is explicit.
+If you need the owning type, use `tao::pq::prepared id( "insert_user"_prepared );`. Pass `id` to functions that require `const tao::pq::prepared&`.
+Invalid literals now fail to compile. Use the `prepared` text constructor for runtime validation.
+
+Calling `std::move(id).name()` consumes the name. Use `id.name()` to borrow it instead.
+
+### Pool initializer settings
+
+Earlier development versions restored the pool's timeout, polling callback and connection logger after initialization.
+The [current checkout](Connection-Pool.md#borrowing-connections) keeps changes made by the initializer, including mutable polling callback state.
+If an override should apply only during initialization, save the original setting by value and restore it before returning.
+Check the lifetime of callback captures. A borrower can outlive the initializer and the pool.
+The [checkout deadline](Connection-Pool.md#checkout-with-a-deadline) remains independent of these settings.
+If a validator inspects the relative timeout on return, expect it to be cleared before validation.
+
+### Logging callbacks
+
+Paired operations have two independent callbacks, `.before` and `.result`. If you previously assigned a callback directly to an operation, change `log->connection.flush = handler` to `log->connection.flush.before = handler`. Standalone callbacks such as `log->connection.wait` keep their existing syntax.
+
+If a callback installs, replaces or resets a [connection logger](Logging.md#logging), defer that change until the enclosing call returns or unwinds.
+You can still change the pool logger from a callback.
+
+Earlier development versions skipped recursive calls to the same logging callback on the same object and thread.
+Check [logging callbacks](Logging.md#logging) for operations that can trigger them again. For example, an unconditional checkout from the same pool inside `borrow` can exhaust connections or overflow the stack.
+
+Logging handlers now receive `send_close_prepared` instead of `send_query` for `deallocate()`.
+
+### Nonblocking attempts and manual I/O
+
+Replace attempt-level `socket()` and `wait_for_write()` with `interest()`. For connection and cancellation attempts, move the first `poll()` ahead of the first wait.
+Manual queries and pipelines still use `connection::socket()`, `try_flush()`, `consume_input()` and `try_get_result()`.
+
+If a callback moves, replaces or destroys a pool checkout, transaction or prepared statement attempt during `poll()`, defer that action until the call returns.
+Earlier development versions kept the operation alive independently of its handle. Follow the [attempt lifetime rules](Event-Loop.md#attempt-lifetime) and rebuild code that stores these handles.
+
+`try_flush()` replaces `flush()` and reverses its return value. Change `watch_write = c->flush();` to `watch_write = !c->try_flush();`. Renaming alone reverses when the event loop watches for writes.
+
+Earlier manual I/O could leave the native handle attached after a transport failure. Now [failed flushes and input reads](#migrating-connection-error-handlers) close the connection.
+
+Recursive `try_flush()` calls on the observed connection now throw `std::logic_error`. Earlier development versions also retained connections, transactions and pipelines across callbacks.
+Follow the [callback lifetime and reentrancy rules](#callback-lifetime-and-reentrancy).
+
+### Parameter lists and arrays
+
+If you used development versions that allowed callbacks to replace input lists, defer changes until the binding or statement call returns.
+Alternatively, pass a separate [copy of the list](Statement.md#copying-and-combining-lists) and keep that copy unchanged throughout the call.
+
+If you relied on constant-time, nonthrowing copies of `parameter<>`, review exception specifications and copies in loops.
+Copying a list or calling `reset(other)` copies the parameter arrays and can allocate. Pass a const reference to borrow a list, or move it to transfer ownership.
+
+[Array delimiters](Parameter-Type-Conversion.md#array-delimiters) can no longer be `N`, `U` or `L`. These letters can split a SQL NULL into multiple elements.
+If a PostgreSQL type uses one of these delimiters, use a custom conversion for the entire array or select individual elements.
+
+### Typed iteration and result traits
+
+When a custom conversion returns a reference, [`rows.iter<T>()`](Result.md#typed-iteration) now preserves it on dereference.
+A mutable reference now lets you modify the original object, and moving from an rvalue reference can consume it.
+Earlier revisions copied or moved the referenced object. If you relied on a copy, use `for( auto item : rows.iter< const widget& >() )` for a copyable `widget`. The view does not cache the conversion or extend the object's lifetime.
+
+If you specialize `result_traits<std::optional<std::string>>`, array decoding now calls your conversion for non-null elements too.
+Single-element tuple result traits no longer expose `DT`. Use `std::remove_cv_t` on the element type.
+
+Rebuild code using `conversion_error` because the [diagnostics member](#migrating-result-handlers) changed its layout.
+
+### Exception handlers in development builds
+
+If you caught `tao::pq::error` for pending results, unavailable streaming modes or invalid chunk sizes, [update the handlers for local errors](#choosing-handlers).
+Catch `tao::pq::error` instead of `std::overflow_error` for savepoint identifier exhaustion.
+
+### COPY handles
+
+The layouts of `table_reader`, `nonblocking_table_reader` and `nonblocking_table_writer` changed with exclusive ownership of nonblocking COPY state.
+Rebuild the library and applications together. Check callbacks against the [handle lifetime requirements](Nonblocking-COPY.md#copy-ownership-and-recovery).
+
+Earlier development versions rejected recursive reader operations during standalone COPY row and field conversions with `std::logic_error`.
+Keep the reader [alive and unchanged during conversion](Bulk-Transfer.md#reader-callbacks). Defer advancing, cancelling or draining it until the conversion returns or unwinds.
 
 ---
 
