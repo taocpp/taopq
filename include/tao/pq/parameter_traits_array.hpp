@@ -118,10 +118,8 @@ namespace tao::pq
    template< oid Type >
    class array_parameter final
    {
-      // Clang 16 only matches this constrained friend with a trailing requires clause.
-      template< typename R >
-      friend auto as_array( R&& range )
-         requires internal::array_range< R >;
+      template< internal::array_range R >
+      friend auto as_array( R&& range );
 
       friend struct parameter_traits< array_parameter >;
       friend struct internal::explicit_text_parameter< Type >;
@@ -133,9 +131,8 @@ namespace tao::pq
       {}
    };
 
-   template< typename R >
+   template< internal::array_range R >
    [[nodiscard]] auto as_array( R&& range )
-      requires internal::array_range< R >
    {
       using reference = internal::array_reference< R >;
       using element = std::conditional_t< internal::array_parameter_element< reference >, reference, std::ranges::range_value_t< R > >;

@@ -2,13 +2,14 @@
 
 <a name="table-of-contents"></a>
 
-[Start with a working program](Getting-Started.md) · [Find a task](How-To.md) · [Look up a type or operation](API.md)
+[Try the tutorial](Getting-Started.md) · [Find a task](How-To.md) · [Look up a type or operation](API.md)
 
 ## Getting started
 
-- [Requirements](Requirements.md) covers compilers, the standard library, libpq and server settings.
-- [Install taoPQ](Installation.md) and [run a first query in your own project](Installation.md#run-a-first-query).
-- [Getting started](Getting-Started.md) walks through binding, SQL NULL, savepoints and reading results.
+Check the [requirements](Requirements.md) for your toolchain, libpq and database. Choose the path that fits your goal.
+
+- **[Tutorial](Getting-Started.md)** · [Build and run from a checkout](Getting-Started.md#build-and-run) without installing taoPQ. Learn to bind values, handle SQL NULL and recover from a failed insert using a savepoint.
+- **[Installation](Installation.md)** · Add taoPQ to your own project and [run a first query](Installation.md#run-a-first-query) without creating any tables.
 
 ## How-to guides
 

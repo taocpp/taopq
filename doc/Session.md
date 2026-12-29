@@ -9,6 +9,24 @@ Finish pending work before reuse. An open socket alone cannot establish that the
 
 ## Checking Status
 
+In the reference, `call → result` shows a common call and its return type. Expand a summary for the exact declarations. Here `c` is a connection handle.
+
+<details class="custom-block details">
+<summary>Connection, transaction and pipeline status checks</summary>
+
+```c++
+[[nodiscard]] auto status() const noexcept -> connection_status;
+[[nodiscard]] auto is_open() const noexcept -> bool;
+[[nodiscard]] auto transaction_status() const noexcept
+   -> pq::transaction_status;
+[[nodiscard]] auto is_idle() const noexcept -> bool;
+[[nodiscard]] auto pipeline_status() const noexcept
+   -> pq::pipeline_status;
+[[nodiscard]] auto is_busy() const -> bool;
+```
+
+</details>
+
 These accessors are const. All except `is_busy()` are `noexcept`. They use local libpq state. None sends a probe to the server or guarantees that the next command will succeed.
 
 | Method | Meaning |
@@ -57,9 +75,6 @@ The pool applies additional [reuse checks](Connection-Pool.md#reuse-checks). For
 ## Connection and Server Metadata
 
 These accessors read [libpq's connection state](https://www.postgresql.org/docs/17/libpq-status.html) without sending SQL or consuming input.
-These members are const. `backend_pid()`, `server_version()` and `protocol_version()` return `int`. `ssl_in_use()` returns `bool`. All four are `noexcept`.
-`parameter_status(name)` and `ssl_attribute(name)` return `std::optional<std::string>`. `ssl_attribute_names()` returns `std::vector<std::string>`.
-The database, user and endpoint accessors return `std::string`.
 You can inspect a connection while a result is pending. The usual requirement for exclusive access to the connection still applies.
 
 ```c++
@@ -76,6 +91,18 @@ if( zone ) {
 
 ### Backend and protocol
 
+<details class="custom-block details">
+<summary>Backend ID, server version, protocol version and TLS status</summary>
+
+```c++
+[[nodiscard]] auto backend_pid() const noexcept -> int;
+[[nodiscard]] auto server_version() const noexcept -> int;
+[[nodiscard]] auto protocol_version() const noexcept -> int;
+[[nodiscard]] auto ssl_in_use() const noexcept -> bool;
+```
+
+</details>
+
 | Accessor | Value on an open connection |
 |---|---|
 | `backend_pid()` | Process ID of the PostgreSQL backend serving this session |
@@ -84,6 +111,22 @@ if( zone ) {
 | `ssl_in_use()` | Whether libpq is using SSL/TLS for this connection |
 
 ### Database, endpoint and settings
+
+<details class="custom-block details">
+<summary>Database, user, host, port and parameter accessors</summary>
+
+```c++
+[[nodiscard]] auto database() const -> std::string;
+[[nodiscard]] auto user() const -> std::string;
+[[nodiscard]] auto host() const -> std::string;
+[[nodiscard]] auto host_address() const -> std::string;
+[[nodiscard]] auto port() const -> std::string;
+template< text_type T >
+[[nodiscard]] auto parameter_status( T&& name ) const
+   -> std::optional< std::string >;
+```
+
+</details>
 
 | Accessor | Value on an open connection |
 |---|---|
@@ -104,6 +147,22 @@ Copying text can throw an allocation exception. If `is_open()` is false, integer
 
 ### SSL and TLS Attributes
 
+<details class="custom-block details">
+<summary><code>c-&gt;ssl_attribute(name) → std::optional&lt;std::string&gt;</code></summary>
+
+```c++
+template< text_type T >
+[[nodiscard]] auto ssl_attribute( T&& name ) const
+   -> std::optional< std::string >;
+```
+
+</details>
+
+```c++
+[[nodiscard]] auto ssl_attribute_names() const
+   -> std::vector< std::string >;
+```
+
 Use `ssl_in_use()` to check whether the connection uses TLS.
 Use `ssl_attribute(name)` for a single value or `ssl_attribute_names()` to discover the names libpq reports for this connection.
 
@@ -123,6 +182,19 @@ The returned strings own their contents, even after pool return. Invalid text th
 
 ## Password encoding
 
+<details class="custom-block details">
+<summary><code>c-&gt;password(passwd, user) → std::string</code></summary>
+
+```c++
+template< text_type P, text_type U, text_type A = const char* >
+[[nodiscard]] auto password( P&& passwd,
+                             U&& user,
+                             A&& algorithm = "scram-sha-256" )
+   -> std::string;
+```
+
+</details>
+
 `connection::password(passwd, user, algorithm = "scram-sha-256")` returns an owning `std::string` from libpq's `PQencryptPasswordConn`.
 Supply [text arguments](Statement.md#text-arguments). Invalid text throws `std::invalid_argument` without echoing the values. A libpq failure throws `tao::pq::error`.
 This operation computes a password representation. It does not change the role's password. Keep the inputs and result out of logs.
@@ -132,7 +204,11 @@ This operation computes a password representation. It does not change the role's
 > [!WARNING]
 > The pointer is borrowed. Keep the connection alive and open while using it, and never call `PQfinish()` on it.
 
-Call `underlying_raw_ptr()` to borrow the native libpq connection. Both overloads are `noexcept`. A const connection returns `const PGconn*` and a non-const connection returns `PGconn*`.
+```c++
+[[nodiscard]] auto underlying_raw_ptr() noexcept -> PGconn*;
+[[nodiscard]] auto underlying_raw_ptr() const noexcept
+   -> const PGconn*;
+```
 
 Use taoPQ throughout a [pipeline](Pipeline.md#pipeline-mode). Changing mode, submitting commands or syncs, or reading results directly through libpq bypasses taoPQ's tracking and can leave the two out of sync.
 taoPQ enables libpq's nonblocking mode on every connection and relies on it even for synchronous operations.
@@ -175,8 +251,7 @@ void trace_example( const std::string& info )
 `error_message()` copies the current libpq diagnostic, preserving its formatting and any trailing newline.
 
 ```c++
-auto tao::pq::connection::error_message() const
-   -> std::string;
+[[nodiscard]] auto error_message() const -> std::string;
 ```
 
 The returned string remains valid across further commands, pool return and connection destruction. Copying can throw an allocation exception.
@@ -189,17 +264,22 @@ Configure how libpq formats future SQL errors and [server notices](Notifications
 
 These simplified `tao::pq::connection` signatures use `pq` for `tao::pq`.
 
+<details class="custom-block details">
+<summary>Error verbosity and context getters, setters and resets</summary>
+
 ```c++
-auto error_verbosity() const noexcept -> pq::error_verbosity;
+[[nodiscard]] auto error_verbosity() const noexcept
+   -> pq::error_verbosity;
 void set_error_verbosity( pq::error_verbosity value );
 void reset_error_verbosity() noexcept;
-
-auto error_context_visibility() const noexcept
+[[nodiscard]] auto error_context_visibility() const noexcept
    -> pq::error_context_visibility;
 void set_error_context_visibility(
    pq::error_context_visibility value );
 void reset_error_context_visibility() noexcept;
 ```
+
+</details>
 
 For example, include detailed diagnostics and show available context even for notices.
 

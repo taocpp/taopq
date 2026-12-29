@@ -77,6 +77,13 @@ Move or replace a [nonblocking COPY handle](Nonblocking-COPY.md#copy-ownership-a
 
 ## Customizable `poll()`-callback
 
+```c++
+// tao::pq::poll
+using callback = status( const int socket,
+                         const bool wait_for_write,
+                         const int timeout_ms );
+```
+
 `poll::callback` is `poll::status(int socket, bool wait_for_write, int timeout_ms)`. Wait for input and, when requested, writable space.
 Return `poll::status::readable` for input or `poll::status::writable` for output. Use `timeout` for an expired wait and `again` for an interruption. The descriptor is borrowed. Never close it.
 
@@ -94,15 +101,14 @@ The same recovery rules apply as when the callback throws. For example, after an
 `poll_callback()` returns a const reference to the polling callback. [Copy the function](#callback-getter-ownership) to keep the current callback after replacement, reset or destruction of the connection.
 
 ```c++
-auto poll_callback() const noexcept
-   -> const std::function< tao::pq::poll::callback >&;
+[[nodiscard]] auto poll_callback() const noexcept
+   -> const std::function< poll::callback >&;
 ```
 
 Use `set_poll_callback()` to replace the callback.
 
 ```c++
-void set_poll_callback(
-   std::function< tao::pq::poll::callback > poll_cb );
+void set_poll_callback( std::function< poll::callback > poll_cb );
 void reset_poll_callback();
 ```
 

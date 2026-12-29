@@ -23,10 +23,16 @@ From `website/`, run one of these commands and open the local URL it prints.
 
 Both servers use the loopback interface and the `/taopq/` base path.
 
+The button to the left of the taoPQ logo toggles the chapter sidebar. It starts open at
+1280 CSS pixels and above and closed in narrower windows. The site remembers
+each layout's setting as you navigate between chapters. Below 960 pixels,
+use Menu to open the sidebar over the page. The page outline stays available
+independently.
+
 ## Editing
 
 Edit the manual in [doc/](../doc/). The [homepage](index.md) includes the
-tutorial excerpt from the [project README](../README.md).
+first-query excerpt from the [project README](../README.md).
 The sidebar groups chapters by task. When adding, renaming or removing a
 chapter, update [navigation.mjs](navigation.mjs) and the
 [manual index](../doc/TOC.md), then restart the development server.

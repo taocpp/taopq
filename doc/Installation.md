@@ -71,8 +71,7 @@ An empty connection string uses [libpq defaults and environment variables](Conne
 auto main() -> int
 {
    try {
-      const auto connection = tao::pq::connection::create(
-         "" );
+      const auto connection = tao::pq::connection::create( "" );
 
       const auto result = connection->execute(
          "SELECT 'Hello, ' || $1", "Ada" );

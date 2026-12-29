@@ -9,9 +9,9 @@ const chapters = dir => readdirSync(dir).filter(file => file.endsWith('.md')).so
 
 function homepage() {
   const match = read('../README.md').match(
-    /<!-- source: example\/tutorial\/main\.cpp -->\n```(?:c\+\+|cpp)\n([\s\S]*?)\n```/
+    /<!-- source: doc\/Installation\.md -->\n```(?:c\+\+|cpp)\n([\s\S]*?)\n```/
   )
-  if (!match) throw new Error('Missing tutorial excerpt in README.md')
+  if (!match) throw new Error('Missing first-query excerpt in README.md')
   writeFileSync('content/index.md', read('index.md').replace('<!-- first query -->', () => match[1]))
 }
 

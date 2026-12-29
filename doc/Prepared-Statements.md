@@ -30,6 +30,8 @@ connection->execute( "find_user"_prepared, 42 );
 
 ## Operations
 
+In the reference, `call → result` shows a common call and its return type. Expand a summary for the exact declarations. Here `c` is a connection handle.
+
 [Choose a name](#choosing-a-name) · [Prepare and deallocate](#preparing-and-deallocating) · [Describe](#describing-prepared-statements) · [Use an event loop](#nonblocking-prepared-statement-management)
 
 | Synchronous call | Nonblocking start | Completed `poll()` |
@@ -43,7 +45,8 @@ With a literal such as `"find_user"_prepared`, `describe()`, `deallocate()` and 
 The synchronous calls wait for a complete response. See [interrupted operations](Connection.md#interrupted-synchronous-operations) and [pending attempts](#nonblocking-prepared-statement-management).
 
 Finish pending commands and leave pipeline mode before preparing, describing or deallocating a statement.
-In pipeline mode, these calls throw `std::logic_error` without sending a command or reading queued results.
+With pending results or in pipeline mode, these calls throw `std::logic_error` without sending a command or reading queued results.
+A closed connection or failed send raises `tao::pq::connection_error`. Server errors follow the [SQL error rules](Error-Handling.md#sql-errors).
 
 ## Choosing a name
 
@@ -59,6 +62,16 @@ As with other [text arguments](Statement.md#text-arguments), a raw pointer suppl
 
 ### Preparing a statement
 
+<details class="custom-block details">
+<summary><code>c-&gt;prepare(name, sql) → prepared</code></summary>
+
+```c++
+template< text_type N, text_type T >
+auto prepare( N&& name, T&& statement ) -> prepared;
+```
+
+</details>
+
 Use `connection->prepare(name, sql)` to [register a statement](https://www.postgresql.org/docs/current/sql-prepare.html) on this session.
 
 Pass the name and SQL text. On success, `prepare()` returns an owning [prepared statement identifier](Statement.md#prepared-statements).
@@ -68,6 +81,18 @@ The [standalone identifier constructor](Statement.md#prepared-statements) can st
 Discarding the returned identifier leaves the statement prepared. For a name known only at runtime, use `tao::pq::prepared( name )`.
 
 ### Deallocating a statement
+
+<details class="custom-block details">
+<summary><code>c-&gt;deallocate(id) → void</code></summary>
+
+```c++
+template< text_type T >
+void deallocate( T&& name );
+void deallocate( const prepared& id );
+void deallocate( const prepared_literal id );
+```
+
+</details>
 
 Use `connection->deallocate(id)` to release a prepared statement before the session ends. It returns `void`.
 Both `deallocate(id)` and [`describe(id)`](#describing-prepared-statements) accept a [text name](Statement.md#text-arguments), a `const prepared&` or a `prepared_literal` by value.
@@ -87,6 +112,19 @@ You can safely repeat the call as long as the name has not been reused. If it ha
 Executing a missing statement still throws `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`).
 
 ## Describing Prepared Statements
+
+<details class="custom-block details">
+<summary><code>c-&gt;describe(id) → result</code></summary>
+
+```c++
+template< text_type T >
+[[nodiscard]] auto describe( T&& name ) -> result;
+[[nodiscard]] auto describe( const prepared& id ) -> result;
+[[nodiscard]] auto describe( const prepared_literal id )
+   -> result;
+```
+
+</details>
 
 Call `describe()` on the connection that owns the statement to inspect its input types and output columns without executing it.
 Pass a prepared identifier or the exact statement name. As with [`deallocate()`](#preparing-and-deallocating), taoPQ borrows an identifier and copies a text name.
@@ -124,13 +162,96 @@ For an [event loop](Event-Loop.md#event-loop), start an operation on the connect
 The arguments follow the same text and identifier rules as the synchronous methods above.
 Each attempt follows the [common polling protocol](Event-Loop.md#polling-an-attempt) and [readiness rules](Event-Loop.md#readiness-and-event-triggering). Include `<tao/pq.hpp>` for all three types.
 
-| Start on the connection | Attempt | Return type of `poll()` |
-| --- | --- | --- |
-| `prepare_start(name, sql)` | `prepare_attempt` | `std::optional<tao::pq::prepared>` |
-| `describe_start(name_or_id)` | `describe_attempt` | `std::optional<tao::pq::result>` |
-| `deallocate_start(name_or_id)` | `deallocate_attempt` | `bool` |
+<details class="custom-block details">
+<summary><code>c-&gt;prepare_start(name, sql) → prepare_attempt</code></summary>
 
-Call `poll()` immediately. An empty optional or `false` means the operation is incomplete.
+```c++
+template< text_type N, text_type T >
+[[nodiscard]] auto prepare_start( N&& name, T&& statement )
+   -> prepare_attempt;
+
+// prepare_attempt
+[[nodiscard]] auto interest() const -> socket_interest;
+[[nodiscard]] auto poll() -> std::optional< prepared >;
+```
+
+</details>
+
+<details class="custom-block details">
+<summary><code>c-&gt;describe_start(id) → describe_attempt</code></summary>
+
+```c++
+template< text_type T >
+[[nodiscard]] auto describe_start( T&& name ) -> describe_attempt;
+[[nodiscard]] auto describe_start( const prepared& id )
+   -> describe_attempt;
+[[nodiscard]] auto describe_start( const prepared_literal id )
+   -> describe_attempt;
+
+// describe_attempt
+[[nodiscard]] auto interest() const -> socket_interest;
+[[nodiscard]] auto poll() -> std::optional< result >;
+```
+
+</details>
+
+<details class="custom-block details">
+<summary><code>c-&gt;deallocate_start(id) → deallocate_attempt</code></summary>
+
+```c++
+template< text_type T >
+[[nodiscard]] auto deallocate_start( T&& name )
+   -> deallocate_attempt;
+[[nodiscard]] auto deallocate_start( const prepared& id )
+   -> deallocate_attempt;
+[[nodiscard]] auto deallocate_start( const prepared_literal id )
+   -> deallocate_attempt;
+
+// deallocate_attempt
+[[nodiscard]] auto interest() const -> socket_interest;
+[[nodiscard]] auto poll() -> bool;
+```
+
+</details>
+
+<details class="custom-block details">
+<summary>Copy, move and destruction of prepared statement attempts</summary>
+
+```c++
+// prepare_attempt
+prepare_attempt( const prepare_attempt& ) = delete;
+prepare_attempt( prepare_attempt&& ) noexcept;
+auto operator=( const prepare_attempt& )
+   -> prepare_attempt& = delete;
+auto operator=( prepare_attempt&& ) noexcept -> prepare_attempt&;
+~prepare_attempt();
+```
+
+```c++
+// describe_attempt
+describe_attempt( const describe_attempt& ) = delete;
+describe_attempt( describe_attempt&& ) noexcept;
+auto operator=( const describe_attempt& )
+   -> describe_attempt& = delete;
+auto operator=( describe_attempt&& ) noexcept
+   -> describe_attempt&;
+~describe_attempt();
+```
+
+```c++
+// deallocate_attempt
+deallocate_attempt( const deallocate_attempt& ) = delete;
+deallocate_attempt( deallocate_attempt&& ) noexcept;
+auto operator=( const deallocate_attempt& )
+   -> deallocate_attempt& = delete;
+auto operator=( deallocate_attempt&& ) noexcept
+   -> deallocate_attempt&;
+~deallocate_attempt();
+```
+
+</details>
+
+Call `poll()` immediately. For `prepare_start()` and `describe_start()`, an empty optional means pending. For `deallocate_start()`, `false` means pending.
 Use `interest()` to watch for reading and, when requested, writing. Poll again on either event.
 The attempt flushes output and consumes input internally. It needs the complete response before returning the identifier, description or `true`.
 

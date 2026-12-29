@@ -58,6 +58,8 @@ Result values own their data and survive the originating result or COPY row. Use
 
 ## Exact conversions
 
+A binding failure leaves the statement unsent. If reading a value fails, the [result remains usable](Result-Type-Conversion.md#after-a-conversion-failure). For a [COPY reader](Bulk-Transfer.md#recovering-from-read-errors), the current row may already have been fetched.
+
 Conversion requires an exact fit in both directions. PostgreSQL stores times, timestamps and the elapsed component of intervals in microseconds.
 A value of `1000ns` binds as one microsecond. A value of `1001ns` throws `std::invalid_argument` before sending the parameter.
 Reading a fractional second into `sys_seconds` or `seconds` throws `tao::pq::conversion_error`.

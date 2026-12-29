@@ -93,6 +93,24 @@ SKU B, row 1, column 1 ('quantity'): cannot convert '-1' to unsigned int: unexpe
 
 ### Diagnostic fields
 
+<details class="custom-block details">
+<summary>Members and defaults of <code>conversion_diagnostics</code></summary>
+
+```c++
+struct conversion_diagnostics
+{
+   // Zero-based positions in the current result and the full, unsliced row.
+   std::optional< std::size_t > row = std::nullopt;
+   std::optional< std::size_t > column = std::nullopt;
+   std::optional< std::string > column_name = std::nullopt;
+
+   // Zero-based input positions, outermost dimension first.
+   std::vector< std::size_t > array_indices{};
+};
+```
+
+</details>
+
 `conversion_error::diagnostics` is a public member of type `tao::pq::conversion_diagnostics`.
 Include `<tao/pq/exception.hpp>` to catch the exception or `<tao/pq/conversion_diagnostics.hpp>` for the aggregate alone. Both are available from `<tao/pq.hpp>`.
 The exception owns its diagnostics and retains no result, COPY reader or connection.
@@ -570,6 +588,32 @@ Never retain references to temporary arguments created during conversion.
 
 ### `tao::pq::result_traits< T >`
 
+<details class="custom-block details">
+<summary>Declarations of <code>result_traits</code>, <code>result_traits_size</code> and <code>result_traits_self_contained</code></summary>
+
+```c++
+template< typename >
+struct result_traits;
+
+template< typename >
+inline constexpr std::size_t result_traits_size = 1;
+
+template< typename T >
+   requires requires { result_traits< T >::size; }
+inline constexpr std::size_t result_traits_size< T >
+   = result_traits< T >::size;
+
+template< typename T >
+inline constexpr bool result_traits_self_contained = false;
+
+template< typename T >
+   requires requires { result_traits< T >::self_contained; }
+inline constexpr bool result_traits_self_contained< T >
+   = result_traits< T >::self_contained;
+```
+
+</details>
+
 If the above custom data type registration via `from_taopq()` is somehow not sufficient, you can specialize the `tao::pq::result_traits` class template.
 For a single field, implement `from( const char* )` to convert a non-null, zero-terminated value.
 To give SQL NULL a value of type `T`, also provide a static `null()` function. Both functions must return exactly `T`.
@@ -670,6 +714,35 @@ The example copies the integer. Do not retain a reference to the slice object af
 A copy of the slice or a view into a field still borrows the [query result](Result.md#temporary-results-and-borrowing) or [current COPY row](Bulk-Transfer.md#reading-rows).
 
 ### Checking conversion support
+
+<details class="custom-block details">
+<summary>Direct, composite and self-contained result concepts</summary>
+
+```c++
+template< typename T >
+concept result_type_direct = internal::valid_result_metadata< T >
+                             && internal::has_direct_from< T >
+                             && internal::valid_result_null< T >;
+
+template< typename T >
+concept result_type_composite
+   = internal::valid_result_metadata< T >
+     && ( result_traits_size< T > > 0 )
+     && !internal::has_direct_from< T >
+     && requires( const row& r ) {
+           { result_traits< T >::from( r ) } -> std::same_as< T >;
+        };
+
+template< typename T >
+concept result_type
+   = result_type_direct< T > || result_type_composite< T >;
+
+template< typename T >
+concept self_contained_result_type
+   = result_type< T > && result_traits_self_contained< T >;
+```
+
+</details>
 
 Direct conversions work with both ordinary results and COPY. A conversion that uses query metadata such as `row.name( 0 )` can accept only `const tao::pq::row&`.
 It still satisfies `tao::pq::result_type<T>`. COPY requires the conversion to also accept `const tao::pq::table_row&`.

@@ -4,14 +4,14 @@
 
 ## 0.10.0 (unreleased)
 
-- **Build and connect** · [Build changes](#build-changes) · [Sessions and statements](#statement-and-session-changes) · [Pools](#migrating-derived-pools)
+- **Build and connect** · [Build changes](#build-changes) · [Sessions and statements](#statement-and-session-changes) · [Transactions and pipelines](#transaction-and-pipeline-handles) · [Pools](#migrating-derived-pools)
 - **Move data** · [Parameters and binary data](#parameters-and-binary-data) · [Results and COPY](#results-and-copy)
 - **Handle completion** · [Event loops and callbacks](#event-loops-and-callbacks) · [Exceptions](#exception-handling)
 
 The comparison release, `v1.0.0-beta.3`, reported `0.9.0` in its headers and CMake package.
 
 > [!WARNING]
-> **Rebuild taoPQ and all dependent code with matching headers.** Public layouts have changed, including `connection`, `parameter<>` and `table_writer`.
+> **Rebuild taoPQ and all dependent code with matching headers.** Public layouts have changed, including `connection`, `transaction`, `pipeline`, `parameter<>` and `table_writer`.
 
 During development, the underlying type of [`session_reset`](Connection-Pool.md#resetting-sessions-on-checkout) and [`copy_read_status`](Nonblocking-COPY.md#reading-without-waiting) changed from `int` to `std::uint8_t`.
 
@@ -24,6 +24,7 @@ For current usage, see [tasks](How-To.md) and [API reference](API.md).
 
 ## Build changes
 
+- The [minimum supported versions](Requirements.md#compiler-support) are now Xcode 16.4 for Apple Clang and Clang 18 for upstream Clang.
 - Build with C++23 or newer and CMake 3.25 or newer. Use libpq 17 or newer at build time and runtime. The libpq minimum applies to the client. Check the [requirements](Requirements.md), including UTF-8 for both client and database.
 - Replace `taopq_BUILD_TESTS` with `BUILD_TESTING` in standalone builds. Use `TAOPQ_BUILD_EXAMPLES` to control examples separately. The [release preset](Installation.md#installing-from-source) disables both.
 - Link [`taocpp::taopq`](Installation.md#using-the-installed-package) in place of `${taopq_LIBRARIES}`. The target supplies the required language level, libpq and the generated [version header](Headers.md#version-macros). Adding just the source include directory is insufficient.
@@ -67,6 +68,30 @@ For direct access to libpq's borrowed buffer, use `PQerrorMessage()` with a vali
 Previously, `const auto& saved = tr->connection();` referred to the transaction's internal pointer.
 It now retains a separate owner, even when obtained from a temporary such as `connection->direct()->connection()`.
 For a [pooled connection](Connection-Pool.md#ownership-and-return), release that owner when you are ready to return the checkout.
+
+### Transaction and pipeline handles
+
+The public `tao::pq::transaction_base` class and `<tao/pq/transaction_base.hpp>` header have been removed.
+Include `<tao/pq/transaction.hpp>`, `<tao/pq/pipeline.hpp>` or the umbrella header `<tao/pq.hpp>`.
+Calls to [shared query operations](Transaction.md#shared-operations) through the concrete handles keep their usual syntax.
+
+Use `transaction&` or `pipeline&` when a helper accepts only one type.
+For a helper that borrowed either through `transaction_base&`, a function template can serve both.
+This helper waits for the next pending result on the current transaction or pipeline.
+
+```c++
+auto read_one( auto& owner ) -> tao::pq::result
+{
+   return owner.get_result();
+}
+```
+
+Make the definition visible to callers or explicitly instantiate it for both types.
+To store either kind of owner at runtime, consider a `std::variant` of the two concrete shared pointer types.
+
+- [`shared_from_this()` and `weak_from_this()`](Transaction.md#shared-ownership) preserve the concrete type and constness. Check overload selection even where `auto` still compiles.
+- Take member pointers on the concrete class, for example `&tao::pq::transaction::get_result`. Both classes are now non-polymorphic. Replace downcasts from the old base with typed parameters or overloads.
+- Use `pipeline->consume_sync()` on a managed pipeline and `tr->consume_pipeline_sync()` in [manual pipeline mode](Pipeline.md#pipeline-ownership).
 
 ### Migrating derived pools
 
@@ -138,9 +163,6 @@ Recursive `is_busy()` and `try_flush()` calls on the observed connection now thr
 
 Previously an empty registration could cause `std::bad_function_call` on a later socket wait. A reset now allows normal blocking waits. Use the [nonblocking APIs](Event-Loop.md#event-loop) when the application must control all waiting.
 
-For a managed pipeline, replace any previous `pipeline->consume_pipeline_sync()` call with `pipeline->consume_sync()`.
-The longer name remains available on transactions in manual pipeline mode and to generic code using a `transaction_base&`.
-
 ### Migrating calls that passed a start time
 
 Rebuild dependent code and remove the argument from `get_result(start)`, `pipeline::consume_sync(start)` and `consume_pipeline_sync(start)`.
@@ -202,6 +224,11 @@ Prepared statements retain their declared or inferred parameter types. COPY uses
 If you take the address of a composite accessor that became static, its address is now a function pointer instead of a pointer to a member function.
 
 If you use generated traits directly, construct them in place and pass them by const reference.
+Aggregate parameter traits no longer expose the intermediate tuple as `result_t` or derive from its `parameter_traits` specialization.
+If you specialized that tuple, check the [aggregate's column count, order and encoding](Parameter-Type-Conversion.md#aggregates). Customize the individual members or replace aggregate parameter registration with a conversion for the whole type.
+If you include individual headers and use the built-in tuple conversion, include `<tao/pq/parameter_traits_tuple.hpp>` explicitly.
+Call inherited non-static accessors such as `traits.value<0>()` directly. A pointer to a member of the private composite base cannot be applied to the adapter.
+The `to_taopq()` adapter still exposes its conversion result as `result_t`.
 The `to_taopq()` adapter no longer derives from `parameter_traits<result_t>`. Code that upcasts to that base or uses additional inherited members must change.
 For helpers that read encoded columns, accept the adapter itself by const reference and use the [column operations](Parameter-Type-Conversion.md#taopqparameter_traits-t-).
 For reusable SQL bindings, bind the original values to a [`tao::pq::parameter<>` list](Statement.md#copying-and-combining-lists). You can copy or move the list and destroy the original values after binding.
@@ -243,6 +270,8 @@ For a named pair or tuple `row`, use `parameter_traits<std::decay_t<decltype(row
 
 If a custom specialization passes a byte span to `parameter_traits<binary>`, delegate to `parameter_traits<binary_view>` instead.
 The [byte-vector traits](Binary-Data.md#binary-parameters) now take the vector by const reference so they also work with allocators whose vectors cannot convert to a span.
+Byte-vector and mutable byte-span traits no longer derive from read-only byte-span traits. Pass the concrete traits by const reference to helpers that previously upcast them.
+If you specialized `parameter_traits<std::span<const std::byte, N>>` and relied on mutable spans using it, specialize the mutable span as well or pass a read-only span explicitly.
 
 If a [`to_taopq()` result](Parameter-Type-Conversion.md#taopqparameter_traits-t-) has a nontrivial destructor, the adapter now reports `self_contained == false` unless the result is a `std::string`.
 Dynamic binding can incur an extra copy of the encoded values to release the result before the input's memory resource expires.
@@ -266,6 +295,10 @@ Replace `as< std::list< std::string_view > >()` with `as< std::list< std::string
 [Array delimiters](Parameter-Type-Conversion.md#array-delimiters) can no longer be `N`, `U` or `L`. These letters can split a SQL NULL into multiple elements.
 If a PostgreSQL type uses one of these delimiters, use a custom conversion for the entire array or select individual elements.
 If you specialize `result_traits<std::optional<std::string>>`, array decoding now calls your conversion for non-null elements too.
+
+For tuples, aggregates and `from_taopq()` conversions, replace `result_traits<T>::from(row, offsets)` with `row.as<T>()` when the columns are in conversion order and the row has the expected width.
+For custom column order, [read the columns individually](Result.md#row-data-conversion) with `get<T>()`.
+Pair result traits no longer expose `DT` and `DU`, and single-element tuple result traits no longer expose `DT`. Use `std::remove_cv_t` on the corresponding element type.
 
 Generated [aggregate result conversions](Aggregate-Support.md#requirements) reject bit-fields to prevent silent truncation.
 Use ordinary members or register only `is_aggregate_parameter<T>` and supply a checked result conversion.

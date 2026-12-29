@@ -7,27 +7,25 @@
 
 taoPQ is a C++23 client library for [PostgreSQL](https://www.postgresql.org/).
 Write SQL directly, bind C++ values as parameters and read query results into your own types.
-The only library dependency is [libpq](https://www.postgresql.org/docs/current/libpq.html).
+The only library dependency is [libpq](https://www.postgresql.org/docs/current/libpq.html) 17 or newer. Older PostgreSQL servers are supported.
 
 **[Documentation](https://taocpp.github.io/taopq/)** · [Getting started](doc/Getting-Started.md) · [Installation](doc/Installation.md) · [How-to guides](doc/How-To.md) · [API reference](doc/API.md) · [Manual](doc/TOC.md)
 
 ## Your first query
 
-The [tutorial](example/tutorial/main.cpp) uses [`connection_info()`](example/connection_info.hpp) to read the connection settings.
-[Bind application values](doc/Statement.md#positional-parameters) separately from the SQL statement.
-The program binds `"Ada"` to `$1` and prints `Hello, Ada`.
+An empty connection string uses libpq defaults and environment variables.
+[Bind application values](doc/Statement.md#positional-parameters) separately from the SQL. This query binds `"Ada"` to `$1` and prints `Hello, Ada`.
 
-<!-- source: example/tutorial/main.cpp -->
+<!-- source: doc/Installation.md -->
 ```c++
-const auto connection = tao::pq::connection::create(
-   connection_info() );
+const auto connection = tao::pq::connection::create( "" );
 
 const auto result = connection->execute(
    "SELECT 'Hello, ' || $1", "Ada" );
 std::cout << result.as< std::string >() << '\n';
 ```
 
-[Run this query in your own project](doc/Installation.md#run-a-first-query) or [build the tutorial](doc/Getting-Started.md) to try prepared statements, transactions and error recovery.
+[Run the complete program in your own project](doc/Installation.md#run-a-first-query) or [try the tutorial from a checkout](doc/Getting-Started.md#build-and-run) without installing taoPQ.
 
 ## Work with your own types
 
@@ -84,7 +82,6 @@ See the [complete example](example/aggregate_readers/main.cpp), [aggregate suppo
 ## Installation
 
 taoPQ supports Linux, macOS and Windows.
-Use C++23 and libpq 17 or newer. The version requirement applies to the client library. Older PostgreSQL servers are supported.
 Both the client and the database must use UTF-8.
 See [requirements](doc/Requirements.md) for supported toolchains and database settings.
 
@@ -100,9 +97,7 @@ You can also use [FetchContent](doc/Installation.md#using-fetchcontent) or [pkg-
 
 ## Documentation
 
-- [Getting started](doc/Getting-Started.md) · [How-to guides](doc/How-To.md) · [Examples](example/)
-- [Ownership, lifetimes and completion](doc/Concepts.md) · [Performance](doc/Performance.md)
-- [API reference](doc/API.md) · [Manual](doc/TOC.md) · [Migration guide](doc/Migration.md)
+[Examples](example/) · [Ownership, lifetimes and completion](doc/Concepts.md) · [Performance](doc/Performance.md) · [Migration guide](doc/Migration.md)
 
 ## Development
 

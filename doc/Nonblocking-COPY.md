@@ -10,7 +10,9 @@ The [runnable example](../example/nonblocking_copy/main.cpp) creates a temporary
 
 ## Operations
 
-Start with the [COPY preconditions](Bulk-Transfer.md) and [format rules](Bulk-Transfer.md#copy-format-and-encoding).
+In the reference, `call → result` shows a common call and its return type. Expand a summary for the exact declarations. Here `tr` is a transaction handle and `args...` stands for zero or more query parameters.
+
+Start with the [COPY preconditions](Bulk-Transfer.md#starting-a-transfer) and [format rules](Bulk-Transfer.md#copy-format-and-encoding).
 `table_reader::start(tr, statement, args...)` returns `nonblocking_table_reader`. `table_writer::start` takes the same arguments and returns `nonblocking_table_writer`.
 Call `poll()` immediately. While pending, use `interest() const → socket_interest`. After startup, `columns() const` returns `std::size_t`.
 
@@ -35,6 +37,41 @@ The [borrowed field rules](Bulk-Transfer.md#accessing-copy-fields-directly) appl
 
 ## Starting a transfer
 
+<details class="custom-block details">
+<summary><code>table_reader::start(tr, statement, args...) → nonblocking_table_reader</code></summary>
+
+```c++
+template< statement_type S, typename... As >
+   requires internal::statement_parameters< As... >
+[[nodiscard]] static auto start(
+   const std::shared_ptr< transaction >& parent,
+   S&& statement,
+   As&&... as ) -> nonblocking_table_reader;
+```
+
+</details>
+
+<details class="custom-block details">
+<summary><code>table_writer::start(tr, statement, args...) → nonblocking_table_writer</code></summary>
+
+```c++
+template< statement_type S, typename... As >
+   requires internal::statement_parameters< As... >
+[[nodiscard]] static auto start(
+   const std::shared_ptr< transaction >& parent,
+   S&& statement,
+   As&&... as ) -> nonblocking_table_writer;
+```
+
+</details>
+
+```c++
+// Both transfer types
+[[nodiscard]] auto interest() const -> socket_interest;
+[[nodiscard]] auto poll() -> bool;
+[[nodiscard]] auto columns() const -> std::size_t;
+```
+
 `poll()` returns `false` while pending and `true` when startup or the previous insertion is complete.
 
 The [runnable example](../example/nonblocking_copy/main.cpp) checks its [absolute deadline](Event-Loop.md#notifications-and-deadlines) before each insertion, each attempt to finish writing and each [batch of up to 64 rows](../example/nonblocking_copy/read_batch.hpp), even when all data is buffered.
@@ -46,7 +83,7 @@ Both factories take the same current transaction, [statement and parameters](Sta
 The transaction is retained. Statement text, prepared identifiers and borrowed parameter data need to stay valid and unchanged only until `start()` returns, including during conversion and logging callbacks.
 The usual [parameter ownership rules](Parameter-Type-Conversion.md) apply. Startup submits the command immediately.
 
-Call `poll()` immediately to read the initial server response. Once it returns true, `columns()` reports the number of columns and the transfer can begin.
+Call `poll()` immediately to read the initial server response. Once it returns true, `columns()` reports the number of columns and the transfer can begin. Calling `columns()` during startup throws `std::logic_error` without interrupting startup.
 Whenever a step is pending, follow the [common polling protocol](Event-Loop.md#polling-an-attempt). Use `interest()` to watch for reading and, when requested, writing. Repeat the same step on either event.
 Follow the [readiness and rearming rules](Event-Loop.md#readiness-and-event-triggering). After a row, try the next step before sleeping, since libpq may already have the data.
 If you yield after a batch, schedule a continuation to resume reading even if no new socket event arrives.
@@ -61,6 +98,27 @@ In an event loop register the same interests and your own timer.
 On expiry these examples let the exception unwind through the active handle. See [cleanup and recovery](#copy-ownership-and-recovery).
 
 ## Reading without waiting
+
+```c++
+[[nodiscard]] auto try_get_row() -> copy_read_status;
+[[nodiscard]] auto try_drain() -> bool;
+```
+
+<details class="custom-block details">
+<summary>try_get_raw_data(), parse_row(), has_row(), row() and fields()</summary>
+
+```c++
+[[nodiscard]] auto try_get_raw_data() & -> std::optional<
+   std::string_view >;
+[[nodiscard]] auto parse_row() -> bool;
+[[nodiscard]] auto has_row() const noexcept -> bool;
+[[nodiscard]] auto row() & -> table_row;
+[[nodiscard]] auto fields() const& noexcept
+   -> std::span< const char* const >;
+auto fields() const&& -> std::span< const char* const > = delete;
+```
+
+</details>
 
 Use the [two-row users table](Bulk-Transfer.md#writing-rows) on the same connection. Here `tr` is its current transaction and `process(name, age)` handles one decoded row.
 
@@ -97,7 +155,7 @@ while( true ) {
 Stream insertion and `std::format` produce `pending`, `row`, `done` or `<unknown>` for an unrecognized value.
 
 The last row can precede completion. Continue reading until the terminal result to observe late errors.
-Use `row()`, `fields()`, `has_row()` and `parse_row()` as with the synchronous reader.
+Use `row()`, `fields()`, `has_row()` and `parse_row()` as with the [synchronous reader](Bulk-Transfer.md#reading-the-next-row).
 Raw reads support CSV and binary COPY. For binary COPY, `try_get_row()` and parsing a buffered chunk with `parse_row()` throw `std::logic_error` without consuming data. Typed reads require the [default text format](Bulk-Transfer.md#copy-format-and-encoding).
 Malformed text discards the affected row. A field conversion failure leaves the row available.
 Use the [conversion diagnostics](Result-Type-Conversion.md#diagnostic-fields) to inspect the failing field in `reader.row()` before reading or draining again.
@@ -141,6 +199,33 @@ Keep reading through the final response so that late server errors propagate. Di
 
 ## Writing without waiting
 
+<details class="custom-block details">
+<summary><code>writer.insert(values...) → void</code></summary>
+
+```c++
+template< typename... As >
+   requires internal::copy_parameters< As... >
+void insert( As&&... as );
+```
+
+</details>
+
+<details class="custom-block details">
+<summary><code>writer.insert_raw(data) → void</code></summary>
+
+```c++
+template< text_type T >
+void insert_raw( T&& data );
+void insert_raw( binary_view data );
+```
+
+</details>
+
+```c++
+[[nodiscard]] auto try_commit() -> std::optional< std::size_t >;
+[[nodiscard]] auto try_abort() -> bool;
+```
+
 Use the [temporary `users` table](Bulk-Transfer.md#writing-rows) and a current transaction `tr` on the same connection.
 Here `users` is a range of records with a text `name` and an integer `age`.
 On success, `*count` is the number of rows written by this transfer, including zero for an empty range.
@@ -170,7 +255,7 @@ while( !count ) {
 
 Submit each insertion **exactly once**. `insert()` serializes a complete row into writer-owned storage.
 `insert_raw()` copies the supplied text or binary bytes, including any embedded NULs in sized input.
-The same [format and width checks](Bulk-Transfer.md#writing-rows) apply. Conversion or serialization failure sends none of the row and leaves the writer available.
+The same [format and width checks](Bulk-Transfer.md#row-types-and-column-counts) apply to typed inserts. Conversion or serialization failure sends none of the row and leaves the writer available.
 Both calls attempt immediate transmission. You can release the input when the call returns.
 
 The writer retains at most one logical insertion and resumes at the first unsent byte.
@@ -188,6 +273,35 @@ Readiness means the writer can accept the next insertion. Small writes may remai
 Once either finish operation begins, repeat only that operation until completion. Switching between commit and abort or inserting more data throws `std::logic_error`.
 
 ## COPY ownership and recovery
+
+<details class="custom-block details">
+<summary>Copy, move and destruction of nonblocking COPY handles</summary>
+
+```c++
+// nonblocking_table_reader
+nonblocking_table_reader( const nonblocking_table_reader& )
+   = delete;
+nonblocking_table_reader( nonblocking_table_reader&& ) noexcept;
+auto operator=( const nonblocking_table_reader& )
+   -> nonblocking_table_reader& = delete;
+auto operator=( nonblocking_table_reader&& ) noexcept
+   -> nonblocking_table_reader&;
+~nonblocking_table_reader();
+```
+
+```c++
+// nonblocking_table_writer
+nonblocking_table_writer( const nonblocking_table_writer& )
+   = delete;
+nonblocking_table_writer( nonblocking_table_writer&& ) noexcept;
+auto operator=( const nonblocking_table_writer& )
+   -> nonblocking_table_writer& = delete;
+auto operator=( nonblocking_table_writer&& ) noexcept
+   -> nonblocking_table_writer&;
+~nonblocking_table_writer();
+```
+
+</details>
 
 You can move a handle between calls, including after a step returns pending. Continue the same step on the new handle.
 Moving a writer preserves any unsent bytes. Do not resubmit the insertion.
@@ -208,7 +322,7 @@ If transfer completion releases its last owner, taoPQ closes the connection to a
 After completion, use the transaction or connection for further work. Polling, reading, writing or finishing again throws `std::logic_error`.
 
 * Invalid transaction order, pipeline mode and parameter conversion errors before submission leave existing work alone.
-* A non-COPY command is consumed before raising an error. A fully consumed SQL error preserves its diagnostics. An explicit transaction may require rollback. The [final command tag and late error rules](Bulk-Transfer.md#finishing-a-transfer) apply in both directions.
+* A non-COPY command is consumed before raising an error. A fully consumed SQL error preserves its diagnostics. An explicit transaction may require rollback. The [final command tag and late error rules](Bulk-Transfer.md#checking-the-final-response) apply in both directions.
 * An unexpected COPY direction, transport failure or incomplete protocol response closes the connection. A hard deadline can be enforced with `connection::close()`. Check the outcome before repeating a write in autocommit mode.
 * Destroying or overwriting an unfinished handle closes the connection immediately, including during startup. The destructor never waits, sends cancellation, drains rows or attempts an abort. Use explicit draining or abortion to preserve the session.
 

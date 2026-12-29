@@ -48,6 +48,27 @@ See [Checking documentation](Development.md#checking-documentation) for register
   up an operation. Link to the common tasks and the reference near the top.
   Structure each part as you would a standalone guide or reference page.
 
+### Onboarding
+
+- Give readers separate starting points for trying an example from a
+  checkout and for using the library in their own application. Put prerequisites
+  before the commands and expected output immediately after them. Explain
+  intentional errors and how to recognize success.
+- Build the tutorial around one example. Keep code close to its explanation
+  and introduce example-specific helpers before using them. Move optional
+  variations after the main walkthrough when they interrupt the sequence.
+
+### How-to guides
+
+- Organize tasks around problems readers recognize before they know which
+  API to use. Explain alternatives through the choices readers need to make.
+- Give a usable answer or link directly to the procedure. Keep prerequisites,
+  completion conditions and essential recovery steps close to the action.
+  Leave detailed contracts and implementation costs available separately.
+- Follow representative tasks from the manual and task index. Check where
+  each link lands and what readers must search for or infer before acting
+  safely.
+
 ### Reading on screen
 
 - Design for developers on desktops and laptops. Review the rendered page
@@ -55,6 +76,9 @@ See [Checking documentation](Development.md#checking-documentation) for register
   Check that readers can find an operation, compare table entries and
   read examples and expanded declarations in both layouts. Check that the
   page outline and section links work with the sidebar open and closed.
+- Keep identifiers intact in tables. Try shorter cells, fewer columns or
+  separate tables before relying on horizontal scrolling. Check long names
+  in both laptop layouts.
 - Keep reference lookup practical on tablets. Support phones where practical
   without compromising laptop or desktop readability. On narrow screens,
   let wide tables and code blocks scroll horizontally when wrapping would
@@ -94,10 +118,19 @@ beside the example or instruction.
 
 - Group operations by purpose. Present common operations first. Separate
   advanced and low-level facilities where this improves navigation.
+- Organize the API index by what readers want to accomplish. Make purpose
+  labels understandable before readers know the API names or which object
+  provides an operation. Link to the same entry from each place readers
+  are likely to look for it.
 - Choose the simplest useful overview. Use a summary table when readers
   benefit from comparing operations, their purpose and important differences.
   A linked list or synopsis may suffice. Keep detailed contracts in the
   corresponding entries.
+- Link named operations and types directly to their authoritative entries,
+  including from indexes, tables and related chapters. Use broader links
+  for readers exploring a topic.
+- When a synopsis, call summary, table and prose overlap, keep each only
+  if it answers a distinct question or makes lookup easier.
 - Give each logical operation a descriptive heading and a stable link target.
   Document overloads together. Explain shared behavior once and identify
   differences explicitly. Group closely related operations under one heading
@@ -153,14 +186,24 @@ exceptions explicitly. Preserve scope in summaries and examples.
 - For long or repetitive overload sets, summarize the common case first.
   Explain meaningful differences directly so readers can choose a call
   without comparing declarations.
-- Group the exact declarations in a clearly named subsection or expandable
-  block. Keep requirements, ownership, lifetimes and consequential failures
-  visible when the block is closed. Link to a visible heading.
+- Keep short, straightforward declarations visible. Use an expandable block
+  when a simplified call is clearer or when overloads and constraints
+  interrupt the explanation. Keep requirements, ownership, lifetimes and
+  consequential failures visible when the block is closed. Link to a
+  visible heading.
+- Present closely related operations consistently, even when their overload
+  sets differ in complexity. For example, use the same format for
+  [selecting a row](Result.md#row-access) and
+  [selecting a field](Result.md#selecting-a-field). Put call summaries
+  near the start of each entry so readers can compare them quickly.
 - For expandable declarations, show the common call and its result in the
   summary, as in `result.vector<T>() → std::vector<T>`. Include the receiver
   and arguments for member calls. Name the operations so readers can find
   them by searching. Group calls only when the same result applies. Explain
   this shorthand once per page and keep exact declarations inside the block.
+- Use a descriptive summary when naming the operation or guarantee tells
+  readers more than a sample call. For example, group copy, move and
+  destruction declarations under one label. Keep the ownership rules visible.
 - Where a declaration exposes internal machinery, identify and define any
   exposition-only notation used in its place. Explain precise constraints
   and overload selection in plain language. Link to public concepts and

@@ -6,8 +6,10 @@
 Check the [database settings](Requirements.md#database-requirements) for the types you use.
 
 - **Query** · [Build filters](#build-a-query-with-optional-filters) · [Write rows](#write-rows) · [Read results](#choose-a-result-conversion)
-- **Manage sessions** · [Reuse a connection](#reuse-a-connection-safely) · [Move data](#move-data-or-reduce-waits) · [Observe a session](#observe-a-session)
-- **Handle errors** · [Recover from failure](#recover-from-failure)
+- **Connections** · [Reuse a connection](#reuse-a-connection-safely) · [Observe a session](#observe-a-session)
+- **Large workloads** · [Stream results](Transaction.md#streaming-query-results) · [Transfer data](#move-data-or-reduce-waits) · [Improve performance](Performance.md)
+- **Waiting and concurrency** · [Set timeouts](Timeouts.md#limiting-a-statement) · [Cancel work](Cancellation.md#dispatching-a-request) · [Use an event loop](Event-Loop.md)
+- **Errors** · [Diagnose failures](Error-Handling.md#structured-diagnostics) · [Recover from failure](#recover-from-failure)
 
 ## Build a query with optional filters
 
@@ -27,7 +29,7 @@ For repeated SQL on one session, [prepare it once](Prepared-Statements.md). For 
 
 - [Read a generated ID](Result.md#reading-a-generated-id) with `INSERT … RETURNING`. Use [`ON CONFLICT`](Getting-Started.md#ignoring-a-duplicate) to skip a specific kind of duplicate.
 - [Check an update with `expect_rows_affected(n)`](Result.md#explicit-result-assertions) before committing so you can roll back an unexpected change.
-- [Insert several rows in one statement](Statement.md#binding-and-generating-placeholders) or [load a table with COPY](Bulk-Transfer.md#writing-rows).
+- [Insert several rows in one statement](Statement.md#inserting-several-rows) or [load a table with COPY](Bulk-Transfer.md#writing-rows).
 
 ## Choose a result conversion
 
@@ -40,7 +42,9 @@ For repeated SQL on one session, [prepare it once](Prepared-Statements.md). For 
 | One row containing an integer array | `r.as<std::vector<int>>()` | [Decode one array](Result-Type-Conversion.md#array-syntax-and-dimensions). Use `r.vector<int>()` for one integer per row. |
 | Many rows | `r.iter<T>()` or `r.vector<T>()` | [Convert on demand](Result.md#typed-iteration) or [collect a container](Result.md#container-conversions). Check [nested borrows](Concepts.md#what-must-stay-alive). |
 
-For named fields, check [case and quoting](Result.md#basics). For a struct, [register an aggregate](Aggregate-Support.md#example) or supply [custom conversions](Headers.md#customizing-taopq).
+Both `iter<T>()` and `vector<T>()` work on rows already in memory. To limit how many rows you hold at once, [stream rows or chunks](Transaction.md#streaming-query-results).
+
+For named fields, check [case and quoting](Result.md#column-names). For a struct, [register an aggregate](Aggregate-Support.md#example) or supply [custom conversions](Headers.md#customizing-taopq).
 
 ## Reuse a connection safely
 
@@ -58,7 +62,7 @@ For named fields, check [case and quoting](Result.md#basics). For a struct, [reg
 - **An operation throws.** [Choose the handler](Error-Handling.md#choosing-an-exception-handler) and check [what remains usable](Error-Handling.md#recovery). For a server error, inspect the [SQL diagnostics](Error-Handling.md#structured-diagnostics).
 - **Commit fails or the session closes.** [Determine the transaction outcome](Error-Handling.md#transaction-outcomes). Reconcile an unknown outcome before repeating a write.
 - **A serialization failure or deadlock occurs.** [Check replay safety](Transaction.md#failure-and-replay-rules) before using [transaction retries](Transaction.md#retrying-transactions).
-- **A request runs too long.** [Choose a server or client limit](Timeouts.md#choosing-a-timeout). To stop pending work, [request cancellation](Cancellation.md) and consume the original response.
+- **A request runs too long.** [Limit a statement](Timeouts.md#limiting-a-statement) or [set one deadline for the request](Timeouts.md#one-deadline-for-a-request). To stop pending work, [request cancellation](Cancellation.md) and consume the original response.
 
 ## Move data or reduce waits
 
@@ -68,7 +72,7 @@ For named fields, check [case and quoting](Result.md#basics). For a struct, [reg
 | Queue independent commands | [Enter a pipeline](Pipeline.md), then [handle errors and markers](Pipeline.md#consuming-synchronization-markers). |
 | Load or extract a table | Check the [COPY format](Bulk-Transfer.md#copy-format-and-encoding). [Write](Bulk-Transfer.md#writing-rows) or [read](Bulk-Transfer.md#reading-rows), then [finish](Bulk-Transfer.md#finishing-a-transfer). |
 | Transfer binary data | [Bind a byte buffer](Binary-Data.md#binary-parameters), [send bytes without hexadecimal encoding](Binary-Data.md#binary-wire-format), [handle a binary COPY stream](Bulk-Transfer.md#reading-binary-copy-data) or [open a large object](Large-Object.md#opening-an-existing-large-object) for seekable access. |
-| Run an event loop | [Drive one request](Event-Loop.md), [multiplex sockets](Event-Loop.md#multiple-concurrent-operations) or [process COPY in batches](Nonblocking-COPY.md#reading-in-batches). |
+| Run an event loop | [Drive one query](Event-Loop.md#driving-a-query), [multiplex sockets](Event-Loop.md#multiple-concurrent-operations) or [process COPY in batches](Nonblocking-COPY.md#reading-in-batches). |
 
 ## Observe a session
 

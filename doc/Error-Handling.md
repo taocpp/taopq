@@ -45,7 +45,7 @@ Choose a more specific handler when your application can respond to that failure
 
 | Failure | Exception to catch |
 |---|---|
-| The server confirms rollback with the `ROLLBACK` command tag at commit | [`tao::pq::commit_rolled_back`](#transaction-outcomes) |
+| The server confirms rollback with the `ROLLBACK` command tag at commit | [`tao::pq::commit_rolled_back`](#taopqcommit_rolled_back) |
 | The outcome of a commit is uncertain | [`tao::pq::transaction_outcome_unknown`](#taopqtransaction_outcome_unknown) |
 | Other operational failure, including a libpq error result without a usable SQLSTATE | `tao::pq::error` |
 
@@ -128,7 +128,8 @@ Nonpositive chunk sizes raise `std::invalid_argument` and oversized large object
 Conflicting [pipeline ownership](Pipeline.md#pipeline-ownership) and attempts to consume a synchronization marker before it is due throw `std::logic_error`.
 Calling `consume_sync()` without queuing a marker leaves pending results available.
 
-Allocation failures such as `std::bad_alloc` normally propagate unchanged. Cleanup paths that cannot throw handle failures locally. For example, a pool discards a returned connection if it cannot allocate storage for it.
+Throughout the API, allocation failures such as `std::bad_alloc` normally propagate unchanged.
+This includes failures while constructing exceptions or diagnostics. Individual entries describe exceptions to this rule. Cleanup paths that cannot throw handle failures locally. For example, a pool discards a returned connection if it cannot allocate storage for it.
 
 ## Application exceptions
 
@@ -208,49 +209,82 @@ A well-formed SQLSTATE consists of exactly five ASCII characters, each an upperc
 taoPQ checks the code before extracting structured diagnostics. A missing or malformed code produces
 `tao::pq::error` with the original libpq message. During [commit](#taopqtransaction_outcome_unknown), this error is nested.
 
+<details class="custom-block details">
+<summary>Public declarations of <code>error</code> and <code>sql_error</code></summary>
+
 ```c++
 namespace tao::pq
 {
-   struct error
-      : std::runtime_error
+   struct error : std::runtime_error
    {
+      explicit error( const char* message,
+                      const std::source_location location
+                      = std::source_location::current() );
 
-      explicit error(
-         const char* message,
-         std::source_location location =
-            std::source_location::current() );
-
-      explicit error(
-         const std::string& message,
-         std::source_location location =
-            std::source_location::current() );
+      explicit error( const std::string& message,
+                      const std::source_location location
+                      = std::source_location::current() );
 
       [[nodiscard]] auto location() const noexcept
          -> std::source_location;
    };
 
-   struct sql_error
-      : error
+   struct sql_error : error
    {
       std::string sqlstate;
       sql_diagnostics diagnostics;
 
-      sql_error(
-         const char* what, std::string_view in_sqlstate,
-         sql_diagnostics&& in_diagnostics = {},
-         std::source_location location =
-            std::source_location::current() );
+      sql_error( const char* what,
+                 const std::string_view in_sqlstate,
+                 sql_diagnostics&& in_diagnostics = {},
+                 const std::source_location location
+                 = std::source_location::current() );
 
-      sql_error(
-         const char* what, std::string_view in_sqlstate,
-         const sql_diagnostics& in_diagnostics,
-         std::source_location location =
-            std::source_location::current() );
+      sql_error( const char* what,
+                 const std::string_view in_sqlstate,
+                 const sql_diagnostics& in_diagnostics,
+                 const std::source_location location
+                 = std::source_location::current() );
    };
-}
+}  // namespace tao::pq
 ```
 
+</details>
+
 ### Structured diagnostics
+
+<details class="custom-block details">
+<summary>Members and defaults of <code>sql_diagnostics</code></summary>
+
+```c++
+struct sql_diagnostics
+{
+   std::optional< std::string > severity = std::nullopt;
+   std::optional< std::string > severity_localized = std::nullopt;
+
+   std::optional< std::string > message_primary = std::nullopt;
+   std::optional< std::string > detail = std::nullopt;
+   std::optional< std::string > hint = std::nullopt;
+
+   // PostgreSQL reports one-based character positions.
+   std::optional< std::size_t > statement_position = std::nullopt;
+   std::optional< std::size_t > internal_position = std::nullopt;
+   std::optional< std::string > internal_query = std::nullopt;
+   std::optional< std::string > context = std::nullopt;
+
+   std::optional< std::string > schema_name = std::nullopt;
+   std::optional< std::string > table_name = std::nullopt;
+   std::optional< std::string > column_name = std::nullopt;
+   std::optional< std::string > datatype_name = std::nullopt;
+   std::optional< std::string > constraint_name = std::nullopt;
+
+   std::optional< std::string > source_file = std::nullopt;
+   std::optional< std::size_t > source_line = std::nullopt;
+   std::optional< std::string > source_function = std::nullopt;
+};
+```
+
+</details>
 
 Every `sql_error` and its subclasses expose the [diagnostic fields supplied by libpq](https://www.postgresql.org/docs/17/libpq-exec.html#LIBPQ-PQRESULTERRORFIELD) through `e.diagnostics`, including for an unknown SQLSTATE.
 Use these fields to identify the affected object without parsing localized error messages.
@@ -417,20 +451,13 @@ The recovery tables assume an ordinary SQL error with a complete response and su
 
 ### Transaction outcomes
 
-Apply this table to `transaction::commit()` and `commit_start()` on **top-level database transactions**, including a database transaction started under `direct()`.
-A finish attempt retains the transaction until completion. Keep the attempt alive and continue polling it. At a hard deadline, close the connection and poll once more to learn the outcome.
+For a **top-level database transaction**, including one started under `direct()`, check the [commit outcome](Transaction.md#top-level-commit-outcomes) before deciding whether to retry.
+The same confirmation rules apply to `commit()` and `commit_start()`.
 
-| Phase and evidence | Result or exception | Owner and session | Next action |
-|---|---|---|---|
-| Expired synchronous deadline or pending results before commit submission | `timeout_reached` for expiry, `std::logic_error` for pending results | Transaction remains current. Earlier work stays pending. | Clear or extend an expired deadline. Finish outstanding results before committing or rolling back. |
-| Submission attempted, no definitive confirmation | [`transaction_outcome_unknown`](#taopqtransaction_outcome_unknown) with nested cause | Transaction finished, connection closed | Reconcile on another connection before considering a retry. |
-| Server confirms commit | Normal return or `poll() == true` | Transaction finished | Keep the success even if cleanup failed. |
-| Server confirms rollback with `ROLLBACK` | [`commit_rolled_back`](#taopqcommit_rolled_back) | Transaction finished | Handle the earlier error. No further rollback. |
-| Server definitively rejects commit | [SQL exception](#sql-errors) with diagnostics | Transaction finished | Handle the rejection. Apply [retry criteria](#retry-decisions) to the entire transaction. |
-
-For **all three confirmed outcomes**, successful cleanup leaves the session available. Failed cleanup closes it without changing the outcome or replacing the original diagnostics.
-Check `is_open()` before attempting further work. A pool discards a closed session.
-[Confirmation rules](Transaction.md#committing-a-transaction) explain ambiguous SQLSTATEs. Abandoning a [pending attempt](Transaction.md#ownership-and-recovery) cannot report success or failure.
+- **Before submission**, resolve any [local rejection](Transaction.md#before-submission). Finish outstanding results and clear or extend an expired synchronous deadline.
+- **While a [nonblocking attempt](Transaction.md#ownership-and-recovery) is pending**, keep it alive and continue polling. At a hard deadline, close the connection and poll once more to learn the outcome. Abandoning the attempt cannot report success or failure.
+- **After confirmation**, keep a successful commit even if [cleanup failed](Transaction.md#cleanup-after-confirmation). For a confirmed rollback, handle the earlier error without rolling back again. For a rejection, apply the [retry criteria](#retry-decisions) to the entire transaction.
+- **If the outcome is uncertain**, reconcile the write on a new connection using an application-specific identifier before considering a retry. Only repeat work you know is safe to repeat.
 
 For a **nested savepoint**, a rejected local commit after a SQL error leaves the child current. Roll it back explicitly to restore the parent.
 After a failed attempt to release the savepoint the connection is closed. For manual SQL and autocommit writes, an interrupted response can leave the outcome unknown without a dedicated commit exception.

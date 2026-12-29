@@ -2,19 +2,71 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
-To open a connection without using taoPQ's blocking waits, start an attempt and poll it immediately.
-This example uses [`complete()` and `check_deadline()`](../example/attempt.hpp) from the examples. Include `<tao/pq.hpp>` and the helper header. Supply a [connection string](Connection.md#connection-strings) as `info` and an absolute `deadline` in libpq microseconds.
+- [Poll an attempt](#polling-an-attempt) to connect, borrow a connection, manage transactions or prepared statements, request cancellation or start COPY. The attempt handles socket I/O.
+- [Drive a query](#driving-a-query) after sending SQL or a prepared statement. Use the connection for I/O and the transaction or pipeline to retrieve results.
+
+[Register sockets](#readiness-and-event-triggering) · [Handle concurrent work](#multiple-concurrent-operations) · [Set deadlines](#notifications-and-deadlines) · [Operation reference](#operation-reference)
+
+## Polling an attempt
+
+Check your [deadline](#notifications-and-deadlines) before calling a [start function](#start-functions). It can submit work immediately.
+Keep the returned handle alive until the operation finishes.
+
+1. Call `poll()` **immediately** after starting. A nonempty pointer, an engaged optional or `true` means success.
+2. On an incomplete result, call `interest()`. This returns a snapshot by value without advancing the operation or performing network I/O.
+3. Register the borrowed socket for the requested events. At least one flag is set. When both are set, **either event** is enough to resume.
+4. Remove or disable the registration before polling again. Retrieve a fresh interest after every incomplete step. Both the descriptor and the flags can change. [Recheck readiness](#readiness-and-event-triggering) even when neither changes.
+
+For example, call `tao::pq::connection::connect_start( info )` once and keep the attempt in your operation state.
+Use a [one-shot callback](#one-shot-adapter) to repeat these steps, or see the [example helper](#waiting-in-the-examples) for a loop that waits on one socket.
+
+Never close the borrowed socket yourself. Remove registrations before [abandoning an attempt](#attempt-lifetime).
+If a commit has already started, [preserve its outcome](Transaction.md#ownership-and-recovery).
+After COPY startup, resume the pending read, write or finish step on each readiness event.
+
+## Driving a query
+
+1. For autocommit, call `auto tr = connection->direct();` and keep `tr` alive until the response is complete. For an explicit transaction, [poll its start attempt](Transaction.md#nonblocking-control) first.
+2. Check the submission deadline and call `tr->send(...)` once. Advance immediately, before waiting for a socket event.
+3. Call [`connection->try_flush()`](#manual-socket-operations). A return value of `false` means output remains buffered. Try [`tr->try_get_result()`](Transaction.md#nonblocking-result-retrieval) even if no socket event has fired.
+4. If more input is needed, watch for **reading at all times** and **writing only while output remains**. When readable, call `consume_input()` before advancing again. When writable, advance again to retry the flush.
+5. Process each result. Stop when you have consumed the full response or all expected pipeline groups. If you expect more results, try the buffered input again before waiting.
+
+For an ordinary single-result query, call `advance()` with `readable = false` initially and on write-only events.
+On read readiness, hangup or socket error, pass `readable = true` so `consume_input()` can read any remaining data or report a failure.
 
 ```c++
-check_deadline( deadline );
-auto attempt = tao::pq::connection::connect_start( info );
-const auto connection = complete( attempt, deadline );
-check_deadline( deadline );
+auto advance( tao::pq::transaction& tr,
+              bool readable,
+              bool& watch_write )
+   -> std::optional< tao::pq::result >
+{
+   const auto& c = tr.connection();
+   if( readable ) {
+      c->consume_input();
+   }
+
+   watch_write = !c->try_flush();
+   return tr.try_get_result();
+}
 ```
 
-The helper waits with `PQsocketPoll()`. In an event loop, [register the requested events](#readiness-and-event-triggering) and resume from a callback.
+| Return from `advance()` | Next step |
+|---|---|
+| A result, even with zero rows | Remove the watch and process the result. |
+| `std::nullopt` and `watch_write == false` | Watch for reading only. |
+| `std::nullopt` and `watch_write == true` | Watch for reading and writing. Resume on either event. |
 
-[Poll an attempt](#polling-an-attempt) · [Drive a query](#driving-a-query) · [Handle concurrent work](#multiple-concurrent-operations) · [Set deadlines](#notifications-and-deadlines)
+While the response is pending, keep the same transaction and resume without resending.
+
+PostgreSQL may need to send data before it can read the rest of a query. Watching exclusively for writing can stall both ends.
+Remove write interest once the output buffer is empty to avoid a busy loop. See [libpq's asynchronous command interface](https://www.postgresql.org/docs/17/libpq-async.html).
+
+For a [stream](Transaction.md#streaming-query-results) or [pipeline](Pipeline.md#pipeline-mode), follow the [buffered data and fairness rules](#buffered-data-and-fairness) after each result.
+
+On a [transport failure](#manual-socket-operations), remove registrations and release the failed connection.
+If a server error aborts an explicit transaction, call [`tr->rollback_start()`](Transaction.md#nonblocking-control) and [poll the attempt](#polling-an-attempt) to completion before reusing the connection.
+For an error inside a savepoint, drive `child->rollback_start()` to completion before continuing through the parent. See [transaction recovery](Error-Handling.md#recovery).
 
 ## Managing sockets and lifetimes
 
@@ -27,77 +79,8 @@ Keep an owning reference to each transaction until you explicitly finish it. A p
 If a nonblocking operation releases the last owner of a transaction that needs rollback, taoPQ [closes the connection](Transaction.md#transaction-destruction) and reports `transaction.abandoned` instead of waiting for rollback.
 Keep the objects in use [alive throughout each call](Callbacks.md#lifetime-during-calls). Callbacks and parameter conversions run synchronously on the calling thread. Blocking work in either can stall the event loop.
 
-## Polling an attempt
-
-Use the same protocol for every attempt and for COPY startup. The start operation selects the return type of `poll()`.
-
-| Start | Handle | `poll()` result when ready |
-|---|---|---|
-| [`connection::connect_start`](Connection.md#nonblocking-connection-establishment) | `connection_attempt` | `std::shared_ptr<connection>` |
-| [`pool->connection_start`](Connection-Pool.md#nonblocking-checkout) | `connection_pool_attempt` | `std::shared_ptr<connection>` |
-| [`transaction_start` or `subtransaction_start`](Transaction.md#nonblocking-transaction-control) | `transaction_attempt` | `std::shared_ptr<transaction>` |
-| [`commit_start` or `rollback_start`](Transaction.md#ownership-and-recovery) | `transaction_finish_attempt` | `true` |
-| [`prepare_start`, `describe_start` or `deallocate_start`](Prepared-Statements.md#nonblocking-prepared-statement-management) | `prepare_attempt`, `describe_attempt` or `deallocate_attempt` | Engaged optional containing `prepared` or `result`, or `true` for deallocation |
-| [`cancel_start`](Cancellation.md#nonblocking-query-cancellation) | `cancel_attempt` | `true` for dispatch, original query still needs a response |
-| [`table_reader::start` or `table_writer::start`](Nonblocking-COPY.md) | `nonblocking_table_reader` or `nonblocking_table_writer` | `true` for readiness. Continue with the transfer. |
-
-Include `<tao/pq.hpp>` or the individual attempt header.
-The value returned by `interest() const` is defined in `<tao/pq/socket_interest.hpp>`.
-
-```c++
-namespace tao::pq
-{
-   struct socket_interest
-   {
-      int socket;
-      bool read;
-      bool write;
-   };
-}
-```
-
-1. Call `poll()` **immediately** after starting. A nonempty pointer, an engaged optional or `true` means success.
-2. On an incomplete result, call `interest()`. This returns a snapshot by value without advancing the operation or performing network I/O.
-3. Register the borrowed socket for the requested events. At least one flag is set. When both are set, **either event** is enough to resume.
-4. Remove or disable the registration before polling again. Retrieve a fresh interest after every incomplete step. Both the descriptor and the flags can change. [Recheck readiness](#readiness-and-event-triggering) even when neither changes.
-
-| Operation | Requested events |
-| --- | --- |
-| [Connection](Connection.md#nonblocking-connection-establishment), [pool checkout](Connection-Pool.md#nonblocking-checkout), [cancellation](Cancellation.md#nonblocking-query-cancellation) | Write initially, then read or write for establishment and cancellation. An idle checkout completes immediately unless [reset](Connection-Pool.md#resetting-sessions-on-checkout) is required. Reset requests read, plus write while output needs flushing. |
-| [Transaction control](Transaction.md#nonblocking-transaction-control), [prepared statements](Prepared-Statements.md#nonblocking-prepared-statement-management), [COPY](Nonblocking-COPY.md#nonblocking-copy) | Read, plus write while output needs flushing. |
-
-The [example helpers](../example/attempt.hpp) use one absolute deadline. `check_deadline()` throws `std::runtime_error` on expiry.
-`wait_for_socket()` checks the deadline before and after the blocking `PQsocketPoll()` call.
-`complete()` polls immediately and checks the deadline even when no wait is needed.
-It unwraps a successful optional and returns other completion values directly.
-
-Check the deadline **before** calling a start function. It can submit work before `complete()` gets control.
-Use [separate handling for an in-flight commit](Transaction.md#ownership-and-recovery) to preserve its outcome.
-
-<!-- source: example/attempt.hpp -->
-```c++
-auto complete( auto&& attempt,
-               const pg_usec_time_t deadline )
-{
-   while( true ) {
-      check_deadline( deadline );
-      if( auto value = attempt.poll() ) {
-         if constexpr( requires { value.has_value(); } ) {
-            return std::move( *value );
-         }
-         else {
-            return value;
-         }
-      }
-
-      // Each poll can change the socket and flags.
-      wait_for_socket( attempt.interest(), deadline );
-   }
-}
-```
-
-Only the example's `wait_for_socket()` waits for readiness. In an event loop, retain the attempt and resume from a readiness callback. Manage your own deadline.
-Never close the borrowed descriptor yourself. Remove registrations before abandonment or closing the connection.
+Synchronous pool checkout, synchronous transaction and prepared statement methods, synchronous COPY and automatic rollback of synchronously created transactions can still wait.
+[Transactions and savepoints started nonblockingly](Transaction.md#transaction-destruction) close the connection if abandoned.
 
 ### Attempt lifetime
 
@@ -111,8 +94,6 @@ Calling `poll()` or `interest()` on a moved-from or consumed attempt throws `std
 For COPY, successful startup leaves the handle ready for transfer. When a later step needs I/O, use `interest()` and repeat that step.
 Keeping a completed prepared statement attempt, transaction attempt or COPY handle alive does not retain a pool checkout. A transaction returned by a successful start still owns its connection.
 See each operation's documentation for abandonment and recovery, especially [commit outcomes](Transaction.md#ownership-and-recovery).
-
-`connection::socket()` returns a borrowed descriptor owned by libpq. It throws `tao::pq::connection_error` if no descriptor is available, including after closure.
 
 ## Readiness and event triggering
 
@@ -206,58 +187,6 @@ An expired application deadline does not cancel server work automatically.
 Either can finish first. Settle both before reusing the connection and roll back a failed transaction.
 A [pool checkout](Connection-Pool.md#nonblocking-checkout) can complete on the first poll without any socket registration.
 
-## Driving a query
-
-Use these operations on the connection that owns the pending query. The transaction or pipeline owns result retrieval.
-Competing manual I/O during an exclusive attempt or COPY operation throws `std::logic_error`.
-
-| Call | Effect without waiting for readiness |
-|---|---|
-| `socket() const → int` | Borrow the descriptor. Remove registrations before releasing it. |
-| `try_flush() → bool` | `true` when all output has been written, `false` when the socket still needs write readiness. |
-| `consume_input() → void` | Read available input into libpq. Call on read readiness even when output is pending. |
-| `is_busy() const → bool` | Check whether libpq needs more input. This can process buffered data. |
-| `try_get_result() → std::optional<result>` | On the current transaction or pipeline, [consume one available result](Transaction.md#nonblocking-result-retrieval) or report that work is pending. |
-
-`connection::try_flush()` tries to write buffered client output without waiting for socket readiness.
-It returns `true` when the output buffer is empty, including when it was already empty. It returns `false` while output remains buffered.
-An empty buffer does not confirm that PostgreSQL received, executed or committed a command.
-
-1. Obtain a connection, optionally through [nonblocking connection establishment](Connection.md#nonblocking-connection-establishment). Keep the connection and transaction alive for the entire query.
-2. Check the submission deadline and call `tr->send(...)` once. Advance immediately, before waiting for a socket event.
-3. Call `connection->try_flush()`. Try [`tr->try_get_result()`](Transaction.md#nonblocking-result-retrieval) even if no socket event has fired.
-4. If more input is needed, watch for **reading at all times** and **writing only while output remains**. When readable, call `consume_input()` before advancing again. When writable, advance again to retry the flush.
-5. Process each result. Stop when you have consumed the full response or all expected pipeline groups. If you expect more results, try the buffered input again before waiting.
-
-PostgreSQL may need to send data before it can read the rest of a query. Watching exclusively for writing can stall both ends.
-Remove write interest once the output buffer is empty to avoid a busy loop. See [libpq's asynchronous command interface](https://www.postgresql.org/docs/17/libpq-async.html).
-
-If libpq reports a [transport failure](Error-Handling.md#transport-failures) during `try_flush()` or `consume_input()`, taoPQ invalidates the connection before the exception reaches you.
-Remove socket registrations and release the failed connection. Its `underlying_raw_ptr()` is now null. Calling either method on a closed connection throws `tao::pq::connection_error` without invoking libpq.
-
-For an ordinary, non-streaming query, a readiness callback can use a function like this. Pass `readable = false` for the initial call and for write-only events.
-The caller registers the next interests only when the function returns `std::nullopt`.
-
-```c++
-auto advance( tao::pq::transaction& tr,
-              bool readable,
-              bool& watch_write )
-   -> std::optional< tao::pq::result >
-{
-   const auto& c = tr.connection();
-   if( readable ) {
-      c->consume_input();
-   }
-
-   watch_write = !c->try_flush();
-   return tr.try_get_result();
-}
-```
-
-For a [stream](Transaction.md#streaming-query-results) or [pipeline](Pipeline.md#pipeline-mode), follow the [buffered data and fairness rules](#buffered-data-and-fairness) after each result.
-
-**Watch for writes only when `try_flush()` returns false.** See also [migrating event loops and callbacks](Migration.md#event-loops-and-callbacks).
-
 ## Notifications and deadlines
 
 For an [idle listening connection](Notifications.md#receiving-a-notification), process any buffered notifications with `dispatch_notifications()` before waiting.
@@ -274,7 +203,8 @@ Decide what expiry means for your application. The [event-loop example](../examp
 | Submission deadline | Check before starting each operation, including `commit_start()`. Skip optional cleanup when time has run out. |
 | Hard deadline | Stop advancing ordinary work, abandon unfinished attempts and close the connection when needed. For a submitted commit, close and poll once more to report the outcome. |
 
-Check **before** calling a start function. C++ evaluates the arguments to `complete()` before entering it, so the command may already be on its way to PostgreSQL by the time the helper checks the clock.
+The examples define [`check_deadline()` and `complete()`](#waiting-in-the-examples) in `example/attempt.hpp`.
+Check the deadline **before** calling a start function. C++ evaluates `transaction_start()` before entering `complete()`, so its first deadline check may come after submission.
 
 ```c++
 check_deadline( deadline );
@@ -288,13 +218,122 @@ These checks are cooperative. They cannot interrupt a libpq call, conversion or 
 For graceful cancellation, drive a [nonblocking cancellation attempt](Cancellation.md#nonblocking-query-cancellation) on its own socket while continuing to read the original response.
 For a hard deadline, [close the connection](Connection.md#closing-a-connection). Closing it cannot establish whether a write took effect.
 
-For [nonblocking transaction control](Transaction.md#nonblocking-transaction-control), use `transaction_start()`, `subtransaction_start()`, `commit_start()` and `rollback_start()`.
-For [nonblocking prepared statement management](Prepared-Statements.md#nonblocking-prepared-statement-management), use `prepare_start()`, `describe_start()` and `deallocate_start()`.
-Both groups of attempts handle socket I/O internally. Call their `poll()` immediately and on each readiness event.
-For [nonblocking COPY](Nonblocking-COPY.md#nonblocking-copy), use `table_reader::start()` or `table_writer::start()`. After startup, resume the pending read, write or finish step on each readiness event.
-Synchronous pool checkout, synchronous transaction and prepared statement methods, synchronous COPY and automatic rollback of synchronously created transactions can still wait.
-[Transactions and savepoints started nonblockingly](Transaction.md#transaction-destruction) close the connection if abandoned.
-For an event-driven autocommit query, use a direct transaction and keep it alive until the response is complete.
+## Operation reference
+
+[Start functions](#start-functions) · [Socket interest](#socket-interest) · [Manual socket I/O](#manual-socket-operations)
+
+### Start functions
+
+Use the same protocol for every attempt and for COPY startup. The start operation selects the return type of `poll()`.
+
+| Start | Handle | Ready result |
+|---|---|---|
+| [`connection::connect_start`](Connection.md#nonblocking-connection-establishment) | `connection_attempt` | Shared connection |
+| [`pool->connection_start`](Connection-Pool.md#nonblocking-checkout) | `connection_pool_attempt` | Shared connection |
+| [`transaction_start` or `subtransaction_start`](Transaction.md#nonblocking-control) | `transaction_attempt` | Shared transaction |
+| [`commit_start` or `rollback_start`](Transaction.md#nonblocking-control) | `transaction_finish_attempt` | `true` |
+| [`prepare_start`](Prepared-Statements.md#nonblocking-prepared-statement-management) | `prepare_attempt` | Optional with `prepared` |
+| [`describe_start`](Prepared-Statements.md#nonblocking-prepared-statement-management) | `describe_attempt` | Optional with `result` |
+| [`deallocate_start`](Prepared-Statements.md#nonblocking-prepared-statement-management) | `deallocate_attempt` | `true` |
+| [`cancel_start`](Cancellation.md#nonblocking-query-cancellation) | `cancel_attempt` | `true` for dispatch |
+| [`table_reader::start`](Nonblocking-COPY.md#starting-a-transfer) | `nonblocking_table_reader` | `true` for startup |
+| [`table_writer::start`](Nonblocking-COPY.md#starting-a-transfer) | `nonblocking_table_writer` | `true` for startup |
+
+Shared results are `std::shared_ptr<connection>` or `std::shared_ptr<transaction>`. Optional results are `std::optional<prepared>` or `std::optional<result>`.
+After cancellation dispatch, still read the original query response. After COPY startup, continue with the transfer.
+
+### Socket interest
+
+Include `<tao/pq.hpp>` or the individual attempt header.
+The value returned by `interest() const` is defined in `<tao/pq/socket_interest.hpp>`.
+
+```c++
+namespace tao::pq
+{
+   struct socket_interest
+   {
+      int socket;
+      bool read;
+      bool write;
+   };
+}
+```
+
+| Operation | Requested events |
+| --- | --- |
+| [Connection](Connection.md#nonblocking-connection-establishment), [pool checkout](Connection-Pool.md#nonblocking-checkout), [cancellation](Cancellation.md#nonblocking-query-cancellation) | Write initially, then read or write for establishment and cancellation. An idle checkout completes immediately unless [reset](Connection-Pool.md#resetting-sessions-on-checkout) is required. Reset requests read, plus write while output needs flushing. |
+| [Transaction control](Transaction.md#nonblocking-transaction-control), [prepared statements](Prepared-Statements.md#nonblocking-prepared-statement-management), [COPY](Nonblocking-COPY.md#nonblocking-copy) | Read, plus write while output needs flushing. |
+
+### Manual socket operations
+
+Use these operations on the connection that owns the pending query.
+Competing manual I/O during an exclusive attempt or COPY operation throws `std::logic_error`.
+
+```c++
+// connection
+[[nodiscard]] auto socket() const -> int;
+[[nodiscard]] auto try_flush() -> bool;
+void consume_input();
+[[nodiscard]] auto is_busy() const -> bool;
+```
+
+| Call | Effect without waiting for readiness |
+|---|---|
+| `socket() const → int` | Borrow the descriptor. A missing descriptor raises `tao::pq::connection_error`, including after closure. |
+| `try_flush() → bool` | `true` when all output has been written, `false` when the socket still needs write readiness. |
+| `consume_input() → void` | Read available input into libpq. Call on read readiness even when output is pending. |
+| `is_busy() const → bool` | [Check whether libpq needs more input](Session.md#checking-status). This can process buffered data. |
+| `try_get_result() → std::optional<result>` | On the current transaction or pipeline, [consume one available result](Transaction.md#nonblocking-result-retrieval) or report that work is pending. |
+
+An empty output buffer does not confirm that PostgreSQL received, executed or committed a command.
+`try_flush()` and `consume_input()` require [protocol access](Callbacks.md#callback-reentrancy). A conflict throws `std::logic_error`.
+
+If libpq reports a [transport failure](Error-Handling.md#transport-failures) during `try_flush()` or `consume_input()`, taoPQ invalidates the connection before the exception reaches you.
+Remove socket registrations and release the failed connection. Its `underlying_raw_ptr()` is now null. Calling either method on a closed connection throws `tao::pq::connection_error` without invoking libpq.
+
+## Waiting in the examples
+
+The examples can wait on a single socket with `PQsocketPoll()`. In an event loop, [register the requested events](#readiness-and-event-triggering) and resume from a callback.
+This example uses [`complete()` and `check_deadline()`](../example/attempt.hpp) from the examples. Include `<tao/pq.hpp>` and the helper header. Supply a [connection string](Connection.md#connection-strings) as `info` and an absolute `deadline` in libpq microseconds.
+
+```c++
+check_deadline( deadline );
+auto attempt = tao::pq::connection::connect_start( info );
+const auto connection = complete( attempt, deadline );
+check_deadline( deadline );
+```
+
+`check_deadline()` throws `std::runtime_error` on expiry.
+`wait_for_socket()` checks the deadline before and after the blocking `PQsocketPoll()` call.
+`complete()` polls immediately and checks the deadline even when no wait is needed.
+It unwraps a successful optional and returns other completion values directly.
+
+Check the deadline **before** calling a start function. It can submit work before `complete()` gets control.
+Use [separate handling for an in-flight commit](Transaction.md#ownership-and-recovery) to preserve its outcome.
+
+<!-- source: example/attempt.hpp -->
+```c++
+auto complete( auto&& attempt,
+               const pg_usec_time_t deadline )
+{
+   while( true ) {
+      check_deadline( deadline );
+      if( auto value = attempt.poll() ) {
+         if constexpr( requires { value.has_value(); } ) {
+            return std::move( *value );
+         }
+         else {
+            return value;
+         }
+      }
+
+      // Each poll can change the socket and flags.
+      wait_for_socket( attempt.interest(), deadline );
+   }
+}
+```
+
+Only the example's `wait_for_socket()` waits for readiness. In an event loop, retain the attempt and resume from a readiness callback. Manage your own deadline.
 
 ---
 

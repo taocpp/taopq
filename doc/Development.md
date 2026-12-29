@@ -97,6 +97,7 @@ Keep the [SQLSTATE index](SQLSTATE.md) aligned with the [dispatch tests](../test
 Keep a complete example in `example/` and register it in [CMake](../example/CMakeLists.txt).
 Use the [shared connection helper](../example/connection_info.hpp) so CTest requires a dedicated database and standalone runs honor libpq defaults.
 Place `<!-- source: example/tutorial/main.cpp -->` immediately above a `c++` fence for a contiguous excerpt. Use the same convention for a regression test.
+The README and website share their first query with the standalone program in [Installation](Installation.md#run-a-first-query). The README marks the excerpt with `<!-- source: doc/Installation.md -->`.
 Build the examples and run `ctest --preset dev -L example -V` with a dedicated database. Run any integration tests referenced by excerpts too.
 Review the surrounding prose, overload constraints, defaults, lifetime requirements and failure paths separately. The check does not validate remote links or compare unmarked fragments with source files.
 
@@ -185,7 +186,7 @@ This gives the result an exclusive owner before notice delivery can interrupt th
 | --- | --- |
 | `read_native_result(out, end)` | Read one native result. With a null deadline pointer, `false` means more input is needed and leaves `out` unchanged. On `true`, an empty owner means the response separator was consumed. |
 | `complete_response(result, end)` | Read through the separator. A late `PGRES_FATAL_ERROR` can replace `PGRES_COMMAND_OK` or `PGRES_TUPLES_OK`, for example when a deferred constraint fails. On `false`, the caller retains the current result for the next attempt. |
-| [`read_query_result(result, end)`](../src/lib/pq/transaction_base.cpp) | Consume a saved or initial result, or read the first one. Return rows, chunks and Sync markers immediately. For an incomplete nonblocking read, save any provisional result on the connection and return an empty owner. |
+| [`read_query_result(result, end)`](../src/lib/pq/internal/query_state.cpp) | Consume a saved or initial result, or read the first one. Return rows, chunks and Sync markers immediately. For an incomplete nonblocking read, save any provisional result on the connection and return an empty owner. |
 
 Passing a deadline by value to `read_native_result()` or `complete_response()` selects the blocking overload. The latter consumes the provisional owner and returns the final one.
 If the connection fails during completion, preserve any server error already received so the caller still gets its SQLSTATE and diagnostics.
@@ -232,6 +233,16 @@ On failure, call `fail()` while handling the exception so the logger can inspect
 Both paths close detached resources and release the reservation before notifying observers. A cancelled request is empty, so its destructor cannot report abandonment again.
 During `poll()`, move the checkout state out of the handle so recursive `poll()` and `interest()` calls see an inactive handle.
 Restore ownership only for a pending checkout. On either terminal outcome the local owner releases the pool before control returns to the caller.
+
+### Keeping application conversions out of library code
+
+The compiled library cannot see specializations declared only in application code.
+Instantiating the same traits in the library can make the program ill-formed without a diagnostic, even when only a template constraint needs the traits.
+[`rows_affected()`](../src/lib/pq/result.cpp) parses the command count with `internal::from_chars` and translates conversion failures at the call site.
+[`notify()`](../src/lib/pq/connection_notifications.cpp) binds an internal text type through the normal execution path.
+
+The [compile-only test](../test/trait_instantiation.cpp) builds both implementations with incomplete specializations of `result_traits<std::size_t>` and `parameter_traits<std::string_view>`.
+Build `taopq_test_trait_instantiation` with explicit text lengths both enabled and disabled when changing these paths.
 
 ## Row and field views
 
@@ -299,7 +310,7 @@ COPY consumes the remaining rows and requires self-contained elements because ea
 
 ## Fixed-width parameter expansion
 
-[SQL submission](../include/tao/pq/transaction_base.hpp) and [typed COPY inserts](../include/tao/pq/internal/copy_writer_buffer.hpp) use the same C++23 expansion mechanism in all language modes.
+[SQL submission](../include/tao/pq/internal/query_state.hpp) and [typed COPY inserts](../include/tao/pq/internal/copy_writer_buffer.hpp) use the same C++23 expansion mechanism in all language modes.
 [`internal::gen`](../include/tao/pq/internal/gen.hpp) maps each output column to an argument and a column within that argument.
 For example, a scalar, a two-column pair and another scalar produce argument indices `0, 1, 1, 2` and column indices `0, 0, 1, 0`.
 
@@ -348,7 +359,7 @@ With MSVC's `cl.exe`, Ninja compiles the wide tuple and argument pack one at a t
 CMake versions before 4.2 can assign a compile pool only to a whole target, so they serialize all sources in `taopq_test_parameter_type` on this configuration.
 Other targets can still build in parallel.
 
-The tuple and the separate argument pack normally contain 257 elements each. Both use 256 for Clang 16 with libstdc++ 13 and for Clang 17–20 with any version of libstdc++.
+The tuple and the separate argument pack normally contain 257 elements each. Both use 256 for Clang 18–20 with libstdc++.
 Direct SQL and COPY binding call `std::tie()`, so separate arguments also instantiate a tuple of that width.
 With libstdc++ 13–16, the affected combinations exceed Clang's default nesting limit in a fold expression when instantiating the 257-element `std::tuple` alone.
 Clang 21 raised the default limit from 256 to 2048. To reproduce the old limit on newer Clang versions, compile with `-fbracket-depth=256`.
@@ -361,7 +372,8 @@ The [COPY stream test](../test/integration/copy_stream.cpp) checks the same mixe
 ### Single-column parameters that own their text
 
 The [chrono](../include/tao/pq/chrono.hpp), [hexadecimal bytea](../include/tao/pq/parameter_traits.hpp) and [array](../include/tao/pq/parameter_traits_array.hpp) specializations each select the PostgreSQL type OID and borrow their input only during construction.
-Chrono validates the value and moves the formatted string into [`internal::owned_text_helper`](../include/tao/pq/internal/parameter_traits_helper.hpp). Bytea stores the result of `encode_bytea()`. Arrays build the literal directly in the helper's string using each element's traits.
+Chrono validates the value and moves the formatted string into [`internal::owned_text_helper`](../include/tao/pq/internal/parameter_traits_helper.hpp). Arrays build the literal directly in the helper's string using each element's traits.
+Byte vectors and spans share `internal::bytea_helper`, which stores the result of `encode_bytea()`. Deriving one public specialization from another could apply a read-only span customization to mutable spans or instantiate `parameter_traits<binary_view>` before callers can specialize it.
 If conversion throws, construction fails and the partial string is discarded.
 
 The helper represents one non-NULL text column. `value<0>()` borrows the current string's `c_str()`. Never cache this pointer across copies or moves, since short strings can live inside the traits object.
@@ -410,7 +422,9 @@ Return the storage directly from `make()` so copy elision supports immovable ele
 Adding `const` to a mutable `char[N]` changes [which terminators are valid](Parameter-Type-Conversion.md#zero-bytes-in-text).
 For lvalue composites, preserve mutable access along paths to those buffers. Other ordinary value members use const references.
 The [dynamic binding rules](Parameter-Type-Conversion.md#argument-access-during-dynamic-binding) preserve the qualification of reference members and mutable access to members declared `mutable`.
-For registered aggregates, take buffer references from the original decomposition and read bit-field copies from the tuple stored in the traits.
+For registered aggregates, use `internal::composite_parameter_traits` directly so a tuple specialization cannot change the aggregate's eligibility or column mapping.
+Check the combined width and require each member's traits to accept the argument supplied by the stored const tuple.
+Take buffer references from the original decomposition and read bit-field copies from the tuple stored in the traits.
 The [text input test](../test/integration/text_input.cpp) checks these rules through SQL, dynamic binding and COPY.
 
 At each nesting level, `internal::gen` selects an element and the column within it. Forward each operation to that column by reference and derive its exception specification from the selected accessor.
@@ -649,7 +663,7 @@ The version requirements apply to major releases so that patch updates are picke
 | 17 | 15 | GCC 13 on Ubuntu 24.04 |
 | 17 | 17 | macOS and Windows |
 | 18 | 18 | GCC 15 on Ubuntu 26.04 x64 |
-| 19 | 15 | Clang 16 with libc++ 18 on Ubuntu 24.04 |
+| 19 | 15 | Clang 18 with libc++ 18 on Ubuntu 24.04 |
 | 19 | 19 | Clang 18 with libstdc++ on Ubuntu 24.04 (default flags) |
 
 Other Linux jobs reuse the installed libpq if it is at least version 17.

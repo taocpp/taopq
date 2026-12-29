@@ -29,6 +29,7 @@ Use a [C++ aggregate](https://en.cppreference.com/w/cpp/types/is_aggregate) with
 Both `std::is_empty_v<T>` and `std::is_union_v<T>` must be false. Each built-in array counts as one member regardless of its extent.
 
 * For parameter conversion, every member must be a supported fixed-width parameter. Members can be references.
+  [Parameter customizations](Parameter-Type-Conversion.md#aggregates) apply to each member individually.
   When decomposing a parameter, taoPQ takes ordinary members by reference and copies bit-field values using their declared types.
   The [generated parameter traits](Parameter-Type-Conversion.md#taopqparameter_traits-t-) are immovable because member traits can borrow those copies.
   The [bounded text rules](Parameter-Type-Conversion.md#zero-bytes-in-text) apply to `char[N]` members and to buffers inside members such as `std::array<char[8], 2>`.
@@ -44,6 +45,20 @@ You can use it with `field.as< user_id >()`, `field.optional< user_id >()` or as
 The same rules apply to COPY fields. SQL array results require [direct conversions](Result-Type-Conversion.md#direct-and-row-conversions) for their elements.
 
 ## Registration
+
+<details class="custom-block details">
+<summary>Defaults for <code>is_aggregate</code>, <code>is_aggregate_parameter</code> and <code>is_aggregate_result</code></summary>
+
+```c++
+template< typename >
+inline constexpr bool is_aggregate = false;
+template< typename T >
+inline constexpr bool is_aggregate_result = is_aggregate< T >;
+template< typename T >
+inline constexpr bool is_aggregate_parameter = is_aggregate< T >;
+```
+
+</details>
 
 Specialize the variable template for the directions you need.
 The specialization must be visible before the first conversion or compile-time check in each translation unit that uses it.

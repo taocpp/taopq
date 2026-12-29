@@ -2,10 +2,15 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
-This tutorial builds a [program](../example/tutorial/main.cpp) from a taoPQ checkout. It inserts two readers and recovers from a duplicate name.
-For a standalone application, start with [a first query in your own project](Installation.md#run-a-first-query).
+Build the [tutorial program](../example/tutorial/main.cpp) from a taoPQ checkout without installing the library. You will insert two readers, recover from a duplicate name and read the saved rows.
+For your own application, start with [a standalone first query](Installation.md#run-a-first-query).
 
-The program starts with a query that prints `Hello, Ada`. Its [connection helper](../example/connection_info.hpp) reads the database settings described below.
+[Build and run](#build-and-run) · [Write rows](#insert-two-rows-together) · [Recover](#recover-from-an-expected-error) · [Read rows](#read-the-rows)
+
+## Bind a value
+
+The first query prints `Hello, Ada`. The tutorial’s [`connection_info()` helper](../example/connection_info.hpp) reads `TAOPQ_TEST_DATABASE`.
+In your own code, pass a [libpq connection string](Connection.md#connection-strings) or [structured parameters](Connection.md#structured-connection-parameters) directly to `create()`.
 
 <!-- source: example/tutorial/main.cpp -->
 ```c++
@@ -17,38 +22,52 @@ const auto result = connection->execute(
 std::cout << result.as< std::string >() << '\n';
 ```
 
-[Build and run](#build-and-run) · [Bind a value](#bind-a-value) · [Write rows](#insert-two-rows-together) · [Recover](#recover-from-an-expected-error) · [Read rows](#read-the-rows)
+`create()` opens a connection and returns a shared owner. `execute()` waits for a result.
+PostgreSQL receives the SQL and the value for [`$1`](Statement.md#positional-parameters) separately. The SQL operator `||` joins the greeting and the name.
+`as<std::string>()` requires one row and one column. The returned string owns its contents and can outlive the result.
 
-You need a [C++23 toolchain, CMake and libpq](Requirements.md) and access to a UTF-8 PostgreSQL database.
-On macOS, check the [GCC build instructions](Installation.md#gcc-on-macos) first.
+You can replace `"Ada"` with a variable, even if the name contains an apostrophe.
+Bind values as arguments. Formatting user input into SQL can cause SQL injection.
+Use [identifier quoting](Connection.md#quoting-identifiers) for dynamic table or column names.
 
 ## Build and run
 
-Use a dedicated database where your role can create temporary tables. The tutorial leaves no permanent tables.
-It prints exception messages to help you diagnose failures. [Check for sensitive data](Error-Handling.md#reporting-errors) before sharing the output.
-Run these commands from a taoPQ checkout. Skip `createdb` if you already have a suitable database and change the connection string accordingly.
+You need a [C++23 toolchain, CMake 3.25 or newer and libpq 17 or newer](Requirements.md).
+Use a dedicated UTF-8 PostgreSQL database where your role can create temporary tables. The tutorial leaves no permanent tables.
+Keep credentials out of source code and logs.
+
+Run these commands from the checkout in a POSIX shell. If you already have a suitable database, skip `createdb` and substitute its name.
 
 ```sh
 createdb taopq_demo
 export TAOPQ_TEST_DATABASE='dbname=taopq_demo'
+```
+
+In PowerShell, use this assignment in place of `export`.
+
+```powershell
+$env:TAOPQ_TEST_DATABASE = 'dbname=taopq_demo'
+```
+
+With [GCC on macOS](Installation.md#gcc-on-macos), add `-DCMAKE_VISIBILITY_INLINES_HIDDEN=ON` to the first command below. Run all three commands in the same shell.
+
+```sh
 cmake --preset dev
 cmake --build --preset dev --target taopq_example_tutorial
 ctest --preset dev -R '^tutorial$' -V
 ```
 
-The tutorial's [`connection_info()` helper](../example/connection_info.hpp) reads `TAOPQ_TEST_DATABASE`. In your own code, pass a [libpq connection string](Connection.md#creating-a-connection) or [structured parameters](Connection.md#structured-connection-parameters) directly to `create()`.
-Keep credentials out of source code and logs.
+**The duplicate-key error is expected.** The tutorial deliberately inserts the same name twice and recovers. CTest should report that `tutorial` passed.
+CTest can show the diagnostic from standard error before the greeting. The wording depends on the server.
+[Check for sensitive data](Error-Handling.md#reporting-errors) before sharing the output.
 
-## Bind a value
+Look for these three lines of standard output among CTest’s messages.
 
-Pass application data as separate arguments. Concatenating or formatting user input into SQL can cause SQL injection.
-
-`create()` opens a connection and returns a shared owner. `execute()` waits for a result.
-PostgreSQL receives the SQL and the name for [`$1`](Statement.md#positional-parameters) separately.
-The SQL operator `||` joins the fixed greeting and the name when PostgreSQL runs the query.
-You can replace `"Ada"` with a variable without changing the SQL, even if the name contains an apostrophe.
-Use [identifier quoting](Connection.md#quoting-identifiers) for dynamic table or column names.
-`as<std::string>()` requires one row and one column. The returned string owns its contents and can outlive the result.
+```text
+Hello, Ada
+Ada - London
+Grace - unknown
+```
 
 ## Insert two rows together
 
@@ -70,7 +89,6 @@ tr->execute( insert, "Grace", tao::pq::null )
 ```
 
 `prepare()` registers the statement on this session. The tutorial reuses the returned identifier for all three inserts.
-If another part of your application prepares the statement, you can [execute it by name](Statement.md#prepared-statements) with `"add_reader"_prepared`.
 `transaction()` starts a database transaction. Each assertion checks the number of affected rows before commit.
 `tao::pq::null` sends SQL NULL. An empty string would store a known, empty city name.
 
@@ -101,25 +119,8 @@ tr->commit();
 
 On the expected error, `rollback()` restores the parent transaction. The tutorial prints PostgreSQL's message so you can see which key conflicted.
 In this example, the detail can include `(name)=(Ada)`.
-The tutorial fails if PostgreSQL accepts the duplicate.
 `commit()` makes the first two inserts visible in this session's temporary table.
-For an unexpected error, consult the [outcome table](Error-Handling.md#transaction-outcomes) before retrying any write.
-
-### Ignoring a duplicate
-
-If the application should keep the existing city when a name is already present, let PostgreSQL handle that conflict.
-Use this statement **in place of the savepoint and its error handler**, before `tr->commit()`.
-
-```c++
-tr->execute(
-   "INSERT INTO readers (name, city) VALUES ($1, $2) "
-   "ON CONFLICT (name) DO NOTHING",
-   "Ada", "Paris" );
-```
-
-PostgreSQL skips the duplicate without raising an error. Ada's city remains `"London"`.
-If you need to distinguish a new row from a skipped duplicate, check [`rows_affected()`](Result.md#non-query-results) on the result.
-It returns one when PostgreSQL inserts a row and zero when it skips a duplicate. Other errors still propagate.
+For an unexpected error, consult the [outcome table](Transaction.md#top-level-commit-outcomes) before retrying any write.
 
 ## Read the rows
 
@@ -138,17 +139,28 @@ for( const auto& row : rows ) {
 
 `name` is a `std::string_view` borrowing from `rows`. Keep the result alive and unchanged while using it.
 `city` owns a string when the column has a value. An empty optional means SQL NULL.
-The query orders the output by name. Standard output contains the greeting and the two saved rows.
-The diagnostic for the expected duplicate goes to standard error. Its wording depends on the server.
+`ORDER BY name` puts Ada first. Rolling back the savepoint preserved her original city, `London`.
+Grace’s city is SQL NULL, so `value_or("unknown")` supplies the displayed value.
 
-```text
-Hello, Ada
-Ada - London
-Grace - unknown
+## Ignoring a duplicate
+
+If the application should keep the existing city when a name is already present, let PostgreSQL handle that conflict.
+Use this statement **in place of the savepoint and its error handler**, before `tr->commit()`.
+
+```c++
+tr->execute(
+   "INSERT INTO readers (name, city) VALUES ($1, $2) "
+   "ON CONFLICT (name) DO NOTHING",
+   "Ada", "Paris" );
 ```
+
+PostgreSQL skips the duplicate without raising an error. Ada's city remains `"London"`.
+If you need to distinguish a new row from a skipped duplicate, check [`rows_affected()`](Result.md#non-query-results) on the result.
+It returns one when PostgreSQL inserts a row and zero when it skips a duplicate. Other errors still propagate.
 
 ## Next Steps
 
+- [Execute a prepared statement by name](Statement.md#prepared-statements) with `"add_reader"_prepared` if another part of your application prepared it on the same session.
 - [Look up a reader by name](Result-Type-Conversion.md#composing-optional-results) on this connection before the program exits. Distinguish a missing reader from an unknown city.
 - [Choose a task](How-To.md) or [look up a type or operation](API.md).
 - <a name="choosing-headers"></a>[Choose individual headers](Headers.md#choosing-headers) or <a name="customizing-taopq"></a>[add a conversion](Headers.md#customizing-taopq).

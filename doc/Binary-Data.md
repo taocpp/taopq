@@ -26,7 +26,12 @@ Use `BYTEA` for arbitrary byte sequences, including embedded NULs and invalid UT
 ## C++ Binary Data
 
 taoPQ represents individual bytes with [`std::byte`➚](https://en.cppreference.com/w/cpp/types/byte).
-`tao::pq::binary` owns its bytes in a `std::vector<std::byte>`. `tao::pq::binary_view` is a read-only `std::span<const std::byte>`.
+`binary` owns its bytes. `binary_view` borrows them for read-only access.
+
+```c++
+using binary = std::vector< std::byte >;
+using binary_view = std::span< const std::byte >;
+```
 
 ## Binary parameters
 
@@ -55,9 +60,19 @@ For [prepared statements](Statement.md#prepared-statements), PostgreSQL establis
 Use `$1::bytea` when the prepared SQL supplies no other type information.
 Arrays and typed COPY escape the leading backslash for their respective input formats. [Raw COPY](Bulk-Transfer.md#writing-raw-data) sends the supplied bytes directly.
 
+If you [specialize `parameter_traits`](Parameter-Type-Conversion.md#taopqparameter_traits-t-), taoPQ selects the conversion separately for each byte vector and span type.
+For example, `binary_view` is an alias for `std::span<const std::byte>`. Specializing its traits leaves mutable spans, fixed-extent spans and byte vectors unchanged.
+
 ### Binary wire format
 
 Use `tao::pq::binary_parameter(buffer)` from `<tao/pq/parameter_traits.hpp>` to send one `bytea` parameter in libpq's binary format.
+
+```c++
+template< internal::binary_range R >
+   requires std::ranges::borrowed_range< R >
+explicit binary_parameter( R&& value );
+```
+
 For an input of `n` bytes, the parameter payload is `n` bytes instead of `2 * n + 2`. Result conversion is unchanged.
 
 **For a prepared statement, you must ensure that the parameter type is `bytea`.**
@@ -94,6 +109,8 @@ Use unwrapped byte vectors or spans for array elements and typed COPY fields. Th
 
 ## Passing Binary Data
 
+In the reference, `call → result` shows a common call and its return type. Expand a summary for the exact declarations.
+
 Use `tao::pq::to_binary_view()` to borrow bytes or `tao::pq::to_binary()` to make an independent copy. Both helpers preserve the raw bytes without encoding them.
 
 ```c++
@@ -103,6 +120,40 @@ const auto copy = tao::pq::to_binary( data );
 
 data[ 0 ] = 'x';  // View starts with x, copy with a.
 ```
+
+<details class="custom-block details">
+<summary><code>to_binary(range) → binary</code></summary>
+
+```c++
+template< internal::binary_element T >
+[[nodiscard]] auto to_binary( const T* data,
+                              const std::size_t size ) -> binary;
+[[nodiscard]] inline auto to_binary( std::nullptr_t,
+                                     const std::size_t size )
+   -> binary;
+template< internal::binary_range R >
+[[nodiscard]] auto to_binary( R&& value ) -> binary;
+```
+
+</details>
+
+<details class="custom-block details">
+<summary><code>to_binary_view(range) → binary_view</code></summary>
+
+```c++
+template< internal::binary_element T >
+[[nodiscard]] auto to_binary_view( const T* data,
+                                   const std::size_t size )
+   -> binary_view;
+[[nodiscard]] inline auto to_binary_view( std::nullptr_t,
+                                          const std::size_t size )
+   -> binary_view;
+template< internal::binary_range R >
+   requires std::ranges::borrowed_range< R >
+[[nodiscard]] auto to_binary_view( R&& value ) -> binary_view;
+```
+
+</details>
 
 ### Ranges and lifetimes
 

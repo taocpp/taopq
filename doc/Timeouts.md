@@ -2,17 +2,20 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
+[Limit a statement](#limiting-a-statement) · [Limit lock waits](#combining-server-and-client-timeouts) · [Limit a whole request](#one-deadline-for-a-request) · [Configure a pool](#connection-pools) · [Recover after expiry](#errors-and-recovery)
+
+## Limiting a statement
+
 For a query that should stop after two seconds, set PostgreSQL's `statement_timeout` to two seconds and give taoPQ a longer socket wait.
 This gives the server time to report the cancellation and the client time to read it. If the client times out first, taoPQ closes the connection.
-For a limit covering several operations, use a [shared deadline](#one-deadline-for-a-request).
 
-On an idle connection with no existing timeout or deadline, this sets a transaction-local server limit and a five-second client wait. The client setting persists until reset.
+On an idle connection with no existing timeout or deadline, this sets a transaction-local server limit and a five-second client wait. Reset the client setting on both success and failure.
 
 ```c++
 using namespace std::chrono_literals;
 
 connection->set_timeout( 5s );
-{
+try {
    const auto tr = connection->transaction();
    tr->execute(
       "SELECT set_config('statement_timeout', $1, true)",
@@ -20,10 +23,14 @@ connection->set_timeout( 5s );
    tr->execute( "SELECT 1" );
    tr->commit();
 }
+catch( ... ) {
+   connection->reset_timeout();
+   throw;
+}
 connection->reset_timeout();
 ```
 
-If a call throws, handle [recovery](#errors-and-recovery) and restore the client setting before reusing the connection.
+Resetting the timeout only restores the client setting. If a call throws, [check whether the connection is reusable](#errors-and-recovery) before sending more work.
 
 ## Choosing a timeout
 

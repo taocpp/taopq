@@ -19,8 +19,23 @@ For a variable number of values, [match a list with one array](#matching-a-list-
 
 ## `execute()`
 
+In the reference, `call → result` shows a common call and its return type. Expand a summary for the exact declarations. Here `c` is a connection handle and `args...` stands for zero or more arguments.
+
 Use `execute()` on a transaction, connection, or connection pool to send a statement and wait for its result. For separate send and receive operations, see [sending and receiving separately](Transaction.md#sending-and-receiving-separately).
 All three accept ordinary SQL or a [prepared statement identifier](#prepared-statements).
+
+<details class="custom-block details">
+<summary><code>c-&gt;execute(statement, args...) → result</code></summary>
+
+```c++
+template< statement_type S, typename... As >
+   requires internal::statement_parameters< As... >
+auto execute( S&& statement, As&&... as ) -> result;
+```
+
+</details>
+
+The same declaration applies to all three receivers. See [submission failures](Transaction.md#statement-submission), [server responses](Transaction.md#statement-outcomes) and [pool checkout](Connection-Pool.md#borrowing-connections) for the applicable failure rules.
 
 | Call | Session and transaction |
 |---|---|
@@ -34,6 +49,24 @@ The [parameter constraints](Parameter-Type-Conversion.md#checking-parameter-supp
 [Recovery](Error-Handling.md#recovery) depends on whether submission, execution or result conversion failed.
 
 ### Statement types
+
+<details class="custom-block details">
+<summary>Definition of <code>statement_type</code></summary>
+
+```c++
+template< typename T >
+concept statement_type
+   = text_type< T >
+     || std::same_as< std::remove_reference_t< T >, prepared >
+     || std::same_as< std::remove_reference_t< T >,
+                      const prepared >
+     || std::same_as< std::remove_reference_t< T >,
+                      prepared_literal >
+     || std::same_as< std::remove_reference_t< T >,
+                      const prepared_literal >;
+```
+
+</details>
 
 The `tao::pq::statement_type` concept is available from `<tao/pq/statement_type.hpp>` and `<tao/pq.hpp>`.
 It constrains the statement argument of `execute()`, transaction and pipeline `send()`, and the `table_reader` and `table_writer` constructors.
@@ -70,6 +103,22 @@ For COPY, the statement is needed only until the reader or writer constructor or
 For reuse, keep the SQL string or prepared identifier. Convert other string-like types explicitly. Let the compiler deduce the statement type and parameter types.
 
 ### Text arguments
+
+<details class="custom-block details">
+<summary>Definition of <code>text_type</code></summary>
+
+```c++
+template< typename T >
+concept text_type
+   = !std::is_volatile_v< std::remove_reference_t< T > >
+     && !std::is_unbounded_array_v< std::remove_reference_t< T > >
+     && ( std::same_as< std::decay_t< T >, std::string >
+          || std::same_as< std::decay_t< T >, std::string_view >
+          || std::same_as< std::decay_t< T >, const char* >
+          || std::same_as< std::decay_t< T >, char* > );
+```
+
+</details>
 
 The `tao::pq::text_type` concept is available from `<tao/pq/text_type.hpp>` and `<tao/pq.hpp>`.
 It constrains [connection strings](Connection.md#creating-a-connection), [pool connection strings](Connection-Pool.md#creating-connection-pools), [large object filenames](Large-Object.md#importing-a-large-object), prepared statement names, the SQL arguments of `prepare()` and `prepare_start()`, column names, [notification channel names and payloads](Notifications.md#channel-names) and each argument of `connection::password()`.
@@ -260,18 +309,62 @@ Use `tao::pq::parameter< Max >` to build a parameter list before calling `execut
 
 | Task | Methods | Important notes |
 |---|---|---|
+| Create or copy a list | [Constructors](#constructing-a-list) · [Copy and move](#copying-and-combining-lists) | Choose a capacity |
 | Inspect a list | [`capacity()`, `size()`, `empty()`](#inspecting-a-parameter-list) | Count SQL positions |
 | Add or replace values | [`bind()`, `reset()`](#appending-and-replacing-values) | `reset()` clears the list |
 | Expand a range | [`bind_range()`](#binding-a-range) | One element at a time |
 | Build SQL as you bind | [`bind_placeholder()`, `bind_placeholders()`](#binding-and-generating-placeholders) | Return placeholder text |
 
+### Constructing a list
+
+`parameter<> params;` starts empty. Pass one or more bindable values to populate it using the [binding rules](#appending-and-replacing-values).
+A single parameter list selects a [copy or move constructor](#copying-and-combining-lists). If construction fails, no list is returned. Conversions may already have consumed arguments.
+
+<details class="custom-block details">
+<summary><code>parameter&lt;Max&gt;(args...) → parameter&lt;Max&gt;</code></summary>
+
+```c++
+explicit parameter() noexcept = default;
+template< typename... As >
+   requires( sizeof...( As ) > 0
+             && ( sizeof...( As ) != 1
+                  || !internal::has_dynamic_parameter< As... > )
+             && internal::bindable_parameters< As... > )
+explicit parameter( As&&... as );
+```
+
+</details>
+
 ### Inspecting a parameter list
+
+```c++
+[[nodiscard]] auto size() const noexcept -> std::size_t;
+[[nodiscard]] static constexpr auto capacity() noexcept
+   -> std::size_t;
+[[nodiscard]] auto empty() const noexcept -> bool;
+```
 
 The static `capacity()` method returns `Max` at compile time. Both `capacity()` and `size()` return `std::size_t`.
 `size()` counts the SQL parameter positions currently bound, including NULLs. A pair of scalar values takes two positions.
 `empty()` returns `true` when no positions are bound. All three methods are `noexcept`.
 
 ### Appending and replacing values
+
+<details class="custom-block details">
+<summary><code>params.bind(args...), params.reset(args...) → void</code></summary>
+
+```c++
+template< typename... As >
+   requires internal::bindable_parameters< As... >
+void bind( As&&... as ) noexcept( sizeof...( As ) == 0 );
+template< typename... As >
+   requires internal::bindable_parameters< As... >
+void reset( As&&... as ) noexcept( sizeof...( As ) == 0 );
+```
+
+</details>
+
+Both calls are `noexcept` with no arguments. With arguments, capacity checks or conversions can throw.
 
 `bind(args...)` appends values in order. Both `bind()` and `reset()` return `void`. Appending only empty lists leaves the bindings unchanged, even at full capacity.
 Use [`bind_range()`](#binding-a-range) to append each element of a range in one operation.
@@ -325,6 +418,16 @@ Default construction, same-capacity move construction and move assignment, and c
 Self-assignment and zero-argument `bind()` and `bind_placeholders()` do nothing.
 
 ### Binding a range
+
+<details class="custom-block details">
+<summary><code>params.bind_range(range) → void</code></summary>
+
+```c++
+template< internal::bindable_range R >
+void bind_range( R&& range );
+```
+
+</details>
 
 Use `params.bind_range(range)` to bind each element of an input range separately. It takes the range by forwarding reference (`R&&`) and returns `void`.
 Each position needs a [direct binding](Parameter-Type-Conversion.md#checking-parameter-support). Proxy elements can also convert to a bindable value type as described below.
@@ -393,6 +496,23 @@ const auto rows = connection->execute(
 
 ### Binding and generating placeholders
 
+<details class="custom-block details">
+<summary><code>params.bind_placeholder(value), params.bind_placeholders(args...) → std::string</code></summary>
+
+```c++
+template< internal::bindable_direct A >
+   requires( parameter_traits< std::decay_t< A > >::columns == 1 )
+[[nodiscard]] auto bind_placeholder( A&& a ) -> std::string;
+template< typename... As >
+   requires internal::bindable_parameters< As... >
+[[nodiscard]] auto bind_placeholders( As&&... as ) noexcept(
+   sizeof...( As ) == 0 ) -> std::string;
+```
+
+</details>
+
+`bind_placeholders()` with no arguments is `noexcept` and returns an empty string.
+
 Use `bind_placeholder(value)` to append a single value and get its position in one call.
 This method accepts only direct parameter types that supply exactly one SQL position. The constraint is checked at compile time.
 
@@ -420,6 +540,10 @@ Reusing `search` binds the pattern just once. The age gets `$2` when a pattern i
 Only placeholder text goes into the SQL. Pass values separately, including strings containing quotes.
 Binding preserves the wildcard meaning of `%` and `_`. For an exact match, use `=`.
 
+```c++
+[[nodiscard]] auto placeholders() const -> std::string;
+```
+
 Use `bind_placeholders(args...)` for a group of arguments, multi-column values or other dynamic lists.
 It returns only the newly appended positions, separated by a comma and space. Calling `placeholders()` on the list returns all its positions without changing it.
 
@@ -433,6 +557,13 @@ const auto all = params.placeholders();  // "$1, $2, $3"
 Each SQL position counts, including every NULL. With no arguments or only empty lists, `bind_placeholders()` returns an empty string and leaves the bindings unchanged.
 The methods number from the beginning of the list. Include any preceding fixed values in that same list, as in the example above.
 Sequence separate binding calls in separate statements when order matters. C++ can evaluate operands of a concatenation in either order.
+
+`bind_placeholder()` and `bind_placeholders()` capture values like `bind()`, with the same [ownership and reentrancy rules](#dynamic-parameters).
+Capacity, conversion, validation or formatting failures leave the destination unchanged. Ordinary arguments passed with `std::move` might already have been consumed.
+Once the method returns, the binding is complete. A subsequent failure while appending SQL to your own string cannot undo it.
+All three methods return owning `std::string` values. They survive changes to the list and its destruction. If you replace or reorder the bindings, check that the SQL still refers to the intended values.
+
+### Inserting several rows
 
 For a range of pairs or user-defined two-column values, use [`bind_range()`](#binding-a-range) to bind all rows in one call.
 A sized range lets taoPQ reserve space for all positions up front.
@@ -457,12 +588,28 @@ if( !params.empty() ) {
 
 Here the list holds at most 512 two-column rows. For larger transfers, consider [COPY](Bulk-Transfer.md).
 
-`bind_placeholder()` and `bind_placeholders()` capture values like `bind()`, with the same [ownership and reentrancy rules](#dynamic-parameters).
-Capacity, conversion, validation or formatting failures leave the destination unchanged. Ordinary arguments passed with `std::move` might already have been consumed.
-Once the method returns, the binding is complete. A subsequent failure while appending SQL to your own string cannot undo it.
-All three methods return owning `std::string` values. They survive changes to the list and its destruction. If you replace or reorder the bindings, check that the SQL still refers to the intended values.
-
 ### Copying and combining lists
+
+<details class="custom-block details">
+<summary>Copy, move and destruction of parameter</summary>
+
+```c++
+parameter( const parameter& p );
+parameter( parameter&& ) noexcept = default;
+~parameter() = default;
+auto operator=( const parameter& p ) -> parameter&;
+auto operator=( parameter&& ) noexcept -> parameter& = default;
+template< std::size_t N >
+explicit parameter( const parameter< N >& p );
+template< std::size_t N >
+explicit parameter( parameter< N >&& p );
+template< std::size_t N >
+auto operator=( const parameter< N >& p ) -> parameter&;
+template< std::size_t N >
+auto operator=( parameter< N >&& p ) -> parameter&;
+```
+
+</details>
 
 ```c++
 tao::pq::parameter< 4 > user( std::string( "Morgan" ), 42 );
@@ -513,6 +660,30 @@ Each call to `execute()` accepts a single SQL command, including when you pass z
 
 ## Prepared Statements
 
+<details class="custom-block details">
+<summary><code>prepared(name) → prepared</code></summary>
+
+```c++
+explicit prepared( const prepared_literal literal );
+template< text_type T >
+explicit prepared( T&& name );
+```
+
+</details>
+
+```c++
+namespace literals
+{
+   [[nodiscard]] consteval auto operator""_prepared(
+      const char* name,
+      std::size_t size ) -> prepared_literal;
+}
+
+// prepared_literal
+[[nodiscard]] constexpr auto name() const noexcept
+   -> std::string_view;
+```
+
 **Plain strings passed to `execute()` or `send()` always mean SQL.** Pass a prepared identifier to have PostgreSQL look up the case-sensitive name on the session executing the command.
 
 When a [pool initializer](Connection-Pool.md#initializing-new-connections) prepares `find_user` on every session, the calling code only needs the name.
@@ -550,6 +721,17 @@ using namespace tao::pq::literals;
 
 const tao::pq::prepared owned( "find_user"_prepared );
 ```
+
+<details class="custom-block details">
+<summary><code>id.name() → const std::string&amp; (lvalue) or std::string (rvalue)</code></summary>
+
+```c++
+[[nodiscard]] auto name() const& noexcept -> const std::string&;
+[[nodiscard]] auto name() && noexcept -> std::string;
+[[nodiscard]] auto name() const&& -> std::string;
+```
+
+</details>
 
 For an owning `prepared`, the return type of `name()` depends on how you call it.
 

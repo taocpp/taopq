@@ -13,9 +13,9 @@ Building taoPQ from source requires CMake 3.25 or newer.
 ## Compiler Support
 
 * Visual Studio 2022 or newer
-* Xcode 15 or newer
+* Xcode 16.4 or newer
 * GCC 13 or newer
-* Clang 16 or newer
+* Clang 18 or newer
 
 > [!WARNING]
 > On macOS, GCC with libstdc++ can lose nested exceptions. Inspecting the cause with `std::rethrow_if_nested()` can then terminate the process.

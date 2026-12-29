@@ -35,14 +35,14 @@ For writes, establish the [transaction outcome](Error-Handling.md#transaction-ou
 ## Operations
 
 A managed `pipeline` shares [query operations](Transaction.md#operations-shared-with-pipelines) with transactions.
-It exposes the following four `void` operations. Use `consume_sync()` on a pipeline. The inherited name `consume_pipeline_sync()` is private there.
+It also provides four `void` operations for pipeline control. The manual equivalents use a connection `c` and its current transaction `tr`.
 
 | Managed operation | Manual equivalent | Effect |
 |---|---|---|
-| [`sync()`](#consuming-synchronization-markers) | `connection::pipeline_sync()` | Submit a synchronization point. Consume the marker separately. |
-| [`send_flush_request()`](#pipeline-flush-requests) | `connection::send_flush_request()` | Ask the server for buffered responses without ending the group. |
-| [`consume_sync()`](#consuming-synchronization-markers) | `transaction_base::consume_pipeline_sync()` | Wait for and consume the next due marker. |
-| [`finish()`](#finishing-a-pipeline) | `connection::exit_pipeline_mode()` | Leave after all commands and markers have been consumed. Restore the parent. |
+| [`sync()`](#consuming-synchronization-markers) | `c->pipeline_sync()` | Queue a marker for later consumption. |
+| [`send_flush_request()`](#pipeline-flush-requests) | `c->send_flush_request()` | Request buffered responses within the group. |
+| [`consume_sync()`](#consuming-synchronization-markers) | `tr->consume_pipeline_sync()` | Wait for and consume the next due marker. |
+| [`finish()`](#finishing-a-pipeline) | `c->exit_pipeline_mode()` | Leave after consuming all results and markers. |
 
 For a nonblocking loop, use [`try_get_result()`](Transaction.md#nonblocking-result-retrieval) for both commands and markers and [drive client output](Event-Loop.md#driving-a-query).
 
@@ -56,6 +56,18 @@ Select single-row or chunked mode separately for each pipelined query. For the f
 
 ## Pipeline ownership
 
+```c++
+// connection
+[[nodiscard]] auto pipeline() -> std::shared_ptr< pq::pipeline >;
+```
+
+[`tr->pipeline()`](Transaction.md#opening-a-pipeline) opens a managed pipeline on the current transaction. For [manual control](#pipeline-ownership), use these connection methods.
+
+```c++
+void enter_pipeline_mode();
+void exit_pipeline_mode();
+```
+
 Choose one way to enter and leave pipeline mode on a connection.
 
 | Ownership | Enter | Leave |
@@ -67,6 +79,7 @@ A managed pipeline keeps its parent transaction alive and temporarily takes its 
 While it is active, manual entry and exit throw `std::logic_error`. Opening another managed pipeline while either kind of pipeline is active also throws `std::logic_error`.
 Repeated manual entry leaves the current manual pipeline unchanged. Manual exit when mode is already off has no effect.
 These rules also apply while recovering from a failed command.
+Entering or leaving pipeline mode on a closed connection, or a failure of the corresponding libpq call, raises `tao::pq::connection_error`.
 
 In manual mode the connection owns the queue. Use the current transaction to submit commands and read results.
 If a send or read throws, releasing the direct transaction alone does not exit manual pipeline mode.
@@ -96,6 +109,18 @@ Outside pipeline mode both throw `std::logic_error`. Pipeline operations on a cl
 
 ## Consuming synchronization markers
 
+```c++
+// pipeline
+void sync();
+void consume_sync();
+
+// connection
+void pipeline_sync();
+
+// transaction
+void consume_pipeline_sync();
+```
+
 Each successful `sync()` or `pipeline_sync()` queues one marker, even for an empty group.
 Read every command result before consuming its marker, including the final empty result of a successful single-row or chunked query.
 You can mix `get_result()` and [`try_get_result()`](Transaction.md#nonblocking-result-retrieval) to read commands and markers in order.
@@ -118,6 +143,10 @@ For example, a deferred unique constraint can cause `consume_sync()` or `get_res
 The same rule applies to `consume_pipeline_sync()` when managing pipeline mode manually.
 
 ### Finishing a pipeline
+
+```c++
+void finish();
+```
 
 If results or markers are pending, `finish()` or manual `exit_pipeline_mode()` throws `std::logic_error` and leaves the pipeline active. Consume the remaining results and synchronization points, then retry. Once `finish()` succeeds, further calls to it have no effect.
 
@@ -159,6 +188,11 @@ Call `open_pipeline(false, watch_write)` immediately, then retry on socket readi
 If the stream failed inside a database transaction, [roll back](Transaction.md#aborting-a-transaction) the failed transaction or savepoint before issuing more queries.
 
 ## Pipeline flush requests
+
+```c++
+// pipeline and connection
+void send_flush_request();
+```
 
 Use `pipeline::send_flush_request()` to read intermediate results without ending the current group of commands.
 The second command below depends on the first value, so the first conversion must happen while the group is open.

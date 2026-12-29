@@ -9,6 +9,7 @@ Measure the complete operation, including conversion, network waits and server e
 | Session setup | [Reuse connections](#reuse-connections) |
 | Repeated SQL | [Prepare statements](#use-prepared-statements) |
 | Network waits | [Pipeline commands](#pipeline-mode) or [transfer rows with COPY](#bulk-transfer) |
+| Large results or a slow first row | [Choose between buffered conversion and streaming](#type-conversion) |
 | Client allocations | [Build parameter lists](#building-dynamic-parameter-lists) and [choose conversions](#type-conversion) |
 
 ## Reuse Connections
@@ -40,13 +41,21 @@ conn->execute( insert_user, "Tom", 41 );
 
 Each `execute()` still waits for a response and commits independently here.
 Use a [transaction](Transaction.md#creating-transactions) when the writes must succeed together.
-For a batch, consider a [multi-row insert](Statement.md#binding-and-generating-placeholders) or [COPY](#bulk-transfer).
+For a batch, consider a [multi-row insert](Statement.md#inserting-several-rows) or [COPY](#bulk-transfer).
 For independent commands, [pipeline mode](#pipeline-mode) can reduce waits.
 
 If a [pool initializer](Connection-Pool.md#initializing-new-connections) prepares the statement, you can use `"insert_user"_prepared` at the call site.
 The compiler validates the name. Even in a loop, `execute()` and `send()` use the literal directly without copying or allocating storage for the name.
 
 ## Building Dynamic Parameter Lists
+
+| When building a parameter list | What to do |
+|---|---|
+| Values are available together | Pass them to one constructor, `bind()` or `reset()` call. |
+| The batch size is known only at runtime | Use [`bind_range()`](Statement.md#binding-a-range). A sized range lets taoPQ reserve space up front. |
+| The same combination is submitted repeatedly | Bind it into one list. Pass that list as the only parameter argument so `execute()` and `send()` can reuse its arrays. |
+
+### Allocation and complexity
 
 The capacity of a [dynamic parameter list](Statement.md#dynamic-parameters) limits the number of SQL positions.
 It does not determine the size of the C++ object. An empty list needs no heap allocation.
@@ -57,19 +66,16 @@ Starting with an empty list, the total work on the arrays is linear in the numbe
 Appending only empty lists allocates nothing and takes time proportional to the number of input lists.
 After a failed append, the list keeps its original bindings but can retain extra array capacity. Call `reset()` to clear the list and release its arrays.
 
-When values are available together, pass them to one constructor, `bind()` or `reset()` call.
-Use [`bind_range()`](Statement.md#binding-a-range) for a runtime-sized batch.
-A sized range allows taoPQ to reserve space for all positions up front. For an unsized range the arrays grow during traversal.
+For an unsized range the arrays grow during traversal.
 Converting values, traversing inputs and generating SQL have their own costs.
 
 Copying a list or calling `reset(other)` takes linear time in the number of source positions, plus the cost of releasing any old bindings.
 Copies share the captured values. Moving a list transfers its arrays in constant time, plus any cleanup of the destination.
-When you pass one list as the only parameter argument, `execute()` and `send()` reuse its arrays directly.
+
 With [several lists or a mix of lists and ordinary arguments](Statement.md#dynamic-parameters), taoPQ builds temporary arrays of types, value pointers, lengths and formats.
 These arrays and the owner pointers for ordinary arguments share one buffer. The current implementation provides inline space for up to 16 SQL positions and requests one heap buffer for larger submissions.
 The limit counts bound positions across all arguments, including each column of a composite value. Empty lists contribute no positions.
 taoPQ borrows the lists’ encoded values without copying their shared owners. Capturing ordinary arguments can still allocate separately.
-If you repeatedly submit the same combination, bind it into one list to avoid rebuilding the arrays on every call.
 
 ## Bulk Transfer
 
@@ -85,9 +91,11 @@ PostgreSQL still executes them in order on one connection. If a command fails, i
 
 ## Type Conversion
 
+To limit the number of rows per result or start processing before the whole result arrives, [stream rows or chunks](Transaction.md#streaming-query-results).
+
+For rows already in memory, choose according to how often you need each value.
 Use [`rows.iter<T>()`](Result.md#typed-iteration) to convert only the rows you access. Reading the same row again repeats the conversion.
 If you need every value several times, [`rows.vector<T>()`](Result.md#container-conversions) converts each row once and stores the values in a separate vector.
-Both operate on rows already in memory. To limit the number of rows per result, use [streaming](Transaction.md#streaming-query-results).
 
 ---
 

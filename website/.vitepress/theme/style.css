@@ -14,12 +14,56 @@
   --vp-c-bg-soft: #1d2734;
 }
 .VPNavBarTitle .title { font-size: 22px; letter-spacing: -.05em; }
+.vp-doc .custom-block,
+.vp-doc th,
+.vp-doc td { font-size: inherit; }
+.vp-doc .custom-block,
+.vp-doc .custom-block p { line-height: 28px; }
 .vp-doc td { vertical-align: top; }
+@media (max-width: 640px) {
+  .vp-doc th, .vp-doc td { padding-inline: 8px; }
+}
 .vp-doc :not(pre) > code { overflow-wrap: anywhere; }
+/* Allow breaks at spaces in calls, keeping individual names readable. */
+.vp-doc :is(th, td) code { overflow-wrap: normal; word-break: normal; }
 .vp-doc [class*="language-"] pre > code {
   padding-inline: 16px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* Below 960px VitePress provides its own Menu button and overlay. */
+.sidebar-toggle { display: none; }
+@media (min-width: 960px) {
+  .sidebar-toggle {
+    position: fixed;
+    top: calc((var(--vp-nav-height) - 36px) / 2);
+    left: 16px;
+    z-index: var(--vp-z-index-layout-top);
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 6px;
+    color: var(--vp-c-text-2);
+  }
+  .sidebar-toggle:hover, .sidebar-toggle:focus-visible {
+    color: var(--vp-c-brand-1);
+    background: var(--vp-c-bg-soft);
+  }
+  /* Keep the logo beside the toggle even when the sidebar gutter grows. */
+  .VPNavBar.has-sidebar .container > .title { padding-left: 64px; }
+  .sidebar-hidden .VPSidebar { display: none; }
+  .sidebar-hidden .VPContent, .sidebar-hidden .VPLocalNav { --vp-sidebar-width: 0px; }
+  .sidebar-hidden .VPNavBar.has-sidebar { background: var(--vp-nav-bg-color); }
+  .sidebar-hidden .VPDoc.has-aside .content { max-width: 752px; }
+}
+
+/* Keep direct fragment links, including earlier section names, below the toolbar. */
+.vp-doc:has(h1#result, h1#transaction) :is(h2, h3, h4, a)[id] { scroll-margin-top: 112px; }
+/* With only the left sidebar, VPDoc already supplies the page gutters. */
+@media (min-width: 960px) and (max-width: 1279px) {
+  .VPDoc.has-sidebar .content { padding-inline: 0; }
 }
 
 .landing { max-width: 1200px; margin: auto; padding: 0 32px; }

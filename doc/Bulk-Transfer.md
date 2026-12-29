@@ -69,8 +69,9 @@ Iteration and container conversion propagate the exception. See [recovering from
 
 ## Synopsis
 
+In the reference, `call → result` shows a common call and its return type. Expand a summary for the exact declarations. Here `tr` is a transaction handle and `args...` stands for zero or more query parameters.
+
 [Start a transfer](#starting-a-transfer) with the current transaction and a COPY statement.
-The tables list method names. Follow a link for arguments and requirements.
 Both reader and writer report the COPY width with [`columns()`](#starting-a-transfer).
 
 ### Writing with `table_writer`
@@ -86,7 +87,7 @@ Both reader and writer report the COPY width with [`columns()`](#starting-a-tran
 
 | Method | Purpose | Important notes |
 |---|---|---|
-| [`get_row()`](#reading-rows) | Read one text row | `false` at end |
+| [`get_row()`](#reading-the-next-row) | Read one text row | `false` at end |
 | [`row()`](#row-access-and-bounds) | Access the current row | Borrows the buffer |
 | [`begin()`](#iterating-over-rows-and-fields) | Iterate over rows | Fetches the next row |
 | [`iter<T>()`](#typed-copy-iteration) | Convert as you read | Single pass |
@@ -107,6 +108,64 @@ For text COPY, use [`parse_row()`](#accessing-copy-fields-directly) to decode a 
 ## Processing rows
 
 ### Iterating over rows and fields
+
+<details class="custom-block details">
+<summary><code>reader.begin(), reader.end() → table_reader::const_iterator</code></summary>
+
+```c++
+[[nodiscard]] auto begin() & -> const_iterator;
+[[nodiscard]] auto end() noexcept -> const_iterator;
+[[nodiscard]] auto cbegin() &;
+[[nodiscard]] auto cend() noexcept;
+
+// table_reader::const_iterator
+using value_type = table_row;
+using difference_type = std::ptrdiff_t;
+using reference = table_row;
+using pointer = internal::arrow_proxy< table_row >;
+using iterator_concept = std::input_iterator_tag;
+const_iterator() = default;
+[[nodiscard]] auto operator*() const -> reference;
+[[nodiscard]] auto operator->() const -> pointer;
+auto operator++() -> const_iterator&;
+void operator++( int );
+[[nodiscard]] auto operator==(
+   const const_iterator& ) const noexcept -> bool = default;
+```
+
+</details>
+
+<details class="custom-block details">
+<summary><code>row.begin(), row.end() → table_row::const_iterator</code></summary>
+
+```c++
+using value_type = table_field;
+using size_type = std::size_t;
+using difference_type = std::ptrdiff_t;
+using reference = value_type;
+using const_reference = value_type;
+using const_iterator
+   = internal::view_iterator< table_row, value_type >;
+using iterator = const_iterator;
+using const_reverse_iterator
+   = internal::reverse_view_iterator< table_row, value_type >;
+using reverse_iterator = const_reverse_iterator;
+
+[[nodiscard]] auto begin() const noexcept -> const_iterator;
+[[nodiscard]] auto end() const noexcept -> const_iterator;
+[[nodiscard]] auto cbegin() const noexcept;
+[[nodiscard]] auto cend() const noexcept;
+[[nodiscard]] auto rbegin() const noexcept
+   -> const_reverse_iterator;
+[[nodiscard]] auto rend() const noexcept
+   -> const_reverse_iterator;
+[[nodiscard]] auto crbegin() const noexcept;
+[[nodiscard]] auto crend() const noexcept;
+```
+
+</details>
+
+For fields, `cbegin()` and `cend()` return `const_iterator`. The reverse forms return `const_reverse_iterator`. Iterating within the current row does not fetch another row.
 
 You can also iterate over `table_reader` as a C++23 input range. Its public `const_iterator` reads one row at a time.
 Call `begin()` or `cbegin()` on a non-const lvalue reader to fetch the next row. Both `end()` and `cend()` return the end iterator without throwing. Each increment reads another row, and reaching the end completes the transfer.
@@ -143,6 +202,43 @@ The copies still borrow the current COPY buffer. All row and field views and fie
 
 ### Collecting rows
 
+<details class="custom-block details">
+<summary><code>reader.as_container&lt;C&gt;() → C</code></summary>
+
+```c++
+template< typename T >
+   requires internal::result_container< T, table_row >
+[[nodiscard]] auto as_container() -> T;
+```
+
+</details>
+
+<details class="custom-block details">
+<summary><code>reader.vector&lt;T&gt;() → std::vector&lt;T&gt;</code></summary>
+
+```c++
+template< internal::vector_element T, typename... Ts >
+   requires internal::result_container< std::vector< T, Ts... >,
+                                        table_row >
+[[nodiscard]] auto vector() -> std::vector< T, Ts... >;
+```
+
+</details>
+
+<details class="custom-block details">
+<summary><code>reader.map&lt;K, V&gt;() → std::map&lt;K, V&gt;</code></summary>
+
+```c++
+template< internal::container_object K,
+          internal::mapped_element V,
+          typename... Ts >
+   requires internal::result_container< std::map< K, V, Ts... >,
+                                        table_row >
+[[nodiscard]] auto map() -> std::map< K, V, Ts... >;
+```
+
+</details>
+
 Use `reader.as_container<C>()` to collect the remaining rows into a new `C`.
 The shortcuts `vector<T, Ts...>()` and `map<K, V, Ts...>()` return `std::vector<T, Ts...>` and `std::map<K, V, Ts...>` respectively.
 The optional trailing types are the container's remaining template arguments.
@@ -174,6 +270,22 @@ The compiler rejects `reader.vector< std::string_view >()` because advancing the
 Finish using each view from `reader.iter< std::string_view >()` or `row.as< std::string_view >()` before the next read.
 
 ### Typed COPY iteration
+
+<details class="custom-block details">
+<summary><code>reader.iter&lt;T&gt;() → input view of T</code></summary>
+
+```c++
+template< internal::result_type_for< table_row > T >
+[[nodiscard]] auto iter() &;
+template< internal::result_element T,
+          internal::result_element U,
+          internal::result_element... Ts >
+   requires internal::result_type_for< std::tuple< T, U, Ts... >,
+                                       table_row >
+[[nodiscard]] auto iter() &;
+```
+
+</details>
 
 Use `reader.iter<T>()` on a named, non-const blocking reader to convert each row on demand.
 As with [`result::iter()`](Result.md#typed-iteration), `iter<T, U, ...>()` is shorthand for `iter<std::tuple<T, U, ...>>()`.
@@ -228,6 +340,62 @@ Use `reader.vector<std::string>()` to retain the strings or `reader.iter<std::st
 
 ## Starting a transfer
 
+<details class="custom-block details">
+<summary><code>table_writer(tr, statement, args...) → table_writer</code></summary>
+
+```c++
+template< statement_type S, typename... As >
+   requires internal::statement_parameters< As... >
+table_writer( const std::shared_ptr< transaction >& transaction,
+              S&& statement,
+              As&&... as );
+```
+
+</details>
+
+<details class="custom-block details">
+<summary><code>table_reader(tr, statement, args...) → table_reader</code></summary>
+
+```c++
+template< statement_type S, typename... As >
+   requires internal::statement_parameters< As... >
+table_reader( const std::shared_ptr< transaction >& transaction,
+              S&& statement,
+              As&&... as );
+```
+
+</details>
+
+```c++
+// table_reader and table_writer
+[[nodiscard]] auto columns() const noexcept -> std::size_t;
+```
+
+Both objects stay in place for their entire lifetime. See [finishing a transfer](#finishing-a-transfer) for the effects of destruction and [nonblocking COPY](Nonblocking-COPY.md#starting-a-transfer) for the `start()` factories.
+
+<details class="custom-block details">
+<summary>Copy, move and destruction of COPY readers and writers</summary>
+
+```c++
+// table_writer
+~table_writer();
+table_writer( const table_writer& ) = delete;
+table_writer( table_writer&& ) = delete;
+void operator=( const table_writer& ) = delete;
+void operator=( table_writer&& ) = delete;
+```
+
+```c++
+// table_reader
+~table_reader();
+table_reader( const table_reader& ) = delete;
+table_reader( table_reader&& ) = delete;
+void operator=( const table_reader& ) = delete;
+void operator=( table_reader&& ) = delete;
+```
+
+</details>
+
 Construct `table_writer(tr, statement, args...)` for COPY FROM STDIN or `table_reader(tr, statement, args...)` for COPY TO STDOUT.
 Both take `tr` by `const std::shared_ptr<transaction>&` and wait for COPY startup. See [COPY and query parameters](#copy-and-query-parameters) before passing statement arguments.
 
@@ -273,10 +441,19 @@ Finish the transfer before issuing other statements on that connection. Reading 
 
 ### Stopping a reader early
 
+```c++
+void cancel();
+```
+
 If you stop reading early, the reader's destructor drains the remaining rows. This can block until the transfer completes. Read through the end yourself to receive any errors from PostgreSQL.
 If the destructor encounters a server error or an invalid command tag while draining the stream, it suppresses the exception. A [`table_reader.destructor_cleanup_failed` logging callback](Logging.md#failure-and-cleanup-events) can capture it with `std::current_exception()` for later inspection.
 
-To ask PostgreSQL to stop producing rows, call `reader.cancel()` (returns `void`). The reader discards buffered rows and releases the transaction guard. If cancellation reaches the server before COPY finishes, roll back an explicit transaction. Calling `cancel()` again has no effect.
+`reader.cancel()` asks PostgreSQL to stop producing rows and waits for the final response.
+Once cancellation starts, the reader discards buffered rows and releases its transaction guard on return or exception. Calling `cancel()` again has no effect.
+
+* A normal return can mean COPY [finished successfully](#checking-the-final-response) or PostgreSQL reported `query_canceled` (SQLSTATE `57014`). The reader accepts any `57014`, including a server timeout. Check the [transaction status](Session.md#checking-status) and roll back an aborted transaction or savepoint.
+* Other server errors propagate as [SQL exceptions](Error-Handling.md#sql-errors) after the response is consumed.
+* If dispatch or cleanup fails before the response is complete, taoPQ closes the connection and propagates the failure. Native cancellation failures raise `tao::pq::error`. See [timeouts and deadlines](#timeouts-and-deadlines).
 
 ### Timeouts and deadlines
 
@@ -288,6 +465,10 @@ The read that reaches the end of the stream keeps its deadline while consuming t
 Likewise, `writer.commit()` uses one deadline to send the end marker and receive the response.
 
 ### Checking the final response
+
+```c++
+auto commit() -> std::size_t;
+```
 
 On successful completion, both the reader and `writer.commit()` require PostgreSQL's `COPY count` command tag.
 The count must be an unsigned decimal integer that fits in `std::size_t`. `writer.commit()` returns that count as `std::size_t`. The reader validates it without comparing it to the number of rows the application read.
@@ -306,6 +487,17 @@ The destructor skips the drain or abort and reports the failure through `table_r
 ## Writing details
 
 ### Row types and column counts
+
+<details class="custom-block details">
+<summary><code>writer.insert(values...) → void</code></summary>
+
+```c++
+template< typename... As >
+   requires internal::copy_parameters< As... >
+void insert( As&&... as );
+```
+
+</details>
 
 Use `writer.insert(values...)` to write one row from one or more values. It returns `void`. Dynamic `tao::pq::parameter< Max >` objects are unsupported.
 
@@ -327,6 +519,17 @@ If the next chunk would exceed this limit, the writer flushes libpq's output and
 Even a small insertion can therefore wait. The limit excludes protocol overhead, libpq's buffer capacity and the writer's own row buffer.
 
 ### Writing raw data
+
+<details class="custom-block details">
+<summary><code>writer.insert_raw(data) → void</code></summary>
+
+```c++
+template< text_type T >
+void insert_raw( T&& data );
+void insert_raw( binary_view data );
+```
+
+</details>
 
 Use `writer.insert_raw(data)` for data already encoded in the format specified by the COPY command. The text and `binary_view` overloads both return `void`. They send bytes without checking row boundaries or column counts.
 For binary COPY, supply the complete stream, including its header and trailer, in one or more calls. You can forward chunks from a [binary COPY reader](#reading-binary-copy-data) on a separate connection.
@@ -351,6 +554,10 @@ Chunks can span rows or split a field or escape sequence.
 `insert_raw()` borrows the supplied buffer. Keep it alive and unchanged until the call returns, including during callbacks.
 
 ### Aborting COPY and handling errors
+
+```c++
+void abort();
+```
 
 > [!WARNING]
 > After aborting COPY, roll back the enclosing transaction or savepoint before continuing.
@@ -514,7 +721,38 @@ for( const auto row :
 }
 ```
 
+### Reading the next row
+
+```c++
+[[nodiscard]] auto get_row() -> bool;
+[[nodiscard]] auto has_row() const noexcept -> bool;
+[[nodiscard]] auto row() & -> table_row;
+```
+
+`get_row()` can block. It advances the stream and returns `true` for a decoded text row or `false` after the final response.
+`has_row()` checks the current buffer without advancing. `row()` borrows the current row and throws `std::logic_error` if there is none. Finish using the row before advancing, cancelling or destroying the reader.
+See [reader state after an exception](#reader-state-after-an-exception) before resuming a failed read.
+
 ### Row access and bounds
+
+<details class="custom-block details">
+<summary><code>row.at(column), row[column] → table_field</code></summary>
+
+```c++
+[[nodiscard]] auto at( const std::size_t column ) const
+   -> table_field;
+[[nodiscard]] auto operator[](
+   const std::size_t column ) const noexcept -> table_field;
+```
+
+</details>
+
+```c++
+[[nodiscard]] auto columns() const noexcept -> std::size_t;
+[[nodiscard]] auto slice( const std::size_t offset,
+                          const std::size_t in_columns ) const
+   -> table_row;
+```
 
 Call `row()` on a non-const lvalue reader to borrow the current `table_row`.
 Use `row.columns() const noexcept` for its width as a `std::size_t` and `row.slice(offset, count)` for a narrower view.
@@ -534,6 +772,61 @@ Failed access does not advance the reader or change the buffered data.
 
 ### Converting rows and slices
 
+<details class="custom-block details">
+<summary><code>row.as&lt;T&gt;(), row.get&lt;T&gt;(column) → T</code></summary>
+
+```c++
+template< result_type_direct T >
+[[nodiscard]] auto get( const std::size_t column ) const -> T;
+template< result_type_composite T >
+   requires internal::result_type_for< T, table_row >
+[[nodiscard]] auto get( const std::size_t column ) const -> T;
+template< internal::result_type_for< table_row > T >
+[[nodiscard]] auto as() const -> T;
+template< typename T >
+   requires( is_aggregate_result< T >
+             && internal::result_type_for< T, table_row > )
+[[nodiscard]] operator T() const;
+```
+
+</details>
+
+<details class="custom-block details">
+<summary><code>row.optional&lt;T&gt;(), row.optional&lt;T&gt;(column) → std::optional&lt;T&gt;</code></summary>
+
+```c++
+template< internal::optional_result_for< table_row > T >
+[[nodiscard]] auto optional( const std::size_t column ) const;
+template< internal::optional_result_for< table_row > T >
+[[nodiscard]] auto optional() const;
+```
+
+</details>
+
+<details class="custom-block details">
+<summary><code>row.pair&lt;T, U&gt;() → std::pair&lt;T, U&gt;</code></summary>
+
+```c++
+template< internal::result_element T, internal::result_element U >
+   requires internal::result_type_for< std::pair< T, U >,
+                                       table_row >
+[[nodiscard]] auto pair() const;
+```
+
+</details>
+
+<details class="custom-block details">
+<summary><code>row.tuple&lt;Ts...&gt;() → std::tuple&lt;Ts...&gt;</code></summary>
+
+```c++
+template< internal::result_element... Ts >
+   requires internal::result_type_for< std::tuple< Ts... >,
+                                       table_row >
+[[nodiscard]] auto tuple() const;
+```
+
+</details>
+
 Choose a [conversion that supports `table_row`](Result-Type-Conversion.md#checking-conversion-support). A query-only conversion does not suffice.
 
 | Call | Columns converted | Result |
@@ -549,6 +842,51 @@ A `table_row` converts implicitly to a [registered aggregate](Aggregate-Support.
 See [SQL NULL and field text](#sql-null-and-field-text) for optional conversions.
 
 ### SQL NULL and field text
+
+```c++
+// table_row
+[[nodiscard]] auto is_null( const std::size_t column ) const
+   -> bool;
+[[nodiscard]] auto get( const std::size_t column ) const -> const
+   char*;
+```
+
+<details class="custom-block details">
+<summary>table_field accessors and comparison with null</summary>
+
+```c++
+[[nodiscard]] auto index() const noexcept -> std::size_t;
+[[nodiscard]] auto is_null() const -> bool;
+[[nodiscard]] auto size() const -> std::size_t;
+[[nodiscard]] auto view() const -> std::string_view;
+[[nodiscard]] auto get() const -> const char*;
+[[nodiscard]] auto operator==( null_t /*unused*/ ) const;
+```
+
+</details>
+
+<details class="custom-block details">
+<summary><code>field.as&lt;T&gt;() → T</code></summary>
+
+```c++
+template< internal::result_type_for< table_row > T >
+   requires( result_traits_size< T > == 1 )
+[[nodiscard]] auto as() const -> T;
+```
+
+</details>
+
+<details class="custom-block details">
+<summary><code>field.optional&lt;T&gt;() → std::optional&lt;T&gt;</code></summary>
+
+```c++
+template< internal::optional_field_for< table_row > T >
+[[nodiscard]] auto optional() const;
+```
+
+</details>
+
+`field == tao::pq::null` returns the same `bool` as `field.is_null()`.
 
 `field.index() const noexcept` returns the zero-based index within the row or slice as a `std::size_t`.
 Blocking and nonblocking text COPY readers follow the same rules as [ordinary result fields](Result.md#fields).
@@ -620,6 +958,19 @@ An exception escaping a custom polling callback propagates to the caller during 
 Keep the reader [alive throughout each call](Callbacks.md#lifetime-during-calls). The guard does not synchronize threads.
 
 ### Accessing COPY fields directly
+
+<details class="custom-block details">
+<summary>get_raw_data(), parse_row() and fields() on table_reader</summary>
+
+```c++
+[[nodiscard]] auto get_raw_data() & -> std::string_view;
+[[nodiscard]] auto parse_row() -> bool;
+[[nodiscard]] auto fields() const& noexcept
+   -> std::span< const char* const >;
+auto fields() const&& -> std::span< const char* const > = delete;
+```
+
+</details>
 
 The public `table_reader` interface provides three ways to read COPY data.
 

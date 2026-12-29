@@ -8,9 +8,9 @@ The two delivery mechanisms have separate callbacks and saved exceptions. See [c
 | Task | Connection methods | Important notes |
 |---|---|---|
 | Collect diagnostics | [`set_notice_handler()`](#server-notices-and-warnings) | Independent of query success |
-| Receive events | [`set_notification_handler()`](#handling-messages), [`listen()`](#receiving-messages) | Register before subscribing |
+| Receive events | [`set_notification_handler()`](#per-channel-handlers), [`listen()`](#channel-names) | Register before subscribing |
 | Publish an event | [`notify()`](#sending-messages) | Optional payload |
-| Stop listening | [`unlisten()`](#receiving-messages), [`reset_notification_handler()`](#per-channel-handlers) | Remove both subscription and handler |
+| Stop listening | [`unlisten()`](#channel-names), [`reset_notification_handler()`](#per-channel-handlers) | Remove both subscription and handler |
 | Process events | [`dispatch_notifications()`, `read_and_dispatch_notifications()`](#asynchronous-notifications) | Keep the connection alive |
 
 [Receive a notification](#receiving-a-notification) · [Delivery order](#notification-delivery-order) · [Handler exceptions](#ownership-of-saved-notification-exceptions)
@@ -21,8 +21,34 @@ PostgreSQL can send informational messages and warnings even when a command succ
 For example, `DROP TABLE IF EXISTS` can report that it skipped a missing table.
 Use a connection's notice handler to collect these messages independently of query results and `LISTEN`/`NOTIFY` channels.
 
-`set_notice_handler` takes a `std::function<void(const notice&)>` by value. `notice_handler() const noexcept` returns a shared pointer to the const function.
-`reset_notice_handler() noexcept` removes it. `take_notice_exception() noexcept` retrieves and clears the saved `std::exception_ptr`.
+In the reference, `call → result` shows a common call and its return type. Expand a summary for the exact declarations. Here `c` is a connection handle.
+
+<details class="custom-block details">
+<summary><code>c-&gt;set_notice_handler(handler) → void</code></summary>
+
+```c++
+[[nodiscard]] auto notice_handler() const noexcept
+   -> std::shared_ptr<
+      const std::function< void( const pq::notice& ) > >;
+void set_notice_handler(
+   std::function< void( const pq::notice& ) > handler );
+void reset_notice_handler() noexcept;
+[[nodiscard]] auto take_notice_exception() noexcept
+   -> std::exception_ptr;
+```
+
+</details>
+
+The connection owns the installed function. `reset_notice_handler()` removes it. `take_notice_exception()` retrieves and clears the saved exception.
+
+```c++
+struct notice
+{
+   std::string message;
+   std::optional< std::string > sqlstate;
+   sql_diagnostics diagnostics;
+};
+```
 
 Use a connection with no existing notice handler or pending notice exception. This [tested helper](../test/integration/notices.cpp) runs trusted SQL synchronously.
 
@@ -95,6 +121,14 @@ Avoid reentering libpq from native hooks while it is processing input.
 
 ## Notification Framework
 
+```c++
+[[nodiscard]] auto channel() const noexcept -> const char*;
+[[nodiscard]] auto payload() const noexcept -> const char*;
+[[nodiscard]] auto underlying_raw_ptr() noexcept -> PGnotify*;
+[[nodiscard]] auto underlying_raw_ptr() const noexcept
+   -> const PGnotify*;
+```
+
 `notification::channel()` and `payload()` return borrowed `const char*`. `underlying_raw_ptr()` returns a borrowed `PGnotify*` or `const PGnotify*` for a const object.
 These accessors are `noexcept`. Copy the text during delivery if you need it later. The notification object cannot be copied or moved.
 
@@ -149,6 +183,18 @@ Explicit dispatch propagates handler exceptions to the caller.
 
 ### Channel names
 
+<details class="custom-block details">
+<summary><code>c-&gt;listen(channel), c-&gt;unlisten(channel) → void</code></summary>
+
+```c++
+template< text_type C >
+void listen( C&& channel );
+template< text_type C >
+void unlisten( C&& channel );
+```
+
+</details>
+
 Pass the channel name as text without SQL quoting. Names are case sensitive and may include spaces, punctuation, double quotes and non-ASCII characters.
 Use the same spelling for registration, subscription and sending. For example, `"select"` and `"SELECT"` are distinct channels, even though both spell a SQL keyword.
 taoPQ quotes the identifier for `listen()` and `unlisten()`. Pass embedded double quotes as part of the name without doubling them for SQL.
@@ -181,8 +227,21 @@ taoPQ does not query the server limit. On custom PostgreSQL builds, keep names w
 
 ### Sending Messages
 
+<details class="custom-block details">
+<summary><code>c-&gt;notify(channel, payload) → void</code></summary>
+
+```c++
+template< text_type C >
+void notify( C&& channel );
+template< text_type C, text_type P >
+void notify( C&& channel, P&& payload );
+```
+
+</details>
+
 Use `notify(channel)` or `notify(channel, payload)` to publish an event. Both calls take [text arguments](Statement.md#text-arguments) and return `void`.
 Both overloads call `pg_catalog.pg_notify` with the channel and payload as separate query parameters.
+taoPQ sends both as text independently of `parameter_traits<std::string_view>`.
 Omitting the payload sends an empty string, so `notify( channel )` and `notify( channel, "" )` are equivalent.
 Use `""` or `std::string_view{}` for an explicit empty payload. A bare `{}` cannot deduce a text type.
 Invalid text inputs such as payloads with embedded NUL throw `std::invalid_argument` before sending SQL.
@@ -204,6 +263,7 @@ Use `reset_notification_handler(channel)` to release the registration when you n
 ### Handling Messages
 
 A connection owns one optional global handler and one optional handler per channel.
+See the declarations for the [global handler](#global-handler) and [per-channel handlers](#per-channel-handlers).
 Both setters take the handler by value. Passing an lvalue `std::function` copies it. Pass an rvalue to move it into registration.
 Passing an empty function removes the registration, just like calling the corresponding reset method.
 Registration can allocate. If allocation or copying a handler fails, the previous registration remains unchanged.
@@ -226,16 +286,48 @@ Direct invocation propagates exceptions to the caller. Use `handler->target<T>()
 
 ### Global handler
 
+<details class="custom-block details">
+<summary><code>c-&gt;set_notification_handler(handler) → void</code></summary>
+
+```c++
+[[nodiscard]] auto notification_handler() const noexcept
+   -> std::shared_ptr<
+      const std::function< void( const notification& ) > >;
+void set_notification_handler(
+   std::function< void( const notification& ) > handler );
+void reset_notification_handler() noexcept;
+```
+
+</details>
+
 Use `set_notification_handler(handler)` with a `std::function<void(const tao::pq::notification&)>` to receive the full notification.
-`notification_handler() const noexcept` returns a `std::shared_ptr` to the const function. Use `reset_notification_handler() noexcept` to remove it. Both setter and reset return `void`.
+Use `notification_handler()` to get a [snapshot](#handling-messages) and `reset_notification_handler()` to remove the registration.
 
 ### Per Channel Handlers
+
+<details class="custom-block details">
+<summary><code>c-&gt;set_notification_handler(channel, handler) → void</code></summary>
+
+```c++
+template< text_type C >
+[[nodiscard]] auto notification_handler( C&& channel )
+   const noexcept -> std::shared_ptr<
+      const std::function< void( const char* payload ) > >;
+template< text_type C >
+void set_notification_handler(
+   C&& channel,
+   std::function< void( const char* payload ) > handler );
+template< text_type C >
+void reset_notification_handler( C&& channel ) noexcept;
+```
+
+</details>
 
 Channel handlers receive only the payload.
 Registering or resetting a handler alone leaves the PostgreSQL subscription unchanged.
 
 Use `set_notification_handler(channel, handler)` with a [text channel name](#channel-names) and a `std::function<void(const char*)>`.
-`notification_handler(channel) const noexcept` returns a `std::shared_ptr` to the const function. Use `reset_notification_handler(channel) noexcept` to remove it. Both setter and reset return `void`.
+Use `notification_handler(channel)` to get a [snapshot](#handling-messages) and `reset_notification_handler(channel)` to remove the registration.
 
 Register the handler first so it is available if the connection delivers notifications during `listen()`.
 
@@ -334,19 +426,22 @@ After you take the saved exception, the next automatic handler failure can be sa
 
 For pooled connections, retrieve the exception before returning the connection to the pool. [Returning it](Connection-Pool.md#callback-ownership) clears any pending failure.
 
-Explicit calls to `dispatch_notifications()` and `read_and_dispatch_notifications()` propagate handler exceptions immediately and leave any previously saved exception untouched. If the global handler throws during explicit delivery, the channel handler is skipped for that notification.
+```c++
+void dispatch_notifications();
+void read_and_dispatch_notifications();
+```
+
+Both methods invoke callbacks synchronously. Explicit calls to `dispatch_notifications()` and `read_and_dispatch_notifications()` propagate handler exceptions immediately and leave any previously saved exception untouched. If the global handler throws during explicit delivery, the channel handler is skipped for that notification.
 The failed notification has already been removed from the queue. Calling either method again resumes with the next available notification using the current handlers.
 For example, if a handler replaces itself and then throws, the replacement receives the next matching notification. It never receives a replay of the failed one.
 These exception rules also apply when a handler lets a `std::logic_error` from a prohibited operation escape.
 
-```c++
-void tao::pq::connection::dispatch_notifications();
-void tao::pq::connection::read_and_dispatch_notifications();
-```
-
-Both methods invoke callbacks synchronously.
-
 ### Ownership of saved notification exceptions
+
+```c++
+[[nodiscard]] auto take_notification_exception() noexcept
+   -> std::exception_ptr;
+```
 
 During automatic delivery the connection owns the saved exception through a `std::exception_ptr`.
 If that exception owns a `std::shared_ptr` to the connection, the two keep each other alive.

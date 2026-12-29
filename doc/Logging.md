@@ -27,9 +27,17 @@ connection->set_log_handler(
 
 In the configuration, assign `nullptr` to either member to clear just that callback. Copying an operation copies both callbacks, and `flush = {};` clears both. The example installs a const copy, so further edits to `config` leave the installed callbacks unchanged.
 
-[Connection events](#connection-events) · [Query parameters](#logging-query-parameters) · [COPY events](#copy-events) · [Failure and cleanup](#failure-and-cleanup-events)
+[Connection events](#connection-events) · [Waits](#waiting-for-results) · [Native operations](#native-operations) · [Query parameters](#logging-query-parameters) · [COPY events](#copy-events) · [Failure and cleanup](#failure-and-cleanup-events)
 
 ## Installing a logger
+
+```c++
+[[nodiscard]] auto log_handler() const noexcept
+   -> std::shared_ptr< const pq::log >;
+void set_log_handler(
+   std::shared_ptr< const pq::log > log ) noexcept;
+void reset_log_handler() noexcept;
+```
 
 You may change the logger between `send()` and `get_result()` or between calls to a nonblocking attempt's `poll()`.
 
@@ -42,6 +50,31 @@ The [pool initializer](Connection-Pool.md#initializing-new-connections) can chan
 Connections and pools take and return `std::shared_ptr<const tao::pq::log>` by value. Passing an lvalue to `set_log_handler()` shares ownership. Passing `std::move(log)` transfers that pointer's ownership and leaves `log` empty. A pointer returned by `log_handler()` keeps the logger alive even after replacement or reset.
 
 ### Configuring callbacks
+
+<details class="custom-block details">
+<summary>Callback types in <code>log</code></summary>
+
+```c++
+template< typename B, typename A >
+struct operation
+{
+   B before;
+   A result;
+};
+
+template< typename S >
+using connection_callback =
+   typename connection_callback_traits< S >::type;
+
+template< typename S >
+using connection_operation =
+   typename connection_operation_traits< S >::type;
+```
+
+</details>
+
+For `connection_callback<void(Args...)>`, supply a function taking `const connection&` and then `Args...`.
+For `connection_operation<R(Args...)>`, `before` receives those arguments and `result` receives the connection and an `R`. Both callbacks return `void`.
 
 Configure callbacks before installation. You can pass a `std::shared_ptr<tao::pq::log>` directly, but installation shares the object without copying it. Do not edit an installed logger through a retained mutable pointer or reference. To change callbacks, configure a new logger and replace the old one.
 
@@ -85,6 +118,74 @@ For blocking retrieval, `get_result.before` runs before taoPQ waits for input. I
 If you use these callbacks for tracing or counting outstanding operations, handle unfinished work when the enclosing call throws. A logging callback that throws does not interrupt the operation.
 
 ## Connection Events
+
+<details class="custom-block details">
+<summary>Exact callback signatures for <code>log::connection</code></summary>
+
+```c++
+struct connection_t
+{
+   connection_operation< int( const char* name,
+                              const char* statement ) >
+      send_prepare;
+   connection_operation< int( const char* name ) >
+      send_describe_prepared;
+   connection_operation< int( const char* name ) >
+      send_close_prepared;
+   connection_operation< int( const char* statement,
+                              int n_params,
+                              const Oid types[],
+                              const char* const values[],
+                              const int lengths[],
+                              const int formats[] ) >
+      send_query;
+   connection_operation< int( const char* statement,
+                              int n_params,
+                              const char* const values[],
+                              const int lengths[],
+                              const int formats[] ) >
+      send_query_prepared;
+
+   connection_callback< void(
+      bool wait_for_write,
+      std::chrono::steady_clock::time_point end ) >
+      wait;
+
+   operation< connection_callback< void( int socket,
+                                         bool wait_for_write,
+                                         int timeout_ms ) >,
+              connection_callback< void( int socket,
+                                         poll::status status ) > >
+      poll;
+
+   connection_operation< int() > is_busy;
+   connection_operation< int() > consume_input;
+   connection_operation< int() > flush;
+   connection_operation< const PGresult*(
+      std::chrono::steady_clock::time_point end ) >
+      get_result;
+   connection_operation< int() > get_copy_data;
+   connection_operation< int( std::size_t bytes ) > put_copy_data;
+   connection_operation< int( bool abort ) > put_copy_end;
+   connection_operation< int() > cancel;
+   connection_operation< int() > set_single_row_mode;
+   connection_operation< int( int rows ) > set_chunk_mode;
+   connection_operation< int() > enter_pipeline_mode;
+   connection_operation< int() > exit_pipeline_mode;
+   connection_operation< int() > send_flush_request;
+   connection_operation< int() > pipeline_sync;
+
+   connection_callback< void() > timeout;
+   connection_callback< void() > invalidated;
+   connection_callback< void(
+      const pq::notification& notification ) >
+      notification;
+   connection_callback< void( const pq::notice& ) > notice;
+
+} connection;
+```
+
+</details>
 
 All callbacks on `log->connection` return `void` and take a `const tao::pq::connection&` first. The callback tables below list the remaining arguments in order.
 
@@ -239,6 +340,46 @@ The same applies to inserting, committing or aborting recursively during a [COPY
 Catch the exception inside the callback if you need to observe it.
 
 ## Failure and Cleanup Events
+
+<details class="custom-block details">
+<summary>Transaction, pipeline and COPY callback declarations</summary>
+
+```c++
+struct transaction_t
+{
+   using callback_t = std::function< void( const transaction& ) >;
+
+   callback_t destructor_rollback_failed;
+   callback_t commit_rolled_back;
+   callback_t commit_outcome_unknown;
+   callback_t commit_cleanup_failed;
+   callback_t abandoned;
+
+} transaction;
+
+struct pipeline_t
+{
+   std::function< void( const pq::pipeline& ) >
+      destructor_finish_failed;
+
+} pipeline;
+
+struct table_reader_t
+{
+   std::function< void( const pq::table_reader& ) >
+      destructor_cleanup_failed;
+
+} table_reader;
+
+struct table_writer_t
+{
+   std::function< void( const pq::table_writer& ) >
+      destructor_cleanup_failed;
+
+} table_writer;
+```
+
+</details>
 
 Each callback receives a const reference to the object named by its group. For example, `log->pipeline.destructor_finish_failed` receives a `const tao::pq::pipeline&`. Only use the reference during the callback.
 

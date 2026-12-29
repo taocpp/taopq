@@ -95,10 +95,10 @@ def check():
             examples = re.findall(r"^```[^\n]*\n(.*?)^```$", markdown, re.MULTILINE | re.DOTALL)
         elif path == BASE + "index.html":
             readme = (ROOT / "README.md").read_text(encoding="utf-8")
-            marker = "<!-- source: example/tutorial/main.cpp -->"
+            marker = "<!-- source: doc/Installation.md -->"
             examples = re.findall(re.escape(marker) + r"\n```[^\n]*\n(.*?)^```$", readme, re.MULTILINE | re.DOTALL)[:1]
             if not examples:
-                errors.append("Missing README tutorial excerpt")
+                errors.append("Missing README first-query excerpt")
         else:
             continue
         if len(page.blocks) != len(examples):

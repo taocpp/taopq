@@ -53,6 +53,15 @@ Ordinary binding selects the matching specialization automatically.
 
 ## NULL
 
+```c++
+struct null_t final
+{
+   explicit constexpr null_t( int ) {}
+};
+
+inline constexpr null_t null{ 0 };
+```
+
 Use `tao::pq::null` or a disengaged `std::optional< T >` to pass SQL `NULL`.
 An engaged optional passes its contained value, even when that value is empty.
 
@@ -285,6 +294,22 @@ Element conversion and allocation can still throw during serialization.
 
 ### Using a container as a scalar
 
+<details class="custom-block details">
+<summary>Array detection for parameters and results</summary>
+
+```c++
+template< typename T >
+inline constexpr bool is_array = internal::is_array< T >;
+template< typename T >
+inline constexpr bool is_array_parameter
+   = internal::is_array_parameter< T >;
+template< typename T >
+inline constexpr bool is_array_result
+   = internal::is_array_result< T >;
+```
+
+</details>
+
 When taoPQ encounters a container inside an array, it uses the following variable templates from `<tao/pq/is_array.hpp>` to decide whether to descend into another dimension.
 The scalar element type determines the [delimiter](#array-delimiters) and the parameter array OID.
 
@@ -361,6 +386,11 @@ Calling `tao::pq::as_array(data)` explicitly iterates the buffer itself. With `S
 
 ### Explicit array conversion
 
+```c++
+template< internal::array_range R >
+[[nodiscard]] auto as_array( R&& range );
+```
+
 Use `tao::pq::as_array()` to send a finite input range as **one PostgreSQL array**.
 For a supported container such as `std::vector<int>`, pass it directly unless you want to capture its contents now and reuse the encoding.
 Use [`parameter::bind_range()`](Statement.md#binding-a-range) when each element should supply separate SQL parameters.
@@ -408,6 +438,22 @@ If the encoded array exceeds the [parameter length limit](#parameter-lengths), c
 No partial value is returned. Input consumption and other side effects are not undone.
 
 ## Array delimiters
+
+<details class="custom-block details">
+<summary>Default <code>array_delimiter</code> and forwarding specializations</summary>
+
+```c++
+template< typename T >
+inline constexpr char array_delimiter = ',';
+template< typename T >
+inline constexpr char array_delimiter< std::optional< T > >
+   = array_delimiter< std::decay_t< T > >;
+template< typename T >
+inline constexpr char array_delimiter< std::tuple< T > >
+   = array_delimiter< std::decay_t< T > >;
+```
+
+</details>
 
 taoPQ uses `tao::pq::array_delimiter<T>` for the scalar element type `T` when writing and reading arrays, including COPY transfers.
 The default is a comma. PostgreSQL uses a semicolon for `box` because its coordinates contain commas.
@@ -540,7 +586,59 @@ A [registered aggregate](Aggregate-Support.md#registration) supplies parameters 
 Match the SQL positions to the members, as in the [insert and query example](Aggregate-Support.md#example).
 Each built-in [`char[N]` member](Aggregate-Support.md#character-buffers) supplies one text parameter.
 
+taoPQ selects `parameter_traits` for each member independently.
+A specialization for `std::tuple<...>` applies when the tuple is itself a member.
+It cannot change how taoPQ binds separate members with the same types.
+
 ## Checking parameter support
+
+<details class="custom-block details">
+<summary>Definitions of <code>parameter_type</code>, <code>parameter_type_direct</code> and <code>parameter_type_dynamic</code></summary>
+
+```c++
+template< typename T >
+concept parameter_type_direct
+   = ( !internal::character_pointer< std::decay_t< T > >
+       || text_type< T > )
+     && requires {
+           parameter_traits< std::decay_t< T > >(
+              std::declval< T >() );
+           requires std::same_as<
+              decltype( parameter_traits<
+                        std::decay_t< T > >::columns ),
+              const std::size_t >;
+           typename std::integral_constant<
+              std::size_t,
+              parameter_traits< std::decay_t< T > >::columns >;
+           requires(
+              parameter_traits< std::decay_t< T > >::columns
+              > 0 );
+           requires(
+              parameter_traits< std::decay_t< T > >::columns
+              <= PQ_QUERY_PARAM_MAX_LIMIT );
+           requires std::same_as<
+              decltype( parameter_traits<
+                        std::decay_t< T > >::self_contained ),
+              const bool >;
+           typename std::bool_constant< parameter_traits<
+              std::decay_t< T > >::self_contained >;
+           requires internal::has_parameter_columns<
+              parameter_traits< std::decay_t< T > > >(
+              std::make_index_sequence< parameter_traits<
+                 std::decay_t< T > >::columns >() );
+        };
+
+template< typename T >
+concept parameter_type_dynamic
+   = internal::is_parameter< std::remove_cvref_t< T > >
+     && !std::is_volatile_v< std::remove_reference_t< T > >;
+
+template< typename T >
+concept parameter_type
+   = parameter_type_direct< T > || parameter_type_dynamic< T >;
+```
+
+</details>
 
 Use `tao::pq::parameter_type<T>` to check a single argument at compile time. In a forwarding function taking `T&&`, use the deduced `T` without removing references or qualifiers.
 The concept accepts a fixed-width argument (`parameter_type_direct<T>`) or a non-volatile [dynamic parameter list](Statement.md#dynamic-parameters) (`parameter_type_dynamic<T>`).
@@ -640,6 +738,11 @@ For `app::coordinates`, an overload added to `tao::pq` after including the libra
 
 #### Binding a third-party type
 
+```c++
+template< typename >
+struct bind;
+```
+
 Specialize `tao::pq::bind<T>` and provide a static `to_taopq()` callable with `const T&`.
 Suppose a third-party header defines `vendor::product_id` as follows.
 
@@ -719,6 +822,11 @@ If the only constructor takes `T&`, `params.bind( x )` fails to compile and `par
 After binding, the list holds the [captured values](Statement.md#copying-and-combining-lists) even when you used `std::tie()`.
 
 ### `tao::pq::parameter_traits< T >`
+
+```c++
+template< typename >
+struct parameter_traits;
+```
 
 taoPQ generates a traits adapter for each [`to_taopq()` conversion](#to_taopq) or [registered aggregate](#aggregates).
 The adapter can hold references into its own storage, even when `self_contained` is `true`.

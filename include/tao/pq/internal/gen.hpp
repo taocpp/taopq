@@ -12,7 +12,7 @@
 
 namespace tao::pq::internal
 {
-   // Clang 16 and 18 reject the dependent call in query_state with consteval.
+   // Clang 18 rejects the dependent call in query_state with consteval.
    // All callers already require a constant expression.
    [[nodiscard]] constexpr auto column_count( const std::initializer_list< std::size_t > widths ) noexcept -> std::size_t
    {

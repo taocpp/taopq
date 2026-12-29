@@ -31,7 +31,7 @@ Keep the [connection alive](#connection-lifetime) throughout each call and [seri
 
 ## Executing Statements
 
-Use `connection->execute(statement, args...)` for a single statement. Pass [parameter values](Statement.md#positional-parameters) separately from the SQL.
+Use [`connection->execute(statement, args...)`](Statement.md#execute) for a single statement. Pass [parameter values](Statement.md#positional-parameters) separately from the SQL.
 This query binds `"Ada"` to `$1` and prints `Hello, Ada`.
 
 ```c++
@@ -68,7 +68,7 @@ After a successful commit, both rows are visible on this session. If `commit()` 
 
 ## Synopsis
 
-The tables list method names. Follow a link for arguments and overloads.
+In the reference, `call → result` shows a common call and its return type. Expand a summary for the exact declarations. Member calls use `c` for a connection handle.
 
 ### Statements and transactions
 
@@ -85,7 +85,7 @@ The tables list method names. Follow a link for arguments and overloads.
 
 | Method | Purpose | Important notes |
 |---|---|---|
-| [`create()`](#connection-settings) | Open a session | Waits for setup |
+| [`create()`](#opening-a-session) | Open a session | Waits for setup |
 | [`connect_start()`](#nonblocking-connection-establishment) | Start connecting | Poll the attempt |
 | [`created_at()`](#connection-age) | Get the start time | Includes setup |
 | [`close()`](#closing-a-connection) | End the session | Affects all owners |
@@ -100,7 +100,7 @@ The tables list method names. Follow a link for arguments and overloads.
 
 ## Statement and transaction options
 
-The following call forms omit the connection object. See [types and conventions](API.md).
+See [statement execution](Statement.md#execute) for the call signature, parameter constraints and failure rules. The tables below omit the connection object.
 
 ### Reusing a statement
 
@@ -110,11 +110,15 @@ For event loops, use [`prepare_start()`, `describe_start()` or `deallocate_start
 
 ### Creating a "Direct" Transaction
 
+See [`connection::direct()`](Transaction.md#direct-transactions) for the declaration and unread-result rules.
+
 `direct()` returns a `std::shared_ptr<transaction>` without issuing `BEGIN`.
 Statements normally run in autocommit mode. `commit()` and `rollback()` finish the handle. They cannot undo already committed statements.
 See [manual transaction handling](Transaction.md#manual-transaction-handling) if you issue transaction control SQL yourself.
 
 ### Creating a Database Transaction
+
+See [`connection::transaction()`](Transaction.md#creating-transactions) for the overloads and [start failures](Transaction.md#start-failures) for the connection state after an exception.
 
 `transaction()` waits for a [database transaction➚](https://www.postgresql.org/docs/current/tutorial-transactions.html) to start and returns a `std::shared_ptr<transaction>`.
 For [nonblocking transaction control](Transaction.md#nonblocking-transaction-control), `transaction_start()` returns a `transaction_attempt` and accepts the same arguments.
@@ -140,6 +144,18 @@ Use [`retry_transaction(f, options = {})`](Transaction.md#retrying-transactions)
 An optional [retry deadline](Transaction.md#one-deadline-across-attempts) can temporarily shorten the connection deadline for all attempts, including rollback and backoff.
 
 ### Quoting Identifiers
+
+<details class="custom-block details">
+<summary><code>c-&gt;quote_identifier(name, parts...) → std::string</code></summary>
+
+```c++
+template< text_type T, text_type... Ts >
+[[nodiscard]] auto quote_identifier( T&& first,
+                                     Ts&&... rest ) const
+   -> std::string;
+```
+
+</details>
 
 Use `quote_identifier(first, rest...)` on a const or non-const connection for a table, column or other SQL name that is only known at runtime.
 Pass each part of a qualified name separately. Continue to bind [values as parameters](Statement.md#positional-parameters).
@@ -179,8 +195,44 @@ If quoting fails, taoPQ releases all intermediate buffers and leaves the inputs 
 
 ## Connection settings
 
-The static factory `connection::create(info)` waits for setup and returns a `std::shared_ptr<connection>`.
-All three forms of `info` also work with [`connection::create(info, deadline)`](#connection-establishment-with-a-deadline) and [`connection::connect_start(info)`](#nonblocking-connection-establishment).
+### Opening a session
+
+`connection::create()` waits for a new session and returns a shared pointer to it.
+Pass a [connection string](#connection-strings), [structured parameters](#structured-connection-parameters) or a list of entries. Add a [deadline](#connection-establishment-with-a-deadline) to limit the wait.
+
+<details class="custom-block details">
+<summary><code>connection::create(info) → std::shared_ptr&lt;connection&gt;</code></summary>
+
+```c++
+template< text_type T >
+[[nodiscard]] static auto create( T&& connection_info )
+   -> std::shared_ptr< connection >;
+[[nodiscard]] static auto create(
+   const connection_parameters& parameters )
+   -> std::shared_ptr< connection >;
+[[nodiscard]] static auto create(
+   std::initializer_list< connection_parameters::entry > entries )
+   -> std::shared_ptr< connection >;
+template< text_type T >
+[[nodiscard]] static auto create(
+   T&& connection_info,
+   const std::chrono::steady_clock::time_point deadline )
+   -> std::shared_ptr< connection >;
+[[nodiscard]] static auto create(
+   const connection_parameters& parameters,
+   std::chrono::steady_clock::time_point deadline )
+   -> std::shared_ptr< connection >;
+[[nodiscard]] static auto create(
+   std::initializer_list< connection_parameters::entry > entries,
+   std::chrono::steady_clock::time_point deadline )
+   -> std::shared_ptr< connection >;
+```
+
+</details>
+
+Invalid [text arguments](Statement.md#text-arguments) throw `std::invalid_argument` before connecting.
+A failed connection or [encoding check](#checking-the-encoding) throws `tao::pq::connection_error`. Failure releases the new session and returns no handle.
+Use [`connect_start()`](#nonblocking-connection-establishment) to drive establishment yourself.
 
 | Input | Accepted argument |
 |---|---|
@@ -257,6 +309,31 @@ const auto connection =
 
 #### Building a configuration
 
+<details class="custom-block details">
+<summary>connection_parameters construction, add(), empty() and size()</summary>
+
+```c++
+// connection_parameters::entry
+template< text_type K, text_type V >
+entry( K&& keyword, V&& value );
+
+// connection_parameters
+connection_parameters() = default;
+connection_parameters(
+   const std::initializer_list< entry > entries );
+connection_parameters( const connection_parameters& ) = default;
+connection_parameters( connection_parameters&& ) noexcept
+   = default;
+auto operator=( connection_parameters other ) noexcept
+   -> connection_parameters&;
+template< text_type K, text_type V >
+void add( K&& keyword, V&& value );
+[[nodiscard]] auto empty() const noexcept -> bool;
+[[nodiscard]] auto size() const noexcept -> std::size_t;
+```
+
+</details>
+
 Use `connection_parameters()` for an empty configuration or pass a `std::initializer_list<entry>` by value to copy its entries in order.
 
 | Operation | Return | Effect |
@@ -315,6 +392,23 @@ For pooled connections use [checkout with a deadline](Connection-Pool.md#checkou
 
 ### Nonblocking connection establishment
 
+<details class="custom-block details">
+<summary><code>connection::connect_start(info) → connection_attempt</code></summary>
+
+```c++
+template< text_type T >
+[[nodiscard]] static auto connect_start( T&& connection_info )
+   -> connection_attempt;
+[[nodiscard]] static auto connect_start(
+   const connection_parameters& parameters )
+   -> connection_attempt;
+[[nodiscard]] static auto connect_start(
+   std::initializer_list< connection_parameters::entry > entries )
+   -> connection_attempt;
+```
+
+</details>
+
 Use `connection::connect_start()` to drive connection setup from an event loop.
 It accepts the same connection strings, URIs and structured parameters as `create()`, including the same NUL checks and literal treatment of a structured `dbname`.
 It borrows the inputs only for the call. You can change or destroy them as soon as it returns.
@@ -326,6 +420,11 @@ Follow the [readiness and rearming rules](Event-Loop.md#readiness-and-event-trig
 The descriptor is borrowed. Never close it yourself or keep it registered after a polling step or abandonment.
 
 #### Driving an attempt
+
+```c++
+[[nodiscard]] auto interest() const -> socket_interest;
+[[nodiscard]] auto poll() -> std::shared_ptr< connection >;
+```
 
 The [example helpers](../example/attempt.hpp) drive the connection with a five-second deadline.
 They check the clock before each poll and around each blocking socket wait. The final check discards a connection that finished late.
@@ -349,6 +448,21 @@ auto open_connection( const std::string& info )
 
 #### Completion and ownership
 
+<details class="custom-block details">
+<summary>Copy, move and destruction of connection_attempt</summary>
+
+```c++
+connection_attempt( const connection_attempt& ) = delete;
+connection_attempt( connection_attempt&& ) noexcept = default;
+auto operator=( const connection_attempt& )
+   -> connection_attempt& = delete;
+auto operator=( connection_attempt&& ) noexcept
+   -> connection_attempt& = default;
+~connection_attempt() = default;
+```
+
+</details>
+
 On success, `poll()` returns a fully initialized connection after the same UTF-8 checks as `create()`.
 Connection failures throw `tao::pq::connection_error` either immediately from `connect_start()` or later from `poll()`.
 If libpq has no valid socket, `interest()` throws `tao::pq::connection_error`.
@@ -365,6 +479,21 @@ A deadline cannot interrupt blocking work inside libpq. For a pooled connection,
 
 ## Connection lifetime
 
+Copy a `std::shared_ptr<connection>` to share a session. The connection object is neither copyable nor movable. A shared owner keeps the object alive even after [`close()`](#closing-a-connection).
+
+<details class="custom-block details">
+<summary>Copy, move and destruction of connection</summary>
+
+```c++
+~connection() = default;
+connection( const connection& ) = delete;
+connection( connection&& ) = delete;
+void operator=( const connection& ) = delete;
+void operator=( connection&& ) = delete;
+```
+
+</details>
+
 The connection is final, noncopyable and nonmovable. Copy its `std::shared_ptr` to share ownership.
 Keep the connection alive [throughout each call](Callbacks.md#lifetime-during-calls), including callbacks. An active transaction retains its connection.
 Releasing the last owner closes a standalone connection or [returns a checkout](Connection-Pool.md#ownership-and-return).
@@ -372,7 +501,7 @@ Releasing the last owner closes a standalone connection or [returns a checkout](
 ### Connection age
 
 ```c++
-auto tao::pq::connection::created_at() const noexcept
+[[nodiscard]] auto created_at() const noexcept
    -> std::chrono::steady_clock::time_point;
 ```
 
@@ -388,7 +517,7 @@ See [custom pool validation](Connection-Pool.md#custom-validation) for a connect
 > Results already returned remain usable.
 
 ```c++
-void tao::pq::connection::close();
+void close();
 ```
 
 Call `close()` to abandon the session immediately. It releases the native connection without draining responses, waiting for rollback or dispatching a cancellation request.
@@ -403,7 +532,7 @@ An autocommit statement may already have taken effect. See [Recovery](Error-Hand
 ### Discard on return
 
 ```c++
-void tao::pq::connection::discard_on_return() noexcept;
+void discard_on_return() noexcept;
 ```
 
 Call this method on a borrowed connection to [prevent its reuse](Connection-Pool.md#discard-on-return).
@@ -433,6 +562,14 @@ For concurrent commands use separate connections, as required by [libpq](https:/
 
 ## Timeouts
 
+```c++
+[[nodiscard]] auto timeout() const noexcept
+   -> std::optional< std::chrono::milliseconds >;
+void set_timeout(
+   const std::chrono::milliseconds timeout ) noexcept;
+void reset_timeout() noexcept;
+```
+
 By default, taoPQ waits indefinitely for socket readiness. Use `set_timeout()` to limit waits per operation and `set_deadline()` to share an absolute limit across synchronous operations.
 
 ```c++
@@ -455,6 +592,14 @@ See [Timeouts and deadlines](Timeouts.md) for how to combine client waits with P
 To configure polling on an open connection, call [`set_poll_callback()`](Callbacks.md#customizable-poll-callback).
 
 ### Sharing a deadline
+
+```c++
+[[nodiscard]] auto deadline() const noexcept
+   -> std::optional< std::chrono::steady_clock::time_point >;
+void set_deadline( const std::chrono::steady_clock::time_point
+                      deadline ) noexcept;
+void reset_deadline() noexcept;
+```
 
 The absolute deadline persists across statements and transaction boundaries, even after expiry.
 Here `time_point` means `std::chrono::steady_clock::time_point`.
