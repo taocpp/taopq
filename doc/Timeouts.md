@@ -14,7 +14,9 @@ using namespace std::chrono_literals;
 connection->set_timeout( 5s );
 {
    const auto tr = connection->transaction();
-   tr->execute( "SET LOCAL statement_timeout = '2s'" );
+   tr->execute(
+      "SELECT set_config('statement_timeout', $1, true)",
+      "2s" );
    tr->execute( "SELECT 1" );
    tr->commit();
 }

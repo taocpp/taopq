@@ -73,6 +73,7 @@ For reuse, keep the SQL string or prepared identifier. Convert other string-like
 
 The `tao::pq::text_type` concept is available from `<tao/pq/text_type.hpp>` and `<tao/pq.hpp>`.
 It constrains [connection strings](Connection.md#creating-a-connection), [pool connection strings](Connection-Pool.md#creating-connection-pools), [large object filenames](Large-Object.md#importing-a-large-object), prepared statement names, the SQL arguments of `prepare()` and `prepare_start()`, column names, [notification channel names and payloads](Notifications.md#channel-names) and each argument of `connection::password()`.
+Each text argument in these calls is a forwarding reference (`T&&`). The compiler deduces each type independently, preserving array bounds and element constness.
 Pass the original string, view, pointer or array directly. For types that only convert implicitly to text, supply an explicit `std::string` or `std::string_view`.
 Both prepared identifier types satisfy `statement_type`. Neither satisfies `text_type`.
 Bound [character array parameters](Parameter-Type-Conversion.md#zero-bytes-in-text) use the same array checks. A null character pointer used as a parameter binds SQL NULL.
@@ -325,7 +326,7 @@ Self-assignment and zero-argument `bind()` and `bind_placeholders()` do nothing.
 
 ### Binding a range
 
-Use `params.bind_range(range)` to bind each element of an input range separately. It returns `void`.
+Use `params.bind_range(range)` to bind each element of an input range separately. It takes the range by forwarding reference (`R&&`) and returns `void`.
 Each position needs a [direct binding](Parameter-Type-Conversion.md#checking-parameter-support). Proxy elements can also convert to a bindable value type as described below.
 
 `bind_range()` appends the elements in iteration order. Each element expands exactly as a separate argument to `bind()`, with the same [argument access rules](Parameter-Type-Conversion.md#argument-access-during-dynamic-binding).

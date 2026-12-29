@@ -378,7 +378,7 @@ const auto values = rows.as< std::vector< int > >();  // 2, 4
 
 Declared in `<tao/pq/parameter_traits_array.hpp>` and included by `<tao/pq.hpp>`.
 
-`as_array(range)` accepts an input range of array-serializable elements. Keep its `[[nodiscard]]` return value for binding.
+`as_array(range)` takes an input range by forwarding reference (`R&&`). Its elements must be array-serializable. Keep its `[[nodiscard]]` return value for binding.
 
 The function traverses the range once in iteration order and encodes each element before advancing.
 Keep the range valid during traversal and any borrowed element data valid until that element is encoded.

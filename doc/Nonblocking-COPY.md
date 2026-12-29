@@ -141,6 +141,11 @@ Keep reading through the final response so that late server errors propagate. Di
 
 ## Writing without waiting
 
+Use the [temporary `users` table](Bulk-Transfer.md#writing-rows) and a current transaction `tr` on the same connection.
+Here `users` is a range of records with a text `name` and an integer `age`.
+On success, `*count` is the number of rows written by this transfer, including zero for an empty range.
+Commit the enclosing database transaction separately to keep the rows.
+
 ```c++
 check_deadline( deadline );
 auto writer = tao::pq::table_writer::start(

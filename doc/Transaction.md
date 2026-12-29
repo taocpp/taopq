@@ -5,6 +5,10 @@
 Use a transaction to run several statements together on one connection.
 Include `<tao/pq.hpp>`, `<iostream>` and `<string>`. Start with an [idle connection](Connection.md#creating-a-connection) named `connection`.
 
+> [!WARNING]
+> If `commit()` throws, PostgreSQL may already have committed the changes.
+> Check the [transaction outcome](Error-Handling.md#transaction-outcomes) before repeating a write.
+
 ```c++
 const auto tr = connection->transaction();
 tr->execute( "SET LOCAL TIME ZONE 'UTC'" );
@@ -16,10 +20,6 @@ std::cout << zone.as< std::string >() << '\n';
 
 This prints `UTC`. The local setting expires when the [database transaction](https://www.postgresql.org/docs/current/tutorial-transactions.html) ends.
 Use [`rollback()`](#aborting-a-transaction) to discard uncommitted changes. For autocommit, use [`direct()`](#direct-transactions).
-
-> [!WARNING]
-> If `commit()` throws, PostgreSQL may already have committed the changes.
-> Check the [transaction outcome](Error-Handling.md#transaction-outcomes) before repeating a write.
 
 [Start a transaction](#creating-transactions) · [Use a savepoint](#creating-a-child-transaction) · [Retry a transaction](#retrying-transactions) · [Synopsis](#synopsis)
 
@@ -51,8 +51,10 @@ Both `transaction` and `pipeline` inherit these operations from [`transaction_ba
 | [`try_get_result()`](#nonblocking-result-retrieval) | Check buffered input | `std::nullopt` while pending |
 | [`set_single_row_mode()`](#streaming-query-results) | Read one row at a time | Select before reading |
 | [`set_chunk_mode()`](#streaming-query-results) | Read batches | Positive size required |
-| [`consume_pipeline_sync()`](#opening-a-pipeline) | Wait for a sync marker | Use `consume_sync()` on a pipeline |
 | [`connection()`](#accessing-the-connection) | Copy the shared owner | Empty after finish |
+
+To [consume a synchronization marker](Pipeline.md#consuming-synchronization-markers), use `tr->consume_pipeline_sync()` in manual pipeline mode or `pipeline->consume_sync()` on a managed pipeline.
+Both return `void` and wait for the next due marker.
 
 ## Creating Transactions
 

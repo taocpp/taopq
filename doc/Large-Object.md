@@ -222,7 +222,7 @@ Call `write()` to [send bytes➚](https://www.postgresql.org/docs/current/lo-int
 With a pointer and a size, `write()` writes exactly `size` bytes, including any NULs.
 The pointer template accepts non-volatile object types of size one, such as `unsigned char`.
 
-With one argument, the type determines the length.
+The one-argument template takes a forwarding reference (`T&&`). The buffer type determines the length.
 
 * A `char*` or `const char*` must point to a NUL-terminated string. Writing stops before the first NUL. A null C string throws `std::invalid_argument`.
 * A built-in `char` array must contain a terminator within its bounds. A mutable array may have unused capacity after the first NUL. A const array, including a string literal, must have its only NUL at the end. Violations throw `std::invalid_argument`.
@@ -257,7 +257,7 @@ Call `read()` to [fetch bytes➚](https://www.postgresql.org/docs/current/lo-int
 | `read(nullptr, size)` | `std::nullptr_t`, [zero count only](#buffer-lifetimes-and-empty-transfers) | `std::size_t` zero |
 | `read(buffer)` | `std::span<std::byte>` or a writable borrowed range | `std::size_t` byte count |
 
-The pointer overloads read up to `size` bytes. The range overloads use the current size of a contiguous, sized buffer.
+The pointer overloads read up to `size` bytes. The span overload takes its span by value. The range template takes a forwarding reference (`R&&`). Both use the current size of a contiguous, sized buffer.
 Both accept writable elements of type `std::byte`, `char`, `signed char`, `unsigned char` or `char8_t`. Const or volatile elements, `bool`, enums other than `std::byte` and arbitrary one-byte structs are excluded.
 Pass an lvalue such as a built-in array, `std::array`, `std::string`, `std::vector<unsigned char>` or `tao::pq::binary`. Temporary borrowed ranges such as writable subspans also work. Temporary owning containers are rejected.
 

@@ -58,8 +58,9 @@ It creates a temporary table and stores two names in the same transaction.
 ```c++
 const auto tr = connection->transaction();
 tr->execute( "CREATE TEMP TABLE readers (name text)" );
-tr->execute( "INSERT INTO readers VALUES ($1), ($2)",
-             "Ada", "Grace" );
+tr->execute(
+   "INSERT INTO readers (name) VALUES ($1), ($2)",
+   "Ada", "Grace" );
 tr->commit();
 ```
 
@@ -92,7 +93,7 @@ The tables list method names. Follow a link for arguments and overloads.
 
 ### Status and session controls
 
-- **Waits and cancellation** · [`set_timeout(duration)`, `set_deadline(deadline)`](#timeouts) · [Poll callbacks](Callbacks.md#customizable-poll-callback) · [`make_cancel_handle()`](Cancellation.md) returns a `cancel_handle` for another thread or an event loop.
+- **Waits and cancellation** · [`set_timeout(duration)`](#timeouts), [`set_deadline(limit)`](#sharing-a-deadline) · [Poll callbacks](Callbacks.md#customizable-poll-callback) · [`make_cancel_handle()`](Cancellation.md) returns a `cancel_handle` for another thread or an event loop.
 - **Notifications and logging** · [`listen(channel)`, `notify(channel, payload)`, `unlisten(channel)`](Notifications.md#notification-framework) · [`set_log_handler(log)`](Logging.md)
 - **Session state** · [`status()`, `is_open()`, `is_idle()`, `is_busy()`, `transaction_status()`, `pipeline_status()`](Session.md#checking-status). Check state before using [pipelines](Pipeline.md) or [manual I/O](Event-Loop.md#driving-a-query).
 - **Native access** · [`underlying_raw_ptr()`](Session.md#underlying-connection-pointer)
@@ -256,11 +257,24 @@ const auto connection =
 
 #### Building a configuration
 
-* Keywords and values follow the [text argument rules](Statement.md#text-arguments). Use text even for numbers. Each entry copies both arguments, including rvalue strings. A view contributes exactly its supplied range.
-* An empty keyword or invalid text throws `std::invalid_argument`. Validation messages omit the supplied text. If `add()` throws, all previous entries remain unchanged.
-* `add()` appends a pair. `size()` counts every pair, including duplicates and empty values. `empty()` tests whether there are any pairs.
+Use `connection_parameters()` for an empty configuration or pass a `std::initializer_list<entry>` by value to copy its entries in order.
 
-Configurations can be copied and moved. Copies are independent. If copy assignment fails, the destination keeps its original settings.
+| Operation | Return | Effect |
+|---|---|---|
+| `entry(keyword, value)` | Constructor | Build one keyword and value pair |
+| `add(keyword, value)` | `void` | Append one entry |
+| `empty() const noexcept` | `bool` | Test whether there are no entries |
+| `size() const noexcept` | `std::size_t` | Count all entries, including duplicates and empty values |
+
+Both `entry` and `add()` take independently deduced forwarding references (`K&&` and `V&&`) constrained by [`text_type`](Statement.md#text-arguments).
+Use text even for numbers. Entries copy both arguments, including rvalue strings. A view contributes exactly its supplied range.
+An empty keyword or invalid text throws `std::invalid_argument`. Validation messages omit the supplied text.
+If `add()` throws, all previous entries remain unchanged.
+
+Copies are independent. Move construction is `noexcept`.
+Assignment takes a `connection_parameters` by value and returns `connection_parameters&`.
+The assignment operator is `noexcept`, but copying its argument can throw before the call. In that case the destination keeps its original settings.
+
 `connection::create()` borrows the configuration for the call. After it returns, you may change or destroy the configuration.
 A [connection pool](Connection-Pool.md#creating-connection-pools) stores its own copy.
 
@@ -427,17 +441,32 @@ connection->execute( "SELECT 1" );
 connection->reset_timeout();
 ```
 
-Both `connection::timeout()` and `connection_pool::timeout()` return a copy of the relative timeout in milliseconds, or `std::nullopt` when unset.
+Here `milliseconds` means `std::chrono::milliseconds`.
+
+| Connection method | Return | Effect |
+|---|---|---|
+| `set_timeout(duration)` | `void` | Copy a `milliseconds` duration |
+| `timeout() const` | `std::optional<milliseconds>` | Return the duration or `std::nullopt` if unset |
+| `reset_timeout()` | `void` | Clear only the relative limit |
+
+All three methods are `noexcept`. The [pool equivalents](Connection-Pool.md#operation-timeout) configure future checkouts.
 See [Timeouts and deadlines](Timeouts.md) for how to combine client waits with PostgreSQL statement and lock timeouts.
 
 To configure polling on an open connection, call [`set_poll_callback()`](Callbacks.md#customizable-poll-callback).
 
 ### Sharing a deadline
 
-`set_deadline()` copies a `std::chrono::steady_clock::time_point`. The setting persists across statements and transaction boundaries, even after expiry.
-`deadline()` returns a copy of the configured limit or `std::nullopt` by default. It excludes the relative timeout.
-`reset_deadline()` clears only the absolute limit. `reset_timeout()` clears only the relative limit. These accessors and setters never throw.
-During [timed pool initialization](Connection-Pool.md#checkout-with-a-deadline) and [timed retries](Transaction.md#one-deadline-across-attempts), the shared deadline limits what a callback can set or reset.
+The absolute deadline persists across statements and transaction boundaries, even after expiry.
+Here `time_point` means `std::chrono::steady_clock::time_point`.
+
+| Connection method | Return | Effect |
+|---|---|---|
+| `set_deadline(limit)` | `void` | Copy a `time_point` |
+| `deadline() const` | `std::optional<time_point>` | Return the absolute limit or `std::nullopt` if unset |
+| `reset_deadline()` | `void` | Clear the absolute limit, subject to any shared deadline |
+
+All three methods are `noexcept`. They leave the relative timeout unchanged.
+During [timed pool initialization](Connection-Pool.md#checkout-with-a-deadline) and [timed retries](Transaction.md#one-deadline-across-attempts), `set_deadline()` cannot extend the shared deadline and `reset_deadline()` restores it.
 
 ### Which limit applies
 

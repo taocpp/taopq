@@ -34,14 +34,15 @@ For writes, establish the [transaction outcome](Error-Handling.md#transaction-ou
 
 ## Operations
 
-A managed `pipeline` shares the [`transaction_base` operations](Transaction.md#synopsis) and adds four `void` operations.
+A managed `pipeline` shares [query operations](Transaction.md#operations-shared-with-pipelines) with transactions.
+It exposes the following four `void` operations. Use `consume_sync()` on a pipeline. The inherited name `consume_pipeline_sync()` is private there.
 
 | Managed operation | Manual equivalent | Effect |
 |---|---|---|
 | [`sync()`](#consuming-synchronization-markers) | `connection::pipeline_sync()` | Submit a synchronization point. Consume the marker separately. |
 | [`send_flush_request()`](#pipeline-flush-requests) | `connection::send_flush_request()` | Ask the server for buffered responses without ending the group. |
 | [`consume_sync()`](#consuming-synchronization-markers) | `transaction_base::consume_pipeline_sync()` | Wait for and consume the next due marker. |
-| [`finish()`](#pipeline-ownership) | `connection::exit_pipeline_mode()` | Leave after all commands and markers have been consumed. Restore the parent. |
+| [`finish()`](#finishing-a-pipeline) | `connection::exit_pipeline_mode()` | Leave after all commands and markers have been consumed. Restore the parent. |
 
 For a nonblocking loop, use [`try_get_result()`](Transaction.md#nonblocking-result-retrieval) for both commands and markers and [drive client output](Event-Loop.md#driving-a-query).
 
@@ -115,6 +116,8 @@ An implicit transaction can fail at synchronization even if every statement retu
 For example, a deferred unique constraint can cause `consume_sync()` or `get_result()` to throw `tao::pq::unique_violation` after the last statement result.
 **The synchronization marker remains pending.** Call `consume_sync()` again or read the marker with `get_result()` before processing the next group.
 The same rule applies to `consume_pipeline_sync()` when managing pipeline mode manually.
+
+### Finishing a pipeline
 
 If results or markers are pending, `finish()` or manual `exit_pipeline_mode()` throws `std::logic_error` and leaves the pipeline active. Consume the remaining results and synchronization points, then retry. Once `finish()` succeeds, further calls to it have no effect.
 

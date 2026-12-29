@@ -26,7 +26,7 @@ See [reference conventions](#reading-the-reference) for notation, constraints an
 | Purpose | Public names |
 |---|---|
 | Open a session | [`connection::create`](Connection.md#connection-settings) · [`connect_start`](Connection.md#nonblocking-connection-establishment) |
-| Build settings | [`connection_parameters`, `entry`, `add`, `empty`, `size`](Connection.md#structured-connection-parameters) |
+| Build settings | [`connection_parameters`](Connection.md#structured-connection-parameters) · [`entry`, `add`, `empty`, `size`](Connection.md#building-a-configuration) |
 | Run SQL | [`execute`](Connection.md#executing-statements) · [`quote_identifier`](Connection.md#quoting-identifiers) |
 | Check age | [`created_at`](Connection.md#connection-age) |
 | End or retire a session | [`close`](Connection.md#closing-a-connection) · [`discard_on_return`](Connection.md#discard-on-return) |
@@ -118,7 +118,8 @@ See [reference conventions](#reading-the-reference) for notation, constraints an
 | Share ownership | [`shared_from_this`](Transaction.md#shared-ownership) · [`connection`](Transaction.md#accessing-the-connection) |
 | Submit and read | [`transaction_base::send`, `get_result`](Transaction.md#sending-and-receiving-separately) · [`try_get_result`](Transaction.md#nonblocking-result-retrieval) |
 | Stream rows | [`set_single_row_mode`, `set_chunk_mode`](Transaction.md#streaming-query-results) |
-| Queue commands | [`pipeline`](Transaction.md#opening-a-pipeline) · [`sync`, `send_flush_request`, `consume_sync`, `finish`](Pipeline.md) |
+| Manage a pipeline | [`pipeline`](Pipeline.md#pipeline-ownership) · [`finish`](Pipeline.md#finishing-a-pipeline) |
+| Synchronize commands | [`sync`, `consume_sync`](Pipeline.md#consuming-synchronization-markers) · [`send_flush_request`](Pipeline.md#pipeline-flush-requests) |
 | Control pipeline mode | [`enter_pipeline_mode`, `exit_pipeline_mode`](Pipeline.md#pipeline-ownership) · [`pipeline_sync`, `consume_pipeline_sync`](Pipeline.md#consuming-synchronization-markers) |
 
 ## Results and conversion
@@ -205,6 +206,7 @@ See [reference conventions](#reading-the-reference) for notation, constraints an
 | Write rows | [`insert`](Bulk-Transfer.md#row-types-and-column-counts) · [`insert_raw`](Bulk-Transfer.md#writing-raw-data) |
 | Finish writing | [`commit`](Bulk-Transfer.md#checking-the-final-response) · [`abort`](Bulk-Transfer.md#aborting-copy-and-handling-errors) |
 | Read rows | [`get_row`](Bulk-Transfer.md#reading-rows) · [`row`](Bulk-Transfer.md#row-access-and-bounds) · [`iter`](Bulk-Transfer.md#typed-copy-iteration) · [`cancel`](Bulk-Transfer.md#stopping-a-reader-early) |
+| Collect remaining rows | [`as_container`, `vector`, `map`](Bulk-Transfer.md#collecting-rows) |
 | Decode a line | [`get_raw_data`, `parse_row`, `has_row`, `fields`](Bulk-Transfer.md#accessing-copy-fields-directly) |
 | Select fields | [`table_row`, `table_field`, slicing and bounds](Bulk-Transfer.md#row-access-and-bounds) · [nullable field access](Bulk-Transfer.md#sql-null-and-field-text) |
 | Convert rows | [`as`, `get`, `optional`, `pair`, `tuple`](Bulk-Transfer.md#converting-rows-and-slices) |
@@ -227,7 +229,7 @@ See [reference conventions](#reading-the-reference) for notation, constraints an
 |---|---|
 | Manage objects | [`large_object`](Large-Object.md#synopsis) · [`create`](Large-Object.md#creating-a-large-object) · [`remove`](Large-Object.md#removing-a-large-object) |
 | Transfer files | [`import_file`](Large-Object.md#importing-a-large-object) · [`export_file`](Large-Object.md#exporting-a-large-object) |
-| Check and close | [`is_open`](Large-Object.md#synopsis) · [`close`](Large-Object.md#closing-a-large-object) |
+| Check and close | [`is_open`, `close`](Large-Object.md#closing-a-large-object) |
 | Transfer bytes | [`write`](Large-Object.md#writing-data-to-a-large-object) · [`read`](Large-Object.md#reading-data-from-a-large-object) · [`resize`](Large-Object.md#truncating-a-large-object) |
 | Position the cursor | [`seek`](Large-Object.md#seeking-in-a-large-object) · [`tell`](Large-Object.md#obtaining-the-seek-position-of-a-large-object) |
 
@@ -240,7 +242,7 @@ See [reference conventions](#reading-the-reference) for notation, constraints an
 | Purpose | Public names |
 |---|---|
 | Limit waits | [`timeout`, `set_timeout`, `reset_timeout`](Connection.md#timeouts) |
-| Share a deadline | [`deadline`, `set_deadline`, `reset_deadline`](Connection.md#timeouts) |
+| Share a deadline | [`deadline`, `set_deadline`, `reset_deadline`](Connection.md#sharing-a-deadline) |
 | Drive a query | [`socket`, `try_flush`, `consume_input`](Event-Loop.md#driving-a-query) |
 | Poll an attempt | [`socket_interest`, `interest`, `poll`](Event-Loop.md#polling-an-attempt) |
 | Choose a poller | [`poll::callback`, `poll::status`](Callbacks.md#customizable-poll-callback) |

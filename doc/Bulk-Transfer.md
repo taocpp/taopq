@@ -78,7 +78,7 @@ Both reader and writer report the COPY width with [`columns()`](#starting-a-tran
 | Method | Purpose | Important notes |
 |---|---|---|
 | [`insert()`](#row-types-and-column-counts) | Write one text row | Checks the column count |
-| [`commit()`](#checking-the-final-response) | Finish COPY | Returns the server's row count |
+| [`commit()`](#checking-the-final-response) | Finish COPY | Returns the row count as `std::size_t` |
 | [`abort()`](#aborting-copy-and-handling-errors) | Discard the transfer | Waits for the response |
 | [`insert_raw()`](#writing-raw-data) | Send encoded bytes | No row checks |
 
@@ -290,7 +290,7 @@ Likewise, `writer.commit()` uses one deadline to send the end marker and receive
 ### Checking the final response
 
 On successful completion, both the reader and `writer.commit()` require PostgreSQL's `COPY count` command tag.
-The count must be an unsigned decimal integer that fits in `std::size_t`. The writer returns the count. The reader validates it without comparing it to the number of rows the application read.
+The count must be an unsigned decimal integer that fits in `std::size_t`. `writer.commit()` returns that count as `std::size_t`. The reader validates it without comparing it to the number of rows the application read.
 An unrelated tag or an invalid count throws `tao::pq::result_error` on the read that reaches the end of the stream or on `commit()`.
 The same check applies to `reader.cancel()` if PostgreSQL completed COPY successfully before cancellation took effect.
 Validation takes place after consuming the complete response, so a tag error alone leaves the connection usable.
