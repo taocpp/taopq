@@ -95,7 +95,7 @@ namespace tao::pq
       class prepared_operation final
       {
          exclusive_operation m_access;
-         std::shared_ptr< transaction_base > m_transaction;
+         std::shared_ptr< transaction > m_transaction;
          native_result m_result;
          bool m_write = true;
 
@@ -132,7 +132,7 @@ namespace tao::pq
 
       public:
          explicit prepared_operation( const std::shared_ptr< connection >& c )
-            : m_transaction( c->m_current_transaction ? c->m_current_transaction->shared_from_this() : nullptr )
+            : m_transaction( c->m_current_query ? c->m_current_query->retain_transaction() : nullptr )
          {
             m_access.acquire( c );
          }

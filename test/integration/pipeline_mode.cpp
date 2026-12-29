@@ -17,7 +17,6 @@ namespace
    template< typename T >
    concept has_manual_sync = requires( T& tr ) { tr.consume_pipeline_sync(); };
 
-   static_assert( has_manual_sync< tao::pq::transaction_base > );
    static_assert( has_manual_sync< tao::pq::transaction > );
    static_assert( !has_manual_sync< tao::pq::pipeline > );
 

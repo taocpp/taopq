@@ -7,18 +7,19 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
 #include <tao/pq/access_mode.hpp>
+#include <tao/pq/internal/query_state.hpp>
 #include <tao/pq/internal/statement.hpp>
 #include <tao/pq/isolation_level.hpp>
 #include <tao/pq/parameter.hpp>
 #include <tao/pq/result.hpp>
 #include <tao/pq/statement_type.hpp>
 #include <tao/pq/transaction_attempt.hpp>
-#include <tao/pq/transaction_base.hpp>
 #include <tao/pq/transaction_status.hpp>
 
 namespace tao::pq
@@ -26,10 +27,12 @@ namespace tao::pq
    class pipeline;
 
    class transaction final
-      : public transaction_base
+      : public std::enable_shared_from_this< transaction >,
+        private internal::query_state
    {
    private:
       friend class connection;
+      friend class pipeline;
       friend class internal::transaction_operation;
       friend class connection_pool;
       friend class large_object;
@@ -93,18 +96,55 @@ namespace tao::pq
          if( in_pipeline() ) {
             throw std::logic_error( "cannot execute a synchronous statement in pipeline mode" );
          }
-         transaction_base::send_impl( &end, statement, std::forward< As >( as )... );
+         send_impl( &end, statement, std::forward< As >( as )... );
          return get_execute_result( end );
       }
 
    public:
       transaction( private_key, const std::shared_ptr< pq::connection >& c, kind type, std::shared_ptr< transaction > previous, std::unique_ptr< savepoint_commands > savepoint ) noexcept;
-      ~transaction() override;
+      ~transaction();
 
       transaction( const transaction& ) = delete;
       transaction( transaction&& ) = delete;
       void operator=( const transaction& ) = delete;
       void operator=( transaction&& ) = delete;
+
+      [[nodiscard]] auto connection() const noexcept -> std::shared_ptr< pq::connection >
+      {
+         return internal::query_state::connection();
+      }
+
+      template< statement_type S, typename... As >
+         requires internal::statement_parameters< As... >
+      void send( S&& statement, As&&... as )
+      {
+         internal::query_state::send( std::forward< S >( statement ), std::forward< As >( as )... );
+      }
+
+      void set_single_row_mode()
+      {
+         internal::query_state::set_single_row_mode();
+      }
+
+      void set_chunk_mode( const int rows )
+      {
+         internal::query_state::set_chunk_mode( rows );
+      }
+
+      [[nodiscard]] auto get_result() -> result
+      {
+         return internal::query_state::get_result();
+      }
+
+      [[nodiscard]] auto try_get_result() -> std::optional< result >
+      {
+         return internal::query_state::try_get_result();
+      }
+
+      void consume_pipeline_sync()
+      {
+         internal::query_state::consume_pipeline_sync();
+      }
 
       [[nodiscard]] auto subtransaction() -> std::shared_ptr< transaction >;
       [[nodiscard]] auto pipeline() -> std::shared_ptr< pq::pipeline >;

@@ -38,6 +38,7 @@
 #include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/internal/nonblocking_guard.hpp>
 #include <tao/pq/internal/poll.hpp>
+#include <tao/pq/internal/query_state.hpp>
 #include <tao/pq/internal/statement.hpp>
 #include <tao/pq/isolation_level.hpp>
 #include <tao/pq/log.hpp>
@@ -53,7 +54,6 @@
 #include <tao/pq/statement_type.hpp>
 #include <tao/pq/text_type.hpp>
 #include <tao/pq/transaction.hpp>
-#include <tao/pq/transaction_base.hpp>
 #include <tao/pq/transaction_retry_options.hpp>
 #include <tao/pq/transaction_status.hpp>
 
@@ -88,7 +88,7 @@ namespace tao::pq
       friend class table_reader;
       friend class table_writer;
       friend class transaction;
-      friend class transaction_base;
+      friend class internal::query_state;
 
       friend class internal::copy_operation;
       friend class internal::exclusive_operation;
@@ -110,7 +110,7 @@ namespace tao::pq
       pq::error_context_visibility m_error_context_visibility = pq::error_context_visibility::errors;
       // The current transaction, pipeline or COPY guard owns the connection.
       // Children keep their previous owner alive until they restore it.
-      transaction_base* m_current_transaction = nullptr;
+      internal::query_state* m_current_query = nullptr;
       std::uint64_t m_savepoint_id = 0;
       // libpq can retain a non-pipelined query's result mode until the next regular send.
       bool m_streaming_mode = false;

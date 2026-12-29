@@ -76,13 +76,13 @@ namespace tao::pq
    };
 
    transaction::transaction( private_key /*unused*/, const std::shared_ptr< pq::connection >& c, const kind type, std::shared_ptr< transaction > previous, std::unique_ptr< savepoint_commands > savepoint ) noexcept
-      : transaction_base( c ),
+      : internal::query_state( c, this ),
         m_kind( type ),
         m_previous( std::move( previous ) ),
         m_savepoint( std::move( savepoint ) )
    {
       // Registration reserves the connection. Cleanup stays detached until the server confirms the start.
-      c->m_current_transaction = this;
+      c->m_current_query = this;
    }
 
    auto connection::attempt_rollback() const noexcept -> bool
@@ -120,7 +120,7 @@ namespace tao::pq
    void transaction::reset() noexcept
    {
       // Releasing the last owner of the parent can run its destructor here.
-      m_connection->m_current_transaction = m_previous.get();
+      m_connection->m_current_query = m_previous.get();
       m_previous.reset();
       m_connection.reset();
    }
@@ -128,7 +128,7 @@ namespace tao::pq
    void transaction::check_root( const pq::connection& c )
    {
       c.check_protocol_access();
-      if( c.m_current_transaction ) {
+      if( c.m_current_query ) {
          throw std::logic_error( "invalid transaction order" );
       }
    }
@@ -165,7 +165,7 @@ namespace tao::pq
    auto transaction::make_child( std::string& statement ) -> std::shared_ptr< transaction >
    {
       check_current_transaction();
-      auto parent = std::static_pointer_cast< transaction >( shared_from_this() );
+      auto parent = shared_from_this();
       if( m_kind == kind::direct ) {
          check_start( *m_connection, transaction_status::idle );
          statement = "START TRANSACTION";
@@ -194,7 +194,7 @@ namespace tao::pq
       if( !state.allows( transaction_status::in_transaction ) && !( parent->m_kind == kind::direct && state.allows( transaction_status::idle ) ) ) {
          throw std::logic_error( "invalid connection state for starting COPY" );
       }
-      return std::make_shared< transaction >( private_key(), c, kind::copy_guard, std::static_pointer_cast< transaction >( parent->shared_from_this() ), nullptr );
+      return std::make_shared< transaction >( private_key(), c, kind::copy_guard, parent->shared_from_this(), nullptr );
    }
 
    void transaction::start( const char* statement )
@@ -297,7 +297,7 @@ namespace tao::pq
       if( !is_open() ) {
          return false;
       }
-      if( m_current_transaction != tr.get() || pipeline_status() != pq::pipeline_status::off || is_idle() ) {
+      if( m_current_query != tr.get() || pipeline_status() != pq::pipeline_status::off || is_idle() ) {
          // An escaped child or manual transaction control prevents safe rollback.
          invalidate();
          return false;
@@ -857,13 +857,13 @@ namespace tao::pq
    auto transaction::commit_start() -> transaction_finish_attempt
    {
       check_commit();
-      return { std::static_pointer_cast< transaction >( shared_from_this() ), true };
+      return { shared_from_this(), true };
    }
 
    auto transaction::rollback_start() -> transaction_finish_attempt
    {
       check_finish();
-      return { std::static_pointer_cast< transaction >( shared_from_this() ), false };
+      return { shared_from_this(), false };
    }
 
    transaction_attempt::transaction_attempt( transaction_attempt&& ) noexcept = default;

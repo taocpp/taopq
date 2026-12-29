@@ -8,7 +8,9 @@
 #include "utils/run.hpp"
 
 #include <concepts>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -20,44 +22,44 @@
 
 namespace
 {
-   // A derived class can expose a protected member pointer without constructing an instance.
-   struct access_probe : tao::pq::transaction_base
-   {
-      template< typename T >
-      static consteval void check()
-      {
-         static_assert( !requires { &T::m_connection; } );
-         static_assert( !requires { &T::m_pending_result; } );
-         static_assert( !requires { &T::current_transaction; } );
-         static_assert( !requires { &T::operation_deadline; } );
-      }
-   };
-
-   template void access_probe::check< access_probe >();
-   static_assert( !std::constructible_from< tao::pq::transaction_base, const std::shared_ptr< tao::pq::connection >& > );
    static_assert( !std::constructible_from< tao::pq::transaction, const std::shared_ptr< tao::pq::connection >& > );
    static_assert( !std::default_initializable< tao::pq::transaction > );
    static_assert( !std::is_abstract_v< tao::pq::transaction > );
    static_assert( std::is_final_v< tao::pq::transaction > );
-   static_assert( !std::is_copy_constructible_v< tao::pq::transaction > && !std::is_move_constructible_v< tao::pq::transaction > );
-   static_assert( !std::is_copy_assignable_v< tao::pq::transaction > && !std::is_move_assignable_v< tao::pq::transaction > );
-   static_assert( std::derived_from< tao::pq::transaction, tao::pq::transaction_base > );
-   static_assert( std::derived_from< tao::pq::pipeline, tao::pq::transaction_base > );
    static_assert( std::is_final_v< tao::pq::pipeline > );
-   static_assert( std::has_virtual_destructor_v< tao::pq::transaction_base > );
    static_assert( std::destructible< tao::pq::transaction > && std::destructible< tao::pq::pipeline > );
 
    static_assert( std::derived_from< tao::pq::commit_rolled_back, tao::pq::error > );
    static_assert( !std::derived_from< tao::pq::commit_rolled_back, tao::pq::sql_error > );
 
    template< typename T >
-   concept returns_connection_owner = requires( const T& owner ) {
-      { owner.connection() } noexcept -> std::same_as< std::shared_ptr< tao::pq::connection > >;
-   };
+   void check_handle( const std::shared_ptr< T >& handle )
+   {
+      using namespace tao::pq;
+      static_assert( !std::is_convertible_v< T*, internal::query_state* > );
+      static_assert( !std::is_polymorphic_v< T > );
+      static_assert( !std::is_copy_constructible_v< T > && !std::is_move_constructible_v< T > );
+      static_assert( !std::is_copy_assignable_v< T > && !std::is_move_assignable_v< T > );
 
-   static_assert( returns_connection_owner< tao::pq::transaction_base > );
-   static_assert( returns_connection_owner< tao::pq::transaction > );
-   static_assert( returns_connection_owner< tao::pq::pipeline > );
+      // Re-exporting a private base member with 'using' breaks member pointers.
+      static_assert( std::same_as< decltype( &T::connection ), std::shared_ptr< connection > ( T::* )() const noexcept > );
+      static_assert( std::same_as< decltype( &T::template send< std::string > ), void ( T::* )( std::string&& ) > );
+      static_assert( std::same_as< decltype( &T::get_result ), result ( T::* )() > );
+      static_assert( std::same_as< decltype( &T::try_get_result ), std::optional< result > ( T::* )() > );
+      static_assert( std::same_as< decltype( &T::set_single_row_mode ), void ( T::* )() > );
+      static_assert( std::same_as< decltype( &T::set_chunk_mode ), void ( T::* )( int ) > );
+      TEST_ASSERT( std::invoke( &T::connection, *handle ) == handle->connection() );
+
+      const auto& owner = *handle;
+      static_assert( std::same_as< decltype( handle->shared_from_this() ), std::shared_ptr< T > > );
+      static_assert( std::same_as< decltype( handle->weak_from_this() ), std::weak_ptr< T > > );
+      static_assert( std::same_as< decltype( owner.shared_from_this() ), std::shared_ptr< const T > > );
+      static_assert( std::same_as< decltype( owner.weak_from_this() ), std::weak_ptr< const T > > );
+      TEST_ASSERT( handle->shared_from_this() == handle );
+      TEST_ASSERT( handle->weak_from_this().lock() == handle );
+      TEST_ASSERT( owner.shared_from_this() == handle );
+      TEST_ASSERT( owner.weak_from_this().lock() == handle );
+   }
 
    void check_connection_ownership( const std::shared_ptr< tao::pq::connection >& c )
    {
@@ -65,6 +67,7 @@ namespace
       TEST_ASSERT( direct == c && direct->is_idle() );
 
       const auto tr = c->transaction();
+      check_handle( tr );
       const auto& saved = tr->connection();
       const auto child = tr->subtransaction();
       const auto& nested = child->connection();
@@ -72,8 +75,7 @@ namespace
       TEST_ASSERT( !child->connection() && nested == c );
 
       const auto pl = tr->pipeline();
-      const tao::pq::transaction_base& owner = *pl;
-      TEST_ASSERT( owner.shared_from_this() == pl );
+      check_handle( pl );
       const auto& pipelined = pl->connection();
       pl->finish();
       TEST_ASSERT( !pl->connection() && pipelined == c );

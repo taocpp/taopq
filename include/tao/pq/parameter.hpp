@@ -34,6 +34,8 @@ namespace tao::pq
 
    namespace internal
    {
+      class query_state;
+
       template< typename >
       inline constexpr bool is_parameter = false;
 
@@ -266,7 +268,7 @@ namespace tao::pq
       template< std::size_t >
       friend class parameter;
 
-      friend class transaction_base;
+      friend class internal::query_state;
 
       using storage = std::unique_ptr< internal::parameter_storage >;
       storage m_storage;

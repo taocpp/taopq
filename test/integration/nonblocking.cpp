@@ -44,7 +44,7 @@ namespace
       c.consume_input();
    }
 
-   auto next( transaction_base& tr ) -> result
+   auto next( auto& tr ) -> result
    {
       const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
       const auto& c = tr.connection();
@@ -243,7 +243,7 @@ namespace
          return continuations;
       }
 
-      auto results( transaction_base& tr, const auto& process ) -> int
+      auto results( auto& tr, const auto& process ) -> int
       {
          auto& c = *tr.connection();
          return run( [ & ]( const bool ready ) {

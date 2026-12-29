@@ -36,8 +36,8 @@ namespace
    static_assert( noexcept( std::declval< connection& >().reset_deadline() ) );
    static_assert( noexcept( std::declval< const connection& >().deadline() ) );
 
-   static_assert( std::is_same_v< decltype( &transaction_base::get_result ), result ( transaction_base::* )() > );
-   static_assert( std::is_same_v< decltype( &transaction_base::consume_pipeline_sync ), void ( transaction_base::* )() > );
+   static_assert( std::is_same_v< decltype( &transaction::get_result ), result ( transaction::* )() > );
+   static_assert( std::is_same_v< decltype( &transaction::consume_pipeline_sync ), void ( transaction::* )() > );
    static_assert( std::is_same_v< decltype( &pipeline::consume_sync ), void ( pipeline::* )() > );
 
    void expect_timeout( const auto& operation )

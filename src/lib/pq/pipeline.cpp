@@ -184,15 +184,15 @@ namespace tao::pq
    auto transaction::pipeline() -> std::shared_ptr< pq::pipeline >
    {
       check_current_transaction();
-      return std::make_shared< pq::pipeline >( pq::pipeline::private_key(), m_connection );
+      return std::make_shared< pq::pipeline >( pq::pipeline::private_key(), shared_from_this() );
    }
 
-   pipeline::pipeline( const pipeline::private_key /*unused*/, const std::shared_ptr< pq::connection >& connection )
-      : transaction_base( connection ),
-        m_previous( m_connection->m_current_transaction->shared_from_this() )
+   pipeline::pipeline( const pipeline::private_key /*unused*/, std::shared_ptr< transaction > parent )
+      : internal::query_state( parent->m_connection, nullptr ),
+        m_previous( std::move( parent ) )
    {
-      connection->enter_pipeline_mode_impl( true );
-      m_connection->m_current_transaction = this;
+      m_connection->enter_pipeline_mode_impl( true );
+      m_connection->m_current_query = this;
    }
 
    pipeline::~pipeline()
@@ -205,7 +205,7 @@ namespace tao::pq
          // Never send a sync implicitly. Queued work may have side effects.
          m_connection->invalidate();
          internal::log_dispatch( *m_connection, &log::pipeline ).cleanup( *m_connection, &log::pipeline_t::destructor_finish_failed, *this );
-         m_connection->m_current_transaction = m_previous.get();
+         m_connection->m_current_query = m_previous.get();
       }
    }
 
@@ -237,7 +237,7 @@ namespace tao::pq
       if( m_previous ) {
          check_current_transaction();
          m_connection->exit_pipeline_mode_impl( true );
-         m_connection->m_current_transaction = m_previous.get();
+         m_connection->m_current_query = m_previous.get();
          m_previous.reset();
          m_connection.reset();
       }

@@ -257,6 +257,21 @@ namespace
       c.reset_log_handler();
    }
 
+   void check_nested_release( connection& c )
+   {
+      auto parent = c.transaction();
+      auto child = parent->subtransaction();
+      const std::weak_ptr outer = parent->weak_from_this();
+      const std::weak_ptr inner = child->weak_from_this();
+      forbid_wait( c );
+      auto attempt = c.prepare_start( "nested", "SELECT 42" );
+      child.reset();
+      parent.reset();
+      TEST_ASSERT( !inner.expired() && !outer.expired() );
+      TEST_ASSERT( complete_attempt( attempt ).name() == "nested" );
+      TEST_ASSERT( inner.expired() && outer.expired() && !c.is_open() );
+   }
+
    void check_callback( connection& c )
    {
       forbid_wait( c );
@@ -337,6 +352,7 @@ namespace
       check_lifetime( *connection_pool::create( info ) );
       check_transaction_release( *connection::create( info ), false );
       check_transaction_release( *connection::create( info ), true );
+      check_nested_release( *connection::create( info ) );
       check_callback( *connection::create( info ) );
       check_failure( *connection::create( info ) );
       for( const bool disconnect : { false, true } ) {

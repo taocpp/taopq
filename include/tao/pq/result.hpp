@@ -36,7 +36,11 @@ namespace tao::pq
    class connection;
    class table_reader;
    class table_writer;
-   class transaction_base;
+
+   namespace internal
+   {
+      class query_state;
+   }
 
    class result final
    {
@@ -46,7 +50,7 @@ namespace tao::pq
       friend class row;
       friend class table_reader;
       friend class table_writer;
-      friend class transaction_base;
+      friend class internal::query_state;
 
       std::shared_ptr< PGresult > m_pgresult;
       std::size_t m_columns;

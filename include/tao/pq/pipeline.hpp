@@ -6,8 +6,13 @@
 #define TAO_PQ_PIPELINE_HPP
 
 #include <memory>
+#include <optional>
+#include <utility>
 
-#include <tao/pq/transaction_base.hpp>
+#include <tao/pq/internal/query_state.hpp>
+#include <tao/pq/parameter.hpp>
+#include <tao/pq/result.hpp>
+#include <tao/pq/statement_type.hpp>
 
 namespace tao::pq
 {
@@ -15,14 +20,13 @@ namespace tao::pq
    class transaction;
 
    class pipeline final
-      : public transaction_base
+      : public std::enable_shared_from_this< pipeline >,
+        private internal::query_state
    {
    private:
-      std::shared_ptr< transaction_base > m_previous;
+      std::shared_ptr< transaction > m_previous;
 
       friend class transaction;
-
-      using transaction_base::consume_pipeline_sync;
 
       void finish_impl();
 
@@ -34,14 +38,45 @@ namespace tao::pq
       };
 
    public:
-      pipeline( const private_key /*unused*/, const std::shared_ptr< pq::connection >& connection );
-
-      ~pipeline() override;
+      pipeline( const private_key /*unused*/, std::shared_ptr< transaction > parent );
+      ~pipeline();
 
       pipeline( const pipeline& ) = delete;
       pipeline( pipeline&& ) = delete;
       void operator=( const pipeline& ) = delete;
       void operator=( pipeline&& ) = delete;
+
+      [[nodiscard]] auto connection() const noexcept -> std::shared_ptr< pq::connection >
+      {
+         return internal::query_state::connection();
+      }
+
+      template< statement_type S, typename... As >
+         requires internal::statement_parameters< As... >
+      void send( S&& statement, As&&... as )
+      {
+         internal::query_state::send( std::forward< S >( statement ), std::forward< As >( as )... );
+      }
+
+      void set_single_row_mode()
+      {
+         internal::query_state::set_single_row_mode();
+      }
+
+      void set_chunk_mode( const int rows )
+      {
+         internal::query_state::set_chunk_mode( rows );
+      }
+
+      [[nodiscard]] auto get_result() -> result
+      {
+         return internal::query_state::get_result();
+      }
+
+      [[nodiscard]] auto try_get_result() -> std::optional< result >
+      {
+         return internal::query_state::try_get_result();
+      }
 
       void send_flush_request();
       void sync();

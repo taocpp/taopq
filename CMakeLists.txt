@@ -39,6 +39,7 @@ add_library(taopq STATIC
   src/lib/pq/internal/copy_parser.cpp
   src/lib/pq/internal/demangle.cpp
   src/lib/pq/internal/poll.cpp
+  src/lib/pq/internal/query_state.cpp
   src/lib/pq/internal/strtox.cpp
   src/lib/pq/large_object.cpp
   src/lib/pq/nonblocking_copy.cpp
@@ -55,7 +56,6 @@ add_library(taopq STATIC
   src/lib/pq/table_row.cpp
   src/lib/pq/table_writer.cpp
   src/lib/pq/transaction.cpp
-  src/lib/pq/transaction_base.cpp
 )
 add_library(taocpp::taopq ALIAS taopq)
 
