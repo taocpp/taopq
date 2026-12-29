@@ -5,6 +5,19 @@
 Use these guidelines when writing or reviewing taoPQ documentation and examples.
 See [Checking documentation](Development.md#checking-documentation) for registering examples, linking excerpts to source files and verifying changes.
 
+## Respect readers’ and maintainers’ time
+
+- Minimize the effort needed to find, understand and apply a complete
+  answer. Consider what readers must read, follow, remember or infer.
+- Prefer the shortest complete explanation. Preserve distinctions that
+  affect correct use, safety and recovery.
+- Keep related information together. Repeat essential advice where it
+  prevents mistakes or saves a trip to another section.
+- Give each guarantee one authoritative location. Keep summaries easy to
+  check against it when the contract changes.
+- Weigh the time spent writing and maintaining a passage against the
+  time it saves each reader and how often readers need it.
+
 ## Audience and organization
 
 - Review structure and coverage before individual pages. Support lookup by
@@ -59,18 +72,11 @@ reading the whole page.
 
 ## API reference
 
-- Keep the API reference authoritative and complete. Humans and AI assistants
-  should be able to determine whether a call is valid, what it does and what
-  it guarantees afterward without reading the implementation.
-- Specify accepted inputs, defaults, preconditions, results, effects,
-  blocking, availability and limitations. State what APIs borrow, copy,
-  retain or consume. Define lifetimes and invalidation.
-- Explain pending work, completion, cancellation and abandonment. Describe
-  exception guarantees, what remains usable and how to recover.
-- State which operations, types and conditions each rule covers. Preserve
-  that scope in tables, summaries and examples. Link to shared rules and
-  state exceptions locally. Distinguish taoPQ guarantees from implementation
-  details and PostgreSQL or libpq behavior.
+Keep the API reference authoritative and complete for human readers and
+AI assistants. Apply these requirements to detailed entries, including
+those in mixed chapters. Tutorials, guides, explanations and overviews should
+link to the full contract and keep the safety advice needed for the task
+beside the example or instruction.
 
 ### Reference layout
 
@@ -84,21 +90,77 @@ reading the whole page.
   Document overloads together. Explain shared behavior once and identify
   differences explicitly. Group closely related operations under one heading
   when separate entries would repeat the same information.
-- Lead each entry with the operation's purpose and a readable signature or
-  call form. Follow with applicable requirements, results, effects, failure
-  guarantees, recovery and examples. Omit unnecessary boilerplate.
+
+### Detailed reference entries
+
+Use this checklist to decide what to cover. Choose the order and format
+that make the contract easiest to look up. Omit inapplicable items.
+Use compact prose or inline labels for [row access](Result.md#row-access),
+a table to compare [result conversions](Result.md#expected-rows-and-columns)
+or subsections for [transaction outcomes](Transaction.md#committing-a-transaction).
+
+- **Purpose and declarations** — Name the operation, say what it does and
+  show its [public declarations](#signatures-and-constraints).
+- **Requirements** — Specify availability, constraints, accepted inputs and
+  limitations. Distinguish caller preconditions from conditions taoPQ checks.
+- **Effects** — Describe state changes, database interaction and blocking.
+  Explain pending work, completion, cancellation and abandonment.
+- **Return value** — Cover special cases. State what the operation and its
+  result borrow, copy, retain or consume. Define lifetimes and invalidation.
+- **Exceptions** — Name operation-specific exceptions and their triggers.
+  Use exception families and shared rules where they precisely describe
+  what can reach the caller. Identify sources of propagated exceptions,
+  including user code. Explain translation, nesting, suppression and separate
+  reporting. A simple `noexcept` declaration can speak for itself.
+- **Exception safety** — Say what stays unchanged, what can change, what
+  remains usable and how to recover. Identify the objects and arguments
+  covered by each guarantee. For database operations, distinguish local
+  state, protocol and transaction state, and external effects. Separate
+  failures before submission, uncertain outcomes and cleanup after confirmation.
+- **Complexity** — State guaranteed time and resource bounds and when they apply.
+- **Notes and examples** — Explain non-obvious consequences or illustrate use
+  when this helps the reader.
+
+Group failures by outcome when readers need to know what they can do
+next. Keep each trigger, exception and resulting state together. Consider
+overlapping failures and specify precedence where callers can rely on it.
+
+Define the scope of shared rules such as
+[allocation failures](Error-Handling.md#standard-exceptions)
+once. Entries within that scope can rely on the rule without repeating or
+linking it each time. Link directly to rules needed to interpret a call,
+such as [SQL exception mapping](Error-Handling.md#sql-errors). State local
+exceptions explicitly. Preserve scope in summaries and examples.
 
 ### Signatures and constraints
 
-- Omit implementation machinery from primary signatures. Explain constraints
-  in plain language and link to public concepts and customization requirements
-  where useful.
-- Identify simplified signatures and explain their notation. Preserve
-  distinctions that affect valid calls, overload selection, defaults,
-  ownership, lifetime, return types and exception guarantees.
-- Give the complete overload set and precise constraints in the detailed
-  reference. When an overview combines overloads, link directly to the
-  entry that explains their differences.
+- Show the exact public declarations of all overloads, including deleted
+  overloads. Preserve attributes, template parameters, constraints, defaults,
+  `explicit`, `constexpr`, cv- and ref-qualifiers and exception specifications.
+  Explain deduced return types and conditional `noexcept`.
+- Where a declaration exposes internal machinery, identify and define any
+  exposition-only notation used in its place. Explain precise constraints
+  and overload selection in plain language. Link to public concepts and
+  customization requirements.
+- In overviews and guides, label simplified signatures and explain the
+  notation. Preserve distinctions that affect valid calls, overload selection,
+  defaults, ownership, lifetime, return types and exception guarantees.
+  Link combined overloads to the entry that explains their differences.
+
+### Reviewing a reference entry
+
+Check the entry against the headers, implementation, tests and existing
+contract. Distinguish taoPQ guarantees from implementation details and
+PostgreSQL or libpq behavior. Resolve new commitments before publishing them.
+Can a reader answer these questions without reading the implementation?
+
+- Which calls compile, which overload is selected and what must the caller ensure?
+- What does taoPQ check, do, return, retain or invalidate?
+- Can the call block or communicate with PostgreSQL?
+- Which exceptions can reach the caller, and under what conditions?
+- If several conditions apply, which outcome, if any, is guaranteed?
+- What can the caller rely on after success and after each failure?
+- Which shared rules apply, and where does the operation differ?
 
 ## Language and instructions
 

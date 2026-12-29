@@ -28,6 +28,17 @@ Correctness is mandatory. Honor public contracts and explicit maintainer
 decisions. Weigh preferences in priority order. Justify exceptions to that
 order with evidence of the costs and benefits.
 
+## Respect Users’ and Maintainers’ Time
+
+- Consider who spends time learning, using, diagnosing, reviewing and
+  changing a feature. Count repeated work and waiting, including builds
+  and tests. Look for work that a design shifts to callers or maintainers.
+- Spend time once to save recurring effort when the benefit justifies the
+  ongoing cost. For example, a clear diagnostic can save every caller
+  from tracing the same failure through the implementation.
+- Make decisions and their consequences easy to find. In reviews, lead
+  with what matters most and give enough evidence to act on it.
+
 ## Design and Decision-Making
 
 - Question requirements first. Does the problem need solving? Does it
