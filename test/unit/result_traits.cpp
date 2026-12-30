@@ -177,6 +177,17 @@ namespace
       TEST_ASSERT( failure< tao::pq::binary >( "\\xf" ).contains( "odd number" ) );
       TEST_ASSERT( failure< tao::pq::binary >( "\\xgg" ).contains( "invalid hexadecimal BYTEA digit" ) );
       TEST_ASSERT( failure< std::chrono::year_month_day >( "bad" ).contains( "year_month_day" ) );
+      TEST_ASSERT( failure< std::chrono::year_month_day >( "01/02/2000" ).ends_with( "expected ISO date" ) );
+      TEST_ASSERT( failure< std::chrono::year_month_day >( "1900-02-29" ).ends_with( "invalid or out-of-range date" ) );
+      TEST_ASSERT( failure< std::chrono::hh_mm_ss< std::chrono::seconds > >( "12-34-56" ).ends_with( "expected ':'" ) );
+      TEST_ASSERT( failure< std::chrono::hh_mm_ss< std::chrono::seconds > >( "24:00:01" ).ends_with( "invalid time of day" ) );
+      TEST_ASSERT( failure< std::chrono::sys_seconds >( "1970-01-01 00:00:00+15:60" ).ends_with( "invalid UTC offset" ) );
+      TEST_ASSERT( failure< std::chrono::local_seconds >( "1970-01-01 00:00:00+00" ).ends_with( "unexpected trailing characters" ) );
+      TEST_ASSERT( failure< std::chrono::sys_seconds >( "32767-12-31 23:00:00-01" ).ends_with( "timestamp outside supported calendar range" ) );
+      TEST_ASSERT( failure< std::chrono::hours >( "1 day" ).ends_with( "expected time-only interval" ) );
+      TEST_ASSERT( failure< std::chrono::days >( "1 day 01:00:00" ).ends_with( "expected day-only interval" ) );
+      TEST_ASSERT( failure< std::chrono::months >( "1 mon 1 day" ).ends_with( "expected year and month interval" ) );
+      TEST_ASSERT( failure< std::chrono::microseconds >( "2562047788:00:54.775808" ).ends_with( "interval outside microsecond range" ) );
       TEST_ASSERT( failure< std::chrono::seconds >( "00:00:00.1" ).ends_with( "inexact chrono conversion" ) );
 
       // Input positions are independent of PostgreSQL lower bounds and duplicate removal.
