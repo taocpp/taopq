@@ -108,19 +108,22 @@ namespace tao::pq
          return ( has_parameter_column< Traits, Is > && ... );
       }
 
+      template< typename Traits >
+      concept valid_parameter_traits = requires {
+         requires std::same_as< decltype( Traits::columns ), const std::size_t >;
+         typename std::integral_constant< std::size_t, Traits::columns >;
+         requires( Traits::columns > 0 );
+         requires( Traits::columns <= PQ_QUERY_PARAM_MAX_LIMIT );
+         requires std::same_as< decltype( Traits::self_contained ), const bool >;
+         typename std::bool_constant< Traits::self_contained >;
+      } && has_parameter_columns< Traits >( std::make_index_sequence< Traits::columns >() );
+
    }  // namespace internal
 
    template< typename T >
    concept parameter_type_direct = ( !internal::character_pointer< std::decay_t< T > > || text_type< T > ) && requires {
       parameter_traits< std::decay_t< T > >( std::declval< T >() );
-      requires std::same_as< decltype( parameter_traits< std::decay_t< T > >::columns ), const std::size_t >;
-      typename std::integral_constant< std::size_t, parameter_traits< std::decay_t< T > >::columns >;
-      requires( parameter_traits< std::decay_t< T > >::columns > 0 );
-      requires( parameter_traits< std::decay_t< T > >::columns <= PQ_QUERY_PARAM_MAX_LIMIT );
-      requires std::same_as< decltype( parameter_traits< std::decay_t< T > >::self_contained ), const bool >;
-      typename std::bool_constant< parameter_traits< std::decay_t< T > >::self_contained >;
-      requires internal::has_parameter_columns< parameter_traits< std::decay_t< T > > >( std::make_index_sequence< parameter_traits< std::decay_t< T > >::columns >() );
-   };
+   } && internal::valid_parameter_traits< parameter_traits< std::decay_t< T > > >;
 
    namespace internal
    {

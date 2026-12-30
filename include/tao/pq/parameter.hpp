@@ -90,9 +90,12 @@ namespace tao::pq
                                    bindable_direct< std::ranges::range_value_t< R > > ) );
       // clang-format on
 
-      // A dynamic list selects the same argument access rules as parameter::bind().
+      template< bool Dynamic, typename T >
+      concept statement_parameter = (!Dynamic && parameter_type_direct< T >) || ( Dynamic && bindable< T > );
+
+      // A dynamic list selects the same argument access rules as parameter::bind() for every argument.
       template< typename... As >
-      concept statement_parameters = ( has_dynamic_parameter< As... > ? bindable_parameters< As... > : direct_parameters< As... > ) && valid_parameter_count< As... >;
+      concept statement_parameters = ( statement_parameter< has_dynamic_parameter< As... >, As > && ... ) && valid_parameter_count< As... >;
 
       inline void check_parameter_size( const std::size_t width, const std::size_t remaining )
       {

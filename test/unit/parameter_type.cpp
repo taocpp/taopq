@@ -180,7 +180,7 @@ static_assert( check_public_api< const example::number< false, false >&, sql_onl
 static_assert( check_public_api< missing_value, calls{} >() );
 static_assert( check_public_api< runtime_columns, calls{} >() );
 static_assert( check_public_api< runtime_ownership, calls{} >() );
-static_assert( check_argument< reference_columns, calls{} >() );
+static_assert( check_public_api< reference_columns, calls{} >() );
 static_assert( check_argument< std::optional< runtime_columns >, calls{} >() );
 static_assert( check_argument< std::pair< int, runtime_ownership >, calls{} >() );
 static_assert( tao::pq::test::check_array< runtime_ownership, false >() );
@@ -191,7 +191,7 @@ static_assert( check_argument< std::pair< int, wrong_length >, calls{} >() );
 static_assert( check_argument< const std::tuple< mutable_only& >&, all_calls >() );
 static_assert( check_argument< std::tuple< const mutable_only& >, calls{} >() );
 static_assert( check_argument< rvalue_only&, calls{} >() );
-static_assert( check_argument< rvalue_only, direct_calls >() );
+static_assert( check_public_api< rvalue_only, direct_calls >() );
 static_assert( !tao::pq::parameter_type< volatile tao::pq::parameter<>& > );
 
 template< typename R >

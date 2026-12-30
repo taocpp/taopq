@@ -611,30 +611,9 @@ concept parameter_type_direct
      && requires {
            parameter_traits< std::decay_t< T > >(
               std::declval< T >() );
-           requires std::same_as<
-              decltype( parameter_traits<
-                        std::decay_t< T > >::columns ),
-              const std::size_t >;
-           typename std::integral_constant<
-              std::size_t,
-              parameter_traits< std::decay_t< T > >::columns >;
-           requires(
-              parameter_traits< std::decay_t< T > >::columns
-              > 0 );
-           requires(
-              parameter_traits< std::decay_t< T > >::columns
-              <= PQ_QUERY_PARAM_MAX_LIMIT );
-           requires std::same_as<
-              decltype( parameter_traits<
-                        std::decay_t< T > >::self_contained ),
-              const bool >;
-           typename std::bool_constant< parameter_traits<
-              std::decay_t< T > >::self_contained >;
-           requires internal::has_parameter_columns<
-              parameter_traits< std::decay_t< T > > >(
-              std::make_index_sequence< parameter_traits<
-                 std::decay_t< T > >::columns >() );
-        };
+        }
+     && internal::valid_parameter_traits<
+           parameter_traits< std::decay_t< T > > >;
 
 template< typename T >
 concept parameter_type_dynamic
@@ -651,6 +630,9 @@ concept parameter_type
 Use `tao::pq::parameter_type<T>` to check a single argument at compile time. In a forwarding function taking `T&&`, use the deduced `T` without removing references or qualifiers.
 The concept accepts a fixed-width argument (`parameter_type_direct<T>`) or a non-volatile [dynamic parameter list](Statement.md#dynamic-parameters) (`parameter_type_dynamic<T>`).
 These concepts check SQL parameter support. [Array elements and typed COPY fields](#array-and-copy-serialization) have separate serialization requirements.
+
+If a diagnostic mentions `valid_parameter_traits`, check the [metadata and column accessors](#taopqparameter_traits-t-) of the specialization.
+If construction fails, check which argument type the constructor receives.
 
 For fixed-width statements and typed COPY inserts, taoPQ forwards each argument to its traits constructor.
 For example, if the constructor accepts only `value&&`, then `parameter_type_direct<value>` holds and `parameter_type_direct<value&>` does not.

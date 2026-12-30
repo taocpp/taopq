@@ -13,8 +13,9 @@
 namespace
 {
    using example::rvalue_only;
-   using tao::pq::test::check_argument;
    using tao::pq::test::all_calls;
+   using tao::pq::test::check_argument;
+   using tao::pq::test::check_statement_parameters;
 
    template< std::size_t... Is >
    void check_wide_arguments( tao::pq::connection& c,
@@ -47,6 +48,13 @@ namespace
                                           tao::pq::table_writer& writer,
                                           tao::pq::nonblocking_table_writer& async_writer )
    {
+      using list = tao::pq::parameter<>&;
+      check_statement_parameters< true, tao::pq::prepared, int, rvalue_only, int >();
+      check_statement_parameters< false, tao::pq::prepared, int, missing_value, int >();
+      check_statement_parameters< true, tao::pq::prepared, example::const_input, list, example::const_input >();
+      check_statement_parameters< false, tao::pq::prepared, rvalue_only, list, int >();
+      check_statement_parameters< false, tao::pq::prepared, int, list, rvalue_only >();
+
       c.execute( "SELECT " + tao::pq::placeholders( 33 ), wide_parameter< 32 >{}, 42 );
       writer.insert( wide_parameter< 32 >{}, 42 );
       async_writer.insert( wide_parameter< 32 >{}, 42 );
