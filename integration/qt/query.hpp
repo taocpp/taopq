@@ -5,6 +5,7 @@
 #ifndef TAOPQ_INTEGRATION_QT_QUERY_HPP
 #define TAOPQ_INTEGRATION_QT_QUERY_HPP
 
+#include <exception>
 #include <memory>
 #include <optional>
 
@@ -32,11 +33,14 @@ signals:
    void failed( const QString& message );
 
 private:
+   bool isRunning() const noexcept;
    void advance();
    bool connectDatabase();
+   auto readResult() -> std::optional< int >;
    void waitForSocket( tao::pq::socket_interest interest );
    void stopWatching();
-   void finish();
+   void fail( const std::exception& e );
+   void reset();
    void checkDeadline() const;
 
    // Members are destroyed in reverse order. Stop watching before libpq closes the socket.

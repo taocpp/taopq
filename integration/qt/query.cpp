@@ -22,7 +22,7 @@ Query::Query( QObject* parent )
 
 void Query::start( const char* info )
 {
-   if( attempt ) {
+   if( isRunning() ) {
       return;
    }
 
@@ -33,22 +33,26 @@ void Query::start( const char* info )
       attempt.emplace( tao::pq::connection::connect_start( info ) );
    }
    catch( const std::exception& e ) {
-      finish();
-      emit failed( QString::fromUtf8( e.what() ) );
+      fail( e );
       return;
    }
    advance();
 }
 
+bool Query::isRunning() const noexcept
+{
+   return attempt.has_value() || ( transaction != nullptr );
+}
+
 void Query::advance()
 {
-   if( !attempt ) {
+   if( !isRunning() ) {
       return;
    }
 
    // Either notifier can resume us. Polling may change the socket.
    stopWatching();
-   int answer;
+   std::optional< int > answer;
    try {
       checkDeadline();
       if( transaction ) {
@@ -59,27 +63,18 @@ void Query::advance()
          return;
       }
 
-      checkDeadline();
-      auto& connection = *transaction->connection();
-      const bool write = !connection.try_flush();
-
-      // Check for a buffered result before waiting for another signal.
-      auto result = transaction->try_get_result();
-      if( !result ) {
-         waitForSocket( { connection.socket(), true, write } );
-         return;
-      }
-      answer = result->as< int >();
+      answer = readResult();
    }
    catch( const std::exception& e ) {
-      finish();
-      emit failed( QString::fromUtf8( e.what() ) );
+      fail( e );
       return;
    }
 
-   // A connected slot can run immediately. Release resources before emitting.
-   finish();
-   emit finished( answer );
+   if( answer ) {
+      // A connected slot can start another query immediately.
+      reset();
+      emit finished( *answer );
+   }
 }
 
 bool Query::connectDatabase()
@@ -90,10 +85,26 @@ bool Query::connectDatabase()
       return false;
    }
 
+   attempt.reset();
    checkDeadline();
    transaction = connection->direct();
    transaction->send( "SELECT $1::integer + $2", 19, 23 );
    return true;
+}
+
+auto Query::readResult() -> std::optional< int >
+{
+   checkDeadline();
+   auto& connection = *transaction->connection();
+   const bool write = !connection.try_flush();
+
+   // Check for a buffered result before waiting for another signal.
+   if( auto result = transaction->try_get_result() ) {
+      return result->as< int >();
+   }
+
+   waitForSocket( { connection.socket(), true, write } );
+   return std::nullopt;
 }
 
 void Query::waitForSocket( const tao::pq::socket_interest interest )
@@ -110,7 +121,13 @@ void Query::stopWatching()
    writeNotifier.setEnabled( false );
 }
 
-void Query::finish()
+void Query::fail( const std::exception& e )
+{
+   reset();
+   emit failed( QString::fromUtf8( e.what() ) );
+}
+
+void Query::reset()
 {
    stopWatching();
    timer.stop();

@@ -81,9 +81,15 @@ Even an immediate connection error can then exit the application.
 In a GUI application, give `Query` a parent on the event-loop thread and connect its signals to your own slots. Use the existing application and event loop.
 
 [query.cpp](../integration/qt/query.cpp) uses separate [socket notifiers](https://doc.qt.io/qt-6/qsocketnotifier.html) for reading and writing.
-Either activation calls `advance()`, which disables both notifiers before advancing the operation.
+Either activation calls `advance()`, which disables both notifiers before polling.
+`connectDatabase()` releases the connection attempt once connected and sends the query.
+`readResult()` checks for a buffered result before waiting for socket readiness.
 `QTimer` wakes the loop on expiry. `QDeadlineTimer` checks the same time budget during local work.
-The query releases its resources before emitting `finished(int)` or `failed(const QString&)` because a connected slot can run immediately.
+
+**Reusing a query.** Call `start()` again on the same `Query` object, even directly from a slot connected to `finished(int)` or `failed(const QString&)`.
+`reset()` stops the timer and both notifiers and releases the database resources before either signal is emitted.
+Each run opens a new connection and starts a fresh deadline. Calling `start()` while a run is active has no effect.
+An immediate startup error can emit `failed()` before `start()` returns, so avoid unconditional retries in a failure slot.
 
 ## Adapting the examples
 
