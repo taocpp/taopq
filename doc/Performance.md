@@ -77,6 +77,8 @@ Streaming lets you process a query without keeping every row in memory.
 | Pending work | Data retained by queued tasks |
 | Concurrent queries | Active streams and their connection buffers |
 
+Once the query has been flushed, [pause input](Event-Loop.md#consumer-backpressure) when the consumer queue fills up to limit further buffering in libpq.
+
 For a full chunk of 256 rows, the payload alone can vary considerably.
 
 | Average payload per row | Payload per full chunk |

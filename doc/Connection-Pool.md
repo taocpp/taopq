@@ -101,7 +101,8 @@ The next attempt can use a different session. The usual [validation rules](#cust
 </details>
 
 Use `pool->connection()` when several operations must share a session. It returns a `std::shared_ptr<connection>` for exclusive use by the borrower.
-A transaction retains its connection, so you can borrow and start a transaction in one expression.
+A transaction retains its connection, so a [paused stream](Event-Loop.md#consumer-backpressure) still occupies a pool slot.
+You can borrow and start a transaction in one expression.
 
 ```c++
 const auto tr = pool->connection()->transaction();

@@ -91,7 +91,7 @@ Use `send()` when you need to choose a streaming mode, queue pipeline commands o
 1. For autocommit, call `auto tr = connection->direct();` and keep `tr` alive until the response is complete. For an explicit transaction, [poll its start attempt](Transaction.md#nonblocking-control) first.
 2. Check the submission deadline and call `tr->send(...)` once. Advance immediately, before waiting for a socket event.
 3. Call [`connection->try_flush()`](#manual-socket-operations). A return value of `false` means output remains buffered. Try [`tr->try_get_result()`](Transaction.md#nonblocking-result-retrieval) even if no socket event has fired.
-4. If more input is needed, watch for **reading at all times** and **writing only while output remains**. When readable, call `consume_input()` before advancing again. When writable, advance again to retry the flush.
+4. While driving the query, watch for reading whenever more input is needed. While output remains, watch for both reading and writing. When readable, call `consume_input()` before advancing again. When writable, advance again to retry the flush.
 5. Process each result. Stop when you have consumed the full response or all expected pipeline groups. If you expect more results, try the buffered input again before waiting.
 
 For an ordinary single-result query, call `advance()` with `readable = false` initially and on write-only events.
@@ -122,7 +122,7 @@ auto advance( tao::pq::transaction& tr,
 While the response is pending, keep the same transaction and resume without resending.
 
 PostgreSQL may need to send data before it can read the rest of a query. Watching exclusively for writing can stall both ends.
-Remove write interest once the output buffer is empty to avoid a busy loop. See [libpq's asynchronous command interface](https://www.postgresql.org/docs/17/libpq-async.html).
+Remove write interest once the output buffer is empty to avoid a busy loop. At that point you can [pause a stream for a slow consumer](#consumer-backpressure). See [libpq's asynchronous command interface](https://www.postgresql.org/docs/17/libpq-async.html).
 
 For a [stream](Transaction.md#streaming-query-results) or [pipeline](Pipeline.md#pipeline-mode), follow the [buffered data and fairness rules](#buffered-data-and-fairness) after each result.
 
@@ -215,9 +215,105 @@ If you process one chunk per turn, [choose a chunk size](Performance.md#choosing
 An application budget controls when to yield **between calls**. It cannot interrupt a single large conversion, a rollback poll or a batch of callbacks inside taoPQ.
 
 Socket readiness only describes the operating system's buffers. libpq may already hold more rows, pipeline results, COPY data or notifications even when the socket is quiet.
-After processing an item, try the next expected item before waiting. Respect [per-query streaming mode selection](Pipeline.md#pipeline-mode) before parsing the next pipeline response.
-For example, a callback can process up to 64 rows. If it reaches that budget, post a continuation to the event loop so other work gets a turn. If the consumer pauses, post it when the consumer is ready again.
+When the consumer has capacity, try the next expected item before waiting for socket readiness. Respect [per-query streaming mode selection](Pipeline.md#pipeline-mode) before parsing the next pipeline response.
+For example, a callback can process up to 64 rows. If it reaches that budget, post a continuation to the event loop so other work gets a turn.
 The continuation should try buffered work immediately. Register socket interest only when the step needs I/O. Repeatedly polling an incomplete operation without checking readiness can spin.
+
+### Consumer backpressure
+
+A per-turn budget gives other operations a chance to run. A slow consumer can still accumulate more work than it can process.
+Use backpressure to pause the producer until the consumer has room again.
+
+| Why processing stopped | How to resume |
+|---|---|
+| The turn budget ran out | Post a continuation for a later turn. |
+| The consumer is full | Wait for capacity, then post a continuation. |
+| libpq needs more input | Wait for socket readiness, then read input. |
+
+#### Where data accumulates
+
+```text
+PostgreSQL → socket buffers
+                  ↓ consume_input()
+             libpq input buffer
+                  ↓ try_get_result()
+             result or chunk
+                  ↓ application
+             bounded queue → consumer
+```
+
+If you keep calling `consume_input()` while delivery is paused, data can accumulate in libpq.
+Suspending reads lets transport flow control slow the sender. Data already buffered still occupies memory.
+
+Bound the queue by the amount of work you can retain. Consider a [byte budget](Performance.md#memory-consumption) alongside an item count when row sizes vary.
+Resuming below a lower threshold can avoid repeatedly pausing and restarting as each item leaves the queue.
+
+#### Pausing and resuming a stream
+
+This pseudocode assumes one [chunked query](Transaction.md#streaming-query-results) outside pipeline mode, with all outgoing data flushed.
+The consumer accepts whole chunks. This stream is the only producer for its queue.
+
+Call `advance()` immediately. The application helper `has_room_or_notify(advance)` checks for space for one chunk.
+If full, it arranges to post `advance()` when space returns and reports false. Coordinate the check and registration so a wakeup cannot be lost.
+Use [one-shot watches](#readiness-and-event-triggering) that check current readiness when armed. While waiting for capacity, leave the read watch disarmed.
+
+```pseudocode
+advance():
+    repeat up to 4 times:
+        check_deadline()
+        if not has_room_or_notify(advance):
+            return
+        chunk = tr.try_get_result()
+        if chunk is pending:
+            watch_readable_once(read_input)
+            return
+        if chunk.status() == tuples_ok:
+            finish()
+            return
+        consumer.accept(chunk)
+    post(advance)
+
+read_input():
+    check_deadline()
+    if not has_room_or_notify(advance):
+        return
+    connection.consume_input()
+    advance()
+```
+
+> [!IMPORTANT]
+> **Resume with buffered work.** When capacity returns, post `advance()` so it calls `try_get_result()` before waiting for another socket event. libpq may already hold the next chunk or the final result even when the socket is quiet.
+
+Serialize delivery and capacity checks on the event-loop thread. If other producers share the queue, reserve space before taking a chunk and release unused reservations.
+Keep the transaction alive through the final empty `tuples_ok` result. A late server error can still follow delivered rows.
+On completion, failure or abandonment, remove the stream’s watches, timer and capacity notification. Ignore [stale callbacks](#one-shot-adapter), including queued continuations.
+On failure, stop normal delivery and [recover or close the connection](Error-Handling.md#recovering-nonblocking-operations).
+
+#### Partially consumed chunks
+
+If the consumer accepts only 20 rows of a 256-row chunk, keep the result and the index of the next row.
+Resume at row 21 before requesting another chunk. Release the result once the last row has been processed and no borrowed values remain in use.
+
+Rows, fields and string views [borrow the result's storage](Performance.md#keeping-results-alive). A copy of the result shares ownership of the entire chunk.
+For small values needed later or on another thread, consider copying just those values into owning types.
+A [COPY reader](Nonblocking-COPY.md#reading-in-batches) has different lifetime rules. Copy borrowed data before advancing the reader.
+
+#### Deadlines and pending output
+
+Keep the [deadline timer](#notifications-and-deadlines) active throughout a pause. The stream still occupies its connection, and a database transaction can retain locks and a snapshot.
+PostgreSQL can continue working, and you may only observe a server error when you resume reading.
+
+On expiry, follow your [cancellation or abandonment policy](#execution-and-cleanup-deadlines).
+For graceful [manual cancellation](Cancellation.md#cancelling-a-blocking-operation), resume reading and discard unwanted chunks even if the consumer is still full. Finish dispatch and drain the response within the cleanup budget before considering reuse.
+If you need to request batches on demand, consider a [cursor](Transaction.md#postgresql-cursors).
+
+| Operation | How to keep making progress |
+|---|---|
+| Query with pending output | Keep watching for both reading and writing until [flushing completes](#driving-a-query). |
+| [Pipeline](Pipeline.md#pipeline-mode) | Limit commands in flight and keep processing responses while sending. |
+| [COPY reader](Nonblocking-COPY.md#reading-in-batches) | Pause between reads and resume from buffered data. |
+| [COPY writer](Nonblocking-COPY.md#writing-without-waiting) | Pause the producer until `writer.poll()` returns true. libpq may still buffer data. |
+| [Ordinary query attempt](#running-one-statement) | Limit concurrent queries and result sizes. Each attempt delivers a complete result. |
 
 ## Multiple concurrent operations
 
@@ -233,7 +329,7 @@ Each operation starts ready. Give every ready operation one turn, then rebuild t
 | Outcome of one step | Next turn |
 |---|---|
 | An attempt is pending | Copy its current `interest()`, including the descriptor. Resume on either requested event, error or hangup. |
-| A manual query needs I/O | Watch for input and, if `try_flush()` returns `false`, also for writable space. Call `consume_input()` on delivery. |
+| A manual query needs I/O | Watch for input and, if `try_flush()` returns `false`, also for writable space. Call `consume_input()` on read readiness and retry the flush on write readiness. |
 | The processing budget is exhausted | Keep the operation ready. Check the other sockets with a zero timeout before continuing locally. |
 | Work completes or fails | Remove the registration before releasing the operation and its owners. |
 

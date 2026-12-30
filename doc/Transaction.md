@@ -773,6 +773,7 @@ void set_chunk_mode( const int rows );
 - `set_chunk_mode(rows)` delivers up to `rows` rows per result. Pass a positive `int`. [Choose a chunk size](Performance.md#choosing-a-chunk-size) based on row width and your [memory budget](Performance.md#memory-consumption).
 
 Read each [row or chunk](Result.md#result-status) until the final empty `tuples_ok` result or an exception. With `try_get_result()`, `std::nullopt` means the next result is still pending.
+If a consumer falls behind, [pause the stream and resume from buffered data](Event-Loop.md#consumer-backpressure).
 
 The [runnable example](../example/streaming/main.cpp) sums 100,000 integers in chunks of up to 256 rows.
 It keeps only the current chunk and prints `100000 rows, sum = 5000050000` after the final result confirms success.

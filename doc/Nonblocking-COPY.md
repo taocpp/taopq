@@ -191,7 +191,7 @@ read_batch():
 ```
 
 Only a pending read requires socket readiness. Posting the next batch lets other callbacks run while preserving progress on [buffered input](Event-Loop.md#buffered-data-and-fairness).
-If the consumer cannot accept more data, pause and post the continuation when it has capacity again. Copy any borrowed values needed after the next read.
+If the consumer cannot accept more data, [pause reads](Event-Loop.md#consumer-backpressure) and post the continuation when it has capacity again. Copy any borrowed values needed after the next read.
 
 One `try_drain()` call can discard all available data. To limit work per callback, choose incremental discarding **before** starting a drain.
 Use the same loop with `try_get_raw_data()` and ignore each nonempty chunk. On `std::nullopt`, wait for the requested readiness. An engaged empty view signals completion.

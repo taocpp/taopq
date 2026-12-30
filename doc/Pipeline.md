@@ -27,6 +27,8 @@ const auto second = second_result.as< int >();
 ```
 
 Each retained result keeps its rows in memory. For larger transfers, use smaller groups with a sync after each group.
+If a [slow consumer](Event-Loop.md#consumer-backpressure) falls behind, limit how many groups you submit ahead of it. A sync marker alone does not bound outstanding work.
+While output remains buffered, [service both reads and writes](Event-Loop.md#driving-a-query) so PostgreSQL can send responses while it receives commands.
 If you process results as they arrive, a conversion or callback can throw with work still pending.
 To resume ordinary queries, consume all pending results, including [skipped commands and synchronization markers](#consuming-synchronization-markers), then leave pipeline mode.
 If you cannot complete recovery, close the connection.
