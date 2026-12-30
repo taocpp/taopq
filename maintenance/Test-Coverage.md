@@ -180,6 +180,9 @@ native call occurs so forwarding functions still reach libpq.
 - `pipeline.cpp` redirects `PQenterPipelineMode` and `PQpipelineSync`.
   Failed entry leaves the connection usable. A reported failure after a
   real marker was queued must preserve the diagnostic and close the session.
+  [Abandoning an unsynchronized pipeline](Testing.md#pipeline-recovery)
+  must close the connection without calling `PQpipelineSync`, even when
+  all responses have been read.
 - `connection_attempt.cpp` redirects `poll_connect` for checkout only.
   A longer timeout set by the initializer must not extend checkout.
 

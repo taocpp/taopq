@@ -32,6 +32,7 @@ namespace
       cancel_start,
       pipeline_entry,
       pipeline_sync,
+      forbid_pipeline_sync,
       separator
    };
 
@@ -90,6 +91,9 @@ extern "C" auto taopq_test_flush( PGconn* c ) -> int
 
 extern "C" auto taopq_test_pipeline_sync( PGconn* c ) -> int
 {
+   if( inject == fault::forbid_pipeline_sync ) {
+      TEST_FAILED;
+   }
    const auto result = PQpipelineSync( c );
    if( inject == fault::pipeline_sync ) {
       // Simulate failure after libpq has queued the synchronization point.
@@ -396,6 +400,22 @@ namespace
       TEST_ASSERT( next().status() == result_status::tuples_ok );
    }
 
+   void check_pipeline_abandonment( connection& c, const bool read_result )
+   {
+      auto pl = c.pipeline();
+      pl->send( "SELECT 42" );
+      if( read_result ) {
+         pl->send_flush_request();
+         TEST_ASSERT( pl->get_result().as< int >() == 42 );
+      }
+
+      // Even after the last result, an implicit sync could commit a partial group.
+      inject = fault::forbid_pipeline_sync;
+      pl.reset();
+      inject = fault::none;
+      TEST_ASSERT( !c.is_open() );
+   }
+
    void check_failure( connection& c, const auto& operation )
    {
       int invalidations = 0;
@@ -477,6 +497,9 @@ namespace
       const auto pool = connection_pool::create( info, { .max_connections = 1 } );
       check_try_flush( *connection::create( info ) );
       check_native_failures( *pool->connection() );
+      for( const bool read_result : { false, true } ) {
+         check_pipeline_abandonment( *pool->connection(), read_result );
+      }
       check_copy_flush( *connection::create( info ), fault::flush_pending );
       check_copy_flush( *connection::create( info ), fault::flush );
       check_manual( *pool, fault::flush );

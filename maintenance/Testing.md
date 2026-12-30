@@ -36,6 +36,12 @@ in the next group of a failed explicit transaction. Finish the pipeline
 before rolling back the transaction or savepoint. Verify that a flush
 request can expose a successful insert that later rolls back.
 
+In [`transport_failure`](../test/integration/transport_failure.cpp), forbid
+`PQpipelineSync()` during destruction of an unsynchronized pipeline. Check
+that the connection closes both with an unread response and after a flush
+request and successful retrieval. Allow normal socket waits during setup
+and arm the interception only around release of the final pipeline owner.
+
 Check response order around local failures. A rejected submission adds
 no response. A conversion error after retrieval leaves the next response
 due. Keep later commands and markers queued so a misplaced read is visible.
