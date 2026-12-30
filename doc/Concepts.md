@@ -84,6 +84,7 @@ Use a [shared deadline](Timeouts.md#one-deadline-for-a-request) across operation
 
 For nonblocking work, keep the owner and [poll the attempt](Event-Loop.md#polling-an-attempt) or [drive the query](Event-Loop.md#driving-a-query).
 The application controls scheduling, deadlines and abandonment. Callbacks and conversions still run synchronously.
+You can [choose how to retrieve and convert rows](Performance.md#choosing-how-to-consume-results) independently of who handles socket waits.
 A synchronous transaction destructor can wait for rollback. Abandoning a transaction created with `transaction_start()` or `subtransaction_start()` closes its session.
 See [transaction destruction](Transaction.md#transaction-destruction) for mixed cases and [COPY abandonment](Nonblocking-COPY.md#copy-ownership-and-recovery) for unfinished transfers.
 

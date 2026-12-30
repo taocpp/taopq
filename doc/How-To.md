@@ -7,7 +7,7 @@ Check the [database settings](Requirements.md#database-requirements) for the typ
 
 - **Query** · [Build filters](#build-a-query-with-optional-filters) · [Write rows](#write-rows) · [Read results](#choose-a-result-conversion)
 - **Connections** · [Reuse a connection](#reuse-a-connection-safely) · [Observe a session](#observe-a-session)
-- **Large workloads** · [Stream results](Transaction.md#streaming-query-results) · [Transfer data](#move-data-or-reduce-waits) · [Improve performance](Performance.md)
+- **Large workloads** · [Choose how to consume results](Performance.md#choosing-how-to-consume-results) · [Stream results](Transaction.md#streaming-query-results) · [Transfer data](#move-data-or-reduce-waits) · [Improve performance](Performance.md)
 - **Waiting and concurrency** · [Set timeouts](Timeouts.md#choosing-a-timeout) · [Cancel work](Cancellation.md#choosing-a-cancellation-strategy) · [Use an event loop](Event-Loop.md) · [Run more queries than connections](Connection-Pool.md#scheduling-more-requests-than-connections)
 - **Errors** · [Diagnose failures](Error-Handling.md#structured-diagnostics) · [Recover from failure](#recover-from-failure)
 
@@ -42,7 +42,7 @@ For repeated SQL on one session, [prepare it once](Prepared-Statements.md). For 
 | One row containing an integer array | `r.as<std::vector<int>>()` | [Decode one array](Result-Type-Conversion.md#array-syntax-and-dimensions). Use `r.vector<int>()` for one integer per row. |
 | Many rows | `r.iter<T>()` or `r.vector<T>()` | [Convert on demand](Result.md#typed-iteration) or [collect a container](Result.md#container-conversions). Check [nested borrows](Concepts.md#what-must-stay-alive). |
 
-Both `iter<T>()` and `vector<T>()` work on rows already in memory. To limit how many rows you hold at once, [stream rows or chunks](Transaction.md#streaming-query-results).
+Both `iter<T>()` and `vector<T>()` [convert rows already in memory](Performance.md#conversion). To limit how many rows you hold at once, [stream rows or chunks](Transaction.md#streaming-query-results).
 
 For named fields, check [case and quoting](Result.md#column-names). For a struct, [register an aggregate](Aggregate-Support.md#example) or supply [custom conversions](Headers.md#customizing-taopq).
 

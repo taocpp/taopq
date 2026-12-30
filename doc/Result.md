@@ -1081,6 +1081,7 @@ The `row` accessors also accept temporary rows and slices.
 ### Typed iteration
 
 Use `iter<T>()` to convert each row to `T` on demand. With two or more types, `iter<T, U, ...>()` is shorthand for `iter<std::tuple<T, U, ...>>()`.
+To receive rows before the whole query result arrives, [choose an incremental retrieval method](Performance.md#retrieval).
 
 <details class="custom-block details">
 <summary><code>result.iter&lt;T&gt;() → view of T</code></summary>

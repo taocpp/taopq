@@ -9,8 +9,58 @@ Measure the complete operation, including conversion, network waits and server e
 | Session setup | [Reuse connections](#reuse-connections) |
 | Repeated SQL | [Prepare statements](#use-prepared-statements) |
 | Network waits | [Pipeline commands](#pipeline-mode) or [transfer rows with COPY](#bulk-transfer) |
-| Large results or a slow first row | [Choose between buffered conversion and streaming](#type-conversion) |
-| Client allocations | [Build parameter lists](#building-dynamic-parameter-lists) and [choose conversions](#type-conversion) |
+| Large results or a slow first row | [Choose how to consume results](#choosing-how-to-consume-results) |
+| Client allocations | [Build parameter lists](#building-dynamic-parameter-lists) and [choose how to convert rows](#conversion) |
+
+## Choosing how to consume results
+
+Start with `execute()` for an ordinary query. For larger results, decide [how many rows to retrieve at once](#retrieval), [when to convert them](#conversion) and [who handles socket waits](#scheduling).
+
+### Retrieval
+
+| What you need | Approach | What you receive |
+|---|---|---|
+| An ordinary query result | [`execute()`](Statement.md#execute) | The complete result |
+| An ordinary query result in an event loop | [`execute_start()`](Event-Loop.md#running-one-statement) | The complete result when the attempt finishes |
+| A large sequential scan | `send()` and [`set_chunk_mode(n)`](Transaction.md#streaming-query-results) | Up to `n` rows per result |
+| Individual rows as they arrive | `send()` and [`set_single_row_mode()`](Transaction.md#streaming-query-results) | One row per result |
+| Batches on demand or the option to stop early | [PostgreSQL cursor](Transaction.md#postgresql-cursors) | One result per `FETCH` |
+| Bulk data transfer | [COPY](Bulk-Transfer.md) | A stream of rows or raw data |
+| At most a known number of rows | SQL [`LIMIT`➚](https://www.postgresql.org/docs/current/queries-limit.html) | Only the requested subset |
+
+> [!IMPORTANT]
+> - `result.iter<T>()` converts rows on demand. The result is already in memory.
+> - `execute_start()` gives you control over socket waits. It still collects the complete result before delivering it.
+> - `set_chunk_mode(n)` limits the number of rows in each result. The size in bytes depends on the data.
+
+For a large sequential query, start with chunk mode. Grouping rows into chunks reduces the number of result objects you process.
+Choose single-row mode when you want to handle each row without waiting for a batch.
+Select either mode immediately after `send()`, before reading input. Read through the [final result](Transaction.md#streaming-query-results) to confirm success.
+
+### Conversion
+
+Use the same conversion methods on a complete result or an individual chunk.
+The [streaming example](../example/streaming/main.cpp) uses `iter<int>()` to sum 100,000 integers in chunks of up to 256 rows.
+
+| Method | When conversion happens | Additional storage |
+|---|---|---|
+| [`result.as<T>()`](Result.md#as-and-optional) | Once per call for a result with exactly one row | The converted value |
+| [`result.iter<T>()`](Result.md#typed-iteration) | Each time you access a row | No additional container |
+| [`result.vector<T>()`](Result.md#container-conversions) | All rows when you call it | A vector of converted values |
+| [Row and field access](Result.md#field-access) | When you convert selected fields | Depends on the requested types |
+
+Reading the same row again through `iter<T>()` repeats the conversion.
+If you need every value several times, `vector<T>()` lets you convert each row once and reuse the values.
+Keep the result alive and unchanged while using [values that borrow its storage](Result.md#borrowing-and-temporaries).
+
+### Scheduling
+
+| Operation | Synchronous calls | Application-managed socket waits |
+|---|---|---|
+| Ordinary query | [`execute()`](Statement.md#execute) | [`execute_start()`](Event-Loop.md#running-one-statement) |
+| Single-row or chunked query | [`get_result()`](Transaction.md#waiting-for-a-result) | [`try_get_result()` and manual I/O](Event-Loop.md#driving-a-query) |
+| [Cursor commands](Transaction.md#postgresql-cursors) | `execute()` for each command | `execute_start()` for each command |
+| COPY | [Blocking reader or writer](Bulk-Transfer.md) | [Nonblocking reader or writer](Nonblocking-COPY.md) |
 
 ## Reuse Connections
 
@@ -77,14 +127,6 @@ If you already have COPY data in the correct format, [`insert_raw()`](Bulk-Trans
 
 Use a [pipeline](Pipeline.md) when you can send several commands before reading the first response.
 PostgreSQL still executes them in order on one connection. If a command fails, it skips later commands until the next [synchronization marker](Pipeline.md#consuming-synchronization-markers).
-
-## Type Conversion
-
-To limit the number of rows per result or start processing before the whole result arrives, [stream rows or chunks](Transaction.md#streaming-query-results).
-
-For rows already in memory, choose according to how often you need each value.
-Use [`rows.iter<T>()`](Result.md#typed-iteration) to convert only the rows you access. Reading the same row again repeats the conversion.
-If you need every value several times, [`rows.vector<T>()`](Result.md#container-conversions) converts each row once and stores the values in a separate vector.
 
 ---
 

@@ -4,6 +4,7 @@
 
 Use PostgreSQL COPY to [write rows](#writing-rows) or [read rows](#reading-rows) in bulk.
 These calls can block. For event loops, use [Nonblocking COPY](Nonblocking-COPY.md).
+For large reads, [compare COPY with ordinary queries, streaming and cursors](Performance.md#retrieval).
 
 [Starting a transfer](#starting-a-transfer) · [Finishing a transfer](#finishing-a-transfer) · [Synopsis](#synopsis)
 

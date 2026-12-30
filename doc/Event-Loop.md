@@ -30,6 +30,7 @@ After COPY startup, resume the pending read, write or finish step on each readin
 ## Running one statement
 
 Use `execute_start()` for a single SQL command or prepared statement. On an idle connection it uses autocommit. Inside a transaction or savepoint, call it on the current transaction handle.
+The attempt delivers the complete result. To process rows as they arrive, [compare streaming options](Performance.md#retrieval).
 
 ```c++
 check_deadline( deadline );

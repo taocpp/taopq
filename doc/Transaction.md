@@ -760,6 +760,8 @@ On the blocking path, `get_result()` and `execute()` abort unexpected COPY input
 
 ### Streaming Query Results
 
+For a large sequential query, start with chunk mode. [Compare retrieval options](Performance.md#retrieval) if you need individual rows, batches on demand or bulk transfer.
+
 Choose a streaming mode immediately after `send()` and before reading input. In a pipeline, [select the mode for each query in turn](Pipeline.md).
 
 ```c++
