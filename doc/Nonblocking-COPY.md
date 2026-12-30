@@ -354,7 +354,7 @@ First [choose how to stop](Bulk-Transfer.md#choosing-how-to-stop). These workflo
 Keep the handle alive and start each cleanup step immediately. On a pending result, watch the operation’s `interest()` and resume that step on readiness.
 Keep a [cleanup deadline](Event-Loop.md#execution-and-cleanup-deadlines) active, including time for any rollback.
 
-**Discard unread data.** Stop delivering rows and drive `try_drain()` even if the consumer queue is full.
+**Discard unread data.** Stop delivering rows and drive `try_drain()` even if the consumer queue is full. Like synchronous [`drain()`](Bulk-Transfer.md#stopping-a-reader-early), it checks completion without requesting cancellation.
 
 ```text
 try_drain() → false → Wait for readiness → Repeat try_drain()

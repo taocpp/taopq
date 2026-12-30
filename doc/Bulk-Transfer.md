@@ -95,7 +95,7 @@ The synchronous constructors wait for the startup response. Nonblocking `start()
 | [Start reading](#starting-a-transfer) | `table_reader(...)` | `table_reader::start()` then `poll()` |
 | [Read a typed row](#reading-the-next-row) | `get_row()` | `try_get_row()` |
 | [Read raw data](#accessing-copy-fields-directly) | `get_raw_data()` | `try_get_raw_data()` |
-| Discard remaining data | Read through the end | [`try_drain()`](Nonblocking-COPY.md#reading-without-waiting) |
+| Discard remaining data | [`drain()`](#stopping-a-reader-early) | [`try_drain()`](Nonblocking-COPY.md#reading-without-waiting) |
 | [Request cancellation](#stopping-a-reader-early) | `cancel()` | [Cancellation handle and drain](Nonblocking-COPY.md#stopping-a-transfer) |
 | [Start writing](#starting-a-transfer) | `table_writer(...)` | `table_writer::start()` then `poll()` |
 | [Submit a row](#writing-rows) | `insert()` | `insert()` then `poll()` |
@@ -110,13 +110,14 @@ Start COPY TO STDOUT → Receive startup response
     → Read zero or more rows → Check final response → COPY complete
 ```
 
-**Read through the end even if you know the expected row count.** The last row can precede a server error. An empty transfer also requires a final read. Use these signals on an active reader, before cancellation or cleanup.
+**Read through the end or drain the reader even if you know the expected row count.** The last row can precede a server error. Even an empty transfer requires a completion check. Use these signals on an active reader, before cancellation or cleanup.
 
 | Reading API | Successful completion |
 |---|---|
 | [Iteration](#typed-copy-iteration) | The reader's iterator reaches its end. |
 | `get_row()` | Returns `false`. |
 | `get_raw_data()` | Returns an empty view. |
+| `drain()` | Returns normally after checking the final response. |
 | `try_get_row()` | Returns `copy_read_status::done`. |
 | `try_get_raw_data()` | Returns an engaged optional containing an empty view. |
 | `try_drain()` | Returns `true`. |
@@ -404,7 +405,8 @@ Both reader and writer report the COPY width with [`columns()`](#starting-a-tran
 | [`begin()`](#iterating-over-rows-and-fields) | Iterate over rows | Fetches the next row |
 | [`iter<T>()`](#typed-copy-iteration) | Convert as you read | Single pass |
 | [`as_container<C>()`](#collecting-rows) | Collect remaining rows | Requires self-contained elements |
-| [`cancel()`](#stopping-a-reader-early) | Stop reading early | Discards buffered rows |
+| [`drain()`](#stopping-a-reader-early) | Discard unread data | Checks the final response |
+| [`cancel()`](#stopping-a-reader-early) | Request cancellation | Accepts SQLSTATE `57014` |
 
 ### Selecting and converting fields
 
@@ -754,18 +756,39 @@ Before issuing another statement, check [reader completion](#recognizing-reader-
 ### Stopping a reader early
 
 ```c++
+void drain();
 void cancel();
 ```
 
-If you stop reading early, the reader's destructor drains the remaining rows. This can block until the transfer completes. Read through the end yourself to receive any errors from PostgreSQL.
-If the destructor encounters a server error or an invalid command tag while draining the stream, it suppresses the exception. A [`table_reader.destructor_cleanup_failed` logging callback](Logging.md#failure-and-cleanup-events) can capture it with `std::current_exception()` for later inspection.
+Use `reader.drain()` when you have enough rows and still need to know whether COPY succeeded.
+For example, given a transaction `tr`, keep the first value and check completion before using it.
 
-`reader.cancel()` asks PostgreSQL to stop producing rows and waits for the final response.
-Once cancellation starts, the reader discards buffered rows and releases its transaction guard on return or exception. Calling `cancel()` again has no effect.
+<!-- source: test/integration/table_reader.cpp -->
+```c++
+tao::pq::table_reader reader( tr, "COPY (VALUES (1), (2)) TO STDOUT" );
+std::optional< int > first;
+if( reader.get_row() ) {
+   first = reader.row().as< int >();
+}
+reader.drain();
+```
+
+**Draining** discards the remaining text or binary data without parsing it or requesting cancellation. It can block while PostgreSQL finishes the statement.
+It [checks the final response](#checking-the-final-response) and propagates server errors, including `tao::pq::query_canceled`.
+A [data-modifying COPY query](#data-modifying-copy-readers) can commit in autocommit mode even if you discard every row.
+
+**Cancelling** with `reader.cancel()` asks PostgreSQL to stop producing rows and waits for the final response.
 
 * A normal return can mean COPY [finished successfully](#checking-the-final-response) or PostgreSQL reported `query_canceled` (SQLSTATE `57014`). The reader accepts any `57014`, including a server timeout. Check the [transaction status](Session.md#checking-status) and roll back an aborted transaction or savepoint.
 * Other server errors propagate as [SQL exceptions](Error-Handling.md#sql-errors) after the response is consumed.
-* If dispatch or cleanup fails before the response is complete, taoPQ closes the connection and propagates the failure. Native cancellation failures raise `tao::pq::error`. See [timeouts and deadlines](#timeouts-and-deadlines).
+* Native cancellation failures raise `tao::pq::error`. See [timeouts and deadlines](#timeouts-and-deadlines).
+
+Once either operation starts, it invalidates the current row and borrowed views and releases the transaction guard on return or exception.
+If the response cannot be fully consumed, taoPQ closes the connection.
+Both calls do nothing on a finished reader. Repeating a call cannot recover an earlier error or confirm success.
+
+**Destruction** of an active reader also attempts to drain and can block. It suppresses exceptions.
+A [`table_reader.destructor_cleanup_failed` logging callback](Logging.md#failure-and-cleanup-events) can capture the exception with `std::current_exception()`.
 
 ### Timeouts and deadlines
 
@@ -774,6 +797,7 @@ Set a connection deadline to limit the whole synchronous transfer. Expiry before
 During COPY, expiry can close the connection even when rows or writes are buffered. Draining, aborting and destructor cleanup observe the same absolute limit.
 A blocking cancellation request already in progress cannot be interrupted by this deadline.
 The read that reaches the end of the stream keeps its deadline while consuming the final result.
+`reader.drain()` uses one deadline for all remaining data and the final response. Separate `get_raw_data()` calls each start a new relative timeout.
 Likewise, `writer.commit()` uses one deadline to send the end marker and receive the response.
 
 ### Checking the final response
@@ -820,7 +844,7 @@ The destructor skips the drain or abort and reports the failure through `table_r
 | Goal | Synchronous | [Nonblocking](Nonblocking-COPY.md#stopping-a-transfer) |
 |---|---|---|
 | Continue processing after a local error | Resume reading or writing | Resume the appropriate operation |
-| Discard unread data and check completion | Read `get_raw_data()` until empty | Repeat `try_drain()` until true |
+| Discard unread data and check completion | [`drain()`](#stopping-a-reader-early) | Repeat `try_drain()` until true |
 | Ask PostgreSQL to stop producing rows | [`cancel()`](#stopping-a-reader-early) | Dispatch cancellation and drain |
 | Keep the input supplied so far | `commit()` | Drive `try_commit()` to completion |
 | Discard an unfinished import | [`abort()`](#aborting-copy-and-handling-errors) | Drive `try_abort()` to completion |
@@ -863,7 +887,8 @@ The stage that failed determines what you can still inspect or retry.
 | Invalid final tag or count (`tao::pq::result_error`) | The reader is finished. Check the outcome of any writes. |
 | Lost connection or incomplete cleanup | Discard the connection if you cannot complete recovery. |
 
-Local parsing and conversion failures leave COPY active. If a synchronous reader goes out of scope while an exception propagates, its destructor attempts to drain the stream.
+Local parsing and conversion failures leave COPY active. To skip the remaining rows and check completion, call [`drain()`](#stopping-a-reader-early) after the failed operation unwinds.
+If a synchronous reader goes out of scope while an exception propagates, its destructor attempts to drain the stream.
 After a successful drain you can continue in the same transaction if you kept its handle. A late server error can abort it even though the original exception continues to propagate.
 
 ### Recovering a writer
@@ -891,7 +916,7 @@ The SQLSTATE alone cannot identify the cause.
 
 | Operation receiving `57014` | Behavior |
 |---|---|
-| Ordinary reader completion, including nonblocking reads and `try_drain()` | Throws `tao::pq::query_canceled` |
+| Ordinary reader completion, including `drain()`, nonblocking reads and `try_drain()` | Throws `tao::pq::query_canceled` |
 | Synchronous `reader.cancel()` | Accepts the response as completed cleanup |
 | `writer.commit()` or `writer.try_commit()` | Throws `tao::pq::query_canceled` |
 | `writer.abort()` or `writer.try_abort()` | Accepts the response as completed cleanup |
@@ -1159,7 +1184,7 @@ for( const auto row :
 ```
 
 `get_row()` can block. It advances the stream and returns `true` for a decoded text row or `false` after the final response.
-`has_row()` checks the current buffer without advancing. `row()` borrows the current row and throws `std::logic_error` if there is none. Finish using the row before advancing, cancelling or destroying the reader.
+`has_row()` checks the current buffer without advancing. `row()` borrows the current row and throws `std::logic_error` if there is none. Finish using the row before advancing, draining, cancelling or destroying the reader.
 See [reader state after an exception](#recovering-from-read-errors) before resuming a failed read.
 
 For the [two-column reader](#reading-rows), you can replace the typed loop with this one.
@@ -1366,10 +1391,10 @@ If you process rows in a loop, any work you completed before the exception remai
 During row or field conversion, you must keep the reader alive and must not advance, parse, cancel, drain or otherwise modify it.
 This includes advancing an iterator from a custom conversion. Replacing the row buffer can invalidate data still in use.
 You may inspect the current row and perform nested conversions, including conversions of other columns.
-If conversion throws, you can inspect the same row, retry the conversion, advance or cancel once the outer operation has unwound.
+If conversion throws, you can inspect the same row, retry the conversion, advance, drain or cancel once the outer operation has unwound.
 
 When converting a row or field directly or dereferencing a typed iterator, do not rely on an exception to prevent recursive reader use.
-While the reader is reading, parsing, collecting, cancelling or draining COPY, recursive calls to `get_raw_data()`, `parse_row()`, `get_row()` or `cancel()` throw `std::logic_error` before changing its state.
+While the reader is reading, parsing, collecting, cancelling or draining COPY, recursive calls to `get_raw_data()`, `parse_row()`, `get_row()`, `drain()` or `cancel()` throw `std::logic_error` before changing its state.
 The same applies to `begin()`, `cbegin()`, advancing a reader iterator and starting another container conversion.
 For `as_container()`, `vector()` and `map()`, this check covers container construction, element conversion, insertion and cleanup during exception handling.
 
@@ -1420,7 +1445,7 @@ while( reader.get_row() ) {
 For separate reading and parsing, `get_raw_data()` advances the stream and returns a borrowed view of the encoded COPY line, including its final newline. An empty view indicates the end of the stream.
 Calling `get_raw_data()` or `get_row()` again advances past that line even if you have yet to parse it.
 To decode the buffered line, call `parse_row()`. It modifies the buffer in place without allocating on success. Copy the original bytes first if you need to keep them.
-The view expires on the next read, cancellation, destruction of the reader or a parsing failure.
+The view expires on the next read, draining, cancellation, destruction of the reader or a parsing failure.
 
 ```c++
 while( true ) {
@@ -1439,12 +1464,12 @@ while( true ) {
 On malformed input it throws `tao::pq::result_error` and discards the failed row. Then `has_row()` is false, `fields()` is empty and another `parse_row()` returns `false`.
 Only call `row()` when `has_row()` is true.
 
-The span is empty before parsing, after cancellation and at the end of the transfer. Use `has_row()` to distinguish a parsed zero-column row from an unavailable row. Obtain a fresh span for each row. Copy any field values you need before the next read, cancellation or destruction of the reader.
+The span is empty before parsing, after cancellation and at the end of the transfer. Use `has_row()` to distinguish a parsed zero-column row from an unavailable row. Obtain a fresh span for each row. Copy any field values you need before the next read, draining, cancellation or destruction of the reader.
 
 ### Reading binary COPY data
 
 The reader detects `FORMAT binary` from PostgreSQL's initial COPY response. Use `get_raw_data()` to read the complete stream, including its binary header and trailer.
-Each nonempty view borrows a chunk of bytes that can contain embedded NULs. Use its size and consume or copy the bytes before the next read, cancellation or destruction of the reader.
+Each nonempty view borrows a chunk of bytes that can contain embedded NULs. Use its size and consume or copy the bytes before the next read, draining, cancellation or destruction of the reader.
 
 ```c++
 tao::pq::table_reader reader(

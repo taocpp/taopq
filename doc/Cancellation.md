@@ -93,7 +93,7 @@ Keep the transaction handle alive and include rollback in the [cleanup budget](E
 
 For an active synchronous COPY transfer, use the reader's [`cancel()`](Bulk-Transfer.md#stopping-a-reader-early) or the writer's [`abort()`](Bulk-Transfer.md#aborting-copy-and-handling-errors) on the owning thread to perform protocol cleanup.
 Both accept [SQLSTATE `57014` as completed cleanup](Bulk-Transfer.md#cancellation-and-abortion), even when a separate cancellation or server timeout caused it.
-For [nonblocking COPY](Nonblocking-COPY.md#stopping-a-transfer), `try_abort()` also accepts `57014`. A reader drain propagates it as `query_canceled`.
+For [nonblocking COPY](Nonblocking-COPY.md#stopping-a-transfer), `try_abort()` also accepts `57014`. Both `reader.drain()` and `reader.try_drain()` propagate it as `query_canceled`.
 
 ## Cancelling a blocking operation
 

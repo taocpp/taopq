@@ -248,7 +248,8 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Start COPY | [`table_writer`, `table_reader`](Bulk-Transfer.md#starting-a-transfer) |
 | Write rows | [`insert`](Bulk-Transfer.md#row-types-and-column-counts) · [`insert_raw`](Bulk-Transfer.md#writing-raw-data) |
 | Finish writing | [`commit`](Bulk-Transfer.md#checking-the-final-response) · [`abort`](Bulk-Transfer.md#aborting-copy-and-handling-errors) |
-| Read rows | [`get_row`, `row`, `has_row`](Bulk-Transfer.md#reading-the-next-row) · [`iter`](Bulk-Transfer.md#typed-copy-iteration) · [`cancel`](Bulk-Transfer.md#stopping-a-reader-early) |
+| Read rows | [`get_row`, `row`, `has_row`](Bulk-Transfer.md#reading-the-next-row) · [`iter`](Bulk-Transfer.md#typed-copy-iteration) |
+| Finish reading | [`drain`, `cancel`](Bulk-Transfer.md#stopping-a-reader-early) |
 | Collect remaining rows | [`as_container`, `vector`, `map`](Bulk-Transfer.md#collecting-rows) |
 | Decode a line | [`get_raw_data`, `parse_row`, `has_row`, `fields`](Bulk-Transfer.md#accessing-copy-fields-directly) |
 | Select fields | [`table_row`, `table_field`, slicing and bounds](Bulk-Transfer.md#row-access-and-bounds) · [nullable field access](Bulk-Transfer.md#sql-null-and-field-text) |

@@ -404,6 +404,11 @@ ctest --preset dev -R \
    '^(notifications|table_(reader|writer))$'
 ```
 
+The [reader tests](../test/integration/table_reader.cpp) distinguish explicit draining, cancellation and destructor cleanup.
+Check that `drain()` discards raw data without decoding, rejects recursive calls and releases the transaction guard while the reader is still alive.
+Raise SQLSTATE `57014` in a temporary function to test propagation without a cancellation race.
+Use an [expired deadline](../test/integration/deadline.cpp) to verify that incomplete cleanup closes the connection.
+
 The [writer tests](../test/integration/table_writer.cpp) exercise recursive calls during conversion, serialization, chunked writes and cleanup.
 `test_abort_deadline()` deliberately changes libpq's COPY state and the connection timeout during a write to verify that automatic abort uses the original deadline without relying on elapsed time.
 

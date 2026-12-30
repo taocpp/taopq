@@ -104,6 +104,7 @@ namespace
    void check_nested_operations( tao::pq::table_reader& reader )
    {
       TEST_ASSERT( reader.columns() == 1 );
+      expect_exception< std::logic_error >( [ & ] { reader.drain(); } );
       expect_exception< std::logic_error >( [ & ] { reader.cancel(); } );
       expect_exception< std::logic_error >( [ & ] { std::ignore = reader.get_raw_data(); } );
       expect_exception< std::logic_error >( [ & ] { std::ignore = reader.parse_row(); } );
@@ -221,6 +222,7 @@ namespace
       TEST_ASSERT( reader.get_row() );
       TEST_ASSERT( reader.row().as< std::string_view >() == "second row" );
       TEST_ASSERT( !reader.get_row() );
+      reader.drain();
       connection.reset_log_handler();
       TEST_ASSERT( reads == 2 );
       TEST_ASSERT( finished );
@@ -245,20 +247,104 @@ namespace
       }
       TEST_ASSERT( cancelled );
 
-      bool drained = false;
-      {
-         tao::pq::table_reader reader( connection.direct(), "COPY (VALUES (1), (2)) TO STDOUT" );
-         TEST_ASSERT( reader.get_row() );
-         const auto logger = std::make_shared< tao::pq::log >();
-         logger->connection.get_copy_data.before = [ & ]( const auto& ) {
-            check_nested_operations( reader );
-            drained = true;
-         };
-         connection.set_log_handler( logger );
+      for( const bool automatic : { false, true } ) {
+         bool drained = false;
+         {
+            tao::pq::table_reader reader( connection.direct(), "COPY (VALUES (1), (2)) TO STDOUT" );
+            TEST_ASSERT( reader.get_row() );
+            const auto logger = std::make_shared< tao::pq::log >();
+            logger->connection.cancel.before = []( const auto& ) { TEST_FAILED; };
+            logger->connection.get_copy_data.before = [ & ]( const auto& ) {
+               check_nested_operations( reader );
+               drained = true;
+            };
+            connection.set_log_handler( logger );
+            if( !automatic ) {
+               reader.drain();
+               TEST_ASSERT( drained );
+            }
+         }
+         connection.reset_log_handler();
+         TEST_ASSERT( drained );
+         TEST_ASSERT( connection.execute( "SELECT 42" ).as< int >() == 42 );
       }
-      connection.reset_log_handler();
-      TEST_ASSERT( drained );
+   }
+
+   void check_drain( tao::pq::connection& connection )
+   {
+      const auto tr = connection.transaction();
+      tao::pq::table_reader empty( tr, "COPY (SELECT 1 WHERE false) TO STDOUT" );
+      empty.drain();
+
+      tao::pq::table_reader reader( tr, "COPY (VALUES (1), (2)) TO STDOUT" );
+      std::optional< int > first;
+      if( reader.get_row() ) {
+         first = reader.row().as< int >();
+      }
+      reader.drain();
+
+      TEST_ASSERT( first == 1 );
+      TEST_ASSERT( !reader.has_row() );
+      TEST_ASSERT( reader.fields().empty() );
+      expect_exception< std::logic_error >( [ & ] { std::ignore = reader.row(); } );
+      TEST_ASSERT( !reader.parse_row() );
+      TEST_ASSERT( !reader.get_row() );
+      reader.drain();
+      reader.cancel();
+      TEST_ASSERT( tr->execute( "SELECT 42" ).as< int >() == 42 );
+
+      tao::pq::table_reader raw( tr, "COPY (VALUES (1), (2)) TO STDOUT" );
+      TEST_ASSERT( raw.get_raw_data() == "1\n" );
+      raw.drain();
+      TEST_ASSERT( !raw.parse_row() );
+      TEST_ASSERT( raw.get_raw_data().empty() );
+
+      tao::pq::table_reader binary( tr, "COPY (VALUES (1), (2)) TO STDOUT WITH (FORMAT binary)" );
+      TEST_ASSERT( !binary.get_raw_data().empty() );
+      binary.drain();
+      TEST_ASSERT( binary.get_raw_data().empty() );
+
+      // A conversion failure leaves the row available. Draining skips the malformed text that follows.
+      tao::pq::table_reader invalid( tr, "COPY (VALUES ('bad'), (E'bad\\trow')) TO STDOUT WITH (FORMAT csv)" );
+      TEST_ASSERT( invalid.get_row() );
+      expect_exception< tao::pq::conversion_error >( [ & ] { std::ignore = invalid.row().as< int >(); } );
+      invalid.drain();
+      TEST_ASSERT( !invalid.has_row() );
+      tr->commit();
+   }
+
+   void check_drain_errors( tao::pq::connection& connection )
+   {
+      const auto tr = connection.transaction();
+      tao::pq::table_reader reader( tr, "COPY (SELECT 10 / i FROM generate_series(2, 0, -1) i) TO STDOUT" );
+      TEST_ASSERT( reader.get_row() );
+      expect_exception< tao::pq::division_by_zero >( [ & ] { reader.drain(); } );
+      TEST_ASSERT( !reader.has_row() );
+      reader.drain();
+      TEST_ASSERT( connection.transaction_status() == tao::pq::transaction_status::error );
+      tr->rollback();
+
+      // Produce SQLSTATE 57014 without racing a cancellation request against COPY.
+      connection.execute( "CREATE FUNCTION pg_temp.cancel_copy() RETURNS integer LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'cancelled' USING ERRCODE = '57014'; END $$" );
+      tao::pq::table_reader cancelled( connection.direct(), "COPY (SELECT pg_temp.cancel_copy()) TO STDOUT" );
+      expect_exception< tao::pq::query_canceled >( [ & ] { cancelled.drain(); } );
       TEST_ASSERT( connection.execute( "SELECT 42" ).as< int >() == 42 );
+   }
+
+   void check_drain_writes( tao::pq::connection& connection )
+   {
+      connection.execute( "CREATE TEMP TABLE drained (id integer)" );
+      tao::pq::table_reader direct( connection.direct(), "COPY (INSERT INTO drained VALUES (1), (2) RETURNING id) TO STDOUT" );
+      TEST_ASSERT( direct.get_row() );
+      direct.drain();
+      TEST_ASSERT( connection.execute( "SELECT count(*) FROM drained" ).as< int >() == 2 );
+
+      const auto tr = connection.transaction();
+      tao::pq::table_reader reader( tr, "COPY (INSERT INTO drained VALUES (3), (4) RETURNING id) TO STDOUT" );
+      reader.drain();
+      TEST_ASSERT( tr->execute( "SELECT count(*) FROM drained" ).as< int >() == 4 );
+      tr->rollback();
+      TEST_ASSERT( connection.execute( "SELECT count(*) FROM drained" ).as< int >() == 2 );
    }
 
    void check_unexpected_response( tao::pq::connection& connection )
@@ -268,9 +354,10 @@ namespace
       {
          read,
          cancel,
-         drain
+         drain,
+         destructor
       };
-      for( const auto action : { finish::read, finish::cancel, finish::drain } ) {
+      for( const auto action : { finish::read, finish::cancel, finish::drain, finish::destructor } ) {
          bool injected = false;
          std::exception_ptr cleanup_error;
          const auto logger = std::make_shared< tao::pq::log >();
@@ -295,16 +382,20 @@ namespace
             else if( action == finish::cancel ) {
                expect_exception< tao::pq::result_error >( [ & ] { reader.cancel(); } );
             }
-            if( action != finish::drain ) {
+            else if( action == finish::drain ) {
+               expect_exception< tao::pq::result_error >( [ & ] { reader.drain(); } );
+            }
+            if( action != finish::destructor ) {
                TEST_ASSERT( !reader.has_row() );
                TEST_ASSERT( !reader.get_row() );
+               reader.drain();
                reader.cancel();
                TEST_ASSERT( connection.execute( "SELECT 42" ).as< int >() == 42 );
             }
          }
          connection.reset_log_handler();
          TEST_ASSERT( injected );
-         TEST_ASSERT( ( cleanup_error != nullptr ) == ( action == finish::drain ) );
+         TEST_ASSERT( ( cleanup_error != nullptr ) == ( action == finish::destructor ) );
          if( cleanup_error ) {
             expect_exception< tao::pq::result_error >( [ & ] { std::rethrow_exception( cleanup_error ); } );
          }
@@ -524,11 +615,18 @@ namespace
       TEST_ASSERT( numbers.vector< int >() == std::vector< int >{ 3 } );
       tr->commit();
 
+      tao::pq::table_reader discarded( connection.direct(), statement );
+      TEST_ASSERT( discarded.get_row() );
+      expect_exception< tao::pq::result_error >( [ & ] { std::ignore = discarded.get_row(); } );
+      discarded.drain();
+      TEST_ASSERT( connection.execute( "SELECT 42" ).as< int >() == 42 );
+
       const auto cancel_tr = connection.transaction();
       tao::pq::table_reader cancelled( cancel_tr, statement );
       TEST_ASSERT( cancelled.get_row() );
       expect_exception< tao::pq::result_error >( [ & ] { std::ignore = cancelled.get_row(); } );
       cancelled.cancel();
+      cancelled.drain();
       TEST_ASSERT( !cancelled.get_row() );
       // The server may already have completed COPY when cancellation arrives.
       cancel_tr->rollback();
@@ -563,6 +661,9 @@ namespace
       check_temporary_reader( *connection );
       check_read_callbacks( *connection );
       check_cleanup_callbacks( *connection );
+      check_drain( *connection );
+      check_drain_errors( *connection );
+      check_drain_writes( *connection );
       check_unexpected_response( *connection );
       check_poll_reentry( *connection );
       check_row_access( *connection );

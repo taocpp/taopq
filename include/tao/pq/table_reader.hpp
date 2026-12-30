@@ -39,6 +39,7 @@ namespace tao::pq
    private:
       std::shared_ptr< transaction > m_transaction;
 
+      static void drain_impl( connection& c );
       void check_result( internal::deadline end );
       void check_text_format() const;
       [[nodiscard]] auto get_row_impl() -> bool;
@@ -74,6 +75,7 @@ namespace tao::pq
 
       ~table_reader();
 
+      void drain();
       void cancel();
 
       table_reader( const table_reader& ) = delete;

@@ -289,6 +289,7 @@ close the connection.
 | Borrowed views, pending writes, move and abandonment | [`copy_stream`](../test/integration/copy_stream.cpp) |
 | Cancellation, abort and transaction recovery | [`copy_stream`](../test/integration/copy_stream.cpp) |
 | Nested conversions, NULL and recovery after exceptions | [`table_reader`](../test/integration/table_reader.cpp), [`copy_stream`](../test/integration/copy_stream.cpp) |
+| Explicit drain, late errors, transaction effects and expiry | [`table_reader`](../test/integration/table_reader.cpp), [`deadline`](../test/integration/deadline.cpp) |
 | Reentry, final command tags and automatic cleanup | [`table_reader`](../test/integration/table_reader.cpp), [`table_writer`](../test/integration/table_writer.cpp), [`log`](../test/integration/log.cpp) |
 
 **Startup.** Use the [conversion probe](../test/utils/parameter_types.hpp)
@@ -306,7 +307,7 @@ sequence must survive the boundary and retrying a blocked flush must
 preserve the row. A transport failure makes the writer unusable.
 
 **Completion.** A successful `DELETE` substituted for the final COPY response
-must be rejected even during automatic draining. Check cleanup logging and
+must be rejected on the final read, drain and cancellation. Only destructor cleanup should log the suppressed error. Check connection
 reuse after abort, cancellation and late errors. See [parser invariants](Testing.md#testing-the-text-copy-parser)
 for buffer lifetimes and partial writes on failure.
 

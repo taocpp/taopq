@@ -321,18 +321,24 @@ namespace
 
    void check_copy( const std::string& info )
    {
-      for( const bool automatic : { false, true } ) {
+      const auto check_reader = [ & ]( const auto& action ) {
          const auto c = connection::create( info );
          {
             table_reader reader( c->direct(), "COPY (SELECT generate_series(1,10)) TO STDOUT" );
             TEST_ASSERT( reader.get_row() );
             c->set_deadline( expired );
-            if( !automatic ) {
-               expect_timeout( [ & ] { return reader.get_row(); } );
-            }
+            action( reader );
          }
          TEST_ASSERT( !c->is_open() );
-      }
+      };
+      check_reader( []( table_reader& reader ) { expect_timeout( [ & ] { return reader.get_row(); } ); } );
+      check_reader( []( table_reader& reader ) {
+         expect_timeout( [ & ] { reader.drain(); } );
+         TEST_ASSERT( !reader.has_row() );
+         reader.drain();
+      } );
+      check_reader( []( table_reader& ) { /* Drain on destruction. */ } );
+
       const auto check_writer = [ & ]( const auto& action ) {
          const auto c = connection::create( info );
          c->execute( "CREATE TEMP TABLE items (id integer)" );

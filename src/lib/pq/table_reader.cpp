@@ -28,13 +28,30 @@ namespace tao::pq
       if( const auto guard = std::move( m_transaction ) ) {
          const auto& c = guard->m_connection;
          try {
-            const auto result = c->finish_copy( connection::copy_end::drain, c->operation_deadline() );
-            std::ignore = internal::check_copy_result( result.get() );
+            drain_impl( *c );
          }
          catch( ... ) {
             internal::log_dispatch( *c, &log::table_reader ).cleanup( *c, &log::table_reader_t::destructor_cleanup_failed, *this );
          }
       }
+   }
+
+   void table_reader::drain_impl( connection& c )
+   {
+      const auto result = c.finish_copy( connection::copy_end::drain, c.operation_deadline() );
+      std::ignore = internal::check_copy_result( result.get() );
+   }
+
+   void table_reader::drain()
+   {
+      const internal::recursion_guard operation( m_busy, "recursive COPY reader operation" );
+      if( !m_transaction ) {
+         return;
+      }
+      m_transaction->check_current_transaction();
+      const auto guard = std::move( m_transaction );
+      clear_buffer();
+      drain_impl( *guard->m_connection );
    }
 
    void table_reader::cancel()
