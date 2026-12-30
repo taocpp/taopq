@@ -85,6 +85,7 @@ namespace tao::pq
       std::size_t m_creating = 0;
       std::size_t m_adding = 0;  // Subset of m_creating reserved for the idle list.
       std::size_t m_processing = 0;
+      bool m_notify_on_idle = false;  // A checkout missed while the idle list was empty.
 
       struct deleter;
       struct change_notification;

@@ -7,6 +7,7 @@
 #include "utils/run.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <exception>
@@ -1033,6 +1034,70 @@ namespace
       TEST_ASSERT( pool->size() == 1 );
    }
 
+   void check_cleanup_wakeup( const std::string& info )
+   {
+      const auto check = [ & ]( const std::size_t count, const auto& request, const int expected = 1 ) {
+         std::latch checking( static_cast< std::ptrdiff_t >( count ) );
+         std::latch resume( 1 );
+         std::atomic< bool > pause = false;
+         const auto validate = [ & ]( const auto& ) {
+            if( pause ) {
+               checking.count_down();
+               resume.wait();
+            }
+            return true;
+         };
+         std::atomic< int > changes = 0;
+         const auto pool = tao::pq::connection_pool::create( info, { .validate = validate, .max_connections = count, .on_change = [ & ] { ++changes; } } );
+         for( std::size_t i = 0; i < count; ++i ) {
+            TEST_ASSERT( pool->add_connection() );
+         }
+         changes = 0;
+
+         // Each cleanup holds one idle connection while the caller checks the pool.
+         pause = true;
+         std::vector< std::future< void > > workers;
+         workers.reserve( count );
+         try {
+            for( std::size_t i = 0; i < count; ++i ) {
+               workers.push_back( std::async( std::launch::async, [ & ] { pool->erase_invalid(); } ) );
+            }
+            checking.wait();
+            TEST_ASSERT( pool->statistics().processing == count );
+            request( *pool );
+            TEST_ASSERT( changes == 0 );
+         }
+         catch( ... ) {
+            pause = false;
+            resume.count_down();
+            throw;
+         }
+         pause = false;
+         resume.count_down();
+         for( auto& worker : workers ) {
+            worker.get();
+         }
+         TEST_ASSERT( changes == expected );
+         TEST_ASSERT( pool->size() == count );
+
+         // A maintenance worker must not wake itself on its next pass.
+         pool->erase_invalid();
+         TEST_ASSERT( changes == expected );
+         TEST_ASSERT( pool->try_borrow() );
+      };
+
+      check( 1, []( auto& pool ) { check_exhausted( [ & ] { std::ignore = pool.connection(); } ); } );
+      check( 1, []( auto& pool ) { check_exhausted( [ & ] { std::ignore = pool.connection_start(); } ); } );
+      check( 1, []( auto& pool ) { TEST_ASSERT( !pool.try_borrow() ); } );
+      check( 1, []( auto& pool ) {
+         TEST_ASSERT( pool.empty() && ( pool.size() == 0 ) );
+         TEST_ASSERT( !pool.add_connection() ); }, 0 );
+      check( 2, []( auto& pool ) {
+         check_exhausted( [ & ] { std::ignore = pool.connection_start(); } );
+         TEST_ASSERT( !pool.try_borrow() );
+      } );
+   }
+
    void check_maintenance( const std::string& info )
    {
       using snapshot_type = tao::pq::connection_pool_snapshot;
@@ -1066,6 +1131,8 @@ namespace
       TEST_ASSERT( ( changes.size() == 1 ) && ( changes.back().statistics.borrowed == 1 ) );
       TEST_ASSERT( pool->add_connection() );
       TEST_ASSERT( ( changes.size() == 2 ) && ( changes.back().statistics.idle == 1 ) );
+      pool->erase_invalid();
+      TEST_ASSERT( changes.size() == 2 );
       auto second = pool->try_borrow();
       TEST_ASSERT( second );
       const auto t2 = second->created_at();
@@ -1423,6 +1490,7 @@ namespace
       check_add_reservation( connection_string );
       check_limits( connection_string );
       check_cleanup_limit( connection_string );
+      check_cleanup_wakeup( connection_string );
       check_maintenance( connection_string );
       check_maintenance_lifetime( connection_string );
       check_change_failures( connection_string );

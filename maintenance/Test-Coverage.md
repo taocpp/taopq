@@ -193,6 +193,16 @@ borrower overrides are cleared before validation and failed or abandoned
 operations release capacity. Disabling libpq nonblocking mode during
 initialization must trigger rejection and replacement.
 
+**Cleanup notifications.** In `connection_pool`, use latches to pause
+validation while cleanup holds every idle connection in a full pool.
+Check that `connection()`, `connection_start()` and `try_borrow()` report
+unavailability without waking the caller. Restoring an idle connection
+must wake the scheduler, including after overlapping cleanup passes.
+Keep the empty-list check and recording of a missed checkout under the
+same lock, including the `try_borrow()` fast path. Check that returns and
+additions clear the pending wakeup. A subsequent uncontended pass must
+stay silent so a maintenance worker does not keep waking itself.
+
 **Session state.** Default idle checkout sends no SQL. After a drained stream,
 `preserve` evicts the session. With `discard_all`, verify the same backend
 accepts a pipeline after only `DISCARD ALL`. Reject an initializer that

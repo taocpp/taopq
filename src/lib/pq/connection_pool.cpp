@@ -277,8 +277,12 @@ namespace tao::pq
          throw std::logic_error( "try_borrow() cannot reset a PostgreSQL session" );
       }
       // Avoid copying the polling callback when there is nothing to borrow.
-      if( empty() ) {
-         return {};
+      {
+         const std::lock_guard lock( m_mutex );
+         if( m_idle.empty() ) {
+            m_notify_on_idle = true;
+            return {};
+         }
       }
       return borrow( checkout::idle_only );
    }
@@ -303,6 +307,7 @@ namespace tao::pq
             const std::lock_guard lock( m_mutex );
             if( idle_space_unlocked() ) {
                m_idle.emplace_back( std::move( item ) );
+               m_notify_on_idle = false;
                slot.release();
                return;
             }
@@ -427,9 +432,11 @@ namespace tao::pq
                check_checkout_deadline( m_deadline );
                if( m_owner->m_idle.empty() ) {
                   if( mode == checkout::idle_only ) {
+                     m_owner->m_notify_on_idle = true;
                      return;
                   }
                   if( !m_owner->capacity_available_unlocked() ) {
+                     m_owner->m_notify_on_idle = true;
                      throw pq::pool_exhausted( "connection pool exhausted" );
                   }
                   m_slot.reserve( m_owner->m_creating );
@@ -740,6 +747,7 @@ namespace tao::pq
          prepare_for_idle( *pending.front() );
          const std::lock_guard lock( m_mutex );
          m_idle.splice( m_idle.end(), pending );
+         m_notify_on_idle = false;
          idle.release();
          creation.release();
          return true;
@@ -808,6 +816,10 @@ namespace tao::pq
             // Another return can fill the idle slot during validation.
             if( idle_space_unlocked() ) {
                m_idle.splice( m_idle.end(), item );
+               // Wake a missed checkout without making cleanup wake itself on every pass.
+               if( std::exchange( m_notify_on_idle, false ) ) {
+                  notification.changed = true;
+               }
                slot.release();
                continue;
             }

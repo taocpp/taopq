@@ -597,7 +597,8 @@ This application deadline does not set a deadline on the returned connection.
   After each empty result, read the current socket and direction again. Wait for just that direction, then call `poll()` again.
   The slot remains reserved through initialization and validation. Success moves it to `borrowed`.
 - **No capacity.** `connection_start()` throws `tao::pq::pool_exhausted` immediately.
-  The pool keeps no wait queue. To retry later, use [maintenance notifications](#maintenance-notifications) to wake your scheduler and recheck availability.
+  The pool keeps no wait queue. To retry later, arrange for [maintenance notifications](#maintenance-notifications) to wake your scheduler **before** attempting checkout.
+  Remember a wakeup that arrives between a failed checkout and the scheduler going to sleep.
 
 `connection_start()` captures the [checkout defaults](#checkout-settings) when it starts the attempt.
 Establishment uses neither the polling callback nor the pool timeout. Set your own deadline and abandon the attempt on expiry.
@@ -854,10 +855,11 @@ Avoid capturing a shared pointer to the pool in its own callback.
 - Checkout, return, discard and successful addition trigger a notification.
 - Nonblocking creation or reset triggers a notification when the attempt starts with a reserved slot and another on checkout, failure or abandonment.
 - Failed creation also triggers a notification after releasing the reservations.
-- An empty checkout attempt, a capacity refusal or a cleanup pass that retains every connection produces no notification by itself.
+- A checkout that finds no capacity, an empty `try_borrow()` or a refused `add_connection()` produces no notification by itself.
+- A cleanup pass that retains every connection normally stays silent. If a concurrent checkout reports `pool_exhausted` or `try_borrow()` returns empty while cleanup is checking the last idle connection, restoring availability triggers a notification.
 - Changes within one operation can be combined. Other threads may already have changed the pool again when the callback runs.
 
-Treat each wakeup as a reason to check current state. Do not rely on notification counts or ordering.
+Treat each wakeup as a reason to check current state. Several unsuccessful requests can share a wakeup, and another borrower may already have taken the connection. Do not rely on notification counts or ordering.
 Time passing alone does not trigger a callback. For age-based replacement, arrange a timed wakeup as well, for example with a condition variable and a predicate protected by its mutex.
 
 Maintenance notifications operate independently of logging. If the callback throws, the pool reports the exception through [`on_change_failed`](#pool-lifecycle-events) and preserves the original operation's result or exception.
