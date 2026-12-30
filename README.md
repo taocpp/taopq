@@ -1,4 +1,4 @@
-# <img src="website/logo.svg" alt="taoPQ" width="160" align="middle"> — PostgreSQL for modern C++
+# <a href="https://taocpp.github.io/taopq/"><img src="website/logo.svg" alt="taoPQ" width="160" align="middle"></a> — PostgreSQL for modern C++
 
 [![Windows CI](https://github.com/taocpp/taopq/workflows/Windows/badge.svg)](https://github.com/taocpp/taopq/actions?query=workflow%3AWindows)
 [![macOS CI](https://github.com/taocpp/taopq/workflows/macOS/badge.svg)](https://github.com/taocpp/taopq/actions?query=workflow%3AmacOS)
@@ -9,12 +9,16 @@ taoPQ is a C++23 client library for [PostgreSQL](https://www.postgresql.org/).
 Write SQL directly, bind C++ values as parameters and read query results into your own types.
 The only library dependency is [libpq](https://www.postgresql.org/docs/current/libpq.html) 17 or newer. Older PostgreSQL servers are supported.
 
-**[Documentation](https://taocpp.github.io/taopq/)** · [Getting started](doc/Getting-Started.md) · [Installation](doc/Installation.md) · [How-to guides](doc/How-To.md) · [API reference](doc/API.md) · [Manual](doc/TOC.md)
+## [Explore the taoPQ documentation ↗](https://taocpp.github.io/taopq/)
+
+[Getting started](https://taocpp.github.io/taopq/dev/Getting-Started.html) · [Installation](https://taocpp.github.io/taopq/dev/Installation.html) · [How-to guides](https://taocpp.github.io/taopq/dev/How-To.html) · [API reference](https://taocpp.github.io/taopq/dev/API.html) · [Manual](https://taocpp.github.io/taopq/dev/TOC.html)
+
+The website covers the development branch. For the version in this checkout, see the [Markdown manual](doc/TOC.md).
 
 ## Your first query
 
 An empty connection string uses libpq defaults and environment variables.
-[Bind application values](doc/Statement.md#positional-parameters) separately from the SQL. This query binds `"Ada"` to `$1` and prints `Hello, Ada`.
+[Bind application values](https://taocpp.github.io/taopq/dev/Statement.html#positional-parameters) separately from the SQL. This query binds `"Ada"` to `$1` and prints `Hello, Ada`.
 
 <!-- source: doc/Installation.md -->
 ```c++
@@ -25,7 +29,7 @@ const auto result = connection->execute(
 std::cout << result.as< std::string >() << '\n';
 ```
 
-[Run the complete program in your own project](doc/Installation.md#run-a-first-query) or [try the tutorial from a checkout](doc/Getting-Started.md#build-and-run) without installing taoPQ.
+[Run the complete program in your own project](https://taocpp.github.io/taopq/dev/Installation.html#run-a-first-query) or [try the tutorial from a checkout](https://taocpp.github.io/taopq/dev/Getting-Started.html#build-and-run) without installing taoPQ.
 
 ## Work with your own types
 
@@ -64,25 +68,25 @@ Each `reader` supplies two parameters in member order.
 The same order maps the returned columns into a `std::vector<reader>`.
 Grace's city goes to PostgreSQL as SQL `NULL` and comes back as an empty `std::optional`.
 
-See the [complete example](example/aggregate_readers/main.cpp), [aggregate support](doc/Aggregate-Support.md) and [custom conversions](doc/Result-Type-Conversion.md#custom-data-types).
+See the [complete example](example/aggregate_readers/main.cpp), [aggregate support](https://taocpp.github.io/taopq/dev/Aggregate-Support.html) and [custom conversions](https://taocpp.github.io/taopq/dev/Result-Type-Conversion.html#custom-data-types).
 
 ## Features
 
 | Task | taoPQ facilities |
 |---|---|
-| Work with C++ values | [Bind parameters](doc/Parameter-Type-Conversion.md) and [convert results](doc/Result-Type-Conversion.md) using tuples, containers, arrays, [binary data](doc/Binary-Data.md) and [chrono types](doc/Chrono.md). |
-| Manage transactions | Use [transactions, savepoints and retries](doc/Transaction.md). |
-| Reuse connections | Configure [pool limits, initialization, validation and session reset](doc/Connection-Pool.md). |
-| Control I/O | Integrate with [your event loop](doc/Event-Loop.md), set [deadlines](doc/Timeouts.md) and [cancel queries](doc/Cancellation.md). |
-| Run queries | [Prepare statements](doc/Prepared-Statements.md), [stream results](doc/Transaction.md#streaming-query-results) and [pipeline commands](doc/Pipeline.md). |
-| Transfer bulk data | Read and write rows with [COPY](doc/Bulk-Transfer.md) or [nonblocking COPY](doc/Nonblocking-COPY.md). |
-| Use PostgreSQL directly | Work with [LISTEN and NOTIFY](doc/Notifications.md), [large objects](doc/Large-Object.md) and [native libpq handles](doc/Session.md). |
-| Diagnose failures | Handle [SQLSTATE-specific exceptions](doc/SQLSTATE.md), enable [structured logging](doc/Logging.md) and [recover after errors](doc/Error-Handling.md). |
+| Work with C++ values | [Bind parameters](https://taocpp.github.io/taopq/dev/Parameter-Type-Conversion.html) and [convert results](https://taocpp.github.io/taopq/dev/Result-Type-Conversion.html) using tuples, containers, arrays, [binary data](https://taocpp.github.io/taopq/dev/Binary-Data.html) and [chrono types](https://taocpp.github.io/taopq/dev/Chrono.html). |
+| Manage transactions | Use [transactions, savepoints and retries](https://taocpp.github.io/taopq/dev/Transaction.html). |
+| Reuse connections | Configure [pool limits, initialization, validation and session reset](https://taocpp.github.io/taopq/dev/Connection-Pool.html). |
+| Control I/O | Integrate with [your event loop](https://taocpp.github.io/taopq/dev/Event-Loop.html), set [deadlines](https://taocpp.github.io/taopq/dev/Timeouts.html) and [cancel queries](https://taocpp.github.io/taopq/dev/Cancellation.html). |
+| Run queries | [Prepare statements](https://taocpp.github.io/taopq/dev/Prepared-Statements.html), [stream results](https://taocpp.github.io/taopq/dev/Transaction.html#streaming-query-results) and [pipeline commands](https://taocpp.github.io/taopq/dev/Pipeline.html). |
+| Transfer bulk data | Read and write rows with [COPY](https://taocpp.github.io/taopq/dev/Bulk-Transfer.html) or [nonblocking COPY](https://taocpp.github.io/taopq/dev/Nonblocking-COPY.html). |
+| Use PostgreSQL directly | Work with [LISTEN and NOTIFY](https://taocpp.github.io/taopq/dev/Notifications.html), [large objects](https://taocpp.github.io/taopq/dev/Large-Object.html) and [native libpq handles](https://taocpp.github.io/taopq/dev/Session.html). |
+| Diagnose failures | Handle [SQLSTATE-specific exceptions](https://taocpp.github.io/taopq/dev/SQLSTATE.html), enable [structured logging](https://taocpp.github.io/taopq/dev/Logging.html) and [recover after errors](https://taocpp.github.io/taopq/dev/Error-Handling.html). |
 
 ## Installation
 
-On Linux, macOS or Windows, check the [requirements](doc/Requirements.md)
-and [install from source](doc/Installation.md#installing-from-source).
+On Linux, macOS or Windows, check the [requirements](https://taocpp.github.io/taopq/dev/Requirements.html)
+and [install from source](https://taocpp.github.io/taopq/dev/Installation.html#installing-from-source).
 Link your application against the installed CMake target.
 
 ```cmake
@@ -90,11 +94,11 @@ find_package(taopq CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE taocpp::taopq)
 ```
 
-You can also use [FetchContent](doc/Installation.md#using-fetchcontent) or [pkg-config](doc/Installation.md#using-pkg-config).
+You can also use [FetchContent](https://taocpp.github.io/taopq/dev/Installation.html#using-fetchcontent) or [pkg-config](https://taocpp.github.io/taopq/dev/Installation.html#using-pkg-config).
 
 ## Documentation
 
-[Examples](example/README.md) · [Ownership, lifetimes and completion](doc/Concepts.md) · [Performance](doc/Performance.md) · [Migration guide](doc/Migration.md)
+[Documentation website ↗](https://taocpp.github.io/taopq/) · [Examples](https://taocpp.github.io/taopq/dev/Examples.html) · [Ownership, lifetimes and completion](https://taocpp.github.io/taopq/dev/Concepts.html) · [Performance](https://taocpp.github.io/taopq/dev/Performance.html) · [Migration guide](https://taocpp.github.io/taopq/dev/Migration.html)
 
 ## Development
 
