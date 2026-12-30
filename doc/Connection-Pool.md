@@ -672,6 +672,8 @@ For new connections, validation follows initialization. For idle connections, va
 
 ### Nonblocking checkout
 
+For [application-managed transaction retries](Transaction.md#application-managed-retries), use `connection_start()` when a new checkout is needed. Retain the checkout across attempts only when the work depends on that session.
+
 ```c++
 [[nodiscard]] auto connection_start() -> connection_pool_attempt;
 ```

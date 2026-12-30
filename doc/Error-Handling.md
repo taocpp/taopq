@@ -663,6 +663,7 @@ catch( const interrupted& ) {
 ### Retry decisions
 
 Only [`retry_transaction()`](Transaction.md#retrying-transactions) automatically retries a transaction. Check the [automatic replay rules](Transaction.md#failure-and-replay-rules), especially after [savepoint recovery](Transaction.md#savepoints-and-automatic-retries).
+In an event loop, [decide whether to replay](Transaction.md#deciding-whether-to-replay) after transaction cleanup or a definitive commit outcome.
 
 The table below guides application decisions. When [replay is safe](Transaction.md#replay-safety) and a retry is appropriate, start a new transaction and repeat the application logic that chose the SQL and its parameters. Include the commit in the attempt. See [PostgreSQL's serialization failure guidance](https://www.postgresql.org/docs/17/mvcc-serialization-failure-handling.html).
 

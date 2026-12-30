@@ -9,6 +9,7 @@
 [Register sockets](#readiness-and-event-triggering) · [Framework integrations](Integrations.md) · [Handle concurrent work](#multiple-concurrent-operations) · [Set deadlines](#notifications-and-deadlines) · [Operation reference](#operation-reference)
 
 Start with the [event_loop example](../example/event_loop/main.cpp). It uses `execute_start()` inside a transaction and shares [one deadline](#notifications-and-deadlines) from connection setup through commit or rollback.
+To repeat a transaction, [classify the outcome and schedule another attempt](Transaction.md#application-managed-retries) in the event loop.
 
 ## Polling an attempt
 

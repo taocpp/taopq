@@ -82,7 +82,7 @@ The same transaction boundaries apply with synchronous and nonblocking calls.
 | Roll back | [`rollback()`](#aborting-a-transaction) | [`rollback_start()`](#nonblocking-control) |
 
 [Poll each attempt to completion](#driving-an-attempt). [Cleanup of an unfinished transaction](#transaction-destruction) depends on how you created it.
-`retry_transaction()` is synchronous. In an event loop, the application decides when to replay work and schedules each attempt.
+`retry_transaction()` is synchronous. In an event loop, the application [decides when to replay work and schedules each attempt](#application-managed-retries).
 
 Use a [pipeline](Pipeline.md#transactions-and-synchronization) to reduce round trips, [stream results](#streaming-query-results) to consume rows incrementally or use [COPY](Bulk-Transfer.md#completing-the-transaction) for bulk transfers.
 Pipeline synchronization and COPY completion do not commit an enclosing explicit transaction.
@@ -543,6 +543,7 @@ Resume the parent after successful cleanup
 Before starting recovery, finish any active [stream](#stopping-a-stream-early), [pipeline](Pipeline.md#recovering-from-failures) or [COPY transfer](Nonblocking-COPY.md#stopping-a-transfer).
 Allow [time for cleanup](Event-Loop.md#execution-and-cleanup-deadlines), including both rollback commands. [Abandoning a pending attempt](#abandoning-an-attempt) closes the connection.
 If recovery fails, follow the [savepoint recovery decisions](#savepoint-recovery-decisions) before issuing another command.
+For a conflict that requires a new transaction, [roll back the parent too](#restarting-after-savepoint-recovery).
 
 ## Statement Execution
 
@@ -1381,12 +1382,49 @@ An engaged result with zero rows means you have reached the end.
 
 Use these operations to manage a transaction from an [event loop](Event-Loop.md#event-loop). Both move-only attempt types are available through `<tao/pq.hpp>`.
 
-| Start an operation | Successful `poll()` |
-|---|---|
-| `connection->transaction_start(...)` | A shared pointer to the new transaction |
-| `tr->subtransaction_start()` | A shared pointer to the new child |
-| `tr->commit_start()` | `true` after commit or savepoint release |
-| `tr->rollback_start()` | `true` after rollback and any required release |
+[Drive an attempt](#driving-an-attempt) · [Handle failures](#ownership-and-recovery) · [Report a commit](#reporting-a-nonblocking-commit) · [Schedule retries](#application-managed-retries)
+
+The [`retry_transaction()` helper](#retrying-transactions) is synchronous even if its callable uses `execute_start()`.
+For nonblocking control, the application drives every operation and decides whether to start another transaction.
+
+| Responsibility | Synchronous retry helper | Event loop |
+|---|---|---|
+| Start, commit and roll back | Helper | Application |
+| Execute the work and ensure replay safety | Application callable | Application |
+| Classify failures and schedule retries | Helper, with optional `on_retry` | Application |
+| Enforce deadlines | Helper checks its budget around application work | Application checks time and schedules timers |
+| Keep the same session if needed | Choose the [connection overload](Connection-Pool.md#retrying-a-transaction) | Retain the checkout |
+
+### Transaction lifecycle
+
+The [event-loop example](../example/event_loop/main.cpp) runs one top-level transaction. A successful query produces a provisional result. Only a confirmed commit makes it final.
+
+```text
+transaction_start()
+    ↓
+Poll until the transaction is available
+    ↓
+Execute and consume the work
+    ├── Failure → Roll back if possible, then classify the failure
+    └── Success → commit_start()
+                      ↓
+                  Poll to completion
+                      ↓
+                  Classify the commit outcome
+```
+
+Every start method can throw immediately. Handle errors from both submission and polling.
+Keep each pending attempt until it completes or you deliberately [abandon it](#abandoning-an-attempt). A submitted [commit needs special handling](#reporting-a-nonblocking-commit).
+
+| Start an operation | Pending `poll()` | Successful `poll()` |
+|---|---|---|
+| `connection->transaction_start(...)` | Null pointer | Shared pointer to the new transaction |
+| `tr->subtransaction_start()` | Null pointer | Shared pointer to the new child |
+| `tr->commit_start()` | `false` | `true` after commit or savepoint release |
+| `tr->rollback_start()` | `false` | `true` after rollback and any required release |
+
+Use the returned handle for subsequent work. Keep the parent alive and resume it only after the child finishes successfully.
+Finishing a [direct handle](#direct-transactions) releases it locally without committing or undoing earlier statements.
 
 <details class="custom-block details">
 <summary><code>connection-&gt;transaction_start() → transaction_attempt</code></summary>
@@ -1542,7 +1580,8 @@ On readiness, poll the same attempt again. An empty output buffer does not confi
 The final poll reports any outcome already recorded, even if cleanup failed. Without confirmation it throws `tao::pq::transaction_outcome_unknown` with a nested cause.
 [Abandoning the attempt](#abandoning-an-attempt) cannot report the outcome. See [handling an in-flight commit](Event-Loop.md#handling-an-in-flight-commit) for the example's wait loop.
 
-The [event-loop helpers](../example/event_loop/transaction.hpp) roll back a failed query only while time remains. They preserve the original error if cleanup fails.
+The [event-loop helpers](../example/event_loop/transaction.hpp) share one deadline from connection setup through completion. They attempt rollback only while time remains and preserve the original error if cleanup fails.
+The example reports uncertain commits separately and never retries. For [application-managed retries](#application-managed-retries), track rollback success separately. Seeing the original exception again does not establish that cleanup succeeded.
 
 #### Abandoning an attempt
 
@@ -1552,6 +1591,90 @@ An abandoned top-level commit logs `commit_outcome_unknown` before confirmation 
 After a successful nonblocking start, **abandoning the transaction closes the connection**. To keep the session, explicitly finish the transaction before releasing it.
 See [mixing synchronous and nonblocking operations](#mixing-synchronous-and-nonblocking-operations).
 Keep a parent alive while finishing its child. If finishing the child releases the last owner of a database transaction, taoPQ closes the connection to avoid blocking in the parent's destructor.
+
+### Application-managed retries
+
+Use a bounded number of attempts and one [absolute deadline](Timeouts.md#deadlines-in-an-event-loop) across checkout, work, cleanup and backoff.
+Only retry [work that is safe to repeat](#replay-safety). Start a **new top-level transaction** each time and repeat the reads and decisions that determine the writes.
+
+The following pseudocode describes event-loop transitions. Advance them through callbacks, coroutines or explicit state changes. Yield to the loop whenever an operation needs I/O or a timer.
+
+```pseudocode
+while attempts and time remain:
+    acquire or reuse a suitable connection
+    start a new transaction
+    run the complete operation and consume its results
+
+    if work failed:
+        save the original failure
+        finish outstanding operations and roll back if possible
+        stop unless rollback succeeded
+    else:
+        if out of time: apply the expiry policy and stop
+        submit commit and determine its outcome
+        if committed: return the result
+        if outcome unknown: stop and reconcile
+
+    discard provisional results
+    stop unless replay is safe and the failure warrants it
+    stop if out of attempts or time
+    release the checkout unless the session is required
+    schedule backoff and resume when the timer fires
+```
+
+Handle checkout and transaction start failures separately. If a [local check prevents commit submission](#before-submission), resolve the problem or roll back the still-active transaction.
+Before rollback, [finish any active operation](Event-Loop.md#driving-a-query). Drive `rollback_start()` through completion on a usable connection.
+
+#### Deciding whether to replay
+
+This is a conservative application policy. The [automatic eligibility rules](#failure-and-replay-rules) apply only to the synchronous helper. Any broader policy requires an explicit [application decision](Error-Handling.md#retry-decisions).
+
+| Failure or outcome | Recommended action |
+|---|---|
+| Serialization failure (`40001`) or deadlock (`40P01`) during transaction work | Consider replay after successful rollback. |
+| PostgreSQL rejects `COMMIT` with either error | The transaction has ended. Consider replay without another rollback. |
+| Confirmed commit, even if cleanup failed | Return success. Replace a closed connection before further work. |
+| `commit_rolled_back` | Identify the original error before deciding whether to replay. |
+| `transaction_outcome_unknown` | [Reconcile the write](Error-Handling.md#reconciling-an-uncertain-write) before replay. |
+| Lost connection during work or failure after rollback submission | Stop the retry sequence and discard the unusable connection. |
+| Cancellation or deadline expiry | Stop scheduling attempts. Preserve any submitted commit outcome. |
+| Checkout or transaction start failure | Handle acquisition or [start failure](#start-failures) separately. |
+| Other SQL or application errors | Apply the recovery policy for that error. |
+
+#### Restarting after savepoint recovery
+
+Keep the original failure while [rolling back the child](#nonblocking-savepoint-recovery). Successful recovery restores the parent. It does not start a new transaction or refresh a transaction-wide snapshot.
+
+```text
+child->rollback_start() → Poll until rollback succeeds
+    ├── Expected local conflict → Continue through the parent
+    └── Whole transaction must be retried
+            ↓
+        parent->rollback_start() → Poll until rollback succeeds
+            ↓
+        Schedule a new transaction if eligible
+```
+
+Stop if either rollback fails. This sequence assumes the parent is the top-level transaction. For nested savepoints, finish each enclosing child in order.
+Unlike the [synchronous retry helper](#savepoints-and-automatic-retries), your application can use the saved failure to choose a full restart even after the parent becomes healthy.
+Abandoning a nonblockingly created savepoint closes the connection and prevents further work on the parent.
+
+#### Deadlines and backoff
+
+Check time before each submission, including `commit_start()`. **Once submission of a top-level commit begins, expiry cannot tell you whether it committed.**
+
+| When time runs out | Action |
+|---|---|
+| Before starting work or during backoff | Stop without starting another operation. |
+| During work | Stop ordinary work. Follow your [cancellation and cleanup policy](Event-Loop.md#execution-and-cleanup-deadlines). |
+| Before submitting commit | Skip commit. Roll back only if cleanup time remains. |
+| Pending commit at the hard deadline | Remove registrations, close the connection and [poll the same attempt once more](#reporting-a-nonblocking-commit). Act on its reported outcome. |
+
+Remove obsolete socket registrations and timers before advancing to another attempt. Use an event-loop timer for backoff. Sleeping on the event-loop thread delays unrelated operations.
+Check the attempt limit and deadline again before restarting.
+
+For pooled work, use [nonblocking checkout](Connection-Pool.md#nonblocking-checkout) on the event-loop thread. Release the checkout before backoff unless you [need the same session](Connection-Pool.md#session-state-across-attempts).
+A later checkout can fail or provide a different session. Reestablish any prerequisites before repeating the work.
 
 ## Manual Transaction Handling
 
