@@ -18,7 +18,6 @@
 namespace
 {
    using namespace std::chrono_literals;
-   using clock_type = std::chrono::steady_clock;
 
    // A successful query may never change descriptors or time out. Drive the
    // example's one-shot waits directly and leave the old socket readable.

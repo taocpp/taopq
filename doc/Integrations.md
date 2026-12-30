@@ -91,9 +91,10 @@ cmake -DEXAMPLE="$PWD/build/libevent/libevent_example" -P test/run_example.cmake
 [Each wait](../integration/libevent/wait.hpp) registers a [one-shot event](https://libevent.org/libevent-book/Ref4_event.html) for the current socket and directions.
 Without `EV_PERSIST`, libevent stops watching before the callback runs.
 [`request::advance()`](../integration/libevent/main.cpp) frees the event, checks the deadline and polls again.
-If the attempt still needs I/O, it registers a fresh event even if the socket and flags are unchanged.
+If either attempt needs I/O, `request::watch()` registers a fresh event with the same callback, even if the socket and flags are unchanged.
 
-`event_add()` accepts a relative timeout. Each wait uses the time left until the original steady-clock deadline.
+`run()` sets one absolute deadline on the steady clock before starting the connection.
+For each wait, `socket_wait::timeout()` rounds the remaining time up to microseconds and converts it to the relative `timeval` that `event_add()` expects.
 The callback checks that deadline even on socket readiness because readiness and expiry can coincide.
 
 The example uses a private `event_base`. Once the request stops scheduling waits, `event_base_dispatch()` returns and `run()` can read the answer or rethrow the saved exception.

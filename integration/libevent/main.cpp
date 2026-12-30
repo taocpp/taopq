@@ -22,15 +22,19 @@ namespace
    {
       tao::pq::connection_attempt connection;
       std::optional< tao::pq::query_attempt > query{};
-      std::exception_ptr error{};
-      int answer = 0;
 
       // Destroy the watch before either attempt can close the borrowed socket.
       socket_wait wait;
 
-      static void on_ready( evutil_socket_t, short, void* data ) noexcept
+      std::exception_ptr error{};
+      int answer = 0;
+
+      void watch( const tao::pq::socket_interest interest )
       {
-         static_cast< request* >( data )->advance();
+         wait.watch(
+            interest,
+            []( evutil_socket_t, short, void* data ) noexcept { static_cast< request* >( data )->advance(); },
+            this );
       }
 
       void advance() noexcept
@@ -42,7 +46,7 @@ namespace
             if( !query ) {
                const auto c = connection.poll();
                if( !c ) {
-                  return wait.watch( connection.interest(), on_ready, this );
+                  return watch( connection.interest() );
                }
 
                wait.check_deadline();
@@ -53,7 +57,7 @@ namespace
             // Poll immediately after submission, then resume on socket readiness.
             const auto response = query->poll();
             if( !response ) {
-               return wait.watch( query->interest(), on_ready, this );
+               return watch( query->interest() );
             }
             answer = response->as< int >();
          }
@@ -66,13 +70,18 @@ namespace
 
    auto run( const char* info ) -> int
    {
+      using namespace std::chrono_literals;
+
       const std::unique_ptr< event_base, decltype( &event_base_free ) > base( event_base_new(), event_base_free );
       if( !base ) {
          throw std::runtime_error( "event_base_new() failed" );
       }
 
-      const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 10 );
-      request op{ .connection = tao::pq::connection::connect_start( info ), .wait = { base.get(), deadline } };
+      const auto deadline = clock_type::now() + 10s;
+      request op{
+         .connection = tao::pq::connection::connect_start( info ),
+         .wait = { base.get(), deadline }
+      };
       op.advance();
 
       // The private loop returns when no callback schedules another wait.

@@ -15,19 +15,31 @@
 
 namespace
 {
+   using clock_type = std::chrono::steady_clock;
+
    struct socket_wait
    {
       event_base* base;
-      std::chrono::steady_clock::time_point deadline;
+      clock_type::time_point deadline;
       std::unique_ptr< event, decltype( &event_free ) > handle{ nullptr, event_free };
 
-      auto check_deadline() const -> std::chrono::microseconds
+      auto check_deadline() const -> clock_type::duration
       {
-         const auto remaining = deadline - std::chrono::steady_clock::now();
-         if( remaining <= std::chrono::seconds::zero() ) {
+         const auto remaining = deadline - clock_type::now();
+         if( remaining <= clock_type::duration::zero() ) {
             throw std::runtime_error( "operation deadline expired" );
          }
-         return std::chrono::ceil< std::chrono::microseconds >( remaining );
+         return remaining;
+      }
+
+      auto timeout() const -> timeval
+      {
+         using namespace std::chrono;
+
+         // event_add() takes a relative timeout. Keep the original deadline.
+         const auto remaining = ceil< microseconds >( check_deadline() );
+         const auto whole = duration_cast< seconds >( remaining );
+         return { whole.count(), static_cast< suseconds_t >( ( remaining - whole ).count() ) };
       }
 
       void resume()
@@ -46,11 +58,8 @@ namespace
             throw std::runtime_error( "event_new() failed" );
          }
 
-         // event_add() takes a relative timeout. Keep the original deadline.
-         const auto remaining = check_deadline();
-         const auto seconds = std::chrono::duration_cast< std::chrono::seconds >( remaining );
-         const timeval timeout{ seconds.count(), static_cast< suseconds_t >( ( remaining - seconds ).count() ) };
-         if( event_add( handle.get(), &timeout ) != 0 ) {
+         const auto tv = timeout();
+         if( event_add( handle.get(), &tv ) != 0 ) {
             throw std::runtime_error( "event_add() failed" );
          }
       }
