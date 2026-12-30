@@ -522,7 +522,7 @@ See [start failures](#start-failures), [checks before commit](#before-submission
 A successful rollback normally requires both `ROLLBACK TO SAVEPOINT` and `RELEASE SAVEPOINT`. Consider the [cost of per-row recovery](Bulk-Transfer.md#choosing-a-bulk-transfer-strategy) before creating a savepoint for every row.
 
 > [!IMPORTANT]
-> Explicit or automatic savepoint rollback can restore a healthy parent before a serialization failure or deadlock reaches [`retry_transaction()`](#failure-and-replay-rules). In that case the helper propagates the error without replay.
+> Explicit or automatic savepoint rollback can restore a healthy parent before a serialization failure or deadlock reaches [`retry_transaction()`](#savepoints-and-automatic-retries). In that case the helper propagates the error without replay.
 
 ### Nonblocking savepoint recovery
 
@@ -784,7 +784,12 @@ A [child of a direct transaction](#child-transactions) starts a top-level databa
 
 ## Retrying Transactions
 
-Use `retry_transaction()` on a connection or pool only when the **entire operation is safe to repeat**. Omit [`options`](#options-and-ownership) for up to three attempts.
+Before using `retry_transaction()` on a connection or pool, answer two questions.
+
+* **Is the [entire operation safe to repeat](#replay-safety)?** Only your application can decide.
+* **Will taoPQ [retry this failure](#failure-and-replay-rules)?** The helper checks the exception, the transaction state and the retry limits. [Savepoint recovery](#savepoints-and-automatic-retries) can change the answer.
+
+By default the helper makes up to three attempts, including the first. Set `max_attempts = 1` for automatic transaction management without replay.
 
 [Options and ownership](#options-and-ownership) · [Deadline](#retry-deadline) · [Failure and replay](#failure-and-replay-rules) · [Retry callback](#retry-callback)
 
@@ -801,14 +806,25 @@ auto retry_transaction(
 
 Each attempt starts a new top-level database transaction, calls `f` and commits if the function returns normally.
 After a confirmed commit, the helper returns `void` for a void callable or the [work value](#callable-and-result-lifetime) with top-level `const` and `volatile` removed.
-A serialization failure or deadlock can cause taoPQ to run the function again, including all reads and decisions that determine what to write.
+The value returned by `f` is provisional until commit succeeds.
 Ordinary `execute()`, `transaction()` and `commit()` calls never opt you into retries.
 
-Before opting into replay, check whether [one SQL statement](#when-one-statement-is-enough) can do the work.
+### Replay safety
 
-> [!WARNING]
-> Keep external effects out of the replayable function. Rollback cannot undo an email, a write on another connection, consumption of an input stream or a change to captured C++ state.
-> PostgreSQL sequence increments also survive rollback. Defer external work until the helper returns or make it safe to repeat.
+First check whether [one SQL statement](#when-one-statement-is-enough) can do the work.
+If you need a replayable transaction, check what each attempt reads, changes and returns.
+
+| What to check | How to prepare for replay |
+|---|---|
+| Database reads | Repeat all reads and decisions that determine what to write. |
+| Local state | Initialize attempt-specific variables inside the callable. |
+| Captures and input | The same callable runs again. Reset mutable state and make consumed input available again. |
+| External effects | Defer actions such as sending email until the helper returns or make them safe to repeat. |
+| Other connections | Rollback cannot undo writes on another connection. |
+| PostgreSQL sequences | Allow for gaps. Sequence increments survive rollback. |
+| Results | Prefer [owning values](#callable-and-result-lifetime) that remain valid after the attempt ends. |
+
+Deferring an external action until commit prevents a failed attempt from triggering it. It cannot guarantee exactly-once delivery. The application could stop between commit and delivery.
 
 Here `conn` is an idle [connection](Connection.md#creating-a-connection). Suppose at least one member must remain on call for each shift. The table `on_call` has primary key `(shift_id, member_id)`.
 For this approach to work, every operation that removes a member must enforce the rule under [serializable isolation](https://www.postgresql.org/docs/17/transaction-iso.html#XACT-SERIALIZABLE).
@@ -860,7 +876,7 @@ Pass `transaction_retry_options` as the second argument or omit it to use all de
 | `on_retry` | [Retry callback](#retry-callback) | Empty |
 | `deadline` | [Optional steady clock time point](#retry-deadline) | `std::nullopt` |
 
-* Setting `max_attempts` to one gives automatic transaction management without replay. Zero throws `std::invalid_argument` before checkout or transaction creation.
+* Setting `max_attempts` to zero throws `std::invalid_argument` before checkout or transaction creation.
 * An unknown `isolation` or `access` value throws `std::invalid_argument` when starting the transaction, before sending `START TRANSACTION` or calling the transaction body. A pool checkout can already have taken place.
 * Each attempt uses the specified [isolation and access modes](Connection.md#creating-a-database-transaction). The defaults inherit the session settings.
 * The [retry deadline](#retry-deadline) has type `std::optional<std::chrono::steady_clock::time_point>` and limits all attempts together. By default the helper applies no additional time limit.
@@ -873,7 +889,7 @@ Pass `transaction_retry_options` as the second argument or omit it to use all de
 * Return `void` or a value that can be moved and destroyed without throwing. References and potentially throwing moves are rejected at compile time. Move-only values and `tao::pq::result` work. A failed commit discards the provisional value. Pointers and views must still refer to live storage after the attempt ends.
 
 `connection::retry_transaction()` keeps the same connection alive throughout the call. The [usual start conditions](#start-failures) apply. It never reconnects.
-`connection_pool::retry_transaction()` keeps the pool alive, borrows a connection for each attempt and releases its checkout before calling `on_retry`.
+[`connection_pool::retry_transaction()`](Connection-Pool.md#retrying-a-transaction) keeps the pool alive, borrows a connection for each attempt and releases its checkout before calling `on_retry`.
 A later attempt can use another session. Avoid relying on temporary tables, session settings or prepared statements unless you arrange for them on every checkout.
 
 <a id="one-deadline-across-attempts"></a>
@@ -914,9 +930,61 @@ const bool removed = pool->retry_transaction(
 
 ### Failure and replay rules
 
-Only `tao::pq::serialization_failure` (`40001`) and `tao::pq::deadlock_detected` (`40P01`) qualify for replay.
-Let these exceptions escape the work function. For an error during the work, the managed transaction must be in PostgreSQL's failed state and rollback must succeed.
-An exception from an unrelated connection while the managed transaction remains healthy, or an error already recovered by rolling back a savepoint, propagates without replay.
+Only `tao::pq::serialization_failure` (`40001`) and `tao::pq::deadlock_detected` (`40P01`) can trigger automatic replay.
+
+| Failure | Eligible for replay? |
+|---|---|
+| Either exception escapes the work | Yes, if the managed transaction is still failed and rollback succeeds. |
+| PostgreSQL rejects `COMMIT` with either error | Yes. PostgreSQL confirmed rejection and ended the transaction. |
+| Either exception escapes after savepoint rollback restored a healthy parent | No. |
+| Another connection throws either exception while the managed transaction remains healthy | No. |
+| Checkout, initialization or transaction start fails | No. |
+| [Commit outcome unknown](Error-Handling.md#taopqtransaction_outcome_unknown) | Never, even with either exception nested. |
+| Other SQL errors or application exceptions | No. |
+
+For a failure during work, the helper must regain [exclusive ownership and command access](#finishing-the-work) before rollback.
+A retry also requires a usable connection or another pool checkout, a remaining attempt and time left under the [retry deadline](#retry-deadline).
+
+**Catching an exception during work.** If you log a serialization failure or deadlock, use `throw;` to preserve the original exception. Replay remains possible while the managed transaction is still failed.
+Throwing an unrelated exception instead prevents replay. If you suppress the error and return with the transaction still failed, the helper attempts to commit and can receive [`commit_rolled_back`](#committing-a-transaction) without replay.
+
+#### Savepoints and automatic retries
+
+The helper checks the parent transaction **when the exception reaches it**. Even without a `catch` block, a synchronous savepoint can restore a healthy parent during stack unwinding.
+
+Suppose `conn` is idle and `account` identifies an existing account. Consider what happens if a concurrent update causes the `UPDATE` to throw `serialization_failure`.
+
+```c++
+conn->retry_transaction(
+   [ account ]( const auto& tr ) {
+      tr->execute(
+         "INSERT INTO audit_log (account_id) VALUES ($1)",
+         account );
+
+      const auto child = tr->subtransaction();
+      child->execute(
+         "UPDATE accounts SET balance = balance + 1 "
+         "WHERE id = $1", account );
+      child->commit();
+   },
+   { .isolation = tao::pq::isolation_level::serializable } );
+```
+
+1. The exception leaves the lambda. Destruction of `child` rolls back the savepoint.
+2. If that rollback succeeds, the parent is healthy and still contains the audit insertion.
+3. Because the exception escaped, the helper rolls back the parent too, undoing the insertion. After successful cleanup it propagates the original exception without calling `on_retry`.
+
+The same rules apply to a deadlock.
+
+| What happens during the work | What the helper does |
+|---|---|
+| A statement fails directly on the parent, including after a successful savepoint release | Can retry if the eligible exception escapes and the parent remains failed until cleanup. |
+| The child rolls back successfully during unwinding or you explicitly roll it back and rethrow | Rolls back the healthy parent and propagates the exception without replay. |
+| You roll back the child successfully, handle the error locally and return normally | Attempts to commit the remaining work. Any commit failure is evaluated separately. |
+
+Keep [savepoints](#using-savepoints) narrow. Use them for errors you can resolve locally, such as a violation of a specific expected constraint.
+Where practical, run statements that should trigger whole-transaction replay directly on the managed transaction.
+If you need to repeat the whole transaction even after savepoint recovery, [manage that retry decision yourself](Error-Handling.md#retry-decisions).
 
 #### Before work begins
 
@@ -950,7 +1018,7 @@ A failed rollback takes precedence over the original failure and stops all retri
 #### Retry callback
 
 `on_retry` has type `std::function<void(std::size_t, const sql_error&)>`.
-If a retry is scheduled, `on_retry` runs synchronously after cleanup and before the next checkout or transaction start.
+The helper calls `on_retry` only for a scheduled retry, synchronously after cleanup and before the next checkout or transaction start. The callback cannot make an ineligible failure eligible.
 It receives the one-based number of the failed attempt and a reference to the exception valid for the callback only.
 Copy any diagnostics you need later. Throwing from `on_retry` stops the loop and propagates that exception.
 There is no built-in delay. Use the callback for logging or [backoff within the shared deadline](#retry-deadline).

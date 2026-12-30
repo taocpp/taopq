@@ -662,13 +662,15 @@ catch( const interrupted& ) {
 
 ### Retry decisions
 
-Only [`retry_transaction()`](Transaction.md#retrying-transactions) automatically retries a transaction. It handles serialization failures and deadlocks within a bounded number of attempts. Other operations propagate failures directly. When a retry is appropriate, start a new transaction and repeat the application logic that chose the SQL and its parameters. Include the commit in the attempt. See [PostgreSQL's serialization failure guidance](https://www.postgresql.org/docs/17/mvcc-serialization-failure-handling.html).
+Only [`retry_transaction()`](Transaction.md#retrying-transactions) automatically retries a transaction. Check the [automatic replay rules](Transaction.md#failure-and-replay-rules), especially after [savepoint recovery](Transaction.md#savepoints-and-automatic-retries).
+
+The table below guides application decisions. When [replay is safe](Transaction.md#replay-safety) and a retry is appropriate, start a new transaction and repeat the application logic that chose the SQL and its parameters. Include the commit in the attempt. See [PostgreSQL's serialization failure guidance](https://www.postgresql.org/docs/17/mvcc-serialization-failure-handling.html).
 
 | Failure | Retry guidance |
 |---|---|
 | `serialization_failure` (`40001`) | Retry the complete transaction if its effects are safe to repeat. |
 | `deadlock_detected` (`40P01`) | A whole-transaction retry often succeeds. Investigate recurring lock ordering conflicts. |
-| `unique_violation` (`23505`) | Retry only if application logic can resolve the conflict, for example by choosing a new key. |
+| `unique_violation` (`23505`) | No automatic retry. Retry only if application logic can resolve the conflict, for example by choosing a new key. |
 | `query_canceled` (`57014`) | Respect the cancellation or deadline. Decide explicitly whether to start again. |
 | Connection failure | Establish whether the write could have committed. Reconnect before retrying. |
 | `transaction_outcome_unknown` | Reconcile the operation first or use an idempotent operation that safely tolerates repetition. |
