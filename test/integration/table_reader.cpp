@@ -316,7 +316,7 @@ namespace
    {
       // Force a read beyond libpq's initial input buffer.
       tao::pq::table_reader reader( connection.direct(), "COPY (SELECT repeat('x', 1048576)) TO STDOUT" );
-      connection.set_poll_callback( [ & ]( int, bool, int ) {
+      connection.set_poll_callback( [ & ]( auto, auto ) {
          reader.cancel();
          return tao::pq::poll::status::timeout;
       } );
@@ -581,7 +581,7 @@ namespace
             const auto tr = c->direct();
             struct poll_failure
             {};
-            c->set_poll_callback( []( int, bool, int ) -> tao::pq::poll::status { throw poll_failure{}; } );
+            c->set_poll_callback( []( auto, auto ) -> tao::pq::poll::status { throw poll_failure{}; } );
             try {
                start_copy( tr );
                TEST_ASSERT( false );
@@ -818,7 +818,7 @@ namespace
          TEST_ASSERT( c->execute( "SELECT 42" ).as< int >() == 42 );
          {
             tao::pq::table_reader reader( c->direct(), "COPY tao_table_reader_test TO STDOUT" );
-            c->set_poll_callback( []( int, bool, int ) { return tao::pq::poll::status::timeout; } );
+            c->set_poll_callback( []( auto, auto ) { return tao::pq::poll::status::timeout; } );
          }
          TEST_ASSERT( !c->is_open() );
       }

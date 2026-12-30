@@ -210,11 +210,11 @@ namespace
          return;
       }
       bool waited = false;
-      c.set_poll_callback( [ &, poll = c.poll_callback() ]( int fd, bool write, int timeout ) {
-         TEST_ASSERT( write );
+      c.set_poll_callback( [ &, poll = c.poll_callback() ]( auto interest, auto timeout ) {
+         TEST_ASSERT( interest.read && interest.write );
          waited = true;
          expect< std::logic_error >( [ & ] { writer.abort(); } );
-         return poll( fd, write, timeout );
+         return poll( interest, timeout );
       } );
       writer.insert( block );
       c.reset_poll_callback();
@@ -320,7 +320,7 @@ namespace
          }
       };
       c.set_log_handler( logger );
-      c.set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
+      c.set_poll_callback( []( auto, auto ) -> poll::status { TEST_FAILED; } );
       const auto tr = c.direct();
       tr->send( "SELECT pg_advisory_xact_lock(17424, pg_backend_pid())" );
       const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
@@ -422,7 +422,7 @@ namespace
       const auto logger = std::make_shared< tao::pq::log >();
       logger->connection.invalidated = [ & ]( const auto& ) { ++invalidations; };
       c.set_log_handler( logger );
-      c.set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
+      c.set_poll_callback( []( auto, auto ) -> poll::status { TEST_FAILED; } );
       operation( c );
       TEST_ASSERT( ( inject == fault::none ) && ( invalidations == 1 ) && !c.underlying_raw_ptr() );
    }
@@ -450,8 +450,8 @@ namespace
          }
       };
       c.set_log_handler( logger );
-      c.set_poll_callback( [ poll = c.poll_callback() ]( int fd, bool write, int timeout ) {
-         return ( inject == fault::separator ) ? poll::status::readable : poll( fd, write, timeout );
+      c.set_poll_callback( [ poll = c.poll_callback() ]( auto interest, auto timeout ) {
+         return ( inject == fault::separator ) ? poll::status::readable : poll( interest, timeout );
       } );
       try {
          operation( c );

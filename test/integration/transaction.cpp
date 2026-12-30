@@ -266,11 +266,11 @@ namespace
             releasing = sql.starts_with( "RELEASE SAVEPOINT " );
          };
          connection->set_log_handler( log );
-         connection->set_poll_callback( [ &, poll = connection->poll_callback() ]( int socket, bool write, int timeout ) {
+         connection->set_poll_callback( [ &, poll = connection->poll_callback() ]( auto interest, auto timeout ) {
             if( releasing ) {
                throw std::runtime_error( "release poll failed" );
             }
-            return poll( socket, write, timeout );
+            return poll( interest, timeout );
          } );
          try {
             child->rollback();
@@ -406,7 +406,7 @@ namespace
       struct poll_failure
       {};
       const auto fail = []( const auto& c, const auto& operation ) {
-         c->set_poll_callback( []( int, bool, int ) -> tao::pq::poll::status { throw poll_failure{}; } );
+         c->set_poll_callback( []( auto, auto ) -> tao::pq::poll::status { throw poll_failure{}; } );
          try {
             operation();
             TEST_FAILED;
@@ -649,7 +649,7 @@ namespace
             const auto tr = c->transaction();
             tr->send( "SELECT 1" );
             tr->set_single_row_mode();
-            c->set_poll_callback( []( int, bool, int ) -> tao::pq::poll::status { throw std::runtime_error( "poll failed" ); } );
+            c->set_poll_callback( []( auto, auto ) -> tao::pq::poll::status { throw std::runtime_error( "poll failed" ); } );
          }
          TEST_ASSERT( !c->is_open() );
       }

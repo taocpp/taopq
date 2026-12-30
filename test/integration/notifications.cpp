@@ -47,7 +47,7 @@ namespace
          if( remaining.count() <= 0 ) {
             throw std::runtime_error( "timed out waiting for notification input" );
          }
-         const auto status = c.poll_callback()( c.socket(), false, static_cast< int >( remaining.count() ) );
+         const auto status = c.poll_callback()( { .socket = c.socket(), .read = true, .write = false }, remaining );
          if( status == tao::pq::poll::status::readable ) {
             return;
          }
@@ -859,10 +859,10 @@ namespace
          delivered = true;
       } );
       c.set_timeout( 1min );
-      c.set_poll_callback( [ & ]( int socket, bool write, int ms ) {
-         TEST_ASSERT( ( ms > 0 ) && ( ms <= 60000 ) );
+      c.set_poll_callback( [ & ]( auto interest, auto ms ) {
+         TEST_ASSERT( ( ms > 0ms ) && ( ms <= 1min ) );
          waited_again = delivered;
-         return poll( socket, write, 5000 );
+         return poll( interest, 5s );
       } );
       c.execute( "SELECT pg_advisory_xact_lock($1::bigint)", key );
       TEST_ASSERT( waited_again && !c.timeout() && !c.take_notification_exception() );

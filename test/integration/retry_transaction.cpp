@@ -419,7 +419,7 @@ namespace
       expect< transaction_outcome_unknown >( [ & ] {
          pool->retry_transaction( [ & ]( const handle& tr ) {
             ++commits;
-            tr->connection()->set_poll_callback( []( int, bool, int ) -> poll::status {
+            tr->connection()->set_poll_callback( []( auto, auto ) -> poll::status {
                throw serialization_failure( "poll failure", "40001" );
             } );
          } );
@@ -433,7 +433,7 @@ namespace
          const auto operation = [ & ] {
             pool->retry_transaction( [ & ]( const handle& tr ) {
                ++attempts;
-               tr->connection()->set_poll_callback( []( int, bool, int ) { return poll::status::timeout; } );
+               tr->connection()->set_poll_callback( []( auto, auto ) { return poll::status::timeout; } );
                if( !commit ) {
                   tr->execute( "SELECT 1" );
                }
@@ -457,7 +457,7 @@ namespace
                tr->execute( fail );
             }
             catch( const serialization_failure& ) {
-               tr->connection()->set_poll_callback( []( int, bool, int ) { return poll::status::timeout; } );
+               tr->connection()->set_poll_callback( []( auto, auto ) { return poll::status::timeout; } );
                throw;
             }
          } );
@@ -639,7 +639,7 @@ namespace
                      tr->execute( fail );
                   }
                   catch( const serialization_failure& ) {
-                     c->set_poll_callback( []( int, bool, int ) { return poll::status::timeout; } );
+                     c->set_poll_callback( []( auto, auto ) { return poll::status::timeout; } );
                      throw;
                   }
                }
@@ -658,7 +658,7 @@ namespace
             c->retry_transaction(
                [ & ]( const handle& ) {
                   ++commits;
-                  c->set_poll_callback( []( int, bool, int ) { return poll::status::timeout; } );
+                  c->set_poll_callback( []( auto, auto ) { return poll::status::timeout; } );
                },
                { .deadline = steady_clock::now() + 1min } );
          } );

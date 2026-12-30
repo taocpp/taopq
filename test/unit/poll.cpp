@@ -6,6 +6,11 @@
 
 #include <chrono>
 #include <limits>
+#include <optional>
+#include <type_traits>
+
+#include <tao/pq/poll.hpp>
+#include <tao/pq/socket_interest.hpp>
 
 namespace
 {
@@ -14,6 +19,8 @@ namespace
    using std::chrono::steady_clock;
    using tao::pq::internal::remaining_poll_interval;
    using tao::pq::internal::timeout_deadline;
+
+   static_assert( std::is_same_v< tao::pq::poll::callback, tao::pq::poll::status( tao::pq::socket_interest, std::optional< milliseconds > ) > );
 
    constexpr steady_clock::time_point epoch{};
    constexpr auto first = steady_clock::time_point::min();

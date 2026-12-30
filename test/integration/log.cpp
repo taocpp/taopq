@@ -526,7 +526,7 @@ namespace
          }
       }
 
-      const auto timeout = []( int, bool, int ) { return tao::pq::poll::status::timeout; };
+      const auto timeout = []( auto, auto ) { return tao::pq::poll::status::timeout; };
       events.clear();
       {
          const auto c = pool->connection();
@@ -586,7 +586,7 @@ namespace
       hooks.get_result.before = record( "get_result.before" );
       hooks.get_result.result = record( "get_result.result" );
       hooks.poll.before = record( "poll.before" );
-      hooks.poll.result = [ & ]( const auto&, int, auto status ) {
+      hooks.poll.result = [ & ]( const auto&, auto, auto status ) {
          TEST_ASSERT( status == tao::pq::poll::status::timeout );
          events.emplace_back( "poll.result" );
       };
@@ -596,7 +596,7 @@ namespace
 
       try {
          const auto conn = pool->connection();
-         conn->set_poll_callback( []( int, bool, int ) { return tao::pq::poll::status::timeout; } );
+         conn->set_poll_callback( []( auto, auto ) { return tao::pq::poll::status::timeout; } );
          conn->execute( "SELECT 1" );
          TEST_FAILED;
       }
@@ -607,7 +607,7 @@ namespace
       events.clear();
       try {
          const auto conn = pool->connection();
-         conn->set_poll_callback( []( int, bool, int ) -> tao::pq::poll::status { throw std::runtime_error( "poll failed" ); } );
+         conn->set_poll_callback( []( auto, auto ) -> tao::pq::poll::status { throw std::runtime_error( "poll failed" ); } );
          conn->execute( "SELECT 1" );
          TEST_FAILED;
       }
@@ -627,25 +627,33 @@ namespace
          }
          int attempts = 0;
          int results = 0;
-         int budget = -1;
+         std::optional< std::chrono::milliseconds > budget;
          auto log = std::make_shared< tao::pq::log >();
-         log->connection.poll.before = [ & ]( const auto&, int, bool, int ms ) {
+         const auto check_interest = [ socket = conn->socket() ]( const tao::pq::socket_interest interest ) {
+            TEST_ASSERT( ( interest.socket == socket ) && interest.read && !interest.write );
+         };
+         log->connection.wait = [ & ]( const auto&, auto interest, auto ) { check_interest( interest ); };
+         log->connection.poll.before = [ & ]( const auto&, auto interest, auto ms ) {
+            check_interest( interest );
+            TEST_ASSERT( ms.has_value() == timeout.has_value() );
             TEST_ASSERT( ( ms <= budget ) || ( attempts == 0 ) );
             budget = ms;
             std::this_thread::sleep_for( 10ms );
          };
-         log->connection.poll.result = [ & ]( const auto&, int, const auto status ) {
+         log->connection.poll.result = [ & ]( const auto&, auto interest, const auto status ) {
+            check_interest( interest );
             TEST_ASSERT( log.use_count() == 2 );
             TEST_ASSERT( status == ( ( ++results == 1 ) ? tao::pq::poll::status::again : tao::pq::poll::status::timeout ) );
          };
          conn->set_log_handler( log );
-         conn->set_poll_callback( [ & ]( int, bool, int ms ) {
+         conn->set_poll_callback( [ & ]( auto interest, auto ms ) {
+            check_interest( interest );
             if( timeout ) {
-               TEST_ASSERT( ms >= 0 );
-               TEST_ASSERT( ( budget <= 10 ) ? ( ms == 0 ) : ( ms <= ( budget - 10 ) ) );
+               TEST_ASSERT( ms >= 0ms );
+               TEST_ASSERT( ( budget <= 10ms ) ? ( ms == 0ms ) : ( ms <= ( *budget - 10ms ) ) );
             }
             else {
-               TEST_ASSERT( ( budget == -1 ) && ( ms == -1 ) );
+               TEST_ASSERT( !budget && !ms );
             }
             budget = ms;
             return ( ++attempts == 1 ) ? tao::pq::poll::status::again : tao::pq::poll::status::timeout;
@@ -667,24 +675,24 @@ namespace
       // Simulate two expired polling intervals without waiting for the full deadline.
       const auto conn = pool->connection();
       conn->set_timeout( std::chrono::milliseconds::max() );
-      constexpr int limit = std::numeric_limits< int >::max();
+      constexpr std::chrono::milliseconds limit( std::numeric_limits< int >::max() );
       int attempts = 0;
       int expired = 0;
       auto log = std::make_shared< tao::pq::log >();
-      log->connection.poll.before = []( const auto&, int, bool, int ms ) { TEST_ASSERT( ms == limit ); };
-      log->connection.poll.result = [ & ]( const auto&, int, auto status ) {
+      log->connection.poll.before = [ limit ]( const auto&, auto, auto ms ) { TEST_ASSERT( ms == limit ); };
+      log->connection.poll.result = [ & ]( const auto&, auto, auto status ) {
          if( status == tao::pq::poll::status::timeout ) {
             ++expired;
          }
       };
       log->connection.timeout = []( const auto& ) { TEST_FAILED; };
       conn->set_log_handler( log );
-      conn->set_poll_callback( [ &, poll = conn->poll_callback() ]( int socket, bool write, int ms ) {
+      conn->set_poll_callback( [ &, poll = conn->poll_callback() ]( auto interest, auto ms ) {
          TEST_ASSERT( ms == limit );
          if( ++attempts <= 2 ) {
             return tao::pq::poll::status::timeout;
          }
-         return poll( socket, write, 5000 );
+         return poll( interest, 5s );
       } );
       TEST_ASSERT( conn->execute( "SELECT 42" ).as< int >() == 42 );
       TEST_ASSERT( expired == 2 );
@@ -715,10 +723,10 @@ namespace
          c.set_log_handler( log );
          bool expect_timeout = timed;
          int polls = 0;
-         c.set_poll_callback( [ &, poll = c.poll_callback() ]( int socket, bool write, int ms ) {
-            TEST_ASSERT( expect_timeout ? ( ( ms > 0 ) && ( ms <= 60000 ) ) : ( ms == -1 ) );
+         c.set_poll_callback( [ &, poll = c.poll_callback() ]( auto interest, auto ms ) {
+            TEST_ASSERT( expect_timeout ? ( ( ms > 0ms ) && ( ms <= 1min ) ) : !ms );
             ++polls;
-            return poll( socket, write, ms );
+            return poll( interest, ms );
          } );
          TEST_ASSERT( c.execute( "SELECT 1" ).as< int >() == 1 );
          TEST_ASSERT( ( polls > 0 ) && ( c.timeout().has_value() != timed ) );
@@ -746,7 +754,7 @@ namespace
             start = time;
          };
          if( wait_only ) {
-            log->connection.wait = [ & ]( const auto&, bool, const auto time ) { observe( time ); };
+            log->connection.wait = [ & ]( const auto&, auto, const auto time ) { observe( time ); };
          }
          else {
             log->connection.get_result.before = [ & ]( const auto&, const auto time ) { observe( time ); };
@@ -856,7 +864,7 @@ namespace
       config.connection.flush.before = fail( "flush" );
       config.connection.flush.result = fail( "flushed" );
       config.connection.poll.before = fail( "poll" );
-      config.connection.poll.result = [ &polls ]( auto&, int, auto ) {
+      config.connection.poll.result = [ &polls ]( auto&, auto, auto ) {
          ++polls;
          throw std::runtime_error( "poll logging failed" );
       };
@@ -993,14 +1001,14 @@ namespace
       log->connection.send_query_prepared.result = []( const tao::pq::connection& c, int r ) {
          std::cout << std::format( "send_query_prepared(connection={}) -> {}", static_cast< const void* >( &c ), r ) << '\n';
       };
-      log->connection.wait = []( const tao::pq::connection& c, bool w, std::chrono::steady_clock::time_point e ) {
-         std::cout << std::format( "wait(connection={}, wait_for_write={}, timeout={} ms)", static_cast< const void* >( &c ), w, to_millis( e ) ) << '\n';
+      log->connection.wait = []( const tao::pq::connection& c, tao::pq::socket_interest interest, std::chrono::steady_clock::time_point e ) {
+         std::cout << std::format( "wait(connection={}, wait_for_write={}, timeout={} ms)", static_cast< const void* >( &c ), interest.write, to_millis( e ) ) << '\n';
       };
-      log->connection.poll.before = []( const tao::pq::connection& c, int s, bool w, int t ) {
-         std::cout << std::format( "poll(connection={},socket={}, wait_for_write={}, timeout={} ms)", static_cast< const void* >( &c ), s, w, t ) << '\n';
+      log->connection.poll.before = []( const tao::pq::connection& c, tao::pq::socket_interest interest, std::optional< std::chrono::milliseconds > timeout ) {
+         std::cout << std::format( "poll(connection={},socket={}, wait_for_write={}, timeout={})", static_cast< const void* >( &c ), interest.socket, interest.write, timeout ? std::format( "{} ms", timeout->count() ) : "unlimited" ) << '\n';
       };
-      log->connection.poll.result = []( const tao::pq::connection& c, int s, tao::pq::poll::status r ) {
-         std::cout << std::format( "poll(connection={},socket={}) -> {}", static_cast< const void* >( &c ), s, r ) << '\n';
+      log->connection.poll.result = []( const tao::pq::connection& c, tao::pq::socket_interest interest, tao::pq::poll::status r ) {
+         std::cout << std::format( "poll(connection={},socket={}) -> {}", static_cast< const void* >( &c ), interest.socket, r ) << '\n';
       };
       log->connection.is_busy.result = []( const tao::pq::connection& c, int r ) {
          std::cout << std::format( "is_busy(connection={}) -> {}", static_cast< const void* >( &c ), r ) << '\n';

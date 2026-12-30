@@ -34,7 +34,7 @@ namespace
    void forbid_wait( connection& c )
    {
       c.set_timeout( std::chrono::milliseconds::zero() );
-      c.set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
+      c.set_poll_callback( []( auto, auto ) -> poll::status { TEST_FAILED; } );
    }
 
    void read_input( connection& c, const bool write, const pg_usec_time_t deadline )
@@ -668,7 +668,7 @@ namespace
    {
       const auto tr = c.direct();
       tr->send( "SELECT 42" );
-      c.set_poll_callback( []( int, bool, int ) -> poll::status { throw std::runtime_error( "interrupted" ); } );
+      c.set_poll_callback( []( auto, auto ) -> poll::status { throw std::runtime_error( "interrupted" ); } );
       expect< std::runtime_error >( [ & ] { return tr->get_result(); } );
       forbid_wait( c );
       TEST_ASSERT( next( *tr ).as< int >() == 42 );

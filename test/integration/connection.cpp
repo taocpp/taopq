@@ -31,7 +31,7 @@ namespace
    static_assert( !std::is_move_constructible_v< tao::pq::connection > );
 
    // LCOV_EXCL_START
-   auto my_poll( const int /*unused*/, const bool /*unused*/, const int /*unused*/ ) -> tao::pq::poll::status
+   auto my_poll( tao::pq::socket_interest, std::optional< std::chrono::milliseconds > ) -> tao::pq::poll::status
    {
       std::unreachable();
    }
@@ -292,9 +292,9 @@ namespace
          const auto tr = connection->direct();
          tr->send( "SELECT 42" );
          const auto log = std::make_shared< tao::pq::log >();
-         log->connection.poll.result = []( const auto&, int, auto ) { TEST_FAILED; };
+         log->connection.poll.result = []( const auto&, auto, auto ) { TEST_FAILED; };
          connection->set_log_handler( log );
-         connection->set_poll_callback( []( int, bool, int ) { return static_cast< tao::pq::poll::status >( 255 ); } );
+         connection->set_poll_callback( []( auto, auto ) { return static_cast< tao::pq::poll::status >( 255 ); } );
          try {
             std::ignore = tr->get_result();
             TEST_FAILED;

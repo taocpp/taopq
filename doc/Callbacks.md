@@ -87,17 +87,18 @@ See [checkout settings](Connection-Pool.md#checkout-settings) for what the pool 
 
 ```c++
 // tao::pq::poll
-using callback = status( const int socket,
-                         const bool wait_for_write,
-                         const int timeout_ms );
+using callback = status(
+   socket_interest interest,
+   std::optional< std::chrono::milliseconds > timeout );
 ```
 
-Wait for input and, when requested, writable space.
+Wait for any requested event on [`interest.socket`](Event-Loop.md#socket-interest).
+For synchronous operations taoPQ always sets `interest.read` and also sets `interest.write` while output needs flushing.
 Return `poll::status::readable` for input or `poll::status::writable` for output. Return `poll::status::timeout` when the wait expires and `poll::status::again` to retry an interrupted poll. The descriptor is borrowed. Never close it.
 
 The default implementation uses `poll()` or `WSAPoll()`, depending on your system.
 
-The callback receives `-1` for unlimited waiting and `0` for a nonblocking check.
+The callback receives `std::nullopt` for unlimited waiting and a duration of zero for a nonblocking check.
 taoPQ rounds positive remaining durations up to whole milliseconds and caps each polling interval at `INT_MAX` milliseconds.
 If a capped interval returns `poll::status::timeout` while time remains, taoPQ polls again. Each attempt produces its own `poll.before` and `poll.result` events.
 Otherwise, returning `poll::status::timeout` ends the wait, including when a custom callback reports a timeout during an unlimited wait.
@@ -124,6 +125,7 @@ The connection stores the supplied function by value and calls the same object o
 While taoPQ is calling it, any attempt to replace or reset it on that connection throws `std::logic_error` without changing the registration. This includes passing an empty callback.
 Replacement is allowed again after the callback returns or throws. Changes on a borrowed connection leave the [pool default](Connection-Pool.md#customizable-poll-callback) unchanged.
 Calling a function borrowed from `poll_callback()` yourself bypasses taoPQ's invocation guards. Keep the connection alive and the registration unchanged during that call or invoke a copy.
+When called directly, the built-in poller clamps finite durations to the range from zero to `INT_MAX` milliseconds.
 
 ---
 

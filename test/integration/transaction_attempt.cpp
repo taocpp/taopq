@@ -38,7 +38,7 @@ namespace
    void forbid_wait( connection& c )
    {
       c.set_timeout( std::chrono::milliseconds::zero() );
-      c.set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
+      c.set_poll_callback( []( auto, auto ) -> poll::status { TEST_FAILED; } );
    }
 
    void check_control( connection& c )

@@ -241,10 +241,10 @@ namespace
                ended = true;
             };
             c.set_log_handler( log );
-            c.set_poll_callback( [ &, poll = c.poll_callback() ]( int socket, bool write, int timeout ) {
+            c.set_poll_callback( [ &, poll = c.poll_callback() ]( auto interest, auto timeout ) {
                check_blocked( writer );
                polled = true;
-               return poll( socket, write, timeout );
+               return poll( interest, timeout );
             } );
             if( commit ) {
                TEST_ASSERT( writer.commit() == 1 );

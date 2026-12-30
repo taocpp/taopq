@@ -15,6 +15,7 @@
 #include <future>
 #include <latch>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -149,8 +150,8 @@ namespace
       using namespace std::chrono_literals;
       using namespace tao::pq::literals;
       const auto log = std::make_shared< tao::pq::log >();
-      auto poll = []( int fd, bool write, int timeout ) {
-         return tao::pq::internal::poll( fd, write, timeout );
+      auto poll = []( auto interest, auto timeout ) {
+         return tao::pq::internal::poll( interest, timeout );
       };
       std::vector< std::string > events;
       log->connection_pool.create.before = [ & ]( const auto& ) { events.emplace_back( "create" ); };
@@ -481,7 +482,7 @@ namespace
    }
 
    // LCOV_EXCL_START
-   auto my_poll( const int /*unused*/, const bool /*unused*/, const int /*unused*/ ) -> tao::pq::poll::status
+   auto my_poll( tao::pq::socket_interest, std::optional< std::chrono::milliseconds > ) -> tao::pq::poll::status
    {
       std::unreachable();
    }
@@ -498,7 +499,7 @@ namespace
             throw std::runtime_error( "unexpected callback copy" );
          }
 
-         auto operator()( int, bool, int ) const -> tao::pq::poll::status
+         auto operator()( tao::pq::socket_interest, std::optional< std::chrono::milliseconds > ) const -> tao::pq::poll::status
          {
             return tao::pq::poll::status::again;
          }
@@ -527,7 +528,7 @@ namespace
       using namespace tao::pq;
       const auto pool = connection_pool::create( info );
       const auto& default_poll = pool->poll_callback();
-      auto once = [ first = true ]( int, bool, int ) mutable {
+      auto once = [ first = true ]( auto, auto ) mutable {
          return std::exchange( first, false ) ? poll::status::readable : poll::status::timeout;
       };
       pool->set_poll_callback( once );
@@ -537,16 +538,16 @@ namespace
 
       // Only the test callable runs here. It ignores the socket.
       TEST_ASSERT( default_poll.target< decltype( once ) >() );
-      TEST_ASSERT( default_poll( -1, false, 0 ) == poll::status::readable );
-      TEST_ASSERT( registered( -1, false, 0 ) == poll::status::readable );
-      TEST_ASSERT( c->poll_callback()( -1, false, 0 ) == poll::status::timeout );
+      TEST_ASSERT( default_poll( {}, std::chrono::milliseconds::zero() ) == poll::status::readable );
+      TEST_ASSERT( registered( {}, std::chrono::milliseconds::zero() ) == poll::status::readable );
+      TEST_ASSERT( c->poll_callback()( {}, std::chrono::milliseconds::zero() ) == poll::status::timeout );
 
       pool->reset_poll_callback();
       TEST_ASSERT( !default_poll.target< decltype( once ) >() );
       TEST_ASSERT( registered.target< decltype( once ) >() );
       c->reset_poll_callback();
       TEST_ASSERT( !registered.target< decltype( once ) >() );
-      TEST_ASSERT( copy( -1, false, 0 ) == poll::status::readable );
+      TEST_ASSERT( copy( {}, std::chrono::milliseconds::zero() ) == poll::status::readable );
    }
 
    void check_poll_reset( const std::string& info )
@@ -590,7 +591,7 @@ namespace
       {
          const auto state = std::make_shared< int >( 0 );
          capture = state;
-         pool->set_poll_callback( [ state ]( int, bool, int ) {
+         pool->set_poll_callback( [ state ]( auto, auto ) {
             ++*state;
             return poll::status::timeout;
          } );
@@ -624,9 +625,9 @@ namespace
             conn->set_notification_handler( "another_channel", [ count ]( const char* ) { ++*count; } );
             conn->notify( "taopq_pool" );
             TEST_ASSERT( *count == 2 );
-            conn->set_poll_callback( [ count, poll = conn->poll_callback() ]( int socket, bool write, int timeout ) {
+            conn->set_poll_callback( [ count, poll = conn->poll_callback() ]( auto interest, auto timeout ) {
                ++*count;
-               return poll( socket, write, timeout );
+               return poll( interest, timeout );
             } );
             const auto log = std::make_shared< tao::pq::log >();
             logger = log;
@@ -1554,7 +1555,7 @@ namespace
       TEST_ASSERT( pool->borrowed() == 0 );
 
       {
-         using callback_t = tao::pq::poll::status ( * )( int, bool, int );
+         using callback_t = tao::pq::poll::callback*;
 
          const auto old_cb = *pool->poll_callback().target< callback_t >();
          TEST_ASSERT( old_cb != nullptr );

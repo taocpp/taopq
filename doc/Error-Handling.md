@@ -581,7 +581,7 @@ const auto tr = connection->transaction();
 tr->execute( "SELECT 1" );
 
 connection->set_poll_callback(
-   []( int, bool, int ) -> tao::pq::poll::status {
+   []( auto, auto ) -> tao::pq::poll::status {
       throw std::runtime_error( "Interrupted wait" );
    } );
 
@@ -604,7 +604,7 @@ const auto tr = connection->direct();
 tr->send( "SELECT $1", 42 );
 
 connection->set_poll_callback(
-   []( int, bool, int ) -> tao::pq::poll::status {
+   []( auto, auto ) -> tao::pq::poll::status {
       throw interrupted{};
    } );
 

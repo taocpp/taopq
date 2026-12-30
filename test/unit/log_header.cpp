@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstddef>
 #include <functional>
+#include <optional>
 #include <type_traits>
 
 namespace
@@ -38,9 +39,9 @@ namespace
    static_assert( std::is_same_v< decltype( connection_events::invalidated ), std::function< void( connection_ref ) > > );
    static_assert( std::is_same_v< decltype( connection_events::notification ), std::function< void( connection_ref, const tao::pq::notification& ) > > );
    static_assert( std::is_same_v< decltype( connection_events::notice ), std::function< void( connection_ref, const tao::pq::notice& ) > > );
-   static_assert( std::is_same_v< decltype( connection_events::wait ), std::function< void( connection_ref, bool, std::chrono::steady_clock::time_point ) > > );
-   static_assert( std::is_same_v< decltype( connection_events::poll.before ), std::function< void( connection_ref, int, bool, int ) > > );
-   static_assert( std::is_same_v< decltype( connection_events::poll.result ), std::function< void( connection_ref, int, tao::pq::poll::status ) > > );
+   static_assert( std::is_same_v< decltype( connection_events::wait ), std::function< void( connection_ref, tao::pq::socket_interest, std::chrono::steady_clock::time_point ) > > );
+   static_assert( std::is_same_v< decltype( connection_events::poll.before ), std::function< void( connection_ref, tao::pq::socket_interest, std::optional< std::chrono::milliseconds > ) > > );
+   static_assert( std::is_same_v< decltype( connection_events::poll.result ), std::function< void( connection_ref, tao::pq::socket_interest, tao::pq::poll::status ) > > );
 
    using prepare_callback = std::function< void( const tao::pq::connection&, const char*, const char* ) >;
    using name_callback = std::function< void( const tao::pq::connection&, const char* ) >;

@@ -150,7 +150,7 @@ namespace
    {
       const auto conn = tao::pq::connection::create( info );
       const auto id = conn->prepare( "timeout_test", "SELECT 1" );
-      conn->set_poll_callback( []( int, bool, int ) { return tao::pq::poll::status::timeout; } );
+      conn->set_poll_callback( []( auto, auto ) { return tao::pq::poll::status::timeout; } );
       try {
          (void)conn->describe( id );
          TEST_FAILED;

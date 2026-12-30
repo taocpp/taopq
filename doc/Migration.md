@@ -146,6 +146,11 @@ Defer those calls until the callback returns. See [callback reentrancy](Callback
 
 ### Custom polling
 
+Change [polling callbacks](Callbacks.md#customizable-poll-callback) on connections and pools from `(int socket, bool wait_for_write, int timeout_ms)` to `(tao::pq::socket_interest interest, std::optional< std::chrono::milliseconds > timeout)`.
+Watch `interest.socket` for the events selected by `interest.read` and `interest.write`. Both can be true.
+Use `std::nullopt` for an unlimited wait and a zero duration for a nonblocking check.
+When forwarding to a native poller that takes integer milliseconds, use `timeout ? static_cast< int >( timeout->count() ) : -1` for intervals supplied by taoPQ.
+
 Passing an empty function to `set_poll_callback()` now restores the built-in poller. In beta.3 the next wait could throw `std::bad_function_call`.
 If your application must control all waiting, use the [nonblocking APIs](Event-Loop.md).
 
@@ -508,7 +513,10 @@ If a validator inspects the relative timeout on return, expect it to be cleared 
 
 ### Logging callbacks
 
-Paired operations have two independent callbacks, `.before` and `.result`. If you previously assigned a callback directly to an operation, change `log->connection.flush = handler` to `log->connection.flush.before = handler`. Standalone callbacks such as `log->connection.wait` keep their existing syntax.
+Paired operations have two independent callbacks, `.before` and `.result`. If you previously assigned a callback directly to an operation, change `log->connection.flush = handler` to `log->connection.flush.before = handler`. Assign standalone callbacks directly.
+
+Update the [wait and poll logging callbacks](Logging.md#waiting-for-results) to receive `socket_interest` after the connection.
+`wait` keeps its time point and `poll.result` keeps its status. `poll.before` receives an optional duration. taoPQ recalculates the remaining time before calling the [poller](#custom-polling).
 
 If a callback installs, replaces or resets a [connection logger](Logging.md#logging), defer that change until the enclosing call returns or unwinds.
 You can still change the pool logger from a callback.

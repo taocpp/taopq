@@ -93,7 +93,7 @@ namespace
          // Withhold the response until another session has seen the committed row.
          struct poll_failure
          {};
-         conn->set_poll_callback( [ & ]( int, bool, int ) -> poll::status {
+         conn->set_poll_callback( [ & ]( auto, auto ) -> poll::status {
             const auto deadline = std::chrono::steady_clock::now() + 5s;
             while( observer->execute( "SELECT id FROM tao_commit_test" ).empty() ) {
                TEST_ASSERT( std::chrono::steady_clock::now() < deadline );
@@ -112,7 +112,7 @@ namespace
    {
       const auto conn = connection::create( info );
       const auto tr = conn->direct()->subtransaction();
-      conn->set_poll_callback( []( int, bool, int ) { return poll::status::timeout; } );
+      conn->set_poll_callback( []( auto, auto ) { return poll::status::timeout; } );
       check_unknown< timeout_reached >( tr );
    }
 
@@ -120,7 +120,7 @@ namespace
    {
       const auto conn = connection::create( info );
       const auto tr = conn->transaction();
-      conn->set_poll_callback( []( int, bool, int ) { return poll::status::timeout; } );
+      conn->set_poll_callback( []( auto, auto ) { return poll::status::timeout; } );
       try {
          tr->execute( "SELECT 1" );
          TEST_FAILED;

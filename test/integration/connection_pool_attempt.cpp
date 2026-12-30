@@ -137,7 +137,7 @@ namespace
       int initialized = 0;
       int borrowed = 0;
       logger->connection_pool.borrow = [ & ]( const auto&, const auto& ) { ++borrowed; };
-      const auto forbid_wait = []( int, bool, int ) -> poll::status { TEST_FAILED; };
+      const auto forbid_wait = []( auto, auto ) -> poll::status { TEST_FAILED; };
       const auto pool = connection_pool::create( internal::test_parameters( info ), { .initialize = [ & ]( connection& c ) {
                                                     ++initialized;
                                                     TEST_ASSERT( ( c.timeout() == 5s ) && ( c.log_handler() == logger ) );

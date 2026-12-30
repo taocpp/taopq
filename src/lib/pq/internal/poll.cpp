@@ -4,10 +4,14 @@
 
 #include <tao/pq/internal/poll.hpp>
 
+#include <algorithm>
 #include <cctype>
 #include <cerrno>
+#include <chrono>
 #include <cstring>
 #include <format>
+#include <limits>
+#include <optional>
 #include <string>
 
 #ifdef _WIN32
@@ -18,6 +22,7 @@
 
 #include <tao/pq/exception.hpp>
 #include <tao/pq/poll.hpp>
+#include <tao/pq/socket_interest.hpp>
 
 namespace tao::pq::internal
 {
@@ -98,8 +103,12 @@ namespace tao::pq::internal
       return poll_socket( interest, timeout_ms, true );
    }
 
-   auto poll( const int socket, const bool wait_for_write, const int timeout_ms ) -> pq::poll::status
+   auto poll( const socket_interest interest, const std::optional< std::chrono::milliseconds > timeout ) -> pq::poll::status
    {
-      return poll_socket( { socket, true, wait_for_write }, timeout_ms, false );
+      using std::chrono::milliseconds;
+      // Direct callers of poll_callback() can pass durations outside the native range.
+      constexpr milliseconds limit( std::numeric_limits< int >::max() );
+      const int ms = timeout ? static_cast< int >( std::clamp( *timeout, milliseconds::zero(), limit ).count() ) : -1;
+      return poll_socket( interest, ms, false );
    }
 }  // namespace tao::pq::internal

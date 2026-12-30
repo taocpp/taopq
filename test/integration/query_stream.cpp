@@ -96,7 +96,7 @@ namespace
    {
       const auto id = c.prepare( "series", "SELECT generate_series(1, $1::integer)" );
       c.set_timeout( std::chrono::milliseconds::zero() );
-      c.set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
+      c.set_poll_callback( []( auto, auto ) -> poll::status { TEST_FAILED; } );
       auto stream = c.stream_start( two_rows, id, parameter( 3 ) );
       const auto first = next_chunk( stream, 2 );
       auto moved = std::move( stream );

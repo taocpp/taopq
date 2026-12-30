@@ -149,7 +149,7 @@ namespace
       const auto pool = tao::pq::connection_pool::create( info, { .max_connections = 1 } );
       const auto pid = pool->connection()->backend_pid();
       // Copying this callback into the checkout snapshot requires an allocation.
-      pool->set_poll_callback( [ text = std::string( 256, 'x' ) ]( int, bool, int ) -> tao::pq::poll::status {
+      pool->set_poll_callback( [ text = std::string( 256, 'x' ) ]( auto, auto ) -> tao::pq::poll::status {
          (void)text;
          TEST_FAILED;
       } );

@@ -30,7 +30,7 @@ namespace
    void forbid_wait( auto& source )
    {
       source.set_timeout( std::chrono::milliseconds::zero() );
-      source.set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
+      source.set_poll_callback( []( auto, auto ) -> poll::status { TEST_FAILED; } );
    }
 
    void check_reuse( connection& c )

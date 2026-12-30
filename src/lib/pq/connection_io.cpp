@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <format>
+#include <optional>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -21,6 +22,7 @@
 #include <tao/pq/internal/statement.hpp>
 #include <tao/pq/pipeline_status.hpp>
 #include <tao/pq/poll.hpp>
+#include <tao/pq/socket_interest.hpp>
 
 #include "internal/connection_receive.hpp"
 
@@ -95,34 +97,35 @@ namespace tao::pq
 
    void connection::wait( const bool wait_for_write, const internal::deadline end )
    {
-      const auto remaining = [ end ] {
+      const auto remaining = [ end ]() -> std::pair< std::optional< std::chrono::milliseconds >, bool > {
          if( !end.timed ) {
-            return internal::poll_interval{ -1, false };
+            return { std::nullopt, false };
          }
-         return internal::remaining_poll_interval( std::chrono::steady_clock::now(), end.time );
+         const auto interval = internal::remaining_poll_interval( std::chrono::steady_clock::now(), end.time );
+         return { std::chrono::milliseconds( interval.milliseconds ), interval.capped };
       };
-      internal::connection_log( *this ).invoke( &events::wait, *this, wait_for_write, end.time );
+      const socket_interest interest{ .socket = socket(), .read = true, .write = wait_for_write };
+      internal::connection_log( *this ).invoke( &events::wait, *this, interest, end.time );
       while( true ) {
          check_deadline( end );
-         const auto so = socket();
          const auto logger = internal::connection_log( *this );
          if( logger.has_before( &events::poll ) ) {
-            logger.before( &events::poll, *this, so, wait_for_write, remaining().milliseconds );
+            logger.before( &events::poll, *this, interest, remaining().first );
             check_deadline( end );
          }
-         const auto interval = remaining();
+         const auto [ timeout, capped ] = remaining();
          const auto status = [ & ] {
             const internal::callback_guard guard( *this );
             const internal::recursion_guard polling( m_polling, "recursive polling" );
-            return m_poll( so, wait_for_write, interval.milliseconds );
+            return m_poll( interest, timeout );
          }();
          if( status > poll::status::again ) {
             throw std::invalid_argument( "invalid poll callback status" );
          }
-         logger.result( &events::poll, *this, so, status );
+         logger.result( &events::poll, *this, interest, status );
          switch( status ) {
             case poll::status::timeout:
-               if( interval.capped && ( std::chrono::steady_clock::now() < end.time ) ) {
+               if( capped && ( std::chrono::steady_clock::now() < end.time ) ) {
                   continue;
                }
                throw_timeout( "timeout reached" );

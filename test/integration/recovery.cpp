@@ -7,8 +7,10 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 
 #include <tao/pq.hpp>
@@ -21,7 +23,7 @@ namespace
    struct interrupted
    {};
 
-   auto interrupt( int, bool, int ) -> poll::status
+   auto interrupt( socket_interest, std::optional< std::chrono::milliseconds > ) -> poll::status
    {
       throw interrupted{};
    }
@@ -82,7 +84,7 @@ namespace
          TEST_ASSERT( c.is_busy() && ( c.transaction_status() == transaction_status::active ) );
          // Buffer the result without retrieving it. Socket readiness alone is insufficient.
          while( c.is_busy() ) {
-            const auto status = c.poll_callback()( c.socket(), !c.try_flush(), 5000 );
+            const auto status = c.poll_callback()( { .socket = c.socket(), .read = true, .write = !c.try_flush() }, std::chrono::seconds( 5 ) );
             if( status == poll::status::readable ) {
                c.consume_input();
             }
@@ -149,9 +151,9 @@ namespace
       {
          // The direct transaction does not own the connection's prepare response.
          auto tr = c.direct();
-         c.set_poll_callback( [ &, poll = c.poll_callback() ]( int fd, bool write, int timeout ) {
+         c.set_poll_callback( [ &, poll = c.poll_callback() ]( auto interest, auto timeout ) {
             tr.reset();
-            return poll( fd, write, timeout );
+            return poll( interest, timeout );
          } );
          const auto id = c.prepare( "independent", "SELECT 42" );
          c.reset_poll_callback();
@@ -182,7 +184,7 @@ namespace
                TEST_ASSERT( tr->get_result().size() == static_cast< std::size_t >( rows ) );
             }
             check_pending( *tr );
-            c->set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
+            c->set_poll_callback( []( auto, auto ) -> poll::status { TEST_FAILED; } );
          }
          TEST_ASSERT( !c->is_open() );
       }

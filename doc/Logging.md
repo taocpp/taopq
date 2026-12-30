@@ -147,14 +147,14 @@ struct connection_t
       send_query_prepared;
 
    connection_callback< void(
-      bool wait_for_write,
+      socket_interest interest,
       std::chrono::steady_clock::time_point end ) >
       wait;
 
-   operation< connection_callback< void( int socket,
-                                         bool wait_for_write,
-                                         int timeout_ms ) >,
-              connection_callback< void( int socket,
+   operation< connection_callback< void(
+                 socket_interest interest,
+                 std::optional< std::chrono::milliseconds > timeout ) >,
+              connection_callback< void( socket_interest interest,
                                          poll::status status ) > >
       poll;
 
@@ -195,14 +195,15 @@ All callbacks on `log->connection` return `void` and take a `const tao::pq::conn
 |---|---|
 | `get_result.before` | `std::chrono::steady_clock::time_point end` |
 | `get_result.result` | Borrowed `const PGresult*`, possibly null |
-| `wait` | `bool wait_for_write`, `std::chrono::steady_clock::time_point end` |
-| `poll.before` | `int socket`, `bool wait_for_write`, `int timeout_ms` |
-| `poll.result` | `int socket`, `tao::pq::poll::status status` |
+| `wait` | `socket_interest interest`, `std::chrono::steady_clock::time_point end` |
+| `poll.before` | `socket_interest interest`, `std::optional< std::chrono::milliseconds > timeout` |
+| `poll.result` | `socket_interest interest`, `tao::pq::poll::status status` |
 
-A single `wait` event can be followed by several calls to the [poll callback](Callbacks.md#customizable-poll-callback). Each call waits for input and, when `wait_for_write` is true, also for writable space.
+A single `wait` event can be followed by several calls to the [poll callback](Callbacks.md#customizable-poll-callback).
+All three hooks receive the same [socket interest](Event-Loop.md#socket-interest). `interest.socket` is the borrowed descriptor. `interest.read` is true and `interest.write` requests an additional check for writable space.
 
 `get_result.before` and `wait` receive the effective deadline for a finite wait and the operation start time for an unlimited wait.
-`poll.before` reports an unlimited interval as `-1`. A finite timeout can produce a zero interval if the deadline has already passed.
+`poll.before` reports an unlimited interval as `std::nullopt`. A finite timeout can produce a zero interval if the deadline has already passed.
 
 `poll.before` receives the next polling interval in milliseconds at callback entry. If the absolute deadline expires during `poll.before`, taoPQ skips polling and `poll.result` and raises `timeout_reached`. Otherwise, taoPQ recalculates the interval from the original deadline before polling. Each retry uses that same deadline.
 

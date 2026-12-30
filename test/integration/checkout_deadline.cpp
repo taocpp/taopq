@@ -122,7 +122,7 @@ namespace
       const auto pool = connection_pool::create( internal::test_parameters( info ), { .max_connections = 1, .on_change = [ & ] { ++changes; } } );
       pool->set_log_handler( logger );
       pool->set_timeout( 5s );
-      pool->set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
+      pool->set_poll_callback( []( auto, auto ) -> poll::status { TEST_FAILED; } );
       reject< timeout_reached >( [ & ] { return pool->connection( expired ); } );
       TEST_ASSERT( ( changes == 0 ) && ( creates == 0 ) );
       const auto deadline = steady_clock::now() + 1min;
@@ -215,8 +215,8 @@ namespace
          TEST_ASSERT( p.statistics().total() == 0 );
          reset_failed = true;
       };
-      pool->set_poll_callback( []( int, bool, int ms ) {
-         TEST_ASSERT( ( ms > 0 ) && ( ms <= 60000 ) );
+      pool->set_poll_callback( []( auto, auto ms ) {
+         TEST_ASSERT( ( ms > 0ms ) && ( ms <= 1min ) );
          return poll::status::timeout;
       } );
       reject< timeout_reached >( [ & ] { return pool->connection( steady_clock::now() + 1min ); } );

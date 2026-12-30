@@ -92,7 +92,7 @@ namespace
       static_assert( !noexcept( c.reset_poll_callback() ) );
       const auto original = c.poll_callback();
       int calls = 0;
-      c.set_poll_callback( [ &, count = 0 ]( int fd, bool write, int timeout ) mutable {
+      c.set_poll_callback( [ &, count = 0 ]( auto interest, auto timeout ) mutable {
          ++count;
          TEST_ASSERT( ++calls == count );
          rejected( [ & ] { c.reset_poll_callback(); } );
@@ -104,13 +104,13 @@ namespace
             TEST_ASSERT( other.execute( "SELECT 42" ).as< int >() == 42 );
             return poll::status::again;
          }
-         return original( fd, write, timeout );
+         return original( interest, timeout );
       } );
       TEST_ASSERT( c.execute( "SELECT 1" ).as< int >() == 1 );
       TEST_ASSERT( calls >= 2 );
 
       const auto tr = c.transaction();
-      c.set_poll_callback( [ & ]( int, bool, int ) -> poll::status {
+      c.set_poll_callback( [ & ]( auto, auto ) -> poll::status {
          rejected( [ & ] { tr->rollback(); } );
          c.reset_poll_callback();
          TEST_FAILED;
@@ -295,7 +295,7 @@ namespace
          logger->transaction.destructor_rollback_failed = []( const auto& ) { TEST_FAILED; };
          logger->connection.send_query.before = []( const auto&... ) { TEST_FAILED; };
          c->set_log_handler( logger );
-         c->set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
+         c->set_poll_callback( []( auto, auto ) -> poll::status { TEST_FAILED; } );
          if( finish ) {
             pl->finish();
          }

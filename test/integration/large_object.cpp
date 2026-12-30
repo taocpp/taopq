@@ -290,7 +290,7 @@ namespace
       const auto id = large_object::create( tr );
       large_object object( tr, id, std::ios::in );
       const large_object automatic( tr, id, std::ios::in );
-      conn->set_poll_callback( []( int, bool, int ) { return poll::status::timeout; } );
+      conn->set_poll_callback( []( auto, auto ) { return poll::status::timeout; } );
       TEST_THROWS( tr->execute( "SELECT 1" ) );
       TEST_ASSERT( !conn->is_open() );
       TEST_ASSERT( !object.is_open() );

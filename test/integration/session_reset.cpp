@@ -181,10 +181,10 @@ namespace
 
       counting_poller( counting_poller&& ) noexcept = default;
 
-      auto operator()( int fd, bool write, int timeout ) -> poll::status
+      auto operator()( socket_interest interest, std::optional< std::chrono::milliseconds > timeout ) -> poll::status
       {
          ++calls;
-         return internal::poll( fd, write, timeout );
+         return internal::poll( interest, timeout );
       }
    };
 
@@ -199,7 +199,7 @@ namespace
       };
       const auto initialize = [ & ]( connection& c ) {
          // Exercise the same callable even when all database responses are already buffered.
-         (void)c.poll_callback()( c.socket(), true, 0 );
+         (void)c.poll_callback()( { .socket = c.socket(), .read = true, .write = true }, std::chrono::milliseconds::zero() );
          calls = poll_count( c.poll_callback() );
       };
       const auto pool = connection_pool::create( info, { .initialize = initialize, .reset = session_reset::discard_all } );
@@ -318,13 +318,13 @@ namespace
       using namespace std::chrono_literals;
       std::optional< connection_pool_attempt > attempt;
       const auto logger = std::make_shared< tao::pq::log >();
-      const auto forbid_wait = []( int, bool, int ) -> poll::status { TEST_FAILED; };
+      const auto forbid_wait = []( auto, auto ) -> poll::status { TEST_FAILED; };
       const auto check_defaults = [ & ]( const connection& c ) {
          TEST_ASSERT( ( c.timeout() == 5s ) && ( c.log_handler() == logger ) );
          TEST_ASSERT( c.poll_callback().target_type() == typeid( forbid_wait ) );
       };
       const auto replacement = std::make_shared< tao::pq::log >();
-      const auto poll = []( int fd, bool write, int timeout ) { return internal::poll( fd, write, timeout ); };
+      const auto poll = []( auto interest, auto timeout ) { return internal::poll( interest, timeout ); };
       bool borrowed = false;
       logger->connection_pool.borrow = [ & ]( const auto&, const connection& c ) {
          TEST_ASSERT( c.log_handler() == replacement );
@@ -374,7 +374,7 @@ namespace
       const auto pool = connection_pool::create( info, { .max_connections = 1, .on_change = [ & ] { events += 'N'; }, .reset = session_reset::discard_all } );
       const auto pid = pool->connection()->backend_pid();
       pool->set_timeout( std::chrono::milliseconds::zero() );
-      pool->set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
+      pool->set_poll_callback( []( auto, auto ) -> poll::status { TEST_FAILED; } );
       const auto logger = std::make_shared< tao::pq::log >();
       logger->connection_pool.reset.before = [ & ]( const auto& p, const auto& c ) {
          TEST_ASSERT( ( p.statistics().processing == 1 ) && ( c.backend_pid() == pid ) );
@@ -450,18 +450,18 @@ namespace
       };
       pool->set_log_handler( logger );
       if( mode == interruption::timeout ) {
-         pool->set_poll_callback( [ & ]( const int socket, const bool write, int ) {
+         pool->set_poll_callback( [ & ]( auto interest, auto ) {
             if( injected ) {
                return poll::status::timeout;
             }
-            TEST_ASSERT( PQsocketPoll( socket, true, write, PQgetCurrentTimeUSec() + 10'000'000 ) == 1 );
+            TEST_ASSERT( PQsocketPoll( interest.socket, interest.read, interest.write, PQgetCurrentTimeUSec() + 10'000'000 ) == 1 );
             return poll::status::readable;
          } );
          reject< timeout_reached >( [ & ] { return pool->connection(); } );
       }
       else {
          pool->set_timeout( std::chrono::milliseconds::zero() );
-         pool->set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
+         pool->set_poll_callback( []( auto, auto ) -> poll::status { TEST_FAILED; } );
          attempt.emplace( pool->connection_start() );
          const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
          while( !injected ) {

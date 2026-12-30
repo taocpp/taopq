@@ -63,7 +63,7 @@ namespace
          ++results;
       };
       int waits = 0;
-      logger->connection.wait = [ & ]( const auto&, bool, const auto end ) {
+      logger->connection.wait = [ & ]( const auto&, auto, const auto end ) {
          TEST_ASSERT( end == limit );
          ++waits;
       };
@@ -233,9 +233,9 @@ namespace
       }
       c->set_log_handler( logger );
       c->set_deadline( std::chrono::steady_clock::now() + 1min );
-      c->set_poll_callback( [ &, poller = c->poll_callback() ]( int socket, bool write, int ms ) {
-         TEST_ASSERT( ( ms > 0 ) && ( ms <= 60000 ) );
-         return ( confirmed && !injected ) ? poller( socket, write, ms ) : poll::status::timeout;
+      c->set_poll_callback( [ &, poller = c->poll_callback() ]( auto interest, auto ms ) {
+         TEST_ASSERT( ( ms > 0ms ) && ( ms <= 1min ) );
+         return ( confirmed && !injected ) ? poller( interest, ms ) : poll::status::timeout;
       } );
       if( confirmed ) {
          tr->commit();
@@ -353,7 +353,7 @@ namespace
    void check_nonblocking( connection& c )
    {
       c.set_deadline( expired );
-      c.set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
+      c.set_poll_callback( []( auto, auto ) -> poll::status { TEST_FAILED; } );
       const auto id = complete_attempt( c.prepare_start( "answer", "SELECT 42" ) );
       const auto tr = complete_attempt( c.transaction_start() );
       tr->send( id );

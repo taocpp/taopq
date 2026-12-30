@@ -70,7 +70,7 @@ namespace tao::pq::internal
    void check_connect_deadline( std::chrono::steady_clock::time_point deadline );
    [[nodiscard]] auto poll_connect( socket_interest interest, int timeout_ms ) -> pq::poll::status;
 
-   [[nodiscard]] auto poll( const int socket, const bool wait_for_write, const int timeout_ms ) -> pq::poll::status;
+   [[nodiscard]] auto poll( socket_interest interest, std::optional< std::chrono::milliseconds > timeout ) -> pq::poll::status;
 
 }  // namespace tao::pq::internal
 

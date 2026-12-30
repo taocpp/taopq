@@ -96,14 +96,14 @@ namespace
       const auto result = c->execute( "SELECT 42" );
       late.cancel();
       TEST_ASSERT( result.as< int >() == 42 );
-      c->set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
+      c->set_poll_callback( []( auto, auto ) -> poll::status { TEST_FAILED; } );
       dispatch_nonblocking( nonblocking );
       auto expired = c->make_cancel_handle();
       c.reset();
       expect< std::logic_error >( [ & ] { expired.cancel(); } );
 
       c = connection::create( info );
-      c->set_poll_callback( []( int, bool, int ) { return poll::status::timeout; } );
+      c->set_poll_callback( []( auto, auto ) { return poll::status::timeout; } );
       expect< timeout_reached >( [ & ] { c->execute( "SELECT pg_sleep(1)" ); } );
       TEST_ASSERT( !c->is_open() );
       expect< connection_error >( [ & ] { (void)c->make_cancel_handle(); } );

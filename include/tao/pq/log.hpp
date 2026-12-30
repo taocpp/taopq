@@ -10,11 +10,13 @@
 #include <cstdint>
 #include <functional>
 #include <ios>
+#include <optional>
 
 #include <libpq-fe.h>
 
 #include <tao/pq/oid.hpp>
 #include <tao/pq/poll.hpp>
+#include <tao/pq/socket_interest.hpp>
 
 namespace tao::pq
 {
@@ -98,10 +100,10 @@ namespace tao::pq
          connection_operation< int( const char* statement, int n_params, const Oid types[], const char* const values[], const int lengths[], const int formats[] ) > send_query;
          connection_operation< int( const char* statement, int n_params, const char* const values[], const int lengths[], const int formats[] ) > send_query_prepared;
 
-         connection_callback< void( bool wait_for_write, std::chrono::steady_clock::time_point end ) > wait;
+         connection_callback< void( socket_interest interest, std::chrono::steady_clock::time_point end ) > wait;
 
-         operation< connection_callback< void( int socket, bool wait_for_write, int timeout_ms ) >,
-                    connection_callback< void( int socket, poll::status status ) > >
+         operation< connection_callback< void( socket_interest interest, std::optional< std::chrono::milliseconds > timeout ) >,
+                    connection_callback< void( socket_interest interest, poll::status status ) > >
             poll;
 
          connection_operation< int() > is_busy;

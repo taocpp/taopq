@@ -5,10 +5,13 @@
 #ifndef TAO_PQ_POLL_HPP
 #define TAO_PQ_POLL_HPP
 
+#include <chrono>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 #include <tao/pq/internal/format_as.hpp>
+#include <tao/pq/socket_interest.hpp>
 
 namespace tao::pq::poll
 {
@@ -42,7 +45,7 @@ namespace tao::pq::poll
       }
    }
 
-   using callback = status( const int socket, const bool wait_for_write, const int timeout_ms );
+   using callback = status( socket_interest interest, std::optional< std::chrono::milliseconds > timeout );
 
 }  // namespace tao::pq::poll
 
