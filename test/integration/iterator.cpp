@@ -232,7 +232,7 @@ namespace
       const auto tuples = rows.iter< std::tuple< int, std::string_view > >();
       TEST_ASSERT( std::ranges::equal( tuples, rows.iter< int, std::string_view >() ) );
       std::size_t index = 0;
-      for( const auto& [ id, name ] : rows.iter< int, std::string_view >() ) {
+      for( const auto [ id, name ] : rows.iter< int, std::string_view >() ) {
          TEST_ASSERT( id == rows[ index ].get< int >( 0 ) );
          TEST_ASSERT( name.data() == rows.get( index, 1 ) );
          ++index;
@@ -452,8 +452,8 @@ namespace
       const auto slice = source.slice( 1, 3 );
       check_positions( slice );
       auto it = slice.begin();
-      const auto& first = *it;
-      const auto& saved = *source.slice( 1, 3 ).begin();
+      const auto first = *it;
+      const auto saved = *source.slice( 1, 3 ).begin();
       ++it;
       TEST_ASSERT( first.template as< int >() == 2 );
       TEST_ASSERT( saved.template as< int >() == 2 );
@@ -527,8 +527,8 @@ namespace
       const auto rows = c->execute( "VALUES (1, 2, 3, 4), (5, 6, 7, 8), (9, 10, 11, 12)" );
       check_positions( rows );
       auto it = rows.begin();
-      const auto& first = *it;
-      const auto& saved = *rows.begin();
+      const auto first = *it;
+      const auto saved = *rows.begin();
       const auto saved_iterator = it;
       ++it;
       TEST_ASSERT( saved_iterator->get< int >( 0 ) == 1 );

@@ -317,7 +317,7 @@ tao::pq::table_reader reader(
    connection->direct(),
    "COPY people (id, name) TO STDOUT" );
 
-for( const auto& [ id, name ] :
+for( const auto [ id, name ] :
      reader.iter< int, std::string_view >() ) {
    std::cout << id << ' ' << name << '\n';
 }

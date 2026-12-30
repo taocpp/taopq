@@ -47,7 +47,7 @@ namespace
    auto next( auto& tr ) -> result
    {
       const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
-      const auto& c = tr.connection();
+      const auto c = tr.connection();
       while( true ) {
          const bool write = !c->try_flush();
          if( auto r = tr.try_get_result() ) {
@@ -288,7 +288,7 @@ namespace
             if( r.status() != ( single ? result_status::single_tuple : result_status::tuples_chunk ) ) {
                TEST_FAILED;
             }
-            for( const auto& row : r ) {
+            for( const auto row : r ) {
                if( row.as< int >() != ++rows ) {
                   TEST_FAILED;
                }

@@ -64,7 +64,7 @@ namespace
             }
             TEST_ASSERT( result.type( 0 ) == tao::pq::oid::text );
             TEST_ASSERT( result.size() == size );
-            for( const auto& row : result ) {
+            for( const auto row : result ) {
                TEST_ASSERT( !row[ "name" ].as< std::string_view >().empty() );
                const auto age = row[ "age" ].as< int >();
                TEST_ASSERT( age > previous_age );

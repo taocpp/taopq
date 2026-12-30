@@ -806,7 +806,7 @@ namespace
 
       const auto users = conn->execute( "SELECT name, age FROM tao_parameter_test WHERE age >= $1", 40 );
 
-      for( const auto& row : users ) {
+      for( const auto row : users ) {
          std::cout << row[ "name" ].as< std::string >() << " is "
                    << row[ "age" ].as< unsigned >() << " years old.\n";
       }

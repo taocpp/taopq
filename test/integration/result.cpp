@@ -742,8 +742,8 @@ namespace
       TEST_THROWS( connection->execute( "SELECT '42BAR'" ).as< unsigned >() );
 
       int count = 0;
-      for( const auto& row : connection->execute( "SELECT 1 UNION ALL SELECT 2" ) ) {
-         for( const auto& field : row ) {
+      for( const auto row : connection->execute( "SELECT 1 UNION ALL SELECT 2" ) ) {
+         for( const auto field : row ) {
             TEST_ASSERT( field.as< int >() == ++count );
          }
       }

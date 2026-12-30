@@ -1017,8 +1017,8 @@ const auto b = it->get< int >( 0 );     // 3
 const auto last = result.end()[ -1 ];  // the second row
 ```
 
-`*it` and `it[n]` return views by value. Use `auto` or `const auto&` in loops. A non-const lvalue reference (`auto&`) cannot bind to the temporary view.
-A reference bound directly to `*result.begin()` extends the row view's lifetime. Advancing the iterator leaves the saved view unchanged.
+`*it` and `it[n]` return views by value. Use `const auto` in loops. A non-const lvalue reference (`auto&`) cannot bind to the temporary view.
+Advancing the iterator leaves the saved view unchanged. The view still borrows its data from the result.
 `it->member` uses a temporary proxy valid through the full expression.
 
 Use `std::ranges::distance` or subtract iterators for constant-time distances, and use `std::ranges::prev` for backward traversal.
@@ -1128,7 +1128,7 @@ const auto rows = connection->execute(
 const auto users = rows.iter<
    int, std::string_view, std::optional< int > >();
 
-for( const auto& [ id, name, age ] : users ) {
+for( const auto [ id, name, age ] : users ) {
    // Use id, name and age here.
 }
 ```

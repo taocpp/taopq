@@ -47,7 +47,7 @@ auto main() -> int
       const auto rows = connection->execute(
          "SELECT name, city FROM readers ORDER BY name" );
       rows.expect_rows( 2 );
-      for( const auto& row : rows ) {
+      for( const auto row : rows ) {
          const auto name = row[ "name" ].view();
          const auto city = row[ "city" ].optional< std::string >();
          std::cout << name << " - "

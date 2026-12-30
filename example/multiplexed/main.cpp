@@ -88,7 +88,7 @@ namespace
             throw std::runtime_error( "lock released too early" );
          }
          if( const auto result = read_result( stream, *owner ) ) {
-            for( const auto& row : *result ) {
+            for( const auto row : *result ) {
                if( row.as< int >() != ++streamed ) {
                   throw std::runtime_error( "unexpected streamed row" );
                }

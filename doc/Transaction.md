@@ -832,7 +832,7 @@ while( true ) {
       break;
    }
 
-   for( const auto& [ id, name ] :
+   for( const auto [ id, name ] :
         batch.iter< int, std::string >() ) {
       process_user( id, name );
    }

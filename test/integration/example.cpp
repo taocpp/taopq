@@ -44,7 +44,7 @@ namespace
       const auto users = conn->execute( "SELECT name, age FROM tao_example WHERE age >= $1", 40 );
 
       // iterate and convert results
-      for( const auto& row : users ) {
+      for( const auto row : users ) {
          std::cout << row[ "name" ].as< std::string >() << " is "
                    << row[ "age" ].as< unsigned >() << " years old.\n";
       }

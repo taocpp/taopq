@@ -135,7 +135,7 @@ namespace
       TEST_ASSERT( *count == 2 );
       const auto rows = c->execute( "SELECT a, b, c FROM custom_fields" );
       rows.expect_rows( 4 );
-      for( const auto& row : rows ) {
+      for( const auto row : rows ) {
          TEST_ASSERT( row.tuple< int, int, integers >() == std::tuple{ 1, 2, expected } );
       }
    }

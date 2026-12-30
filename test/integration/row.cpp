@@ -156,7 +156,7 @@ namespace
       TEST_THROWS( numbers[ 0 ].as< bool >() );
 
       const auto result = connection->execute( "SELECT 1 AS a, 2 AS B, 3 AS \"C\", 4 as \"A\"" );
-      const auto& row = result[ 0 ];
+      const auto row = result[ 0 ];
 
       TEST_ASSERT( row.columns() == 4 );
 
@@ -192,7 +192,7 @@ namespace
       TEST_THROWS( row.get< std::pair< std::string, std::string > >( 3 ) );
 
       const auto result2 = connection->execute( "SELECT 1 AS a, 2 AS b, 3 AS a" );
-      const auto& row2 = result2[ 0 ];
+      const auto row2 = result2[ 0 ];
 
       TEST_ASSERT( row2.index( "a" ) == 0 );
       TEST_ASSERT( row2.index( "A" ) == 0 );

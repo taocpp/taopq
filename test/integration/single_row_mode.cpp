@@ -75,7 +75,7 @@ namespace
 
          // the loop is unnecessary for single row mode,
          // but in chunked mode multiple rows per result are possible.
-         for( const auto& row : result ) {
+         for( const auto row : result ) {
             std::cout << row[ "name" ].as< std::string >() << " is "
                       << row[ "age" ].as< unsigned >() << " years old.\n";
          }

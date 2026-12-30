@@ -145,7 +145,7 @@ namespace
       const auto result = connection->execute( "SELECT * FROM tao_traits_test" );
       TEST_ASSERT( result.size() == 7 );
 
-      for( const auto& row : result ) {
+      for( const auto row : result ) {
          {
             const auto v = row.tuple< int, int, int, int >();
             TEST_ASSERT( std::get< 1 >( v ) == ( std::get< 0 >( v ) + 1 ) );

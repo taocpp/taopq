@@ -229,7 +229,7 @@ namespace
                query.finish();
             }
             if( const auto r = read_result( unrelated, *independent ) ) {
-               for( const auto& row : *r ) {
+               for( const auto row : *r ) {
                   if( row.as< int >() != ++rows ) {
                      TEST_FAILED;
                   }
@@ -289,7 +289,7 @@ namespace
                }
             }
             if( const auto r = read_result( input, *stream ) ) {
-               for( const auto& row : *r ) {
+               for( const auto row : *r ) {
                   if( row.as< int >() != ++rows ) {
                      TEST_FAILED;
                   }

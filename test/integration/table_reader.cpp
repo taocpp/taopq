@@ -757,8 +757,8 @@ namespace
          TEST_THROWS( connection->direct() );
 
          std::size_t count = 0;
-         for( const auto& row : tr ) {
-            for( const auto& field : row ) {
+         for( const auto row : tr ) {
+            for( const auto field : row ) {
                if( !field.is_null() ) {
                   ++count;
                }
@@ -862,7 +862,7 @@ namespace
          TEST_ASSERT( tr.columns() == 3 );
          {
             TEST_ASSERT( tr.get_row() );
-            const auto& row = tr.row();
+            const auto row = tr.row();
             auto [ a, b, c ] = row.tuple< int, std::optional< double >, std::optional< std::string_view > >();
             TEST_ASSERT( a == 1 );
             TEST_ASSERT( b == 1.234567 );

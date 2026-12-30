@@ -36,12 +36,12 @@ namespace
       static_assert( noexcept( std::declval< prepared&& >().name() ) );
       static_assert( !noexcept( std::declval< const prepared&& >().name() ) );
 
-      const auto& name = conn.prepare( "prepared_name_from_temporary", "SELECT 42" ).name();
+      const auto name = conn.prepare( "prepared_name_from_temporary", "SELECT 42" ).name();
       TEST_ASSERT( name == "prepared_name_from_temporary" );
       prepared id( name );
       const auto& borrowed = id.name();
       TEST_ASSERT( &borrowed == &std::as_const( id ).name() );
-      const auto& copied = std::move( std::as_const( id ) ).name();
+      const auto copied = std::move( std::as_const( id ) ).name();
       TEST_ASSERT( ( copied == name ) && ( &copied != &borrowed ) );
       TEST_ASSERT( conn.execute( id ).as< int >() == 42 );
       const auto moved = std::move( id ).name();

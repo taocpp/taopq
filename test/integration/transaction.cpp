@@ -64,20 +64,20 @@ namespace
 
    void check_connection_ownership( const std::shared_ptr< tao::pq::connection >& c )
    {
-      const auto& direct = c->direct()->connection();
+      const auto direct = c->direct()->connection();
       TEST_ASSERT( ( direct == c ) && direct->is_idle() );
 
       const auto tr = c->transaction();
       check_handle( tr );
-      const auto& saved = tr->connection();
+      const auto saved = tr->connection();
       const auto child = tr->subtransaction();
-      const auto& nested = child->connection();
+      const auto nested = child->connection();
       child->rollback();
       TEST_ASSERT( !child->connection() && ( nested == c ) );
 
       const auto pl = tr->pipeline();
       check_handle( pl );
-      const auto& pipelined = pl->connection();
+      const auto pipelined = pl->connection();
       pl->finish();
       TEST_ASSERT( !pl->connection() && ( pipelined == c ) );
       tr->commit();

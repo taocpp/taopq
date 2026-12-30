@@ -473,7 +473,7 @@ namespace
    {
       const std::string sql = "SELECT * FROM (VALUES (1, NULL, NULL, 99), (2, 42, NULL, 99), (3, 42, 7, 99)) AS t ORDER BY 1";
       const auto result = connection.execute( sql );
-      for( const auto& row : result ) {
+      for( const auto row : result ) {
          check_row( row );
       }
       const auto values = result.iter< int, optional_details, int >();
@@ -483,7 +483,7 @@ namespace
       TEST_ASSERT( std::get< 1 >( values[ 2 ] ) == details{ { 42 }, 7 } );
 
       tao::pq::table_reader reader( connection.direct(), "COPY (" + sql + ") TO STDOUT" );
-      for( const auto& row : reader ) {
+      for( const auto row : reader ) {
          check_row( row );
       }
       const auto rows = tao::pq::table_reader( connection.direct(), "COPY (" + sql + ") TO STDOUT" ).vector< record >();

@@ -752,7 +752,7 @@ namespace
 
       {
          auto transaction = pool->connection()->transaction();
-         const auto& saved = transaction->connection();
+         const auto saved = transaction->connection();
          transaction->rollback();
          TEST_ASSERT( !transaction->connection() );
          transaction.reset();

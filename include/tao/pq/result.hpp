@@ -282,7 +282,7 @@ namespace tao::pq
          if constexpr( requires { nrv.reserve( size() ); } ) {
             nrv.reserve( size() );
          }
-         for( const auto& row : *this ) {
+         for( const auto row : *this ) {
             internal::collect_row( nrv, row );
          }
          return nrv;

@@ -41,7 +41,7 @@ auto advance( tao::pq::transaction& tr,
               bool& watch_write )
    -> std::optional< tao::pq::result >
 {
-   const auto& c = tr.connection();
+   const auto c = tr.connection();
    if( readable ) {
       c->consume_input();
    }

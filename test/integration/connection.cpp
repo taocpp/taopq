@@ -145,7 +145,7 @@ namespace
       // Produce a localized libpq diagnostic without sending a command.
       TEST_ASSERT( PQsendQuery( c->underlying_raw_ptr(), nullptr ) == 0 );
       const std::string expected = PQerrorMessage( c->underlying_raw_ptr() );
-      const auto& saved = c->error_message();
+      const auto saved = c->error_message();
       TEST_ASSERT( !expected.empty() && ( saved == expected ) );
       TEST_ASSERT( c->execute( "SELECT 42" ).as< int >() == 42 );
       TEST_ASSERT( c->error_message().empty() && ( saved == expected ) );
