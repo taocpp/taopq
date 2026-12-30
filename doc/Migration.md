@@ -534,6 +534,10 @@ If a PostgreSQL type uses one of these delimiters, use a custom conversion for t
 
 ### Typed iteration and result traits
 
+Keep [`result_traits_self_contained<T>` specializations](Result-Type-Conversion.md#ownership-of-custom-conversions) only for conversions taoPQ generates from `T::from_taopq()` or `tao::pq::bind<T>::from_taopq()`.
+If you provide `result_traits<T>` yourself, move the ownership declaration into its `static constexpr bool self_contained` member.
+Remove overrides for built-in conversions and set ownership on the individual custom conversions used by wrappers and aggregates.
+
 When a custom conversion returns a reference, [`rows.iter<T>()`](Result.md#typed-iteration) now preserves it on dereference.
 A mutable reference now lets you modify the original object, and moving from an rvalue reference can consume it.
 Earlier revisions copied or moved the referenced object. If you relied on a copy, use `for( auto item : rows.iter< const widget& >() )` for a copyable `widget`. The view does not cache the conversion or extend the object's lifetime.

@@ -212,7 +212,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Adapt a type | [`from_taopq`](Result-Type-Conversion.md#from_taopq) · [`bind<T>`](Result-Type-Conversion.md#non-intrusive-placement) |
 | Decode results | [`result_traits`, `from`, `null`, `result_traits_size`](Result-Type-Conversion.md#taopqresult_traits-t-) |
 | Check result support | [`result_type`, `result_type_direct`, `result_type_composite`](Result-Type-Conversion.md#checking-conversion-support) |
-| Check whether converted values borrow storage | [`self_contained_result_type`](Result-Type-Conversion.md#checking-conversion-support) · [`result_traits_self_contained`](Result-Type-Conversion.md#taopqresult_traits-t-) · [borrowing rules](Result-Type-Conversion.md#self-contained-and-borrowed-results) |
+| Check whether converted values borrow storage | [`self_contained_result_type`](Result-Type-Conversion.md#checking-conversion-support) · [`result_traits_self_contained`](Result-Type-Conversion.md#ownership-of-custom-conversions) · [borrowing rules](Result-Type-Conversion.md#self-contained-and-borrowed-results) |
 
 ### Aggregates and arrays
 

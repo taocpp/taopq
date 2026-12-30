@@ -562,11 +562,17 @@ struct tao::pq::bind< some_coordinates >
 
 ### Ownership of custom conversions
 
+You can query `tao::pq::result_traits_self_contained<T>` for any result type.
+You may specialize it only when taoPQ generates the conversion for `T` from `T::from_taopq()` or `tao::pq::bind<T>::from_taopq()`.
+If you specialize [`result_traits<T>`](#taopqresult_traits-t-) yourself, use its optional `self_contained` member to declare ownership.
+The default conversions for optionals, pairs, tuples and registered aggregates derive ownership from their components.
+
 For both forms of `from_taopq()`, taoPQ infers that the returned value is self-contained when all the converted arguments are self-contained.
 You can take a converted argument by reference, for example `from_taopq( const std::string& name )`.
 Copy any text you need to keep before the call returns. taoPQ cannot inspect what your custom conversion stores.
-A conversion that takes a view and only uses it during parsing can override this conservative inference.
-Declare the specialization in the same header as the conversion, before its first use.
+
+You can override the inferred value with `true` or `false`. Declare the specialization in the same header as the conversion, before its first use.
+For example, this conversion takes a borrowed view but keeps only its length.
 
 ```c++
 struct text_length
@@ -632,7 +638,7 @@ Both metadata members are optional.
 Use `tao::pq::result_traits_size<T>` only to query the column count. Applications must not specialize it for any type.
 For a custom row conversion, declare the width in `result_traits<T>::size`. A separate override can cause an enclosing conversion to read the wrong columns.
 
-The result concepts check the exact types and require constant expressions, including for explicit ownership overrides.
+The result concepts check the exact types and require constant expressions, including for [ownership overrides](#ownership-of-custom-conversions).
 An invalid member rejects both direct and row conversions. Only an omitted member receives its default.
 For example, `static constexpr auto size = 2;` deduces `int`. Use `static constexpr std::size_t size = 2;` instead.
 
