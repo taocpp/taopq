@@ -38,7 +38,7 @@ Use `poll()` only for startup and writer progress. Once draining, committing or 
 | [`try_drain()`](#reading-without-waiting) | `false` | `true` after discarding all remaining data and checking the response |
 
 For local reader access use `parse_row() → bool`, `has_row() const noexcept → bool`, `row() & → table_row` and `fields() const& noexcept → std::span<const char* const>`.
-The [borrowed field rules](Bulk-Transfer.md#accessing-copy-fields-directly) apply. See [ownership and recovery](#copy-ownership-and-recovery) before moving or discarding a handle.
+The [COPY borrowing rules](Bulk-Transfer.md#ownership-and-lifetimes) apply. See [ownership and recovery](#copy-ownership-and-recovery) before moving or discarding a handle.
 
 ### Writing
 
@@ -167,8 +167,8 @@ Raw reads support CSV and binary COPY. For binary COPY, `try_get_row()` and pars
 Malformed text discards the affected row. A field conversion failure leaves the row available.
 Use the [conversion diagnostics](Result-Type-Conversion.md#diagnostic-fields) to inspect the failing field in `reader.row()` before reading or draining again.
 
-Rows, fields, spans and raw bytes borrow the transfer's storage. Moving the reader between calls preserves them.
-The next read or drain invalidates them even if it returns pending. Destroying or overwriting the owning reader also invalidates them.
+**The next read or drain invalidates [borrowed data](Bulk-Transfer.md#what-invalidates-borrowed-data) even if it returns pending.**
+Copy the values before handing them to an asynchronous consumer that may outlive the row.
 Parsing modifies raw bytes in place. Copy any bytes you need before parsing.
 
 To stop reading early, call `try_drain()` until it returns true. It discards remaining rows and checks the final response. Once draining starts, continue with `try_drain()`.
@@ -265,7 +265,7 @@ while( !count ) {
 Submit each insertion **exactly once**. `insert()` serializes a complete row into writer-owned storage.
 `insert_raw()` copies the supplied text or binary bytes, including any embedded NULs in sized input.
 The same [format and width checks](Bulk-Transfer.md#row-types-and-column-counts) apply to typed inserts. Conversion or serialization failure sends none of the row and leaves the writer available.
-Both calls attempt immediate transmission. You can release the input when the call returns.
+Both calls attempt immediate transmission. You can [release the input](Bulk-Transfer.md#transfer-handles-and-input-buffers) when the call returns.
 
 The writer retains at most one logical insertion and resumes at the first unsent byte.
 Large writes are sent to libpq in chunks of at most 1 MiB. A single insertion or `poll()` can send many such chunks if the socket stays writable.
@@ -313,6 +313,7 @@ auto operator=( nonblocking_table_writer&& ) noexcept
 </details>
 
 You can move a handle between calls, including after a step returns pending. Continue the same step on the new handle.
+Moving a reader preserves its borrowed views. Overwriting a handle invalidates views into the destination’s previous transfer.
 Moving a writer preserves any unsent bytes. Do not resubmit the insertion.
 
 Keep the handle alive and in place throughout each call and while converting a borrowed row or field.

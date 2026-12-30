@@ -139,6 +139,7 @@ void operator=( connection_pool&& ) = delete;
 Copies of the shared pointer share a single checkout. [Serialize access](Connection.md#thread-safety) to that connection.
 Saving the result of [`tr->connection()`](Transaction.md#accessing-the-connection) or `pipeline->connection()` retains the checkout even after commit, rollback or pipeline completion.
 
+An [active COPY transfer](Bulk-Transfer.md#ownership-and-lifetimes) retains the checkout through its transaction. Borrowed row and field views do not extend the checkout.
 The connection returns to the pool when the last shared owner releases it.
 A `std::weak_ptr` from that checkout expires at this point, even if a later borrower reuses the same connection.
 

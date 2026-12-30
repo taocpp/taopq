@@ -5,7 +5,7 @@
 Use PostgreSQL COPY to [write rows](#writing-rows) or [read rows](#reading-rows) in bulk.
 These calls can block. For event loops, use [Nonblocking COPY](Nonblocking-COPY.md).
 
-[Choose a strategy](#choosing-a-bulk-transfer-strategy) · [Transfer lifecycle](#transfer-lifecycle) · [Write rows](#writing-rows) · [Read rows](#reading-rows) · [Start](#starting-a-transfer) · [Finish](#finishing-a-transfer) · [Synopsis](#synopsis)
+[Choose a strategy](#choosing-a-bulk-transfer-strategy) · [Transfer lifecycle](#transfer-lifecycle) · [Write rows](#writing-rows) · [Read rows](#reading-rows) · [Ownership](#ownership-and-lifetimes) · [Start](#starting-a-transfer) · [Finish](#finishing-a-transfer) · [Synopsis](#synopsis)
 
 ## Choosing a bulk transfer strategy
 
@@ -218,13 +218,102 @@ for( const auto [ name, age ] :
 ```
 
 The loop prints `Morgan 42` and `Tom 41` in either order. Here `std::string` owns the name.
-If you borrow text instead, finish using it before the next read, cancellation or reader destruction.
+For borrowed text, [copy what you need](#keeping-data-across-reads) before advancing.
 
 For explicit control over each read, use [`get_row()`](#reading-the-next-row).
 To keep all remaining rows, [collect them in a container](#collecting-rows). For binary COPY, [read raw chunks](#reading-binary-copy-data).
 
 If the reader detects a malformed row, such as an invalid escape or an unexpected column count, `get_row()` throws [`tao::pq::result_error`](Error-Handling.md#result-errors).
 Iteration and container conversion propagate the exception. See [recovering from read errors](#recovering-from-read-errors) for the reader state after a failure.
+
+## Ownership and lifetimes
+
+**Copy any data you need to keep before advancing the reader.** Keeping the reader alive preserves the transfer, but the next read replaces the current row.
+
+```text
+Reader or writer → Transaction guard → Parent transaction → Connection
+
+Reader → Current buffer
+           ├─ Encoded bytes before parsing
+           └─ Decoded fields after parsing → Row and field views
+```
+
+An active transfer retains the supplied transaction and reserves its connection, including any [pool checkout](Connection-Pool.md#borrowing-connections).
+[Completing COPY](#transfer-lifecycle) releases the guard. Keep your own handle to an explicit transaction until you commit or roll it back.
+Row and field views do not keep the reader, transaction or connection alive.
+
+### Keeping data across reads
+
+| Value | Storage | Survives the next read? |
+|---|---|---|
+| `table_row` or a slice | Reader | No |
+| `table_field` or field iterator | Reader | No |
+| `fields()` span and its field pointers | Reader | No |
+| `const char*` or `std::string_view` into a field | Reader | No |
+| Raw COPY `std::string_view` | Reader | No |
+| Converted numbers and `std::string` | The value itself | Yes |
+| Pair, tuple, optional or aggregate | Depends on the contained values | Only if independent of the current row |
+| Custom conversion result | Depends on the conversion | References to other objects follow those objects' lifetimes |
+
+For a fresh read of the [users table](#writing-rows), include `<string>`, `<string_view>` and `<vector>` alongside `<tao/pq.hpp>`. The view borrows the name for the current iteration. The vector stores a copy for later use.
+
+```c++
+tao::pq::table_reader reader(
+   connection->direct(),
+   "COPY users (name, age) TO STDOUT" );
+
+std::vector< std::string > names;
+while( reader.get_row() ) {
+   const auto name = reader.row().get< std::string_view >( 0 );
+   names.emplace_back( name );
+}
+```
+
+You can also request an owning string directly with `reader.row().get< std::string >( 0 )`.
+A `std::vector< std::string_view >` would retain expired views. Likewise, `std::tuple< int, std::string >` owns its text, while `std::tuple< int, std::string_view >` still borrows it.
+Use [self-contained values](Result-Type-Conversion.md#self-contained-and-borrowed-results) when passing data to a task, queue or worker that may outlive the row.
+
+### What invalidates borrowed data?
+
+| Operation | Effect on current data |
+|---|---|
+| Inspect or copy a row, slice or field, or advance a field iterator | Preserves the data without extending its lifetime. |
+| Read another row or raw chunk, including through reader iteration | Previous views expire, even on a nonblocking read that returns pending. |
+| Start draining or call the synchronous reader’s `cancel()` | Discards the current data. |
+| Destroy or overwrite the owning reader | Views into that transfer expire. |
+| Move a nonblocking reader between calls | Views into the transferred buffer remain valid through the new owner. |
+
+A failed field conversion leaves the parsed row available. An operation rejected before it touches the buffer can also leave the data intact. See [reader state after an exception](#reader-state-after-an-exception).
+[`parse_row()`](#accessing-copy-fields-directly) changes raw bytes in place. Copy the original bytes before parsing if you need both representations. A parsing failure discards the buffer.
+
+**Moving between fields and moving between rows have different effects.** A `table_row` or slice supports random access to the current fields.
+Its `std::ranges::borrowed_range` guarantee lets field iterators outlive the row view, but they still depend on the reader's current buffer.
+[Reader iterators](#iterating-over-rows-and-fields) share one single-pass stream. [Typed iteration](#typed-copy-iteration) also requires the transform view to outlive its iterators.
+taoPQ's [container conversions](#collecting-rows) require self-contained elements. Standard range adaptors and collectors can still store borrowed values.
+
+### Transfer handles and input buffers
+
+Synchronous readers and writers cannot be copied or moved. [Nonblocking handles](Nonblocking-COPY.md#copy-ownership-and-recovery) are move-only.
+Move them only between calls, after [callbacks](Callbacks.md#lifetime-during-calls) and conversions return. Moving a writer preserves pending data.
+
+Keep borrowed inputs alive and unchanged throughout the indicated call, including callbacks.
+
+| Input | Required until |
+|---|---|
+| Statement, prepared identifier and parameters | The constructor or `start()` returns |
+| Typed row arguments | `insert()` returns |
+| Encoded bytes | `insert_raw()` returns |
+
+Both writers serialize typed rows during `insert()`. The synchronous writer borrows raw input while submitting it. The nonblocking writer copies raw bytes and owns any pending data.
+
+For example, the [nonblocking writer](../example/nonblocking_copy/main.cpp) accepts a temporary string for each integer `i`.
+
+<!-- source: example/nonblocking_copy/main.cpp -->
+```c++
+writer.insert( i, "sample " + std::to_string( i ) );
+```
+
+The temporary can be destroyed at the end of the expression, even if [`poll()`](Nonblocking-COPY.md#writing-without-waiting) still has work to do.
 
 ## Synopsis
 
@@ -330,8 +419,7 @@ You can also iterate over `table_reader` as a C++23 input range. Its public `con
 Call `begin()` or `cbegin()` on a non-const lvalue reader to fetch the next row. Both `end()` and `cend()` return the end iterator without throwing. Each increment reads another row, and reaching the end completes the transfer.
 
 > [!WARNING]
-> The reader reuses its buffer. Copying a row or field view still borrows that buffer.
-> Convert any data you need to keep to owning values before advancing.
+> A copied view still borrows the current row. [Copy the data you need](#keeping-data-across-reads) before advancing.
 
 ```c++
 tao::pq::table_reader reader(
@@ -348,7 +436,7 @@ for( const auto row : reader ) {
 ```
 
 The reader is single-pass. Iterator copies share the same stream. Postfix increment returns `void` because the previous row's storage is reused.
-Read the current row with `*it` or `it->member` before advancing. To retain data across reads, convert it to owning values such as `std::string`.
+Read the current row with `*it` or `it->member` before advancing.
 See [range adaptors and COPY consumption](#range-adaptors-and-copy-consumption) before limiting a loop with `std::views::take`.
 
 Within the current row, `table_row` is a sized random-access range. Its public `const_iterator` yields `table_field` views by value, with the same indexing and [iteration semantics](Result.md#query-results) as a query row.
@@ -357,7 +445,7 @@ Advancing a field iterator leaves previously obtained field views unchanged.
 
 Like `row`, `table_row` models `std::ranges::view` and `std::ranges::borrowed_range`.
 Each field and field iterator copies the row or slice view, so it survives destruction or reassignment of that view.
-The copies still borrow the current COPY buffer. All row and field views and field iterators expire when the reader reads again, cancels the transfer or is destroyed.
+The copies still [borrow the current COPY buffer](#what-invalidates-borrowed-data).
 
 ### Collecting rows
 
@@ -492,8 +580,7 @@ A range-based loop keeps the temporary view alive through the loop.
   If conversion throws, the exception propagates and the parsed row remains available. Inspect it with `reader.row()`, retry conversion or advance. See [recovering from read errors](#recovering-from-read-errors).
 * Reaching the end completes COPY. Breaking out of the loop or destroying the view leaves the reader where it is. [Finish the transfer](#finishing-a-transfer) before reusing the connection.
 
-References and views into the current COPY row expire on the next read, cancellation or reader destruction. This includes views inside tuples and custom types.
-References to independently owned objects follow the lifetime of those objects.
+[Borrowed values](#keeping-data-across-reads) inside tuples and custom types also expire on the next read.
 Collecting `reader.iter<std::string_view>()` with `std::ranges::to<std::vector>()` leaves expired views.
 Use `reader.vector<std::string>()` to retain the strings or `reader.iter<std::string>()` to transform owning values before collection.
 
@@ -530,7 +617,7 @@ table_reader( const std::shared_ptr< transaction >& transaction,
 [[nodiscard]] auto columns() const noexcept -> std::size_t;
 ```
 
-Both objects stay in place for their entire lifetime. See [finishing a transfer](#finishing-a-transfer) for the effects of destruction and [nonblocking COPY](Nonblocking-COPY.md#starting-a-transfer) for the `start()` factories.
+See [leaving a transfer unfinished](#leaving-a-transfer-unfinished) for the effects of destruction and [nonblocking COPY](Nonblocking-COPY.md#starting-a-transfer) for the `start()` factories.
 
 <details class="custom-block details">
 <summary>Copy, move and destruction of COPY readers and writers</summary>
@@ -569,7 +656,7 @@ Pass the current transaction and the COPY statement to the reader or writer. Con
 Keep pipeline mode off until the transfer finishes.
 
 Both constructors accept [SQL text](Statement.md#statement-types) or [prepared identifiers](Statement.md#prepared-statements).
-You can release the statement buffer as soon as the constructor returns, even if the transfer is still in progress.
+You can release [borrowed statement inputs](#transfer-handles-and-input-buffers) when the constructor returns.
 Passing a completed transaction or a parent with an active subtransaction throws `std::logic_error` before sending the COPY statement.
 
 A direct transaction can start COPY on an idle connection or inside a valid manual transaction. A database transaction or savepoint requires an active, uncommitted database transaction without errors.
@@ -1080,7 +1167,7 @@ Blocking and nonblocking text COPY readers follow the same rules as [ordinary re
 
 `table_field::size()` counts decoded bytes excluding the terminator. For example, an escaped tab occupies one decoded byte.
 Both `size()` and `view()` scan the field in linear time without allocating or copying. If you need both the text and its length, call `view()` once and use the returned view's `size()`.
-The pointer and view borrow the current row. Copy any text you need to keep before the next read, cancellation or destruction of the reader.
+The pointer and view [borrow the current row](#what-invalidates-borrowed-data). Copy the text before advancing.
 
 `field.as<T>()` requires a one-column COPY conversion and returns `T`.
 For `field.optional<T>()`, both `T` and `std::optional<T>` must consume one column.

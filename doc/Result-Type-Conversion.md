@@ -290,7 +290,7 @@ These two conversions have different lifetime requirements.
 `array.as< std::vector< T > >()` decodes a single SQL array, using temporary storage for each element.
 For that reason, SQL array elements must be self-contained even when you keep the original result alive.
 This rule applies at every nesting level.
-[Collecting COPY rows](Bulk-Transfer.md#reading-rows) also requires self-contained values.
+[Collecting COPY rows](Bulk-Transfer.md#collecting-rows) also requires self-contained values.
 
 Use the `tao::pq::self_contained_result_type<T>` concept to check that `T` is a result type whose conversion is self-contained.
 Optionals, pairs, tuples and registered aggregates inherit this property when all their components are self-contained.
@@ -311,7 +311,7 @@ A custom `result_traits<T>` can return a reference when `T` itself is a referenc
 Register the exact type you request, such as `const widget&`. Registering `widget` alone does not provide that conversion.
 Both `as<T>()` and [typed iteration](Result.md#custom-conversions-returning-references) preserve the reference.
 The referenced object must remain alive throughout use. Never return a reference to a temporary argument or to the row slice passed to the conversion.
-For references into a [query result](Result.md#copying-moving-and-assigning-results) or the [current COPY row](Bulk-Transfer.md#typed-copy-iteration), follow the same lifetime rules as for borrowed text.
+For references into a [query result](Result.md#copying-moving-and-assigning-results) or the [current COPY row](Bulk-Transfer.md#what-invalidates-borrowed-data), follow the same lifetime rules as for borrowed text.
 
 The built-in conversions for pairs, tuples and [registered aggregates](Aggregate-Support.md) reject reference elements and members at compile time.
 This includes `T&`, `const T&` and `T&&`, even when the query result stays alive.
@@ -333,7 +333,7 @@ const auto borrowed =
 
 The `const int` key is stored by value, as it is in a `std::map`.
 The string in `owned` survives replacement or destruction of `rows`. Either operation invalidates the view in `borrowed`.
-The same restriction applies to a `const char*` result. For COPY, use borrowed text only while the [current row](Bulk-Transfer.md#reading-rows) is valid.
+The same restriction applies to a `const char*` result. For COPY, use borrowed text only while the [current row](Bulk-Transfer.md#keeping-data-across-reads) is valid.
 
 These rules apply to reading results. You can still pass a pair or tuple of references, including the tuple returned by `std::tie()`, as a query parameter.
 
@@ -783,7 +783,7 @@ static_assert( readable_from_copy< std::string_view > );
 The check includes the components of optionals, pairs, tuples, registered aggregates and arguments of both forms of `from_taopq()`.
 For example, wrapping a query-only conversion in `std::optional` still limits it to ordinary results.
 [`table_reader::iter<T>()`](Bulk-Transfer.md#typed-copy-iteration) accepts the same conversions as `table_row::as<T>()`, including values that borrow the current row.
-[Collecting COPY rows](Bulk-Transfer.md#reading-rows) additionally requires self-contained values.
+[Collecting COPY rows](Bulk-Transfer.md#collecting-rows) additionally requires self-contained values.
 
 Constraints check declarations and the expressions used by taoPQ. They cannot verify arbitrary function bodies.
 If a custom conversion needs operations available only on ordinary rows, restrict its signature accordingly.

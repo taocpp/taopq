@@ -949,8 +949,8 @@ Choose a range according to what you want to traverse and how long you need the 
 | `row` or a slice | Fields in any order | Keep the result alive and unchanged. Field iterators can outlive the row or slice. |
 | [`result::iter<T...>()`](#typed-iteration) | Any order, lazy conversion | Keep the result alive and unchanged. Iterators also need the typed view. |
 | [`table_reader`](Bulk-Transfer.md#range-adaptors-and-copy-consumption) | Single pass over COPY rows | Keep the reader alive. Starting or advancing iteration can block and invalidates the previous row. |
-| [`table_reader::iter<T...>()`](Bulk-Transfer.md#typed-copy-iteration) | Single pass, lazy conversion | Keep the reader and typed view alive for iterators. Finish using borrowed values before the next read. |
-| [`table_row`](Bulk-Transfer.md#reading-rows) or a slice | Current COPY fields in any order | Finish using fields, iterators and borrowed values before the next read, cancellation or reader destruction. |
+| [`table_reader::iter<T...>()`](Bulk-Transfer.md#typed-copy-iteration) | Single pass, lazy conversion | Keep the reader and typed view alive for iterators. Finish using [borrowed values](Bulk-Transfer.md#keeping-data-across-reads) before the next read. |
+| [`table_row`](Bulk-Transfer.md#what-invalidates-borrowed-data) or a slice | Current COPY fields in any order | Finish using fields, iterators and borrowed values before the next read, cancellation or reader destruction. |
 
 Adapting a result with `std::views::take` or `std::views::drop` only selects among rows already received.
 Use SQL to limit how many rows PostgreSQL sends. For incremental retrieval, use [single-row or chunked mode](Transaction.md#streaming-query-results).
