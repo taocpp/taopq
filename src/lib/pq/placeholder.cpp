@@ -15,11 +15,17 @@ namespace tao::pq
 {
    auto placeholder( const std::size_t position ) -> std::string
    {
-      return placeholders( 1, position );
+      return placeholders( { .first = position, .count = 1 } );
    }
 
-   auto placeholders( const std::size_t count, const std::size_t first ) -> std::string
+   auto placeholders( const std::size_t count ) -> std::string
    {
+      return placeholders( { .count = count } );
+   }
+
+   auto placeholders( const placeholder_range range ) -> std::string
+   {
+      const auto [ first, count ] = range;
       if( first == 0 ) {
          throw std::invalid_argument( "PostgreSQL parameter positions start at 1" );
       }

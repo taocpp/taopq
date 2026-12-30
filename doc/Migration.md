@@ -466,6 +466,11 @@ catch( const tao::pq::sql_error& e ) {
 
 Skip this section if you are upgrading directly from beta.3. These changes affect code written against intermediate versions of the development branch.
 
+### Placeholder ranges
+
+Replace `placeholders( count, first )` with [`placeholders( { .first = first, .count = count } )`](Statement.md#generating-placeholders).
+The single-argument call `placeholders( count )` still starts at `$1`.
+
 ### Encoded arrays
 
 The return type of [`as_array()`](Parameter-Type-Conversion.md#explicit-array-conversion) is now unspecified.

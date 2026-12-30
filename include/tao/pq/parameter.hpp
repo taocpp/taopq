@@ -335,14 +335,14 @@ namespace tao::pq
             ( check( as ), ... );
             const auto columns = Max - remaining;
             std::string sql;
-            // At PostgreSQL's parameter limit, even pq::placeholders( 0, size() + 1 ) would throw.
+            // At PostgreSQL's parameter limit, even an empty range starting at the next position would throw.
             if( columns == previous ) {
                return sql;
             }
             extend( columns, self, [ & ]( internal::parameter_storage& target ) {
                ( target.append( binding_argument( std::forward< As >( as ) ) ), ... );
                if constexpr( with_placeholders ) {
-                  sql = pq::placeholders( columns - previous, previous + 1 );
+                  sql = pq::placeholders( { .first = previous + 1, .count = columns - previous } );
                }
             } );
             return sql;

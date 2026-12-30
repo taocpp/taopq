@@ -53,6 +53,11 @@ namespace
       }
    }
 
+   template< typename T >
+   concept positional_range = requires( T n ) { placeholders( n, n ); };
+
+   static_assert( !positional_range< std::size_t > );
+
    void check_ranges()
    {
       constexpr std::size_t limit = PQ_QUERY_PARAM_MAX_LIMIT;
@@ -60,21 +65,24 @@ namespace
       TEST_ASSERT( placeholder( 1 ) == "$1" );
       TEST_ASSERT( placeholder( limit ) == "$65535" );
       TEST_ASSERT( placeholders( 0 ).empty() );
-      TEST_ASSERT( placeholders( 0, limit ).empty() );
+      TEST_ASSERT( placeholders( placeholder_range{} ).empty() );
+      TEST_ASSERT( placeholders( { .count = 3 } ) == placeholders( 3 ) );
+      TEST_ASSERT( placeholders( { .first = 4, .count = 2 } ) == "$4, $5" );
+      TEST_ASSERT( placeholders( { .first = limit, .count = 0 } ).empty() );
       TEST_ASSERT( placeholders( 3 ) == "$1, $2, $3" );
-      TEST_ASSERT( placeholders( 3, 9 ) == "$9, $10, $11" );
-      TEST_ASSERT( placeholders( 2, 99 ) == "$99, $100" );
-      TEST_ASSERT( placeholders( 2, limit - 1 ) == "$65534, $65535" );
+      TEST_ASSERT( placeholders( { .first = 9, .count = 3 } ) == "$9, $10, $11" );
+      TEST_ASSERT( placeholders( { .first = 99, .count = 2 } ) == "$99, $100" );
+      TEST_ASSERT( placeholders( { .first = limit - 1, .count = 2 } ) == "$65534, $65535" );
       const auto all = placeholders( limit );
       TEST_ASSERT( all.starts_with( "$1, $2, " ) && all.ends_with( ", $65535" ) );
       TEST_ASSERT( std::ranges::count( all, '$' ) == PQ_QUERY_PARAM_MAX_LIMIT );
       reject< std::invalid_argument >( [] { return placeholder( 0 ); } );
-      reject< std::invalid_argument >( [] { return placeholders( 0, 0 ); } );
+      reject< std::invalid_argument >( [] { return placeholders( { .first = 0, .count = 0 } ); } );
       reject< std::length_error >( [] { return placeholder( limit + 1 ); } );
       reject< std::length_error >( [] { return placeholders( limit + 1 ); } );
-      reject< std::length_error >( [] { return placeholders( 2, limit ); }, "limit 65535 (first: 65535, count: 2)" );
-      reject< std::length_error >( [] { return placeholders( largest, 2 ); } );
-      reject< std::length_error >( [] { return placeholders( 0, largest ); } );
+      reject< std::length_error >( [] { return placeholders( { .first = limit, .count = 2 } ); }, "limit 65535 (first: 65535, count: 2)" );
+      reject< std::length_error >( [] { return placeholders( { .first = 2, .count = largest } ); } );
+      reject< std::length_error >( [] { return placeholders( { .first = largest, .count = 0 } ); } );
    }
 
    void check_bindings()

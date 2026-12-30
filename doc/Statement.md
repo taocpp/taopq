@@ -266,16 +266,24 @@ For a large range of values, [`parameter::bind_range()`](#binding-a-range) lets 
 ### Generating placeholders
 
 Use `<tao/pq/placeholder.hpp>` or `<tao/pq.hpp>` to generate SQL positions independently of the values.
+Use `placeholders(count)` to start at `$1`. For another starting position, pass a `placeholder_range` with `first` and `count`.
 For dynamic queries, you can also [generate placeholders while binding](#binding-and-generating-placeholders).
 
 ```c++
 namespace tao::pq
 {
+   struct placeholder_range
+   {
+      std::size_t first = 1;
+      std::size_t count = 0;
+   };
+
    [[nodiscard]] auto placeholder( std::size_t position )
       -> std::string;
 
-   [[nodiscard]] auto placeholders(
-      std::size_t count, std::size_t first = 1 )
+   [[nodiscard]] auto placeholders( std::size_t count )
+      -> std::string;
+   [[nodiscard]] auto placeholders( placeholder_range range )
       -> std::string;
 }
 ```
@@ -284,7 +292,7 @@ namespace tao::pq
 |---|---|
 | `tao::pq::placeholder( 3 )` | `$3` |
 | `tao::pq::placeholders( 3 )` | `$1, $2, $3` |
-| `tao::pq::placeholders( 2, 4 )` | `$4, $5` |
+| `tao::pq::placeholders( { .first = 4, .count = 2 } )` | `$4, $5` |
 | `tao::pq::placeholders( 0 )` | Empty string |
 
 Positions are one-based. Passing zero for `position` or `first` throws `std::invalid_argument`.
@@ -573,7 +581,7 @@ for( std::size_t i = 0; i < params.size(); i += 2 ) {
    if( i != 0 ) {
       sql += ", ";
    }
-   sql += "(" + tao::pq::placeholders( 2, i + 1 ) + ")";
+   sql += "(" + tao::pq::placeholders( { .first = i + 1, .count = 2 } ) + ")";
 }
 
 if( !params.empty() ) {

@@ -10,9 +10,16 @@
 
 namespace tao::pq
 {
+   struct placeholder_range
+   {
+      std::size_t first = 1;
+      std::size_t count = 0;
+   };
+
    [[nodiscard]] auto placeholder( std::size_t position ) -> std::string;
 
-   [[nodiscard]] auto placeholders( std::size_t count, std::size_t first = 1 ) -> std::string;
+   [[nodiscard]] auto placeholders( std::size_t count ) -> std::string;
+   [[nodiscard]] auto placeholders( placeholder_range range ) -> std::string;
 
 }  // namespace tao::pq
 

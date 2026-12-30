@@ -94,7 +94,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 |---|---|
 | Build a dynamic parameter list | [`parameter<Max = 16>`](Statement.md#constructing-a-list) · [`capacity`, `empty`, `size`](Statement.md#inspecting-a-parameter-list) · [`bind`, `reset`](Statement.md#appending-and-replacing-values) |
 | Bind a range | [`bind_range`](Statement.md#binding-a-range) |
-| Generate placeholders | [`placeholder(position)`, `placeholders(count, first = 1)`](Statement.md#generating-placeholders) |
+| Generate placeholders | [`placeholder(position)`, `placeholders(count)`, `placeholders(placeholder_range)`](Statement.md#generating-placeholders) |
 | Bind values and generate placeholders | [`bind_placeholder`, `bind_placeholders`, `placeholders`](Statement.md#binding-and-generating-placeholders) |
 | Convert values | [Parameter conversion](#parameter-conversion) · [supported arguments](Parameter-Type-Conversion.md#checking-parameter-support) · [SQL NULL](Parameter-Type-Conversion.md#null) |
 
