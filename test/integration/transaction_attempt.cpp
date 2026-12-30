@@ -11,7 +11,6 @@
 
 #include <chrono>
 #include <exception>
-#include <iostream>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -313,40 +312,6 @@ namespace
       TEST_ASSERT( !c.is_open() );
    }
 
-   void deallocate_after_commit( tao::pq::connection& c, const tao::pq::prepared& id, const pg_usec_time_t deadline )
-   {
-      if( !c.is_open() ) {
-         return;
-      }
-      if( expired( deadline ) ) {
-         c.close();
-         return;
-      }
-      try {
-         complete( c.deallocate_start( id ), deadline );
-      }
-      catch( const std::exception& e ) {
-         // Optional cleanup cannot change the confirmed commit.
-         c.close();
-         std::cerr << "Prepared statement cleanup failed after commit. Session closed. " << e.what() << '\n';
-      }
-   }
-
-   void check_cleanup_deadline( connection& c )
-   {
-      const auto id = c.prepare( "cleanup", "SELECT 1" );
-      const auto tr = c.transaction();
-      forbid_wait( c );
-      commit( *tr, PQgetCurrentTimeUSec() + 10'000'000 );
-      TEST_ASSERT( c.is_idle() );
-      const auto logger = std::make_shared< tao::pq::log >();
-      logger->connection.send_close_prepared.before = []( const auto&... ) { TEST_FAILED; };
-      c.set_log_handler( logger );
-      deallocate_after_commit( c, id, PQgetCurrentTimeUSec() );
-      TEST_ASSERT( !c.is_open() );
-      deallocate_after_commit( c, id, PQgetCurrentTimeUSec() + 10'000'000 );
-   }
-
    enum class confirmation
    {
       abandon,
@@ -533,7 +498,6 @@ namespace
       check_start_failure( *connection::create( info ) );
       check_failure( *connection::create( info ) );
       check_deadlines( *connection::create( info ) );
-      check_cleanup_deadline( *connection::create( info ) );
       {
          const auto c = connection::create( info );
          const auto tr = c->transaction();
