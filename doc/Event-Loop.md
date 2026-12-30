@@ -70,7 +70,7 @@ For an error inside a savepoint, drive `child->rollback_start()` to completion b
 
 ## Managing sockets and lifetimes
 
-The [runnable example](../example/event_loop/main.cpp) opens and reuses a pooled connection, prepares and describes a statement, then executes it in a transaction. It uses [one deadline](#notifications-and-deadlines) for the entire sequence, including commit, rollback on failure and optional statement deallocation.
+The [runnable example](../example/event_loop/main.cpp) runs a parameterized query in a transaction. It uses [one deadline](#notifications-and-deadlines) from connection setup through commit or rollback on failure.
 
 > [!WARNING]
 > The socket is borrowed. Never close it yourself. Remove registrations before closing or releasing the connection.

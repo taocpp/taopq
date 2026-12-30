@@ -8,8 +8,6 @@
 #include <cstdlib>
 #include <exception>
 #include <iostream>
-#include <memory>
-#include <stdexcept>
 
 #include <libpq-fe.h>
 
@@ -17,38 +15,11 @@
 
 namespace
 {
-   auto checkout_again( tao::pq::connection_pool& pool, const pg_usec_time_t deadline ) -> std::shared_ptr< tao::pq::connection >
-   {
-      // Release the first checkout at the end of the expression, then reuse it.
-      check_deadline( deadline );
-      const auto pid = complete( pool.connection_start(), deadline )->backend_pid();
-      if( pool.borrowed() != 0 ) {
-         throw std::runtime_error( "expected the first checkout to be released" );
-      }
-      check_deadline( deadline );
-      const auto connection = complete( pool.connection_start(), deadline );
-      if( connection->backend_pid() != pid ) {
-         throw std::runtime_error( "expected an idle connection" );
-      }
-      return connection;
-   }
-
-   void check_description( tao::pq::connection& connection, const tao::pq::prepared& id, const pg_usec_time_t deadline )
-   {
-      check_deadline( deadline );
-      const auto description = complete( connection.describe_start( id ), deadline );
-      if( ( description.parameters() != 2 ) || ( description.columns() != 1 ) || ( description.type( 0 ) != tao::pq::oid::int4 ) ) {
-         throw std::runtime_error( "unexpected prepared statement metadata" );
-      }
-   }
-
    auto query( tao::pq::transaction& tr, const pg_usec_time_t deadline ) -> int
    {
-      using namespace tao::pq::literals;
-
       auto& c = *tr.connection();
       check_deadline( deadline );
-      tr.send( "sum_int"_prepared, 19, 23 );
+      tr.send( "SELECT $1::integer + $2", 19, 23 );
       while( true ) {
          check_deadline( deadline );
          const bool write = !c.try_flush();
@@ -85,15 +56,11 @@ auto main() -> int
    try {
       const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
       const auto* connection_string = std::getenv( "TAOPQ_CONNECTION_STRING" );
-      const auto pool = tao::pq::connection_pool::create( connection_string ? connection_string : "", { .max_connections = 1 } );
-      const auto connection = checkout_again( *pool, deadline );
-
+      const auto* info = connection_string ? connection_string : "";
       check_deadline( deadline );
-      const auto id = complete( connection->prepare_start( "sum_int", "SELECT $1::integer + $2" ), deadline );
-      check_description( *connection, id, deadline );
+      const auto connection = complete( tao::pq::connection::connect_start( info ), deadline );
 
       const auto answer = run_query( *connection, deadline );
-      deallocate_after_commit( *connection, id, deadline );
       std::cout << answer << '\n';
       return answer == 42 ? EXIT_SUCCESS : EXIT_FAILURE;
    }

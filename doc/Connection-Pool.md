@@ -564,7 +564,7 @@ auto operator=( connection_pool_attempt&& ) noexcept
 
 Use `pool->connection_start()` when the application drives socket waits. Call `poll()` **immediately**.
 The returned `connection_pool_attempt` produces a `std::shared_ptr<connection>` from `poll()`. While the pointer is empty, use `interest() const` to get the next `socket_interest`.
-The [event-loop example](../example/event_loop/main.cpp) uses the [common polling protocol](Event-Loop.md#polling-an-attempt) for both a new session and an idle checkout.
+Use the [same polling protocol](Event-Loop.md#polling-an-attempt) for new sessions and idle connections.
 If checkout needs I/O, follow the [readiness and rearming rules](Event-Loop.md#readiness-and-event-triggering) for each fresh interest.
 
 The [example helpers](../example/attempt.hpp) check the caller's deadline before submission, before polling and around each wait.
