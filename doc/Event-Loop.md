@@ -160,10 +160,8 @@ The continuation should try buffered work immediately. Register socket interest 
 
 ## Multiple concurrent operations
 
-The [multiplexed example](../example/multiplexed/main.cpp) opens three connections concurrently on one thread.
-Connection B holds a transaction-level advisory lock. A requests the same lock while B streams a query in chunks and C reads COPY rows.
-After both streams finish, B rolls back its read-only work. The loop continues to drive both the rollback and A's query until both complete.
-Waiting for A alone would prevent B from releasing the lock.
+The [multiplexed example](../example/multiplexed/main.cpp) opens two connections concurrently on one thread.
+One streams query results in chunks while the other reads COPY rows. The loop gives each ready connection a turn until both transfers finish.
 
 The [polling helper](../example/multiplexed/poll.hpp) uses `poll()` on POSIX and `WSAPoll()` on Windows. It belongs to the example and is not installed with taoPQ.
 Each operation starts ready. Give every ready operation one turn, then rebuild the list of sockets.

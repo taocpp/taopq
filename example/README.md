@@ -26,7 +26,7 @@
 |---|---|---|
 | Run a transaction under one deadline. Start with `query()` | [event_loop](../example/event_loop/main.cpp) | [Event loop](../doc/Event-Loop.md#driving-a-query) |
 | Transfer 100,000 rows. See `write_rows()` and `read_rows()` | [nonblocking_copy](../example/nonblocking_copy/main.cpp) | [COPY](../doc/Nonblocking-COPY.md) |
-| Keep two streams moving while a third connection waits for a lock. Start with `run()` | [multiplexed](../example/multiplexed/main.cpp) | [Concurrency](../doc/Event-Loop.md#multiple-concurrent-operations) |
+| Stream a query and read COPY rows concurrently. Start with `run()` | [multiplexed](../example/multiplexed/main.cpp) | [Concurrency](../doc/Event-Loop.md#multiple-concurrent-operations) |
 
 ## Build and run
 
@@ -55,7 +55,8 @@ In your own code, pass your [connection settings](../doc/Connection.md#creating-
 directly to taoPQ.
 
 For the tutorial and synchronous queries, copy just `main.cpp`.
-For `listen_notify`, `event_loop`, `nonblocking_copy` and `multiplexed`,
+For `multiplexed`, copy the example directory.
+For `listen_notify`, `event_loop` and `nonblocking_copy`,
 copy the example directory and keep [`attempt.hpp`](../example/attempt.hpp) in its parent directory.
 When adapting the socket waits or [multi-socket poller](../example/multiplexed/poll.hpp) to your event loop, preserve the
 [readiness checks](../doc/Event-Loop.md#readiness-and-event-triggering)
