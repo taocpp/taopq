@@ -738,6 +738,7 @@ Calling `connection()`, `connection_start()` or `pool->execute()` can still open
 ### Pool statistics
 
 Use `statistics()` for monitoring and diagnostics. It captures all four counters at the same instant.
+When [estimating memory for concurrent streams](Performance.md#concurrent-streams), include results retained after checkout ends.
 You can call it from an initialization, validation or logging callback.
 
 ```c++

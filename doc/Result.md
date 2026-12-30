@@ -292,6 +292,7 @@ auto operator=( result&& other ) & noexcept -> result&;
 
 Copying or moving a result shares the same `PGresult` without copying any rows.
 The source remains fully usable after either operation, including through previously obtained views.
+When streaming, [retaining a result](Performance.md#keeping-results-alive) keeps the entire chunk in memory.
 Construction from another result, assignment and `std::swap` are non-throwing. Assignment requires a non-const lvalue destination.
 Use `std::optional< tao::pq::result >` when you have no result yet. A result has no default constructor or equality comparison.
 

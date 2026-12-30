@@ -10,6 +10,7 @@ Measure the complete operation, including conversion, network waits and server e
 | Repeated SQL | [Prepare statements](#use-prepared-statements) |
 | Network waits | [Pipeline commands](#pipeline-mode) or [transfer rows with COPY](#bulk-transfer) |
 | Large results or a slow first row | [Choose how to consume results](#choosing-how-to-consume-results) |
+| High peak memory | [Check result lifetimes](#keeping-results-alive) and [choose a chunk size](#choosing-a-chunk-size) |
 | Client allocations | [Build parameter lists](#building-dynamic-parameter-lists) and [choose how to convert rows](#conversion) |
 
 ## Choosing how to consume results
@@ -61,6 +62,96 @@ Keep the result alive and unchanged while using [values that borrow its storage]
 | Single-row or chunked query | [`get_result()`](Transaction.md#waiting-for-a-result) | [`try_get_result()` and manual I/O](Event-Loop.md#driving-a-query) |
 | [Cursor commands](Transaction.md#postgresql-cursors) | `execute()` for each command | `execute_start()` for each command |
 | COPY | [Blocking reader or writer](Bulk-Transfer.md) | [Nonblocking reader or writer](Nonblocking-COPY.md) |
+
+## Memory consumption
+
+Streaming lets you process a query without keeping every row in memory.
+**Chunk size limits rows per result.** Even single-row mode must accommodate a whole row, including any large text, binary values or arrays.
+
+| Source of memory use | What to account for |
+|---|---|
+| Current result | Row count, field sizes and native result metadata |
+| libpq buffers | Incoming data and how aggressively you read from the connection |
+| Previous results | Distinct chunks that still have owners |
+| Converted values | C++ objects, their allocations and any containers |
+| Pending work | Data retained by queued tasks |
+| Concurrent queries | Active streams and their connection buffers |
+
+For a full chunk of 256 rows, the payload alone can vary considerably.
+
+| Average payload per row | Payload per full chunk |
+|---:|---:|
+| 32 B | 8 KiB |
+| 256 B | 64 KiB |
+| 1 KiB | 256 KiB |
+| 16 KiB | 4 MiB |
+| 1 MiB | 256 MiB |
+
+Use the sizes of the fields as returned by PostgreSQL. For example, hexadecimal `bytea` text uses two digits per byte plus a prefix.
+Select only the columns you need and filter unnecessary rows in SQL.
+
+### Keeping results alive
+
+Process each chunk and release it before reading the next one when possible.
+[Copying or moving a result](Result.md#copying-moving-and-assigning-results) shares the same native `PGresult`. The source remains an owner even after a move.
+The last owner releases the storage. Saving every chunk in a container therefore keeps the entire result set in memory.
+
+If a task needs only an identifier from a chunk of large documents, copy the identifier and release the chunk.
+For a single non-null text column, compare these [conversion choices](#conversion).
+
+| Expression | Storage and lifetime |
+|---|---|
+| `chunk.iter<std::string_view>()` | Each view borrows the text in the chunk. |
+| `chunk.iter<std::string>()` | Each converted string owns its text and can be released after processing that row. |
+| `chunk.vector<std::string_view>()` | The vector stores views. The text still belongs to the chunk. |
+| `chunk.vector<std::string>()` | The vector stores independent copies of all the strings. |
+
+Keep the original result alive and unchanged while using [borrowed values](Concepts.md#what-must-stay-alive), including views nested in containers or structs.
+
+### Choosing a chunk size
+
+For a large sequential scan, start with [chunk mode](Transaction.md#streaming-query-results).
+Smaller chunks can deliver the first rows sooner and reduce work per event-loop turn when you process a chunk at a time.
+Larger chunks produce fewer result objects and can reduce per-result overhead.
+
+1. Measure typical and unusually large rows using representative data.
+2. Budget for [concurrent streams](#concurrent-streams), retained chunks and converted values.
+3. Compare several sizes. The [streaming example](../example/streaming/main.cpp) uses 256 rows. For a similar workload, try 64, 256 and 1,024 rows. Include single-row mode if individual rows are large or first-row latency matters.
+4. Measure peak memory, time to the first row and total processing time. Choose the size that best meets your application's limits.
+
+If the first row still arrives late, check the query plan. PostgreSQL may need to sort or aggregate much of the input before it can return any rows.
+
+### Concurrent streams
+
+Estimate the payload of full chunks held at the same time, including the chunk each stream is processing.
+
+```text
+retained payload ≈ active streams × chunks held per stream
+                   × rows per chunk × average payload per row
+```
+
+For example, 16 streams holding four chunks each, with 256 rows per chunk and 1 KiB per row, retain about 16 MiB of payload.
+Count each distinct chunk once, even if several tasks share it.
+A [pool limit](Connection-Pool.md#connection-limits) bounds concurrent checkouts. Queued tasks can keep results long after the connections return to the pool.
+
+### Measuring memory consumption
+
+Include `<libpq-fe.h>` and use [native result access](Result.md#native-result-access) on a named `tao::pq::result` such as `chunk`.
+
+```c++
+const auto bytes =
+   PQresultMemorySize( chunk.underlying_raw_ptr() );
+```
+
+| Measurement | What it tells you |
+|---|---|
+| `chunk.size()` | Number of rows |
+| Sum of [`field.size()`](Result.md#fields) across those rows | Payload bytes in the returned fields |
+| [`PQresultMemorySize()`➚](https://www.postgresql.org/docs/17/libpq-misc.html#LIBPQ-PQRESULTMEMORYSIZE) | Bytes libpq requested for this native result, including its metadata |
+| Allocation profiler | Where the application allocates and retains memory |
+| Peak process memory | Overall memory use at its highest point during the run |
+
+The native result measurement excludes connection buffers and separate C++ allocations such as converted strings.
 
 ## Reuse Connections
 

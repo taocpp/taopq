@@ -770,7 +770,7 @@ void set_chunk_mode( const int rows );
 ```
 
 - `set_single_row_mode()` delivers one row per result.
-- `set_chunk_mode(rows)` delivers up to `rows` rows per result. Pass a positive `int`.
+- `set_chunk_mode(rows)` delivers up to `rows` rows per result. Pass a positive `int`. [Choose a chunk size](Performance.md#choosing-a-chunk-size) based on row width and your [memory budget](Performance.md#memory-consumption).
 
 Read each [row or chunk](Result.md#result-status) until the final empty `tuples_ok` result or an exception. With `try_get_result()`, `std::nullopt` means the next result is still pending.
 

@@ -211,6 +211,7 @@ One call can process a large amount of data when the socket stays ready or libpq
 | Notification delivery | Invoke handlers for all available notifications | Keep handlers short and queue expensive work separately |
 | [Pool checkout](Connection-Pool.md#nonblocking-checkout) | Inspect and discard multiple idle connections | Limit the idle pool size and keep validation cheap |
 
+If you process one chunk per turn, [choose a chunk size](Performance.md#choosing-a-chunk-size) that keeps other operations responsive.
 An application budget controls when to yield **between calls**. It cannot interrupt a single large conversion, a rollback poll or a batch of callbacks inside taoPQ.
 
 Socket readiness only describes the operating system's buffers. libpq may already hold more rows, pipeline results, COPY data or notifications even when the socket is quiet.
