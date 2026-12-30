@@ -246,7 +246,7 @@ namespace
       deadline = time_point::max();
       const auto state = pool->statistics();
       TEST_ASSERT( ( rejected == 1 ) && ( state.idle == 1 ) && ( state.total() == 1 ) );
-      TEST_ASSERT( pool->try_borrow()->is_idle() );
+      TEST_ASSERT( pool->try_borrow_idle()->is_idle() );
    }
 
    void check_handoff( const std::string& info, const session_reset reset )

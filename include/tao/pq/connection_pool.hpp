@@ -194,7 +194,7 @@ namespace tao::pq
       [[nodiscard]] auto connection() -> std::shared_ptr< pq::connection >;
       [[nodiscard]] auto connection( std::chrono::steady_clock::time_point deadline ) -> std::shared_ptr< pq::connection >;
       [[nodiscard]] auto connection_start() -> connection_pool_attempt;
-      [[nodiscard]] auto try_borrow() -> std::shared_ptr< pq::connection >;
+      [[nodiscard]] auto try_borrow_idle() -> std::shared_ptr< pq::connection >;
       [[nodiscard]] auto add_connection() -> bool;
 
       [[nodiscard]] auto empty() const noexcept -> bool;

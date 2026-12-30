@@ -121,7 +121,7 @@ To store either kind of owner at runtime, consider a `std::variant` of the two c
 Replace `create< my_pool >( info )` with `create( info, options )` and store the resulting shared pointer in your application class.
 
 - Use [connection limits](Connection-Pool.md#connection-limits) to bound capacity, [`initialize`](Connection-Pool.md#initializing-new-connections) to configure new sessions and [`validate`](Connection-Pool.md#custom-validation) to reject connections.
-- Keep scheduling and retries in the application. Use [`try_borrow()` and `add_connection()`](Connection-Pool.md#application-managed-creation) to separate checkout from creation.
+- Keep scheduling and retries in the application. Use [`try_borrow_idle()` and `add_connection()`](Connection-Pool.md#application-managed-creation) to separate checkout from creation.
 - The virtual `v_create()` factory is gone. Each pool uses its own connection string. Applications that select different endpoints or credentials can select a pool before checkout.
 
 `shared_from_this()` and `weak_from_this()` now refer to `tao::pq::connection_pool` directly.
@@ -485,6 +485,11 @@ If you need the owning type, use `tao::pq::prepared id( "insert_user"_prepared )
 Invalid literals now fail to compile. Use the `prepared` text constructor for runtime validation.
 
 Calling `std::move(id).name()` consumes the name. Use `id.name()` to borrow it instead.
+
+### Idle pool checkout
+
+Replace `pool->try_borrow()` with [`pool->try_borrow_idle()`](Connection-Pool.md#application-managed-creation).
+Only the name changed. The method still returns an empty pointer when no suitable connection is idle.
 
 ### Pool initializer settings
 

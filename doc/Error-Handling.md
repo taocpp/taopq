@@ -143,7 +143,7 @@ A failure while binding parameters occurs before the statement is sent. A result
 
 | Callback or operation | If it throws |
 |---|---|
-| [Pool session reset](Connection-Pool.md#resetting-sessions-on-checkout) | The pool discards the session and propagates the failure without retrying. With `discard_all`, `try_borrow()` throws `std::logic_error`. |
+| [Pool session reset](Connection-Pool.md#resetting-sessions-on-checkout) | The pool discards the session and propagates the failure without retrying. With `discard_all`, `try_borrow_idle()` throws `std::logic_error`. |
 | [Pool initialization](Connection-Pool.md#initializing-new-connections) | The pool discards the candidate and rethrows the original exception. |
 | [Pool validation](Connection-Pool.md#custom-validation) | The pool rejects the connection. A rejected new or reinitialized connection causes `tao::pq::error`. |
 | [Pool maintenance notification](Connection-Pool.md#maintenance-notifications) | The pool reports the failure through logging and preserves the operation's outcome. |
@@ -673,7 +673,7 @@ Database rollback cannot undo external effects such as sending an email. Defer t
 When a [bounded connection pool](Connection-Pool.md#connection-limits) has no reusable connection and cannot reserve another slot, `connection()`, [`connection_start()`](Connection-Pool.md#nonblocking-checkout) and `execute()` throw `tao::pq::pool_exhausted`.
 This exception derives directly from `tao::pq::error` and has no SQLSTATE. The pool has not sent the requested statement.
 Release an existing checkout or use a connection you already hold. If you need to defer the request, [compare checkout methods and arrange a retry](Connection-Pool.md#choosing-a-checkout-method).
-With the default `preserve` policy, [`try_borrow()`](Connection-Pool.md#application-managed-creation) returns an empty pointer when no suitable connection is idle.
+With the default `preserve` policy, [`try_borrow_idle()`](Connection-Pool.md#application-managed-creation) returns an empty pointer when no suitable connection is idle.
 
 ## Connection Errors
 

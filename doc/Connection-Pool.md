@@ -34,7 +34,7 @@ All four methods try to reuse a suitable idle connection first.
 | [`connection()`](#borrowing-connections) | Synchronous work | Yes | Synchronous | Throws `pool_exhausted` |
 | [`connection(deadline)`](#checkout-with-a-deadline) | One deadline for checkout and subsequent synchronous work | Yes | Synchronous, bounded | Throws `pool_exhausted` |
 | [`connection_start()`](#nonblocking-checkout) | Event loops | Yes | Caller-managed | Throws `pool_exhausted` |
-| [`try_borrow()`](#application-managed-creation) | Idle sessions only | No | None | Returns an empty pointer |
+| [`try_borrow_idle()`](#application-managed-creation) | Idle sessions only | No | None | Returns an empty pointer |
 
 > [!IMPORTANT]
 > **Checkout never waits for pool capacity.** A deadline limits work such as opening or resetting a session.
@@ -44,7 +44,7 @@ All four methods try to reuse a suitable idle connection first.
 With [`session_reset::discard_all`](#resetting-sessions-on-checkout), both `connection()` overloads perform any required reset synchronously.
 With `connection_start()`, your event loop drives the reset. Application callbacks, including initialization, still run synchronously.
 
-`try_borrow()` requires the default `session_reset::preserve` policy. It returns an empty pointer when no suitable connection is idle, even if the pool can grow.
+`try_borrow_idle()` requires the default `session_reset::preserve` policy. It returns an empty pointer when no suitable connection is idle, even if the pool can grow.
 With `discard_all`, it throws `std::logic_error` even when the pool is empty.
 
 ## Other pool operations
@@ -202,7 +202,7 @@ Each checkout follows the [connection access rules](Connection.md#thread-safety)
 
 Multiple threads can borrow, return or add connections simultaneously.
 You can also call `erase_invalid()` concurrently.
-Set pool-wide timeout and polling options before concurrent use, or synchronize changes with `connection()`, `connection_start()`, `execute()`, `try_borrow()`, `add_connection()` and the corresponding getters.
+Set pool-wide timeout and polling options before concurrent use, or synchronize changes with `connection()`, `connection_start()`, `execute()`, `try_borrow_idle()`, `add_connection()` and the corresponding getters.
 You can read, replace or reset the pool logger concurrently. `log_handler()` returns a shared pointer by value. Configure the logger before installing it and ensure its callbacks are thread-safe.
 
 ## Creating Connection Pools
@@ -625,23 +625,23 @@ Destroying or overwriting a ready attempt returns its checkout through the usual
 ### Application-managed creation
 
 ```c++
-[[nodiscard]] auto try_borrow()
+[[nodiscard]] auto try_borrow_idle()
    -> std::shared_ptr< pq::connection >;
 ```
 
-Use `pool->try_borrow()` to avoid opening a connection on the request path.
+Use `pool->try_borrow_idle()` to avoid opening a connection on the request path.
 It returns a `std::shared_ptr<connection>`. To replenish the pool separately, call [`add_connection()`](#adding-an-idle-connection).
 
-`try_borrow()` requires `session_reset::preserve`. With `discard_all` it throws `std::logic_error` before inspecting the idle pool, even when the pool is empty or a fresh connection is available.
+`try_borrow_idle()` requires `session_reset::preserve`. With `discard_all` it throws `std::logic_error` before inspecting the idle pool, even when the pool is empty or a fresh connection is available.
 See [checkout methods that support reset](#choosing-a-checkout-method).
 
-`try_borrow()` skips and discards invalid idle connections, applies the current checkout defaults to a valid connection and returns it.
+`try_borrow_idle()` skips and discards invalid idle connections, applies the current checkout defaults to a valid connection and returns it.
 If no valid idle connection is available, it returns an empty pointer even when the pool has room to grow.
 It never opens a connection, runs the initializer or sends a query.
 It still takes the pool mutex briefly and can run validation and logging callbacks.
 
 ```c++
-if( const auto conn = pool->try_borrow() ) {
+if( const auto conn = pool->try_borrow_idle() ) {
    // Use conn for this request.
 }
 else {
@@ -690,7 +690,7 @@ Creation and initialization exceptions propagate to the caller. A failed validat
 Failure releases both reservations. The pool clears the operation timeout and [client callbacks](#checkout-settings) before storing the new connection, as it does on return.
 [Prepared statements](#initializing-new-connections) and other session state survive.
 
-Keep ordinary requests on `try_borrow()` if the application must control all connection creation.
+Keep ordinary requests on `try_borrow_idle()` if the application must control all connection creation.
 Calling `connection()`, `connection_start()` or `pool->execute()` can still open a connection independently of the maintenance thread.
 
 ## Monitoring and maintenance
@@ -811,7 +811,7 @@ Call `erase_invalid()` to apply the [reuse checks](#reuse-checks) to idle connec
 Set `connection_pool_options::on_change` to wake an application-owned maintenance thread when the pool changes.
 
 > [!WARNING]
-> Run a maintenance pass before waiting. A new pool is empty. If every request uses `try_borrow()`, an empty pool can stay empty indefinitely because a failed borrow alone produces no notification.
+> Run a maintenance pass before waiting. A new pool is empty. If every request uses `try_borrow_idle()`, an empty pool can stay empty indefinitely because a failed borrow alone produces no notification.
 
 One worker can use a shared flag to remember a change that arrives before it starts waiting. Include `<atomic>`, `<memory>` and `<stop_token>`.
 
@@ -858,8 +858,8 @@ Avoid capturing a shared pointer to the pool in its own callback.
 - Checkout, return, discard and successful addition trigger a notification.
 - Nonblocking creation or reset triggers a notification when the attempt starts with a reserved slot and another on checkout, failure or abandonment.
 - Failed creation also triggers a notification after releasing the reservations.
-- A checkout that finds no capacity, an empty `try_borrow()` or a refused `add_connection()` produces no notification by itself.
-- A cleanup pass that retains every connection normally stays silent. If a concurrent checkout reports `pool_exhausted` or `try_borrow()` returns empty while cleanup is checking the last idle connection, restoring availability triggers a notification.
+- A checkout that finds no capacity, an empty `try_borrow_idle()` or a refused `add_connection()` produces no notification by itself.
+- A cleanup pass that retains every connection normally stays silent. If a concurrent checkout reports `pool_exhausted` or `try_borrow_idle()` returns empty while cleanup is checking the last idle connection, restoring availability triggers a notification.
 - Changes within one operation can be combined. Other threads may already have changed the pool again when the callback runs.
 
 Treat each wakeup as a reason to check current state. Several unsuccessful requests can share a wakeup, and another borrower may already have taken the connection. Do not rely on notification counts or ordering.
@@ -1034,7 +1034,7 @@ To [avoid unbounded recursion](Logging.md#logging), defer additional checkouts u
 
 An exhausted checkout or an addition refused for lack of capacity emits no `create` or `create_failed` events.
 A successful `add_connection()` emits `create.before` and `create.result` without `borrow` or `release`.
-A successful `try_borrow()` emits `borrow` and the usual `release` when the last owner lets go.
+A successful `try_borrow_idle()` emits `borrow` and the usual `release` when the last owner lets go.
 A checkout uses the same pool logger for creation, reset and borrowing even if the initializer changes the connection logger. The connection logger also observes the reset SQL.
 
 Release and discard each use the pool's current logger. A failed initialization or rejected new connection emits `discard` followed by `create_failed`, without `borrow` or `release`. An invalid return emits both `release` and `discard`.

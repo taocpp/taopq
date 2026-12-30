@@ -87,7 +87,7 @@ namespace
       TEST_ASSERT( pool->snapshot().statistics.creating == 2 );
       reject< pool_exhausted >( [ & ] { return pool->connection_start(); } );
       reject< pool_exhausted >( [ & ] { return pool->connection(); } );
-      TEST_ASSERT( !pool->try_borrow() && !pool->add_connection() );
+      TEST_ASSERT( !pool->try_borrow_idle() && !pool->add_connection() );
       TEST_ASSERT( events == "CNCN" );
       auto moved = std::move( first );
       check_inactive( first );

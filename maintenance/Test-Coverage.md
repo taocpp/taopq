@@ -195,11 +195,11 @@ initialization must trigger rejection and replacement.
 
 **Cleanup notifications.** In `connection_pool`, use latches to pause
 validation while cleanup holds every idle connection in a full pool.
-Check that `connection()`, `connection_start()` and `try_borrow()` report
+Check that `connection()`, `connection_start()` and `try_borrow_idle()` report
 unavailability without waking the caller. Restoring an idle connection
 must wake the scheduler, including after overlapping cleanup passes.
 Keep the empty-list check and recording of a missed checkout under the
-same lock, including the `try_borrow()` fast path. Check that returns and
+same lock, including the `try_borrow_idle()` fast path. Check that returns and
 additions clear the pending wakeup. A subsequent uncontended pass must
 stay silent so a maintenance worker does not keep waking itself.
 

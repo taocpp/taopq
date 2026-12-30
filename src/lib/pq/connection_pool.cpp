@@ -271,10 +271,10 @@ namespace tao::pq
       return borrow( checkout::allow_creation, deadline );
    }
 
-   auto connection_pool::try_borrow() -> std::shared_ptr< pq::connection >
+   auto connection_pool::try_borrow_idle() -> std::shared_ptr< pq::connection >
    {
       if( m_options.reset == session_reset::discard_all ) {
-         throw std::logic_error( "try_borrow() cannot reset a PostgreSQL session" );
+         throw std::logic_error( "try_borrow_idle() cannot reset a PostgreSQL session" );
       }
       // Avoid copying the polling callback when there is nothing to borrow.
       {

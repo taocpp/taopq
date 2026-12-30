@@ -993,7 +993,7 @@ namespace
          std::string payload;
          std::weak_ptr< tao::pq::connection > connection;
       };
-      c = pool.try_borrow();
+      c = pool.try_borrow_idle();
       TEST_ASSERT( c );
       c->set_notification_handler( channel, [ weak = std::weak_ptr( c ) ]( const char* payload ) {
          throw payload_failure{ payload, weak };
@@ -1034,7 +1034,7 @@ namespace
          ++calls;
          if( calls == 1 ) {
             TEST_ASSERT( !c && !checkout.expired() );
-            TEST_ASSERT( ( pool.statistics().borrowed == 1 ) && !pool.try_borrow() );
+            TEST_ASSERT( ( pool.statistics().borrowed == 1 ) && !pool.try_borrow_idle() );
             throw 42;
          }
       } );
@@ -1054,7 +1054,7 @@ namespace
       };
       receive();
       TEST_ASSERT( checkout.expired() && saved.expired() );
-      const auto next = pool.try_borrow();
+      const auto next = pool.try_borrow_idle();
       TEST_ASSERT( next && ( next->execute( "SELECT pg_backend_pid()" ).as< int >() == backend ) );
       TEST_ASSERT( !next->notification_handler() && !next->notification_handler( channel ) );
       TEST_ASSERT( !next->take_notification_exception() );

@@ -56,7 +56,7 @@ namespace
       logger->connection.send_query.before = []( const auto&... ) { TEST_FAILED; };
       logger->connection.poll.before = []( const auto&... ) { TEST_FAILED; };
       pool->set_log_handler( logger );
-      const auto pid = pool->try_borrow()->backend_pid();
+      const auto pid = pool->try_borrow_idle()->backend_pid();
       TEST_ASSERT( pool->connection()->backend_pid() == pid );
       auto attempt = pool->connection_start();
       const auto c = attempt.poll();
@@ -75,9 +75,9 @@ namespace
                                                         },
                                                          .max_connections = 1,
                                                          .reset = session_reset::discard_all } );
-      reject< std::logic_error >( [ & ] { return pool->try_borrow(); } );
+      reject< std::logic_error >( [ & ] { return pool->try_borrow_idle(); } );
       TEST_ASSERT( pool->add_connection() );
-      reject< std::logic_error >( [ & ] { return pool->try_borrow(); } );
+      reject< std::logic_error >( [ & ] { return pool->try_borrow_idle(); } );
       auto first = pool->connection_start();
       reject< std::logic_error >( [ & ] { return first.interest(); } );
       auto c = first.poll();
@@ -102,7 +102,7 @@ namespace
       pool->erase_invalid();
       TEST_ASSERT( !other.execute( "SELECT pg_try_advisory_xact_lock(17430,$1::integer)", pid ).as< bool >() );
       other.notify( "taopq_reset", "old" );
-      reject< std::logic_error >( [ & ] { return pool->try_borrow(); } );
+      reject< std::logic_error >( [ & ] { return pool->try_borrow_idle(); } );
       c = borrow( *pool, async );
       TEST_ASSERT( ( c->backend_pid() == pid ) && ( c->created_at() == created ) && ( initialized == 2 ) );
       TEST_ASSERT( !c->notification_handler() );
