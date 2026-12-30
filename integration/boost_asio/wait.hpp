@@ -24,7 +24,7 @@ namespace
    void check_deadline( const clock_type::time_point deadline )
    {
       if( clock_type::now() >= deadline ) {
-         throw std::runtime_error( "query deadline expired" );
+         throw std::runtime_error( "operation deadline expired" );
       }
    }
 

@@ -108,10 +108,20 @@ mode under `build/<source-dir>` against the installation in
 
 The execution timeout defaults to 30 seconds. Allow `45s` for Qt reuse.
 
+After the guarded run, the script runs each `integration/` executable again
+with `TAOPQ_CONNECTION_STRING=invalid_connection_option=1` for that process
+only. This fails during option parsing, before any database connection.
+Require exit status 1 and the option name on standard error within five
+seconds. A timeout or crash must fail CI. Match the option name so the
+check works with localized libpq messages.
+
 Exercise failure paths that affect the integration, including connection
 failure, deadline expiry and cleanup of outstanding waits. Check that the
 loop exits, that only libpq closes its socket and that callback state
-outlives pending callbacks. Keep application policies such as retries out
+outlives pending callbacks. Stop watching before releasing pending attempts.
+Preserve SQLSTATE in SQL diagnostics and use `operation deadline expired`
+when one deadline covers both connecting and executing.
+Keep application policies such as retries out
 of examples unless they are the subject of the example.
 
 When a documented behavior needs more than a successful example run to

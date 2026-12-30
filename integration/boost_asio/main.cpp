@@ -54,6 +54,10 @@ auto main() -> int
       std::cout << answer << '\n';
       return ( answer == 42 ) ? EXIT_SUCCESS : EXIT_FAILURE;
    }
+   catch( const tao::pq::sql_error& e ) {
+      std::cerr << "SQLSTATE " << e.sqlstate << ": " << e.what() << '\n';
+      return EXIT_FAILURE;
+   }
    catch( const std::exception& e ) {
       std::cerr << e.what() << '\n';
       return EXIT_FAILURE;

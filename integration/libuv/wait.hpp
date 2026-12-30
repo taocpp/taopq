@@ -33,7 +33,7 @@ namespace
          // libuv caches the loop time. Refresh it even during local work.
          uv_update_time( timer.loop );
          if( uv_timer_get_due_in( &timer ) == 0 ) {
-            throw std::runtime_error( "query deadline expired" );
+            throw std::runtime_error( "operation deadline expired" );
          }
       }
 

@@ -71,7 +71,7 @@ namespace
             TEST_FAILED;
          }
          catch( const std::runtime_error& e ) {
-            TEST_ASSERT( std::string_view( e.what() ) == "query deadline expired" );
+            TEST_ASSERT( std::string_view( e.what() ) == "operation deadline expired" );
          }
          self.expired = true;
          self.wait.finish();

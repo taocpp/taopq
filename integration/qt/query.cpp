@@ -115,7 +115,11 @@ void Query::stopWatching()
 void Query::fail( const std::exception& e )
 {
    reset();
-   emit failed( QString::fromUtf8( e.what() ) );
+   auto message = QString::fromUtf8( e.what() );
+   if( const auto* sql = dynamic_cast< const tao::pq::sql_error* >( &e ) ) {
+      message.prepend( QStringLiteral( "SQLSTATE %1: " ).arg( QString::fromStdString( sql->sqlstate ) ) );
+   }
+   emit failed( message );
 }
 
 void Query::reset()
@@ -130,6 +134,6 @@ void Query::checkDeadline() const
 {
    // A ready socket can run before Qt delivers the timer signal.
    if( !timer.isActive() || deadline.hasExpired() ) {
-      throw std::runtime_error( "query deadline expired" );
+      throw std::runtime_error( "operation deadline expired" );
    }
 }

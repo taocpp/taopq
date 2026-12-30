@@ -14,13 +14,15 @@ Both `connect_start()` and [`execute_start()`](Event-Loop.md#running-one-stateme
 | Deadline | `steady_timer` | `uv_timer_t` | `QTimer` and `QDeadlineTimer` |
 | Operation state | Coroutine frame | `request` | `Query` object |
 | Completion | Future | Callback updates the request | `finished` or `failed` signal |
+| Error propagation | `future::get()` rethrows | `run()` rethrows after cleanup | `failed()` carries the message |
+| Cleanup | Scope guard releases the descriptor on coroutine exit | Stop polling, then drain close callbacks | Disable notifiers and reset before signaling |
 | Start reading | [`query()`](../integration/boost_asio/main.cpp) | [`advance()`](../integration/libuv/main.cpp) | [`Query::advance()`](../integration/qt/query.cpp) |
 
 ## Build and run
 
 Each directory is a standalone CMake project. Copy just the one you need.
 [Install taoPQ](Installation.md#installing-from-source) and the development files listed for your framework.
-The framework dependencies apply only to that example. CI builds and runs all three on Linux.
+The framework dependencies apply only to that example. Linux CI checks both a successful query and rejection of an invalid connection option for each example.
 
 The commands below use a POSIX shell in the taoPQ checkout root. Replace `$HOME/.local` with your installation prefix.
 Set [`TAOPQ_TEST_CONNECTION_STRING`](Getting-Started.md#build-and-run) for a dedicated test database.
@@ -61,7 +63,7 @@ In [main.cpp](../integration/libuv/main.cpp), `request::run()` creates a private
 The [wait helpers](../integration/libuv/wait.hpp) refresh libuv's cached loop time before checking the deadline.
 
 Closing a [poll handle](https://docs.libuv.org/en/v1.x/poll.html) stops polling immediately. Free its storage only in the close callback.
-On failure, the request saves the exception and closes the handles. After `uv_run()` drains the close callbacks, `run()` closes its loop and rethrows the exception.
+On failure, the request saves the exception, stops polling and releases any pending attempt. After `uv_run()` drains the close callbacks, `run()` closes its loop and rethrows the exception.
 
 In an existing application, let the loop owner run and close the loop. Keep the request alive through cleanup and report errors without throwing through C callbacks.
 
@@ -92,11 +94,21 @@ Either activation calls `advance()`, which disables both notifiers before pollin
 Each run opens a new connection and starts a fresh deadline. Calling `start()` while a run is active has no effect.
 An immediate startup error can emit `failed()` before `start()` returns, so avoid unconditional retries in a failure slot.
 
+## Handling failures
+
+All three programs report errors on standard error and exit unsuccessfully.
+For a PostgreSQL error, they include the [SQLSTATE](Error-Handling.md#sqlstate) when available.
+If you keep a connection for reuse, a complete SQL error response leaves the protocol synchronized. Roll back a failed transaction or savepoint before continuing.
+A [transport failure](Error-Handling.md#transport-failures) closes the connection.
+
+The deadline covers connection setup and execution. Both phases report `operation deadline expired`.
+Checks are cooperative. They cannot interrupt a libpq call, conversion or callback already in progress.
+
 ## Adapting the examples
 
 - [Poll each attempt](Event-Loop.md#polling-an-attempt) immediately. Refresh the socket and events after every incomplete step.
-- Remove the watch before polling again or abandoning the attempt. Only libpq reads, writes or closes its socket.
-- [Choose a deadline policy](Event-Loop.md#notifications-and-deadlines). These examples abandon the connection on expiry. If you need to stop server work, see [query cancellation](Cancellation.md#query-cancellation).
+- A pending query attempt keeps its transaction and connection alive. Remove the watch before polling again or abandoning the attempt. Only libpq reads, writes or closes its socket.
+- [Choose a deadline policy](Event-Loop.md#notifications-and-deadlines). On expiry the examples abandon pending attempts, closing the connection without requesting [server-side cancellation](Cancellation.md#query-cancellation). Losing a response leaves the outcome of an autocommit write uncertain.
 
 ---
 

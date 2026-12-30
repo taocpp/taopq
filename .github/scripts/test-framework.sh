@@ -28,3 +28,14 @@ cmake -S "$source_dir" -B "$build_dir" \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/taopq"
 cmake --build "$build_dir"
 timeout "$limit" "${command[@]}"
+
+# Exercise each example's startup and shutdown without contacting a server.
+if [[ $source_dir == integration/* ]]; then
+  status=0
+  diagnostic=$(TAOPQ_CONNECTION_STRING=invalid_connection_option=1 timeout 5s "$executable" 2>&1 >/dev/null) || status=$?
+  if [[ $status != 1 || $diagnostic != *invalid_connection_option* ]]; then
+    echo "Expected $2 to reject invalid_connection_option on stderr (exit 1), got exit $status" >&2
+    echo "$diagnostic" >&2
+    exit 1
+  fi
+fi

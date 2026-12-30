@@ -62,7 +62,11 @@ namespace
       void fail() noexcept
       {
          error = std::current_exception();
+
+         // Stop polling before abandoning an attempt can close the socket.
          wait.finish();
+         query.reset();
+         attempt.reset();
       }
 
       static void on_ready( uv_poll_t* handle, const int status, int ) noexcept
@@ -127,6 +131,10 @@ auto main() -> int
 
       std::cout << answer << '\n';
       return ( answer == 42 ) ? EXIT_SUCCESS : EXIT_FAILURE;
+   }
+   catch( const tao::pq::sql_error& e ) {
+      std::cerr << "SQLSTATE " << e.sqlstate << ": " << e.what() << '\n';
+      return EXIT_FAILURE;
    }
    catch( const std::exception& e ) {
       std::cerr << e.what() << '\n';
