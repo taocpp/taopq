@@ -868,6 +868,7 @@ Notify the member of a removal only if the call returns `true`.
 
 [Run the transaction_retry example](../example/README.md#transaction-replay) to see a rollback and replay on one connection.
 The [`reserve` callable](../example/transaction_retry/main.cpp) subtracts three items from the stock of a single product and inserts a reservation.
+The update uses [`optional< int >()`](Result.md#expected-rows-and-columns) because it returns the remaining quantity only if enough stock is available. An empty result means insufficient stock.
 
 On the first attempt, a PostgreSQL `RAISE EXCEPTION` after both writes simulates a serialization failure (`40001`) without a competing transaction.
 PostgreSQL marks the transaction failed. The helper rolls it back, calls [`on_retry`](#retry-callback) and runs the entire callable again.
@@ -878,7 +879,7 @@ PostgreSQL marks the transaction failed. The helper rolls it back, calls [`on_re
 | Available items | 10 | 7 |
 | Reservations | 0 | 1 |
 
-The counter survives rollback, so the example triggers the error only once. The helper returns the remaining quantity only after commit. The program then reads both tables to verify the result.
+The counter survives rollback, so the example triggers the error only once. The helper returns the remaining quantity only after commit. The program then reads each table with `as< int >()`, which requires exactly one row. It verifies that seven items remain and the single reservation covers three items.
 
 The temporary tables belong to the session that created them before the retry loop. With a pool, [borrow once and retry on that connection](Connection-Pool.md#retrying-a-transaction). Calling `pool->retry_transaction()` directly could switch sessions between attempts.
 

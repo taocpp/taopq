@@ -60,11 +60,11 @@ deliberately raises a serialization failure after both writes. Look for
 Retry after attempt 1 (SQLSTATE 40001)
 Attempts: 2
 Available items: 7
-Reservations: 1
+Reserved items: 3
 ```
 
-Both attempts reserve three of ten items. The program checks that only
-one reservation for three items committed.
+The program checks that seven of ten items remain and exactly one
+reservation for three items committed.
 
 ### Pipeline recovery
 
