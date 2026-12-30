@@ -43,7 +43,8 @@ namespace
 
    void cancel_and_drain( query_attempt& query, const pg_usec_time_t deadline )
    {
-      using namespace multiplexed;
+      using multiplexed::next_turn;
+      using multiplexed::operation;
 
       check_deadline( deadline );
       auto handle = query.make_cancel_handle();

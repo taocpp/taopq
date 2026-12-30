@@ -390,7 +390,8 @@ Each operation starts ready. Give every ready operation one turn, then rebuild t
 | The processing budget is exhausted | Keep the operation ready. Check the other sockets with a zero timeout before continuing locally. |
 | Work completes or fails | Remove the registration before releasing the operation and its owners. |
 
-The multiplexed example processes at most one query chunk and 128 COPY rows per turn. After each chunk, `read_chunk()` leaves the stream ready for another turn. It waits only when `poll_next()` returns `std::nullopt`.
+In `multiplexed`, `batch_size` sets the query chunk size and the [COPY row limit](Nonblocking-COPY.md#reading-in-batches). Each transfer can process up to 128 rows per turn.
+`read_chunk()` converts the current chunk with `iter<int>()` and leaves the stream ready for another turn. It waits only when `poll_next()` returns `std::nullopt`.
 The loop borrows the operation records for one call to `next_turn()`. Each record stores a copy of the requested events and a borrowed descriptor. Keep the corresponding attempt, connection and transaction alive.
 The loop dispatches readiness to the original records before running any application code. It retains no descriptor list across turns, so an old event cannot be delivered to a new owner of the same descriptor.
 
@@ -417,7 +418,7 @@ Decide what expiry means for your application. The [event-loop example](../examp
 | Submission deadline | Check before starting each operation, including `commit_start()`. Skip optional cleanup when time has run out. |
 | Hard deadline | Stop advancing ordinary work, abandon unfinished attempts and close the connection when needed. For a submitted commit, close and poll once more to report the outcome. |
 
-The examples define [`check_deadline()` and `complete()`](#waiting-in-the-examples) in `example/attempt.hpp`.
+The event-loop and COPY examples use [`check_deadline()` and `complete()`](#waiting-in-the-examples) from `example/attempt.hpp`. The multiplexed and nonblocking pool examples share `check_deadline()` from [`poll.hpp`](../example/poll.hpp).
 Check the deadline **before** calling a start function. C++ evaluates `transaction_start()` before entering `complete()`, so its first deadline check may come after submission.
 
 ```c++

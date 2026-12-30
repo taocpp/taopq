@@ -23,12 +23,8 @@ namespace
    using namespace multiplexed;
    using namespace tao::pq;
 
-   void check_deadline( const pg_usec_time_t deadline )
-   {
-      if( PQgetCurrentTimeUSec() >= deadline ) {
-         throw std::runtime_error( "operation deadline expired" );
-      }
-   }
+   constexpr int batch_size = 128;
+   constexpr int row_count = 100'000;
 
    auto connect_two( const pg_usec_time_t deadline )
    {
@@ -47,15 +43,17 @@ namespace
 
       while( next_turn( { &opening[ 0 ], &opening[ 1 ] } ) ) {
          for( std::size_t i = 0; i < opening.size(); ++i ) {
-            if( opening[ i ].ready() ) {
-               check_deadline( deadline );
-               sessions[ i ] = attempts[ i ].poll();
-               if( sessions[ i ] ) {
-                  opening[ i ].finish();
-               }
-               else {
-                  opening[ i ].wait( attempts[ i ].interest() );
-               }
+            if( !opening[ i ].ready() ) {
+               continue;
+            }
+
+            check_deadline( deadline );
+            sessions[ i ] = attempts[ i ].poll();
+            if( sessions[ i ] ) {
+               opening[ i ].finish();
+            }
+            else {
+               opening[ i ].wait( attempts[ i ].interest() );
             }
          }
       }
@@ -76,8 +74,8 @@ namespace
       }
 
       // Stay runnable after a chunk. The next result may already be buffered.
-      for( const auto row : *result ) {
-         if( row.as< int >() != ++streamed ) {
+      for( const int value : result->iter< int >() ) {
+         if( value != ++streamed ) {
             throw std::runtime_error( "unexpected streamed row" );
          }
       }
@@ -85,6 +83,8 @@ namespace
 
    void read_copy_batch( operation& copy, nonblocking_table_reader& reader, bool& started, int& copied )
    {
+      // After startup, resume with try_get_row() even when waiting for
+      // the final COPY response. Calling poll() then would throw.
       if( !started ) {
          check_deadline( copy.deadline );
          started = reader.poll();
@@ -95,7 +95,7 @@ namespace
       }
 
       // Yield after a bounded batch, even if libpq still has rows.
-      for( int i = 0; i < 128; ++i ) {
+      for( int i = 0; i < batch_size; ++i ) {
          check_deadline( copy.deadline );
          const auto status = reader.try_get_row();
          if( status == copy_read_status::pending ) {
@@ -118,9 +118,8 @@ namespace
       const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
       const auto [ query_connection, copy_connection ] = connect_two( deadline );
 
-      constexpr int row_count = 100000;
       check_deadline( deadline );
-      auto query = query_connection->stream_start( { .rows_per_chunk = 128 }, "SELECT generate_series(1, $1)", row_count );
+      auto query = query_connection->stream_start( { .rows_per_chunk = batch_size }, "SELECT generate_series(1, $1)", row_count );
 
       // PostgreSQL does not accept query parameters inside COPY. Use a fixed series.
       check_deadline( deadline );

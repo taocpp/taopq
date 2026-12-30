@@ -172,7 +172,9 @@ Draining raises `query_canceled` if cancellation takes effect and can succeed if
 ### Reading in batches
 
 To share the event loop with other work, limit how many rows a callback processes. The [multiplexed example](../example/multiplexed/main.cpp) reads up to 128 COPY rows per turn so a query on another connection can also make progress.
-In this pseudocode, the application retains the reader across callbacks and schedules the same callback again on readiness or after yielding.
+The example tracks startup with `started`. Once `reader.poll()` succeeds, resume pending reads with `try_get_row()`. Calling `poll()` while waiting for the final COPY response throws `std::logic_error`.
+
+The following pseudocode assumes startup has completed. The application retains the reader across callbacks and schedules the same callback again on readiness or after yielding.
 Arm a timer as well so the deadline can expire while the socket is quiet. On expiry, remove pending callbacks before [abandoning the reader](#copy-ownership-and-recovery).
 
 ```pseudocode

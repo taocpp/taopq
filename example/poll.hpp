@@ -28,6 +28,13 @@
 
 namespace multiplexed
 {
+   inline void check_deadline( const pg_usec_time_t deadline )
+   {
+      if( PQgetCurrentTimeUSec() >= deadline ) {
+         throw std::runtime_error( "operation deadline expired" );
+      }
+   }
+
    struct operation
    {
       pg_usec_time_t deadline;

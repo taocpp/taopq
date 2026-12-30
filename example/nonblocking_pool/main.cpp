@@ -24,13 +24,6 @@ namespace
    using namespace multiplexed;
    using namespace tao::pq;
 
-   void check_deadline( const pg_usec_time_t deadline )
-   {
-      if( PQgetCurrentTimeUSec() >= deadline ) {
-         throw std::runtime_error( "operation deadline expired" );
-      }
-   }
-
    struct request
    {
       operation watch;
