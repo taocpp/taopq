@@ -138,6 +138,7 @@ This includes failures while constructing exceptions or diagnostics. Individual 
 ## Application exceptions
 
 Exceptions thrown by application code during parameter conversion, result conversion or COPY serialization propagate unchanged. This includes custom traits, `to_taopq()` and `from_taopq()`.
+[Parameter cleanup](Parameter-Type-Conversion.md#parameter-cleanup) must never throw.
 See [errors in custom conversions](Result-Type-Conversion.md#errors-in-custom-conversions) for the difference between a failed argument conversion and an exception from your function.
 A failure while binding parameters occurs before the statement is sent. A result conversion can fail after the statement has taken effect.
 

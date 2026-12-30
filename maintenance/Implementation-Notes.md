@@ -117,7 +117,10 @@ The [result test](../test/integration/result.cpp) uses libpq events to check nat
 `connection::pipeline()` creates a root handle directly, avoiding a separate transaction allocation. Only `transaction::pipeline()` supplies a parent.
 An active pipeline can therefore have an empty `m_previous`. Use `m_connection` to distinguish an active pipeline from a finished one.
 
-A transaction tracks one pending response after `send()`. A [pipeline](../src/lib/pq/pipeline.cpp) owns its queue because only that handle can submit commands and consume responses until it finishes.
+Both `transaction::send()` and [`pipeline::send()`](../include/tao/pq/pipeline.hpp) record a command only after the shared submission code returns successfully.
+This relies on [nonthrowing parameter cleanup](../doc/Parameter-Type-Conversion.md#parameter-cleanup). Checking the traits destructor alone would miss temporaries bound to constructor parameters.
+
+A transaction tracks one pending response. A [pipeline](../src/lib/pq/pipeline.cpp) owns its queue because only that handle can submit commands and consume responses until it finishes.
 The pipeline counts unread commands in the open group and in each group closed by a queued Sync.
 The oldest queued group takes precedence over the open group. A row or chunk leaves the count unchanged. A complete command response advances the count before constructing the public result, even for an empty query or a SQL error.
 

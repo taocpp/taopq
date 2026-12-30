@@ -70,9 +70,6 @@ namespace tao::pq::internal
                                   const int formats[] )
    {
       m_connection->send_params( statement, n_params, types, values, lengths, formats );
-      if( m_pipeline ) {
-         m_pipeline->command_sent();
-      }
    }
 
    void query_state::check_pending_result( const bool allow_sync ) const

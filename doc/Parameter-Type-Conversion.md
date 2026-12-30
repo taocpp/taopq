@@ -657,6 +657,14 @@ Make the customization visible in every translation unit before the first use of
 Put it in a header alongside the type or in a separate conversion header.
 See [Testing parameter traits](#testing-parameter-traits) for checks that work with each approach.
 
+### Parameter cleanup
+
+**No exception may escape parameter cleanup.** This precondition applies to the destructors of parameter traits, stored `to_taopq()` results and implicit conversion temporaries, including those bound to a traits constructor.
+It applies to direct submission, dynamic binding, array serialization and typed COPY. The parameter concepts do not check it.
+
+Report failures during construction, conversion or encoding. These operations can throw.
+Cleanup can run after libpq has accepted a command. An exception at that point can leave an outstanding response untracked or terminate the program during stack unwinding.
+
 ### `to_taopq()`
 
 taoPQ calls the conversion with a **const lvalue** of type `T`, even when you pass a mutable object or a temporary.

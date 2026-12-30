@@ -126,6 +126,7 @@ must leave the command successful and report the failure through
 | An unexpected marker closes the connection | [`transport_failure`](../test/integration/transport_failure.cpp) |
 | [Explicit transaction failure, savepoint recovery and flush without commit](Testing.md#pipeline-recovery) | [`pipeline_mode`](../test/integration/pipeline_mode.cpp) |
 | Partial submission and conversion failures with pending responses | [`pipeline_mode`](../test/integration/pipeline_mode.cpp) |
+| Conversion temporary lifetimes and rejected parameters before and between successful sends | [`parameter`](../test/integration/parameter.cpp) |
 | Late streaming error, rejected mode selection for a skipped command and streaming in the next group | [`pipeline_mode`](../test/integration/pipeline_mode.cpp) |
 | Pipeline creation with and without a parent, marker allocation and result ownership after a separator | [`pool_allocation`](../test/integration/pool_allocation.cpp) |
 | Descriptor reuse, hangup and deadline expiry without a server | [`multiplexed_poll`](../test/unit/multiplexed_poll.cpp) (unit) |

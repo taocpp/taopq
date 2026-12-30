@@ -181,6 +181,7 @@ For a changing workload, a first-in, first-out queue can track requests and mark
 | Local validation or parameter conversion fails before submission | Nothing for the rejected command. Earlier submissions still count. |
 
 Reserve any storage needed to record a request or marker before submitting it. Otherwise, an allocation failure can leave you with an outstanding response and no record of its owner.
+For custom parameters, [cleanup must never throw](Parameter-Type-Conversion.md#parameter-cleanup). It can run after libpq accepts a command and before `send()` returns.
 If a native submission fails and you cannot establish what was queued, stop matching responses and [check the connection](Error-Handling.md#can-i-reuse-the-connection).
 
 ### Recognizing command completion

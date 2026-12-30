@@ -340,14 +340,21 @@ namespace
       params.reset( binary_proxy{ replacement } );
       TEST_ASSERT( c.execute( "SELECT encode($1, 'hex')", params ).as< std::string >() == "650066" );
 
-      // A mixed submission captures the proxy before its conversion temporary expires.
+      // Direct submission must read the bytes before the conversion temporary expires.
+      char direct[] = "a\0b";
       char mixed[] = "g\0h";
       const auto id = c.prepare( "mixed_binary", "SELECT encode($1::bytea || $2::bytea || $3::bytea, 'hex')" );
       const auto pipeline = c.pipeline();
+      pipeline->send( "SELECT encode($1::bytea, 'hex')", binary_proxy{ direct } );
+      TEST_ASSERT( direct[ 0 ] == 'X' );
+      tao::pq::internal::expect< std::invalid_argument >( [ & ] { pipeline->send( "SELECT $1::int", throwing_parameter{} ); } );
+
+      // A mixed submission captures the proxy before its conversion temporary expires.
       pipeline->send( id, params, binary_proxy{ mixed }, std::move( params ) );
       TEST_ASSERT( ( mixed[ 0 ] == 'X' ) && ( params.size() == 1 ) );
       params.reset();
       pipeline->sync();
+      TEST_ASSERT( pipeline->get_result().as< std::string >() == "610062" );
       TEST_ASSERT( pipeline->get_result().as< std::string >() == "650066670068650066" );
       pipeline->consume_sync();
       pipeline->finish();
@@ -605,6 +612,10 @@ namespace
          TEST_ASSERT( conn->execute( "SELECT $1::int", throwing_parameter{ .fail = false } ).as< int >() == 42 );
          check_conversion( [ & ] { conn->execute( "SELECT $1::int", throwing_parameter{} ); } );
          check_conversion( [ & ] { conn->execute( "SELECT 1", params, 3, throwing_parameter{} ); } );
+         // A rejected first submission leaves no command to synchronize.
+         const auto pipeline = conn->pipeline();
+         check_conversion( [ & ] { pipeline->send( "SELECT $1, $2, $3", params, throwing_parameter{} ); } );
+         pipeline->finish();
          check_conversion( [ & ] { params.bind( 3, throwing_parameter{} ); } );
          check_conversion( [ & ] { (void)params.bind_placeholders( 3, throwing_parameter{} ); } );
          check_conversion( [ & ] { params.reset( std::string( "b" ), throwing_parameter{} ); } );

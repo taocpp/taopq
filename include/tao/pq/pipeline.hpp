@@ -46,7 +46,6 @@ namespace tao::pq
       };
 
       [[nodiscard]] auto next() const noexcept -> next_result;
-      void command_sent() noexcept;
       void command_completed() noexcept;
       [[nodiscard]] auto sync_consumed() noexcept -> bool;
       void check_active() const;
@@ -78,6 +77,8 @@ namespace tao::pq
       void send( S&& statement, As&&... as )
       {
          internal::query_state::send( std::forward< S >( statement ), std::forward< As >( as )... );
+         ++m_pending;
+         m_needs_sync = true;
       }
 
       void set_single_row_mode()

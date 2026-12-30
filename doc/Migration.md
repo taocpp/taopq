@@ -39,6 +39,7 @@ New features include [nonblocking operations](Event-Loop.md), [cancellation](Can
 | [Views into `error_message()`](#saving-connection-errors) | Keep the returned string alive. A view into the temporary dangles. |
 | [Saved `tr->connection()` references](#retaining-a-connection) | A retained owner can keep a pool checkout occupied. |
 | [Reused parameter lists](#dynamic-parameter-lists) | Bind again after changing the original values. |
+| [Custom parameter conversions](#custom-parameter-traits) | Check that no exception can escape parameter cleanup. |
 | [Default-constructed views](#empty-values-and-sql-null) | Empty text and bytes are distinct from SQL NULL. |
 | [String parameters](#string-parameters-and-type-inference) | Check inferred types and overloaded SQL functions. |
 | [Notification handlers](#notification-delivery) | Check saved failures and register handlers on each checkout. |
@@ -276,6 +277,9 @@ Direct array parameters now have the same [encoded size limit](Parameter-Type-Co
 Conversion throws `std::length_error` if the complete array text exceeds `INT_MAX` bytes.
 
 ### Custom parameter traits
+
+Review the destructors of your traits, `to_taopq()` results and implicit conversion temporaries.
+taoPQ now requires [nonthrowing parameter cleanup](Parameter-Type-Conversion.md#parameter-cleanup). Move any work that needs to report an error into the conversion itself.
 
 If you defined `parameter_traits<char*>`, move the conversion to a distinct wrapper type.
 taoPQ now defines this specialization for mutable C strings.

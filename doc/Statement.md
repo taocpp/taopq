@@ -91,6 +91,7 @@ Parameter binding can consume the string before taoPQ has finished reading the o
 taoPQ checks the current transaction before converting parameters for submission.
 During conversion, including `to_taopq()`, [protocol operations on the same connection](Callbacks.md#callback-reentrancy) throw `std::logic_error`.
 If conversion throws, taoPQ propagates the exception without sending the statement. Building a standalone parameter list and converting a completed result do not establish this guard.
+Custom parameters must satisfy the [nonthrowing cleanup precondition](Parameter-Type-Conversion.md#parameter-cleanup).
 
 Temporary statements are safe. You can reuse a buffer as soon as `execute_start()`, `stream_start()` or `send()` returns, even before pipeline synchronization or result retrieval.
 For COPY, the statement is needed only until the reader or writer constructor or [nonblocking `start()`](Nonblocking-COPY.md#nonblocking-copy) returns.
