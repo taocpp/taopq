@@ -9,6 +9,7 @@
 | Connect and print the server version | [get_version](../example/get_version/main.cpp) | [Connections](../doc/Connection.md#creating-a-connection) |
 | Bind values, recover from a duplicate and read nullable columns | [tutorial](../example/tutorial/main.cpp) | [Tutorial](../doc/Getting-Started.md) |
 | Borrow one connection for a transaction and return it to the pool | [pool_checkout](../example/pool_checkout/main.cpp) | [Connection pool](../doc/Connection-Pool.md#borrowing-connections) |
+| Replay a reservation after a simulated serialization failure | [transaction_retry](../example/transaction_retry/main.cpp) | [Transaction replay](../doc/Transaction.md#replaying-a-reservation) |
 
 ## Working with data
 
@@ -48,6 +49,22 @@ Look for `Ada - London` and `Grace - unknown` in either order and a passing test
 To run another example, replace `aggregate_readers` in both commands with
 the name in the **Source** column. The tutorial deliberately triggers a
 duplicate-key error and recovers.
+
+### Transaction replay
+
+Build `taopq_example_transaction_retry` and run
+`ctest --preset dev -R '^transaction_retry$' -V`. The first attempt
+deliberately raises a serialization failure after both writes. Look for
+
+```text
+Retry after attempt 1 (SQLSTATE 40001)
+Attempts: 2
+Available items: 7
+Reservations: 1
+```
+
+Both attempts reserve three of ten items. The program checks that only
+one reservation for three items committed.
 
 ### Pipeline recovery
 

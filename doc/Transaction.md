@@ -792,7 +792,7 @@ Before using `retry_transaction()` on a connection or pool, answer two questions
 
 By default the helper makes up to three attempts, including the first. Set `max_attempts = 1` for automatic transaction management without replay.
 
-[Options and ownership](#options-and-ownership) · [Deadline](#retry-deadline) · [Failure and replay](#failure-and-replay-rules) · [Retry callback](#retry-callback)
+[Runnable example](#replaying-a-reservation) · [Options and ownership](#options-and-ownership) · [Deadline](#retry-deadline) · [Failure and replay](#failure-and-replay-rules) · [Retry callback](#retry-callback)
 
 <details class="custom-block details">
 <summary><code>conn-&gt;retry_transaction(f, options) → work result</code></summary>
@@ -863,6 +863,24 @@ If two members try to leave a two-person shift concurrently, PostgreSQL can reje
 On retry, `leave_shift` counts again and can decide to keep the last member on duty.
 The caller receives `true` only after a confirmed removal. A result of `false` means no row was removed, either because too few members remained or because the member was absent.
 Notify the member of a removal only if the call returns `true`.
+
+### Replaying a reservation
+
+[Run the transaction_retry example](../example/README.md#transaction-replay) to see a rollback and replay on one connection.
+The [`reserve` callable](../example/transaction_retry/main.cpp) subtracts three items from the stock of a single product and inserts a reservation.
+
+On the first attempt, a PostgreSQL `RAISE EXCEPTION` after both writes simulates a serialization failure (`40001`) without a competing transaction.
+PostgreSQL marks the transaction failed. The helper rolls it back, calls [`on_retry`](#retry-callback) and runs the entire callable again.
+
+| State | After the first rollback | After the second attempt commits |
+|---|---|---|
+| C++ attempt counter | 1 | 2 |
+| Available items | 10 | 7 |
+| Reservations | 0 | 1 |
+
+The counter survives rollback, so the example triggers the error only once. The helper returns the remaining quantity only after commit. The program then reads both tables to verify the result.
+
+The temporary tables belong to the session that created them before the retry loop. With a pool, [borrow once and retry on that connection](Connection-Pool.md#retrying-a-transaction). Calling `pool->retry_transaction()` directly could switch sessions between attempts.
 
 ### Options and ownership
 

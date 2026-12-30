@@ -97,6 +97,15 @@ before starting the program. It overrides `TAOPQ_CONNECTION_STRING` with
 the validated value, even when the caller supplied a standalone setting.
 Keep connection strings out of build files and command lines.
 
+Keep the [transaction retry example](../example/transaction_retry/main.cpp)
+on one connection with temporary tables initialized before the retry loop.
+Have PostgreSQL raise SQLSTATE `40001` after both writes on the first attempt
+only. A C++ throw alone leaves the transaction healthy and prevents automatic
+replay. Avoid competing sessions and sleeps. Verify two attempts, a returned
+and stored balance of seven items and one committed reservation for three.
+Run `ctest --preset dev -R '^transaction_retry$' -V` for the example.
+The separate `retry_transaction` test covers the helper's contract.
+
 Keep the [pipeline example](../example/pipeline/main.cpp) bounded to two
 outstanding groups. Submit the third after reading the first marker and
 before reading the second group. Check the expected duplicate and skipped
