@@ -37,7 +37,7 @@ namespace
 
       static_assert( !requires( tao::pq::parameter& p ) { p.bind( Is..., missing_value{} ); } );
       static_assert( !requires { c.execute( sql, Is..., missing_value{} ); } );
-      static_assert( !requires { tr.send( sql, Is..., rvalue_only{}, empty ); } );
+      static_assert( !requires { tr.send( sql, Is..., example::const_input{}, empty ); } );
       const example::number< false, false > sql_only{ 1 };
       static_assert( !requires { writer.insert( Is..., sql_only ); } );
       static_assert( !requires { async_writer.insert( Is..., sql_only ); } );
@@ -51,9 +51,9 @@ namespace
       using list = tao::pq::parameter&;
       check_statement_parameters< true, tao::pq::prepared, int, rvalue_only, int >();
       check_statement_parameters< false, tao::pq::prepared, int, missing_value, int >();
-      check_statement_parameters< true, tao::pq::prepared, example::const_input, list, example::const_input >();
-      check_statement_parameters< false, tao::pq::prepared, rvalue_only, list, int >();
-      check_statement_parameters< false, tao::pq::prepared, int, list, rvalue_only >();
+      check_statement_parameters< false, tao::pq::prepared, example::const_input, list, example::const_input >();
+      check_statement_parameters< true, tao::pq::prepared, rvalue_only, list, int >();
+      check_statement_parameters< true, tao::pq::prepared, int, list, rvalue_only >();
 
       c.execute( "SELECT " + tao::pq::placeholders( 33 ), wide_parameter< 32 >{}, 42 );
       writer.insert( wide_parameter< 32 >{}, 42 );

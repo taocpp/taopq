@@ -124,7 +124,7 @@ namespace
       using rvalue = Product< int, rvalue_only >;
       static_assert( check_argument< rvalue&, calls{} >() );
       static_assert( check_argument< const rvalue&, calls{} >() );
-      static_assert( check_argument< rvalue&&, direct_calls, 2 >() );
+      static_assert( check_argument< rvalue&&, all_calls, 2 >() );
       static_assert( check_argument< const rvalue&&, calls{} >() );
       check_encoding( rvalue{ 44, rvalue_only{} }, std::array{ plain_text_column( "44" ), plain_text_column( "42" ) } );
    }
@@ -196,7 +196,7 @@ namespace
       check_encoding( std::tuple{ std::string( "NULL" ) }, literal_null, R"("NULL")" );
 
       using rvalue = std::tuple< rvalue_only >;
-      static_assert( check_argument< rvalue, direct_calls >() );
+      static_assert( check_argument< rvalue, all_calls >() );
       static_assert( check_array< rvalue, false >() );
       check_plain_text( rvalue{}, "42" );
    }

@@ -39,7 +39,7 @@ New features include [nonblocking operations](Event-Loop.md), [cancellation](Can
 | [Views into `error_message()`](#saving-connection-errors) | Keep the returned string alive. A view into the temporary dangles. |
 | [Saved `tr->connection()` references](#retaining-a-connection) | A retained owner can keep a pool checkout occupied. |
 | [Dynamic parameter lists](#dynamic-parameter-lists) | Enforce any smaller batch limit yourself. Bind again after changing the original values. |
-| [Custom parameter conversions](#custom-parameter-traits) | Check that no exception can escape parameter cleanup. |
+| [Custom parameter conversions](#custom-parameter-traits) | Check which constructor dynamic binding selects and ensure no exception escapes parameter cleanup. |
 | [Default-constructed views](#empty-values-and-sql-null) | Empty text and bytes are distinct from SQL NULL. |
 | [String parameters](#string-parameters-and-type-inference) | Check inferred types and overloaded SQL functions. |
 | [Notification handlers](#notification-delivery) | Check saved failures and register handlers on each checkout. |
@@ -280,6 +280,12 @@ Direct array parameters now have the same [encoded size limit](Parameter-Type-Co
 Conversion throws `std::length_error` if the complete array text exceeds `INT_MAX` bytes.
 
 ### Custom parameter traits
+
+[Dynamic binding](Parameter-Type-Conversion.md#argument-access-during-dynamic-binding) now forwards ordinary arguments just like direct execution.
+This includes range elements and arguments passed alongside a parameter list.
+If your traits overload on `T&` or `T&&`, check for changes to encoded values, side effects and moves. Use `std::as_const(x)` to select the const overload for a named value.
+If you explicitly deleted the rvalue overload, give the temporary a name and bind it as an lvalue.
+The `to_taopq()` adapter still calls the conversion with a const lvalue.
 
 Review the destructors of your traits, `to_taopq()` results and implicit conversion temporaries.
 taoPQ now requires [nonthrowing parameter cleanup](Parameter-Type-Conversion.md#parameter-cleanup). Move any work that needs to report an error into the conversion itself.

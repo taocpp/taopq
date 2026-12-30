@@ -33,7 +33,7 @@ auto execute( S&& statement, As&&... as ) -> result;
 
 </details>
 
-All three receivers share this declaration. The [parameter constraints](Parameter-Type-Conversion.md#checking-parameter-support) depend on whether any argument is a dynamic list.
+All three receivers share this declaration. Each argument must satisfy [`parameter_type`](Parameter-Type-Conversion.md#checking-parameter-support). The [parameter limit](#parameter-limits) applies to the whole statement.
 
 | Call | Session and transaction |
 |---|---|
@@ -331,7 +331,7 @@ If construction fails, no list is returned. Conversions may already have consume
 
 ```c++
 explicit parameter() noexcept = default;
-template< internal::bindable A, internal::bindable... As >
+template< parameter_type A, parameter_type... As >
    requires( ( sizeof...( As ) != 0 )
              || !parameter_type_dynamic< A > )
 explicit parameter( A&& a, As&&... as );
@@ -358,9 +358,9 @@ explicit parameter( A&& a, As&&... as );
 <summary><code>params.bind(args...), params.reset(args...) → void</code></summary>
 
 ```c++
-template< internal::bindable... As >
+template< parameter_type... As >
 void bind( As&&... as ) noexcept( sizeof...( As ) == 0 );
-template< internal::bindable... As >
+template< parameter_type... As >
 void reset( As&&... as ) noexcept( sizeof...( As ) == 0 );
 ```
 
@@ -396,7 +396,7 @@ const auto rows = connection->execute(
 ```
 
 Submission borrows the lists’ captured values and [combines their parameter arrays](Performance.md#building-dynamic-parameter-lists).
-It captures ordinary arguments as `bind()` would, even when the only list is empty.
+It captures ordinary arguments as `bind()` would, even when the only list is empty. Adding a list preserves [overload selection for custom traits](Parameter-Type-Conversion.md#argument-access-during-dynamic-binding).
 When binding parameters or submitting a statement, you must keep each input list alive and unchanged until the call returns.
 This includes [pool checkout](Connection-Pool.md#executing-statements), conversion and logging callbacks.
 Binding or submitting a list leaves its bindings available even if you pass it with `std::move`. [Move construction and move assignment](#copying-and-combining-lists) transfer the bindings.
@@ -414,7 +414,7 @@ Each occurrence supplies the bindings from the start of the call. For example, `
 **Exception safety.** If the resulting list would exceed `max_size()`, taoPQ throws `std::length_error`.
 Except for [unsized ranges](#binding-a-range), taoPQ checks the total before converting any argument.
 If allocation, conversion or validation fails, `bind()`, `bind_range()` and `reset()` leave the destination unchanged and immediately reusable.
-An ordinary argument passed with `std::move` might already have been moved from. Side effects of user code on other objects persist.
+A conversion may already have modified a mutable argument or moved from an rvalue. These effects persist.
 
 Default construction, move construction and move assignment, and calls to `bind()`, `bind_placeholders()` and `reset()` without arguments are `noexcept`.
 Self-assignment and zero-argument `bind()` and `bind_placeholders()` do nothing.
@@ -432,7 +432,7 @@ void bind_range( R&& range );
 </details>
 
 Use `params.bind_range(range)` to bind each element of an input range separately. It takes the range by forwarding reference (`R&&`) and returns `void`.
-Each position needs a [direct binding](Parameter-Type-Conversion.md#checking-parameter-support). Proxy elements can also convert to a bindable value type as described below.
+Each element needs a [direct binding](Parameter-Type-Conversion.md#checking-parameter-support). Proxy elements can also convert to a bindable value type as described below.
 
 `bind_range()` appends the elements in iteration order. Each element expands exactly as a separate argument to `bind()`, with the same [argument access rules](Parameter-Type-Conversion.md#argument-access-during-dynamic-binding).
 For example, a pair of integers contributes two positions. A SQL NULL occupies a position. An empty range leaves the list unchanged even at the limit.
@@ -456,7 +456,7 @@ For a proxy value without a direct binding, such as `std::vector<bool>::referenc
 To bind a string as one text value, use `bind(text)`. `bind_range(text)` processes individual characters, including the terminator of a built-in array.
 
 The call traverses the range once and captures each element before advancing. Temporary ranges are safe.
-Passing `std::move(container)` alone does not move from the elements. An iterator that yields rvalues can transfer ownership, for example of a `std::string`.
+Each element is forwarded as yielded by the iterator. For example, `bind_range( std::move(vec) )` still passes ordinary `std::vector<T>` elements as lvalues. An iterator that yields rvalues can transfer ownership, for example of a `std::string`.
 Keep the range valid throughout traversal and any borrowed element data valid until capture finishes.
 
 With [typed COPY iteration](Bulk-Transfer.md#typed-copy-iteration), `bind_range()` can block while reading rows.
@@ -502,10 +502,10 @@ const auto rows = connection->execute(
 <summary><code>params.bind_placeholder(value), params.bind_placeholders(args...) → std::string</code></summary>
 
 ```c++
-template< internal::bindable_direct A >
+template< parameter_type_direct A >
    requires( parameter_traits< std::decay_t< A > >::columns == 1 )
 [[nodiscard]] auto bind_placeholder( A&& a ) -> std::string;
-template< internal::bindable... As >
+template< parameter_type... As >
 [[nodiscard]] auto bind_placeholders( As&&... as ) noexcept(
    sizeof...( As ) == 0 ) -> std::string;
 ```

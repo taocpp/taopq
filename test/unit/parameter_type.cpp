@@ -46,7 +46,6 @@ using tao::pq::test::calls;
 using tao::pq::test::check_argument;
 using tao::pq::test::check_parameter_adapter;
 using tao::pq::test::check_public_api;
-using tao::pq::test::direct_calls;
 using tao::pq::test::sql_only_calls;
 
 using tao::pq::internal::checked_bytea_length;
@@ -171,10 +170,10 @@ struct tao::pq::parameter_traits< mutable_only >
 
 static_assert( check_public_api< const std::string&&, all_calls >() );
 static_assert( check_public_api< const_input&, all_calls >() );
-static_assert( check_public_api< const_input, calls{ .direct = false, .bind = true, .copy = false } >() );
-static_assert( check_public_api< mutable_only&, direct_calls >() );
+static_assert( check_public_api< const_input, calls{} >() );
+static_assert( check_public_api< mutable_only&, all_calls >() );
 static_assert( check_public_api< std::optional< rvalue_only >&, calls{} >() );
-static_assert( check_public_api< std::optional< rvalue_only >, direct_calls >() );
+static_assert( check_public_api< std::optional< rvalue_only >, all_calls >() );
 static_assert( check_public_api< const std::optional< example::mixed >&, sql_only_calls, 2 >() );
 static_assert( check_public_api< const example::number< false, false >&, sql_only_calls >() );
 static_assert( check_public_api< missing_value, calls{} >() );
@@ -191,7 +190,7 @@ static_assert( check_argument< std::pair< int, wrong_length >, calls{} >() );
 static_assert( check_argument< const std::tuple< mutable_only& >&, all_calls >() );
 static_assert( check_argument< std::tuple< const mutable_only& >, calls{} >() );
 static_assert( check_argument< rvalue_only&, calls{} >() );
-static_assert( check_public_api< rvalue_only, direct_calls >() );
+static_assert( check_public_api< rvalue_only, all_calls >() );
 static_assert( !tao::pq::parameter_type< volatile tao::pq::parameter& > );
 
 template< typename R >
@@ -202,7 +201,8 @@ concept range_argument = requires( tao::pq::parameter& p, R&& r ) {
 static_assert( range_argument< const std::vector< int >& > );
 static_assert( range_argument< std::vector< bool > > );
 static_assert( range_argument< std::span< const_input > > );
-static_assert( !range_argument< std::span< mutable_only > > );
+static_assert( range_argument< std::span< mutable_only > > );
+static_assert( !range_argument< std::span< const mutable_only > > );
 static_assert( range_argument< std::span< const std::tuple< mutable_only& > > > );
 static_assert( range_argument< char ( & )[ 2 ][ 8 ] > );
 static_assert( !range_argument< int > );
@@ -503,10 +503,9 @@ namespace
       writer.insert( optional_value{ 1 }, pair, rvalue{ std::in_place } );
       async_writer.insert( optional_value{ 1 }, pair, rvalue{ std::in_place } );
 
-      // Mixing in a list must bind even a temporary through a const reference.
       const tao::pq::parameter params( optional_value{ 1 }, pair );
-      tr.execute( sql, params, const_input{} );
-      pool.execute( sql, const_input{}, params );
+      tr.execute( sql, params, rvalue_only{} );
+      pool.execute( sql, rvalue_only{}, params );
       tr.send( prepared, params, wide_parameter< 32 >{} );
    }
 }  // namespace
@@ -698,7 +697,7 @@ namespace
 
 auto main() -> int
 {
-   const tao::pq::parameter captured( const_input{}, conversion_proxy{ 42 } );
+   const tao::pq::parameter captured( rvalue_only{}, conversion_proxy{ 42 } );
    TEST_ASSERT( captured.size() == 2 );
 
    {

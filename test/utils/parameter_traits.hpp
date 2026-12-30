@@ -30,24 +30,22 @@ namespace tao::pq::test
 {
    struct calls
    {
-      bool direct;
-      bool bind;
+      bool sql;
       bool copy;
    };
 
-   inline constexpr calls all_calls{ .direct = true, .bind = true, .copy = true };
-   inline constexpr calls direct_calls{ .direct = true, .bind = false, .copy = true };
-   inline constexpr calls sql_only_calls{ .direct = true, .bind = true, .copy = false };
+   inline constexpr calls all_calls{ .sql = true, .copy = true };
+   inline constexpr calls sql_only_calls{ .sql = true, .copy = false };
 
    template< typename T, calls Expected, std::size_t Columns = 1 >
    consteval auto check_argument() -> bool
    {
-      if constexpr( Expected.direct || Expected.bind ) {
+      if constexpr( Expected.sql ) {
          static_assert( parameter_traits< std::decay_t< T > >::columns == Columns );
       }
-      static_assert( parameter_type_direct< T > == Expected.direct );
-      static_assert( parameter_type< T > == Expected.direct );
-      static_assert( requires( parameter& p ) { p.bind( std::declval< T >() ); } == Expected.bind );
+      static_assert( parameter_type_direct< T > == Expected.sql );
+      static_assert( parameter_type< T > == Expected.sql );
+      static_assert( requires( parameter& p ) { p.bind( std::declval< T >() ); } == Expected.sql );
       static_assert( requires( table_writer& w ) { w.insert( std::declval< T >() ); } == Expected.copy );
       static_assert( requires( nonblocking_table_writer& w ) { w.insert( std::declval< T >() ); } == Expected.copy );
       return true;

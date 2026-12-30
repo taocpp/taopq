@@ -521,9 +521,8 @@ An empty optional retains [static metadata for each column](#composite-parameter
 An empty optional always supplies a null value pointer and a length of zero.
 
 When the optional owns its value, taoPQ normally passes the value to its parameter traits as `const T&`, even for a mutable lvalue.
-For fixed-width statements and typed COPY inserts, taoPQ forwards the value of a non-const rvalue optional as `T&&` if the traits can be constructed that way.
+For a non-const rvalue optional, taoPQ forwards the value as `T&&` if the traits can be constructed that way.
 Otherwise, taoPQ falls back to `const T&`.
-[Dynamic binding](#argument-access-during-dynamic-binding) uses lvalue access even for temporaries.
 For mutable optionals, taoPQ preserves mutable access to character buffers for the [bounded text checks](#zero-bytes-in-text).
 
 With C++26 library support (`__cpp_lib_optional >= 202506L`), an engaged `std::optional<T&>` borrows the referenced object.
@@ -552,10 +551,10 @@ If the order matters, convert the elements in separate statements before forming
 
 ## Pair and tuple element access
 
-For fixed-width statements and typed COPY inserts, taoPQ selects one forwarding rule for the entire pair or tuple.
+taoPQ selects one forwarding rule for the entire pair or tuple.
 
 * For a non-const rvalue, taoPQ forwards each element as in `std::get<I>(std::move(value))` if every element can construct its traits this way.
-* Otherwise, taoPQ reads ordinary value elements as const lvalues. [Dynamic binding](#argument-access-during-dynamic-binding) always uses this rule, even for temporaries.
+* Otherwise, taoPQ reads ordinary value elements as const lvalues.
 
 For example, consider a `std::pair<T, U>` with two value elements. Suppose the traits for `T` accept `const T&` and delete the `T&&` overload.
 Even with `std::move(pair)`, taoPQ passes the second element as `const U&`. If its traits require `U&&`, the call fails to compile.
@@ -631,15 +630,12 @@ Use `tao::pq::parameter_type<T>` to check a single argument at compile time. In 
 The concept accepts a fixed-width argument (`parameter_type_direct<T>`) or a non-volatile [dynamic parameter list](Statement.md#dynamic-parameters) (`parameter_type_dynamic<T>`).
 These concepts check SQL parameter support. [Array elements and typed COPY fields](#array-and-copy-serialization) have separate serialization requirements.
 
-For fixed-width statements and typed COPY inserts, taoPQ forwards each argument to its traits constructor.
+SQL submission, [dynamic binding](#argument-access-during-dynamic-binding) and typed COPY inserts forward each fixed-width argument to its traits constructor.
 For example, if the constructor accepts only `value&&`, then `parameter_type_direct<value>` holds and `parameter_type_direct<value&>` does not.
 Optionals, pairs, nonempty tuples and registered aggregates also check whether each component can construct its traits as supplied by the wrapper.
 See the forwarding rules for [optionals](#stdoptional-t-) and [pairs and tuples](#pair-and-tuple-element-access).
 Dynamic parameter lists cannot be nested inside a fixed-width parameter.
 
-[Dynamic binding](#argument-access-during-dynamic-binding) normally passes each fixed-width argument to its traits constructor as a const lvalue.
-This also applies to the fixed-width arguments in a statement that includes a dynamic list, even an empty one.
-A traits constructor accepting only `value&&` cannot bind a `value` directly in either case.
 To check a particular combination of arguments, use a `requires` expression with the intended call.
 
 ## Custom Data Types
@@ -797,24 +793,26 @@ See [application exceptions](Error-Handling.md#application-exceptions) for the c
 
 ### Argument access during dynamic binding
 
-When taoPQ binds a pair, tuple or [registered aggregate](#aggregates) through a const reference, ordinary value members are const.
-Reference members keep their declared qualification. A `T&` remains a `T&` and a `const T&` remains a `const T&`.
-Aggregate members declared `mutable` remain mutable. Mutable character buffers retain their [bounded text rules](#zero-bytes-in-text).
+For a custom parameter type, `params.bind(x)` selects the same traits constructor as `connection->execute(sql, x)`.
+This also applies to ordinary arguments passed alongside a dynamic list, even an empty one.
+[`bind_range()`](Statement.md#binding-a-range) forwards each dereferenced element.
 
-Suppose `x` is a mutable object of copyable type `T` and `parameter_traits<T>` has constructors taking `T&` and `const T&`.
+Suppose `x` is a mutable object of copyable type `T` and `parameter_traits<T>` has constructors taking `T&`, `const T&` and `T&&`.
 
 ```c++
 tao::pq::parameter params;
-params.bind( x );                // const T& to x
-params.bind( std::tuple{ x } );  // const T& to the copy
-params.bind( std::tie( x ) );    // T& to x
-params.bind(
-   std::tie( std::as_const( x ) ) );  // const T& to x
+params.bind( x );                   // T& to x
+params.bind( std::as_const( x ) );  // const T& to x
+params.bind( std::tuple{ x } );     // T&& to the copy
+params.bind( std::tie( x ) );       // T& to x
+params.bind( std::move( x ) );      // T&& to x
 ```
 
-Use `std::as_const(x)` when forming the reference if you want the const overload. Making the tuple itself const leaves a `T&` element unchanged.
-If the only constructor takes `T&`, `params.bind( x )` fails to compile and `params.bind( std::tie( x ) )` still works.
+A conversion can modify a mutable argument or consume an rvalue. Use `std::as_const(x)` to request const access.
+For [pairs and tuples](#pair-and-tuple-element-access), use `std::tie( std::as_const( x ) )` to bind a const reference. Making the tuple itself const leaves a `T&` element unchanged.
+[Registered aggregates](#aggregates) preserve the qualifications of reference members and mutable access to members declared `mutable`.
 After binding, the list holds the [captured values](Statement.md#copying-and-combining-lists) even when you used `std::tie()`.
+The [`to_taopq()` adapter](#to_taopq) always calls the conversion with a const lvalue.
 
 ### `tao::pq::parameter_traits< T >`
 

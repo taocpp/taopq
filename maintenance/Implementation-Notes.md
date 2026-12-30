@@ -316,7 +316,7 @@ Return the storage directly from `make()` so copy elision supports immovable ele
 
 Adding `const` to a mutable `char[N]` changes [which terminators are valid](../doc/Parameter-Type-Conversion.md#zero-bytes-in-text).
 For lvalue composites, preserve mutable access along paths to those buffers. Other ordinary value members use const references.
-The [dynamic binding rules](../doc/Parameter-Type-Conversion.md#argument-access-during-dynamic-binding) preserve the qualification of reference members and mutable access to members declared `mutable`.
+Preserve the qualification of reference members and mutable access to members declared `mutable`.
 For registered aggregates, use `internal::composite_parameter_traits` directly so a tuple specialization cannot change the aggregate's eligibility or column mapping.
 Check the combined width and require each member's traits to accept the argument supplied by the stored const tuple.
 Take buffer references from the original decomposition and read bit-field copies from the tuple stored in the traits.
@@ -328,6 +328,9 @@ Preserve static `type<I>()` and `format<I>()` independently for each column. A w
 A one-element tuple forwards `element()` for array serialization. Array elements must still expand to exactly one column, even when wrapped in a tuple.
 
 ## Dynamic parameter storage
+
+[Forward ordinary arguments](../doc/Parameter-Type-Conversion.md#argument-access-during-dynamic-binding) into their traits just as in direct submission.
+Adding a list changes how taoPQ stores the encoded values. It must preserve overload selection for the other arguments.
 
 Each [`parameter`](../include/tao/pq/parameter.hpp) owns its libpq arrays and shares the captured values with copies and combined lists.
 Binding and submission borrow [input lists](../doc/Statement.md#dynamic-parameters), including during checkout and callbacks.

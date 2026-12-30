@@ -21,6 +21,7 @@ After [building](../doc/Development.md#unit-tests), run a selection with
 | Behavior | Tests |
 |---|---|
 | Range size limits, single-pass traversal and rollback | [`parameter_type`](../test/unit/parameter_type.cpp) (unit), [`parameter`](../test/integration/parameter.cpp) |
+| Traits overload selection during direct execution, dynamic binding and mixed submission | [`parameter_type`](../test/unit/parameter_type.cpp) (unit), [`parameter`](../test/integration/parameter.cpp) |
 | Binary length errors and parameter positions in direct and dynamic bindings | [`parameter_type`](../test/unit/parameter_type.cpp) (unit), [`parameter`](../test/integration/parameter.cpp) |
 | Prepared name diagnostics and compile-time literal validation | [`prepared_name`](../test/unit/prepared_name.cpp) (unit) |
 | Allocation failures and reuse | [`pool_allocation`](../test/integration/pool_allocation.cpp) |

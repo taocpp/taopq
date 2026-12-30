@@ -40,6 +40,10 @@ struct tao::pq::parameter_traits< binding_probe >
    explicit parameter_traits( const binding_probe& )
       : tao::pq::parameter_traits< const char* >( "const T&" )
    {}
+
+   explicit parameter_traits( binding_probe&& )
+      : tao::pq::parameter_traits< const char* >( "T&&" )
+   {}
 };
 
 struct binding_record
@@ -211,10 +215,11 @@ namespace
 
       binding_probe x;
       params.bind( x );
+      params.bind( std::as_const( x ) );
       params.bind( std::tuple{ x } );
       params.bind( std::tie( x ) );
       params.bind( std::tie( std::as_const( x ) ) );
-      check( { "const T&", "const T&", "T&", "const T&" } );
+      check( { "T&", "const T&", "T&&", "T&", "const T&" } );
 
       const binding_record record{ x, x, x, x };
       params.reset( record );
@@ -223,15 +228,25 @@ namespace
       const std::pair< binding_probe&, const binding_probe& > refs{ x, x };
       params.reset( refs );
       std::array values{ x };
-      params.bind_range( values );
+      params.bind_range( std::move( values ) );
+      params.bind_range( std::as_const( values ) );
+      params.bind_range( values | std::views::transform( []( binding_probe ) { return binding_probe{}; } ) );
       params.bind_range( std::array{ std::tie( x ) } );
-      check( { "T&", "const T&", "const T&", "T&" } );
+      check( { "T&", "const T&", "T&", "const T&", "T&&", "T&" } );
 
-      // Even an empty list selects dynamic binding for the other arguments.
       params.reset();
-      const auto sql = "SELECT ARRAY[$1::text, $2::text]";
-      TEST_ASSERT( c.execute( sql, x, std::tie( x ) ).as< signatures >() == signatures{ "T&", "T&" } );
-      TEST_ASSERT( c.execute( sql, params, x, std::tie( x ) ).as< signatures >() == signatures{ "const T&", "T&" } );
+      const auto sql = "SELECT ARRAY[$1::text, $2::text, $3::text]";
+      const signatures expected{ "T&", "const T&", "T&&" };
+      TEST_ASSERT( c.execute( sql, x, std::as_const( x ), binding_probe{} ).as< signatures >() == expected );
+      TEST_ASSERT( c.execute( sql, x, params, std::as_const( x ), binding_probe{} ).as< signatures >() == expected );
+      TEST_ASSERT( params.bind_placeholder( std::as_const( x ) ) == "$1" );
+      TEST_ASSERT( c.execute( sql, x, params, binding_probe{} ).as< signatures >() == expected );
+
+      // Rolling back the list cannot undo a move made by an earlier conversion.
+      std::optional value{ example::optional_value{ 42 } };
+      tao::pq::internal::expect< std::invalid_argument >( [ & ] { (void)params.bind_placeholders( std::move( value ), example::optional_value{ -1 } ); } );
+      TEST_ASSERT( value->number == 0 );
+      check( { "const T&" } );
    }
 
    void check_snapshots( tao::pq::connection& c )

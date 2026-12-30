@@ -111,7 +111,7 @@ namespace
       static_assert( check_single_component< std::optional, example::rvalue_only >() );
       static_assert( check_argument< rvalue&, calls{} >() );
       static_assert( check_argument< const rvalue&, calls{} >() );
-      static_assert( check_argument< rvalue&&, direct_calls >() );
+      static_assert( check_argument< rvalue&&, all_calls >() );
       static_assert( check_argument< const rvalue&&, calls{} >() );
       static_assert( check_array< rvalue, false >() );
       check_plain_text( rvalue{ std::in_place }, "42" );
