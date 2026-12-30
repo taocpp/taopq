@@ -230,6 +230,9 @@ namespace
       const auto chunk = next( *pl );
       TEST_ASSERT( chunk.status() == result_status::tuples_chunk );
       TEST_ASSERT( chunk.vector< int >() == std::vector< int >{ 5, 10 } );
+
+      // The SQL error completes the streamed command.
+      // The next response belongs to the skipped command.
       expect< division_by_zero >( [ & ] { return next( *pl ); } );
       TEST_ASSERT( next( *pl ).status() == result_status::pipeline_aborted );
       TEST_ASSERT( next( *pl ).status() == result_status::pipeline_sync );
