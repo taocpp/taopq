@@ -5,7 +5,7 @@
 - [Poll an attempt](#polling-an-attempt) to connect, borrow a connection, manage transactions or prepared statements, request cancellation or start COPY. The attempt handles socket I/O.
 - [Drive a query](#driving-a-query) after sending SQL or a prepared statement. Use the connection for I/O and the transaction or pipeline to retrieve results.
 
-[Register sockets](#readiness-and-event-triggering) · [Boost.Asio](#boostasio) · [libuv](#libuv) · [Handle concurrent work](#multiple-concurrent-operations) · [Set deadlines](#notifications-and-deadlines) · [Operation reference](#operation-reference)
+[Register sockets](#readiness-and-event-triggering) · [Framework integrations](Integrations.md) · [Handle concurrent work](#multiple-concurrent-operations) · [Set deadlines](#notifications-and-deadlines) · [Operation reference](#operation-reference)
 
 ## Polling an attempt
 
@@ -18,6 +18,7 @@ Keep the returned handle alive until the operation finishes.
 4. Remove or disable the registration before polling again. Retrieve a fresh interest after every incomplete step. Both the descriptor and the flags can change. [Recheck readiness](#readiness-and-event-triggering) even when neither changes.
 
 For example, call `tao::pq::connection::connect_start( info )` once and keep the attempt in your operation state.
+See how [Boost.Asio, libuv and Qt](Integrations.md) drive the same query.
 Use a [one-shot callback](#one-shot-adapter) to repeat these steps, or see the [example helper](#waiting-in-the-examples) for a loop that waits on one socket.
 
 Never close the borrowed socket yourself. Remove registrations before [abandoning an attempt](#attempt-lifetime).
@@ -135,40 +136,6 @@ advance():
 Resume on either requested event. On hangup or socket error, let the operation observe the connection state.
 Serialize callbacks for each operation. On completion, failure or abandonment, cancel the watch and timer before releasing the attempt.
 Queued callbacks can outlive a registration. Use a weak reference to the operation and a registration generation number to ignore stale callbacks, including after descriptor reuse.
-
-### Boost.Asio
-
-The standalone POSIX example connects and runs a parameterized query in a coroutine on one `io_context` thread.
-[Build and run it](../example/README.md#boostasio) with an installed copy of taoPQ.
-
-Start with `query()` in [main.cpp](../integration/boost_asio/main.cpp). It polls the connection attempt immediately and checks for a buffered result before waiting.
-In `main()`, `co_spawn()` returns a future. Run the event loop before calling `get()` so the coroutine can finish on the same thread.
-
-The [wait helpers](../integration/boost_asio/wait.hpp) share one absolute deadline across connection setup and the query.
-Each call to `wait_for_socket()` registers the current descriptor for each requested direction and starts a timer for the remaining time. Both the descriptor and the requested events can change after a poll.
-Asio's `wait_for_one()` cancels the remaining waits as soon as one completes. The coroutine checks the first completion for errors and checks the deadline even when the socket was ready.
-
-The Asio descriptor normally closes its socket on destruction. A scope guard calls `release()` on every exit so libpq keeps ownership.
-Only libpq reads or writes the socket. On timeout, this example abandons the connection.
-
-### libuv
-
-The [libuv example](../integration/libuv/main.cpp) runs the same parameterized query with callbacks.
-[Build and run it](../example/README.md#libuv) independently of Boost.Asio.
-
-The standalone program calls `request::run()` once. It creates a private loop, starts a ten-second timer and submits the connection attempt.
-If your application already runs a loop, use that loop for the timer and poll handles. Leave running and closing the loop to its owner.
-
-`advance()` runs immediately and again on socket readiness. It stops the previous watch before libpq can change the socket.
-`connect()` polls the attempt and returns `false` while waiting. Once connected, it sends the query and returns `true`.
-`advance()` then calls `query()` to check for buffered results before registering another wait.
-
-The [wait helpers](../integration/libuv/wait.hpp) start a fresh [poll handle](https://docs.libuv.org/en/v1.x/poll.html) for each wait.
-Closing the handle stops polling immediately and leaves the socket with libpq. Free the handle's storage only in its close callback.
-The timer callback also calls `advance()`. The same deadline check covers timer expiry and local work by refreshing libuv's cached loop time.
-
-Keep the request alive until all close callbacks have run. On failure, the example saves the exception and closes the active handles without throwing through a C callback.
-After `uv_run()` drains the close callbacks, `run()` closes its loop and rethrows any saved exception for `main()` to report.
 
 ### Buffered data and fairness
 

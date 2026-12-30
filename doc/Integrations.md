@@ -1,0 +1,100 @@
+# Framework integrations
+
+[Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
+
+Choose the example that matches your application's event loop. All three connect to PostgreSQL, bind `19` and `23` to `SELECT $1::integer + $2` and print `42`.
+Each uses a single ten-second deadline for connection setup and the query.
+
+| Concern | [Boost.Asio](#boostasio) | [libuv](#libuv) | [Qt](#qt) |
+|---|---|---|---|
+| Programming model | Coroutines | C callbacks | Signals and slots |
+| Event loop | `io_context` | `uv_loop_t` | `QCoreApplication` |
+| Socket readiness | `stream_descriptor` | `uv_poll_t` | `QSocketNotifier` |
+| Deadline | `steady_timer` | `uv_timer_t` | `QTimer` and `QDeadlineTimer` |
+| Operation state | Coroutine frame | `request` | `Query` object |
+| Completion | Future | Callback updates the request | `finished` or `failed` signal |
+| Start reading | [`query()`](../integration/boost_asio/main.cpp) | [`advance()`](../integration/libuv/main.cpp) | [`Query::advance()`](../integration/qt/query.cpp) |
+
+## Build and run
+
+Each directory is a standalone CMake project. Copy just the one you need.
+[Install taoPQ](Installation.md#installing-from-source) and the development files listed for your framework.
+The framework dependencies apply only to that example. CI builds and runs all three on Linux.
+
+The commands below use a POSIX shell in the taoPQ checkout root. Replace `$HOME/.local` with your installation prefix.
+Set [`TAOPQ_TEST_CONNECTION_STRING`](Getting-Started.md#build-and-run) for a dedicated test database.
+The [launcher](../test/run_example.cmake) checks that setting and passes it to the example.
+When running an executable directly, set `TAOPQ_CONNECTION_STRING` or use libpq's defaults.
+
+## Boost.Asio
+
+Use the [Asio project](../integration/boost_asio/CMakeLists.txt) on POSIX with Boost 1.85 or newer.
+
+```sh
+cmake -S integration/boost_asio -B build/boost_asio \
+  -DCMAKE_PREFIX_PATH="$HOME/.local"
+cmake --build build/boost_asio
+cmake -DEXAMPLE="$PWD/build/boost_asio/boost_asio" -P test/run_example.cmake
+```
+
+In [main.cpp](../integration/boost_asio/main.cpp), `co_spawn()` returns a future. Run the event loop before calling `get()` so the coroutine can finish on the same thread.
+In an existing coroutine, use `co_await query(info)` to receive the answer directly.
+
+The [wait helpers](../integration/boost_asio/wait.hpp) register each requested direction and start a timer for the remaining time.
+Asio's `wait_for_one()` cancels the other waits on the first completion. The coroutine checks that completion for errors and checks the deadline even on socket readiness.
+A scope guard calls `release()` on every exit so the Asio descriptor cannot close libpq's socket.
+
+## libuv
+
+The [libuv project](../integration/libuv/CMakeLists.txt) requires libuv 1.40 or newer and pkg-config.
+
+```sh
+cmake -S integration/libuv -B build/libuv \
+  -DCMAKE_PREFIX_PATH="$HOME/.local"
+cmake --build build/libuv
+cmake -DEXAMPLE="$PWD/build/libuv/libuv_example" -P test/run_example.cmake
+```
+
+In [main.cpp](../integration/libuv/main.cpp), `request::run()` creates a private loop, starts the timer and submits the connection attempt.
+`advance()` runs immediately and again on socket readiness or timeout. It stops the old watch before polling can change the socket.
+The [wait helpers](../integration/libuv/wait.hpp) refresh libuv's cached loop time before checking the deadline.
+
+Closing a [poll handle](https://docs.libuv.org/en/v1.x/poll.html) stops polling immediately. Free its storage only in the close callback.
+On failure, the request saves the exception and closes the handles. After `uv_run()` drains the close callbacks, `run()` closes its loop and rethrows the exception.
+
+In an existing application, let the loop owner run and close the loop. Keep the request alive through cleanup and report errors without throwing through C callbacks.
+
+## Qt
+
+The [Qt project](../integration/qt/CMakeLists.txt) requires Qt 6.1 or newer with Qt Core and its meta-object compiler.
+It runs without a display server. Only `qt_example` enables `AUTOMOC` for the [`Query` class](../integration/qt/query.hpp).
+If CMake cannot find Qt, add its installation prefix to the same list, for example `-DCMAKE_PREFIX_PATH="$HOME/.local;/path/to/Qt"`.
+
+```sh
+cmake -S integration/qt -B build/qt -DCMAKE_PREFIX_PATH="$HOME/.local"
+cmake --build build/qt
+cmake -DEXAMPLE="$PWD/build/qt/qt_example" -P test/run_example.cmake
+```
+
+[main.cpp](../integration/qt/main.cpp) connects the completion signals before scheduling `start()` on the event loop.
+Even an immediate connection error can then exit the application.
+In a GUI application, give `Query` a parent on the event-loop thread and connect its signals to your own slots. Use the existing application and event loop.
+
+[query.cpp](../integration/qt/query.cpp) uses separate [socket notifiers](https://doc.qt.io/qt-6/qsocketnotifier.html) for reading and writing.
+Either activation calls `advance()`, which disables both notifiers before advancing the operation.
+`QTimer` wakes the loop on expiry. `QDeadlineTimer` checks the same time budget during local work.
+The query releases its resources before emitting `finished(int)` or `failed(const QString&)` because a connected slot can run immediately.
+
+## Adapting the examples
+
+- [Poll the connection attempt](Event-Loop.md#polling-an-attempt) immediately. Refresh the socket and events after every incomplete step.
+- [Drive the query](Event-Loop.md#driving-a-query) through taoPQ. Only libpq reads, writes or closes its socket. Check for buffered results before waiting.
+- [Choose a deadline policy](Event-Loop.md#notifications-and-deadlines). These examples abandon the connection on expiry. If you need to stop server work, see [query cancellation](Cancellation.md#query-cancellation).
+
+---
+
+This document is part of [taoPQ](https://github.com/taocpp/taopq).
+
+Copyright (c) 2026 Daniel Frey and Dr. Colin Hirsch<br>
+Distributed under the Boost Software License, Version 1.0<br>
+See accompanying file [LICENSE_1_0.txt](../LICENSE_1_0.txt) or copy at https://www.boost.org/LICENSE_1_0.txt

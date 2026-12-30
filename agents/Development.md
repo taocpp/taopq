@@ -223,9 +223,13 @@ if( ( valid && !empty() ) || ( ( flags & mask ) != 0 ) ) {
 - Use clear `snake_case` names for project-defined identifiers, including
   types and concepts. Single-word template parameters may start with a
   capital letter, as in `Max` or `Row`. Short names such as `T`, `Ts` and
-  `I` are fine. Never use camelCase or PascalCase for multiword names.
+  `I` are fine. Do not use camelCase or PascalCase for multiword names
+  outside the Qt exception below.
   Use `UPPER_SNAKE_CASE` for macros. Preserve externally defined names.
   Apply these rules to tests, examples and documentation snippets too.
+- Within `integration/qt/` only, follow Qt conventions for classes
+  (PascalCase) and functions, signals and variables (camelCase).
+  Preserve those names in documentation excerpts.
 
 ## Performance
 

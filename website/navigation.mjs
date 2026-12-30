@@ -44,6 +44,7 @@ export const sections = {
   'Performance and I/O': {
     Performance: 'Performance',
     'Event-Loop': 'Event loop',
+    Integrations: 'Framework integrations',
     Timeouts: 'Timeouts and deadlines',
     Cancellation: 'Query cancellation'
   },

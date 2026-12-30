@@ -124,7 +124,7 @@ jobs:
       if: matrix.integrations
       run: |
         sudo apt-get update
-        sudo apt-get install -y libboost-dev libuv1-dev pkg-config
+        sudo apt-get install -y --no-install-recommends libboost-dev libuv1-dev pkg-config qt6-base-dev
 
     - name: Build and run the standalone Boost.Asio example
       if: matrix.integrations
@@ -144,6 +144,16 @@ jobs:
           -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/taopq"
         cmake --build build/libuv
         timeout 30s cmake -DEXAMPLE="$PWD/build/libuv/libuv_example" \
+          -P test/run_example.cmake
+
+    - name: Build and run the standalone Qt example
+      if: matrix.integrations
+      timeout-minutes: 5
+      run: |
+        cmake -S integration/qt -B build/qt \
+          -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/taopq"
+        cmake --build build/qt
+        timeout 30s cmake -DEXAMPLE="$PWD/build/qt/qt_example" \
           -P test/run_example.cmake
 
   minimum-cmake:

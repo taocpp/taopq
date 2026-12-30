@@ -74,13 +74,19 @@ Keep connection strings out of build files and command lines.
 
 For examples that require another framework, use a standalone project in
 `integration/<name>/` instead. Give each integration its own CMake project
-and sources, including any wait helpers. The [Boost.Asio](../integration/boost_asio/CMakeLists.txt)
-and [libuv](../integration/libuv/CMakeLists.txt) directories can each be copied
-and built on their own. Find only the installed taoPQ package and the
-dependencies needed by that integration.
+and sources, including any wait helpers. The [Boost.Asio](../integration/boost_asio/CMakeLists.txt),
+[libuv](../integration/libuv/CMakeLists.txt) and [Qt](../integration/qt/CMakeLists.txt)
+directories can each be copied and built on their own. Find only the
+installed taoPQ package and the dependencies needed by that integration.
 Keep framework dependencies out of the parent build, presets and exported
-package. List prerequisites, CI platforms, build commands and expected
-output in the [examples index](../example/README.md#framework-integrations).
+package. Keep framework build settings such as Qt's `AUTOMOC` local to
+the target.
+Follow the [naming guidelines](../agents/Development.md#naming) for the Qt exception.
+
+Link each project from the [examples index](../example/README.md). Update
+the [framework comparison](../doc/Integrations.md), prerequisites, CI coverage,
+build commands and expected output together. Where practical, use the same
+query and deadline so readers can compare how each event loop handles them.
 
 Use the marked [Linux matrix entry](../.github/workflows/linux.yml) to
 install framework dependencies after taoPQ has been built, tested and
