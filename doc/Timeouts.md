@@ -228,6 +228,7 @@ Blocking retrieval also checks between streamed results, and synchronous COPY ch
 
 For event loops, calculate an absolute deadline once and pass it through the whole sequence.
 The [event-loop example](../example/event_loop/main.cpp) does this for one request. The [multiplexed example](../example/multiplexed/main.cpp) checks deadlines across several sockets.
+The [cancellation example](../example/cancellation/main.cpp) gives a slow query one second to finish and reserves five more seconds for cancellation and rollback.
 
 Nonblocking attempts and `try_get_result()` leave timing to the application. Check the deadline before submitting work, around each wait and between batches of buffered results.
 Allow time for cleanup if you need to reuse the connection. A timer cannot interrupt synchronous work such as DNS resolution or a user callback.

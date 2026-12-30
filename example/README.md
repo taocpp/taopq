@@ -25,6 +25,7 @@
 | Task | Source | Manual |
 |---|---|---|
 | Run a transaction under one deadline. Start with `run_query()` | [event_loop](../example/event_loop/main.cpp) | [Query attempts](../doc/Event-Loop.md#running-one-statement) |
+| Cancel a slow query, roll back and reuse the session. Start with `run()` | [cancellation](../example/cancellation/main.cpp) | [Graceful cancellation](../doc/Cancellation.md#graceful-cancellation) |
 | Transfer 100,000 rows. See `write_rows()` and `read_rows()` | [nonblocking_copy](../example/nonblocking_copy/main.cpp) | [COPY](../doc/Nonblocking-COPY.md) |
 | Stream a query and read COPY rows concurrently. Start with `run()` | [multiplexed](../example/multiplexed/main.cpp) | [Concurrency](../doc/Event-Loop.md#multiple-concurrent-operations) |
 
@@ -46,6 +47,22 @@ To run another example, replace `aggregate_readers` in both commands with
 the name in the **Source** column. The tutorial deliberately triggers a
 duplicate-key error and recovers.
 
+### Cancellation and recovery
+
+Run `ctest --preset dev -R '^cancellation$' -V` after building
+`taopq_example_cancellation`. The usual output is
+
+```text
+Execution deadline expired. Requesting cancellation.
+Query cancelled (SQLSTATE 57014).
+Transaction rolled back.
+Connection reused successfully. Result: 42
+```
+
+If the query finishes before cancellation takes effect, the program reports
+completion instead. In either case it verifies that the final query returns
+`42` and the PostgreSQL backend PID stays the same.
+
 ## Use the code in your application
 
 When run directly, the examples read a libpq connection string or URI from
@@ -57,10 +74,16 @@ In your own code, pass your [connection settings](../doc/Connection.md#creating-
 directly to taoPQ.
 
 For the tutorial and synchronous queries, copy just `main.cpp`.
-For `multiplexed`, copy the example directory.
-For `listen_notify`, `event_loop` and `nonblocking_copy`,
-copy the example directory and keep [`attempt.hpp`](../example/attempt.hpp) in its parent directory.
-When adapting the socket waits or [multi-socket poller](../example/multiplexed/poll.hpp) to your event loop, preserve the
+For the other examples, copy the example directory and keep the required
+headers in its parent directory.
+
+| Example | Shared headers |
+|---|---|
+| `listen_notify`, `event_loop`, `nonblocking_copy` | [`attempt.hpp`](../example/attempt.hpp) |
+| `multiplexed` | [`poll.hpp`](../example/poll.hpp) |
+| `cancellation` | [`attempt.hpp`](../example/attempt.hpp) and [`poll.hpp`](../example/poll.hpp) |
+
+When adapting the socket waits to your event loop, preserve the
 [readiness checks](../doc/Event-Loop.md#readiness-and-event-triggering)
 and choose [deadlines](../doc/Event-Loop.md#notifications-and-deadlines) for your application.
 

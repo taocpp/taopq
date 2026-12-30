@@ -5,7 +5,7 @@
 #ifndef TAOPQ_EXAMPLE_MULTIPLEXED_QUERY_HPP
 #define TAOPQ_EXAMPLE_MULTIPLEXED_QUERY_HPP
 
-#include "poll.hpp"
+#include "../poll.hpp"
 
 #include <optional>
 #include <utility>

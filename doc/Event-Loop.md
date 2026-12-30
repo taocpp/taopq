@@ -222,7 +222,7 @@ The continuation should try buffered work immediately. Register socket interest 
 The [multiplexed example](../example/multiplexed/main.cpp) opens two connections concurrently on one thread.
 One streams query results in chunks while the other reads COPY rows. The loop gives each ready connection a turn until both transfers finish.
 
-The [polling helper](../example/multiplexed/poll.hpp) uses `poll()` on POSIX and `WSAPoll()` on Windows. It belongs to the example and is not installed with taoPQ.
+The [polling helper](../example/poll.hpp) uses `poll()` on POSIX and `WSAPoll()` on Windows. The multiplexed and cancellation examples share this helper. It is not installed with taoPQ.
 Each operation starts ready. Give every ready operation one turn, then rebuild the list of sockets.
 
 | Outcome of one step | Next turn |
@@ -285,6 +285,9 @@ const auto cleanup_deadline = execution_deadline + 2s;
 
 Arm the execution timer at submission and switch to the cleanup timer when cancellation begins, even if neither socket is ready. At the execution deadline, stop submitting ordinary work and start cancellation if the query is still pending.
 Keep the original cleanup deadline throughout recovery. If both deadlines coincide, skip cancellation and abandon the pending query immediately, as the [framework examples](Integrations.md) do.
+
+The [cancellation example](../example/cancellation/main.cpp) uses `PQsocketPoll()` for the execution deadline and [`next_turn()`](../example/poll.hpp) for the two sockets during cleanup.
+Its one-second execution budget and five-second cleanup budget use absolute deadlines in libpq microseconds.
 
 This pseudocode assumes a pending `query_attempt`. Serialize its callbacks with the timer and cancellation callbacks.
 To advance an attempt, remove its previous watch, poll once and register its new `interest()` if still pending.

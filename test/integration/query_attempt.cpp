@@ -102,20 +102,31 @@ namespace
       const auto pid = c.backend_pid();
       blocker->execute( "SELECT pg_advisory_xact_lock(17423, $1::integer)", pid );
       forbid_wait( c );
-      auto query = c.execute_start( "SELECT pg_advisory_xact_lock(17423, pg_backend_pid())" );
-      TEST_ASSERT( !query.poll() );
-      TEST_ASSERT( !query.interest().write );
+      const auto cancel = [ & ]( query_attempt query ) {
+         TEST_ASSERT( !query.poll() );
+         TEST_ASSERT( !query.interest().write );
 
-      // A pending poll alone does not mean the backend has started the query.
-      const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 10 );
-      while( !blocker->execute( "SELECT EXISTS (SELECT FROM pg_locks WHERE pid=$1 AND locktype='advisory' AND NOT granted)", pid ).as< bool >() ) {
-         if( std::chrono::steady_clock::now() >= deadline ) {
-            TEST_FAILED;
+         // A pending poll alone does not mean the backend has started the query.
+         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 10 );
+         while( !blocker->execute( "SELECT EXISTS (SELECT FROM pg_locks WHERE pid=$1 AND locktype='advisory' AND NOT granted)", pid ).as< bool >() ) {
+            if( std::chrono::steady_clock::now() >= deadline ) {
+               TEST_FAILED;
+            }
          }
-      }
-      TEST_ASSERT( complete_attempt( query.make_cancel_handle().cancel_start() ) );
-      expect< query_canceled >( [ & ] { return complete_attempt( query ); } );
-      inactive( query );
+         TEST_ASSERT( complete_attempt( query.make_cancel_handle().cancel_start() ) );
+         expect< query_canceled >( [ & ] { return complete_attempt( query ); } );
+         inactive( query );
+      };
+
+      constexpr auto statement = "SELECT pg_advisory_xact_lock(17423, pg_backend_pid())";
+      cancel( c.execute_start( statement ) );
+      TEST_ASSERT( c.is_idle() );
+      TEST_ASSERT( complete_attempt( c.execute_start( "SELECT 42" ) ).as< int >() == 42 );
+
+      const auto tr = complete_attempt( c.transaction_start() );
+      cancel( tr->execute_start( statement ) );
+      TEST_ASSERT( c.transaction_status() == transaction_status::error );
+      TEST_ASSERT( complete_attempt( tr->rollback_start() ) );
       TEST_ASSERT( c.is_idle() );
       TEST_ASSERT( complete_attempt( c.execute_start( "SELECT 42" ) ).as< int >() == 42 );
    }

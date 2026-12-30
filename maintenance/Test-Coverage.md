@@ -76,13 +76,18 @@ custom converters. For platform differences, see [floating-point checks](Testing
 | Behavior | Tests |
 |---|---|
 | Blocking and nonblocking dispatch, abandonment and recovery | [`cancel_handle`](../test/integration/cancel_handle.cpp) |
+| On-demand cancellation, rollback and session reuse | [`query_attempt`](../test/integration/query_attempt.cpp), [`cancellation`](../example/cancellation/main.cpp) (example) |
 | Reentry, callback replacement and last-owner cleanup | [`recursion_guard`](../test/unit/recursion_guard.cpp) (unit), [`callback_reentrancy`](../test/integration/callback_reentrancy.cpp) |
 | Logging exceptions, notice delivery and allocation failure | [`log`](../test/integration/log.cpp), [`notices`](../test/integration/notices.cpp), [`pool_allocation`](../test/integration/pool_allocation.cpp) |
 | Listener lifetime and channel delivery | [`notifications`](../test/integration/notifications.cpp) |
 
-**Cancellation.** Use a second session with the same role and
+**Cancellation.** For `cancel_handle`, use a second session with the same role and
 `track_activities = on`. Wait for `PgSleep` in `pg_stat_activity` before
 dispatch so cancellation reaches the intended query.
+For `query_attempt`, observe the advisory lock wait in `pg_locks` before
+dispatch. Check reuse both in autocommit and after nonblocking rollback
+of a failed transaction. The runnable example allows the query to win the
+race. Verify the backend PID and final result in either case.
 
 **Ownership.** A rollback attempted from a send logger must leave the insert
 in its original transaction. When the last parent reference belongs to a
@@ -118,7 +123,7 @@ next command and Sync readable.
 regardless of packet boundaries. Fresh `PQsocketPoll()` waits model one-shot
 registration. Platform-specific edge-triggered backends remain untested.
 
-Run `ctest --preset dev -R '^multiplexed' -V` for the [shared polling helper](../example/multiplexed/poll.hpp),
+Run `ctest --preset dev -R '^multiplexed' -V` for the [shared polling helper](../example/poll.hpp),
 example and integration test. Allow four sessions. An observer checks
 `pg_locks` and releases advisory locks only after other queries progress.
 The loop must never invoke synchronous waits on its connections.

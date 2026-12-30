@@ -72,6 +72,13 @@ before starting the program. It overrides `TAOPQ_CONNECTION_STRING` with
 the validated value, even when the caller supplied a standalone setting.
 Keep connection strings out of build files and command lines.
 
+Use [`attempt.hpp`](../example/attempt.hpp) to complete individual attempts
+and [`poll.hpp`](../example/poll.hpp) to drive several sockets on one thread.
+The [cancellation example](../example/cancellation/main.cpp) waits directly
+with `PQsocketPoll()` until execution time runs out. Keep that transition
+separate from cleanup expiry, which ends recovery. After changes to the
+shared poller, run `ctest --preset dev -R '^(multiplexed.*|cancellation|session_reset)$'`.
+
 For examples that require another framework, use a standalone project in
 `integration/<name>/` instead. Give each integration its own CMake project
 and sources, including any wait helpers. The [Boost.Asio](../integration/boost_asio/CMakeLists.txt),

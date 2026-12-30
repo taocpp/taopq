@@ -4,6 +4,8 @@
 
 To stop a pending [`execute_start()` query](Event-Loop.md#running-one-statement), decide whether you can spend time recovering the connection.
 
+[Run the cancellation example](../example/README.md#cancellation-and-recovery) to see a single thread cancel a slow query, roll back and reuse the same session.
+
 [Pending query](#cancelling-a-pending-query) · [Blocking operation](#cancelling-a-blocking-operation) · [Nonblocking dispatch](#nonblocking-cancellation-dispatch) · [Handle lifetime](#handle-ownership-and-lifetime)
 
 ## Choosing a cancellation strategy
@@ -46,7 +48,10 @@ auto cancel = query.make_cancel_handle().cancel_start();
 3. Save each result or exception as it arrives. Either attempt can finish first.
 4. Once both have finished, [recover the connection](#recovering-the-connection) before reusing it.
 
-See [execution and cleanup deadlines](Event-Loop.md#execution-and-cleanup-deadlines) for event-loop pseudocode and a time limit on recovery.
+In the [runnable example](../example/cancellation/main.cpp), `execute_until()` stops waiting after one second and leaves the query pending.
+`cancel_and_drain()` drives both sockets and saves any SQL exception until dispatch finishes.
+`run()` includes rollback in the five-second cleanup budget. If dispatch, draining or rollback fails, it gives up the connection.
+See [execution and cleanup deadlines](Event-Loop.md#execution-and-cleanup-deadlines) to adapt this policy to your event loop.
 
 ### Cancellation outcomes
 
