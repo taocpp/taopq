@@ -19,13 +19,75 @@ std::cout << zone.as< std::string >() << '\n';
 ```
 
 This prints `UTC`. The local setting expires when the [database transaction](https://www.postgresql.org/docs/current/tutorial-transactions.html) ends.
-Use [`rollback()`](#aborting-a-transaction) to discard uncommitted changes. For autocommit, use [`direct()`](#direct-transactions).
+Use [`rollback()`](#aborting-a-transaction) to discard uncommitted changes.
 
-[Start a transaction](#creating-transactions) · [Use a savepoint](#child-transactions) · [Retry a transaction](#retrying-transactions) · [Synopsis](#synopsis)
+[Choose a transaction type](#choosing-a-transaction-type) · [Start a transaction](#creating-transactions) · [Use a savepoint](#child-transactions) · [Retry a transaction](#retrying-transactions) · [Synopsis](#synopsis)
+
+## Choosing a transaction type
+
+Use `execute()` for an independent statement and `transaction()` when several statements must succeed or fail together.
+Within a database transaction, use `subtransaction()` to isolate work you may need to undo independently.
+
+| What you need | What to use | Effect |
+|---|---|---|
+| Run one independent statement | [`connection->execute()`](Connection.md#executing-statements) | Normally commits on success. |
+| Run independent statements on the same session | Repeat [`connection->execute()`](Connection.md#executing-statements) | Each normally commits separately. You can reuse the connection without a persistent handle. |
+| Pass a transaction handle to a helper without starting a database transaction | [`connection->direct()`](#direct-transactions) | Sends no transaction control SQL. |
+| Commit several statements together | [`connection->transaction()`](#creating-transactions) | Run the statements through the returned handle and commit explicitly. |
+| Choose isolation or read-only access | [`connection->transaction(...)`](Connection.md#creating-a-database-transaction) | The settings apply to this database transaction. |
+| Preserve earlier work if a statement fails | [`tr->subtransaction()`](#child-transactions) | Creates a savepoint inside a database transaction. Create it before the statement. |
+| Start a database transaction from a direct handle | [`direct->subtransaction()`](#child-transactions) | Starts a top-level database transaction. |
+| Replay work after an eligible serialization failure or deadlock | [`retry_transaction()`](#retrying-transactions) | The whole operation must be safe to repeat. |
+| Manage transaction boundaries yourself | [Manual transaction SQL](#manual-transaction-handling) | You must keep server state consistent with taoPQ's handles. |
+
+With a pool, [borrow one connection](Connection-Pool.md#borrowing-connections) for work that must share a transaction or session. Separate `pool->execute()` calls can use different sessions.
+[`pool->retry_transaction()`](Connection-Pool.md#retrying-a-transaction) checks out a connection for each attempt, so the session can change between attempts.
+
+### When one statement is enough
+
+To increment a counter, let PostgreSQL update the row and return its new value in one round trip.
+This example assumes a unique `id` and a non-null integer `n`. If no counter matches, `as<int>()` throws [`result_error`](Result.md#expected-rows-and-columns).
+
+```c++
+const auto updated = connection->execute(
+   "UPDATE counters SET n = n + 1 "
+   "WHERE id = $1 RETURNING n", 1 ).as< int >();
+```
+
+A conditional `UPDATE` or `DELETE` can check a condition and change the matching rows in one statement.
+Use [`INSERT ... ON CONFLICT`](Getting-Started.md#ignoring-a-duplicate) for an expected uniqueness conflict and [`RETURNING`](Result.md#reading-a-generated-id) to retrieve changed values.
+Even a single statement may need an explicit transaction for a particular isolation level, transaction-local settings or a shared commit with other work.
+
+### What the handle controls
+
+All three kinds use `tao::pq::transaction`. The parent determines what `subtransaction()` creates.
+
+| Handle | Created by | [`commit()`](#committing-a-transaction) | [`rollback()`](#aborting-a-transaction) |
+|---|---|---|---|
+| Direct | `connection->direct()` | Releases the handle without SQL. | Releases the handle. Earlier autocommitted changes remain. |
+| Database transaction | `connection->transaction()` or a child of a direct handle | Commits the transaction. | Discards the transaction's changes. |
+| Savepoint | A child of a database transaction or savepoint | Releases the savepoint. The parent can still roll back the changes. | Undoes changes since the savepoint and preserves earlier work. |
+
+### Choosing how to wait
+
+The same transaction boundaries apply with synchronous and nonblocking calls.
+
+| Operation | Synchronous | Nonblocking |
+|---|---|---|
+| Execute one statement | [`execute()`](#statement-execution) | [`execute_start()`](Event-Loop.md#running-one-statement) |
+| Create a direct handle | [`direct()`](#direct-transactions) | `direct()` performs no server I/O. |
+| Start a database transaction | [`transaction()`](#creating-transactions) | [`transaction_start()`](#nonblocking-control) |
+| Start a child | [`subtransaction()`](#child-transactions) | [`subtransaction_start()`](#nonblocking-control) |
+| Commit or release | [`commit()`](#committing-a-transaction) | [`commit_start()`](#nonblocking-control) |
+| Roll back | [`rollback()`](#aborting-a-transaction) | [`rollback_start()`](#nonblocking-control) |
+
+[Poll each attempt to completion](#driving-an-attempt). [Cleanup of an unfinished transaction](#transaction-destruction) depends on how you created it.
+`retry_transaction()` is synchronous. In an event loop, the application decides when to replay work and schedules each attempt.
+
+Use a [pipeline](Pipeline.md#transactions-and-synchronization) to reduce round trips, [stream results](#streaming-query-results) to consume rows incrementally or use [COPY](Bulk-Transfer.md#completing-the-transaction) for bulk transfers.
+Pipeline synchronization and COPY completion do not commit an enclosing explicit transaction.
 
 ## Synopsis
-
-Choose a [database transaction](#creating-transactions) for work that must commit together or a [direct transaction](#direct-transactions) for autocommit.
 
 <a id="working-with-a-transaction"></a>
 
@@ -43,8 +105,6 @@ Choose a [database transaction](#creating-transactions) for work that must commi
 | [`rollback()`](#aborting-a-transaction) | Undo pending changes | Can drain unread results |
 | [`retry_transaction()`](#retrying-transactions) | Replay a unit of work | Requires repeatable work |
 | [`pipeline()`](#opening-a-pipeline) | Queue commands | Transfers command access |
-
-For event loops, [`transaction_start()`, `subtransaction_start()`, `commit_start()` and `rollback_start()`](#nonblocking-control) return move-only attempts. Poll each to completion.
 
 <a id="operations-shared-with-pipelines"></a>
 
@@ -459,20 +519,13 @@ After a confirmed commit, the helper returns `void` for a void callable or the [
 A serialization failure or deadlock can cause taoPQ to run the function again, including all reads and decisions that determine what to write.
 Ordinary `execute()`, `transaction()` and `commit()` calls never opt you into retries.
 
-Here `conn` is an idle [connection](Connection.md#creating-a-connection). First check whether one SQL statement can do the work. To increment a counter, let PostgreSQL update the row and return its new value in one round trip.
-This example assumes a unique `id` and a non-null integer `n`. If no counter matches, `as<int>()` throws [`result_error`](Result.md#expected-rows-and-columns).
-
-```c++
-const auto updated = conn->execute(
-   "UPDATE counters SET n = n + 1 "
-   "WHERE id = $1 RETURNING n", 1 ).as< int >();
-```
+Before opting into replay, check whether [one SQL statement](#when-one-statement-is-enough) can do the work.
 
 > [!WARNING]
 > Keep external effects out of the replayable function. Rollback cannot undo an email, a write on another connection, consumption of an input stream or a change to captured C++ state.
 > PostgreSQL sequence increments also survive rollback. Defer external work until the helper returns or make it safe to repeat.
 
-Suppose at least one member must remain on call for each shift. The table `on_call` has primary key `(shift_id, member_id)`.
+Here `conn` is an idle [connection](Connection.md#creating-a-connection). Suppose at least one member must remain on call for each shift. The table `on_call` has primary key `(shift_id, member_id)`.
 For this approach to work, every operation that removes a member must enforce the rule under [serializable isolation](https://www.postgresql.org/docs/17/transaction-iso.html#XACT-SERIALIZABLE).
 Otherwise two members could each see the other on duty and both leave.
 

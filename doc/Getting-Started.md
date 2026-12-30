@@ -101,7 +101,7 @@ tr->execute( insert, "Grace", tao::pq::null )
 ```
 
 `prepare()` registers the statement on this session. The tutorial reuses the returned identifier for all three inserts.
-`transaction()` starts a database transaction. Each assertion checks the number of affected rows before commit.
+`transaction()` starts a [database transaction](Transaction.md#choosing-a-transaction-type) so both inserts commit together. Each assertion checks the number of affected rows before commit.
 `tao::pq::null` sends SQL NULL. An empty string would store a known, empty city name.
 
 ## Recover from an expected error

@@ -41,7 +41,7 @@ If a wait fails after submission, [check the outcome](#interrupted-synchronous-o
 
 A connection has one current transaction at a time. See [transaction ordering](Transaction.md#transaction-ordering) for nested work and [thread safety](#thread-safety) for exclusive use.
 
-Use [`transaction()`](Transaction.md#creating-transactions) to commit several statements together. Execute them through the returned transaction handle.
+[Choose a transaction type](Transaction.md#choosing-a-transaction-type) based on which statements must commit together. Once you start a transaction, execute statements through its handle.
 If `commit()` throws, [check the transaction outcome](Error-Handling.md#transaction-outcomes) before retrying.
 
 ## Synopsis
