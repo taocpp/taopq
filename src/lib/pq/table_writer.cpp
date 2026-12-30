@@ -95,7 +95,7 @@ namespace tao::pq
       check_active();
       if( columns ) {
          if( m_binary ) {
-            throw std::logic_error( "typed COPY writing requires text format" );
+            throw std::logic_error( "cannot insert typed rows into binary COPY, use insert_raw()" );
          }
          if( *columns != m_columns ) {
             throw std::invalid_argument( std::format( "COPY expected {} columns, got {}", m_columns, *columns ) );

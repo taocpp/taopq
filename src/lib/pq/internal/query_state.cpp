@@ -171,7 +171,7 @@ namespace tao::pq::internal
       const auto status = PQresultStatus( result.get() );
       if( !end && ( status == PGRES_COPY_IN || status == PGRES_COPY_OUT || status == PGRES_COPY_BOTH ) ) {
          m_connection->invalidate();
-         throw pq::error( "unexpected COPY during nonblocking result retrieval" );
+         throw pq::error( "unexpected COPY response during nonblocking result retrieval, connection closed" );
       }
       switch( status ) {
          case PGRES_COPY_IN:
@@ -181,7 +181,7 @@ namespace tao::pq::internal
          case PGRES_COPY_OUT:
             std::ignore = m_connection->finish_copy( pq::connection::copy_end::cancel, *end );
             m_pending_result = false;
-            throw pq::error( "unexpected COPY TO statement" );
+            throw pq::error( "unexpected COPY TO STDOUT, use table_reader" );
 
          // A sync marker has no trailing empty result.
          case PGRES_PIPELINE_SYNC:

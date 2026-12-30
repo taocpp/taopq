@@ -57,10 +57,10 @@ namespace tao::pq
 
       switch( PQresultStatus( result.get() ) ) {
          case PGRES_COPY_OUT:
-            throw pq::error( "unexpected COPY TO statement" );
+            throw pq::error( "COPY writer requires COPY FROM STDIN, got COPY TO STDOUT" );
          case PGRES_COMMAND_OK:
          case PGRES_TUPLES_OK:
-            throw pq::error( expected == result_status::copy_in ? "expected COPY FROM statement" : "expected COPY TO statement" );
+            throw pq::error( expected == result_status::copy_in ? "COPY writer requires COPY FROM STDIN" : "COPY reader requires COPY TO STDOUT" );
          case PGRES_EMPTY_QUERY:
             throw pq::error( "unexpected empty query" );
          default:

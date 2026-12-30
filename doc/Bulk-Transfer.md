@@ -402,6 +402,9 @@ void operator=( table_reader&& ) = delete;
 Construct `table_writer(tr, statement, args...)` for COPY FROM STDIN or `table_reader(tr, statement, args...)` for COPY TO STDOUT.
 Both take `tr` by `const std::shared_ptr<transaction>&` and wait for COPY startup. See [COPY and query parameters](#copy-and-query-parameters) before passing statement arguments.
 
+If a synchronous writer receives COPY TO STDOUT, taoPQ requests cancellation and drains the output before reporting the mismatch.
+If a synchronous reader receives COPY FROM STDIN, taoPQ aborts the input and propagates the server error.
+
 The reader and writer are noncopyable and nonmovable. They retain the transaction and own protocol access until completion.
 Destruction can block. For an event loop use [`start()`](Nonblocking-COPY.md).
 After startup, `columns() const noexcept` returns the number of COPY columns as `std::size_t`.
@@ -436,7 +439,8 @@ Omit `ENCODING` so [COPY](https://www.postgresql.org/docs/17/sql-copy.html) uses
 
 taoPQ processes COPY escapes byte by byte. It does not validate UTF-8 or transcode field values.
 For other encodings or formats, use `get_raw_data()` or `insert_raw()` and handle the bytes in your application.
-Both the reader and writer detect binary COPY from PostgreSQL's initial response. That response does not distinguish CSV or custom text options from the default text format.
+Both the reader and writer detect binary COPY from PostgreSQL's initial response. You can continue with the raw API after a typed read or write is rejected.
+The initial response does not distinguish CSV or custom text options from the default text format.
 
 ## Finishing a transfer
 

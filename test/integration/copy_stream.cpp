@@ -20,6 +20,7 @@
 #include <string_view>
 #include <tuple>
 #include <type_traits>
+#include <typeinfo>
 #include <utility>
 
 #include <libpq-fe.h>
@@ -67,6 +68,19 @@ namespace
    static_assert( self_contained_result_type< converted_text > );
    static_assert( internal::valid_attempt< nonblocking_table_reader > );
    static_assert( internal::valid_attempt< nonblocking_table_writer > );
+
+   template< typename Exception = std::logic_error >
+   void expect_copy_error( const std::string_view detail, const auto& operation )
+   {
+      try {
+         (void)operation();
+         TEST_FAILED;
+      }
+      catch( const Exception& e ) {
+         TEST_ASSERT( typeid( e ) == typeid( Exception ) );
+         TEST_ASSERT( std::string_view( e.what() ).contains( detail ) );
+      }
+   }
 
    void inactive( auto& attempt )
    {
@@ -315,11 +329,12 @@ namespace
       const auto tr = complete_attempt( c.transaction_start() );
       const auto child = complete_attempt( tr->subtransaction_start() );
       auto start = table_writer::start( child, in );
-      expect( [ & ] { return start.columns(); } );
-      expect( [ & ] { start.insert( 1, "bad" ); } );
+      expect_copy_error( "COPY startup incomplete, call poll()", [ & ] { return start.columns(); } );
+      expect_copy_error( "COPY startup incomplete, call poll()", [ & ] { start.insert( 1, "bad" ); } );
       expect( [ & ] { return c.try_flush(); } );
       expect( [ & ] { return c.describe_start( in ); } );
       expect( [ & ] { return child->rollback_start(); } );
+      expect_copy_error( "COPY startup incomplete, call poll()", [ & ] { return start.try_commit(); } );
       auto writer = std::move( start );
       inactive( start );
       ready( writer );
@@ -333,11 +348,11 @@ namespace
       writer.insert_raw( std::string( "3\tlast\n" ) );
       TEST_ASSERT( commit( writer ) == 3 && writer.columns() == 2 );
       inactive( writer );
-      expect( [ & ] { writer.insert_raw( "" ); } );
+      expect_copy_error( "COPY transfer already finished", [ & ] { writer.insert_raw( "" ); } );
       TEST_ASSERT( complete_attempt( child->commit_start() ) );
 
       auto reader = table_reader::start( tr, out );
-      expect( [ & ] { return reader.try_get_row(); } );
+      expect_copy_error( "COPY startup incomplete, call poll()", [ & ] { return reader.try_get_row(); } );
       ready( reader );
       TEST_ASSERT( reader.columns() == 2 && !reader.has_row() );
       TEST_ASSERT( next( reader ) );
@@ -474,15 +489,15 @@ namespace
       auto reader = table_reader::start( c.direct(), "COPY (VALUES (7), (42)) TO STDOUT (FORMAT binary)" );
       ready( reader );
       TEST_ASSERT( !reader.parse_row() );
-      expect< std::logic_error >( [ & ] { return reader.try_get_row(); } );
+      expect_copy_error( "binary COPY, use raw reads", [ & ] { return reader.try_get_row(); } );
       std::string bytes;
       for( auto data = raw( reader ); !data.empty(); data = raw( reader ) ) {
-         expect< std::logic_error >( [ & ] { return reader.parse_row(); } );
+         expect_copy_error( "binary COPY, use raw reads", [ & ] { return reader.parse_row(); } );
          bytes += data;
       }
       auto writer = table_writer::start( c.direct(), "COPY nb_bin FROM STDIN (FORMAT binary)" );
       ready( writer );
-      expect( [ & ] { writer.insert( 1 ); } );
+      expect_copy_error( "binary COPY, use insert_raw()", [ & ] { writer.insert( 1 ); } );
       writer.insert_raw( to_binary_view( bytes ) );
       TEST_ASSERT( commit( writer ) == 2 );
       auto check = table_reader::start( c.direct(), "COPY (SELECT sum(n) FROM nb_bin) TO STDOUT" );
@@ -505,7 +520,7 @@ namespace
       auto bad = table_reader::start( direct, "COPY no_such_nb_table TO STDOUT" );
       expect< undefined_table >( [ & ] { ready( bad ); } );
       auto query = table_writer::start( direct, "SELECT $1::integer", 42 );
-      expect< error >( [ & ] { ready( query ); } );
+      expect_copy_error< error >( "COPY writer requires COPY FROM STDIN", [ & ] { ready( query ); } );
       TEST_ASSERT( c.is_idle() );
 
       auto reader = table_reader::start( direct, "COPY (VALUES ('bad'), (E'bad\\trow'), ('42')) TO STDOUT WITH (FORMAT csv)" );
@@ -606,11 +621,11 @@ namespace
       forbid_wait( c );
       if( reader ) {
          auto transfer = table_reader::start( c.direct(), "COPY nb_direction FROM STDIN" );
-         expect< error >( [ & ] { ready( transfer ); } );
+         expect_copy_error< error >( "COPY reader requires COPY TO STDOUT, got COPY FROM STDIN, connection closed", [ & ] { ready( transfer ); } );
       }
       else {
          auto transfer = table_writer::start( c.direct(), "COPY nb_direction TO STDOUT" );
-         expect< error >( [ & ] { ready( transfer ); } );
+         expect_copy_error< error >( "COPY writer requires COPY FROM STDIN, got COPY TO STDOUT, connection closed", [ & ] { ready( transfer ); } );
       }
       TEST_ASSERT( !c.is_open() );
    }
@@ -649,19 +664,21 @@ namespace
          writer.insert( counted_value{ calls } );
       }
       TEST_ASSERT( !writer.poll() && writer.interest().read && writer.interest().write );
-      expect( [ & ] { writer.insert( counted_value{ calls } ); } );
+      expect_copy_error( "COPY insertion pending, call poll()", [ & ] { writer.insert( counted_value{ calls } ); } );
       TEST_ASSERT( calls == ( abort ? 0 : 1 ) );
       auto moved = std::move( writer );
       inactive( writer );
       if( abort ) {
          TEST_ASSERT( !moved.try_abort() );
-         expect( [ & ] { return moved.try_commit(); } );
+         expect_copy_error( "continue with try_abort()", [ & ] { return moved.poll(); } );
+         expect_copy_error( "COPY abort in progress, continue with try_abort()", [ & ] { return moved.try_commit(); } );
          blocker->rollback();
          abort_copy( moved );
       }
       else {
          TEST_ASSERT( !moved.try_commit() );
-         expect( [ & ] { return moved.try_abort(); } );
+         expect_copy_error( "continue with try_commit()", [ & ] { moved.insert( counted_value{ calls } ); } );
+         expect_copy_error( "COPY commit in progress, continue with try_commit()", [ & ] { return moved.try_abort(); } );
          writer = std::move( moved );
          inactive( moved );
          blocker->rollback();
@@ -789,7 +806,8 @@ namespace
       ready( reader );
       TEST_ASSERT( next( reader ) );
       TEST_ASSERT( !reader.try_drain() );
-      expect( [ & ] { return reader.try_get_row(); } );
+      expect_copy_error( "continue with try_drain()", [ & ] { return reader.poll(); } );
+      expect_copy_error( "COPY reader is draining, continue with try_drain()", [ & ] { return reader.try_get_row(); } );
       TEST_ASSERT( reader.interest().read && !reader.interest().write );
       TEST_ASSERT( internal::complete_attempt( handle.cancel_start() ) );
       expect< query_canceled >( [ & ] { drain( reader ); } );
@@ -846,7 +864,7 @@ namespace
       std::string data = "original\n";
       logger->connection.put_copy_data.before = [ & ]( const auto&, std::size_t ) {
          data.assign( 1000, 'x' );
-         expect( [ & ] { writer.insert( "nested" ); } );
+         expect_copy_error( "recursive COPY operation", [ & ] { writer.insert( "nested" ); } );
          expect( [ & ] { return writer.try_abort(); } );
          expect( [ & ] { c.close(); } );
       };
@@ -857,7 +875,7 @@ namespace
       ready( reader );
       bool checked = false;
       logger->connection.get_copy_data.before = [ & ]( const auto& ) {
-         expect( [ & ] { return reader.try_drain(); } );
+         expect_copy_error( "recursive COPY operation", [ & ] { return reader.try_drain(); } );
          checked = true;
       };
       TEST_ASSERT( next( reader ) && checked && reader.row().as< std::string >() == "original" );

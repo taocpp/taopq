@@ -121,10 +121,13 @@ namespace
       check_error< std::logic_error >( "no pending result", [ & ] { std::ignore = connection->direct()->get_result(); } );
       check_error< std::logic_error >( "no pending query", [ & ] { connection->direct()->set_single_row_mode(); } );
       check_error< std::logic_error >( "no pending query", [ & ] { connection->direct()->set_chunk_mode( 2 ); } );
-      check_error( "expected COPY TO statement", [ & ] { tao::pq::table_reader reader( connection->direct(), "SELECT 1" ); } );
-      check_error( "expected COPY FROM statement", [ & ] { tao::pq::table_writer writer( connection->direct(), "SELECT 1" ); } );
+      check_error( "COPY reader requires COPY TO STDOUT", [ & ] { tao::pq::table_reader reader( connection->direct(), "SELECT 1" ); } );
+      check_error( "COPY writer requires COPY FROM STDIN", [ & ] { tao::pq::table_writer writer( connection->direct(), "SELECT 1" ); } );
       check_error( "unexpected empty query", [ & ] { tao::pq::table_writer writer( connection->direct(), "" ); } );
-      check_error( "unexpected COPY TO statement", [ & ] { connection->execute( "COPY (SELECT 1) TO STDOUT" ); } );
+      check_error( "COPY writer requires COPY FROM STDIN, got COPY TO STDOUT", [ & ] { tao::pq::table_writer writer( connection->direct(), "COPY (SELECT 1) TO STDOUT" ); } );
+      connection->execute( "CREATE TEMP TABLE copy_direction (n integer)" );
+      check_error< tao::pq::query_canceled >( {}, [ & ] { tao::pq::table_reader reader( connection->direct(), "COPY copy_direction FROM STDIN" ); } );
+      check_error( "unexpected COPY TO STDOUT, use table_reader", [ & ] { connection->execute( "COPY (SELECT 1) TO STDOUT" ); } );
       TEST_ASSERT( connection->execute( "SELECT 42" ).as< int >() == 42 );
 
       // A server-reported 08000 must remain distinguishable from a local connection failure.

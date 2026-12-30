@@ -774,7 +774,7 @@ For [pipelines](Pipeline.md#pipeline-mode), use `try_get_result()` for both comm
 If an implicit commit fails at synchronization, the marker remains pending. Call `try_get_result()` again.
 
 **COPY requires its own [transfer API](Bulk-Transfer.md).** Encountering a COPY response in `try_get_result()` closes the connection and throws `tao::pq::error`.
-On the blocking path, `get_result()` and `execute()` abort unexpected COPY input or request cancellation of COPY output. After recovering from unexpected COPY output they throw `tao::pq::error`.
+On the blocking path, `get_result()` and `execute()` abort unexpected COPY input or request cancellation of COPY output. After recovering from unexpected COPY output they throw `tao::pq::error` directing you to `table_reader`.
 
 ### Streaming Query Results
 

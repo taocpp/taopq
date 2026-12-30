@@ -7,6 +7,7 @@
 #include <cassert>
 #include <format>
 #include <stdexcept>
+#include <utility>
 
 #include <libpq-fe.h>
 
@@ -79,10 +80,38 @@ namespace tao::pq
             }
          }
 
+         [[noreturn]] void throw_phase_error() const
+         {
+            switch( m_phase ) {
+               case phase::initial:
+               case phase::starting:
+                  throw std::logic_error( "COPY startup incomplete, call poll() until it returns true" );
+               case phase::ready:
+               case phase::reading_end:
+                  if( m_draining ) {
+                     throw std::logic_error( "COPY reader is draining, continue with try_drain()" );
+                  }
+                  if( m_phase == phase::reading_end ) {
+                     throw std::logic_error( "COPY reader is awaiting the final response, repeat the read" );
+                  }
+                  throw std::logic_error( "COPY insertion pending, call poll() until it returns true before inserting again" );
+               case phase::committing:
+                  throw std::logic_error( "COPY commit in progress, continue with try_commit()" );
+               case phase::aborting:
+                  throw std::logic_error( "COPY abort in progress, continue with try_abort()" );
+               case phase::finished:
+                  throw std::logic_error( "COPY transfer already finished" );
+            }
+            std::unreachable();
+         }
+
          void check_active() const
          {
-            if( !m_access.active() || m_access.get().m_dispatching || row.m_busy ) {
-               throw std::logic_error( "inactive or recursive COPY operation" );
+            if( !m_access.active() ) {
+               throw_phase_error();
+            }
+            if( m_access.get().m_dispatching || row.m_busy ) {
+               throw std::logic_error( "recursive COPY operation" );
             }
          }
 
@@ -124,7 +153,13 @@ namespace tao::pq
                      return true;
                   }
                   if( status != PGRES_COMMAND_OK && status != PGRES_FATAL_ERROR && !( starting && ( status == PGRES_EMPTY_QUERY || status == PGRES_TUPLES_OK ) ) ) {
-                     throw pq::error( "unexpected COPY response or direction" );
+                     if( starting && status == PGRES_COPY_IN ) {
+                        throw pq::error( "COPY reader requires COPY TO STDOUT, got COPY FROM STDIN, connection closed" );
+                     }
+                     if( starting && status == PGRES_COPY_OUT ) {
+                        throw pq::error( "COPY writer requires COPY FROM STDIN, got COPY TO STDOUT, connection closed" );
+                     }
+                     throw pq::error( "unexpected COPY response, connection closed" );
                   }
                }
                if( m_result && c.complete_response( m_result, nullptr ) ) {
@@ -153,7 +188,7 @@ namespace tao::pq
                if( status == PGRES_FATAL_ERROR ) {
                   throw_sqlstate( result.get() );
                }
-               throw pq::error( m_reader ? "expected COPY TO statement" : "expected COPY FROM statement" );
+               throw pq::error( m_reader ? "COPY reader requires COPY TO STDOUT" : "COPY writer requires COPY FROM STDIN" );
             }
             row.m_columns = PQnfields( result.get() );
             row.m_binary = PQbinaryTuples( result.get() ) != 0;
@@ -269,7 +304,7 @@ namespace tao::pq
          auto columns() const -> std::size_t
          {
             if( m_phase == phase::starting ) {
-               throw std::logic_error( "COPY not started" );
+               throw_phase_error();
             }
             return row.m_columns;
          }
@@ -281,7 +316,7 @@ namespace tao::pq
                return transfer( [ this ] { return startup(); } );
             }
             if( m_phase != phase::ready || m_draining ) {
-               throw std::logic_error( "COPY already finishing" );
+               throw_phase_error();
             }
             return transfer( [ this ] { return m_reader || resume_write(); } );
          }
@@ -290,7 +325,7 @@ namespace tao::pq
          {
             check_active();
             if( ( m_phase != phase::ready && m_phase != phase::reading_end ) || ( m_draining && !drain ) ) {
-               throw std::logic_error( "COPY reader not ready" );
+               throw_phase_error();
             }
             if( typed ) {
                row.require_text();
@@ -334,11 +369,11 @@ namespace tao::pq
          {
             check_active();
             if( m_phase != phase::ready || m_write || !m_pending.empty() ) {
-               throw std::logic_error( "COPY writer not ready" );
+               throw_phase_error();
             }
             if( columns ) {
                if( row.m_binary ) {
-                  throw std::logic_error( "typed COPY writing requires text format" );
+                  throw std::logic_error( "cannot insert typed rows into binary COPY, use insert_raw()" );
                }
                if( *columns != row.m_columns ) {
                   throw std::invalid_argument( std::format( "COPY expected {} columns, got {}", row.m_columns, *columns ) );
@@ -364,7 +399,7 @@ namespace tao::pq
                }
             }
             if( m_phase != requested ) {
-               throw std::logic_error( "invalid COPY finish operation" );
+               throw_phase_error();
             }
             return transfer( [ this, abort ]() -> std::optional< std::size_t > {
                if( !resume_write() ) {

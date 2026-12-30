@@ -39,7 +39,7 @@ namespace tao::pq::internal
       void require_text() const
       {
          if( m_binary ) {
-            throw std::logic_error( "typed COPY reading requires text format" );
+            throw std::logic_error( "cannot read typed rows from binary COPY, use raw reads" );
          }
       }
 

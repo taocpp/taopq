@@ -417,7 +417,7 @@ namespace
       tao::pq::table_writer writer( c.direct(), "COPY writer_binary FROM STDIN WITH (FORMAT binary)" );
       TEST_ASSERT( writer.columns() == 1 );
       bool converted = false;
-      expect_exception< std::logic_error >( [ & ] { writer.insert( example::conversion_probe{ converted } ); } );
+      expect_exception< std::logic_error >( [ & ] { writer.insert( example::conversion_probe{ converted } ); }, "binary COPY, use insert_raw()" );
       TEST_ASSERT( !converted );
       const auto data = tao::pq::to_binary_view( bytes );
       TEST_ASSERT( data.size() > 12 );

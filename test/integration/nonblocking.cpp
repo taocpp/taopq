@@ -593,7 +593,13 @@ namespace
          forbid_wait( *c );
          const auto tr = c->direct();
          tr->send( input ? "COPY nb_data FROM STDIN" : "COPY nb_data TO STDOUT" );
-         expect< error >( [ & ] { return next( *tr ); } );
+         try {
+            std::ignore = next( *tr );
+            TEST_FAILED;
+         }
+         catch( const error& e ) {
+            TEST_ASSERT( std::string_view( e.what() ).contains( "unexpected COPY response during nonblocking result retrieval, connection closed" ) );
+         }
          TEST_ASSERT( !c->is_open() );
       }
       TEST_ASSERT( pool.empty() );
