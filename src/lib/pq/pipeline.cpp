@@ -116,10 +116,10 @@ namespace tao::pq
       if( !is_open() ) {
          throw pq::connection_error( "cannot exit pipeline mode on a closed connection" );
       }
-      if( !m_pipeline && pipeline_status() == pq::pipeline_status::off && !managed ) {
+      if( !m_pipeline && ( pipeline_status() == pq::pipeline_status::off ) && !managed ) {
          return;
       }
-      if( !m_pipeline || m_pipeline->managed() != managed ) {
+      if( !m_pipeline || ( m_pipeline->managed() != managed ) ) {
          throw std::logic_error( "cannot exit pipeline mode owned by another caller" );
       }
       if( m_pipeline->needs_sync() ) {
@@ -141,7 +141,7 @@ namespace tao::pq
       if( !is_open() ) {
          throw pq::connection_error( "pipeline operation on a closed connection" );
       }
-      if( !m_pipeline || pipeline_status() == pq::pipeline_status::off ) {
+      if( !m_pipeline || ( pipeline_status() == pq::pipeline_status::off ) ) {
          throw std::logic_error( "operation requires pipeline mode" );
       }
    }

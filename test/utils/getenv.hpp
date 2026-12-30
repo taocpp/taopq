@@ -20,7 +20,7 @@ namespace tao::pq::internal
    {
 #ifdef _MSC_VER
       char* value = nullptr;
-      if( _dupenv_s( &value, nullptr, name ) == 0 && value ) {
+      if( ( _dupenv_s( &value, nullptr, name ) == 0 ) && value ) {
          const std::unique_ptr< char, decltype( &std::free ) > owner( value, &std::free );
          return owner.get();
       }

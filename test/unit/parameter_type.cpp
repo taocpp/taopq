@@ -429,13 +429,13 @@ namespace
       using tao::pq::oid;
       using tao::pq::parameter_traits;
       using adapted = parameter_traits< wrapped_metadata >;
-      static_assert( adapted::columns == 2 && adapted::self_contained );
-      static_assert( adapted::format< 0 >() == 1 && adapted::type< 1 >() == oid::int4 );
+      static_assert( ( adapted::columns == 2 ) && adapted::self_contained );
+      static_assert( ( adapted::format< 0 >() == 1 ) && ( adapted::type< 1 >() == oid::int4 ) );
       const wrapped_metadata metadata{ { oid::bytea }, { 1 } };
       const adapted converted( metadata );
       static_assert( noexcept( converted.type< 0 >() ) && !noexcept( converted.format< 1 >() ) );
-      TEST_ASSERT( converted.type< 0 >() == oid::bytea && converted.format< 1 >() == 1 );
-      TEST_ASSERT( converted.value< 0 >() == nullptr && converted.length< 1 >() == 0 );
+      TEST_ASSERT( ( converted.type< 0 >() == oid::bytea ) && ( converted.format< 1 >() == 1 ) );
+      TEST_ASSERT( ( converted.value< 0 >() == nullptr ) && ( converted.length< 1 >() == 0 ) );
 
       using input = std::pair< oid, std::tuple< runtime_type, runtime_format > >;
       using traits = parameter_traits< std::optional< input > >;
@@ -445,10 +445,10 @@ namespace
 
       const traits present( std::optional< input >{ input{ oid::int4, { runtime_type{ oid::bytea }, runtime_format{ 1 } } } } );
       static_assert( noexcept( present.type< 1 >() ) && !noexcept( present.format< 2 >() ) );
-      TEST_ASSERT( present.type< 1 >() == oid::bytea && present.format< 2 >() == 1 );
+      TEST_ASSERT( ( present.type< 1 >() == oid::bytea ) && ( present.format< 2 >() == 1 ) );
       const traits absent( std::nullopt );
-      TEST_ASSERT( absent.type< 1 >() == oid::invalid && absent.format< 2 >() == 0 );
-      TEST_ASSERT( absent.value< 1 >() == nullptr && absent.length< 1 >() == 0 );
+      TEST_ASSERT( ( absent.type< 1 >() == oid::invalid ) && ( absent.format< 2 >() == 0 ) );
+      TEST_ASSERT( ( absent.value< 1 >() == nullptr ) && ( absent.length< 1 >() == 0 ) );
    }
 
    void check_composite_buffers()
@@ -588,9 +588,9 @@ namespace
       const tracked_parameter original{ std::make_shared< int >( 42 ) };
       tao::pq::parameter<> list( original );
       check( [ & ] { list.bind( std::optional< nested >{} ); }, "type" );
-      TEST_ASSERT( list.size() == 1 && original.value.use_count() == 2 );
+      TEST_ASSERT( ( list.size() == 1 ) && ( original.value.use_count() == 2 ) );
       check( [ & ] { list.reset( std::optional< nested >{} ); }, "type" );
-      TEST_ASSERT( list.size() == 1 && original.value.use_count() == 2 );
+      TEST_ASSERT( ( list.size() == 1 ) && ( original.value.use_count() == 2 ) );
       list.bind( 43 );
       TEST_ASSERT( list.size() == 2 );
 
@@ -651,9 +651,9 @@ namespace
                       return std::pair( i, i );
                    } );
       expect_length_error( [ & ] { params.bind_range( pairs ); }, "positions per element: 2, remaining: 4" );
-      TEST_ASSERT( params.size() == 1 && conversions == 0 );
+      TEST_ASSERT( ( params.size() == 1 ) && ( conversions == 0 ) );
       params.bind_range( pairs | std::views::take( 2 ) );
-      TEST_ASSERT( params.size() == 5 && conversions == 2 );
+      TEST_ASSERT( ( params.size() == 5 ) && ( conversions == 2 ) );
       params.bind_range( std::views::empty< int > );
       TEST_ASSERT( params.size() == 5 );
 
@@ -673,7 +673,7 @@ namespace
       params.bind( 1 );
       conversions = 0;
       expect_length_error( [ & ] { params.bind_range( stream ); }, "remaining: 0" );
-      TEST_ASSERT( params.size() == 1 && conversions == 4 );
+      TEST_ASSERT( ( params.size() == 1 ) && ( conversions == 4 ) );
       int next = 0;
       input >> next;
       TEST_ASSERT( next == 7 );
@@ -691,7 +691,7 @@ namespace
                         return tracked;
                      } );
       TEST_THROWS( params.bind_range( failing ) );
-      TEST_ASSERT( params.size() == 3 && tracked.value.use_count() == 1 );
+      TEST_ASSERT( ( params.size() == 3 ) && ( tracked.value.use_count() == 1 ) );
       params.bind_range( std::array{ 4, 5 } );
       TEST_ASSERT( params.size() == 5 );
    }
@@ -719,9 +719,9 @@ auto main() -> int
       const tracked_parameter tracked{ std::make_shared< int >( 42 ) };
       tao::pq::parameter< 5 > list( std::pair( 1, 2 ) );
       TEST_THROWS( list.bind( tracked, std::optional< throwing_metadata >{} ) );
-      TEST_ASSERT( list.size() == 2 && tracked.value.use_count() == 1 );
+      TEST_ASSERT( ( list.size() == 2 ) && ( tracked.value.use_count() == 1 ) );
       list.bind( tracked, list );
-      TEST_ASSERT( list.size() == 5 && tracked.value.use_count() == 2 );
+      TEST_ASSERT( ( list.size() == 5 ) && ( tracked.value.use_count() == 2 ) );
    }
    {
       tao::pq::parameter< 2 > list;
@@ -745,7 +745,7 @@ auto main() -> int
       TEST_THROWS( list.bind( 1 ) );
       tao::pq::parameter< 1 > small( 1 );
       TEST_THROWS( ( small = std::move( list ) ) );
-      TEST_ASSERT( list.size() == list.capacity() && small.size() == 1 );
+      TEST_ASSERT( ( list.size() == list.capacity() ) && ( small.size() == 1 ) );
       list.reset( small, small );
       TEST_ASSERT( list.size() == 2 );
    }
@@ -763,7 +763,7 @@ auto main() -> int
       constexpr auto max_length = static_cast< std::size_t >( std::numeric_limits< int >::max() );
       constexpr auto max_bytes = ( max_length - 2 ) / 2;
       static_assert( checked_bytea_length( 0 ) == 2 );
-      static_assert( checked_bytea_length( max_bytes ) == max_length - 1 );
+      static_assert( checked_bytea_length( max_bytes ) == ( max_length - 1 ) );
       for( const auto size : { max_bytes + 1, std::numeric_limits< std::size_t >::max() } ) {
          expect_length_error( [ & ] { std::ignore = checked_bytea_length( size ); }, std::to_string( size ) + " bytes exceeds the limit of " + std::to_string( max_bytes ) );
       }

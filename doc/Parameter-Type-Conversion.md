@@ -397,7 +397,7 @@ Use [`parameter::bind_range()`](Statement.md#binding-a-range) when each element 
 
 ```c++
 auto even = std::views::iota( 1, 6 )
-   | std::views::filter( []( int n ) { return n % 2 == 0; } );
+   | std::views::filter( []( int n ) { return ( n % 2 ) == 0; } );
 
 const auto ids = tao::pq::as_array( even );
 
@@ -969,8 +969,8 @@ const char* text = encoded.value< 0 >();
 std::string field = "prefix";
 encoded.copy_to< 0 >( field );
 
-if( !text || text != input.text
-    || field != R"(prefix\\N)" ) {
+if( !text || ( text != input.text )
+    || ( field != R"(prefix\\N)" ) ) {
    throw std::runtime_error( "unexpected label encoding" );
 }
 ```

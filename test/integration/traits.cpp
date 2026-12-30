@@ -148,27 +148,27 @@ namespace
       for( const auto& row : result ) {
          {
             const auto v = row.tuple< int, int, int, int >();
-            TEST_ASSERT( std::get< 1 >( v ) == std::get< 0 >( v ) + 1 );
-            TEST_ASSERT( std::get< 2 >( v ) == std::get< 1 >( v ) + 1 );
-            TEST_ASSERT( std::get< 3 >( v ) == std::get< 2 >( v ) + 1 );
+            TEST_ASSERT( std::get< 1 >( v ) == ( std::get< 0 >( v ) + 1 ) );
+            TEST_ASSERT( std::get< 2 >( v ) == ( std::get< 1 >( v ) + 1 ) );
+            TEST_ASSERT( std::get< 3 >( v ) == ( std::get< 2 >( v ) + 1 ) );
          }
          {
             const auto v = row.tuple< std::tuple< int, int >, std::tuple< int, int > >();
-            TEST_ASSERT( std::get< 1 >( std::get< 0 >( v ) ) == std::get< 0 >( std::get< 0 >( v ) ) + 1 );
-            TEST_ASSERT( std::get< 0 >( std::get< 1 >( v ) ) == std::get< 1 >( std::get< 0 >( v ) ) + 1 );
-            TEST_ASSERT( std::get< 1 >( std::get< 1 >( v ) ) == std::get< 0 >( std::get< 1 >( v ) ) + 1 );
+            TEST_ASSERT( std::get< 1 >( std::get< 0 >( v ) ) == ( std::get< 0 >( std::get< 0 >( v ) ) + 1 ) );
+            TEST_ASSERT( std::get< 0 >( std::get< 1 >( v ) ) == ( std::get< 1 >( std::get< 0 >( v ) ) + 1 ) );
+            TEST_ASSERT( std::get< 1 >( std::get< 1 >( v ) ) == ( std::get< 0 >( std::get< 1 >( v ) ) + 1 ) );
          }
          {
             const auto v = row.tuple< int, std::tuple< int, int >, int >();
-            TEST_ASSERT( std::get< 0 >( std::get< 1 >( v ) ) == std::get< 0 >( v ) + 1 );
-            TEST_ASSERT( std::get< 1 >( std::get< 1 >( v ) ) == std::get< 0 >( std::get< 1 >( v ) ) + 1 );
-            TEST_ASSERT( std::get< 2 >( v ) == std::get< 1 >( std::get< 1 >( v ) ) + 1 );
+            TEST_ASSERT( std::get< 0 >( std::get< 1 >( v ) ) == ( std::get< 0 >( v ) + 1 ) );
+            TEST_ASSERT( std::get< 1 >( std::get< 1 >( v ) ) == ( std::get< 0 >( std::get< 1 >( v ) ) + 1 ) );
+            TEST_ASSERT( std::get< 2 >( v ) == ( std::get< 1 >( std::get< 1 >( v ) ) + 1 ) );
          }
          {
             const auto [ a, b, c, d ] = row.tuple< int, int, int, int >();
-            TEST_ASSERT( b == a + 1 );
-            TEST_ASSERT( c == b + 1 );
-            TEST_ASSERT( d == c + 1 );
+            TEST_ASSERT( b == ( a + 1 ) );
+            TEST_ASSERT( c == ( b + 1 ) );
+            TEST_ASSERT( d == ( c + 1 ) );
          }
       }
 

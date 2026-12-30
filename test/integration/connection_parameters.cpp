@@ -72,7 +72,7 @@ namespace
       bool found = false;
       for( auto* option = options.get(); option->keyword; ++option ) {
          if( std::string_view( option->keyword ) == "application_name" ) {
-            TEST_ASSERT( option->val && name == option->val );
+            TEST_ASSERT( option->val && ( name == option->val ) );
             found = true;
          }
       }
@@ -92,12 +92,12 @@ namespace
       config.max_connections = 2;
       const auto pool = connection_pool::create( params, config );
       params.add( "application_name", "changed" );
-      TEST_ASSERT( initialized == 0 && pool->empty() );
+      TEST_ASSERT( ( initialized == 0 ) && pool->empty() );
       TEST_ASSERT( pool->add_connection() );
       params = {};
       const auto first = pool->connection();
       const auto second = pool->connection();
-      TEST_ASSERT( initialized == 2 && validated >= 2 );
+      TEST_ASSERT( ( initialized == 2 ) && ( validated >= 2 ) );
       TEST_ASSERT( first->execute( "SHOW application_name" ).as< std::string >() == expected );
       TEST_ASSERT( second->execute( "SHOW application_name" ).as< std::string >() == expected );
 

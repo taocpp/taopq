@@ -35,7 +35,7 @@ namespace tao::pq
    {
       void check_checkout_deadline( const std::optional< std::chrono::steady_clock::time_point > deadline )
       {
-         if( deadline && std::chrono::steady_clock::now() >= *deadline ) {
+         if( deadline && ( std::chrono::steady_clock::now() >= *deadline ) ) {
             throw timeout_reached( "connection pool checkout deadline expired" );
          }
       }
@@ -137,13 +137,13 @@ namespace tao::pq
         m_options( std::move( options ) ),
         m_poll( internal::poll )
    {
-      if( m_options.reset != session_reset::preserve && m_options.reset != session_reset::discard_all ) {
+      if( ( m_options.reset != session_reset::preserve ) && ( m_options.reset != session_reset::discard_all ) ) {
          throw std::invalid_argument( "invalid pool session reset policy" );
       }
       if( m_options.max_connections == 0 ) {
          throw std::invalid_argument( "max_connections must be positive" );
       }
-      if( m_options.max_connections && m_options.max_idle_connections > m_options.max_connections ) {
+      if( m_options.max_connections && ( m_options.max_idle_connections > m_options.max_connections ) ) {
          throw std::invalid_argument( "max_idle_connections exceeds max_connections" );
       }
    }
@@ -165,12 +165,12 @@ namespace tao::pq
 
    auto connection_pool::idle_space_unlocked() const noexcept -> bool
    {
-      return !m_options.max_idle_connections || m_idle.size() + m_adding < *m_options.max_idle_connections;
+      return !m_options.max_idle_connections || ( ( m_idle.size() + m_adding ) < *m_options.max_idle_connections );
    }
 
    auto connection_pool::capacity_available_unlocked() const noexcept -> bool
    {
-      return !m_options.max_connections || statistics_unlocked().total() < *m_options.max_connections;
+      return !m_options.max_connections || ( statistics_unlocked().total() < *m_options.max_connections );
    }
 
    auto connection_pool::reuse_error( const pq::connection& c, const bool needs_reset ) noexcept -> std::string_view
@@ -185,7 +185,7 @@ namespace tao::pq
          return "libpq nonblocking mode is disabled";
       }
       const auto* encoding = PQparameterStatus( c.underlying_raw_ptr(), "client_encoding" );
-      if( !encoding || std::string_view( encoding ) != "UTF8" ) {
+      if( !encoding || ( std::string_view( encoding ) != "UTF8" ) ) {
          return "client encoding must be UTF8";
       }
       return {};
@@ -478,7 +478,7 @@ namespace tao::pq
       {
          // The direct() handle used for nonblocking DISCARD ALL would count as another owner below.
          reset.query.reset();
-         if( response.status() != result_status::command_ok || response.command_tag() != "DISCARD ALL" ) {
+         if( ( response.status() != result_status::command_ok ) || ( response.command_tag() != "DISCARD ALL" ) ) {
             throw result_error( "unexpected DISCARD ALL response" );
          }
          if( reset.candidate.use_count() != 1 ) {

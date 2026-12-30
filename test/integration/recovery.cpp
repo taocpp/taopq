@@ -42,10 +42,10 @@ namespace
             const auto operation = setup( *c );
             c->set_poll_callback( interrupt );
             expect< interrupted >( operation );
-            TEST_ASSERT( !c->is_open() && c->status() == connection_status::bad );
-            TEST_ASSERT( !c->is_idle() && c->transaction_status() == transaction_status::unknown );
+            TEST_ASSERT( !c->is_open() && ( c->status() == connection_status::bad ) );
+            TEST_ASSERT( !c->is_idle() && ( c->transaction_status() == transaction_status::unknown ) );
          }
-         TEST_ASSERT( pool.empty() && invalidations == 1 );
+         TEST_ASSERT( pool.empty() && ( invalidations == 1 ) );
       };
 
       check( []( connection& c ) { return [ & ] { c.execute( "SELECT 42" ); }; } );
@@ -59,7 +59,7 @@ namespace
       invalidations = 0;
       pool.set_poll_callback( interrupt );
       expect< interrupted >( [ & ] { pool.execute( "SELECT 42" ); } );
-      TEST_ASSERT( pool.empty() && invalidations == 1 );
+      TEST_ASSERT( pool.empty() && ( invalidations == 1 ) );
       pool.reset_poll_callback();
       pool.reset_log_handler();
    }
@@ -72,14 +72,14 @@ namespace
 
    void check_status( connection& c )
    {
-      TEST_ASSERT( c.is_open() && c.status() == connection_status::ok );
-      TEST_ASSERT( c.is_idle() && !c.is_busy() && c.pipeline_status() == pipeline_status::off );
+      TEST_ASSERT( c.is_open() && ( c.status() == connection_status::ok ) );
+      TEST_ASSERT( c.is_idle() && !c.is_busy() && ( c.pipeline_status() == pipeline_status::off ) );
       {
          const auto tr = c.direct();
          TEST_ASSERT( c.is_idle() );
          expect< std::logic_error >( [ & ] { return c.transaction(); } );
          tr->send( "SELECT 42" );
-         TEST_ASSERT( c.is_busy() && c.transaction_status() == transaction_status::active );
+         TEST_ASSERT( c.is_busy() && ( c.transaction_status() == transaction_status::active ) );
          // Buffer the result without retrieving it. Socket readiness alone is insufficient.
          while( c.is_busy() ) {
             const auto status = c.poll_callback()( c.socket(), !c.try_flush(), 5000 );
@@ -98,10 +98,10 @@ namespace
       }
       {
          const auto tr = c.transaction();
-         TEST_ASSERT( !c.is_idle() && !c.is_busy() && c.transaction_status() == transaction_status::in_transaction );
+         TEST_ASSERT( !c.is_idle() && !c.is_busy() && ( c.transaction_status() == transaction_status::in_transaction ) );
          const auto child = tr->subtransaction();
          expect< division_by_zero >( [ & ] { child->execute( "SELECT 1/0" ); } );
-         TEST_ASSERT( c.is_open() && !c.is_idle() && !c.is_busy() && c.transaction_status() == transaction_status::error );
+         TEST_ASSERT( c.is_open() && !c.is_idle() && !c.is_busy() && ( c.transaction_status() == transaction_status::error ) );
          child->rollback();
          TEST_ASSERT( c.transaction_status() == transaction_status::in_transaction );
          TEST_ASSERT( tr->execute( "SELECT 42" ).as< int >() == 42 );
@@ -109,17 +109,17 @@ namespace
       }
       {
          const auto pl = c.pipeline();
-         TEST_ASSERT( c.is_idle() && c.pipeline_status() == pipeline_status::on );
+         TEST_ASSERT( c.is_idle() && ( c.pipeline_status() == pipeline_status::on ) );
          pl->send( "SELECT 1/0" );
          pl->send( "SELECT 42" );
          pl->sync();
          expect< division_by_zero >( [ & ] { return pl->get_result(); } );
-         TEST_ASSERT( c.is_open() && c.pipeline_status() == pipeline_status::aborted );
+         TEST_ASSERT( c.is_open() && ( c.pipeline_status() == pipeline_status::aborted ) );
          TEST_ASSERT( pl->get_result().status() == result_status::pipeline_aborted );
          pl->consume_sync();
          TEST_ASSERT( c.pipeline_status() == pipeline_status::on );
          pl->finish();
-         TEST_ASSERT( c.is_idle() && c.pipeline_status() == pipeline_status::off );
+         TEST_ASSERT( c.is_idle() && ( c.pipeline_status() == pipeline_status::off ) );
       }
    }
 
@@ -155,7 +155,7 @@ namespace
          } );
          const auto id = c.prepare( "independent", "SELECT 42" );
          c.reset_poll_callback();
-         TEST_ASSERT( !tr && c.execute( id ).as< int >() == 42 );
+         TEST_ASSERT( !tr && ( c.execute( id ).as< int >() == 42 ) );
          c.deallocate( id );
       }
       c.execute( "BEGIN" );

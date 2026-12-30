@@ -125,7 +125,7 @@ namespace tao::pq
                   throw pq::error( "missing prepared statement response" );
                }
                const auto status = PQresultStatus( m_result.get() );
-               if( status != PGRES_COMMAND_OK && status != PGRES_FATAL_ERROR ) {
+               if( ( status != PGRES_COMMAND_OK ) && ( status != PGRES_FATAL_ERROR ) ) {
                   throw pq::error( "unexpected prepared statement response" );
                }
             }

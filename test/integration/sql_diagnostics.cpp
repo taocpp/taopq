@@ -269,7 +269,7 @@ namespace
       const auto logger = std::make_shared< tao::pq::log >();
       bool injected = false;
       logger->connection.get_result.result = [ & ]( const auto&, const PGresult* result ) {
-         if( result && PQresultStatus( result ) == PGRES_FATAL_ERROR ) {
+         if( result && ( PQresultStatus( result ) == PGRES_FATAL_ERROR ) ) {
             // Replace the error's terminating null with an unexpected result.
             auto* raw = conn->underlying_raw_ptr();
             TEST_ASSERT( PQgetResult( raw ) == nullptr );

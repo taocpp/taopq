@@ -209,7 +209,7 @@ namespace
       auto snapshot = failure.diagnostics;
       snapshot.column_name.reset();
       snapshot.array_indices.clear();
-      TEST_ASSERT( failure.diagnostics.column_name == "counts" && failure.diagnostics.array_indices.size() == 2 );
+      TEST_ASSERT( ( failure.diagnostics.column_name == "counts" ) && ( failure.diagnostics.array_indices.size() == 2 ) );
 
       using checked_array = std::vector< example::checked >;
       const auto inputs = connection.execute( "SELECT $1 AS delegated, $2 AS custom", "{delegate}", "{custom}" );
@@ -240,15 +240,15 @@ namespace
 
       const auto check_row = []( const auto& row ) {
          const auto first = row.template optional< scalar >( 0 );
-         TEST_ASSERT( first && first->value == 1 );
+         TEST_ASSERT( first && ( first->value == 1 ) );
          const auto both = row.template optional< composite >();
-         TEST_ASSERT( both && both->value == std::pair{ 1, 2 } );
+         TEST_ASSERT( both && ( both->value == std::pair{ 1, 2 } ) );
       };
 
       const auto rows = connection.execute( "SELECT 1, 2" );
       check_row( rows[ 0 ] );
       const auto both = rows.optional< composite >();
-      TEST_ASSERT( both && both->value == std::pair{ 1, 2 } );
+      TEST_ASSERT( both && ( both->value == std::pair{ 1, 2 } ) );
       TEST_ASSERT( !connection.execute( "SELECT 1 WHERE FALSE" ).optional< scalar >() );
       const auto nullable = connection.execute( "SELECT NULL" ).optional< std::optional< scalar > >();
       TEST_ASSERT( nullable && !*nullable );
@@ -263,7 +263,7 @@ namespace
    {
       const auto id = connection.execute( "SELECT 1, 42" )[ 0 ][ 1 ].as< int >();
       const auto name = connection.execute( "SELECT 'Ada' AS name" ).at( 0 ).at( "name" ).as< std::string >();
-      TEST_ASSERT( id == 42 && name == "Ada" );
+      TEST_ASSERT( ( id == 42 ) && ( name == "Ada" ) );
       TEST_ASSERT( connection.execute( "SELECT NULL" )[ 0 ][ 0 ].is_null() );
       TEST_ASSERT( !connection.execute( "SELECT NULL" ).at( 0 ).optional< int >() );
       TEST_ASSERT( connection.execute( "SELECT 'Ada'" )[ 0 ][ 0 ].view() == "Ada" );
@@ -298,7 +298,7 @@ namespace
       TEST_ASSERT( values.vector< int >() == std::vector< int >{ 1, 2, 2 } );
       TEST_ASSERT( values.as_container< std::list< int > >() == std::list< int >{ 1, 2, 2 } );
       const auto descending = values.as_container< std::set< int, std::greater< int > > >();
-      TEST_ASSERT( descending.size() == 2 && *descending.begin() == 2 );
+      TEST_ASSERT( ( descending.size() == 2 ) && ( *descending.begin() == 2 ) );
       TEST_ASSERT( values.as_container< std::multiset< int > >().count( 2 ) == 2 );
       TEST_ASSERT( values.as_container< std::unordered_set< int > >().size() == 2 );
       TEST_ASSERT( values.as_container< std::unordered_multiset< int > >().count( 2 ) == 2 );
@@ -315,7 +315,7 @@ namespace
       TEST_ASSERT( pairs.as_container< std::unordered_multimap< int, int > >().count( 1 ) == 2 );
 
       const auto views = pairs.map< std::string_view, std::string_view >();
-      TEST_ASSERT( views.size() == 2 && views.begin()->first.data() == pairs.get( 0, 0 ) );
+      TEST_ASSERT( ( views.size() == 2 ) && ( views.begin()->first.data() == pairs.get( 0, 0 ) ) );
       TEST_ASSERT( views.at( "1" ).data() == pairs.get( 0, 1 ) );
 
       using rows = std::list< std::tuple< int, int, int, int > >;
@@ -357,7 +357,7 @@ namespace
       returned.expect_columns( 1 );
       returned.expect_rows_affected( 2 );
       check_exception< result_error >( [ & ] { returned.expect_rows( 0 ); } );
-      TEST_ASSERT( returned[ 0 ].as< int >() + returned[ 1 ].as< int >() == 5 );
+      TEST_ASSERT( ( returned[ 0 ].as< int >() + returned[ 1 ].as< int >() ) == 5 );
       tr->execute( "SELECT * FROM assertion_test" ).expect_rows( 0 );
       tr->rollback();
       TEST_ASSERT( connection.execute( "SELECT sum(n) FROM assertion_test" ).as< int >() == 3 );
@@ -405,28 +405,28 @@ namespace
       TEST_ASSERT( inserted.table_column( 0 ) == 3 );
 
       const auto empty = tr->execute( "SELECT name, NULL::text FROM metadata_test WHERE FALSE" );
-      TEST_ASSERT( empty.empty() && empty.command_tag() == "SELECT 0" );
-      TEST_ASSERT( empty.table( 0 ) == table && empty.table_column( 0 ) == 3 );
-      TEST_ASSERT( empty.type( 1 ) == oid::text && empty.type_modifier( 1 ) == -1 );
+      TEST_ASSERT( empty.empty() && ( empty.command_tag() == "SELECT 0" ) );
+      TEST_ASSERT( ( empty.table( 0 ) == table ) && ( empty.table_column( 0 ) == 3 ) );
+      TEST_ASSERT( ( empty.type( 1 ) == oid::text ) && ( empty.type_modifier( 1 ) == -1 ) );
       check_metadata_bounds( empty, 2 );
       check_metadata_bounds( empty, std::numeric_limits< std::size_t >::max() );
 
       const auto rows = tr->execute( "SELECT upper(name), name AS alias, id FROM metadata_test" );
       TEST_ASSERT( rows.command_tag() == "SELECT 1" );
       TEST_ASSERT( rows.type( 0 ) == oid::text );
-      TEST_ASSERT( rows.table( 0 ) == oid::invalid && rows.table_column( 0 ) == 0 );
+      TEST_ASSERT( ( rows.table( 0 ) == oid::invalid ) && ( rows.table_column( 0 ) == 0 ) );
       TEST_ASSERT( rows.table_column( 2 ) == 1 );
       const auto slice = rows[ 0 ].slice( 0, 2 ).slice( 1, 1 );
-      TEST_ASSERT( slice.type( 0 ) == rows.type( 1 ) && slice.type( 0 ) != oid::text );
+      TEST_ASSERT( ( slice.type( 0 ) == rows.type( 1 ) ) && ( slice.type( 0 ) != oid::text ) );
       TEST_ASSERT( slice.type_modifier( 0 ) == 16 );  // varchar(12) includes a four-byte header.
-      TEST_ASSERT( slice.table( 0 ) == table && slice.table_column( 0 ) == 3 );
+      TEST_ASSERT( ( slice.table( 0 ) == table ) && ( slice.table_column( 0 ) == 3 ) );
       check_metadata_bounds( slice, 1 );
       check_metadata_bounds( slice, std::numeric_limits< std::size_t >::max() );
       const auto field = rows[ 0 ].slice( 1, 1 )[ "alias" ];
-      TEST_ASSERT( field.index() == 0 && field.table_column() == 3 );
-      TEST_ASSERT( field.table() == table && field.type() == rows.type( 1 ) );
+      TEST_ASSERT( ( field.index() == 0 ) && ( field.table_column() == 3 ) );
+      TEST_ASSERT( ( field.table() == table ) && ( field.type() == rows.type( 1 ) ) );
       TEST_ASSERT( field.type_modifier() == rows.type_modifier( 1 ) );
-      TEST_ASSERT( field.view() == "Ada" && field.size() == 3 );
+      TEST_ASSERT( ( field.view() == "Ada" ) && ( field.size() == 3 ) );
       TEST_ASSERT( field.view().data() == rows.get( 0, 1 ) );
       TEST_ASSERT( tr->execute( "UPDATE metadata_test SET name = NULL" ).command_tag() == "UPDATE 1" );
       TEST_ASSERT( tr->execute( "DELETE FROM metadata_test" ).command_tag() == "DELETE 1" );
@@ -437,13 +437,13 @@ namespace
    {
       const auto rows = connection.execute( "SELECT '', NULL::text, chr(8364), repeat('x', 65536), decode('00ff', 'hex')" );
       const auto row = rows[ 0 ];
-      TEST_ASSERT( !row[ 0 ].is_null() && row[ 0 ].size() == 0 && row[ 0 ].view().empty() );
-      TEST_ASSERT( row[ 1 ].is_null() && row[ 1 ].size() == 0 && row[ 1 ].type() == tao::pq::oid::text );
+      TEST_ASSERT( !row[ 0 ].is_null() && ( row[ 0 ].size() == 0 ) && row[ 0 ].view().empty() );
+      TEST_ASSERT( row[ 1 ].is_null() && ( row[ 1 ].size() == 0 ) && ( row[ 1 ].type() == tao::pq::oid::text ) );
       check_exception< tao::pq::conversion_error >( [ & ] { return row[ 1 ].view(); } );
-      TEST_ASSERT( row[ 2 ].size() == 3 && row[ 2 ].view() == "\xe2\x82\xac" );
-      TEST_ASSERT( row[ 3 ].size() == 65536 && row[ 3 ].view() == std::string( 65536, 'x' ) );
+      TEST_ASSERT( ( row[ 2 ].size() == 3 ) && ( row[ 2 ].view() == "\xe2\x82\xac" ) );
+      TEST_ASSERT( ( row[ 3 ].size() == 65536 ) && ( row[ 3 ].view() == std::string( 65536, 'x' ) ) );
       TEST_ASSERT( row[ 4 ].type() == tao::pq::oid::bytea );
-      TEST_ASSERT( row[ 4 ].view() == std::string_view( row[ 4 ].get() ) && row[ 4 ].size() > 2 );
+      TEST_ASSERT( ( row[ 4 ].view() == std::string_view( row[ 4 ].get() ) ) && ( row[ 4 ].size() > 2 ) );
       check_exception< std::out_of_range >( [ & ] { return row.slice( 0, 1 )[ 1 ].size(); } );
       check_exception< std::out_of_range >( [ & ] { return row.slice( 0, 1 )[ 1 ].view(); } );
    }
@@ -497,16 +497,16 @@ namespace
          const auto tr = connection->direct();
          tr->send( "SELECT 1/0" );
          check_exception< tao::pq::division_by_zero >( [ & ] { return tr->get_result(); } );
-         TEST_ASSERT( !observed.current && observed.destroyed == 1 );
+         TEST_ASSERT( !observed.current && ( observed.destroyed == 1 ) );
 
          const auto result = tr->execute( "SELECT 42" );
-         TEST_ASSERT( observed.current && result.underlying_raw_ptr() == observed.current );
+         TEST_ASSERT( observed.current && ( result.underlying_raw_ptr() == observed.current ) );
          retained = result;
       }
-      TEST_ASSERT( observed.destroyed == 1 && retained->underlying_raw_ptr() == observed.current );
+      TEST_ASSERT( ( observed.destroyed == 1 ) && ( retained->underlying_raw_ptr() == observed.current ) );
       TEST_ASSERT( retained->as< int >() == 42 );
       retained.reset();
-      TEST_ASSERT( !observed.current && observed.destroyed == 2 );
+      TEST_ASSERT( !observed.current && ( observed.destroyed == 2 ) );
    }
 
    void check_assignment( tao::pq::connection& connection )
@@ -521,30 +521,30 @@ namespace
       const auto typed = source.iter< std::string_view, int >();
       const auto check_source = [ & ] {
          TEST_ASSERT( source.underlying_raw_ptr() == native );
-         TEST_ASSERT( source.size() == 2 && source.columns() == 2 );
-         TEST_ASSERT( row.get< int >( 1 ) == 2 && field.view() == "Grace" && text == "Grace" );
+         TEST_ASSERT( ( source.size() == 2 ) && ( source.columns() == 2 ) );
+         TEST_ASSERT( ( row.get< int >( 1 ) == 2 ) && ( field.view() == "Grace" ) && ( text == "Grace" ) );
          TEST_ASSERT( it->get< int >( 1 ) == 1 );
          TEST_ASSERT( std::get< 0 >( *typed.begin() ) == "Ada" );
       };
 
       const auto copy = source;
       const auto moved = static_cast< result&& >( source );
-      TEST_ASSERT( copy.underlying_raw_ptr() == native && moved.underlying_raw_ptr() == native );
+      TEST_ASSERT( ( copy.underlying_raw_ptr() == native ) && ( moved.underlying_raw_ptr() == native ) );
       check_source();
 
       auto target = connection.execute( "SELECT 42 AS answer" );
       const auto retained = target;
       const auto previous = retained.at( 0 );
       target = source;
-      TEST_ASSERT( target.underlying_raw_ptr() == native && target.size() == 2 && target.columns() == 2 );
-      TEST_ASSERT( previous.as< int >() == 42 && retained.name( 0 ) == "answer" );
+      TEST_ASSERT( ( target.underlying_raw_ptr() == native ) && ( target.size() == 2 ) && ( target.columns() == 2 ) );
+      TEST_ASSERT( ( previous.as< int >() == 42 ) && ( retained.name( 0 ) == "answer" ) );
       check_source();
 
       target = connection.execute( "CREATE TEMP TABLE assignment_test (id integer)" );
-      TEST_ASSERT( target.status() == tao::pq::result_status::command_ok && target.command_tag() == "CREATE TABLE" );
-      TEST_ASSERT( target.empty() && target.columns() == 0 );
+      TEST_ASSERT( ( target.status() == tao::pq::result_status::command_ok ) && ( target.command_tag() == "CREATE TABLE" ) );
+      TEST_ASSERT( target.empty() && ( target.columns() == 0 ) );
       target = static_cast< result&& >( source );
-      TEST_ASSERT( target.underlying_raw_ptr() == native && target.size() == 2 && target.columns() == 2 );
+      TEST_ASSERT( ( target.underlying_raw_ptr() == native ) && ( target.size() == 2 ) && ( target.columns() == 2 ) );
       TEST_ASSERT( target.at( 1 ).get< int >( 1 ) == 2 );
       check_source();
 
@@ -557,17 +557,17 @@ namespace
       const auto id = connection.prepare( "assignment_query", "SELECT $1::integer AS number" );
       auto description = connection.describe( id );
       std::swap( description, target );
-      TEST_ASSERT( target.empty() && target.columns() == 1 && target.name( 0 ) == "number" );
-      TEST_ASSERT( target.parameters() == 1 && target.parameter_type( 0 ) == tao::pq::oid::int4 );
-      TEST_ASSERT( description.underlying_raw_ptr() == native && description.size() == 2 && description.columns() == 2 );
+      TEST_ASSERT( target.empty() && ( target.columns() == 1 ) && ( target.name( 0 ) == "number" ) );
+      TEST_ASSERT( ( target.parameters() == 1 ) && ( target.parameter_type( 0 ) == tao::pq::oid::int4 ) );
+      TEST_ASSERT( ( description.underlying_raw_ptr() == native ) && ( description.size() == 2 ) && ( description.columns() == 2 ) );
       TEST_ASSERT( description.parameters() == 0 );
 
       std::optional< result > slot;
       const std::optional< result > saved = retained;
       slot = saved;
-      TEST_ASSERT( slot && slot->as< int >() == 42 );
+      TEST_ASSERT( slot && ( slot->as< int >() == 42 ) );
       slot = std::optional< result >( description );
-      TEST_ASSERT( slot && slot->underlying_raw_ptr() == native );
+      TEST_ASSERT( slot && ( slot->underlying_raw_ptr() == native ) );
       slot = saved;
       TEST_ASSERT( slot->as< int >() == 42 );
       check_source();
@@ -626,7 +626,7 @@ namespace
       const auto text = numbers.as< std::string_view >();
       const auto views = numbers.vector< std::string_view >();
       TEST_ASSERT( text == "42" );
-      TEST_ASSERT( views.size() == 1 && views.front() == text && views.front().data() == text.data() );
+      TEST_ASSERT( ( views.size() == 1 ) && ( views.front() == text ) && ( views.front().data() == text.data() ) );
       TEST_ASSERT( numbers[ 0 ][ 0 ].as< std::string_view >() == text );
       TEST_ASSERT( connection->execute( "SELECT 42" ).as< std::string >() == "42" );
 

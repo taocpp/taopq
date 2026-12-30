@@ -147,7 +147,7 @@ namespace
       TEST_ASSERT( conn.quote_identifier( "a", "b", "*" ) == R"("a"."b"."*")" );
       TEST_ASSERT( conn.quote_identifier( R"("users")" ) == R"("""users""")" );
       const auto limit = std::string( 61, 'x' ) + "\xc3\xa9";
-      TEST_ASSERT( conn.quote_identifier( limit, limit ) == '"' + limit + "\".\"" + limit + '"' );
+      TEST_ASSERT( conn.quote_identifier( limit, limit ) == ( '"' + limit + "\".\"" + limit + '"' ) );
       TEST_ASSERT( conn.quote_identifier( std::string( 63, '"' ) ) == std::string( 128, '"' ) );
 
       std::string name = "Mixed Case";
@@ -271,7 +271,7 @@ namespace
       buffer[ 0 ] = 'x';
       check_invalid( [ & ] { params.bind( Text{ incomplete } ); } );
       check_invalid( [ & ] { params.reset( Text{ "bad\0text" } ); } );
-      TEST_ASSERT( params.size() == 1 && conn.execute( sql, params ).as< std::string >() == "abc" );
+      TEST_ASSERT( ( params.size() == 1 ) && ( conn.execute( sql, params ).as< std::string >() == "abc" ) );
    }
 
    void check_character_parameters( connection& conn )
@@ -612,7 +612,7 @@ namespace
             TEST_ASSERT( values[ 0 ] == view.data() );
          }
          TEST_ASSERT( values[ 5 ] && values[ 6 ] && !values[ 7 ] );
-         TEST_ASSERT( formats[ 17 ] == 0 && lengths[ 17 ] == 0 );
+         TEST_ASSERT( ( formats[ 17 ] == 0 ) && ( lengths[ 17 ] == 0 ) );
          ++calls;
       };
       logger->connection.send_query.before = [ & ]( const auto&, const char*, int n, const Oid types[], const auto* values, const int* lengths, const int* formats ) {

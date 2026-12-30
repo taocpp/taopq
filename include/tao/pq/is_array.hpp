@@ -124,7 +124,7 @@ namespace tao::pq
       {
          // A non-ASCII byte could split a multibyte UTF-8 character.
          // The unquoted NULL marker must never contain the delimiter.
-         return static_cast< unsigned char >( d ) < 0x80 && d != '\0' && d != '{' && d != '}' && d != '"' && d != '\\' && d != 'N' && d != 'U' && d != 'L';
+         return ( static_cast< unsigned char >( d ) < 0x80 ) && ( d != '\0' ) && ( d != '{' ) && ( d != '}' ) && ( d != '"' ) && ( d != '\\' ) && ( d != 'N' ) && ( d != 'U' ) && ( d != 'L' );
       }
 
       template< typename T >

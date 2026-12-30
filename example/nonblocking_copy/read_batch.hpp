@@ -28,7 +28,7 @@ namespace
          }
          const auto [ id, label ] = reader.row().pair< std::size_t, std::string >();
          ++count;
-         if( id != count || label != "sample " + std::to_string( id ) ) {
+         if( ( id != count ) || ( label != ( "sample " + std::to_string( id ) ) ) ) {
             throw std::runtime_error( "unexpected sample" );
          }
       }

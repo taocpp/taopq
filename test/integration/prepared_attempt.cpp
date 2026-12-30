@@ -55,8 +55,8 @@ namespace
       const auto polled = complete_attempt( c->describe_start( id ) );
       c.reset();
       for( const auto* description : { &blocking, &polled } ) {
-         TEST_ASSERT( description->parameters() == 1 && description->parameter_type( 0 ) == oid::int4 );
-         TEST_ASSERT( description->columns() == 1 && description->name( 0 ) == "answer" );
+         TEST_ASSERT( ( description->parameters() == 1 ) && ( description->parameter_type( 0 ) == oid::int4 ) );
+         TEST_ASSERT( ( description->columns() == 1 ) && ( description->name( 0 ) == "answer" ) );
       }
    }
 
@@ -65,7 +65,7 @@ namespace
       c.execute( "CREATE TEMP TABLE items (id integer)" );
       forbid_wait( c );
       auto start = c.prepare_start( std::string( "lookup" ), std::string( "SELECT $1::integer AS answer" ) );
-      TEST_ASSERT( start.interest().socket == c.socket() && start.interest().read );
+      TEST_ASSERT( ( start.interest().socket == c.socket() ) && start.interest().read );
       auto moved = std::move( start );
       inactive( start );
       const auto id = complete_attempt( moved );
@@ -81,8 +81,8 @@ namespace
       }
       const auto& d = *description;
       inactive( inspect );
-      TEST_ASSERT( d.empty() && d.parameters() == 1 && d.parameter_type( 0 ) == oid::int4 );
-      TEST_ASSERT( d.columns() == 1 && d.name( 0 ) == "answer" && d.type( 0 ) == oid::int4 );
+      TEST_ASSERT( d.empty() && ( d.parameters() == 1 ) && ( d.parameter_type( 0 ) == oid::int4 ) );
+      TEST_ASSERT( ( d.columns() == 1 ) && ( d.name( 0 ) == "answer" ) && ( d.type( 0 ) == oid::int4 ) );
       TEST_ASSERT( complete_attempt( c.describe_start( std::string_view( "lookup_more", 6 ) ) ).columns() == 1 );
       expect< duplicate_prepared_statement >( [ & ] { complete_attempt( c.prepare_start( "lookup", "SELECT 0" ) ); } );
       TEST_ASSERT( c.is_idle() );
@@ -101,7 +101,7 @@ namespace
          TEST_FAILED;
       }
       catch( const syntax_error& e ) {
-         TEST_ASSERT( e.sqlstate == "42601" && e.diagnostics.message_primary.has_value() );
+         TEST_ASSERT( ( e.sqlstate == "42601" ) && e.diagnostics.message_primary.has_value() );
       }
       const auto insert = complete_attempt( c.prepare_start( "lookup", "INSERT INTO items VALUES ($1)" ) );
       TEST_ASSERT( complete_attempt( c.describe_start( insert ) ).columns() == 0 );
@@ -194,7 +194,7 @@ namespace
       TEST_ASSERT( complete_attempt( c.describe_start( id ) ).name( 0 ) == "second" );
       complete_attempt( c.deallocate_start( id ) );
       c.reset_log_handler();
-      TEST_ASSERT( preparations == 2 && descriptions == 2 && closes == 2 );
+      TEST_ASSERT( ( preparations == 2 ) && ( descriptions == 2 ) && ( closes == 2 ) );
       expect< invalid_sql_statement_name >( [ & ] { (void)c.describe( id ); } );
    }
 
@@ -205,7 +205,7 @@ namespace
       const auto* sql = text.c_str() + 7;
       bool checked = false;
       logger->connection.send_prepare.before = [ & ]( const auto&, const char* name, const char* query ) {
-         TEST_ASSERT( std::string_view( name ) == "prefix_SELECT" && std::string_view( query ) == "SELECT" );
+         TEST_ASSERT( ( std::string_view( name ) == "prefix_SELECT" ) && ( std::string_view( query ) == "SELECT" ) );
          // Exclusive access takes precedence over the callback restriction for protocol operations.
          expect_conflict( "connection reserved by a nonblocking prepared statement operation", [ & ] { return c.try_flush(); } );
          expect_conflict( "cannot close the connection during a callback", [ & ] { c.close(); } );
@@ -213,7 +213,7 @@ namespace
       };
       c.set_log_handler( logger );
       auto attempt = c.prepare_start( static_cast< std::string&& >( text ), sql );
-      TEST_ASSERT( checked && text == "prefix_SELECT" );
+      TEST_ASSERT( checked && ( text == "prefix_SELECT" ) );
       // The SQL points into the name, but neither input is needed while polling.
       text.assign( 1024, 'x' );
       auto id = complete_attempt( attempt );
@@ -244,7 +244,7 @@ namespace
       auto missing = pool.connection()->describe_start( "absent" );
       expect< invalid_sql_statement_name >( [ & ] { complete_attempt( missing ); } );
       inactive( missing );
-      TEST_ASSERT( pool.size() == 1 && pool.borrowed() == 0 );
+      TEST_ASSERT( ( pool.size() == 1 ) && ( pool.borrowed() == 0 ) );
       const auto snapshot = complete_attempt( pool.connection()->describe_start( id ) );
       TEST_ASSERT( pool.size() == 1 );
       {
@@ -252,7 +252,7 @@ namespace
          abandoned = pool.connection()->deallocate_start( "other" );
          TEST_ASSERT( pool.borrowed() == 1 );
       }
-      TEST_ASSERT( pool.empty() && pool.borrowed() == 0 );
+      TEST_ASSERT( pool.empty() && ( pool.borrowed() == 0 ) );
       TEST_ASSERT( snapshot.name( 0 ) == "value" );
    }
 
@@ -275,7 +275,7 @@ namespace
          TEST_ASSERT( complete_attempt( attempt ).name() == "p" );
       }
       inactive( attempt );
-      TEST_ASSERT( weak.expired() && !c.is_open() && abandoned == 1 );
+      TEST_ASSERT( weak.expired() && !c.is_open() && ( abandoned == 1 ) );
       c.reset_log_handler();
    }
 
@@ -307,7 +307,7 @@ namespace
       c.set_log_handler( logger );
       const auto id = complete_attempt( attempt );
       c.reset_log_handler();
-      TEST_ASSERT( checked && id.name() == "p" );
+      TEST_ASSERT( checked && ( id.name() == "p" ) );
       inactive( attempt );
       TEST_ASSERT( complete_attempt( c.describe_start( id ) ).columns() == 1 );
    }

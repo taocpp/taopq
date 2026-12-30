@@ -509,7 +509,7 @@ using namespace std::chrono_literals;
 tao::pq::connection_pool_options options;
 options.validate = []( const tao::pq::connection& c ) {
    const auto now = std::chrono::steady_clock::now();
-   return now - c.created_at() < 55min;
+   return ( now - c.created_at() ) < 55min;
 };
 
 const auto pool = tao::pq::connection_pool::create(
@@ -668,7 +668,7 @@ void replenish( tao::pq::connection_pool& pool,
    constexpr std::size_t max_additions = 4;
 
    for( std::size_t i = 0;
-        i < max_additions && pool.size() < target_idle;
+        ( i < max_additions ) && ( pool.size() < target_idle );
         ++i ) {
       if( !pool.add_connection() ) {
          break;

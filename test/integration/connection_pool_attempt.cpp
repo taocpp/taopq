@@ -99,23 +99,23 @@ namespace
       auto c = internal::complete_attempt( second );
       check_inactive( second );
       TEST_ASSERT( events == "CNCNNANRB" );
-      TEST_ASSERT( before <= c->created_at() && c->created_at() <= after );
+      TEST_ASSERT( ( before <= c->created_at() ) && ( c->created_at() <= after ) );
       TEST_ASSERT( PQisnonblocking( c->underlying_raw_ptr() ) == 1 );
       const auto pid = c->backend_pid();
       const std::weak_ptr old = c;
       c.reset();
-      TEST_ASSERT( old.expired() && pool->size() == 1 );
+      TEST_ASSERT( old.expired() && ( pool->size() == 1 ) );
       events.clear();
       {
          auto ready = pool->connection_start();
-         TEST_ASSERT( events == "NB" && pool->borrowed() == 1 );
+         TEST_ASSERT( ( events == "NB" ) && ( pool->borrowed() == 1 ) );
          reject< std::logic_error >( [ & ] { return ready.interest(); } );
       }
-      TEST_ASSERT( events == "NBLN" && pool->size() == 1 );
+      TEST_ASSERT( ( events == "NBLN" ) && ( pool->size() == 1 ) );
       auto ready = pool->connection_start();
       c = ready.poll();
       check_inactive( ready );
-      TEST_ASSERT( c && c->backend_pid() == pid && old.expired() );
+      TEST_ASSERT( c && ( c->backend_pid() == pid ) && old.expired() );
       TEST_ASSERT( c->execute( "SELECT 42" ).as< int >() == 42 );
 
       // Overwriting a ready checkout returns it while creation is still pending.
@@ -125,7 +125,7 @@ namespace
       ready_checkout = pool->connection_start();
       TEST_ASSERT( events == "NBCNLN" );
       const auto counts = pool->statistics();
-      TEST_ASSERT( counts.idle == 1 && counts.creating == 1 && counts.total() == 2 );
+      TEST_ASSERT( ( counts.idle == 1 ) && ( counts.creating == 1 ) && ( counts.total() == 2 ) );
       TEST_ASSERT( internal::complete_attempt( ready_checkout )->backend_pid() != pid );
       check_inactive( ready_checkout );
    }
@@ -140,7 +140,7 @@ namespace
       const auto forbid_wait = []( int, bool, int ) -> poll::status { TEST_FAILED; };
       const auto pool = connection_pool::create( internal::test_parameters( info ), { .initialize = [ & ]( connection& c ) {
                                                     ++initialized;
-                                                    TEST_ASSERT( c.timeout() == 5s && c.log_handler() == logger );
+                                                    TEST_ASSERT( ( c.timeout() == 5s ) && ( c.log_handler() == logger ) );
                                                     TEST_ASSERT( c.poll_callback().target_type() == typeid( forbid_wait ) );
                                                     c.reset_poll_callback();
                                                     c.reset_timeout();
@@ -154,14 +154,14 @@ namespace
       pool->reset_log_handler();
       pool->set_poll_callback( {} );
       auto c = internal::complete_attempt( attempt );
-      TEST_ASSERT( !c->timeout() && c->log_handler() == logger );
+      TEST_ASSERT( !c->timeout() && ( c->log_handler() == logger ) );
       TEST_ASSERT( c->poll_callback().target< poll::callback* >() );
       c.reset();
       auto idle = pool->connection_start();
       c = idle.poll();
       TEST_ASSERT( c && !c->timeout() && !c->log_handler() );
       TEST_ASSERT( c->execute( "SHOW application_name" ).as< std::string >() == "pool_attempt" );
-      TEST_ASSERT( initialized == 1 && borrowed == 1 );
+      TEST_ASSERT( ( initialized == 1 ) && ( borrowed == 1 ) );
    }
 
    void check_validation( const std::string& info )
@@ -194,7 +194,7 @@ namespace
       std::string events;
       const auto logger = std::make_shared< tao::pq::log >();
       logger->connection_pool.create_failed = [ & ]( const auto& p ) {
-         TEST_ASSERT( std::current_exception() && p.statistics().total() == 0 );
+         TEST_ASSERT( std::current_exception() && ( p.statistics().total() == 0 ) );
          events += 'F';
       };
       logger->connection_pool.create_abandoned = []( const auto& ) { TEST_FAILED; };
@@ -233,7 +233,7 @@ namespace
       auto replacement = pool->connection_start();
       TEST_ASSERT( pool->statistics().creating == 1 );
       c = internal::complete_attempt( replacement );
-      TEST_ASSERT( c->backend_pid() != pid && PQisnonblocking( c->underlying_raw_ptr() ) == 1 );
+      TEST_ASSERT( ( c->backend_pid() != pid ) && ( PQisnonblocking( c->underlying_raw_ptr() ) == 1 ) );
    }
 
    void check_errors( const std::string& info )
@@ -257,7 +257,7 @@ namespace
       const auto logger = std::make_shared< tao::pq::log >();
       logger->connection_pool.create_failed = [ & ]( const auto& p ) {
          pool.reset();
-         TEST_ASSERT( !weak.expired() && std::current_exception() && p.statistics().total() == 0 );
+         TEST_ASSERT( !weak.expired() && std::current_exception() && ( p.statistics().total() == 0 ) );
       };
       logger->connection_pool.create_abandoned = []( const auto& ) { TEST_FAILED; };
       pool->set_log_handler( logger );

@@ -162,7 +162,7 @@ int main()
    TEST_ASSERT( tao::pq::to_binary( padded ) == tao::pq::binary{ std::byte{ 'A' }, std::byte{}, std::byte{ 'B' }, std::byte{}, std::byte{} } );
    const auto substring = tao::pq::to_binary_view( std::string_view( padded, 3 ).substr( 1 ) );
    const auto slice = tao::pq::to_binary_view( std::span( padded ).subspan( 1, 2 ) );
-   TEST_ASSERT( substring.data() == slice.data() && substring.size() == 2 );
+   TEST_ASSERT( ( substring.data() == slice.data() ) && ( substring.size() == 2 ) );
    TEST_ASSERT( tao::pq::to_binary( std::string( padded, 3 ) ) == tao::pq::to_binary( padded, 3 ) );
 
    std::array< unsigned char, 3 > data{ 0x41, 0x00, 0xff };
@@ -174,7 +174,7 @@ int main()
    TEST_ASSERT( view[ 1 ] == std::byte{ 0x42 } );
    TEST_ASSERT( copy[ 1 ] == std::byte{ 0 } );
 
-   TEST_ASSERT( tao::pq::to_binary_view( data.data() + 1, 2 ).data() == view.data() + 1 );
+   TEST_ASSERT( tao::pq::to_binary_view( data.data() + 1, 2 ).data() == ( view.data() + 1 ) );
    TEST_ASSERT( tao::pq::to_binary( data.data() + 1, 2 ) == tao::pq::binary{ std::byte{ 0x42 }, std::byte{ 0xff } } );
    TEST_ASSERT( tao::pq::to_binary_view( data.data(), 0 ).empty() );
    TEST_ASSERT( tao::pq::to_binary( data.data(), 0 ).empty() );

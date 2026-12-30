@@ -149,7 +149,7 @@ namespace
    static_assert( !std::ranges::view< pq::result > );
    static_assert( !std::ranges::view< pq::table_reader > );
 
-   static_assert( sizeof( pq::result::const_iterator ) <= 2 * sizeof( void* ) );
+   static_assert( sizeof( pq::result::const_iterator ) <= ( 2 * sizeof( void* ) ) );
    static_assert( sizeof( pq::row::const_iterator ) <= sizeof( pq::field ) );
    static_assert( sizeof( pq::table_row::const_iterator ) <= sizeof( pq::table_field ) );
    static_assert( sizeof( pq::table_reader::const_iterator ) == sizeof( void* ) );
@@ -226,9 +226,9 @@ namespace
 
       const auto rows = c.execute( "VALUES (1, 'Ada'), (2, 'Grace') ORDER BY 1" );
       const auto users = rows.iter< example::user >();
-      TEST_ASSERT( users.size() == 2 && users.front().id == 1 && users.back().name == "Grace" );
+      TEST_ASSERT( ( users.size() == 2 ) && ( users.front().id == 1 ) && ( users.back().name == "Grace" ) );
       const auto pairs = rows.iter< std::pair< int, std::string > >();
-      TEST_ASSERT( pairs[ 1 ].first == 2 && pairs[ 1 ].second == "Grace" );
+      TEST_ASSERT( ( pairs[ 1 ].first == 2 ) && ( pairs[ 1 ].second == "Grace" ) );
       const auto tuples = rows.iter< std::tuple< int, std::string_view > >();
       TEST_ASSERT( std::ranges::equal( tuples, rows.iter< int, std::string_view >() ) );
       std::size_t index = 0;
@@ -241,16 +241,16 @@ namespace
 
       const auto nullable = c.execute( "SELECT 1, 'Ada', NULL::integer" );
       const auto [ id, name, age ] = nullable.iter< int, std::string, std::optional< int > >().front();
-      TEST_ASSERT( id == 1 && name == "Ada" && !age );
+      TEST_ASSERT( ( id == 1 ) && ( name == "Ada" ) && !age );
       const auto [ user, years ] = nullable.iter< example::user, std::optional< int > >().front();
-      TEST_ASSERT( user.name == "Ada" && !years );
+      TEST_ASSERT( ( user.name == "Ada" ) && !years );
       expect< pq::result_error >( [ & ] { return nullable.iter< int, int >(); } );
 
       const auto numbers = c.execute( "SELECT generate_series(1,5)" );
       const auto values = numbers.iter< int >();
       static_assert( std::same_as< std::ranges::range_reference_t< decltype( values ) >, int > );
-      TEST_ASSERT( values[ 2 ] == 3 && values.end() - values.begin() == 5 );
-      auto even = values | std::views::reverse | std::views::filter( []( const int n ) { return n % 2 == 0; } );
+      TEST_ASSERT( ( values[ 2 ] == 3 ) && ( ( values.end() - values.begin() ) == 5 ) );
+      auto even = values | std::views::reverse | std::views::filter( []( const int n ) { return ( n % 2 ) == 0; } );
       TEST_ASSERT( std::ranges::equal( even, std::array{ 4, 2 } ) );
    }
 
@@ -281,15 +281,15 @@ namespace
       const auto values = rows.iter< int, counted >();
       auto it = values.begin();
       ++it;
-      TEST_ASSERT( values.size() == 4 && counted::conversions == 0 );
+      TEST_ASSERT( ( values.size() == 4 ) && ( counted::conversions == 0 ) );
       const auto [ id, item ] = *it;
-      TEST_ASSERT( id == 2 && *item.value == 2 && counted::conversions == 1 );
-      TEST_ASSERT( *std::get< 1 >( *it ).value == 2 && counted::conversions == 2 );
+      TEST_ASSERT( ( id == 2 ) && ( *item.value == 2 ) && ( counted::conversions == 1 ) );
+      TEST_ASSERT( ( *std::get< 1 >( *it ).value == 2 ) && ( counted::conversions == 2 ) );
       ++it;
       expect< std::invalid_argument >( [ & ] { return *it; } );
       TEST_ASSERT( counted::conversions == 3 );
       ++it;
-      TEST_ASSERT( *std::get< 1 >( *it ).value == 4 && counted::conversions == 4 );
+      TEST_ASSERT( ( *std::get< 1 >( *it ).value == 4 ) && ( counted::conversions == 4 ) );
 
       const auto text = c.execute( "VALUES ('1'), ('reject'), ('3')" );
       counted::conversions = 0;
@@ -300,7 +300,7 @@ namespace
       TEST_ASSERT( counted::conversions == 1 );
       const auto numbers = text.iter< int >();
       expect< pq::conversion_error >( [ & ] { return numbers[ 1 ]; } );
-      TEST_ASSERT( numbers[ 2 ] == 3 && text[ 1 ].as< std::string >() == "reject" );
+      TEST_ASSERT( ( numbers[ 2 ] == 3 ) && ( text[ 1 ].as< std::string >() == "reject" ) );
 
       const auto last = numbers | std::views::drop( 2 );
       TEST_ASSERT( last.front() == 3 );
@@ -315,28 +315,28 @@ namespace
          const auto rows = reader.iter< const int, std::string_view >();
          TEST_ASSERT( !reader.has_row() );
          const auto [ id, name ] = *rows.begin();
-         TEST_ASSERT( id == 1 && name == "Ada" && name.data() == reader.row().get( 1 ) );
+         TEST_ASSERT( ( id == 1 ) && ( name == "Ada" ) && ( name.data() == reader.row().get( 1 ) ) );
          check_const_elements( reader.row() );
          // Every begin() reads the next row, even through a different view.
          const auto people = reader.iter< example::user >();
          const auto person = *people.begin();
          TEST_ASSERT( rows.begin() == rows.end() );
-         TEST_ASSERT( person.id == 2 && person.name == "Grace" );
+         TEST_ASSERT( ( person.id == 2 ) && ( person.name == "Grace" ) );
       }
       {
          pq::table_reader reader( c.direct(), "COPY (VALUES ('1'), ('reject'), ('3')) TO STDOUT" );
          example::counted::conversions = 0;
          const auto values = reader.iter< example::counted >();
          auto it = values.begin();
-         TEST_ASSERT( reader.has_row() && example::counted::conversions == 0 );
+         TEST_ASSERT( reader.has_row() && ( example::counted::conversions == 0 ) );
          TEST_ASSERT( *( *it ).value == 1 );
-         TEST_ASSERT( *( *it ).value == 1 && example::counted::conversions == 2 );
+         TEST_ASSERT( ( *( *it ).value == 1 ) && ( example::counted::conversions == 2 ) );
          ++it;
          TEST_ASSERT( example::counted::conversions == 2 );
          expect< std::invalid_argument >( [ & ] { return *it; } );
          TEST_ASSERT( reader.row().as< std::string_view >() == "reject" );
          ++it;
-         TEST_ASSERT( *( *it ).value == 3 && example::counted::conversions == 4 );
+         TEST_ASSERT( ( *( *it ).value == 3 ) && ( example::counted::conversions == 4 ) );
          TEST_ASSERT( ++it == values.end() );
       }
       {
@@ -359,7 +359,7 @@ namespace
       {
          pq::table_reader reader( c.direct(), "COPY (SELECT generate_series(1, 5)) TO STDOUT" );
          const auto squares = pq::as_array( reader.iter< int >()
-                                            | std::views::filter( []( const int n ) { return n % 2 == 0; } )
+                                            | std::views::filter( []( const int n ) { return ( n % 2 ) == 0; } )
                                             | std::views::transform( []( const int n ) { return n * n; } ) );
          TEST_ASSERT( c.execute( "SELECT $1::int[]", squares ).as< std::vector< int > >() == std::vector< int >{ 4, 16 } );
       }
@@ -383,7 +383,7 @@ namespace
          auto none = reader | std::views::take( 0 );
          TEST_ASSERT( !reader.has_row() );
          TEST_ASSERT( none.begin() == none.end() );
-         TEST_ASSERT( reader.has_row() && reader.row().as< int >() == 1 );
+         TEST_ASSERT( reader.has_row() && ( reader.row().as< int >() == 1 ) );
          TEST_ASSERT( reader.vector< int >() == std::vector< int >{ 2, 3, 4 } );
       }
       {
@@ -394,14 +394,14 @@ namespace
             TEST_ASSERT( row.as< int >() == count );
          }
          // The final increment fetched the third row without yielding it.
-         TEST_ASSERT( count == 2 && reader.has_row() );
+         TEST_ASSERT( ( count == 2 ) && reader.has_row() );
          TEST_ASSERT( reader.row().as< int >() == 3 );
          TEST_ASSERT( reader.vector< int >() == std::vector< int >{ 4 } );
       }
       {
          pq::table_reader reader( c.direct(), sql );
-         for( int i = 0; i < 2 && reader.get_row(); ++i ) {
-            TEST_ASSERT( reader.row().as< int >() == i + 1 );
+         for( int i = 0; ( i < 2 ) && reader.get_row(); ++i ) {
+            TEST_ASSERT( reader.row().as< int >() == ( i + 1 ) );
          }
          TEST_ASSERT( reader.vector< int >() == std::vector< int >{ 3, 4 } );
       }
@@ -414,23 +414,23 @@ namespace
       TEST_ASSERT( first == range.begin() );
       TEST_ASSERT( last == range.end() );
       TEST_ASSERT( first < last );
-      TEST_ASSERT( last - first == 3 );
-      TEST_ASSERT( first - last == -3 );
+      TEST_ASSERT( ( last - first ) == 3 );
+      TEST_ASSERT( ( first - last ) == -3 );
       TEST_ASSERT( std::ranges::distance( range ) == 3 );
-      TEST_ASSERT( first + 2 == 2 + first );
-      TEST_ASSERT( last - 1 == first + 2 );
+      TEST_ASSERT( ( first + 2 ) == ( 2 + first ) );
+      TEST_ASSERT( ( last - 1 ) == ( first + 2 ) );
       auto reverse = range.crbegin();
       TEST_ASSERT( reverse == range.rbegin() );
       TEST_ASSERT( range.crend() == range.rend() );
       TEST_ASSERT( reverse.base() == last );
       TEST_ASSERT( range.rend().base() == first );
-      TEST_ASSERT( range.rend() - reverse == 3 );
-      TEST_ASSERT( ( ++reverse ).base() == last - 1 );
-      TEST_ASSERT( reverse + 2 == range.crend() );
+      TEST_ASSERT( ( range.rend() - reverse ) == 3 );
+      TEST_ASSERT( ( ++reverse ).base() == ( last - 1 ) );
+      TEST_ASSERT( ( reverse + 2 ) == range.crend() );
       TEST_ASSERT( range.rbegin() < reverse );
       TEST_ASSERT( reverse < range.rend() );
       TEST_ASSERT( ( --reverse ).base() == last );
-      TEST_ASSERT( ( range.rend() - 1 ).base() == first + 1 );
+      TEST_ASSERT( ( range.rend() - 1 ).base() == ( first + 1 ) );
 
       auto it = last;
       auto copy = first;
@@ -438,8 +438,8 @@ namespace
       std::ranges::swap( it, copy );
       TEST_ASSERT( copy == last );
       TEST_ASSERT( it++ == first );
-      TEST_ASSERT( ++it == last - 1 );
-      TEST_ASSERT( it-- == last - 1 );
+      TEST_ASSERT( ++it == ( last - 1 ) );
+      TEST_ASSERT( it-- == ( last - 1 ) );
       TEST_ASSERT( --it == first );
       it -= -3;
       TEST_ASSERT( it == last );

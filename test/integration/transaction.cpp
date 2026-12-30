@@ -65,7 +65,7 @@ namespace
    void check_connection_ownership( const std::shared_ptr< tao::pq::connection >& c )
    {
       const auto& direct = c->direct()->connection();
-      TEST_ASSERT( direct == c && direct->is_idle() );
+      TEST_ASSERT( ( direct == c ) && direct->is_idle() );
 
       const auto tr = c->transaction();
       check_handle( tr );
@@ -73,15 +73,15 @@ namespace
       const auto child = tr->subtransaction();
       const auto& nested = child->connection();
       child->rollback();
-      TEST_ASSERT( !child->connection() && nested == c );
+      TEST_ASSERT( !child->connection() && ( nested == c ) );
 
       const auto pl = tr->pipeline();
       check_handle( pl );
       const auto& pipelined = pl->connection();
       pl->finish();
-      TEST_ASSERT( !pl->connection() && pipelined == c );
+      TEST_ASSERT( !pl->connection() && ( pipelined == c ) );
       tr->commit();
-      TEST_ASSERT( !tr->connection() && saved == c );
+      TEST_ASSERT( !tr->connection() && ( saved == c ) );
       TEST_ASSERT( saved->execute( "SELECT 42" ).as< int >() == 42 );
    }
 
@@ -216,14 +216,14 @@ namespace
             const auto inner = outer->subtransaction();
             inner->execute( "INSERT INTO tao_transaction_test VALUES ( 42 )" );
             TEST_THROWS( inner->execute( "SELECT 1 / 0" ) );
-            if( i % 2 == 0 ) {
+            if( ( i % 2 ) == 0 ) {
                inner->rollback();
             }
          }
          TEST_ASSERT( commands.size() == 3 );
          TEST_ASSERT( commands[ 0 ] != outer_savepoint );
-         TEST_ASSERT( commands[ 1 ] == "ROLLBACK TO " + commands[ 0 ] );
-         TEST_ASSERT( commands[ 2 ] == "RELEASE " + commands[ 0 ] );
+         TEST_ASSERT( commands[ 1 ] == ( "ROLLBACK TO " + commands[ 0 ] ) );
+         TEST_ASSERT( commands[ 2 ] == ( "RELEASE " + commands[ 0 ] ) );
          TEST_ASSERT( outer->execute( "SELECT * FROM tao_transaction_test" ).empty() );
       }
 
@@ -233,7 +233,7 @@ namespace
       commands.clear();
       parent->subtransaction()->commit();
       TEST_ASSERT( commands.size() == 2 );
-      TEST_ASSERT( commands[ 1 ] == "RELEASE " + commands[ 0 ] );
+      TEST_ASSERT( commands[ 1 ] == ( "RELEASE " + commands[ 0 ] ) );
       connection->reset_log_handler();
 
       // Check the server's state independently of the logged statements.
@@ -278,7 +278,7 @@ namespace
             TEST_ASSERT( !fail_release );
          }
          catch( const std::runtime_error& e ) {
-            TEST_ASSERT( fail_release && std::string_view( e.what() ) == "release poll failed" );
+            TEST_ASSERT( fail_release && ( std::string_view( e.what() ) == "release poll failed" ) );
          }
          TEST_ASSERT( releasing == fail_release );
          TEST_ASSERT( !connection->is_open() );
@@ -358,7 +358,7 @@ namespace
          expect_logic_error( "aborted savepoint", [ & ] { child->commit(); } );
          expect_logic_error( "current savepoint", [ & ] { parent->commit(); } );
          c.reset_log_handler();
-         TEST_ASSERT( child->connection() && c.transaction_status() == tao::pq::transaction_status::error );
+         TEST_ASSERT( child->connection() && ( c.transaction_status() == tao::pq::transaction_status::error ) );
          if( explicit_rollback ) {
             child->rollback();
          }
@@ -490,7 +490,7 @@ namespace
          const auto c = tao::pq::connection::create( info );
          const auto log = std::make_shared< tao::pq::log >();
          bool injected = false;
-         if( failure == fault::missing || failure == fault::tuples ) {
+         if( ( failure == fault::missing ) || ( failure == fault::tuples ) ) {
             log->connection.send_query.result = [ & ]( const auto&, int sent ) {
                TEST_ASSERT( sent == 1 );
                auto* raw = c->underlying_raw_ptr();
@@ -567,7 +567,7 @@ namespace
          tr->send( "SELECT generate_series(1, 5)" );
          set_mode( tr );
          const auto rows = tr->get_result();
-         TEST_ASSERT( rows.size() > 0 && rows.size() < 5 );
+         TEST_ASSERT( ( rows.size() > 0 ) && ( rows.size() < 5 ) );
       };
       {
          const auto tr = connection->transaction();

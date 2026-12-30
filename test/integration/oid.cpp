@@ -62,7 +62,7 @@ namespace
 
       const auto prepared = c.prepare( "lookup_type", "SELECT oid, typarray FROM pg_catalog.pg_type WHERE oid = $1::oid" );
       const auto info = c.execute( prepared, oid::int4 ).as< example::type_info >();
-      TEST_ASSERT( info.id == oid::int4 && info.array_id == oid::int4_array );
+      TEST_ASSERT( ( info.id == oid::int4 ) && ( info.array_id == oid::int4_array ) );
       const auto r = c.execute( "SELECT $1, $2", info );
       TEST_ASSERT( r.pair< oid, oid >() == std::pair{ info.id, info.array_id } );
       TEST_ASSERT( r.iter< oid, oid >().front() == std::tuple{ info.id, info.array_id } );
@@ -70,7 +70,7 @@ namespace
       tao::pq::parameter< 2 > params;
       params.bind( unnamed, maximum );
       const auto dynamic = c.execute( "SELECT $1, $2", params );
-      TEST_ASSERT( dynamic.type( 0 ) == oid::oid && dynamic.type( 1 ) == oid::oid );
+      TEST_ASSERT( ( dynamic.type( 0 ) == oid::oid ) && ( dynamic.type( 1 ) == oid::oid ) );
       TEST_ASSERT( dynamic.tuple< oid, oid >() == std::tuple{ unnamed, maximum } );
 
       using ids = std::vector< std::optional< oid > >;
@@ -104,7 +104,7 @@ namespace
       std::optional< record > value;
       const auto check = [ & ]( const auto& argument ) {
          const auto rows = c.execute( "SELECT $1, $2, $3", argument );
-         TEST_ASSERT( rows.type( 0 ) == oid::oid && rows.type( 1 ) == oid::bytea && rows.type( 2 ) == oid::date );
+         TEST_ASSERT( ( rows.type( 0 ) == oid::oid ) && ( rows.type( 1 ) == oid::bytea ) && ( rows.type( 2 ) == oid::date ) );
          TEST_ASSERT( rows.template as< std::optional< record > >() == value );
       };
       check( value );
@@ -124,7 +124,7 @@ namespace
       TEST_ASSERT( arrays[ 0 ].get< ids >( 2 ) == ids{ std::nullopt } );
       const auto prepared = c.prepare( "wrapped_ids", "SELECT $1::bigint[]" );
       const auto converted = c.execute( prepared, values );
-      TEST_ASSERT( converted.type( 0 ) == oid::int8_array && converted.as< ids >() == values );
+      TEST_ASSERT( ( converted.type( 0 ) == oid::int8_array ) && ( converted.as< ids >() == values ) );
    }
 
    void check_copy( tao::pq::connection& c )

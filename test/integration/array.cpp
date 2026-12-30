@@ -75,7 +75,7 @@ namespace
       const auto rows = c.execute( "SELECT $1, $2, $3, $4::int[]", data, values, pq::as_array( values ), pq::as_array( data ) );
       TEST_ASSERT( rows.type( 0 ) == pq::oid::bytea );
       TEST_ASSERT( rows[ 0 ].get< byte_buffer >( 0 ) == data );
-      TEST_ASSERT( rows.type( 1 ) == pq::oid::bytea_array && rows.type( 2 ) == pq::oid::bytea_array );
+      TEST_ASSERT( ( rows.type( 1 ) == pq::oid::bytea_array ) && ( rows.type( 2 ) == pq::oid::bytea_array ) );
       TEST_ASSERT( rows[ 0 ].get< batch >( 1 ) == values );
       TEST_ASSERT( rows[ 0 ].get< batch >( 2 ) == values );
       TEST_ASSERT( rows[ 0 ].get< std::vector< int > >( 3 ) == std::vector< int >{ 0, 255 } );
@@ -95,7 +95,7 @@ namespace
       using ids = std::vector< int >;
       const auto selected = [] {
          ids values{ 1, 2, 3, 4 };
-         auto even = values | std::views::filter( []( const int n ) { return n % 2 == 0; } );
+         auto even = values | std::views::filter( []( const int n ) { return ( n % 2 ) == 0; } );
          return pq::as_array( even );
       }();
       const auto prepared = c.prepare( "range_array", "SELECT $1::int[]" );
@@ -109,7 +109,7 @@ namespace
       const std::optional< decltype( pq::as_array( std::views::empty< id > ) ) > missing;
       const pq::parameter< 3 > bound( std::tie( empty, nulls ), missing );
       const auto typed = c.execute( "SELECT $1, $2, $3", bound );
-      TEST_ASSERT( typed.type( 0 ) == id::oid_array && typed.type( 1 ) == id::oid_array && typed.type( 2 ) == id::oid_array );
+      TEST_ASSERT( ( typed.type( 0 ) == id::oid_array ) && ( typed.type( 1 ) == id::oid_array ) && ( typed.type( 2 ) == id::oid_array ) );
       TEST_ASSERT( typed[ 0 ].get< std::vector< id > >( 0 ).empty() );
       TEST_ASSERT( typed[ 0 ].get< std::vector< std::optional< id > > >( 1 ) == std::vector< std::optional< id > >( 2 ) );
       TEST_ASSERT( typed.is_null( 0, 2 ) );

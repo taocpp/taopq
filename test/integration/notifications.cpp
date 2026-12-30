@@ -148,18 +148,18 @@ namespace
       log->connection.send_query.before = [ & ]( const auto&, const std::string_view sql, const int count, const Oid* types, const auto* values, const int* lengths, const int* formats ) {
          TEST_ASSERT( sql == "SELECT pg_catalog.pg_notify( $1, $2 )" );
          TEST_ASSERT( count == 2 );
-         TEST_ASSERT( types[ 0 ] == 0 && types[ 1 ] == 0 );
+         TEST_ASSERT( ( types[ 0 ] == 0 ) && ( types[ 1 ] == 0 ) );
          TEST_ASSERT( values[ 0 ] && values[ 1 ] );
          const auto expected = queries == 2 ? payload : std::string_view{};
          if constexpr( TAOPQ_USE_EXPLICIT_TEXT_LENGTHS ) {
-            TEST_ASSERT( formats[ 0 ] == 0x10000 && formats[ 1 ] == 0x10000 );
+            TEST_ASSERT( ( formats[ 0 ] == 0x10000 ) && ( formats[ 1 ] == 0x10000 ) );
             TEST_ASSERT( lengths[ 0 ] == static_cast< int >( channel.size() ) );
             TEST_ASSERT( lengths[ 1 ] == static_cast< int >( expected.size() ) );
          }
          else {
-            TEST_ASSERT( formats[ 0 ] == 0 && formats[ 1 ] == 0 );
-            TEST_ASSERT( lengths[ 0 ] == 0 && lengths[ 1 ] == 0 );
-            TEST_ASSERT( values[ 0 ] == channel && values[ 1 ] == expected );
+            TEST_ASSERT( ( formats[ 0 ] == 0 ) && ( formats[ 1 ] == 0 ) );
+            TEST_ASSERT( ( lengths[ 0 ] == 0 ) && ( lengths[ 1 ] == 0 ) );
+            TEST_ASSERT( ( values[ 0 ] == channel ) && ( values[ 1 ] == expected ) );
          }
          ++queries;
       };
@@ -379,12 +379,12 @@ namespace
       connection->set_notification_handler( name, counting_handler( reject_copy, calls ) );
       TEST_ASSERT( !c.notification_handler() );
       const auto replacement = c.notification_handler( name );
-      TEST_ASSERT( replacement && replacement != channel );
+      TEST_ASSERT( replacement && ( replacement != channel ) );
       const std::weak_ptr< tao::pq::connection > lifetime = connection;
       connection.reset();
       TEST_ASSERT( lifetime.expired() );
       const auto* target = global->target< counting_handler >();
-      TEST_ASSERT( target && target->count == 1 );
+      TEST_ASSERT( target && ( target->count == 1 ) );
       ( *channel )( "after destruction" );
       ( *replacement )( "after destruction" );
       TEST_ASSERT( calls == std::vector< int >{ 1, 1, 2, 3, 1 } );
@@ -513,7 +513,7 @@ namespace
       } );
       c.set_notification_handler( "taopq_recursive", [ & ]( const char* ) { ++delivered; } );
       c.notify( "taopq_recursive" );
-      TEST_ASSERT( logged == 1 && delivered == 1 );
+      TEST_ASSERT( ( logged == 1 ) && ( delivered == 1 ) );
       const auto failure = c.take_notification_exception();
       TEST_ASSERT( failure );
       try {
@@ -530,13 +530,13 @@ namespace
          TEST_FAILED;
       }
       catch( const std::logic_error& ) {
-         TEST_ASSERT( logged == 2 && delivered == 1 );
+         TEST_ASSERT( ( logged == 2 ) && ( delivered == 1 ) );
       }
       TEST_ASSERT( !c.take_notification_exception() );
       c.reset_notification_handler();
       c.read_and_dispatch_notifications();
       c.notify( "taopq_recursive" );
-      TEST_ASSERT( logged == 3 && delivered == 2 );
+      TEST_ASSERT( ( logged == 3 ) && ( delivered == 2 ) );
       c.reset_log_handler();
       c.reset_notification_handler( "taopq_recursive" );
       c.unlisten( "taopq_recursive" );
@@ -704,7 +704,7 @@ namespace
          expect_logic_error( [ & ] { (void)reader.get_raw_data(); } );
          expect_logic_error( [ & ] { reader.cancel(); } );
       } );
-      TEST_ASSERT( reader.has_row() && reader.row().as< int >() == 42 );
+      TEST_ASSERT( reader.has_row() && ( reader.row().as< int >() == 42 ) );
       TEST_ASSERT( !reader.get_row() );
    }
 
@@ -796,7 +796,7 @@ namespace
             TEST_ASSERT( !handler_throws );
          }
          catch( int error ) {
-            TEST_ASSERT( handler_throws && error == 42 );
+            TEST_ASSERT( handler_throws && ( error == 42 ) );
          }
          TEST_ASSERT( !pipeline && !c->is_open() );
       }
@@ -860,7 +860,7 @@ namespace
       } );
       c.set_timeout( 1min );
       c.set_poll_callback( [ & ]( int socket, bool write, int ms ) {
-         TEST_ASSERT( ms > 0 && ms <= 60000 );
+         TEST_ASSERT( ( ms > 0 ) && ( ms <= 60000 ) );
          waited_again = delivered;
          return poll( socket, write, 5000 );
       } );
@@ -949,7 +949,7 @@ namespace
       }
       TEST_ASSERT( !c.take_notification_exception() );
       c.notify( channel, "automatic" );
-      TEST_ASSERT( events.size() == 4 && events.back() == "automatic" );
+      TEST_ASSERT( ( events.size() == 4 ) && ( events.back() == "automatic" ) );
       c.reset_notification_handler( channel );
       c.unlisten( channel );
    }
@@ -970,7 +970,7 @@ namespace
       c->notify( channel );
       c->reset_notification_handler( channel );
       c.reset();
-      TEST_ASSERT( !checkout.expired() && pool.statistics().borrowed == 1 );
+      TEST_ASSERT( !checkout.expired() && ( pool.statistics().borrowed == 1 ) );
       {
          c = checkout.lock();
          TEST_ASSERT( c );
@@ -985,7 +985,7 @@ namespace
             TEST_ASSERT( !e.connection->take_notification_exception() );
          }
       }
-      TEST_ASSERT( checkout.expired() && pool.size() == 1 );
+      TEST_ASSERT( checkout.expired() && ( pool.size() == 1 ) );
 
       // An exception with an owned payload and a weak reference can outlive the checkout.
       struct payload_failure
@@ -1008,7 +1008,7 @@ namespace
          std::rethrow_exception( failure );
       }
       catch( const payload_failure& e ) {
-         TEST_ASSERT( e.payload == "copied" && e.connection.expired() );
+         TEST_ASSERT( ( e.payload == "copied" ) && e.connection.expired() );
       }
    }
 
@@ -1034,7 +1034,7 @@ namespace
          ++calls;
          if( calls == 1 ) {
             TEST_ASSERT( !c && !checkout.expired() );
-            TEST_ASSERT( pool.statistics().borrowed == 1 && !pool.try_borrow() );
+            TEST_ASSERT( ( pool.statistics().borrowed == 1 ) && !pool.try_borrow() );
             throw 42;
          }
       } );
@@ -1055,7 +1055,7 @@ namespace
       receive();
       TEST_ASSERT( checkout.expired() && saved.expired() );
       const auto next = pool.try_borrow();
-      TEST_ASSERT( next && next->execute( "SELECT pg_backend_pid()" ).as< int >() == backend );
+      TEST_ASSERT( next && ( next->execute( "SELECT pg_backend_pid()" ).as< int >() == backend ) );
       TEST_ASSERT( !next->notification_handler() && !next->notification_handler( channel ) );
       TEST_ASSERT( !next->take_notification_exception() );
       ( *snapshot )( "manual" );
@@ -1065,7 +1065,7 @@ namespace
       next->set_notification_handler( channel, []( const char* ) { throw 7; } );
       next->notify( channel );
       const auto failure = next->take_notification_exception();
-      TEST_ASSERT( failure && calls == 2 );
+      TEST_ASSERT( failure && ( calls == 2 ) );
       try {
          std::rethrow_exception( failure );
       }

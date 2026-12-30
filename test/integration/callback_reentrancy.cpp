@@ -189,7 +189,7 @@ namespace
       {
          const auto current = tr;
          current->send( "INSERT INTO callback_test VALUES ($1)", value );
-         TEST_ASSERT( !tr && current->get_result().rows_affected() == 1 );
+         TEST_ASSERT( !tr && ( current->get_result().rows_affected() == 1 ) );
       }
       TEST_ASSERT( c.is_idle() && c.execute( "SELECT * FROM callback_test" ).empty() );
    }
@@ -250,7 +250,7 @@ namespace
       TEST_ASSERT( !weak_parent.expired() );
       child->commit();
       c.reset_log_handler();
-      TEST_ASSERT( !child->connection() && weak_parent.expired() && events == "SRB" );
+      TEST_ASSERT( !child->connection() && weak_parent.expired() && ( events == "SRB" ) );
       TEST_ASSERT( c.execute( "SELECT 42" ).as< int >() == 42 );
    }
 
@@ -302,9 +302,9 @@ namespace
          else {
             pl.reset();
          }
-         TEST_ASSERT( weak.expired() && !c->is_open() && abandoned == 1 );
+         TEST_ASSERT( weak.expired() && !c->is_open() && ( abandoned == 1 ) );
       }
-      TEST_ASSERT( pool.empty() && pool.borrowed() == 0 );
+      TEST_ASSERT( pool.empty() && ( pool.borrowed() == 0 ) );
    }
 
    void run()

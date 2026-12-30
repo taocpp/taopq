@@ -110,10 +110,10 @@ namespace
       const auto view = result_traits< std::string_view >::from( text );
       const auto wrapped = result_traits< std::optional< std::string_view > >::from( text );
       TEST_ASSERT( view.data() == text );
-      TEST_ASSERT( wrapped && wrapped->data() == text );
+      TEST_ASSERT( wrapped && ( wrapped->data() == text ) );
       input.front() = 'J';
       TEST_ASSERT( owned == "Hello" );
-      TEST_ASSERT( view == "Jello" && *wrapped == view );
+      TEST_ASSERT( ( view == "Jello" ) && ( *wrapped == view ) );
    }
 
    void check_oid()
@@ -200,9 +200,9 @@ namespace
 
       TEST_ASSERT( failure< int >( "a\n'b\\c" ) == "cannot convert 'a\\x0a\\'b\\\\c' to int: invalid number" );
       const std::string prefix( 63, 'x' );
-      TEST_ASSERT( failure< int >( ( prefix + 'y' ).c_str() ) == "cannot convert '" + prefix + "y' to int: invalid number" );
+      TEST_ASSERT( failure< int >( ( prefix + 'y' ).c_str() ) == ( "cannot convert '" + prefix + "y' to int: invalid number" ) );
       const auto long_input = prefix + "\xc3\xa4" + std::string( 8192, 'y' );
-      TEST_ASSERT( failure< int >( long_input.c_str() ) == "cannot convert '" + prefix + "'... to int: invalid number" );
+      TEST_ASSERT( failure< int >( long_input.c_str() ) == ( "cannot convert '" + prefix + "'... to int: invalid number" ) );
    }
 }  // namespace
 

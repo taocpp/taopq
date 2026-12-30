@@ -108,8 +108,8 @@ namespace
          TEST_ASSERT( named.name() == "b" );
          TEST_ASSERT( named.as< int >() == 2 );
          const auto retained = result[ 1 ].slice( 1, 3 ).slice( 1, 2 ).at( "d" );
-         TEST_ASSERT( retained.index() == 1 && retained.name() == "d" );
-         TEST_ASSERT( retained.type() == result.type( 3 ) && retained.view() == "4" );
+         TEST_ASSERT( ( retained.index() == 1 ) && ( retained.name() == "d" ) );
+         TEST_ASSERT( ( retained.type() == result.type( 3 ) ) && ( retained.view() == "4" ) );
          const auto slice = result[ 0 ].slice( 1, 2 );
          TEST_ASSERT( slice.at( 0 ).name() == "b" );
          TEST_ASSERT( slice.at( "b" ).as< int >() == 2 );
@@ -122,7 +122,7 @@ namespace
             TEST_FAILED;
          }
          catch( const tao::pq::conversion_error& e ) {
-            TEST_ASSERT( e.diagnostics.row == 0 && e.diagnostics.column == 2 );
+            TEST_ASSERT( ( e.diagnostics.row == 0 ) && ( e.diagnostics.column == 2 ) );
             TEST_ASSERT( e.diagnostics.column_name == "c" );
             TEST_ASSERT( std::string_view( e.what() ).contains( "unexpected NULL value" ) );
          }

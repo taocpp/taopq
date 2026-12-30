@@ -299,8 +299,8 @@ try {
       "INSERT INTO users (email) VALUES ($1)", email );
 }
 catch( const tao::pq::unique_violation& e ) {
-   if( e.diagnostics.table_name == "users" &&
-       e.diagnostics.constraint_name == "users_email_key" ) {
+   if( ( e.diagnostics.table_name == "users" ) &&
+       ( e.diagnostics.constraint_name == "users_email_key" ) ) {
       // e.what() can expose the email address.
       throw duplicate_email();
    }

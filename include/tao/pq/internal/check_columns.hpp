@@ -28,7 +28,7 @@ namespace tao::pq::internal
       if( count == 0 ) {
          throw std::invalid_argument( "slice requires at least one column" );
       }
-      if( offset > columns || count > columns - offset ) {
+      if( ( offset > columns ) || ( count > ( columns - offset ) ) ) {
          throw std::out_of_range( std::format( "slice with offset {} and length {} out of range [0, {})", offset, count, columns ) );
       }
    }

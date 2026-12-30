@@ -80,7 +80,7 @@ namespace tao::pq::internal
       if( const auto& pipeline = m_connection->m_pipeline ) {
          using next_result = pq::connection::pipeline_state::next_result;
          const auto next = pipeline->next();
-         if( next == next_result::command || ( allow_sync && next == next_result::sync_boundary ) ) {
+         if( ( next == next_result::command ) || ( allow_sync && ( next == next_result::sync_boundary ) ) ) {
             return;
          }
       }
@@ -169,7 +169,7 @@ namespace tao::pq::internal
          }
       }
       const auto status = PQresultStatus( result.get() );
-      if( !end && ( status == PGRES_COPY_IN || status == PGRES_COPY_OUT || status == PGRES_COPY_BOTH ) ) {
+      if( !end && ( ( status == PGRES_COPY_IN ) || ( status == PGRES_COPY_OUT ) || ( status == PGRES_COPY_BOTH ) ) ) {
          m_connection->invalidate();
          throw pq::error( "unexpected COPY response during nonblocking result retrieval, connection closed" );
       }
@@ -185,7 +185,7 @@ namespace tao::pq::internal
 
          // A sync marker has no trailing empty result.
          case PGRES_PIPELINE_SYNC:
-            if( !m_connection->m_pipeline || m_connection->m_pipeline->next() != pq::connection::pipeline_state::next_result::sync_boundary ) {
+            if( !m_connection->m_pipeline || ( m_connection->m_pipeline->next() != pq::connection::pipeline_state::next_result::sync_boundary ) ) {
                m_connection->invalidate();
                throw pq::connection_error( "unexpected pipeline synchronization marker" );
             }
@@ -219,7 +219,7 @@ namespace tao::pq::internal
       if( !pipeline->has_sync() ) {
          throw std::logic_error( "no pipeline synchronization marker pending" );
       }
-      if( pipeline->next() != pq::connection::pipeline_state::next_result::sync_boundary || m_connection->m_partial_result ) {
+      if( ( pipeline->next() != pq::connection::pipeline_state::next_result::sync_boundary ) || m_connection->m_partial_result ) {
          throw std::logic_error( "cannot consume synchronization marker with pending command results" );
       }
 

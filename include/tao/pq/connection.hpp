@@ -235,7 +235,7 @@ namespace tao::pq
          constexpr bool pooled = std::is_same_v< Source, connection_pool >;
          auto limit = deadline;
          if constexpr( !pooled ) {
-            if( limit && source->m_deadline && *source->m_deadline < *limit ) {
+            if( limit && source->m_deadline && ( *source->m_deadline < *limit ) ) {
                limit = source->m_deadline;
             }
          }
@@ -264,7 +264,7 @@ namespace tao::pq
                tr->commit();
             };
             const auto retry = [ & ]( const sql_error& e ) {
-               if( !c->cleanup_attempt( tr ) || attempt == max_attempts || ( !pooled && !c->is_open() ) ) {
+               if( !c->cleanup_attempt( tr ) || ( attempt == max_attempts ) || ( !pooled && !c->is_open() ) ) {
                   throw;
                }
                if constexpr( pooled ) {
@@ -329,7 +329,7 @@ namespace tao::pq
 
          [[nodiscard]] auto allows( const pq::transaction_status expected ) const noexcept -> bool
          {
-            return !pipelined && transaction == expected;
+            return !pipelined && ( transaction == expected );
          }
 
          [[nodiscard]] auto description() const noexcept -> std::string_view;
@@ -371,7 +371,7 @@ namespace tao::pq
       {
          if( m_timeout ) {
             const auto relative = internal::timeout_deadline( std::chrono::steady_clock::now(), *m_timeout );
-            if( !m_deadline || relative < *m_deadline ) {
+            if( !m_deadline || ( relative < *m_deadline ) ) {
                return { relative, true, m_deadline };
             }
          }
@@ -858,7 +858,7 @@ namespace tao::pq
 
       void set_deadline( const std::chrono::steady_clock::time_point deadline ) noexcept
       {
-         m_deadline = m_deadline_limit && deadline > *m_deadline_limit ? *m_deadline_limit : deadline;
+         m_deadline = m_deadline_limit && ( deadline > *m_deadline_limit ) ? *m_deadline_limit : deadline;
       }
 
       void reset_deadline() noexcept

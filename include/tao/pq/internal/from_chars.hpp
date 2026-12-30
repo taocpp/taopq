@@ -20,7 +20,7 @@ namespace tao::pq::internal
    {
       T result;
       const auto [ ptr, ec ] = std::from_chars( value.data(), value.data() + value.size(), result );
-      if( ec == std::errc() && ptr == value.data() + value.size() ) {
+      if( ( ec == std::errc() ) && ( ptr == ( value.data() + value.size() ) ) ) {
          return result;
       }
       if constexpr( std::is_unsigned_v< T > ) {

@@ -660,7 +660,7 @@ tao::pq::table_reader reader(
    connection->direct(),
    "COPY (SELECT generate_series(1, 4)) TO STDOUT" );
 
-for( int i = 0; i < 2 && reader.get_row(); ++i ) {
+for( int i = 0; ( i < 2 ) && reader.get_row(); ++i ) {
    std::cout << reader.row().as< int >() << '\n';  // 1, 2
 }
 

@@ -169,7 +169,7 @@ namespace
       const auto missing = slice.at( 0 );
       static_assert( std::is_same_v< decltype( missing.size() ), std::size_t > );
       static_assert( std::is_same_v< decltype( missing.view() ), std::string_view > );
-      TEST_ASSERT( slice.is_null( 0 ) && missing.is_null() && missing == null );
+      TEST_ASSERT( slice.is_null( 0 ) && missing.is_null() && ( missing == null ) );
       TEST_ASSERT( missing.size() == 0 );
       TEST_ASSERT( !slice.template optional< const char* >( 0 ) );
       TEST_ASSERT( !missing.template optional< std::string_view >() );
@@ -201,12 +201,12 @@ namespace
       constexpr std::array< std::string_view, 7 > expected{ "", "NULL", "Hello", "\xc3\xa4", "a\tb", "a\nb", "\\N" };
       for( std::size_t i = 0; i < expected.size(); ++i ) {
          const auto f = slice.at( i + 1 );
-         TEST_ASSERT( !f.is_null() && f.get() != nullptr );
-         TEST_ASSERT( f.size() == expected[ i ].size() && f.view() == expected[ i ] );
+         TEST_ASSERT( !f.is_null() && ( f.get() != nullptr ) );
+         TEST_ASSERT( ( f.size() == expected[ i ].size() ) && ( f.view() == expected[ i ] ) );
          TEST_ASSERT( f.view().data() == slice.get( i + 1 ) );
          TEST_ASSERT( f.template as< const char* >() == f.get() );
          const auto view = f.template optional< std::string_view >();
-         TEST_ASSERT( view == expected[ i ] && view->data() == f.get() );
+         TEST_ASSERT( ( view == expected[ i ] ) && ( view->data() == f.get() ) );
          TEST_ASSERT( f.template optional< std::string >() == expected[ i ] );
       }
       expect< std::out_of_range >( [ & ] { return slice.get( slice.columns() ); } );
@@ -232,7 +232,7 @@ namespace
          table_reader reader( c.direct(), copy );
          TEST_ASSERT( reader.get_row() );
          check_copy_fields( reader );
-         TEST_ASSERT( reader.get_row() && reader.row().get< int >( 0 ) == 2 );
+         TEST_ASSERT( reader.get_row() && ( reader.row().get< int >( 0 ) == 2 ) );
          TEST_ASSERT( !reader.get_row() );
       }
       forbid_wait( c );
@@ -240,7 +240,7 @@ namespace
       ready( reader );
       TEST_ASSERT( next( reader ) );
       check_copy_fields( reader );
-      TEST_ASSERT( next( reader ) && reader.row().get< int >( 0 ) == 2 );
+      TEST_ASSERT( next( reader ) && ( reader.row().get< int >( 0 ) == 2 ) );
       TEST_ASSERT( !next( reader ) );
    }
 
@@ -271,7 +271,7 @@ namespace
       auto reader = table_reader::start( tr, "COPY (SELECT 42) TO STDOUT" );
       expect_copy_error( "connection reserved by a nonblocking COPY transfer", [ & ] { c.consume_input(); } );
       ready( reader );
-      TEST_ASSERT( next( reader ) && reader.row().get< int >( 0 ) == 42 );
+      TEST_ASSERT( next( reader ) && ( reader.row().get< int >( 0 ) == 42 ) );
       TEST_ASSERT( !next( reader ) );
       TEST_ASSERT( c.transaction_status() == transaction_status::in_transaction );
       tr->execute( "ROLLBACK" );
@@ -316,7 +316,7 @@ namespace
       TEST_ASSERT( rows.size() == 2 );
       for( std::size_t i = 0; i < rows.size(); ++i ) {
          const auto [ id, value, missing, tail ] = rows[ i ].tuple< std::size_t, std::string, std::optional< int >, int >();
-         TEST_ASSERT( id == i + 1 && value == "a\tb\nc\\" && !missing && tail == 42 );
+         TEST_ASSERT( ( id == ( i + 1 ) ) && ( value == "a\tb\nc\\" ) && !missing && ( tail == 42 ) );
       }
    }
 
@@ -346,7 +346,7 @@ namespace
       writer.insert( std::tuple( 2, null ) );
       ready( writer );
       writer.insert_raw( std::string( "3\tlast\n" ) );
-      TEST_ASSERT( commit( writer ) == 3 && writer.columns() == 2 );
+      TEST_ASSERT( ( commit( writer ) == 3 ) && ( writer.columns() == 2 ) );
       inactive( writer );
       expect_copy_error( "COPY transfer already finished", [ & ] { writer.insert_raw( "" ); } );
       TEST_ASSERT( complete_attempt( child->commit_start() ) );
@@ -354,22 +354,22 @@ namespace
       auto reader = table_reader::start( tr, out );
       expect_copy_error( "COPY startup incomplete, call poll()", [ & ] { return reader.try_get_row(); } );
       ready( reader );
-      TEST_ASSERT( reader.columns() == 2 && !reader.has_row() );
+      TEST_ASSERT( ( reader.columns() == 2 ) && !reader.has_row() );
       TEST_ASSERT( next( reader ) );
       const auto row = reader.row();
       const auto field = row[ 1 ];
       const auto fields = reader.fields();
       auto moved = std::move( reader );
       inactive( reader );
-      TEST_ASSERT( row.get< int >( 0 ) == 1 && field.view() == "a\tb\nc\\" );
-      TEST_ASSERT( fields.data() == moved.fields().data() && fields[ 1 ] == field.view().data() );
+      TEST_ASSERT( ( row.get< int >( 0 ) == 1 ) && ( field.view() == "a\tb\nc\\" ) );
+      TEST_ASSERT( ( fields.data() == moved.fields().data() ) && ( fields[ 1 ] == field.view().data() ) );
       const auto bytes = raw( moved );
       reader = std::move( moved );
       inactive( moved );
-      TEST_ASSERT( bytes == "2\t\\N\n" && !reader.has_row() );
+      TEST_ASSERT( ( bytes == "2\t\\N\n" ) && !reader.has_row() );
       TEST_ASSERT( reader.parse_row() && reader.parse_row() );
-      TEST_ASSERT( reader.fields().size() == 2 && reader.row().is_null( 1 ) );
-      TEST_ASSERT( next( reader ) && reader.row().slice( 1, 1 ).as< std::string >() == "last" );
+      TEST_ASSERT( ( reader.fields().size() == 2 ) && reader.row().is_null( 1 ) );
+      TEST_ASSERT( next( reader ) && ( reader.row().slice( 1, 1 ).as< std::string >() == "last" ) );
       TEST_ASSERT( !next( reader ) && reader.fields().empty() );
       inactive( reader );
       TEST_ASSERT( complete_attempt( tr->commit_start() ) );
@@ -379,7 +379,7 @@ namespace
       auto zero = table_writer::start( c.direct(), in );
       ready( zero );
       zero.insert_raw( "" );
-      TEST_ASSERT( commit( zero ) == 0 && c.is_idle() );
+      TEST_ASSERT( ( commit( zero ) == 0 ) && c.is_idle() );
    }
 
    void check_batch_deadline( connection& c )
@@ -469,16 +469,16 @@ namespace
                TEST_FAILED;
             }
          }
-         TEST_ASSERT( !fail && chunks == 4096 );
+         TEST_ASSERT( !fail && ( chunks == 4096 ) );
       }
       catch( const division_by_zero& ) {
-         TEST_ASSERT( fail && chunks > 8 );
+         TEST_ASSERT( fail && ( chunks > 8 ) );
       }
       inactive( reader );
       TEST_ASSERT( c.is_idle() );
       auto check = table_reader::start( tr, "COPY (SELECT 42) TO STDOUT" );
       ready( check );
-      TEST_ASSERT( next( check ) && check.row().as< int >() == 42 );
+      TEST_ASSERT( next( check ) && ( check.row().as< int >() == 42 ) );
       TEST_ASSERT( !next( check ) );
    }
 
@@ -502,7 +502,7 @@ namespace
       TEST_ASSERT( commit( writer ) == 2 );
       auto check = table_reader::start( c.direct(), "COPY (SELECT sum(n) FROM nb_bin) TO STDOUT" );
       ready( check );
-      TEST_ASSERT( next( check ) && check.row().as< int >() == 49 );
+      TEST_ASSERT( next( check ) && ( check.row().as< int >() == 49 ) );
       drain( check );
    }
 
@@ -530,7 +530,7 @@ namespace
       TEST_ASSERT( reader.row().as< std::string >() == "bad" );
       expect< result_error >( [ & ] { return next( reader ); } );
       TEST_ASSERT( !reader.has_row() && !reader.parse_row() );
-      TEST_ASSERT( next( reader ) && reader.row().as< int >() == 42 );
+      TEST_ASSERT( next( reader ) && ( reader.row().as< int >() == 42 ) );
       drain( reader );
       auto invalid = table_writer::start( direct, "COPY nb_errors FROM STDIN" );
       ready( invalid );
@@ -568,7 +568,7 @@ namespace
       TEST_ASSERT( !owner.expired() && c.is_open() );
       drain( reader );
       inactive( reader );
-      TEST_ASSERT( owner.expired() && !c.is_open() && abandoned == 1 );
+      TEST_ASSERT( owner.expired() && !c.is_open() && ( abandoned == 1 ) );
       c.reset_log_handler();
    }
 
@@ -582,7 +582,7 @@ namespace
          reader = table_reader::start( pool.connection()->direct(), "COPY (SELECT 2) TO STDOUT" );
          TEST_ASSERT( pool.borrowed() == 1 );
       }
-      TEST_ASSERT( pool.empty() && pool.borrowed() == 0 );
+      TEST_ASSERT( pool.empty() && ( pool.borrowed() == 0 ) );
       {
          auto reader = table_reader::start( pool.connection()->direct(), "COPY (SELECT 1) TO STDOUT" );
          ready( reader );
@@ -595,7 +595,7 @@ namespace
       completed.insert( 1 );
       TEST_ASSERT( commit( completed ) == 1 );
       inactive( completed );
-      TEST_ASSERT( pool.size() == 1 && pool.borrowed() == 0 );
+      TEST_ASSERT( ( pool.size() == 1 ) && ( pool.borrowed() == 0 ) );
 
       const auto c = pool.connection();
       int invalidations = 0;
@@ -608,10 +608,10 @@ namespace
          ready( writer );
          writer.insert( 17 );
          writer = std::move( completed );
-         TEST_ASSERT( !c->is_open() && invalidations == 1 );
+         TEST_ASSERT( !c->is_open() && ( invalidations == 1 ) );
          inactive( writer );
       }
-      TEST_ASSERT( !c->is_open() && invalidations == 1 );
+      TEST_ASSERT( !c->is_open() && ( invalidations == 1 ) );
       c->reset_log_handler();
    }
 
@@ -682,13 +682,13 @@ namespace
          writer = std::move( moved );
          inactive( moved );
          blocker->rollback();
-         TEST_ASSERT( commit( writer ) == 2 && calls == 1 );
+         TEST_ASSERT( ( commit( writer ) == 2 ) && ( calls == 1 ) );
       }
       auto check = table_reader::start( c.direct(), "COPY (SELECT length(value) FROM nb_slow ORDER BY length(value)) TO STDOUT" );
       ready( check );
       if( !abort ) {
-         TEST_ASSERT( next( check ) && check.row().as< int >() == 5 );
-         TEST_ASSERT( next( check ) && check.row().as< int >() == 8 * 1024 * 1024 );
+         TEST_ASSERT( next( check ) && ( check.row().as< int >() == 5 ) );
+         TEST_ASSERT( next( check ) && ( check.row().as< int >() == ( 8 * 1024 * 1024 ) ) );
       }
       TEST_ASSERT( !next( check ) );
    }
@@ -737,7 +737,7 @@ namespace
          automatic_abort
       };
       for( const auto test : { scenario::trigger, scenario::cancellation, scenario::automatic_abort } ) {
-         if( nonblocking && test == scenario::automatic_abort ) {
+         if( nonblocking && ( test == scenario::automatic_abort ) ) {
             continue;
          }
          const bool dispatch = test == scenario::cancellation;
@@ -746,12 +746,12 @@ namespace
          auto handle = c.make_cancel_handle();
          const auto logger = std::make_shared< tao::pq::log >();
          logger->connection.get_result.result = [ &observed, dispatch ]( const auto&, const PGresult* r ) {
-            if( r && PQresultStatus( r ) == PGRES_FATAL_ERROR ) {
+            if( r && ( PQresultStatus( r ) == PGRES_FATAL_ERROR ) ) {
                const auto* state = PQresultErrorField( r, PG_DIAG_SQLSTATE );
-               TEST_ASSERT( state && std::string_view( state ) == "57014" );
+               TEST_ASSERT( state && ( std::string_view( state ) == "57014" ) );
                if( !dispatch ) {
                   const auto* message = PQresultErrorField( r, PG_DIAG_MESSAGE_PRIMARY );
-                  TEST_ASSERT( message && std::string_view( message ) == "independent cancellation" );
+                  TEST_ASSERT( message && ( std::string_view( message ) == "independent cancellation" ) );
                }
                observed = true;
             }
@@ -781,7 +781,7 @@ namespace
             }
          }
          c.reset_log_handler();
-         TEST_ASSERT( observed && c.transaction_status() == transaction_status::error );
+         TEST_ASSERT( observed && ( c.transaction_status() == transaction_status::error ) );
          if( nonblocking ) {
             TEST_ASSERT( complete_attempt( tr->rollback_start() ) );
             c.reset_poll_callback();
@@ -878,7 +878,7 @@ namespace
          expect_copy_error( "recursive COPY operation", [ & ] { return reader.try_drain(); } );
          checked = true;
       };
-      TEST_ASSERT( next( reader ) && checked && reader.row().as< std::string >() == "original" );
+      TEST_ASSERT( next( reader ) && checked && ( reader.row().as< std::string >() == "original" ) );
       TEST_ASSERT( !next( reader ) && c.is_idle() );
       c.reset_log_handler();
    }
@@ -933,7 +933,7 @@ namespace
       TEST_ASSERT( injected && c.is_idle() );
       auto reader = table_reader::start( c.direct(), "COPY nb_tag TO STDOUT" );
       ready( reader );
-      TEST_ASSERT( next( reader ) && reader.row().as< int >() == 42 );
+      TEST_ASSERT( next( reader ) && ( reader.row().as< int >() == 42 ) );
       injected = false;
       c.set_log_handler( logger );
       expect< result_error >( [ & ] { drain( reader ); } );

@@ -107,10 +107,10 @@ namespace tao::pq
    transaction::~transaction()
    {
       if( m_connection ) {
-         if( m_kind == kind::direct && m_pending_result ) {
+         if( ( m_kind == kind::direct ) && m_pending_result ) {
             m_connection->invalidate();
          }
-         else if( m_cleanup != cleanup_policy::detach && m_connection->attempt_rollback() ) {
+         else if( ( m_cleanup != cleanup_policy::detach ) && m_connection->attempt_rollback() ) {
             rollback_in_dtor();
          }
          reset();
@@ -193,7 +193,7 @@ namespace tao::pq
          throw pq::connection_error( "connection closed before starting COPY" );
       }
       const auto state = c->current_command_state();
-      if( !state.allows( transaction_status::in_transaction ) && !( parent->m_kind == kind::direct && state.allows( transaction_status::idle ) ) ) {
+      if( !state.allows( transaction_status::in_transaction ) && !( ( parent->m_kind == kind::direct ) && state.allows( transaction_status::idle ) ) ) {
          throw std::logic_error( std::format( "cannot start COPY because {}", state.description() ) );
       }
       return std::make_shared< transaction >( private_key(), c, kind::copy_guard, parent->shared_from_this(), nullptr );
@@ -280,7 +280,7 @@ namespace tao::pq
 
    void connection::check_retry_deadline( const std::optional< std::chrono::steady_clock::time_point >& deadline, const bool replay )
    {
-      if( deadline && std::chrono::steady_clock::now() >= *deadline ) {
+      if( deadline && ( std::chrono::steady_clock::now() >= *deadline ) ) {
          if( replay ) {
             std::throw_with_nested( timeout_reached( "deadline expired before transaction retry" ) );
          }
@@ -299,13 +299,13 @@ namespace tao::pq
       if( !is_open() ) {
          return false;
       }
-      if( m_current_query != tr.get() || pipeline_status() != pq::pipeline_status::off || is_idle() ) {
+      if( ( m_current_query != tr.get() ) || ( pipeline_status() != pq::pipeline_status::off ) || is_idle() ) {
          // An escaped child or manual transaction control prevents safe rollback.
          invalidate();
          return false;
       }
       // An exception from another connection must not replay a healthy transaction.
-      const bool failed = transaction_status() == pq::transaction_status::error && tr.use_count() == 1;
+      const bool failed = ( transaction_status() == pq::transaction_status::error ) && ( tr.use_count() == 1 );
       tr->rollback();
       return failed;
    }
@@ -313,12 +313,12 @@ namespace tao::pq
    auto internal::is_commit_rejection( const char* severity, const char* state ) noexcept -> bool
    {
       // Only a server ERROR with a usable SQLSTATE can establish rejection.
-      if( !severity || std::string_view( severity ) != "ERROR" || !state ) {
+      if( !severity || ( std::string_view( severity ) != "ERROR" ) || !state ) {
          return false;
       }
       const std::string_view code = state;
       // Connection exceptions (08) and unknown statement completion (40003) cannot confirm rejection.
-      return is_valid_sqlstate( code ) && !code.starts_with( "08" ) && code != "40003";
+      return is_valid_sqlstate( code ) && !code.starts_with( "08" ) && ( code != "40003" );
    }
 
    namespace
@@ -503,7 +503,7 @@ namespace tao::pq
          if( status == transaction_status::active ) {
             throw std::logic_error( "cannot commit with pending results" );
          }
-         if( status == transaction_status::error && m_kind == kind::savepoint ) {
+         if( ( status == transaction_status::error ) && ( m_kind == kind::savepoint ) ) {
             throw std::logic_error( "cannot release an aborted savepoint" );
          }
       }
@@ -598,7 +598,7 @@ namespace tao::pq
    {
       // A nonblocking operation can also release the last owner of a
       // synchronously created parent. Neither case may wait for rollback.
-      if( m_cleanup == cleanup_policy::abandon || m_connection->m_nonblocking_cleanup ) {
+      if( ( m_cleanup == cleanup_policy::abandon ) || m_connection->m_nonblocking_cleanup ) {
          m_connection->invalidate();
          internal::log_dispatch( *m_connection, &log::transaction ).cleanup( *m_connection, &log::transaction_t::abandoned, *this );
          return;
@@ -645,7 +645,7 @@ namespace tao::pq
          void send_finish( const bool commit )
          {
             const auto sql = m_tr->commands( commit );
-            m_commit = commit && m_tr->m_kind == transaction::kind::top_level;
+            m_commit = commit && ( m_tr->m_kind == transaction::kind::top_level );
             m_expected = sql.expected;
             m_release = sql.release;
             send( sql.first );
@@ -719,7 +719,7 @@ namespace tao::pq
                   m_phase = phase::separator;
                   continue;
                }
-               if( result || c.transaction_status() != m_expected ) {
+               if( result || ( c.transaction_status() != m_expected ) ) {
                   throw pq::error( "unexpected end of transaction command response" );
                }
                if( !m_release ) {
@@ -770,7 +770,7 @@ namespace tao::pq
                throw connection_error( "connection closed before transaction command" );
             }
             try {
-               if( !commit && c.effective_transaction_status() == transaction_status::active ) {
+               if( !commit && ( c.effective_transaction_status() == transaction_status::active ) ) {
                   c.m_partial_result.reset();
                   m_phase = phase::drain;
                   m_write = true;

@@ -57,7 +57,7 @@ namespace
       for( const auto* value : expected ) {
          const auto* field = fields[ column++ ];
          if( value ) {
-            TEST_ASSERT( field >= buffer.data() && field < buffer.data() + buffer.size() );
+            TEST_ASSERT( ( field >= buffer.data() ) && ( field < ( buffer.data() + buffer.size() ) ) );
             TEST_ASSERT( std::string_view( field ) == value );
          }
          else {
@@ -91,8 +91,8 @@ namespace
       TEST_ASSERT( fields[ 1 ] == &buffer[ 1 ] );
       TEST_ASSERT( std::string_view( fields[ 1 ] ) == "\n" );
       TEST_ASSERT( std::string_view( fields[ 2 ] ) == "a" );
-      TEST_ASSERT( buffer.front() == '#' && buffer.back() == '#' );
-      TEST_ASSERT( fields.front() == &marker && fields.back() == &marker );
+      TEST_ASSERT( ( buffer.front() == '#' ) && ( buffer.back() == '#' ) );
+      TEST_ASSERT( ( fields.front() == &marker ) && ( fields.back() == &marker ) );
 
       buffer = { '#', 'a', '\t', 'b', '\t', '\n', '#' };
       try {
@@ -100,8 +100,8 @@ namespace
          TEST_FAILED;
       }
       catch( const tao::pq::result_error& ) {
-         TEST_ASSERT( buffer.front() == '#' && buffer.back() == '#' );
-         TEST_ASSERT( fields.front() == &marker && fields.back() == &marker );
+         TEST_ASSERT( ( buffer.front() == '#' ) && ( buffer.back() == '#' ) );
+         TEST_ASSERT( ( fields.front() == &marker ) && ( fields.back() == &marker ) );
       }
    }
 

@@ -75,7 +75,7 @@ namespace
       // Use signed seconds for hh_mm_ss. Unsigned seconds work directly as an interval.
       const duration< unsigned > elapsed( 42 );
       const auto times = conn.execute( "SELECT $1, $2", hh_mm_ss( 42s ), elapsed );
-      TEST_ASSERT( times.type( 0 ) == oid::time && times.type( 1 ) == oid::interval );
+      TEST_ASSERT( ( times.type( 0 ) == oid::time ) && ( times.type( 1 ) == oid::interval ) );
       TEST_ASSERT( times[ 0 ].get< hh_mm_ss< seconds > >( 0 ).to_duration() == 42s );
       TEST_ASSERT( times[ 0 ].get< duration< unsigned > >( 1 ) == elapsed );
 
@@ -111,8 +111,8 @@ namespace
 
       conn.execute( "SET TIME ZONE 'America/New_York'" );
       const instant before = sys_days( 2024y / March / 9 ) + 17h;
-      TEST_ASSERT( conn.execute( "SELECT $1 + $2", before, days( 1 ) ).as< instant >() == before + 23h );
-      TEST_ASSERT( conn.execute( "SELECT $1 + $2", before, 24h ).as< instant >() == before + 24h );
+      TEST_ASSERT( conn.execute( "SELECT $1 + $2", before, days( 1 ) ).as< instant >() == ( before + 23h ) );
+      TEST_ASSERT( conn.execute( "SELECT $1 + $2", before, 24h ).as< instant >() == ( before + 24h ) );
    }
 
    void check_bindings( connection& conn )
@@ -145,7 +145,7 @@ namespace
       table_reader reader( tr, "COPY chrono_copy TO STDOUT" );
       TEST_ASSERT( reader.get_row() );
       const auto [ d, t, l, i, span ] = reader.row().tuple< year_month_day, clock_time, local, instant, days >();
-      TEST_ASSERT( d == date && t.to_duration() == 24h && l == local( -1us ) && i == instant( 42us ) && span == days( 3 ) );
+      TEST_ASSERT( ( d == date ) && ( t.to_duration() == 24h ) && ( l == local( -1us ) ) && ( i == instant( 42us ) ) && ( span == days( 3 ) ) );
       TEST_ASSERT( !reader.get_row() );
       tr->commit();
    }

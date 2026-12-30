@@ -694,7 +694,7 @@ namespace
       };
       const auto mode = std::ios_base::in | std::ios_base::out | std::ios_base::binary;
       hooks.open.before = [ & ]( auto& c, oid id, auto flags ) {
-         TEST_ASSERT( id == created && flags == mode );
+         TEST_ASSERT( ( id == created ) && ( flags == mode ) );
          record( c, "open" );
       };
       hooks.open.result = [ & ]( auto& c, int fd ) {
@@ -709,17 +709,17 @@ namespace
          };
       };
       hooks.write.before = [ & ]( auto& c, int fd, std::size_t bytes ) {
-         TEST_ASSERT( fd == descriptor && bytes == 5 );
+         TEST_ASSERT( ( fd == descriptor ) && ( bytes == 5 ) );
          record( c, "write" );
       };
       hooks.write.result = expect_result( "written", 5 );
       hooks.resize.before = [ & ]( auto& c, int fd, std::int64_t size ) {
-         TEST_ASSERT( fd == descriptor && size == 3 );
+         TEST_ASSERT( ( fd == descriptor ) && ( size == 3 ) );
          record( c, "resize" );
       };
       hooks.resize.result = expect_result( "resized", 0 );
       hooks.seek.before = [ & ]( auto& c, int fd, std::int64_t offset, auto whence ) {
-         TEST_ASSERT( fd == descriptor && offset == -2 && whence == std::ios_base::end );
+         TEST_ASSERT( ( fd == descriptor ) && ( offset == -2 ) && ( whence == std::ios_base::end ) );
          record( c, "seek" );
       };
       hooks.seek.result = expect_result( "position", 1 );
@@ -729,7 +729,7 @@ namespace
       };
       hooks.tell.result = expect_result( "position", 1 );
       hooks.read.before = [ & ]( auto& c, int fd, std::size_t bytes ) {
-         TEST_ASSERT( fd == descriptor && bytes == 10 );
+         TEST_ASSERT( ( fd == descriptor ) && ( bytes == 10 ) );
          record( c, "read" );
       };
       hooks.read.result = expect_result( "short read", 2 );
@@ -986,7 +986,7 @@ namespace
          TEST_ASSERT( std::filesystem::remove( filename ) );
          TEST_ASSERT( oid != oid2 );
          TEST_ASSERT( imported == oid2 );
-         TEST_ASSERT( filename == "build/large_object.tmp" && std::string_view( input ) == filename );
+         TEST_ASSERT( ( filename == "build/large_object.tmp" ) && ( std::string_view( input ) == filename ) );
          TEST_ASSERT( tao::pq::large_object( transaction, oid2, std::ios_base::in ).read< std::string >( 8 ) == "snapshot" );
          TEST_THROWS( tao::pq::large_object::export_file( transaction, oid, "" ) );
          TEST_THROWS( tao::pq::large_object::import_file( transaction, "" ) );

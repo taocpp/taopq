@@ -30,12 +30,12 @@ namespace
       TEST_ASSERT( result );
       const auto* raw = result.get();
       native_result moved( std::move( result ) );
-      TEST_ASSERT( !result && moved.get() == raw );
+      TEST_ASSERT( !result && ( moved.get() == raw ) );
 
       result.reset( PQmakeEmptyPGresult( nullptr, PGRES_TUPLES_OK ) );
       TEST_ASSERT( result );
       result = std::move( moved );
-      TEST_ASSERT( !moved && result.get() == raw );
+      TEST_ASSERT( !moved && ( result.get() == raw ) );
       TEST_ASSERT( PQresultStatus( result.get() ) == PGRES_COMMAND_OK );
       result.reset();
       TEST_ASSERT( !result );

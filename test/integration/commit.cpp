@@ -152,7 +152,7 @@ namespace
          TEST_ASSERT( sent == 1 );
          auto* raw = conn->underlying_raw_ptr();
          const std::unique_ptr< PGresult, decltype( &PQclear ) > result( PQgetResult( raw ), &PQclear );
-         TEST_ASSERT( result && PQresultStatus( result.get() ) == PGRES_COMMAND_OK );
+         TEST_ASSERT( result && ( PQresultStatus( result.get() ) == PGRES_COMMAND_OK ) );
          if( replace ) {
             TEST_ASSERT( PQgetResult( raw ) == nullptr );
             TEST_ASSERT( PQsendQuery( raw, "RESET statement_timeout" ) == 1 );
@@ -219,7 +219,7 @@ namespace
       logger->transaction.commit_rolled_back = [ & ]( const auto& ) { events.emplace_back( "rolled back" ); };
       bool injected = false;
       logger->connection.get_result.result = [ & ]( const auto&, const PGresult* result ) {
-         if( !injected && result && PQresultStatus( result ) == PGRES_COMMAND_OK ) {
+         if( !injected && result && ( PQresultStatus( result ) == PGRES_COMMAND_OK ) ) {
             // After confirmation, leave either an unread result or an open transaction.
             auto* raw = conn->underlying_raw_ptr();
             TEST_ASSERT( PQgetResult( raw ) == nullptr );

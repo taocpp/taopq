@@ -73,7 +73,7 @@ namespace tao::pq
       assert( m_result );
       const std::size_t n = m_result->index_impl( in_name );
       if( n >= m_offset ) {
-         if( n - m_offset < m_columns ) {
+         if( ( n - m_offset ) < m_columns ) {
             return n - m_offset;
          }
       }
@@ -107,7 +107,7 @@ namespace tao::pq
 
    auto row::field_size_unchecked( const std::size_t column ) const noexcept -> std::size_t
    {
-      assert( m_result && column < m_columns );
+      assert( m_result && ( column < m_columns ) );
       return static_cast< std::size_t >( PQgetlength( m_result->m_pgresult.get(), static_cast< int >( m_row ), static_cast< int >( m_offset + column ) ) );
    }
 

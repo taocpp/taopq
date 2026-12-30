@@ -60,7 +60,7 @@ namespace
       TEST_ASSERT( pool->connection()->backend_pid() == pid );
       auto attempt = pool->connection_start();
       const auto c = attempt.poll();
-      TEST_ASSERT( c && c->backend_pid() == pid );
+      TEST_ASSERT( c && ( c->backend_pid() == pid ) );
       c->reset_log_handler();
       TEST_ASSERT( c->execute( "SHOW application_name" ).as< std::string >() == "preserved" );
    }
@@ -81,7 +81,7 @@ namespace
       auto first = pool->connection_start();
       reject< std::logic_error >( [ & ] { return first.interest(); } );
       auto c = first.poll();
-      TEST_ASSERT( c && initialized == 1 );
+      TEST_ASSERT( c && ( initialized == 1 ) );
       const auto pid = c->backend_pid();
       const auto created = c->created_at();
       const auto original = c->execute( "SHOW statement_timeout" ).as< std::string >();
@@ -98,13 +98,13 @@ namespace
       c->set_notification_handler( []( const auto& ) { TEST_FAILED; } );
       const std::weak_ptr previous = c;
       c.reset();
-      TEST_ASSERT( previous.expired() && pool->size() == 1 );
+      TEST_ASSERT( previous.expired() && ( pool->size() == 1 ) );
       pool->erase_invalid();
       TEST_ASSERT( !other.execute( "SELECT pg_try_advisory_xact_lock(17430,$1::integer)", pid ).as< bool >() );
       other.notify( "taopq_reset", "old" );
       reject< std::logic_error >( [ & ] { return pool->try_borrow(); } );
       c = borrow( *pool, async );
-      TEST_ASSERT( c->backend_pid() == pid && c->created_at() == created && initialized == 2 );
+      TEST_ASSERT( ( c->backend_pid() == pid ) && ( c->created_at() == created ) && ( initialized == 2 ) );
       TEST_ASSERT( !c->notification_handler() );
       c->set_notification_handler( []( const auto& ) { TEST_FAILED; } );
       c->read_and_dispatch_notifications();
@@ -119,8 +119,8 @@ namespace
       TEST_ASSERT( c->execute( prepared( "baseline" ) ).as< int >() == 42 );
       c->discard_on_return();
       c.reset();
-      TEST_ASSERT( pool->empty() && initialized == 2 );
-      TEST_ASSERT( pool->execute( "SELECT 42" ).as< int >() == 42 && initialized == 3 );
+      TEST_ASSERT( pool->empty() && ( initialized == 2 ) );
+      TEST_ASSERT( ( pool->execute( "SELECT 42" ).as< int >() == 42 ) && ( initialized == 3 ) );
    }
 
    void drain_stream( connection& c, const auto& set_mode )
@@ -149,10 +149,10 @@ namespace
       c.reset();
       TEST_ASSERT( pool->size() == 1 );
       pool->erase_invalid();
-      TEST_ASSERT( pool->size() == 1 && queries == 0 );
+      TEST_ASSERT( ( pool->size() == 1 ) && ( queries == 0 ) );
 
       c = borrow( *pool, async );
-      TEST_ASSERT( c->backend_pid() == pid && queries == 1 );
+      TEST_ASSERT( ( c->backend_pid() == pid ) && ( queries == 1 ) );
       c->reset_log_handler();
       // An intervening ordinary query would mask a failure to clear the streaming mode.
       const auto pl = c->pipeline();
@@ -207,7 +207,7 @@ namespace
       for( int i = 0; i < 2; ++i ) {
          copies = 0;
          const auto c = borrow( *pool, async );
-         TEST_ASSERT( copies == 1 && calls > 0 );
+         TEST_ASSERT( ( copies == 1 ) && ( calls > 0 ) );
          TEST_ASSERT( poll_count( c->poll_callback() ) == calls );
          TEST_ASSERT( poll_count( pool->poll_callback() ) == 0 );
       }
@@ -233,7 +233,7 @@ namespace
          connection_pool_options options;
          options.reset = session_reset::discard_all;
          options.max_connections = 1;
-         options.validate = [ & ]( const connection& ) { return calls != 2 || mode != failure::validation; };
+         options.validate = [ & ]( const connection& ) { return ( calls != 2 ) || ( mode != failure::validation ); };
          options.initialize = [ & ]( connection& c ) {
             if( ++calls == 2 ) {
                switch( mode ) {
@@ -263,7 +263,7 @@ namespace
          logger->connection_pool.reset.before = [ & ]( const auto& p, const connection& c ) {
             TEST_ASSERT( p.statistics().processing == 1 );
             events += 'R';
-            if( mode == failure::reset_owner || mode == failure::reset_discard ) {
+            if( ( mode == failure::reset_owner ) || ( mode == failure::reset_discard ) ) {
                // Inject failures after idle validation. Ownership must be checked first.
                auto& candidate = const_cast< connection& >( c );
                candidate.discard_on_return();
@@ -275,13 +275,13 @@ namespace
                // Introduce a transaction after the reuse check to force PostgreSQL to reject DISCARD ALL.
                auto* raw = const_cast< PGconn* >( c.underlying_raw_ptr() );
                const std::unique_ptr< PGresult, decltype( &PQclear ) > result( PQexec( raw, "BEGIN" ), &PQclear );
-               TEST_ASSERT( result && PQresultStatus( result.get() ) == PGRES_COMMAND_OK );
+               TEST_ASSERT( result && ( PQresultStatus( result.get() ) == PGRES_COMMAND_OK ) );
             }
          };
          logger->connection_pool.reset.result = []( const auto&, const auto& ) { TEST_FAILED; };
          logger->connection_pool.discard = [ & ]( const auto&, const auto& ) { events += 'D'; };
          logger->connection_pool.reset_failed = [ & ]( const auto& p ) {
-            TEST_ASSERT( std::current_exception() && p.statistics().total() == 0 );
+            TEST_ASSERT( std::current_exception() && ( p.statistics().total() == 0 ) );
             events += 'F';
          };
          pool->set_log_handler( logger );
@@ -306,7 +306,7 @@ namespace
          else {
             reject< error >( checkout );
          }
-         TEST_ASSERT( events == "RDF" && pool->statistics().total() == 0 );
+         TEST_ASSERT( ( events == "RDF" ) && ( pool->statistics().total() == 0 ) );
          TEST_ASSERT( !retained || !retained->is_open() );
          pool->reset_log_handler();
          TEST_ASSERT( pool->connection()->backend_pid() != pid );
@@ -320,7 +320,7 @@ namespace
       const auto logger = std::make_shared< tao::pq::log >();
       const auto forbid_wait = []( int, bool, int ) -> poll::status { TEST_FAILED; };
       const auto check_defaults = [ & ]( const connection& c ) {
-         TEST_ASSERT( c.timeout() == 5s && c.log_handler() == logger );
+         TEST_ASSERT( ( c.timeout() == 5s ) && ( c.log_handler() == logger ) );
          TEST_ASSERT( c.poll_callback().target_type() == typeid( forbid_wait ) );
       };
       const auto replacement = std::make_shared< tao::pq::log >();
@@ -361,11 +361,11 @@ namespace
       pool->reset_poll_callback();
       pool->reset_log_handler();
       auto c = complete_attempt( *attempt );
-      TEST_ASSERT( initialized && borrowed && c->backend_pid() == pid && pool->borrowed() == 1 );
-      TEST_ASSERT( c->timeout() == 10s && c->log_handler() == replacement );
+      TEST_ASSERT( initialized && borrowed && ( c->backend_pid() == pid ) && ( pool->borrowed() == 1 ) );
+      TEST_ASSERT( ( c->timeout() == 10s ) && ( c->log_handler() == replacement ) );
       TEST_ASSERT( c->poll_callback().target_type() == typeid( poll ) );
       c.reset();
-      TEST_ASSERT( returned && pool->size() == 1 );
+      TEST_ASSERT( returned && ( pool->size() == 1 ) );
    }
 
    void check_lifecycle( const std::string& info )
@@ -377,7 +377,7 @@ namespace
       pool->set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
       const auto logger = std::make_shared< tao::pq::log >();
       logger->connection_pool.reset.before = [ & ]( const auto& p, const auto& c ) {
-         TEST_ASSERT( p.statistics().processing == 1 && c.backend_pid() == pid );
+         TEST_ASSERT( ( p.statistics().processing == 1 ) && ( c.backend_pid() == pid ) );
          events += 'R';
       };
       logger->connection.send_query.before = [ & ]( const auto&, const char* text, const auto&... ) {
@@ -385,7 +385,7 @@ namespace
          events += 'S';
       };
       logger->connection_pool.reset.result = [ & ]( const auto& p, const auto& ) {
-         TEST_ASSERT( p.borrowed() == 1 && p.statistics().processing == 0 );
+         TEST_ASSERT( ( p.borrowed() == 1 ) && ( p.statistics().processing == 0 ) );
          events += 'C';
       };
       logger->connection_pool.borrow = [ & ]( const auto&, const auto& ) { events += 'B'; };
@@ -397,13 +397,13 @@ namespace
       pool->set_log_handler( logger );
       events.clear();
       auto attempt = pool->connection_start();
-      TEST_ASSERT( pool->statistics().processing == 1 && pool->empty() );
+      TEST_ASSERT( ( pool->statistics().processing == 1 ) && pool->empty() );
       reject< pool_exhausted >( [ & ] { return pool->connection(); } );
       reject< pool_exhausted >( [ & ] { return pool->connection_start(); } );
       auto moved = std::move( attempt );
       pool->reset_log_handler();
       auto c = complete_attempt( moved );
-      TEST_ASSERT( events == "RSNNCB" && c->backend_pid() == pid );
+      TEST_ASSERT( ( events == "RSNNCB" ) && ( c->backend_pid() == pid ) );
       reject< std::logic_error >( [ & ] { return moved.poll(); } );
       c.reset();
       pool->set_log_handler( logger );
@@ -435,7 +435,7 @@ namespace
       bool injected = false;
       const auto logger = std::make_shared< tao::pq::log >();
       logger->connection.get_result.result = [ & ]( const connection& c, const PGresult* result ) {
-         if( !injected && result && c.backend_pid() == pid ) {
+         if( !injected && result && ( c.backend_pid() == pid ) ) {
             injected = true;
             TEST_ASSERT( PQresultStatus( result ) == PGRES_COMMAND_OK );
             // Substitute a blocked query for the separator after CommandComplete.
@@ -479,7 +479,7 @@ namespace
             TEST_ASSERT( pool->statistics().processing == 1 );
             if( mode == interruption::overwrite ) {
                *attempt = pool->connection_start();
-               TEST_ASSERT( pool->statistics().processing == 0 && pool->statistics().creating == 1 );
+               TEST_ASSERT( ( pool->statistics().processing == 0 ) && ( pool->statistics().creating == 1 ) );
                attempt.reset();
             }
             else {
@@ -499,7 +499,7 @@ namespace
                      TEST_ASSERT( r->as< int >() == 42 );
                   }
                }
-               TEST_ASSERT( pool->statistics().processing == 1 && pool->borrowed() == 1 );
+               TEST_ASSERT( ( pool->statistics().processing == 1 ) && ( pool->borrowed() == 1 ) );
                peer->discard_on_return();
                TEST_ASSERT( blocker->execute( "SELECT pg_terminate_backend($1)", pid ).as< bool >() );
                reject< error >( [ & ] { return complete_attempt( *attempt ); } );
@@ -507,7 +507,7 @@ namespace
             }
          }
       }
-      TEST_ASSERT( injected && pool->statistics().total() == 0 );
+      TEST_ASSERT( injected && ( pool->statistics().total() == 0 ) );
       pool->reset_log_handler();
       blocker->rollback();
    }
@@ -533,7 +533,7 @@ namespace
       pool.reset();
       TEST_ASSERT( !weak.expired() );
       const auto c = complete_attempt( attempt );
-      TEST_ASSERT( weak.expired() && c->backend_pid() == pid );
+      TEST_ASSERT( weak.expired() && ( c->backend_pid() == pid ) );
       for( const auto mode : { interruption::timeout, interruption::disconnect, interruption::overwrite, interruption::destroy } ) {
          check_pending( info, *other, mode );
       }

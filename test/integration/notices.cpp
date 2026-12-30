@@ -70,7 +70,7 @@ namespace
       }
       TEST_ASSERT( !c.notice_handler() );
       const auto messages = collect_notices( c, emit );
-      TEST_ASSERT( !c.notice_handler() && messages.size() == 1 );
+      TEST_ASSERT( !c.notice_handler() && ( messages.size() == 1 ) );
       TEST_ASSERT( messages.front().diagnostics.message_primary == "first" );
    }
 
@@ -141,7 +141,7 @@ namespace
       TEST_ASSERT( events == std::vector< std::string >{ "first", "old", "second", "new" } );
       TEST_ASSERT( !c.notice_handler() && !c.take_notice_exception() );
       c.execute( emit );
-      TEST_ASSERT( events.size() == 5 && defaults == 1 );
+      TEST_ASSERT( ( events.size() == 5 ) && ( defaults == 1 ) );
       c.reset_log_handler();
       unsigned calls = 0;
       c.set_notice_handler( [ &, count = 0U ]( const notice& ) mutable { calls = ++count; } );
@@ -165,7 +165,7 @@ namespace
       int calls = 0;
       c.set_notice_handler( [ & ]( const notice& ) { throw ++calls; } );
       c.execute( pair_sql );
-      TEST_ASSERT( calls == 2 && !c.take_notification_exception() );
+      TEST_ASSERT( ( calls == 2 ) && !c.take_notification_exception() );
       c.reset_notice_handler();
       const auto failure = c.take_notice_exception();
       TEST_ASSERT( failure && !c.take_notice_exception() );
@@ -214,7 +214,7 @@ namespace
       } );
       const auto tr = c.transaction();
       const auto child = tr->subtransaction();
-      TEST_ASSERT( child->execute( prepared ).size() == 3 && calls == 3 );
+      TEST_ASSERT( ( child->execute( prepared ).size() == 3 ) && ( calls == 3 ) );
       child->commit();
       for( const bool chunk : { false, true } ) {
          calls = 0;
@@ -291,7 +291,7 @@ namespace
       c.reset_notification_handler();
       c.unlisten( "taopq_receiver" );
       c.execute( emit );
-      TEST_ASSERT( notices == 2 && !c.take_notice_exception() );
+      TEST_ASSERT( ( notices == 2 ) && !c.take_notice_exception() );
       c.reset_notice_handler();
    }
 
@@ -320,7 +320,7 @@ namespace
       logger->connection.notice = [ & ]( const auto&, const notice& ) { ++logs; };
       pool->set_log_handler( logger );
       auto c = pool->connection();
-      TEST_ASSERT( logs == 1 && !c->notice_handler() && !c->take_notice_exception() );
+      TEST_ASSERT( ( logs == 1 ) && !c->notice_handler() && !c->take_notice_exception() );
       auto* raw = c->underlying_raw_ptr();
       c->set_notice_handler( []( const notice& ) { throw 2; } );
       c->execute( emit );
@@ -335,7 +335,7 @@ namespace
       TEST_ASSERT( logs == 2 );
       c.reset();
       pool->execute( emit );
-      TEST_ASSERT( logs == 3 && old.as< int >() == 1 );
+      TEST_ASSERT( ( logs == 3 ) && ( old.as< int >() == 1 ) );
    }
 
    void run()

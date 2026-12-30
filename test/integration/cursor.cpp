@@ -34,7 +34,7 @@ namespace
          TEST_ASSERT( batch.size() == ( expected == 1 ? 100U : 1U ) );
          for( const auto& [ id, name ] : batch.iter< int, std::string >() ) {
             TEST_ASSERT( id == expected );
-            TEST_ASSERT( name == "user" + std::to_string( id ) );
+            TEST_ASSERT( name == ( "user" + std::to_string( id ) ) );
             ++expected;
          }
          TEST_ASSERT( tr->execute( "SELECT count(*) FROM users" ).as< int >() == 103 );

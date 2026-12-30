@@ -103,7 +103,7 @@ namespace
                }
             }
          }
-         TEST_ASSERT( rows == 64 && !target.is_open() );
+         TEST_ASSERT( ( rows == 64 ) && !target.is_open() );
       }
       observer->rollback();
       check_reuse( peer );
@@ -123,11 +123,11 @@ namespace
          auto opening = pool.connection_start();
          {
             auto abandoned = pool.connection_start();
-            TEST_ASSERT( !abandoned.poll() && pool.statistics().creating == 2 );
+            TEST_ASSERT( !abandoned.poll() && ( pool.statistics().creating == 2 ) );
          }
          TEST_ASSERT( pool.statistics().creating == 1 );
          const auto reused = idle.poll();
-         TEST_ASSERT( reused && reused->backend_pid() == pid );
+         TEST_ASSERT( reused && ( reused->backend_pid() == pid ) );
          const auto peer = reused->direct();
          peer->send( "SELECT 21 * 2" );
          operation query{ deadline() };
@@ -148,15 +148,15 @@ namespace
                }
             }
          }
-         TEST_ASSERT( !blocked.finished && fresh && fresh->backend_pid() != pid );
-         TEST_ASSERT( pool.statistics().borrowed == 3 && pool.statistics().creating == 0 );
+         TEST_ASSERT( !blocked.finished && fresh && ( fresh->backend_pid() != pid ) );
+         TEST_ASSERT( ( pool.statistics().borrowed == 3 ) && ( pool.statistics().creating == 0 ) );
          check_reuse( *fresh );
          observer->rollback();
          while( next_turn( { &blocked } ) ) {
             (void)read_result( blocked, *tr );
          }
       }
-      TEST_ASSERT( pool.statistics().idle == 2 && pool.statistics().borrowed == 1 );
+      TEST_ASSERT( ( pool.statistics().idle == 2 ) && ( pool.statistics().borrowed == 1 ) );
       check_reuse( *active );
    }
 
@@ -236,7 +236,7 @@ namespace
                }
             }
          }
-         TEST_ASSERT( !query.interest && !victim->is_open() && rows == 4096 );
+         TEST_ASSERT( !query.interest && !victim->is_open() && ( rows == 4096 ) );
       }
       observer->rollback();
       TEST_ASSERT( pool.statistics().total() == 0 );
@@ -281,7 +281,7 @@ namespace
          while( next_turn( { &output, &input, &query } ) ) {
             if( output.ready() ) {
                if( const auto count = writer.try_commit() ) {
-                  TEST_ASSERT( released && *count == 2 );
+                  TEST_ASSERT( released && ( *count == 2 ) );
                   output.finish();
                }
                else {
@@ -296,15 +296,15 @@ namespace
                }
             }
             if( const auto r = read_result( query, *short_query ) ) {
-               TEST_ASSERT( !input.finished && !output.finished && r->as< int >() == 42 );
+               TEST_ASSERT( !input.finished && !output.finished && ( r->as< int >() == 42 ) );
             }
-            if( !released && rows >= 1024 && query.finished ) {
+            if( !released && ( rows >= 1024 ) && query.finished ) {
                TEST_ASSERT( !output.finished && !input.finished );
                observer->rollback();
                released = true;
             }
          }
-         TEST_ASSERT( released && rows == 65537 );
+         TEST_ASSERT( released && ( rows == 65537 ) );
       }
       check_reuse( sink );
       check_reuse( source );

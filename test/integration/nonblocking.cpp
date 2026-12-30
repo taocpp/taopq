@@ -38,7 +38,7 @@ namespace
 
    void read_input( connection& c, const bool write, const pg_usec_time_t deadline )
    {
-      if( PQgetCurrentTimeUSec() >= deadline || PQsocketPoll( c.socket(), true, write, deadline ) != 1 ) {
+      if( ( PQgetCurrentTimeUSec() >= deadline ) || ( PQsocketPoll( c.socket(), true, write, deadline ) != 1 ) ) {
          throw std::runtime_error( "nonblocking query timed out" );
       }
       c.consume_input();
@@ -102,20 +102,20 @@ namespace
       response = tr->try_get_result();
       TEST_ASSERT( !response );
       const auto empty = next( *tr );
-      TEST_ASSERT( empty.empty() && empty.columns() == 1 );
+      TEST_ASSERT( empty.empty() && ( empty.columns() == 1 ) );
       tr->send( "SELECT length($1::text)", std::string( 4 * 1024 * 1024, 'x' ) );
-      TEST_ASSERT( next( *tr ).as< int >() == 4 * 1024 * 1024 );
+      TEST_ASSERT( next( *tr ).as< int >() == ( 4 * 1024 * 1024 ) );
       tr->send( "SELECT 1 / 0" );
       try {
          (void)next( *tr );
          TEST_FAILED;
       }
       catch( const division_by_zero& e ) {
-         TEST_ASSERT( e.sqlstate == "22012" && e.diagnostics.message_primary );
+         TEST_ASSERT( ( e.sqlstate == "22012" ) && e.diagnostics.message_primary );
       }
       expect< std::logic_error >( [ & ] { return tr->try_get_result(); } );
       tr->send( "SELECT 42" );
-      TEST_ASSERT( next( *tr ).as< int >() == 42 && c.is_idle() );
+      TEST_ASSERT( ( next( *tr ).as< int >() == 42 ) && c.is_idle() );
    }
 
    void check_streams( connection& c )
@@ -147,7 +147,7 @@ namespace
             else {
                TEST_ASSERT( next( *tr ).as< int >() == 12 );
                const auto last = next( *tr );
-               TEST_ASSERT( last.empty() && last.status() == result_status::tuples_ok );
+               TEST_ASSERT( last.empty() && ( last.status() == result_status::tuples_ok ) );
             }
             TEST_ASSERT( c.is_idle() );
             const auto logger = std::make_shared< tao::pq::log >();
@@ -156,7 +156,7 @@ namespace
             c.set_log_handler( logger );
             expect< std::logic_error >( [ & ] { c.enter_pipeline_mode(); } );
             expect< std::logic_error >( [ & ] { return tr->pipeline(); } );
-            TEST_ASSERT( c.is_idle() && c.pipeline_status() == pipeline_status::off );
+            TEST_ASSERT( c.is_idle() && ( c.pipeline_status() == pipeline_status::off ) );
             c.reset_log_handler();
 
             tr->send( "SELECT 42" );
@@ -165,7 +165,7 @@ namespace
             pl->send( "SELECT generate_series(1, 3)" );
             pl->sync();
             const auto rows = next( *pl );
-            TEST_ASSERT( rows.status() == result_status::tuples_ok && rows.size() == 3 );
+            TEST_ASSERT( ( rows.status() == result_status::tuples_ok ) && ( rows.size() == 3 ) );
             TEST_ASSERT( next( *pl ).status() == result_status::pipeline_sync );
             pl->finish();
          }
@@ -295,7 +295,7 @@ namespace
             }
             return false;
          } );
-         TEST_ASSERT( rows == 8192 && turns >= 8192 / ( single ? 1 : 31 ) );
+         TEST_ASSERT( ( rows == 8192 ) && ( turns >= ( 8192 / ( single ? 1 : 31 ) ) ) );
       }
 
       tr->send( "SELECT 1 / 0" );
@@ -315,7 +315,7 @@ namespace
          ++received;
          return false;
       } );
-      TEST_ASSERT( received == 64 && turns == received );
+      TEST_ASSERT( ( received == 64 ) && ( turns == received ) );
       pl->finish();
 
       auto reader = table_reader::start( tr, "COPY (SELECT i, repeat('x', 1024) FROM generate_series(1, 4096) i) TO STDOUT" );
@@ -333,7 +333,7 @@ namespace
                loop.registration = reader.interest();
                return false;
             case copy_read_status::row:
-               if( reader.row().get< int >( 0 ) != ++rows || reader.row().get< std::string >( 1 ).size() != 1024 ) {
+               if( ( reader.row().get< int >( 0 ) != ++rows ) || ( reader.row().get< std::string >( 1 ).size() != 1024 ) ) {
                   TEST_FAILED;
                }
                return false;
@@ -342,7 +342,7 @@ namespace
          }
          TEST_FAILED;
       } );
-      TEST_ASSERT( copies == rows && rows == 4096 && c.is_idle() );
+      TEST_ASSERT( ( copies == rows ) && ( rows == 4096 ) && c.is_idle() );
    }
 
    enum class completion
@@ -391,7 +391,7 @@ namespace
       bool received = false;
       const auto logger = std::make_shared< tao::pq::log >();
       logger->connection.get_result.result = [ & ]( const auto&, const PGresult* r ) {
-         if( r && PQresultStatus( r ) == PGRES_TUPLES_OK ) {
+         if( r && ( PQresultStatus( r ) == PGRES_TUPLES_OK ) ) {
             TEST_ASSERT( !received );
             received = true;
          }
@@ -483,7 +483,7 @@ namespace
       c->reset_log_handler();
       // Remove only the substitute result. Let is_busy() parse ReadyForQuery.
       const std::unique_ptr< PGresult, decltype( &PQclear ) > extra( PQgetResult( raw ), &PQclear );
-      TEST_ASSERT( extra && PQresultStatus( extra.get() ) == PGRES_TUPLES_OK );
+      TEST_ASSERT( extra && ( PQresultStatus( extra.get() ) == PGRES_TUPLES_OK ) );
       while( c->is_busy() ) {
          read_input( *c, false, deadline );
       }
@@ -534,7 +534,7 @@ namespace
       TEST_ASSERT( next( *pl ).as< int >() == 42 );
       TEST_ASSERT( next( *pl ).status() == result_status::pipeline_sync );
       pl->finish();
-      TEST_ASSERT( calls == 1 && c.take_notification_exception() && !c.take_notification_exception() );
+      TEST_ASSERT( ( calls == 1 ) && c.take_notification_exception() && !c.take_notification_exception() );
    }
 
    void check_close( connection_pool& pool )
@@ -554,7 +554,7 @@ namespace
          c->set_log_handler( logger );
          c->close();
          c->close();
-         TEST_ASSERT( closed == 1 && !c->underlying_raw_ptr() );
+         TEST_ASSERT( ( closed == 1 ) && !c->underlying_raw_ptr() );
          expect< connection_error >( [ & ] { return c->socket(); } );
          expect< connection_error >( [ & ] { tr->set_single_row_mode(); } );
          expect< connection_error >( [ & ] { tr->set_chunk_mode( 1 ); } );
@@ -611,10 +611,10 @@ namespace
          auto tr = pool.connection()->direct();
          forbid_wait( *tr->connection() );
          tr->send( "SELECT 42" );
-         TEST_ASSERT( pool.borrowed() == 1 && !tr->try_get_result() );
+         TEST_ASSERT( ( pool.borrowed() == 1 ) && !tr->try_get_result() );
          const auto r = next( *tr );
          tr.reset();
-         TEST_ASSERT( pool.borrowed() == 0 && pool.size() == 1 && r.as< int >() == 42 );
+         TEST_ASSERT( ( pool.borrowed() == 0 ) && ( pool.size() == 1 ) && ( r.as< int >() == 42 ) );
       }
       for( const bool direct : { false, true } ) {
          const auto c = pool.connection();

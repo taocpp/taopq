@@ -29,7 +29,7 @@ namespace
    template< typename T >
    [[nodiscard]] auto same_value( const T a, const T b ) -> bool
    {
-      return a == b && std::signbit( a ) == std::signbit( b );
+      return ( a == b ) && ( std::signbit( a ) == std::signbit( b ) );
    }
 
    // Check each direction against taoPQ separately. A paired charconv round trip
@@ -63,7 +63,7 @@ namespace
       const auto* const end = text + std::strlen( text );
       if constexpr( requires { std::from_chars( text, end, parsed, std::chars_format::general ); } ) {
          const auto [ ptr, ec ] = std::from_chars( text, end, parsed, std::chars_format::general );
-         if( ec != std::errc() || ptr != end ) {
+         if( ( ec != std::errc() ) || ( ptr != end ) ) {
             return "failed";
          }
          return same_value( parsed, value ) ? nullptr : "inexact";
@@ -203,7 +203,7 @@ namespace
 
    void check_at_exit()
    {
-      if( tao::pq::result_traits< float >::from( "1.25" ) != 1.25F || tao::pq::result_traits< double >::from( "1.25" ) != 1.25 || tao::pq::result_traits< long double >::from( "1.25" ) != 1.25L ) {
+      if( ( tao::pq::result_traits< float >::from( "1.25" ) != 1.25F ) || ( tao::pq::result_traits< double >::from( "1.25" ) != 1.25 ) || ( tao::pq::result_traits< long double >::from( "1.25" ) != 1.25L ) ) {
          std::abort();
       }
    }

@@ -54,7 +54,7 @@ namespace tao::pq
          return false;
       }
       const auto status = PQcancelPoll( m_cancel.get() );
-      if( status == PGRES_POLLING_READING || status == PGRES_POLLING_WRITING ) {
+      if( ( status == PGRES_POLLING_READING ) || ( status == PGRES_POLLING_WRITING ) ) {
          m_write = status == PGRES_POLLING_WRITING;
          return false;
       }

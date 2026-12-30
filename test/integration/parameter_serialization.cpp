@@ -54,7 +54,7 @@ namespace
       using input = std::optional< mixed >;
       const auto sql = "SELECT encode($1, 'hex'), $2, $3, $4::int4";
       const auto check = []( const pq::result& rows ) {
-         TEST_ASSERT( rows.type( 1 ) == pq::oid::int4 && rows.type( 2 ) == pq::oid::bytea );
+         TEST_ASSERT( ( rows.type( 1 ) == pq::oid::int4 ) && ( rows.type( 2 ) == pq::oid::bytea ) );
          TEST_ASSERT( rows[ 0 ].get< std::string >( 0 ) == "610062" );
          TEST_ASSERT( rows[ 0 ].get< int >( 1 ) == 42 );
          TEST_ASSERT( rows[ 0 ].is_null( 2 ) && rows[ 0 ].is_null( 3 ) );

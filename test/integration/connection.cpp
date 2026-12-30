@@ -103,7 +103,7 @@ namespace
       const auto names = c.ssl_attribute_names();
       const auto* native = PQsslAttributeNames( raw );
       for( const auto& name : names ) {
-         TEST_ASSERT( native && *native && name == *native );
+         TEST_ASSERT( native && *native && ( name == *native ) );
          ++native;
          const auto* value = PQsslAttribute( raw, name.c_str() );
          const auto attribute = c.ssl_attribute( name );
@@ -146,9 +146,9 @@ namespace
       TEST_ASSERT( PQsendQuery( c->underlying_raw_ptr(), nullptr ) == 0 );
       const std::string expected = PQerrorMessage( c->underlying_raw_ptr() );
       const auto& saved = c->error_message();
-      TEST_ASSERT( !expected.empty() && saved == expected );
+      TEST_ASSERT( !expected.empty() && ( saved == expected ) );
       TEST_ASSERT( c->execute( "SELECT 42" ).as< int >() == 42 );
-      TEST_ASSERT( c->error_message().empty() && saved == expected );
+      TEST_ASSERT( c->error_message().empty() && ( saved == expected ) );
       c.reset();
       TEST_ASSERT( saved == expected );
    }

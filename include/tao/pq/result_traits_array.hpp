@@ -85,7 +85,7 @@ namespace tao::pq
       template< typename T >
       [[nodiscard]] auto convert_array_element( std::string&& input, const bool quoted_or_escaped ) -> T
       {
-         if( !quoted_or_escaped && input == "NULL" ) {
+         if( !quoted_or_escaped && ( input == "NULL" ) ) {
             if constexpr( requires { result_traits< T >::null(); } ) {
                return result_traits< T >::null();
             }
@@ -124,7 +124,7 @@ namespace tao::pq
          std::size_t count = 0;
          while( true ) {
             try {
-               if( *value == '}' || *value == array_result_delimiter< T > ) {
+               if( ( *value == '}' ) || (*value == array_result_delimiter< T >)) {
                   throw conversion_failure( "missing array element" );
                }
                if constexpr( array_push_back< T > ) {
@@ -141,7 +141,7 @@ namespace tao::pq
             ++count;
             if( *value == '}' ) {
                ++value;
-               if( shape.extent != 0 && shape.extent != count ) {
+               if( ( shape.extent != 0 ) && ( shape.extent != count ) ) {
                   throw conversion_failure( "inconsistent array dimensions" );
                }
                shape.extent = count;
@@ -173,7 +173,7 @@ namespace tao::pq
       static auto parse( const char* value ) -> T
       {
          // Only the entire array can be empty, regardless of the requested rank.
-         if( value[ 0 ] == '{' && value[ 1 ] == '}' && value[ 2 ] == '\0' ) {
+         if( ( value[ 0 ] == '{' ) && ( value[ 1 ] == '}' ) && ( value[ 2 ] == '\0' ) ) {
             return T();
          }
          return parse_nonempty( value );

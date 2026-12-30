@@ -149,14 +149,14 @@ namespace tao::pq
                      throw pq::error( "missing COPY response" );
                   }
                   const auto status = PQresultStatus( m_result.get() );
-                  if( starting && status == ( m_reader ? PGRES_COPY_OUT : PGRES_COPY_IN ) ) {
+                  if( starting && ( status == ( m_reader ? PGRES_COPY_OUT : PGRES_COPY_IN ) ) ) {
                      return true;
                   }
-                  if( status != PGRES_COMMAND_OK && status != PGRES_FATAL_ERROR && !( starting && ( status == PGRES_EMPTY_QUERY || status == PGRES_TUPLES_OK ) ) ) {
-                     if( starting && status == PGRES_COPY_IN ) {
+                  if( ( status != PGRES_COMMAND_OK ) && ( status != PGRES_FATAL_ERROR ) && !( starting && ( ( status == PGRES_EMPTY_QUERY ) || ( status == PGRES_TUPLES_OK ) ) ) ) {
+                     if( starting && ( status == PGRES_COPY_IN ) ) {
                         throw pq::error( "COPY reader requires COPY TO STDOUT, got COPY FROM STDIN, connection closed" );
                      }
-                     if( starting && status == PGRES_COPY_OUT ) {
+                     if( starting && ( status == PGRES_COPY_OUT ) ) {
                         throw pq::error( "COPY writer requires COPY FROM STDIN, got COPY TO STDOUT, connection closed" );
                      }
                      throw pq::error( "unexpected COPY response, connection closed" );
@@ -315,7 +315,7 @@ namespace tao::pq
             if( m_phase == phase::starting ) {
                return transfer( [ this ] { return startup(); } );
             }
-            if( m_phase != phase::ready || m_draining ) {
+            if( ( m_phase != phase::ready ) || m_draining ) {
                throw_phase_error();
             }
             return transfer( [ this ] { return m_reader || resume_write(); } );
@@ -324,7 +324,7 @@ namespace tao::pq
          auto read( const bool drain, const bool typed ) -> std::optional< std::string_view >
          {
             check_active();
-            if( ( m_phase != phase::ready && m_phase != phase::reading_end ) || ( m_draining && !drain ) ) {
+            if( ( ( m_phase != phase::ready ) && ( m_phase != phase::reading_end ) ) || ( m_draining && !drain ) ) {
                throw_phase_error();
             }
             if( typed ) {
@@ -368,7 +368,7 @@ namespace tao::pq
          auto check_insert( const std::optional< std::size_t > columns ) const -> connection&
          {
             check_active();
-            if( m_phase != phase::ready || m_write || !m_pending.empty() ) {
+            if( ( m_phase != phase::ready ) || m_write || !m_pending.empty() ) {
                throw_phase_error();
             }
             if( columns ) {

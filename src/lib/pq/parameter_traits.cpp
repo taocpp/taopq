@@ -62,7 +62,7 @@ namespace tao::pq::internal
          throw error( "empty floating-point parameter buffer" );
       }
       const auto store = [ buffer ]( const std::string_view text ) {
-         if( text.empty() || text.size() >= buffer.size() ) {
+         if( text.empty() || ( text.size() >= buffer.size() ) ) {
             throw error( "floating-point formatting failed" );
          }
          text.copy( buffer.data(), text.size() );
@@ -77,7 +77,7 @@ namespace tao::pq::internal
       constexpr auto precision = std::numeric_limits< T >::max_digits10;
       auto* const first = buffer.data();
       auto* const last = first + buffer.size() - 1;
-#if defined( _LIBCPP_VERSION ) && ( LDBL_MANT_DIG != DBL_MANT_DIG || LDBL_MAX_EXP != DBL_MAX_EXP || LDBL_MIN_EXP != DBL_MIN_EXP )
+#if defined( _LIBCPP_VERSION ) && ( ( LDBL_MANT_DIG != DBL_MANT_DIG ) || ( LDBL_MAX_EXP != DBL_MAX_EXP ) || ( LDBL_MIN_EXP != DBL_MIN_EXP ) )
       // libc++ implements long double to_chars by converting to double.
       constexpr bool narrows = std::same_as< T, long double >;
 #else
@@ -110,14 +110,14 @@ namespace tao::pq::internal
    {
       // Quoting preserves whitespace and distinguishes every spelling of "NULL" from SQL NULL.
       buffer += '"';
-      append_escaped( buffer, data, []( const char c ) { return c == '\\' || c == '"'; } );
+      append_escaped( buffer, data, []( const char c ) { return ( c == '\\' ) || ( c == '"' ); } );
       buffer += '"';
    }
 
    void table_writer_append( std::string& buffer, const std::string_view data )
    {
       append_escaped( buffer, data, []( const char c ) {
-         return c == '\b' || c == '\f' || c == '\n' || c == '\r' || c == '\t' || c == '\v' || c == '\\';
+         return ( c == '\b' ) || ( c == '\f' ) || ( c == '\n' ) || ( c == '\r' ) || ( c == '\t' ) || ( c == '\v' ) || ( c == '\\' );
       } );
    }
 

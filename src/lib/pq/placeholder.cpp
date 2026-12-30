@@ -23,7 +23,7 @@ namespace tao::pq
       if( first == 0 ) {
          throw std::invalid_argument( "PostgreSQL parameter positions start at 1" );
       }
-      if( first > PQ_QUERY_PARAM_MAX_LIMIT || count > PQ_QUERY_PARAM_MAX_LIMIT - first + 1 ) {
+      if( ( first > PQ_QUERY_PARAM_MAX_LIMIT ) || ( count > ( PQ_QUERY_PARAM_MAX_LIMIT - first + 1 ) ) ) {
          throw std::length_error( std::format( "placeholder range exceeds PostgreSQL parameter limit {} (first: {}, count: {})", PQ_QUERY_PARAM_MAX_LIMIT, first, count ) );
       }
       std::string sql;

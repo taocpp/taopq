@@ -70,7 +70,7 @@ namespace
       c.set_log_handler( logger );
       TEST_ASSERT( c.execute( "SELECT 42" ).as< int >() == 42 );
       c.reset_log_handler();
-      TEST_ASSERT( results == 2 && waits > 0 );
+      TEST_ASSERT( ( results == 2 ) && ( waits > 0 ) );
 
       results = 0;
       c.set_timeout( std::chrono::milliseconds::max() );
@@ -80,7 +80,7 @@ namespace
       };
       c.set_log_handler( logger );
       TEST_ASSERT( c.execute( "SELECT 42" ).as< int >() == 42 );
-      TEST_ASSERT( results == 2 && c.deadline() == expired && !c.timeout() );
+      TEST_ASSERT( ( results == 2 ) && ( c.deadline() == expired ) && !c.timeout() );
       expect_timeout( [ & ] { c.execute( "SELECT 1" ); } );
       c.reset_log_handler();
       c.reset_deadline();
@@ -116,7 +116,7 @@ namespace
          observed.reset();
          const auto before = std::chrono::steady_clock::now();
          TEST_ASSERT( pl->get_result().as< int >() == value );
-         TEST_ASSERT( observed && *observed >= before + timeout && *observed <= std::chrono::steady_clock::now() + timeout );
+         TEST_ASSERT( observed && ( *observed >= ( before + timeout ) ) && ( *observed <= ( std::chrono::steady_clock::now() + timeout ) ) );
       };
       check_relative( 1, 1min );
       check_relative( 2, 2min );
@@ -126,18 +126,18 @@ namespace
       observed.reset();
       TEST_ASSERT( pl->get_result().as< int >() == 3 );
       pl->consume_sync();
-      TEST_ASSERT( reads == 7 && observed == limit && c.deadline() == limit );
+      TEST_ASSERT( ( reads == 7 ) && ( observed == limit ) && ( c.deadline() == limit ) );
       pl->finish();
 
       const auto tr = c.direct();
       c.enter_pipeline_mode();
       c.pipeline_sync();
       tr->consume_pipeline_sync();
-      TEST_ASSERT( reads == 8 && observed == limit && c.deadline() == limit );
+      TEST_ASSERT( ( reads == 8 ) && ( observed == limit ) && ( c.deadline() == limit ) );
       c.exit_pipeline_mode();
       c.reset_log_handler();
       c.reset_deadline();
-      TEST_ASSERT( !c.deadline() && c.timeout() == 2h );
+      TEST_ASSERT( !c.deadline() && ( c.timeout() == 2h ) );
       c.reset_timeout();
    }
 
@@ -234,7 +234,7 @@ namespace
       c->set_log_handler( logger );
       c->set_deadline( std::chrono::steady_clock::now() + 1min );
       c->set_poll_callback( [ &, poller = c->poll_callback() ]( int socket, bool write, int ms ) {
-         TEST_ASSERT( ms > 0 && ms <= 60000 );
+         TEST_ASSERT( ( ms > 0 ) && ( ms <= 60000 ) );
          return confirmed && !injected ? poller( socket, write, ms ) : poll::status::timeout;
       } );
       if( confirmed ) {
@@ -268,7 +268,7 @@ namespace
                expect_timeout( [ & ] { tr->rollback(); } );
             }
          }
-         TEST_ASSERT( !c->is_open() && logged == automatic );
+         TEST_ASSERT( !c->is_open() && ( logged == automatic ) );
       }
    }
 
@@ -389,7 +389,7 @@ namespace
          c->set_deadline( expired );
          c.reset();
          c = complete_attempt( pool->connection_start() );
-         TEST_ASSERT( !c->deadline() && c->backend_pid() == pid );
+         TEST_ASSERT( !c->deadline() && ( c->backend_pid() == pid ) );
          c->set_deadline( expired );
          c.reset();
          TEST_ASSERT( pool->execute( "SELECT pg_backend_pid()" ).as< int >() == pid );

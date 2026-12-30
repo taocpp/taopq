@@ -33,7 +33,7 @@ namespace tao::pq
       [[nodiscard]] constexpr auto to_mode( const std::ios_base::openmode m ) -> int
       {
          constexpr auto access = std::ios_base::in | std::ios_base::out;
-         if( ( m & access ) == 0 || ( m & ( access | std::ios_base::binary ) ) != m ) {
+         if( ( ( m & access ) == 0 ) || ( ( m & ( access | std::ios_base::binary ) ) != m ) ) {
             throw std::invalid_argument( "invalid large object open mode" );
          }
          return ( ( ( m & std::ios_base::in ) != 0 ) ? INV_READ : 0 ) | ( ( ( m & std::ios_base::out ) != 0 ) ? INV_WRITE : 0 );
@@ -260,7 +260,7 @@ namespace tao::pq
    {
       auto& conn = checked_connection();
       const auto origin = to_whence( whence );
-      if( whence == std::ios_base::beg && offset < 0 ) {
+      if( ( whence == std::ios_base::beg ) && ( offset < 0 ) ) {
          throw std::invalid_argument( "negative absolute large object position" );
       }
       const auto result = logged_call< &events::seek >( conn, [ origin ]( PGconn* c, int fd, std::int64_t pos, std::ios_base::seekdir ) { return lo_lseek64( c, fd, pos, origin ); }, m_fd, offset, whence );

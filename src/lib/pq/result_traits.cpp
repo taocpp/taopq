@@ -29,11 +29,11 @@ namespace tao::pq::internal
       {
          std::string result = "'";
          for( const unsigned char c : text ) {
-            if( c < 0x20 || c == 0x7f ) {
+            if( ( c < 0x20 ) || ( c == 0x7f ) ) {
                result += std::format( "\\x{:02x}", c );
             }
             else {
-               if( c == '\'' || c == '\\' ) {
+               if( ( c == '\'' ) || ( c == '\\' ) ) {
                   result += '\\';
                }
                result += static_cast< char >( c );
@@ -75,7 +75,7 @@ namespace tao::pq::internal
       std::size_t limit = 64;
       if( input.size() > limit ) {
          // End the preview before the first byte of a split UTF-8 character.
-         while( limit > 0 && ( static_cast< unsigned char >( input[ limit ] ) & 0xc0 ) == 0x80 ) {
+         while( ( limit > 0 ) && ( ( static_cast< unsigned char >( input[ limit ] ) & 0xc0 ) == 0x80 ) ) {
             --limit;
          }
       }
@@ -123,7 +123,7 @@ namespace tao::pq
       }
 
       const auto input = std::strlen( value );
-      if( input % 2 == 1 ) {
+      if( ( input % 2 ) == 1 ) {
          throw internal::conversion_failure( "cannot convert to tao::pq::binary: odd number of hexadecimal BYTEA digits" );
       }
 
@@ -155,7 +155,7 @@ namespace tao::pq
 
    auto result_traits< char >::parse( const char* value ) -> char
    {
-      if( value[ 0 ] == '\0' || static_cast< unsigned char >( value[ 0 ] ) >= 0x80 || value[ 1 ] != '\0' ) {
+      if( ( value[ 0 ] == '\0' ) || ( static_cast< unsigned char >( value[ 0 ] ) >= 0x80 ) || ( value[ 1 ] != '\0' ) ) {
          throw internal::conversion_failure( internal::value_message( "char", "expected one ASCII character", value ) );
       }
       return value[ 0 ];

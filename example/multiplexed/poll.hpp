@@ -42,7 +42,7 @@ namespace multiplexed
 
       void wait( const tao::pq::socket_interest next )
       {
-         if( next.socket < 0 || !( next.read || next.write ) ) {
+         if( ( next.socket < 0 ) || !( next.read || next.write ) ) {
             throw std::logic_error( "invalid socket interest" );
          }
          notified = false;
@@ -108,7 +108,7 @@ namespace multiplexed
    auto next_turn( operation* const ( &operations )[ N ] ) -> bool
    {
       registrations< N > watches( operations );
-      if( !watches.runnable && watches.count == 0 ) {
+      if( !watches.runnable && ( watches.count == 0 ) ) {
          return false;
       }
       while( true ) {
@@ -125,19 +125,19 @@ namespace multiplexed
          const int timeout = watches.runnable ? 0 : static_cast< int >( std::min< pg_usec_time_t >( ms, std::numeric_limits< int >::max() ) );
 #ifdef _WIN32
          const int result = WSAPoll( watches.sockets.data(), static_cast< ULONG >( watches.count ), timeout );
-         if( result < 0 && WSAGetLastError() == WSAEINTR ) {
+         if( ( result < 0 ) && ( WSAGetLastError() == WSAEINTR ) ) {
             continue;
          }
 #else
          const int result = ::poll( watches.sockets.data(), static_cast< nfds_t >( watches.count ), timeout );
-         if( result < 0 && errno == EINTR ) {
+         if( ( result < 0 ) && ( errno == EINTR ) ) {
             continue;
          }
 #endif
          if( result < 0 ) {
             throw std::runtime_error( "socket wait failed" );
          }
-         if( result == 0 && !watches.runnable ) {
+         if( ( result == 0 ) && !watches.runnable ) {
             continue;
          }
          if( PQgetCurrentTimeUSec() >= watches.deadline ) {

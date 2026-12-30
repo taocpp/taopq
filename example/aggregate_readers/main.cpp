@@ -36,11 +36,11 @@ auto main() -> int
       bool found_ada = false;
       bool found_grace = false;
       for( const auto& r : readers ) {
-         found_ada |= r.name == "Ada" && r.city == "London";
-         found_grace |= r.name == "Grace" && !r.city;
+         found_ada |= ( r.name == "Ada" ) && ( r.city == "London" );
+         found_grace |= ( r.name == "Grace" ) && !r.city;
          std::cout << r.name << " - " << r.city.value_or( "unknown" ) << '\n';
       }
-      if( readers.size() != 2 || !found_ada || !found_grace ) {
+      if( ( readers.size() != 2 ) || !found_ada || !found_grace ) {
          throw std::runtime_error( "Unexpected readers returned by INSERT." );
       }
       return EXIT_SUCCESS;

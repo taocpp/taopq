@@ -34,8 +34,8 @@ namespace
       static_assert( !result_type< sys_time< duration< double > > > );
       static_assert( !result_type< hh_mm_ss< duration< double > > > );
 
-      TEST_ASSERT( parse< year_month_day >( "0002-01-01 BC" ) == year( -1 ) / January / 1 );
-      TEST_ASSERT( parse< year_month_day >( "32767-12-31" ) == year::max() / December / 31 );
+      TEST_ASSERT( parse< year_month_day >( "0002-01-01 BC" ) == ( year( -1 ) / January / 1 ) );
+      TEST_ASSERT( parse< year_month_day >( "32767-12-31" ) == ( year::max() / December / 31 ) );
       for( const auto* bad : { "", "0000-01-01", "32768-01-01", "4714-11-23 BC", "2000-13-01", "1900-02-29", "01/02/2000", "infinity", "-infinity", "2000-01-01x" } ) {
          check_invalid_conversion< year_month_day >( bad );
       }

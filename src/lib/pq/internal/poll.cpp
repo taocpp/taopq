@@ -61,7 +61,7 @@ namespace tao::pq::internal
          const auto result = WSAPoll( &pfd, 1, timeout_ms );
          if( result == SOCKET_ERROR ) {
             const int e = WSAGetLastError();
-            if( e == WSAEINTR && connecting ) {
+            if( ( e == WSAEINTR ) && connecting ) {
                return pq::poll::status::again;
             }
             throw network_error( std::format( "WSAPoll() failed: {}", errno_to_string( e ) ) );
@@ -82,7 +82,7 @@ namespace tao::pq::internal
             return pq::poll::status::timeout;
          }
          // Let PQconnectPoll diagnose failures and try alternative addresses.
-         if( connecting && ( pfd.revents & ( POLLERR | POLLHUP ) ) != 0 ) {
+         if( connecting && ( ( pfd.revents & ( POLLERR | POLLHUP ) ) != 0 ) ) {
             return interest.write ? pq::poll::status::writable : pq::poll::status::readable;
          }
          if( ( pfd.revents & events ) == 0 ) {

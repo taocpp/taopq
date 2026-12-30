@@ -189,7 +189,7 @@ namespace
       pool->set_log_handler( log );
       TEST_ASSERT( events.empty() );
       const auto first = pool->connection();
-      TEST_ASSERT( first->timeout() == 10s && !first->log_handler() );
+      TEST_ASSERT( ( first->timeout() == 10s ) && !first->log_handler() );
       TEST_ASSERT( first->poll_callback().target< tao::pq::poll::callback* >() );
       TEST_ASSERT( events == std::vector< std::string >{ "create", "prepare", "validate", "created", "borrow" } );
       events.clear();
@@ -364,12 +364,12 @@ namespace
 
       c = pool->connection();
       const auto replacement = c->backend_pid();
-      TEST_ASSERT( replacement != pid && PQisnonblocking( c->underlying_raw_ptr() ) == 1 );
+      TEST_ASSERT( ( replacement != pid ) && ( PQisnonblocking( c->underlying_raw_ptr() ) == 1 ) );
       TEST_ASSERT( PQsetnonblocking( c->underlying_raw_ptr(), 0 ) == 0 );
       TEST_ASSERT( PQsetnonblocking( c->underlying_raw_ptr(), 1 ) == 0 );
       c.reset();
       c = pool->try_borrow();
-      TEST_ASSERT( c && c->backend_pid() == replacement );
+      TEST_ASSERT( c && ( c->backend_pid() == replacement ) );
    }
 
    void check_validation( const std::string& info )
@@ -385,7 +385,7 @@ namespace
          // Taking the pool lock here must also work during erase_invalid().
          if( cleaning ) {
             const auto stats = owner.lock()->statistics();
-            TEST_ASSERT( stats.idle == 1 && stats.processing == 1 && stats.total() == 2 );
+            TEST_ASSERT( ( stats.idle == 1 ) && ( stats.processing == 1 ) && ( stats.total() == 2 ) );
          }
          TEST_ASSERT( c.is_idle() );
          TEST_ASSERT( c.pipeline_status() == tao::pq::pipeline_status::off );
@@ -395,7 +395,7 @@ namespace
       owner = pool;
       auto conn = pool->connection();
       const auto created = conn->created_at();
-      TEST_ASSERT( cutoff <= created && created <= clock::now() );
+      TEST_ASSERT( ( cutoff <= created ) && ( created <= clock::now() ) );
       TEST_ASSERT( checks == 1 );
       conn.reset();
       TEST_ASSERT( checks == 2 );
@@ -426,7 +426,7 @@ namespace
       cleaning = true;
       const auto before = checks;
       pool->erase_invalid();
-      TEST_ASSERT( checks == before + 2 );
+      TEST_ASSERT( checks == ( before + 2 ) );
       TEST_ASSERT( pool->size() == 2 );
    }
 
@@ -574,15 +574,15 @@ namespace
       TEST_ASSERT( current( *c ) == builtin );
       c.reset();
       c = pool->connection();
-      TEST_ASSERT( c->backend_pid() == pid && current( *c ) == &my_poll );
+      TEST_ASSERT( ( c->backend_pid() == pid ) && ( current( *c ) == &my_poll ) );
       c->set_poll_callback( {} );
-      TEST_ASSERT( current( *c ) == builtin && current( *pool ) == &my_poll );
+      TEST_ASSERT( ( current( *c ) == builtin ) && ( current( *pool ) == &my_poll ) );
       c.reset();
       c = pool->connection();
       TEST_ASSERT( current( *c ) == &my_poll );
       const std::function< poll::callback > empty;
       pool->set_poll_callback( empty );
-      TEST_ASSERT( current( *pool ) == builtin && current( *c ) == &my_poll );
+      TEST_ASSERT( ( current( *pool ) == builtin ) && ( current( *c ) == &my_poll ) );
       c.reset();
 
       std::weak_ptr< int > capture;
@@ -597,12 +597,12 @@ namespace
       // The checkout owns a copy of the callback until it too is reset.
       c = pool->connection();
       pool->set_poll_callback( {} );
-      TEST_ASSERT( !capture.expired() && current( *pool ) == builtin );
+      TEST_ASSERT( !capture.expired() && ( current( *pool ) == builtin ) );
       c->set_poll_callback( {} );
-      TEST_ASSERT( capture.expired() && current( *c ) == builtin );
+      TEST_ASSERT( capture.expired() && ( current( *c ) == builtin ) );
       c.reset();
       c = pool->connection();
-      TEST_ASSERT( c->backend_pid() == pid && current( *c ) == builtin );
+      TEST_ASSERT( ( c->backend_pid() == pid ) && ( current( *c ) == builtin ) );
       TEST_ASSERT( c->execute( "SELECT 42" ).as< int >() == 42 );
    }
 
@@ -668,7 +668,7 @@ namespace
       auto first = std::make_shared< tao::pq::log >();
       const std::weak_ptr< tao::pq::log > original = first;
       owner.set_log_handler( first );
-      TEST_ASSERT( first && owner.log_handler() == first );
+      TEST_ASSERT( first && ( owner.log_handler() == first ) );
       first.reset();
       auto snapshot = owner.log_handler();
 
@@ -676,10 +676,10 @@ namespace
       const std::weak_ptr< const tao::pq::log > replacement = second;
       owner.set_log_handler( std::move( second ) );
       TEST_ASSERT( !second );
-      TEST_ASSERT( !replacement.expired() && owner.log_handler() == replacement.lock() );
+      TEST_ASSERT( !replacement.expired() && ( owner.log_handler() == replacement.lock() ) );
       owner.reset_log_handler();
       TEST_ASSERT( !owner.log_handler() && replacement.expired() );
-      TEST_ASSERT( snapshot && snapshot == original.lock() );
+      TEST_ASSERT( snapshot && ( snapshot == original.lock() ) );
       snapshot.reset();
       TEST_ASSERT( original.expired() );
    }
@@ -756,10 +756,10 @@ namespace
          transaction->rollback();
          TEST_ASSERT( !transaction->connection() );
          transaction.reset();
-         TEST_ASSERT( pool->borrowed() == 1 && pool->empty() );
+         TEST_ASSERT( ( pool->borrowed() == 1 ) && pool->empty() );
          TEST_ASSERT( saved->execute( "SELECT 42" ).as< int >() == 42 );
       }
-      TEST_ASSERT( pool->borrowed() == 0 && pool->size() == 1 );
+      TEST_ASSERT( ( pool->borrowed() == 0 ) && ( pool->size() == 1 ) );
 
       const auto tr = pool->connection()->transaction();
       TEST_ASSERT( borrowing.expired() );
@@ -856,7 +856,7 @@ namespace
       TEST_ASSERT( pool->add_connection() );
       TEST_ASSERT( !pool->add_connection() );
       TEST_ASSERT( initialized == 2 );
-      TEST_ASSERT( pool->size() == 2 && pool->borrowed() == 0 );
+      TEST_ASSERT( ( pool->size() == 2 ) && ( pool->borrowed() == 0 ) );
       TEST_ASSERT( events == std::vector< std::string >{ "create", "created", "create", "created" } );
       events.clear();
 
@@ -864,7 +864,7 @@ namespace
       {
          const auto first = pool->try_borrow();
          const auto second = pool->try_borrow();
-         TEST_ASSERT( first && second && first != second );
+         TEST_ASSERT( first && second && ( first != second ) );
          TEST_ASSERT( first->timeout() == 15s );
          TEST_ASSERT( !first->notification_handler() );
          TEST_ASSERT( first->execute( "answer"_prepared ).as< int >() == 42 );
@@ -1052,7 +1052,7 @@ namespace
          TEST_ASSERT( pool );
          const auto& state = changes.emplace_back( pool->snapshot() );
          TEST_ASSERT( state.statistics.total() == pool->statistics().total() );
-         TEST_ASSERT( state.statistics.creating == 0 && state.statistics.processing == 0 );
+         TEST_ASSERT( ( state.statistics.creating == 0 ) && ( state.statistics.processing == 0 ) );
          TEST_ASSERT( state.statistics.idle == state.idle_created_at.size() );
       };
       const auto pool = tao::pq::connection_pool::create( info, options );
@@ -1063,40 +1063,40 @@ namespace
 
       auto first = pool->connection();
       const auto t1 = first->created_at();
-      TEST_ASSERT( changes.size() == 1 && changes.back().statistics.borrowed == 1 );
+      TEST_ASSERT( ( changes.size() == 1 ) && ( changes.back().statistics.borrowed == 1 ) );
       TEST_ASSERT( pool->add_connection() );
-      TEST_ASSERT( changes.size() == 2 && changes.back().statistics.idle == 1 );
+      TEST_ASSERT( ( changes.size() == 2 ) && ( changes.back().statistics.idle == 1 ) );
       auto second = pool->try_borrow();
       TEST_ASSERT( second );
       const auto t2 = second->created_at();
-      TEST_ASSERT( changes.size() == 3 && changes.back().statistics.borrowed == 2 );
+      TEST_ASSERT( ( changes.size() == 3 ) && ( changes.back().statistics.borrowed == 2 ) );
       TEST_ASSERT( changes.back().idle_created_at.empty() );
       TEST_ASSERT( !pool->add_connection() );
       check_exhausted( [ & ] { std::ignore = pool->connection(); } );
       TEST_ASSERT( changes.size() == 3 );
 
       first.reset();
-      TEST_ASSERT( changes.size() == 4 && changes.back().idle_created_at == std::vector{ t1 } );
+      TEST_ASSERT( ( changes.size() == 4 ) && ( changes.back().idle_created_at == std::vector{ t1 } ) );
       second.reset();
-      TEST_ASSERT( changes.size() == 5 && changes.back().statistics.idle == 2 );
+      TEST_ASSERT( ( changes.size() == 5 ) && ( changes.back().statistics.idle == 2 ) );
       pool->erase_invalid();
       TEST_ASSERT( changes.size() == 5 );
       const auto before = checks;
       const auto saved = pool->snapshot();
       TEST_ASSERT( std::ranges::is_permutation( saved.idle_created_at, std::vector{ t1, t2 } ) );
-      TEST_ASSERT( checks == before && changes.size() == 5 );
+      TEST_ASSERT( ( checks == before ) && ( changes.size() == 5 ) );
 
       valid = false;
       pool->erase_invalid();
-      TEST_ASSERT( changes.size() > 5 && changes.back().statistics.total() == 0 );
+      TEST_ASSERT( ( changes.size() > 5 ) && ( changes.back().statistics.total() == 0 ) );
       TEST_ASSERT( pool->snapshot().idle_created_at.empty() );
-      TEST_ASSERT( saved.statistics.idle == 2 && saved.idle_created_at.size() == 2 );
+      TEST_ASSERT( ( saved.statistics.idle == 2 ) && ( saved.idle_created_at.size() == 2 ) );
       valid = true;
       TEST_ASSERT( pool->add_connection() );
       changes.clear();
       valid = false;
       TEST_ASSERT( !pool->try_borrow() );
-      TEST_ASSERT( changes.size() == 1 && changes.back().statistics.total() == 0 );
+      TEST_ASSERT( ( changes.size() == 1 ) && ( changes.back().statistics.total() == 0 ) );
    }
 
    void check_maintenance_lifetime( const std::string& info )
@@ -1111,7 +1111,7 @@ namespace
       {
          bool notified = false;
          const auto on_change = [ & ] {
-            TEST_ASSERT( !weak.expired() && weak.lock()->size() == 1 );
+            TEST_ASSERT( !weak.expired() && ( weak.lock()->size() == 1 ) );
             notified = true;
          };
          pool = pool_type::create( info, { .on_change = on_change } );
@@ -1130,7 +1130,7 @@ namespace
          weak = pool;
          const auto log = std::make_shared< tao::pq::log >();
          log->connection_pool.create_failed = [ & ]( const auto& owner ) {
-            TEST_ASSERT( !weak.expired() && owner.statistics().total() == 0 );
+            TEST_ASSERT( !weak.expired() && ( owner.statistics().total() == 0 ) );
             failed = true;
          };
          pool->set_log_handler( log );
@@ -1153,7 +1153,7 @@ namespace
          bool erasing = false;
          bool notified = false;
          const auto validate = [ & ]( const auto& ) {
-            if( erasing && when == phase::validation ) {
+            if( erasing && ( when == phase::validation ) ) {
                release();
             }
             return !erasing;
@@ -1163,7 +1163,7 @@ namespace
                if( when == phase::notification ) {
                   release();
                }
-               TEST_ASSERT( !weak.expired() && weak.lock()->statistics().total() == 0 );
+               TEST_ASSERT( !weak.expired() && ( weak.lock()->statistics().total() == 0 ) );
                notified = true;
             }
          };
@@ -1216,19 +1216,19 @@ namespace
       }
       catch( const tao::pq::connection_error& ) {
       }
-      TEST_ASSERT( calls == 1 && logged == 1 );
+      TEST_ASSERT( ( calls == 1 ) && ( logged == 1 ) );
       TEST_THROWS( failing->connection() );
-      TEST_ASSERT( calls == 2 && logged == 2 );
+      TEST_ASSERT( ( calls == 2 ) && ( logged == 2 ) );
       TEST_ASSERT( pool->add_connection() );
-      TEST_ASSERT( calls == 3 && logged == 3 );
+      TEST_ASSERT( ( calls == 3 ) && ( logged == 3 ) );
       auto conn = pool->try_borrow();
-      TEST_ASSERT( conn && calls == 4 && logged == 4 );
+      TEST_ASSERT( conn && ( calls == 4 ) && ( logged == 4 ) );
       conn->execute( "BEGIN" );
       conn.reset();
-      TEST_ASSERT( pool->empty() && calls == 5 && logged == 5 );
+      TEST_ASSERT( pool->empty() && ( calls == 5 ) && ( logged == 5 ) );
       pool->reset_log_handler();
       TEST_ASSERT( pool->add_connection() );
-      TEST_ASSERT( calls == 6 && logged == 5 );
+      TEST_ASSERT( ( calls == 6 ) && ( logged == 5 ) );
    }
 
    void check_statistics( const std::string& info )
@@ -1257,7 +1257,7 @@ namespace
          TEST_ASSERT( pool->statistics().borrowed == borrowed );
          TEST_ASSERT( stats.creating == creating );
          TEST_ASSERT( stats.processing == processing );
-         TEST_ASSERT( stats.total() == idle + borrowed + creating + processing );
+         TEST_ASSERT( stats.total() == ( idle + borrowed + creating + processing ) );
       };
 
       check( 0, 0, 0, 0 );
@@ -1293,7 +1293,7 @@ namespace
       worker1.get();
       worker2.get();
       check( 3, 0, 0, 0 );
-      TEST_ASSERT( snapshot.borrowed == 2 && snapshot.total() == 2 );
+      TEST_ASSERT( ( snapshot.borrowed == 2 ) && ( snapshot.total() == 2 ) );
    }
 
    template< typename Pool >

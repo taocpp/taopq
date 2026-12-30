@@ -1288,7 +1288,7 @@ static_assert( !accepts_container< tao::pq::table_reader, std::multimap< int, st
 template< std::size_t... Is >
 consteval auto check_wide_tuple( std::index_sequence< Is... > ) -> bool
 {
-   using wide = std::tuple< std::conditional_t< Is % 2 == 0, int, single >... >;
+   using wide = std::tuple< std::conditional_t< ( Is % 2 ) == 0, int, single >... >;
    static_assert( tao::pq::result_traits_size< wide > == sizeof...( Is ) );
    static_assert( requires( const tao::pq::table_row& r ) { r.as< wide >(); } );
    static_assert( !requires( const tao::pq::table_row& r ) { r.as< std::tuple< wide, example::query_only > >(); } );
@@ -1366,7 +1366,7 @@ namespace
       TEST_ASSERT( result_traits< example::insert_only >::from( "{2,1,1}" ).count == 3 );
 
       const auto rows = result_traits< std::vector< sum > >::from( "{{1,2},{3,4}}" );
-      TEST_ASSERT( rows.size() == 2 && rows[ 0 ].total == 3 && rows[ 1 ].total == 7 );
+      TEST_ASSERT( ( rows.size() == 2 ) && ( rows[ 0 ].total == 3 ) && ( rows[ 1 ].total == 7 ) );
    }
 
    void check_array_syntax()
@@ -1432,7 +1432,7 @@ namespace
       static_assert( check_result< labels, direct, self_contained >() );
       check_invalid_conversion< labels >( "{a||b}" );
       const auto parsed = result_traits< labels >::from( "{a\\|b|c}" );
-      TEST_ASSERT( parsed.size() == 2 && parsed.front().text == "a|b" && parsed.back().text == "c" );
+      TEST_ASSERT( ( parsed.size() == 2 ) && ( parsed.front().text == "a|b" ) && ( parsed.back().text == "c" ) );
 
       using wrapped = std::vector< std::tuple< example::label > >;
       const auto values = result_traits< wrapped >::from( "{a;b,c|\"d|e\"}" );
@@ -1465,10 +1465,10 @@ auto main() -> int
 
    {
       const auto value = result_traits< std::optional< example::lvalue_only > >::from( "42" );
-      TEST_ASSERT( value && value->value == 42 );
+      TEST_ASSERT( value && ( value->value == 42 ) );
       using values = std::vector< example::lvalue_only >;
       const auto elements = result_traits< values >::from( "{42,7}" );
-      TEST_ASSERT( elements.size() == 2 && elements.front().value == 42 && elements.back().value == 7 );
+      TEST_ASSERT( ( elements.size() == 2 ) && ( elements.front().value == 42 ) && ( elements.back().value == 7 ) );
       check_invalid_conversion< values >( "{NULL}" );
    }
 
@@ -1479,7 +1479,7 @@ auto main() -> int
       TEST_ASSERT( lengths.back().value == 5 );
 
       const auto bound = result_traits< std::vector< example::bound_length > >::from( "{four}" );
-      TEST_ASSERT( bound.size() == 1 && bound.front().value == 4 );
+      TEST_ASSERT( ( bound.size() == 1 ) && ( bound.front().value == 4 ) );
    }
 
    // Use heap-backed strings so a copy cannot reuse the original buffer.

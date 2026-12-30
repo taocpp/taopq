@@ -74,7 +74,7 @@ try {
 }
 catch( const tao::pq::conversion_error& e ) {
    const auto& d = e.diagnostics;
-   if( d.row && d.column == 1 ) {
+   if( d.row && ( d.column == 1 ) ) {
       const auto sku =
          rows.at( *d.row ).get< std::string_view >( 0 );
       std::cerr << "SKU " << sku << ", ";
@@ -84,7 +84,7 @@ catch( const tao::pq::conversion_error& e ) {
 }
 ```
 
-Positions start at zero. The test `if( d.row && d.column == 1 )` checks for a known row and the second column. It also works for row `0`.
+Positions start at zero. The test `if( d.row && ( d.column == 1 ) )` checks for a known row and the second column. It also works for row `0`.
 If the second item has SKU `B` and quantity `-1`, the handler can print the following message.
 
 ```text
@@ -842,8 +842,8 @@ const auto rows = connection->execute(
 const auto [ id, nickname ] = rows.as< named_user >();
 const auto fallback = rows[ 0 ][ 1 ].as< label >();
 
-if( id.value != 42 || nickname
-    || fallback.text != "(unlabelled)" ) {
+if( ( id.value != 42 ) || nickname
+    || ( fallback.text != "(unlabelled)" ) ) {
    throw std::runtime_error( "unexpected user conversion" );
 }
 ```

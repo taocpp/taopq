@@ -98,7 +98,7 @@ namespace tao::pq
          }
 
          auto result = read_native_result( end );
-         if( !result || ( PQresultStatus( result.get() ) != PGRES_COMMAND_OK && PQresultStatus( result.get() ) != PGRES_FATAL_ERROR ) ) {
+         if( !result || ( ( PQresultStatus( result.get() ) != PGRES_COMMAND_OK ) && ( PQresultStatus( result.get() ) != PGRES_FATAL_ERROR ) ) ) {
             throw pq::error( "missing or unexpected COPY result" );
          }
          return complete_response( std::move( result ), end );
@@ -189,7 +189,7 @@ namespace tao::pq
          const auto chunk = data.substr( 0, copy_chunk_size );
          // libpq can keep accepting data while the socket is full. Count payload
          // across insertions and finish flushing before exceeding the limit.
-         if( queued + chunk.size() > copy_chunk_size ) {
+         if( ( queued + chunk.size() ) > copy_chunk_size ) {
             while( !try_flush_impl() ) {
                wait( true, end );
                check_deadline( end );

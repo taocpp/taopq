@@ -49,11 +49,11 @@ namespace
    {
       const auto here = std::source_location::current();
       const error base( "base" );
-      TEST_ASSERT( base.location().line() == here.line() + 1 );
+      TEST_ASSERT( base.location().line() == ( here.line() + 1 ) );
       TEST_ASSERT( std::string_view( base.location().file_name() ) == here.file_name() );
 
       const conversion_error derived( std::string( "conversion" ) );
-      TEST_ASSERT( derived.location().line() == __LINE__ - 1 );
+      TEST_ASSERT( derived.location().line() == ( __LINE__ - 1 ) );
       TEST_ASSERT( std::string_view( derived.location().function_name() ) == here.function_name() );
       TEST_ASSERT( !derived.diagnostics.row && !derived.diagnostics.column && !derived.diagnostics.column_name );
       TEST_ASSERT( derived.diagnostics.array_indices.empty() );
@@ -78,14 +78,14 @@ namespace
    void check_diagnostics()
    {
       const unique_violation original( "test", "23505" );
-      TEST_ASSERT( original.location().line() == __LINE__ - 1 );
+      TEST_ASSERT( original.location().line() == ( __LINE__ - 1 ) );
       TEST_ASSERT( !original.diagnostics.constraint_name );
       TEST_ASSERT( !original.diagnostics.message_primary );
       TEST_ASSERT( !original.diagnostics.statement_position );
 
       sql_diagnostics fields{ .detail = "", .statement_position = 3, .constraint_name = "users_email_key" };
       const unique_violation annotated( "test", "23505", fields );
-      TEST_ASSERT( annotated.location().line() == __LINE__ - 1 );
+      TEST_ASSERT( annotated.location().line() == ( __LINE__ - 1 ) );
       fields.constraint_name.reset();
       TEST_ASSERT( annotated.diagnostics.constraint_name == "users_email_key" );
       TEST_ASSERT( annotated.diagnostics.detail == "" );
@@ -130,9 +130,9 @@ namespace
          internal::throw_sqlstate( "test message", state, std::move( fields ) );
       }
       catch( const sql_error& e ) {
-         TEST_ASSERT( e.location().line() == site.line() + 1 );
+         TEST_ASSERT( e.location().line() == ( site.line() + 1 ) );
          TEST_ASSERT( std::string_view( e.location().file_name() ) == site.file_name() );
-         if( typeid( e ) != expected || e.sqlstate != state || e.diagnostics.hint != "test hint" || std::string_view( e.what() ) != "test message" ) {
+         if( ( typeid( e ) != expected ) || ( e.sqlstate != state ) || ( e.diagnostics.hint != "test hint" ) || ( std::string_view( e.what() ) != "test message" ) ) {
             std::cerr << "SQLSTATE " << state << " expected " << expected.name()
                       << ", got " << typeid( e ).name() << " (" << e.sqlstate << ") " << e.what() << '\n';
             TEST_FAILED;

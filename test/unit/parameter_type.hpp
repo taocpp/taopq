@@ -81,7 +81,7 @@ namespace tao::pq::test
       static_assert( std::constructible_from< parameter<>, T > == Expected.bind );
       static_assert( requires( parameter<>& p ) { p.reset( std::declval< T >() ); } == Expected.bind );
       static_assert( requires( parameter<>& p ) { p.bind_placeholders( std::declval< T >() ); } == Expected.bind );
-      static_assert( requires( parameter<>& p ) { p.bind_placeholder( std::declval< T >() ); } == ( Expected.bind && Columns == 1 ) );
+      static_assert( requires( parameter<>& p ) { p.bind_placeholder( std::declval< T >() ); } == ( Expected.bind && ( Columns == 1 ) ) );
       return true;
    }
 }  // namespace tao::pq::test

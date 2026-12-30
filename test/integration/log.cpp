@@ -247,7 +247,7 @@ namespace
       auto next = std::make_shared< tao::pq::log >();
       const std::weak_ptr replacement = next;
       next->connection.set_single_row_mode.result = [ & ]( const auto&, int result ) {
-         TEST_ASSERT( replacement.use_count() == 1 && result == 1 );
+         TEST_ASSERT( ( replacement.use_count() == 1 ) && ( result == 1 ) );
          events.emplace_back( "single" );
       };
       conn.set_log_handler( std::move( next ) );
@@ -275,7 +275,7 @@ namespace
       pool.set_log_handler( std::move( logger ) );
       {
          const auto conn = pool.connection();
-         TEST_ASSERT( !pool.log_handler() && conn->log_handler() == original.lock() );
+         TEST_ASSERT( !pool.log_handler() && ( conn->log_handler() == original.lock() ) );
       }
       TEST_ASSERT( original.expired() );
       TEST_ASSERT( events == std::vector< std::string >{ "create", "created", "borrow" } );
@@ -630,7 +630,7 @@ namespace
          int budget = -1;
          auto log = std::make_shared< tao::pq::log >();
          log->connection.poll.before = [ & ]( const auto&, int, bool, int ms ) {
-            TEST_ASSERT( ms <= budget || attempts == 0 );
+            TEST_ASSERT( ( ms <= budget ) || ( attempts == 0 ) );
             budget = ms;
             std::this_thread::sleep_for( 10ms );
          };
@@ -642,10 +642,10 @@ namespace
          conn->set_poll_callback( [ & ]( int, bool, int ms ) {
             if( timeout ) {
                TEST_ASSERT( ms >= 0 );
-               TEST_ASSERT( budget <= 10 ? ms == 0 : ms <= budget - 10 );
+               TEST_ASSERT( budget <= 10 ? ms == 0 : ms <= ( budget - 10 ) );
             }
             else {
-               TEST_ASSERT( budget == -1 && ms == -1 );
+               TEST_ASSERT( ( budget == -1 ) && ( ms == -1 ) );
             }
             budget = ms;
             return ++attempts == 1 ? tao::pq::poll::status::again : tao::pq::poll::status::timeout;
@@ -656,7 +656,7 @@ namespace
          }
          catch( const tao::pq::timeout_reached& ) {
          }
-         TEST_ASSERT( attempts == 2 && results == 2 );
+         TEST_ASSERT( ( attempts == 2 ) && ( results == 2 ) );
       };
       check( 5s );
       check( 5ms );
@@ -716,12 +716,12 @@ namespace
          bool expect_timeout = timed;
          int polls = 0;
          c.set_poll_callback( [ &, poll = c.poll_callback() ]( int socket, bool write, int ms ) {
-            TEST_ASSERT( expect_timeout ? ( ms > 0 && ms <= 60000 ) : ms == -1 );
+            TEST_ASSERT( expect_timeout ? ( ( ms > 0 ) && ( ms <= 60000 ) ) : ms == -1 );
             ++polls;
             return poll( socket, write, ms );
          } );
          TEST_ASSERT( c.execute( "SELECT 1" ).as< int >() == 1 );
-         TEST_ASSERT( polls > 0 && c.timeout().has_value() != timed );
+         TEST_ASSERT( ( polls > 0 ) && ( c.timeout().has_value() != timed ) );
          c.reset_log_handler();
          expect_timeout = !timed;
          polls = 0;
@@ -742,7 +742,7 @@ namespace
          std::optional< clock::time_point > start;
          log->connection.send_query.before = [ & ]( const auto&... ) { submission = clock::now(); };
          const auto observe = [ & ]( const clock::time_point time ) {
-            TEST_ASSERT( !start || *start == time );
+            TEST_ASSERT( !start || ( *start == time ) );
             start = time;
          };
          if( wait_only ) {
@@ -755,7 +755,7 @@ namespace
          const auto before = clock::now();
          TEST_ASSERT( c.execute( "SELECT 42" ).as< int >() == 42 );
          c.reset_log_handler();
-         TEST_ASSERT( start && before <= *start && *start <= submission );
+         TEST_ASSERT( start && ( before <= *start ) && ( *start <= submission ) );
       }
    }
 
@@ -772,7 +772,7 @@ namespace
       c.set_log_handler( log );
       c.set_timeout( std::chrono::milliseconds::max() );
       TEST_ASSERT( c.execute( "SELECT 42" ).as< int >() == 42 );
-      TEST_ASSERT( !c.timeout() && results == 2 );
+      TEST_ASSERT( !c.timeout() && ( results == 2 ) );
       c.reset_log_handler();
 
       const auto parent = c.transaction();
@@ -783,7 +783,7 @@ namespace
       c.set_log_handler( log );
       // Drain the pending query, roll back to the savepoint and release it.
       child->rollback();
-      TEST_ASSERT( !c.timeout() && results == 6 );
+      TEST_ASSERT( !c.timeout() && ( results == 6 ) );
       c.reset_log_handler();
       parent->rollback();
 
@@ -792,10 +792,10 @@ namespace
       c.set_log_handler( log );
       c.set_timeout( std::chrono::milliseconds::max() );
       tao::pq::table_reader reader( c.direct(), "COPY (SELECT 1 WHERE FALSE) TO STDOUT" );
-      TEST_ASSERT( !c.timeout() && results == 1 );
+      TEST_ASSERT( !c.timeout() && ( results == 1 ) );
       c.set_timeout( std::chrono::milliseconds::max() );
       TEST_ASSERT( !reader.get_row() );
-      TEST_ASSERT( !c.timeout() && results == 3 );
+      TEST_ASSERT( !c.timeout() && ( results == 3 ) );
       c.reset_log_handler();
    }
 

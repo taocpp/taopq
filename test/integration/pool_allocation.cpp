@@ -64,7 +64,7 @@ namespace
          TEST_ASSERT( result.command_tag() == "DO" );
          const auto failure = c.take_notice_exception();
          if( !failure ) {
-            TEST_ASSERT( i > 0 && calls == 1 );
+            TEST_ASSERT( ( i > 0 ) && ( calls == 1 ) );
             break;
          }
          TEST_ASSERT( calls == 0 );
@@ -159,13 +159,13 @@ namespace
             try {
                const auto c = async ? pool->connection_start().poll() : pool->connection();
                allocations_before_failure = -1;
-               TEST_ASSERT( i > 0 && c && c->backend_pid() == pid );
+               TEST_ASSERT( ( i > 0 ) && c && ( c->backend_pid() == pid ) );
                break;
             }
             catch( const std::bad_alloc& ) {
                TEST_ASSERT( allocations_before_failure == -1 );
                const auto counts = pool->statistics();
-               TEST_ASSERT( counts.idle == 1 && counts.total() == 1 );
+               TEST_ASSERT( ( counts.idle == 1 ) && ( counts.total() == 1 ) );
             }
          }
       }
@@ -182,7 +182,7 @@ namespace
          };
          int failures = 0;
          logger->connection_pool.reset_failed = [ & ]( const auto& p ) {
-            TEST_ASSERT( std::current_exception() && p.statistics().total() == 0 );
+            TEST_ASSERT( std::current_exception() && ( p.statistics().total() == 0 ) );
             ++failures;
          };
          logger->connection_pool.reset_abandoned = []( const auto& ) { TEST_FAILED; };
@@ -201,7 +201,7 @@ namespace
             TEST_ASSERT( allocations_before_failure == -1 );
             TEST_ASSERT( pool->statistics().total() == 0 );
          }
-         TEST_ASSERT( failures == 1 && pool->connection()->is_idle() );
+         TEST_ASSERT( ( failures == 1 ) && pool->connection()->is_idle() );
       }
    }
 
@@ -218,7 +218,7 @@ namespace
       const auto no_sql = original.bind_placeholders( empty, empty );
       original.reset( original );
       allocations_before_failure = -1;
-      TEST_ASSERT( no_sql.empty() && original.size() == 1 );
+      TEST_ASSERT( no_sql.empty() && ( original.size() == 1 ) );
       TEST_ASSERT( c.execute( "SELECT $1::int", original ).as< int >() == 42 );
 
       // Reusing a bound value isolates array growth from conversion allocations.
@@ -264,7 +264,7 @@ namespace
                return std::pair( std::move( params ), i );
             }
             catch( const std::bad_alloc& ) {
-               TEST_ASSERT( allocations_before_failure == -1 && params.size() == 1 );
+               TEST_ASSERT( ( allocations_before_failure == -1 ) && ( params.size() == 1 ) );
                TEST_ASSERT( c.execute( "SELECT $1::int", params ).as< int >() == 42 );
                params.bind( 7 );
                TEST_ASSERT( c.execute( "SELECT $1::int + $2::int", params ).as< int >() == 49 );
@@ -279,16 +279,16 @@ namespace
       const auto budget = 100 - allocations_before_failure;
       allocations_before_failure = -1;
       const auto [ ranged, allocations ] = check_append( []( auto& params ) { params.bind_range( std::array{ 1, 2, 3, 4 } ); } );
-      TEST_ASSERT( allocations <= budget && ranged.size() == 5 );
+      TEST_ASSERT( ( allocations <= budget ) && ( ranged.size() == 5 ) );
 
       // An unsized range grows individual arrays after earlier rows have been captured.
       const auto [ rows, row_allocations ] = check_append( []( auto& params ) {
-         auto pairs = std::views::iota( 1, 9 ) | std::views::filter( []( const int n ) { return n % 2 != 0; } )
+         auto pairs = std::views::iota( 1, 9 ) | std::views::filter( []( const int n ) { return ( n % 2 ) != 0; } )
                       | std::views::transform( []( const int n ) { return std::pair( n, n + 1 ); } );
          static_assert( !std::ranges::sized_range< decltype( pairs ) > );
          params.bind_range( pairs );
       } );
-      TEST_ASSERT( row_allocations > 0 && rows.size() == 9 );
+      TEST_ASSERT( ( row_allocations > 0 ) && ( rows.size() == 9 ) );
       TEST_ASSERT( c.execute( "SELECT ARRAY[" + rows.placeholders() + "]::int[]", rows ).as< std::vector< int > >() == std::vector{ 42, 1, 2, 3, 4, 5, 6, 7, 8 } );
 
       // Exceed the short string buffer so failures also cover placeholder formatting.
@@ -298,7 +298,7 @@ namespace
          const auto [ bound, count ] = check_append( [ & ]( auto& params ) {
             sql = self ? params.bind_placeholders( params, 3, params, 5, params, 7, params, 9 ) : params.bind_placeholders( more );
          } );
-         TEST_ASSERT( count > 0 && bound.size() == 9 && sql == "$2, $3, $4, $5, $6, $7, $8, $9" );
+         TEST_ASSERT( ( count > 0 ) && ( bound.size() == 9 ) && ( sql == "$2, $3, $4, $5, $6, $7, $8, $9" ) );
          const auto expected = self ? std::vector{ 42, 42, 3, 42, 5, 42, 7, 42, 9 } : std::vector{ 42, 2, 3, 4, 5, 6, 7, 8, 9 };
          TEST_ASSERT( c.execute( "SELECT ARRAY[$1, " + sql + "]::int[]", bound ).as< std::vector< int > >() == expected );
       }
@@ -317,7 +317,7 @@ namespace
             break;
          }
          catch( const std::bad_alloc& ) {
-            TEST_ASSERT( allocations_before_failure == -1 && array.empty() );
+            TEST_ASSERT( ( allocations_before_failure == -1 ) && array.empty() );
          }
       }
       TEST_ASSERT( c.execute( "SELECT length(array_to_string($1::text[], ''))", array ).as< int >() == 8192 );
@@ -381,15 +381,15 @@ namespace
       const auto large = query( 17 );
       allocations_before_failure = 0;
       const auto inline_result = tr->execute( small, prefix, first ).as< std::vector< int > >();
-      TEST_ASSERT( inline_result.size() == 16 && inline_result.back() == 40 );
+      TEST_ASSERT( ( inline_result.size() == 16 ) && ( inline_result.back() == 40 ) );
 
       allocations_before_failure = 0;
       tao::pq::internal::expect< std::bad_alloc >( [ & ] { tr->send( large, prefix, first, second ); } );
-      TEST_ASSERT( c.is_idle() && prefix.size() == 15 );
+      TEST_ASSERT( c.is_idle() && ( prefix.size() == 15 ) );
       allocations_before_failure = 1;
       tr->send( large, prefix, first, second );
       const auto result = tr->get_result().as< std::vector< int > >();
-      TEST_ASSERT( result.size() == 17 && result[ 15 ] == 40 && result.back() == 2 );
+      TEST_ASSERT( ( result.size() == 17 ) && ( result[ 15 ] == 40 ) && ( result.back() == 2 ) );
       allocations_before_failure = 2;
       TEST_ASSERT( tr->execute( large, prefix, 40, second ).as< std::vector< int > >() == result );
       c.reset_log_handler();
@@ -639,7 +639,7 @@ try {
       TEST_ASSERT( pool->borrowed() == 0 );
       TEST_ASSERT( pool->empty() );
       TEST_ASSERT( pool->statistics().total() == 0 );
-      TEST_ASSERT( discarded == i + 1 );
+      TEST_ASSERT( discarded == ( i + 1 ) );
    }
 
    pool->connection().reset();

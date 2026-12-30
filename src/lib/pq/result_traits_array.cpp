@@ -26,16 +26,16 @@ namespace tao::pq::internal
       }
       std::int32_t lower;
       const auto [ colon, lower_error ] = std::from_chars( value, end, lower );
-      if( lower_error != std::errc() || colon == end || *colon != ':' ) {
+      if( ( lower_error != std::errc() ) || ( colon == end ) || ( *colon != ':' ) ) {
          throw conversion_failure( "invalid array lower bound" );
       }
       std::int32_t upper;
       const auto [ ptr, upper_error ] = std::from_chars( colon + 1, end, upper );
-      if( upper_error != std::errc() || ptr != end ) {
+      if( ( upper_error != std::errc() ) || ( ptr != end ) ) {
          throw conversion_failure( "invalid array upper bound" );
       }
       const auto extent = static_cast< std::int64_t >( upper ) - lower + 1;
-      if( extent <= 0 || extent > std::numeric_limits< std::int32_t >::max() ) {
+      if( ( extent <= 0 ) || ( extent > std::numeric_limits< std::int32_t >::max() ) ) {
          throw conversion_failure( "invalid array dimension length" );
       }
       value = end + 1;
@@ -65,7 +65,7 @@ namespace tao::pq::internal
             value = pos + 1;
          }
          else {
-            if( *pos == '{' || *pos == '"' ) {
+            if( ( *pos == '{' ) || ( *pos == '"' ) ) {
                throw conversion_failure( "unexpected brace or quote in array element" );
             }
             value = pos;

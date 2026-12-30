@@ -45,7 +45,7 @@ namespace tao::pq::internal
 
    auto is_valid_sqlstate( const std::string_view state ) noexcept -> bool
    {
-      return state.size() == 5 && state.find_first_not_of( "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ" ) == std::string_view::npos;
+      return ( state.size() == 5 ) && ( state.find_first_not_of( "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ" ) == std::string_view::npos );
    }
 
    auto diagnostic_number( const char* value ) noexcept -> std::optional< std::size_t >
@@ -55,7 +55,7 @@ namespace tao::pq::internal
          const auto* end = value + std::strlen( value );
          std::size_t number;
          const auto [ ptr, ec ] = std::from_chars( value, end, number );
-         if( ec == std::errc() && ptr == end && number != 0 ) {
+         if( ( ec == std::errc() ) && ( ptr == end ) && ( number != 0 ) ) {
             return number;
          }
       }

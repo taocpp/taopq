@@ -21,7 +21,7 @@ namespace tao::pq
       : m_pgconn( pgconn, &PQfinish ),
         m_created_at( created_at )
    {
-      if( !pgconn || PQstatus( pgconn ) == CONNECTION_BAD ) {
+      if( !pgconn || ( PQstatus( pgconn ) == CONNECTION_BAD ) ) {
          throw connection_error( PQerrorMessage( pgconn ) );
       }
    }
@@ -92,10 +92,10 @@ namespace tao::pq
                throw timeout_reached( "connection establishment deadline expired" );
             }
             const auto status = internal::poll_connect( events, interval.milliseconds );
-            if( status == poll::status::timeout && !interval.capped ) {
+            if( ( status == poll::status::timeout ) && !interval.capped ) {
                throw timeout_reached( "connection establishment deadline expired" );
             }
-            if( status == poll::status::readable || status == poll::status::writable ) {
+            if( ( status == poll::status::readable ) || ( status == poll::status::writable ) ) {
                break;
             }
          }

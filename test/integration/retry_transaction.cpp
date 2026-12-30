@@ -126,7 +126,7 @@ namespace
       c.retry_transaction( [ & ]( const handle& tr ) {
          child = tr->subtransaction();
          child->commit();
-         TEST_ASSERT( !child->connection() && tr.use_count() == 1 );
+         TEST_ASSERT( !child->connection() && ( tr.use_count() == 1 ) );
          if( ++attempts == 1 ) {
             tr->execute( fail );
          }
@@ -160,7 +160,7 @@ namespace
             TEST_FAILED;
          }
          catch( const serialization_failure& e ) {
-            TEST_ASSERT( e.sqlstate == "40001" && e.diagnostics.detail == "retry test" );
+            TEST_ASSERT( ( e.sqlstate == "40001" ) && ( e.diagnostics.detail == "retry test" ) );
          }
          check_count( "attempts", attempts, limit );
          check_count( "retries", retries, limit - 1 );
@@ -322,7 +322,7 @@ namespace
             child->commit();
          },
          { .on_retry = [ & ]( auto, const auto& ) {
-            TEST_ASSERT( checkout.expired() && weak.lock()->borrowed() == 0 );
+            TEST_ASSERT( checkout.expired() && ( weak.lock()->borrowed() == 0 ) );
             TEST_ASSERT( weak.lock()->execute( "SELECT 42" ).as< int >() == 42 );
          } } );
       check_count( "attempts", attempts, 2 );
@@ -372,8 +372,8 @@ namespace
             },
             { .on_retry = [ & ]( std::size_t n, const sql_error& e ) {
                ++retries;
-               TEST_ASSERT( n == 1 && e.sqlstate == "40001" && e.diagnostics.message_primary == "commit conflict" );
-               TEST_ASSERT( provisional.expired() && pool->borrowed() == 0 && pool->empty() == cleanup_failure );
+               TEST_ASSERT( ( n == 1 ) && ( e.sqlstate == "40001" ) && ( e.diagnostics.message_primary == "commit conflict" ) );
+               TEST_ASSERT( provisional.expired() && ( pool->borrowed() == 0 ) && ( pool->empty() == cleanup_failure ) );
             } } );
          check_count( "retries", retries, 1 );
          check_count( "attempts", attempts, 2 );
@@ -384,7 +384,7 @@ namespace
             pending = tr->connection()->underlying_raw_ptr();
             return 42;
          } );
-         TEST_ASSERT( result == 42 && pool->empty() );
+         TEST_ASSERT( ( result == 42 ) && pool->empty() );
       }
 
       auto c = connection::create( info );
@@ -474,7 +474,7 @@ namespace
       c.set_timeout( 1min );
       const auto no_work = []( const handle& ) { TEST_FAILED; };
       expect< timeout_reached >( [ & ] { c.retry_transaction( no_work, { .deadline = expired } ); } );
-      TEST_ASSERT( c.is_idle() && c.deadline() == original );
+      TEST_ASSERT( c.is_idle() && ( c.deadline() == original ) );
 
       for( const auto requested : { original - 30min, time_point::max() } ) {
          const auto limit = requested < original ? requested : original;
@@ -487,7 +487,7 @@ namespace
             .deadline = requested
          };
          const auto answer = c.retry_transaction( [ & ]( const handle& tr ) {
-            TEST_ASSERT( c.deadline() == limit && c.timeout() == 1min );
+            TEST_ASSERT( ( c.deadline() == limit ) && ( c.timeout() == 1min ) );
             options.deadline = expired;
             c.set_deadline( time_point::max() );
             TEST_ASSERT( c.deadline() == limit );
@@ -503,17 +503,17 @@ namespace
                                                   options );
          check_count( "calls", calls, 2 );
          TEST_ASSERT( answer == 42 );
-         TEST_ASSERT( c.deadline() == original && c.timeout() == 1min );
+         TEST_ASSERT( ( c.deadline() == original ) && ( c.timeout() == 1min ) );
       }
 
       const auto conflict = []( const handle& tr ) { tr->execute( fail ); };
       const auto limit = original - 30min;
       expect< serialization_failure >( [ & ] { c.retry_transaction( conflict, { .max_attempts = 1, .deadline = limit } ); } );
-      TEST_ASSERT( c.deadline() == original && c.is_idle() );
+      TEST_ASSERT( ( c.deadline() == original ) && c.is_idle() );
       expect< int >( [ & ] { c.retry_transaction( conflict, { .on_retry = []( auto, const auto& ) { throw 42; }, .deadline = limit } ); } );
-      TEST_ASSERT( c.deadline() == original && c.is_idle() );
+      TEST_ASSERT( ( c.deadline() == original ) && c.is_idle() );
       expect< int >( [ & ] { c.retry_transaction( []( const handle& ) { throw 42; }, { .deadline = limit } ); } );
-      TEST_ASSERT( c.deadline() == original && c.is_idle() );
+      TEST_ASSERT( ( c.deadline() == original ) && c.is_idle() );
 
       // An earlier connection deadline also bounds the retry callback.
       const auto early = steady_clock::now() + 150ms;
@@ -531,7 +531,7 @@ namespace
               .deadline = original } );
       } );
       check_count( "callbacks", callbacks, 1 );
-      TEST_ASSERT( c.is_idle() && c.deadline() == early );
+      TEST_ASSERT( c.is_idle() && ( c.deadline() == early ) );
       c.set_deadline( original );
 
       // Without a retry budget, the caller retains control of the connection setting.
@@ -596,7 +596,7 @@ namespace
             },
                                      { .on_retry = [ & ]( auto, const auto& ) {
                                          ++callbacks;
-                                         TEST_ASSERT( pool->statistics().idle == 1 && pool->borrowed() == 0 );
+                                         TEST_ASSERT( ( pool->statistics().idle == 1 ) && ( pool->borrowed() == 0 ) );
                                          std::this_thread::sleep_until( deadline );
                                       },
                                        .deadline = deadline } );
@@ -608,14 +608,14 @@ namespace
                TEST_FAILED;
             }
             catch( const serialization_failure& cause ) {
-               TEST_ASSERT( cause.sqlstate == "40001" && cause.diagnostics.detail == "retry test" );
+               TEST_ASSERT( ( cause.sqlstate == "40001" ) && ( cause.diagnostics.detail == "retry test" ) );
             }
          }
          pool->reset_log_handler();
          report_pool( *pool );
          check_count( "attempts", attempts, 1 );
          check_count( "callbacks", callbacks, during_callback ? 1 : 0 );
-         TEST_ASSERT( pool->statistics().idle == 1 && !pool->connection()->deadline() );
+         TEST_ASSERT( ( pool->statistics().idle == 1 ) && !pool->connection()->deadline() );
       }
    }
 
@@ -693,7 +693,7 @@ namespace
          else {
             expect< serialization_failure >( run_attempt );
          }
-         TEST_ASSERT( steady_clock::now() >= deadline && c->is_idle() && !c->deadline() );
+         TEST_ASSERT( ( steady_clock::now() >= deadline ) && c->is_idle() && !c->deadline() );
       }
    }
 

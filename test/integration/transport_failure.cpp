@@ -85,7 +85,7 @@ extern "C" auto taopq_test_pipeline_sync( PGconn* c ) -> int
 
 extern "C" auto taopq_test_consume( PGconn* c ) -> int
 {
-   if( inject == fault::input || inject == fault::separator ) {
+   if( ( inject == fault::input ) || ( inject == fault::separator ) ) {
       inject = fault::none;
       return 0;
    }
@@ -126,9 +126,9 @@ namespace
          TEST_FAILED;
       }
       catch( const connection_error& e ) {
-         TEST_ASSERT( !c.error_message().empty() && e.what() == "PQenterPipelineMode() failed: " + c.error_message() );
+         TEST_ASSERT( !c.error_message().empty() && ( e.what() == ( "PQenterPipelineMode() failed: " + c.error_message() ) ) );
       }
-      TEST_ASSERT( inject == fault::none && c.pipeline_status() == pipeline_status::off );
+      TEST_ASSERT( ( inject == fault::none ) && ( c.pipeline_status() == pipeline_status::off ) );
       TEST_ASSERT( c.execute( "SELECT 42" ).as< int >() == 42 );
    }
 
@@ -145,7 +145,7 @@ namespace
       // Simulate backpressure independently of socket buffer sizes.
       inject = fault::flush_pending;
       TEST_ASSERT( !c.try_flush() );
-      TEST_ASSERT( status == 1 && inject == fault::none );
+      TEST_ASSERT( ( status == 1 ) && ( inject == fault::none ) );
       TEST_ASSERT( c.try_flush() );
       TEST_ASSERT( status == 0 );
       c.set_log_handler( nullptr );
@@ -163,7 +163,7 @@ namespace
       inject = failure;
       if( failure == fault::flush ) {
          expect< connection_error >( [ & ] { writer.insert( block ); } );
-         TEST_ASSERT( inject == fault::none && !c.is_open() );
+         TEST_ASSERT( ( inject == fault::none ) && !c.is_open() );
          expect< std::logic_error >( [ & ] { return writer.commit(); } );
          return;
       }
@@ -176,7 +176,7 @@ namespace
       } );
       writer.insert( block );
       c.reset_poll_callback();
-      TEST_ASSERT( inject == fault::none && waited );
+      TEST_ASSERT( ( inject == fault::none ) && waited );
       TEST_ASSERT( writer.commit() == 1 );
       TEST_ASSERT( c.execute( "SELECT value = repeat($1, 16) FROM copy_flush", block ).as< bool >() );
    }
@@ -226,7 +226,7 @@ namespace
          }
       };
       check_error();
-      TEST_ASSERT( inject == fault::none && events == "BRI" );
+      TEST_ASSERT( ( inject == fault::none ) && ( events == "BRI" ) );
       TEST_ASSERT( !c->is_open() && !c->underlying_raw_ptr() );
       expect< connection_error >( [ & ] { return c->try_flush(); } );
       expect< connection_error >( [ & ] { c->consume_input(); } );
@@ -245,7 +245,7 @@ namespace
       logger->connection.consume_input.result = [ & ]( const connection& source, const int result ) {
          if( result == 0 ) {
             diagnostic = source.error_message();
-            TEST_ASSERT( !diagnostic.empty() && diagnostic == PQerrorMessage( source.underlying_raw_ptr() ) );
+            TEST_ASSERT( !diagnostic.empty() && ( diagnostic == PQerrorMessage( source.underlying_raw_ptr() ) ) );
          }
       };
       logger->connection.invalidated = [ & ]( const auto& ) { ++invalidations; };
@@ -262,7 +262,7 @@ namespace
          TEST_ASSERT( std::string_view( e.what() ).contains( "PQconsumeInput" ) );
          TEST_ASSERT( !diagnostic.empty() && std::string_view( e.what() ).contains( diagnostic ) );
       }
-      TEST_ASSERT( invalidations == 1 && !c.underlying_raw_ptr() );
+      TEST_ASSERT( ( invalidations == 1 ) && !c.underlying_raw_ptr() );
       TEST_ASSERT( c.error_message().empty() );
    }
 
@@ -295,7 +295,7 @@ namespace
          TEST_FAILED;
       }
       catch( const admin_shutdown& e ) {
-         TEST_ASSERT( received && e.sqlstate == "57P01" && e.diagnostics.message_primary );
+         TEST_ASSERT( received && ( e.sqlstate == "57P01" ) && e.diagnostics.message_primary );
       }
       catch( const connection_error& ) {
          // The transport can close before libpq delivers the server error.
@@ -313,7 +313,7 @@ namespace
       c.set_log_handler( logger );
       c.set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
       operation( c );
-      TEST_ASSERT( inject == fault::none && invalidations == 1 && !c.underlying_raw_ptr() );
+      TEST_ASSERT( ( inject == fault::none ) && ( invalidations == 1 ) && !c.underlying_raw_ptr() );
    }
 
    void advance( auto& attempt )
@@ -333,7 +333,7 @@ namespace
       const auto logger = std::make_shared< tao::pq::log >();
       bool received = false;
       logger->connection.get_result.result = [ & ]( const auto&, const PGresult* r ) {
-         if( r && PQresultStatus( r ) == PGRES_FATAL_ERROR ) {
+         if( r && ( PQresultStatus( r ) == PGRES_FATAL_ERROR ) ) {
             received = true;
             inject = fault::separator;
          }
@@ -347,9 +347,9 @@ namespace
          TEST_FAILED;
       }
       catch( const E& e ) {
-         TEST_ASSERT( e.sqlstate == state && e.diagnostics.message_primary );
+         TEST_ASSERT( ( e.sqlstate == state ) && e.diagnostics.message_primary );
       }
-      TEST_ASSERT( received && inject == fault::none && !c.underlying_raw_ptr() );
+      TEST_ASSERT( received && ( inject == fault::none ) && !c.underlying_raw_ptr() );
    }
 
    void check_confirmed_commit( connection& c, const bool rejection )
@@ -377,7 +377,7 @@ namespace
       else {
          advance( attempt );
       }
-      TEST_ASSERT( events == "IC" && inject == fault::none && !tr->connection() && !c.underlying_raw_ptr() );
+      TEST_ASSERT( ( events == "IC" ) && ( inject == fault::none ) && !tr->connection() && !c.underlying_raw_ptr() );
    }
 
    void run()
@@ -415,7 +415,7 @@ namespace
             TEST_FAILED;
          }
          catch( const connection_error& e ) {
-            TEST_ASSERT( e.what() == "PQpipelineSync() failed: " + sync_diagnostic );
+            TEST_ASSERT( e.what() == ( "PQpipelineSync() failed: " + sync_diagnostic ) );
          }
          TEST_ASSERT( !c.is_open() );
          expect< connection_error >( [ & ] { pl->consume_sync(); } );

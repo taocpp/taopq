@@ -329,7 +329,7 @@ namespace tao::pq
             const auto check = [ & ]< typename A >( A& a ) {
                internal::count_parameter( a, remaining );
                if constexpr( parameter_type_dynamic< A > ) {
-                  self = self || m_storage == a.m_storage;
+                  self = self || ( m_storage == a.m_storage );
                }
             };
             ( check( as ), ... );
@@ -450,7 +450,7 @@ namespace tao::pq
             // Compare before narrowing or multiplying a potentially wider count.
             using count_type = std::common_type_t< std::ranges::range_size_t< R >, std::size_t >;
             const auto count = static_cast< count_type >( std::ranges::size( range ) );
-            if( count > ( Max - size() ) / columns ) {
+            if( count > ( ( Max - size() ) / columns ) ) {
                throw std::length_error( std::format( "bind_range() exceeds parameter capacity (positions per element: {}, remaining: {})", columns, Max - size() ) );
             }
             reserve += static_cast< std::size_t >( count ) * columns;
@@ -505,7 +505,7 @@ namespace tao::pq
          if constexpr( sizeof...( As ) == 0 ) {
             m_storage.reset();
          }
-         else if constexpr( sizeof...( As ) == 1 && internal::has_dynamic_parameter< As... > ) {
+         else if constexpr( ( sizeof...( As ) == 1 ) && internal::has_dynamic_parameter< As... > ) {
             // Binding a list never consumes it, even when passed as an rvalue.
             operator=( as... );
          }

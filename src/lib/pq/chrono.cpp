@@ -31,14 +31,14 @@ namespace tao::pq::internal
       template< typename T = int >
       auto digits( std::string_view& text, const std::size_t width ) -> T
       {
-         if( text.size() < width || text.front() < '0' || text.front() > '9' ) {
+         if( ( text.size() < width ) || ( text.front() < '0' ) || ( text.front() > '9' ) ) {
             throw conversion_failure( "expected decimal digits" );
          }
          T value;
          const auto* begin = text.data();
          const auto* end = begin + width;
          const auto [ ptr, ec ] = std::from_chars( begin, end, value );
-         if( ec != std::errc() || ptr != end ) {
+         if( ( ec != std::errc() ) || ( ptr != end ) ) {
             throw conversion_failure( "expected decimal digits" );
          }
          text.remove_prefix( width );
@@ -60,7 +60,7 @@ namespace tao::pq::internal
             text.remove_suffix( 3 );
          }
          const auto width = text.find( '-' );
-         if( width < 4 || width > 5 ) {
+         if( ( width < 4 ) || ( width > 5 ) ) {
             throw conversion_failure( "expected ISO date" );
          }
          const auto y = digits( text, width );
@@ -68,12 +68,12 @@ namespace tao::pq::internal
          const auto m = digits( text, 2 );
          expect( text, '-' );
          const auto d = digits( text, 2 );
-         if( y == 0 || y > 32767 ) {
+         if( ( y == 0 ) || ( y > 32767 ) ) {
             throw conversion_failure( "year outside supported range" );
          }
          // PostgreSQL's 1 BC is year zero in std::chrono.
          const auto date = year( bc ? 1 - y : y ) / m / d;
-         if( !date.ok() || date < first_date ) {
+         if( !date.ok() || ( date < first_date ) ) {
             throw conversion_failure( "invalid or out-of-range date" );
          }
          return date;
@@ -88,7 +88,7 @@ namespace tao::pq::internal
          int fraction = digits( text, 1 );
          for( int i = 1; i < 6; ++i ) {
             fraction *= 10;
-            if( !text.empty() && text.front() >= '0' && text.front() <= '9' ) {
+            if( !text.empty() && ( text.front() >= '0' ) && ( text.front() <= '9' ) ) {
                fraction += digits( text, 1 );
             }
          }
@@ -103,7 +103,7 @@ namespace tao::pq::internal
          expect( text, ':' );
          const auto s = digits( text, 2 );
          const auto value = hours( h ) + minutes( m ) + seconds( s ) + fractional_seconds( text );
-         if( m >= 60 || s >= 60 || value > hours( 24 ) ) {
+         if( ( m >= 60 ) || ( s >= 60 ) || ( value > hours( 24 ) ) ) {
             throw conversion_failure( "invalid time of day" );
          }
          return value;
@@ -115,7 +115,7 @@ namespace tao::pq::internal
          expect( text, negative ? '-' : '+' );
          // PostgreSQL pads hours to two digits and uses a third only from 100.
          auto h = digits( text, 2 );
-         if( h >= 10 && !text.empty() && text.front() != ':' ) {
+         if( ( h >= 10 ) && !text.empty() && ( text.front() != ':' ) ) {
             h = h * 10 + digits( text, 1 );
          }
          int m = 0;
@@ -131,7 +131,7 @@ namespace tao::pq::internal
          // POSIX session zones can reach 167:59:60 in either direction.
          // The default daylight saving adjustment adds another hour east.
          const auto value = hours( h ) + minutes( m ) + seconds( s );
-         if( m > 59 || s > 59 || value > hours( negative ? 168 : 169 ) ) {
+         if( ( m > 59 ) || ( s > 59 ) || ( value > hours( negative ? 168 : 169 ) ) ) {
             throw conversion_failure( "invalid UTC offset" );
          }
          return negative ? -value : value;
@@ -139,7 +139,7 @@ namespace tao::pq::internal
 
       auto date_text( const year_month_day date ) -> std::string
       {
-         if( !date.ok() || date < first_date ) {
+         if( !date.ok() || ( date < first_date ) ) {
             throw std::invalid_argument( "invalid or out-of-range date" );
          }
          const int y = static_cast< int >( date.year() );
@@ -164,7 +164,7 @@ namespace tao::pq::internal
    auto format_time( const std::chrono::microseconds time ) -> std::string
    {
       using namespace std::chrono;
-      if( time < microseconds::zero() || time > hours( 24 ) ) {
+      if( ( time < microseconds::zero() ) || ( time > hours( 24 ) ) ) {
          throw std::invalid_argument( "time outside 00:00:00 to 24:00:00" );
       }
       const hh_mm_ss parts( time );
@@ -185,7 +185,7 @@ namespace tao::pq::internal
       using namespace std::chrono;
       // Truncating toward zero can leave a negative time of day before the epoch.
       const auto day_point = floor< days >( sys_time< microseconds >( since_epoch ) );
-      if( day_point < sys_days( first_date ) || day_point > sys_days( last_date ) ) {
+      if( ( day_point < sys_days( first_date ) ) || ( day_point > sys_days( last_date ) ) ) {
          throw std::invalid_argument( "timestamp outside supported calendar range" );
       }
       const year_month_day date( day_point );
@@ -203,7 +203,7 @@ namespace tao::pq::internal
       if( !text.empty() ) {
          throw conversion_failure( "unexpected trailing characters" );
       }
-      if( value < sys_days( first_date ).time_since_epoch() || value >= ( sys_days( last_date ) + days( 1 ) ).time_since_epoch() ) {
+      if( ( value < sys_days( first_date ).time_since_epoch() ) || ( value >= ( sys_days( last_date ) + days( 1 ) ).time_since_epoch() ) ) {
          throw conversion_failure( "timestamp outside supported calendar range" );
       }
       return value;
@@ -229,7 +229,7 @@ namespace tao::pq::internal
             text.remove_prefix( 1 );
          }
          const auto width = text.find( ':' );
-         if( width < 2 || width > 10 ) {
+         if( ( width < 2 ) || ( width > 10 ) ) {
             throw conversion_failure( "expected time-only interval" );
          }
          const auto h = digits< std::uint64_t >( text, width );
@@ -238,17 +238,17 @@ namespace tao::pq::internal
          expect( text, ':' );
          const auto s = digits( text, 2 );
          const auto fraction = fractional_seconds( text );
-         if( !text.empty() || m >= 60 || s >= 60 ) {
+         if( !text.empty() || ( m >= 60 ) || ( s >= 60 ) ) {
             throw conversion_failure( "expected time-only interval" );
          }
          // The magnitude of INT64_MIN needs an unsigned intermediate.
          constexpr std::uint64_t per_hour = 3600000000;
          constexpr auto max = static_cast< std::uint64_t >( std::numeric_limits< std::int64_t >::max() );
-         if( h > max / per_hour ) {
+         if( h > ( max / per_hour ) ) {
             throw conversion_failure( "interval outside microsecond range" );
          }
          const auto magnitude = h * per_hour + static_cast< std::uint64_t >( ( minutes( m ) + seconds( s ) + fraction ).count() );
-         if( negative && magnitude == max + 1 ) {
+         if( negative && ( magnitude == ( max + 1 ) ) ) {
             return std::numeric_limits< std::int64_t >::min();
          }
          if( magnitude > max ) {
@@ -282,12 +282,12 @@ namespace tao::pq::internal
       }
       const auto count = calendar_count( text );
       if( unit == interval_unit::days ) {
-         if( text != "day" && text != "days" ) {
+         if( ( text != "day" ) && ( text != "days" ) ) {
             throw conversion_failure( "expected day-only interval" );
          }
          return count;
       }
-      if( text == "mon" || text == "mons" ) {
+      if( ( text == "mon" ) || ( text == "mons" ) ) {
          return count;
       }
       if( !text.starts_with( "year" ) ) {
@@ -298,7 +298,7 @@ namespace tao::pq::internal
       if( !text.empty() ) {
          expect( text, ' ' );
          total += calendar_count( text );
-         if( text != "mon" && text != "mons" ) {
+         if( ( text != "mon" ) && ( text != "mons" ) ) {
             throw conversion_failure( "expected year and month interval" );
          }
       }

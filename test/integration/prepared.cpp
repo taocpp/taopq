@@ -42,10 +42,10 @@ namespace
       const auto& borrowed = id.name();
       TEST_ASSERT( &borrowed == &std::as_const( id ).name() );
       const auto& copied = std::move( std::as_const( id ) ).name();
-      TEST_ASSERT( copied == name && &copied != &borrowed );
+      TEST_ASSERT( ( copied == name ) && ( &copied != &borrowed ) );
       TEST_ASSERT( conn.execute( id ).as< int >() == 42 );
       const auto moved = std::move( id ).name();
-      TEST_ASSERT( moved == name && copied == name );
+      TEST_ASSERT( ( moved == name ) && ( copied == name ) );
       conn.deallocate( moved );
    }
 
@@ -78,18 +78,18 @@ namespace
       const auto d = conn.describe( id );
       static_assert( noexcept( d.parameters() ) );
       TEST_ASSERT( d.status() == tao::pq::result_status::command_ok );
-      TEST_ASSERT( d.empty() && d.size() == 0 && !d.has_rows_affected() );
+      TEST_ASSERT( d.empty() && ( d.size() == 0 ) && !d.has_rows_affected() );
       TEST_ASSERT( d.parameters() == 2 );
       TEST_ASSERT( d.parameter_type( 0 ) == oid::int4 );
       TEST_ASSERT( d.parameter_type( 1 ) == oid::text_array );
       check_parameter_bounds( d, 2 );
       check_parameter_bounds( d, std::numeric_limits< std::size_t >::max() );
-      TEST_ASSERT( d.columns() == 2 && d.index( "next_id" ) == 1 );
-      TEST_ASSERT( d.name( 0 ) == "label" && d.type( 0 ) == oid::varchar );
+      TEST_ASSERT( ( d.columns() == 2 ) && ( d.index( "next_id" ) == 1 ) );
+      TEST_ASSERT( ( d.name( 0 ) == "label" ) && ( d.type( 0 ) == oid::varchar ) );
       TEST_ASSERT( d.type_modifier( 0 ) == 16 );
       TEST_ASSERT( d.table( 0 ) == static_cast< oid >( conn.execute( "SELECT 'describe_items'::regclass::oid" ).as< unsigned >() ) );
       TEST_ASSERT( d.table_column( 0 ) == 2 );
-      TEST_ASSERT( d.type( 1 ) == oid::int4 && d.table( 1 ) == oid::invalid && d.table_column( 1 ) == 0 );
+      TEST_ASSERT( ( d.type( 1 ) == oid::int4 ) && ( d.table( 1 ) == oid::invalid ) && ( d.table_column( 1 ) == 0 ) );
       const auto executed = conn.execute( id, 42, "{x}" );
       TEST_ASSERT( executed.parameters() == 0 );
       check_parameter_bounds( executed, 0 );
@@ -102,7 +102,7 @@ namespace
       TEST_ASSERT( conn.describe( conn.prepare( "inspect_delete", "DELETE FROM describe_items" ) ).columns() == 0 );
       const auto returning = conn.prepare( "inspect_returning", "INSERT INTO describe_items VALUES (1, 'one') RETURNING id" );
       const auto output = conn.describe( returning );
-      TEST_ASSERT( output.parameters() == 0 && output.columns() == 1 && output.name( 0 ) == "id" );
+      TEST_ASSERT( ( output.parameters() == 0 ) && ( output.columns() == 1 ) && ( output.name( 0 ) == "id" ) );
       check_parameter_bounds( output, 0 );
       TEST_ASSERT( child->execute( "SELECT count(*) FROM describe_items" ).as< int >() == 0 );
       child->commit();
@@ -116,7 +116,7 @@ namespace
       check_missing( [ & ] { (void)conn.describe( id ); } );
       conn.prepare( id.name(), "SELECT $1::text AS replacement" );
       TEST_ASSERT( conn.describe( id ).parameter_type( 0 ) == oid::text );
-      TEST_ASSERT( d.name( 0 ) == "label" && d.parameter_type( 0 ) == oid::int4 );
+      TEST_ASSERT( ( d.name( 0 ) == "label" ) && ( d.parameter_type( 0 ) == oid::int4 ) );
    }
 
    void check_description_lifetime( const std::string& info )
@@ -143,7 +143,7 @@ namespace
       const auto snapshot = conn->describe( static_cast< tao::pq::prepared&& >( id ) );
       TEST_ASSERT( id.name() == other.name() );
       conn.reset();
-      TEST_ASSERT( snapshot.name( 0 ) == "b" && snapshot.parameter_type( 0 ) == tao::pq::oid::text );
+      TEST_ASSERT( ( snapshot.name( 0 ) == "b" ) && ( snapshot.parameter_type( 0 ) == tao::pq::oid::text ) );
    }
 
    void check_description_timeout( const std::string& info )

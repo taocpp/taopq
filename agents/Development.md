@@ -192,6 +192,29 @@
   identifier or upstream issue reference when useful. Apply this to tests
   and build scripts too. Remove obsolete workarounds.
 
+### Parentheses
+
+In C++ code, including tests, examples and documentation, use parentheses
+to show how conditions are grouped. These rules exclude template constraints.
+
+- Parenthesize comparisons used as operands of `&&` or `||`.
+- Parenthesize binary arithmetic, shift and bitwise expressions used as
+  operands of comparisons. Keep ordinary precedence within the calculation.
+- Parenthesize groups joined by `&&` when they are operands of `||`.
+- Leave simple Boolean operands, calls and unary negations unwrapped.
+  Avoid redundant parentheses around a whole condition or within a chain
+  of the same logical operator.
+- If grouping still leaves a condition hard to read, name its parts.
+
+```cpp
+if( ( ( a + b ) < limit ) && ready ) {
+   // ...
+}
+if( ( valid && !empty() ) || ( ( flags & mask ) != 0 ) ) {
+   // ...
+}
+```
+
 ### Naming
 
 - Use clear `snake_case` names for project-defined identifiers, including

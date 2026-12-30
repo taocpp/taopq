@@ -166,7 +166,7 @@ namespace
       callback = [ & ] {
          ++calls;
          check_nested_operations( reader );
-         if( reader.has_row() && reader.row().as< int >() == 2 ) {
+         if( reader.has_row() && ( reader.row().as< int >() == 2 ) ) {
             reader.cancel();
          }
       };
@@ -175,7 +175,7 @@ namespace
       TEST_ASSERT( reader.row().as< int >() == 2 );
       const auto remaining = reader.vector< converted_text >();
       TEST_ASSERT( calls == 4 );
-      TEST_ASSERT( remaining.size() == 1 && remaining.front().text == "3" );
+      TEST_ASSERT( ( remaining.size() == 1 ) && ( remaining.front().text == "3" ) );
       callback = {};
       TEST_ASSERT( !reader.has_row() );
    }
@@ -431,7 +431,7 @@ namespace
 
       tao::pq::table_reader pairs( tr, "COPY (VALUES (1, 10), (1, 11), (2, 20)) TO STDOUT" );
       const auto entries = pairs.as_container< std::multimap< int, int > >();
-      TEST_ASSERT( entries.size() == 3 && entries.count( 1 ) == 2 );
+      TEST_ASSERT( ( entries.size() == 3 ) && ( entries.count( 1 ) == 2 ) );
       TEST_ASSERT( !pairs.get_row() );
 
       tao::pq::table_reader cancelled( tr, "COPY (SELECT 1) TO STDOUT" );

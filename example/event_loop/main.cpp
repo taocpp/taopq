@@ -37,7 +37,7 @@ namespace
    {
       check_deadline( deadline );
       const auto description = complete( connection.describe_start( id ), deadline );
-      if( description.parameters() != 2 || description.columns() != 1 || description.type( 0 ) != tao::pq::oid::int4 ) {
+      if( ( description.parameters() != 2 ) || ( description.columns() != 1 ) || ( description.type( 0 ) != tao::pq::oid::int4 ) ) {
          throw std::runtime_error( "unexpected prepared statement metadata" );
       }
    }

@@ -51,11 +51,11 @@ namespace tao::pq::internal
          auto write = begin;
          for( auto read = begin; read < end; ++read ) {
             const auto c = buffer[ read ];
-            if( c == '\0' || c == '\r' ) {
+            if( ( c == '\0' ) || ( c == '\r' ) ) {
                throw result_error( std::format( "invalid COPY character at byte {}", read ) );
             }
             if( c == '\\' ) {
-               if( read + 1 == end ) {
+               if( ( read + 1 ) == end ) {
                   throw result_error( std::format( "incomplete COPY escape at byte {}", read ) );
                }
                buffer[ write++ ] = decode_escape( buffer[ read + 1 ], read );
@@ -79,7 +79,7 @@ namespace tao::pq::internal
          std::size_t count;
          const auto* const end = tag.data() + tag.size();
          const auto [ ptr, ec ] = std::from_chars( tag.data() + prefix.size(), end, count );
-         if( ec == std::errc() && ptr == end ) {
+         if( ( ec == std::errc() ) && ( ptr == end ) ) {
             return count;
          }
       }
@@ -112,14 +112,14 @@ namespace tao::pq::internal
          // The final newline guarantees a delimiter. Decoding only touches the current field.
          const auto end = input.find_first_of( "\t\n", begin );
          if( input[ end ] == '\n' ) {
-            if( end + 1 != input.size() ) {
+            if( ( end + 1 ) != input.size() ) {
                throw result_error( std::format( "unexpected newline in COPY row at byte {}", end ) );
             }
-            if( column + 1 != fields.size() ) {
+            if( ( column + 1 ) != fields.size() ) {
                throw result_error( std::format( "COPY row contains {} columns, expected {}", column + 1, fields.size() ) );
             }
          }
-         else if( column + 1 == fields.size() ) {
+         else if( ( column + 1 ) == fields.size() ) {
             throw result_error( std::format( "COPY row contains more than {} columns", fields.size() ) );
          }
 

@@ -57,7 +57,7 @@ namespace tao::pq::test
    template< typename T, conversion Kind, lifetime Storage, std::size_t Columns = 1 >
    consteval auto check_result() -> bool
    {
-      constexpr bool text = Kind == conversion::direct || Kind == conversion::nullable_direct;
+      constexpr bool text = ( Kind == conversion::direct ) || ( Kind == conversion::nullable_direct );
       constexpr bool copy = Kind != conversion::query_only;
       constexpr bool owns = Storage == lifetime::self_contained;
       static_assert( result_type< T > );
@@ -83,7 +83,7 @@ namespace tao::pq::test
       static_assert( check_as< const row&, T, true >() );
       static_assert( check_as< const table_row&, T, copy >() );
       static_assert( check_as< const field&, T, Columns == 1 >() );
-      static_assert( check_as< const table_field&, T, copy && Columns == 1 >() );
+      static_assert( check_as< const table_field&, T, copy && ( Columns == 1 ) >() );
       static_assert( requires( const row& r ) {
          { r.get< T >( 0 ) } -> std::same_as< T >;
       } );

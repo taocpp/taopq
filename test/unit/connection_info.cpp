@@ -51,7 +51,7 @@ namespace
    {
       using namespace std::string_view_literals;
       connection_parameters params;
-      TEST_ASSERT( params.empty() && params.size() == 0 );
+      TEST_ASSERT( params.empty() && ( params.size() == 0 ) );
       params.add( "dbname", std::string_view{} );
       const auto reject = [ & ]( auto&& text ) {
          check_invalid( [ & ] { params.add( text, "secret" ); } );
@@ -74,7 +74,7 @@ namespace
       copy.add( std::move( alias ), std::string_view( alias ) );
       TEST_ASSERT( alias == std::string( 64, 'x' ) );
       const auto moved = std::move( copy );
-      TEST_ASSERT( moved.size() == 3 && params.size() == 2 );
+      TEST_ASSERT( ( moved.size() == 3 ) && ( params.size() == 2 ) );
       TEST_ASSERT( connection_pool::create( {} )->empty() );
       TEST_ASSERT( connection_pool::create( moved )->empty() );
    }

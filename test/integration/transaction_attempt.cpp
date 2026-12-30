@@ -55,7 +55,7 @@ namespace
       } );
 
       auto start = c.transaction_start( access_mode::read_only, isolation_level::serializable );
-      TEST_ASSERT( start.interest().socket == c.socket() && start.interest().read );
+      TEST_ASSERT( ( start.interest().socket == c.socket() ) && start.interest().read );
       expect( [ & ] { return c.direct(); } );
       expect( [ & ] { return c.transaction_start(); } );
       expect( [ & ] { return c.try_flush(); } );
@@ -168,10 +168,10 @@ namespace
          TEST_ASSERT( complete_attempt( attempt ) && !rejection );
       }
       catch( const unique_violation& e ) {
-         TEST_ASSERT( rejection && e.sqlstate == "23505" && e.diagnostics.table_name == "deferred_test" );
+         TEST_ASSERT( rejection && ( e.sqlstate == "23505" ) && ( e.diagnostics.table_name == "deferred_test" ) );
       }
       inactive( attempt );
-      TEST_ASSERT( !tr->connection() && cleanup == extra && c.is_idle() == !extra );
+      TEST_ASSERT( !tr->connection() && ( cleanup == extra ) && ( c.is_idle() == !extra ) );
       if( direct ) {
          TEST_ASSERT( direct->commit_start().poll() );
       }
@@ -208,7 +208,7 @@ namespace
       logger->transaction.commit_rolled_back = [ & ]( const auto& current ) {
          expect( [ & ] { return pending.poll(); } );
          reported = true;
-         TEST_ASSERT( !owner.expired() && current.connection().get() == &c );
+         TEST_ASSERT( !owner.expired() && ( current.connection().get() == &c ) );
       };
       c.set_log_handler( logger );
       tr.reset();
@@ -242,7 +242,7 @@ namespace
       const std::weak_ptr owner = tr;
       tr.reset();
       TEST_ASSERT( !owner.expired() );
-      TEST_ASSERT( complete_attempt( finish ) && pool.size() == 1 );
+      TEST_ASSERT( complete_attempt( finish ) && ( pool.size() == 1 ) );
       TEST_ASSERT( owner.expired() );
       inactive( attempt );
       inactive( finish );
@@ -250,7 +250,7 @@ namespace
       // Even a local finish owns the checkout until its first poll.
       auto local = pool.connection()->direct()->commit_start();
       TEST_ASSERT( pool.borrowed() == 1 );
-      TEST_ASSERT( local.poll() && pool.borrowed() == 0 && pool.size() == 1 );
+      TEST_ASSERT( local.poll() && ( pool.borrowed() == 0 ) && ( pool.size() == 1 ) );
       inactive( local );
       const auto c = pool.connection();
       {
@@ -376,7 +376,7 @@ namespace
             finish( c, std::move( attempt ), PQgetCurrentTimeUSec() );
          }
       }
-      TEST_ASSERT( cleanup == 1 && !tr->connection() && !c.is_open() );
+      TEST_ASSERT( ( cleanup == 1 ) && !tr->connection() && !c.is_open() );
       c.reset_log_handler();
       blocker->rollback();
    }
@@ -419,7 +419,7 @@ namespace
          };
          logger->transaction.abandoned = [ & ]( const transaction& tr ) {
             TEST_ASSERT( installed.use_count() == 1 );
-            TEST_ASSERT( tr.connection() == weak.lock() && !tr.connection()->is_open() );
+            TEST_ASSERT( ( tr.connection() == weak.lock() ) && !tr.connection()->is_open() );
             TEST_ASSERT( pool->borrowed() == 1 );
             expect( [ & ] { tr.connection()->close(); } );
             events += 'A';
@@ -439,7 +439,7 @@ namespace
             c->set_log_handler( std::move( logger ) );
             throw std::domain_error( "unwind" );
          } );
-         TEST_ASSERT( events == "IA" && weak.expired() );
+         TEST_ASSERT( ( events == "IA" ) && weak.expired() );
          TEST_ASSERT( pool->statistics().total() == 0 );
       }
       TEST_ASSERT( pool->execute( "SELECT 42" ).as< int >() == 42 );
@@ -455,7 +455,7 @@ namespace
       logger->transaction.abandoned = [ & ]( const auto& ) { ++abandoned; };
       c.set_log_handler( logger );
       child.reset();
-      TEST_ASSERT( abandoned == 1 && !c.is_open() );
+      TEST_ASSERT( ( abandoned == 1 ) && !c.is_open() );
       expect< connection_error >( [ & ] { parent->execute( "SELECT 1" ); } );
       c.reset_log_handler();
    }
@@ -495,7 +495,7 @@ namespace
       c.set_log_handler( logger );
       parent.reset();
       TEST_ASSERT( complete_attempt( child->rollback_start() ) );
-      TEST_ASSERT( abandoned == 1 && !c.is_open() );
+      TEST_ASSERT( ( abandoned == 1 ) && !c.is_open() );
       c.reset_log_handler();
    }
 

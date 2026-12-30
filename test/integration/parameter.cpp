@@ -328,7 +328,7 @@ namespace
       tao::pq::parameter<> params;
       params.bind( binary_proxy{ first } );
       params.bind_range( std::array{ binary_proxy{ second }, binary_proxy{ nullptr } } );
-      TEST_ASSERT( first[ 0 ] == 'X' && second[ 0 ] == 'X' );
+      TEST_ASSERT( ( first[ 0 ] == 'X' ) && ( second[ 0 ] == 'X' ) );
       const auto sql = "SELECT encode($1, 'hex') = '610062' AND encode($2, 'hex') = '630064' AND $3 IS NULL";
       TEST_ASSERT( c.execute( sql, params ).as< bool >() );
 
@@ -345,7 +345,7 @@ namespace
       const auto id = c.prepare( "mixed_binary", "SELECT encode($1::bytea || $2::bytea || $3::bytea, 'hex')" );
       const auto pipeline = c.pipeline();
       pipeline->send( id, params, binary_proxy{ mixed }, std::move( params ) );
-      TEST_ASSERT( mixed[ 0 ] == 'X' && params.size() == 1 );
+      TEST_ASSERT( ( mixed[ 0 ] == 'X' ) && ( params.size() == 1 ) );
       params.reset();
       pipeline->sync();
       TEST_ASSERT( pipeline->get_result().as< std::string >() == "650066670068650066" );
@@ -391,7 +391,7 @@ namespace
       params.bind_range( std::vector< bool >{ true, false } );
       params.bind_range( std::array< std::optional< pq::oid >, 2 >{ pq::oid::int4, std::nullopt } );
       const auto typed = c.execute( "SELECT $1::bool, $2::bool, $3, $4", params );
-      TEST_ASSERT( typed.type( 2 ) == pq::oid::oid && typed.type( 3 ) == pq::oid::oid );
+      TEST_ASSERT( ( typed.type( 2 ) == pq::oid::oid ) && ( typed.type( 3 ) == pq::oid::oid ) );
       TEST_ASSERT( typed.tuple< bool, bool, pq::oid, std::optional< pq::oid > >() == std::tuple( true, false, pq::oid::int4, std::nullopt ) );
 
       params.reset();
@@ -419,7 +419,7 @@ namespace
       params.reset();
       std::vector< std::string > words{ std::string( 256, 'a' ), "b" };
       params.bind_range( std::move( words ) );
-      TEST_ASSERT( words[ 0 ].size() == 256 && words[ 1 ] == "b" );
+      TEST_ASSERT( ( words[ 0 ].size() == 256 ) && ( words[ 1 ] == "b" ) );
       params.bind_range( words | std::views::transform( []( auto& word ) -> std::string&& { return std::move( word ); } ) );
       words.clear();
       TEST_ASSERT( c.execute( "SELECT length($1::text || $2::text) = 257 AND $1 = $3 AND $2 = $4", params ).as< bool >() );
@@ -500,7 +500,7 @@ namespace
       pipeline->finish();
 
       tao::pq::table_reader reader( c.direct(), "COPY (SELECT 42) TO STDOUT", saved );
-      TEST_ASSERT( reader.get_row() && reader.row().as< int >() == 42 );
+      TEST_ASSERT( reader.get_row() && ( reader.row().as< int >() == 42 ) );
       TEST_ASSERT( !reader.get_row() );
    }
 
@@ -548,7 +548,7 @@ namespace
       {
          const auto params = std::make_unique< tao::pq::parameter< PQ_QUERY_PARAM_MAX_LIMIT > >( 41 );
          TEST_ASSERT( conn->execute( "SELECT $1::int + $2::int", *params, 1 ).as< int >() == 42 );
-         while( params->size() <= params->capacity() / 2 ) {
+         while( params->size() <= ( params->capacity() / 2 ) ) {
             params->bind( *params );
          }
          tao::pq::internal::expect< std::length_error >( [ & ] { conn->execute( "SELECT 1", *params, *params ); } );

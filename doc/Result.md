@@ -1235,7 +1235,7 @@ const auto rows = connection->execute(
 
 const auto ids = rows.iter< int >()
    | std::views::filter( []( int id ) {
-      return id % 2 == 0;
+      return ( id % 2 ) == 0;
    } )
    | std::ranges::to< std::vector >();  // { 2, 4, 6 }
 ```

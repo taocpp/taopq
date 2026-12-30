@@ -57,7 +57,7 @@ namespace tao::pq
       const auto* state = PQresultErrorField( result, PG_DIAG_SQLSTATE );
       // CopyFail, independent cancellation and statement_timeout can all produce
       // query_canceled. The SQLSTATE cannot identify the cause.
-      if( !state || std::string_view( state ) != "57014" ) {
+      if( !state || ( std::string_view( state ) != "57014" ) ) {
          internal::throw_sqlstate( result );
       }
    }

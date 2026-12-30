@@ -103,7 +103,7 @@ namespace
          catch( const tao::pq::error& e ) {
             TEST_ASSERT( typeid( e ) == typeid( tao::pq::error ) );
             const auto native = connection->error_message();
-            TEST_ASSERT( !native.empty() && e.what() == operation + " failed: " + native );
+            TEST_ASSERT( !native.empty() && ( e.what() == ( operation + " failed: " + native ) ) );
          }
       };
       check_native( "PQencryptPasswordConn()", [ & ] { std::ignore = connection->password( "test", "user", "unsupported" ); } );

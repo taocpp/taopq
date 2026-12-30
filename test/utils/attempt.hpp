@@ -20,10 +20,10 @@ namespace tao::pq::internal
 
    inline void wait_for_interest( const socket_interest interest, const pg_usec_time_t deadline )
    {
-      if( interest.socket < 0 || !( interest.read || interest.write ) ) {
+      if( ( interest.socket < 0 ) || !( interest.read || interest.write ) ) {
          throw std::logic_error( "invalid socket interest" );
       }
-      if( PQgetCurrentTimeUSec() >= deadline || PQsocketPoll( interest.socket, interest.read, interest.write, deadline ) != 1 ) {
+      if( ( PQgetCurrentTimeUSec() >= deadline ) || ( PQsocketPoll( interest.socket, interest.read, interest.write, deadline ) != 1 ) ) {
          throw std::runtime_error( "socket wait failed or timed out" );
       }
    }

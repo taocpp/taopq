@@ -137,7 +137,7 @@ namespace
          }
          (void)read_result( blocked, *waiter );
       }
-      if( streamed != row_count || copied != row_count ) {
+      if( ( streamed != row_count ) || ( copied != row_count ) ) {
          throw std::runtime_error( "incomplete transfer" );
       }
       std::cout << "Streamed " << streamed << " rows, copied " << copied << " rows and acquired the lock.\n";

@@ -47,7 +47,7 @@ namespace
       const auto result = c.execute( "SELECT $1::text, $2::text, $3::text", dynamic );
       TEST_ASSERT( result[ 0 ][ 0 ].as< float >() == std::nextafter( 1.0F, 2.0F ) );
       const auto zero = result[ 0 ][ 1 ].as< double >();
-      TEST_ASSERT( zero == 0 && std::signbit( zero ) );
+      TEST_ASSERT( ( zero == 0 ) && std::signbit( zero ) );
       TEST_ASSERT( result[ 0 ][ 2 ].as< long double >() == precise );
 
       const auto tr = c.transaction();
@@ -92,7 +92,7 @@ namespace
          start.arrive_and_wait();
          for( int i = 0; i < 100; ++i ) {
             const tao::pq::parameter_traits< long double > p( 1.25L );
-            if( std::string_view( p.value< 0 >() ) != "1.25" || tao::pq::result_traits< long double >::from( "1.25" ) != 1.25L ) {
+            if( ( std::string_view( p.value< 0 >() ) != "1.25" ) || ( tao::pq::result_traits< long double >::from( "1.25" ) != 1.25L ) ) {
                TEST_FAILED;
             }
          }
@@ -125,7 +125,7 @@ namespace
 
    [[nodiscard]] auto select_decimal_comma( const char* name ) -> bool
    {
-      return std::setlocale( LC_NUMERIC, name ) && std::string_view( std::localeconv()->decimal_point ) == ",";
+      return std::setlocale( LC_NUMERIC, name ) && ( std::string_view( std::localeconv()->decimal_point ) == "," );
    }
 
    void run()

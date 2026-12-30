@@ -101,7 +101,7 @@ namespace
       TEST_ASSERT( p.size() == 6 );
       p.reset();
       TEST_ASSERT( p.bind_placeholder( "new" ) == "$1" );
-      TEST_ASSERT( scalar == "$2" && group == "$3, $4, $5, $6, $7, $8" );
+      TEST_ASSERT( ( scalar == "$2" ) && ( group == "$3, $4, $5, $6, $7, $8" ) );
    }
 }  // namespace
 

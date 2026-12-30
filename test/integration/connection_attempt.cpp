@@ -77,7 +77,7 @@ namespace
       check_inactive( attempt );
       TEST_ASSERT( c->is_idle() );
       TEST_ASSERT( PQisnonblocking( c->underlying_raw_ptr() ) == 1 );
-      TEST_ASSERT( before <= c->created_at() && c->created_at() <= after );
+      TEST_ASSERT( ( before <= c->created_at() ) && ( c->created_at() <= after ) );
       TEST_ASSERT( c->execute( "SELECT 42" ).as< int >() == 42 );
 
       auto params = internal::test_parameters( info, { { "dbname", "taopq_unknown_option=1" } } );

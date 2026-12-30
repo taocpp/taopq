@@ -39,7 +39,7 @@ namespace
          throw 42;
       }
       catch( int error ) {
-         TEST_ASSERT( error == 42 && !active );
+         TEST_ASSERT( ( error == 42 ) && !active );
       }
    }
 }  // namespace

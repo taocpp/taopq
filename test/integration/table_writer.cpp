@@ -183,7 +183,7 @@ namespace
       log->connection.put_copy_data.before = [ & ]( auto&, const std::size_t size ) {
          check_blocked( writer );
          expect_exception< std::logic_error >( [ & ] { writer.abort(); } );
-         TEST_ASSERT( size > 0 && size <= chunk_size );
+         TEST_ASSERT( ( size > 0 ) && ( size <= chunk_size ) );
          requested = size;
       };
       log->connection.put_copy_data.result = [ & ]( auto&, const int result ) {
@@ -290,7 +290,7 @@ namespace
          TEST_ASSERT( std::string_view( e.what() ).contains( "PQputCopyData" ) );
       }
       c.reset_log_handler();
-      TEST_ASSERT( !c.timeout() && results == 2 );
+      TEST_ASSERT( !c.timeout() && ( results == 2 ) );
       check_blocked( writer );
       TEST_ASSERT( c.execute( "SELECT value FROM writer_deadline" ).empty() );
    }

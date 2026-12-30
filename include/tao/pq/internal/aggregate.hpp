@@ -168,7 +168,7 @@ namespace tao::pq::internal
    template< typename T, std::size_t N >
    inline constexpr std::size_t direct_aggregate_size = [] {
       constexpr auto p = aggregate_position( N );
-      if constexpr( p.first + p.second < 99 && complete_aggregate< T, p.first, p.second > ) {
+      if constexpr( ( ( p.first + p.second ) < 99 ) && complete_aggregate< T, p.first, p.second > ) {
          return p.first + 1 + p.second;
       }
       return std::size_t( 0 );
@@ -180,7 +180,7 @@ namespace tao::pq::internal
       // Allow one slot per byte of array storage plus up to 99 other
       // members, including bit-fields and overlapping empty members.
       constexpr auto n = first_aggregate_match< 1, sizeof( T ) + 99 >( []< std::size_t N > {
-         return direct_aggregate_size< T, N > != 0 || ( check_aggregate_args< T, N > && !check_aggregate_args< T, N + 1 > );
+         return ( direct_aggregate_size< T, N > != 0 ) || ( check_aggregate_args< T, N > && !check_aggregate_args< T, N + 1 > );
       } );
       if constexpr( n == 0 ) {
          return 0;

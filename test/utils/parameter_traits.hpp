@@ -190,7 +190,7 @@ namespace tao::pq::test
    {
       using outer = parameter_traits< Composite >;
       using inner = parameter_traits< std::decay_t< T > >;
-      static_assert( Offset + inner::columns <= outer::columns );
+      static_assert( ( Offset + inner::columns ) <= outer::columns );
       []< std::size_t... Is >( std::index_sequence< Is... > ) {
          ( check_column_forwarding< outer, Offset + Is, inner, Is >(), ... );
       }( std::make_index_sequence< inner::columns >() );
@@ -232,7 +232,7 @@ namespace tao::pq::test
          TEST_ASSERT( expected.copy.has_value() );
          std::string data = "prefix";
          t.template copy_to< I >( data );
-         TEST_ASSERT( data == "prefix" + std::string( *expected.copy ) );
+         TEST_ASSERT( data == ( "prefix" + std::string( *expected.copy ) ) );
       }
       else {
          TEST_ASSERT( !expected.copy );
@@ -246,7 +246,7 @@ namespace tao::pq::test
          TEST_ASSERT( expected.has_value() );
          std::string data = "prefix";
          t.template element< 0 >( data );
-         TEST_ASSERT( data == "prefix" + std::string( *expected ) );
+         TEST_ASSERT( data == ( "prefix" + std::string( *expected ) ) );
       }
       else {
          TEST_ASSERT( !expected );

@@ -18,5 +18,5 @@ auto main() -> int
    // Keep both specializations in optimized builds to check their definitions at link time.
    const volatile auto as = &tao::pq::field::as< int >;
    const volatile auto optional = &tao::pq::field::optional< int >;
-   return as == nullptr || optional == nullptr;
+   return ( as == nullptr ) || ( optional == nullptr );
 }

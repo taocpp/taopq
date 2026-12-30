@@ -290,7 +290,7 @@ namespace
 
       const auto check = []( auto& input, const char* data, const int size ) {
          const auto value = check_text_parameter( input );
-         TEST_ASSERT( value.data == data && value.size == size );
+         TEST_ASSERT( ( value.data == data ) && ( value.size == size ) );
       };
       const std::string text = "1234suffix";
       const std::string_view prefix( text.data(), 4 );
@@ -308,7 +308,7 @@ namespace
 
       const std::string_view empty;
       const auto value = check_text_parameter( empty );
-      TEST_ASSERT( value.data != nullptr && value.size == 0 );
+      TEST_ASSERT( ( value.data != nullptr ) && ( value.size == 0 ) );
    }
 
    template< typename T >
@@ -455,7 +455,7 @@ namespace
       static_assert( check_scalar_serialization< binary_parameter, false, false >() );
       static_assert( check_single_component< std::optional, binary_parameter >() );
       static_assert( !traits::self_contained );
-      static_assert( traits::type< 0 >() == oid::bytea && traits::format< 0 >() == 1 );
+      static_assert( ( traits::type< 0 >() == oid::bytea ) && ( traits::format< 0 >() == 1 ) );
 
       const char bytes[] = { 'a', '\0', 'b' };
       const traits borrowed{ binary_parameter( bytes ) };

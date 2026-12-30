@@ -24,7 +24,7 @@ namespace tao::pq
          if( name.empty() ) {
             throw std::invalid_argument( "empty prepared statement name" );
          }
-         if( name.front() >= '0' && name.front() <= '9' ) {
+         if( ( name.front() >= '0' ) && ( name.front() <= '9' ) ) {
             throw std::invalid_argument( "prepared statement name must not start with a digit" );
          }
          if( name.find_first_not_of( "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" ) != std::string_view::npos ) {

@@ -12,7 +12,7 @@ int main()
    static_assert( tao::pq::result_traits< int >::from( "42" ) == 42 );
    // Keep the transaction symbol in optimized builds.
    auto volatile chunk_mode = &tao::pq::transaction::set_chunk_mode;
-   if( chunk_mode == nullptr || PQlibVersion() < 170000 || !tao::pq::result_traits< bool >::from( "t" ) ) {
+   if( ( chunk_mode == nullptr ) || ( PQlibVersion() < 170000 ) || !tao::pq::result_traits< bool >::from( "t" ) ) {
       return 1;
    }
 

@@ -122,7 +122,7 @@ namespace tao::pq
          logger.result( &events::poll, *this, so, status );
          switch( status ) {
             case poll::status::timeout:
-               if( interval.capped && std::chrono::steady_clock::now() < end.time ) {
+               if( interval.capped && ( std::chrono::steady_clock::now() < end.time ) ) {
                   continue;
                }
                throw_timeout( "timeout reached" );
@@ -234,7 +234,7 @@ namespace tao::pq
       // transport failure must not replace its SQLSTATE with a local error.
       void throw_server_error( const PGresult* result )
       {
-         if( result && PQresultStatus( result ) == PGRES_FATAL_ERROR ) {
+         if( result && ( PQresultStatus( result ) == PGRES_FATAL_ERROR ) ) {
             const auto* state = PQresultErrorField( result, PG_DIAG_SQLSTATE );
             if( state && internal::is_valid_sqlstate( state ) ) {
                internal::throw_sqlstate( result );
@@ -337,7 +337,7 @@ namespace tao::pq
             // An implicit commit can fail after CommandComplete, e.g. on a deferred constraint.
             const auto status = PQresultStatus( result.get() );
             const auto extra_status = PQresultStatus( extra.get() );
-            if( ( status != PGRES_COMMAND_OK && status != PGRES_TUPLES_OK ) || extra_status != PGRES_FATAL_ERROR ) {
+            if( ( ( status != PGRES_COMMAND_OK ) && ( status != PGRES_TUPLES_OK ) ) || ( extra_status != PGRES_FATAL_ERROR ) ) {
                throw pq::error( std::format( "unexpected result status: {}", PQresStatus( extra_status ) ) );
             }
             result = std::move( extra );

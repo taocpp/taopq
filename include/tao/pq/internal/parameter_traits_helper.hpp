@@ -42,7 +42,7 @@ namespace tao::pq::internal
    inline void validate_parameter_lengths( const std::size_t count, const char* const values[], const int lengths[], const int formats[], const std::size_t offset = 0 )
    {
       for( std::size_t i = offset; i < count; ++i ) {
-         if( lengths[ i ] < 0 && formats[ i ] != 0 && values[ i ] != nullptr ) {
+         if( ( lengths[ i ] < 0 ) && ( formats[ i ] != 0 ) && ( values[ i ] != nullptr ) ) {
             throw std::length_error( std::format( "binary parameter ${} has negative length {}", i + 1, lengths[ i ] ) );
          }
       }
@@ -188,7 +188,7 @@ namespace tao::pq::internal
    constexpr auto format_integer( char ( &buffer )[ Size ], const T v ) noexcept -> int
    {
       // Allow one more digit than digits10, a possible minus sign and the terminator.
-      static_assert( std::numeric_limits< T >::digits10 + 3 <= sizeof( buffer ) );
+      static_assert( ( std::numeric_limits< T >::digits10 + 3 ) <= sizeof( buffer ) );
       const auto [ ptr, ec ] = std::to_chars( std::begin( buffer ), std::end( buffer ) - 1, v );
       assert( ec == std::errc() );
       *ptr = '\0';

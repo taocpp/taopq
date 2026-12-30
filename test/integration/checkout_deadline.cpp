@@ -43,7 +43,7 @@ namespace tao::pq::internal
    // Only the test target's connection_attempt.cpp calls this forwarding function.
    auto taopq_test_poll_connect( const socket_interest interest, const int ms ) -> poll::status
    {
-      TEST_ASSERT( interest.socket >= 0 && interest.read != interest.write && ms > 0 );
+      TEST_ASSERT( ( interest.socket >= 0 ) && ( interest.read != interest.write ) && ( ms > 0 ) );
       ++waits;
       switch( std::exchange( next_wait, fault::none ) ) {
          case fault::interrupt:
@@ -88,14 +88,14 @@ namespace
       next_wait = fault::interrupt;
       const auto storage = info + " taopq_unknown_option=1";
       const auto c = connection::create( std::string_view( storage ).substr( 0, info.size() ), deadline );
-      TEST_ASSERT( waits > 1 && c->deadline() == deadline && !c->timeout() );
+      TEST_ASSERT( ( waits > 1 ) && ( c->deadline() == deadline ) && !c->timeout() );
       TEST_ASSERT( c->execute( "SELECT 42" ).as< int >() == 42 );
       c->reset_deadline();
       TEST_ASSERT( !c->deadline() );
 
       next_wait = fault::capped;
       const auto other = connection::create( parameters, time_point::max() );
-      TEST_ASSERT( next_wait == fault::none && other->deadline() == time_point::max() );
+      TEST_ASSERT( ( next_wait == fault::none ) && ( other->deadline() == time_point::max() ) );
       TEST_ASSERT( other->database() == c->database() );
       next_wait = fault::timeout;
       reject< timeout_reached >( [ & ] { return connection::create( info, deadline ); } );
@@ -124,13 +124,13 @@ namespace
       pool->set_timeout( 5s );
       pool->set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
       reject< timeout_reached >( [ & ] { return pool->connection( expired ); } );
-      TEST_ASSERT( changes == 0 && creates == 0 );
+      TEST_ASSERT( ( changes == 0 ) && ( creates == 0 ) );
       const auto deadline = steady_clock::now() + 1min;
       next_wait = fault::timeout;
       reject< timeout_reached >( [ & ] { return pool->connection( deadline ); } );
-      TEST_ASSERT( failures == 1 && changes == 1 && pool->statistics().total() == 0 );
+      TEST_ASSERT( ( failures == 1 ) && ( changes == 1 ) && ( pool->statistics().total() == 0 ) );
       auto c = pool->connection( deadline );
-      TEST_ASSERT( c->deadline() == deadline && c->timeout() == 5s );
+      TEST_ASSERT( ( c->deadline() == deadline ) && ( c->timeout() == 5s ) );
       const auto pid = c->backend_pid();
       reject< pool_exhausted >( [ & ] { return pool->connection( deadline ); } );
       reject< timeout_reached >( [ & ] { return pool->connection( expired ); } );
@@ -138,13 +138,13 @@ namespace
       const auto before = changes;
       const auto previous_waits = waits;
       reject< timeout_reached >( [ & ] { return pool->connection( expired ); } );
-      TEST_ASSERT( changes == before && pool->size() == 1 );
+      TEST_ASSERT( ( changes == before ) && ( pool->size() == 1 ) );
       c = pool->connection( time_point::max() );
-      TEST_ASSERT( c->deadline() == time_point::max() && c->backend_pid() == pid );
+      TEST_ASSERT( ( c->deadline() == time_point::max() ) && ( c->backend_pid() == pid ) );
       c.reset();
       c = pool->connection();
-      TEST_ASSERT( !c->deadline() && c->backend_pid() == pid );
-      TEST_ASSERT( creates == 2 && waits == previous_waits );
+      TEST_ASSERT( !c->deadline() && ( c->backend_pid() == pid ) );
+      TEST_ASSERT( ( creates == 2 ) && ( waits == previous_waits ) );
    }
 
    void check_initialization( const std::string& info )
@@ -153,7 +153,7 @@ namespace
       auto deadline = steady_clock::now() + 1min;
       const auto pool = connection_pool::create( info, { .initialize = [ & ]( connection& c ) {
                                                            ++initialized;
-                                                           TEST_ASSERT( c.deadline() == deadline && c.timeout() == 1h );
+                                                           TEST_ASSERT( ( c.deadline() == deadline ) && ( c.timeout() == 1h ) );
                                                            c.set_timeout( 2h );
                                                            c.set_deadline( time_point::max() );
                                                            TEST_ASSERT( c.deadline() == deadline );
@@ -175,12 +175,12 @@ namespace
       pool->set_timeout( 1h );
       auto c = pool->connection( deadline );
       const auto pid = c->backend_pid();
-      TEST_ASSERT( initialized == 1 && c->deadline() == deadline && c->timeout() == 2h && results == 2 );
+      TEST_ASSERT( ( initialized == 1 ) && ( c->deadline() == deadline ) && ( c->timeout() == 2h ) && ( results == 2 ) );
       c.reset();
       deadline += 1min;
       c = pool->connection( deadline );
-      TEST_ASSERT( c->backend_pid() == pid && c->deadline() == deadline );
-      TEST_ASSERT( initialized == 2 && c->timeout() == 2h && results == 6 );
+      TEST_ASSERT( ( c->backend_pid() == pid ) && ( c->deadline() == deadline ) );
+      TEST_ASSERT( ( initialized == 2 ) && ( c->timeout() == 2h ) && ( results == 6 ) );
       c->reset_deadline();
       TEST_ASSERT( !c->deadline() );
       c->set_deadline( time_point::max() );
@@ -207,7 +207,7 @@ namespace
       };
       pool->set_log_handler( logger );
       reject< timeout_reached >( [ & ] { return pool->connection( steady_clock::now() + 100ms ); } );
-      TEST_ASSERT( failed && pool->statistics().total() == 0 );
+      TEST_ASSERT( failed && ( pool->statistics().total() == 0 ) );
       delay = false;
       TEST_ASSERT( pool->connection()->is_idle() );
       bool reset_failed = false;
@@ -216,11 +216,11 @@ namespace
          reset_failed = true;
       };
       pool->set_poll_callback( []( int, bool, int ms ) {
-         TEST_ASSERT( ms > 0 && ms <= 60000 );
+         TEST_ASSERT( ( ms > 0 ) && ( ms <= 60000 ) );
          return poll::status::timeout;
       } );
       reject< timeout_reached >( [ & ] { return pool->connection( steady_clock::now() + 1min ); } );
-      TEST_ASSERT( reset_failed && pool->statistics().total() == 0 );
+      TEST_ASSERT( reset_failed && ( pool->statistics().total() == 0 ) );
       pool->reset_poll_callback();
       TEST_ASSERT( pool->connection( time_point::max() )->is_idle() );
    }
@@ -245,7 +245,7 @@ namespace
       reject< timeout_reached >( [ & ] { return pool->connection( deadline ); } );
       deadline = time_point::max();
       const auto state = pool->statistics();
-      TEST_ASSERT( rejected == 1 && state.idle == 1 && state.total() == 1 );
+      TEST_ASSERT( ( rejected == 1 ) && ( state.idle == 1 ) && ( state.total() == 1 ) );
       TEST_ASSERT( pool->try_borrow()->is_idle() );
    }
 
@@ -257,16 +257,16 @@ namespace
       bool borrow_logged = false;
       logger->connection_pool.reset_failed = []( const auto& ) { TEST_FAILED; };
       logger->connection_pool.borrow = [ & ]( const auto& p, const connection& c ) {
-         TEST_ASSERT( c.deadline() && p.statistics().borrowed == 1 );
+         TEST_ASSERT( c.deadline() && ( p.statistics().borrowed == 1 ) );
          borrow_logged = true;
          std::this_thread::sleep_until( *c.deadline() );
       };
       pool->set_log_handler( logger );
       reject< timeout_reached >( [ & ] { return pool->connection( steady_clock::now() + 100ms ); } );
       pool->reset_log_handler();
-      TEST_ASSERT( borrow_logged && pool->statistics().idle == 1 && pool->statistics().borrowed == 0 );
+      TEST_ASSERT( borrow_logged && ( pool->statistics().idle == 1 ) && ( pool->statistics().borrowed == 0 ) );
       const auto c = pool->connection();
-      TEST_ASSERT( !c->deadline() && c->backend_pid() == pid );
+      TEST_ASSERT( !c->deadline() && ( c->backend_pid() == pid ) );
    }
 
    void run()

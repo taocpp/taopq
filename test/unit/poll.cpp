@@ -23,8 +23,8 @@ namespace
 
    static_assert( timeout_deadline( epoch, milliseconds::min() ) == epoch );
    static_assert( timeout_deadline( epoch, 0ms ) == epoch );
-   static_assert( timeout_deadline( epoch, 1ms ) == epoch + 1ms );
-   static_assert( timeout_deadline( last - 2ms, 1ms ) == last - 1ms );
+   static_assert( timeout_deadline( epoch, 1ms ) == ( epoch + 1ms ) );
+   static_assert( timeout_deadline( last - 2ms, 1ms ) == ( last - 1ms ) );
    static_assert( timeout_deadline( last - 1ms, 2ms ) == last );
    static_assert( timeout_deadline( first, milliseconds::max() ) == last );
 

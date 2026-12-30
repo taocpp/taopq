@@ -347,9 +347,9 @@ namespace
       const std::string sql = "SELECT * FROM (VALUES (1, NULL::int), (2, 39)) AS t(id, extra) ORDER BY id";
       const auto result = connection.execute( sql );
       const auto names = result.vector< std::pair< int, std::optional< example::named_value > > >();
-      TEST_ASSERT( names.size() == 2 && !names.front().second );
+      TEST_ASSERT( ( names.size() == 2 ) && !names.front().second );
       const auto& extra = names.back().second;
-      TEST_ASSERT( extra && extra->name == "extra" && extra->value == 39 );
+      TEST_ASSERT( extra && ( extra->name == "extra" ) && ( extra->value == 39 ) );
       TEST_ASSERT( result.as_container< totals >().sum == 42 );
       tao::pq::table_reader reader( connection.direct(), "COPY (" + sql + ") TO STDOUT" );
       TEST_ASSERT( reader.as_container< totals >().sum == 42 );
@@ -364,14 +364,14 @@ namespace
       static_assert( check_result< values, direct, self_contained >() );
       static_assert( check_result< example::sum, direct, self_contained >() );
       const auto check = []( const values& v ) {
-         TEST_ASSERT( v.size() == 2 && v[ 0 ].value == 13 && v[ 1 ].value == 29 );
+         TEST_ASSERT( ( v.size() == 2 ) && ( v[ 0 ].value == 13 ) && ( v[ 1 ].value == 29 ) );
       };
 
       const std::string sql = "VALUES (13), (29) ORDER BY 1";
       const auto rows = connection.execute( sql );
       const auto copy = [ & ] { return tao::pq::table_reader( connection.direct(), "COPY (" + sql + ") TO STDOUT" ); };
       const auto collected = rows.as_container< example::sum >();
-      TEST_ASSERT( collected.reserved == rows.size() && collected.total == 42 );
+      TEST_ASSERT( ( collected.reserved == rows.size() ) && ( collected.total == 42 ) );
       TEST_ASSERT( copy().as_container< example::sum >().total == 42 );
       check( rows.vector< value, value::allocator_type >() );
       check( copy().vector< value, value::allocator_type >() );
@@ -392,9 +392,9 @@ namespace
       const auto copy = [ & ] { return tao::pq::table_reader( connection.direct(), "COPY (" + sql + ") TO STDOUT" ); };
       const auto check_entries = []( const auto& entries ) {
          TEST_ASSERT( entries.size() == 3 );
-         TEST_ASSERT( entries[ 0 ].id == 1 && entries[ 0 ].name == "one" );
-         TEST_ASSERT( entries[ 1 ].id == 2 && entries[ 1 ].name == "two" );
-         TEST_ASSERT( entries[ 2 ].id == 2 && entries[ 2 ].name == "two" );
+         TEST_ASSERT( ( entries[ 0 ].id == 1 ) && ( entries[ 0 ].name == "one" ) );
+         TEST_ASSERT( ( entries[ 1 ].id == 2 ) && ( entries[ 1 ].name == "two" ) );
+         TEST_ASSERT( ( entries[ 2 ].id == 2 ) && ( entries[ 2 ].name == "two" ) );
       };
       check_entries( result.vector< entry >() );
       check_entries( copy().vector< entry >() );
@@ -419,7 +419,7 @@ namespace
       static_assert( check_result< T, composite, borrowed, 3 >() );
       const auto [ data, tail ] = row.template get< T >( 1 );
       TEST_ASSERT( data == expected );
-      TEST_ASSERT( tail == "99" && tail.data() == row.get( 3 ) );
+      TEST_ASSERT( ( tail == "99" ) && ( tail.data() == row.get( 3 ) ) );
    }
 
    void check_row( const auto& row )
@@ -451,7 +451,7 @@ namespace
          TEST_ASSERT( data->first.value == 42 );
          // Aggregate initialization can consume an immovable result directly.
          const auto item = row.template get< example::entry< example::allocated_int > >( 0 );
-         TEST_ASSERT( item.id == first && item.name.value == 42 );
+         TEST_ASSERT( ( item.id == first ) && ( item.name.value == 42 ) );
          TEST_ASSERT( field->value == 42 );
          TEST_ASSERT( row[ 1 ].template as< example::field_value >().value == 42 );
          TEST_ASSERT( std::get< 0 >( row[ 1 ].template as< std::tuple< example::field_value > >() ).value == 42 );
@@ -460,12 +460,12 @@ namespace
          TEST_ASSERT( sum->value == ( first == 2 ? 42 : 49 ) );
          TEST_ASSERT( row.template get< example::row_sum >( 1 ).value == sum->value );
          const auto [ entry, tail ] = row.template tuple< example::entry< example::row_sum >, int >();
-         TEST_ASSERT( entry.id == first && entry.name.value == sum->value && tail == last );
+         TEST_ASSERT( ( entry.id == first ) && ( entry.name.value == sum->value ) && ( tail == last ) );
          TEST_ASSERT( row[ 1 ].template as< example::account >().id == 42 );
          TEST_ASSERT( row[ 1 ].template as< example::row_value >().value == 42 );
          TEST_ASSERT( std::get< 0 >( row[ 1 ].template as< std::tuple< example::user_id > >() ).value == 42 );
          const auto [ wrapped ] = row.slice( 1, 2 ).template tuple< details >();
-         TEST_ASSERT( wrapped.first.value == 42 && wrapped.second == data->second );
+         TEST_ASSERT( ( wrapped.first.value == 42 ) && ( wrapped.second == data->second ) );
       }
    }
 
@@ -487,25 +487,25 @@ namespace
          check_row( row );
       }
       const auto rows = tao::pq::table_reader( connection.direct(), "COPY (" + sql + ") TO STDOUT" ).vector< record >();
-      TEST_ASSERT( rows.size() == 3 && !std::get< 1 >( rows.front() ) );
+      TEST_ASSERT( ( rows.size() == 3 ) && !std::get< 1 >( rows.front() ) );
       TEST_ASSERT( std::get< 1 >( rows.back() ) == details{ { 42 }, 7 } );
 
       const auto missing = connection.execute( "SELECT NULL::int" );
       TEST_ASSERT( !missing.as< std::optional< example::user_id > >() );
       const auto score = missing.optional< example::score >();
-      TEST_ASSERT( score && score->value == -1 );
+      TEST_ASSERT( score && ( score->value == -1 ) );
       TEST_ASSERT( !missing.as< std::optional< example::score > >() );
       TEST_ASSERT( !connection.execute( "SELECT 1 WHERE FALSE" ).optional< example::score >() );
       const auto field = missing.optional< example::nullable_field >();
-      TEST_ASSERT( field && field->value == -3 );
+      TEST_ASSERT( field && ( field->value == -3 ) );
       TEST_ASSERT( !missing.as< std::optional< example::nullable_field > >() );
       const auto array = connection.execute( "SELECT ARRAY[NULL, 4]" );
       const auto scores = array.as< std::vector< example::score > >();
-      TEST_ASSERT( scores.size() == 2 && scores[ 0 ].value == -1 && scores[ 1 ].value == 4 );
+      TEST_ASSERT( ( scores.size() == 2 ) && ( scores[ 0 ].value == -1 ) && ( scores[ 1 ].value == 4 ) );
       const auto fields = array.as< std::vector< example::nullable_field > >();
-      TEST_ASSERT( fields.size() == 2 && fields[ 0 ].value == -3 && fields[ 1 ].value == 4 );
+      TEST_ASSERT( ( fields.size() == 2 ) && ( fields[ 0 ].value == -3 ) && ( fields[ 1 ].value == 4 ) );
       const auto tuples = array.as< std::vector< std::tuple< example::nullable_field > > >();
-      TEST_ASSERT( tuples.size() == fields.size() && std::get< 0 >( tuples[ 0 ] ).value == fields[ 0 ].value );
+      TEST_ASSERT( ( tuples.size() == fields.size() ) && ( std::get< 0 >( tuples[ 0 ] ).value == fields[ 0 ].value ) );
 
       const auto pair = connection.execute( "SELECT $1::int, $2::int", std::tuple< details >{ details{ { 42 }, 7 } } );
       TEST_ASSERT( std::get< 0 >( pair.tuple< details >() ).first.value == 42 );
@@ -551,7 +551,7 @@ namespace
          tao::pq::table_reader reader( connection->direct(), "COPY (SELECT 42, 'Aurora') TO STDOUT" );
          TEST_ASSERT( reader.get_row() );
          const example::entry< std::string_view > borrowed = reader.row();
-         TEST_ASSERT( borrowed.id == id && borrowed.name == name );
+         TEST_ASSERT( ( borrowed.id == id ) && ( borrowed.name == name ) );
          TEST_ASSERT( borrowed.name.data() == reader.row().get( 1 ) );
          try {
             const example::user wrong_size = reader.row();
@@ -589,7 +589,7 @@ namespace
          users.push_back( u );
       }
       TEST_ASSERT( users.size() == 1 );
-      TEST_ASSERT( users.front().name == "R. Giskard Reventlov" && users.front().age == 42 && users.front().planet == "Aurora" );
+      TEST_ASSERT( ( users.front().name == "R. Giskard Reventlov" ) && ( users.front().age == 42 ) && ( users.front().planet == "Aurora" ) );
    }
 
 }  // namespace

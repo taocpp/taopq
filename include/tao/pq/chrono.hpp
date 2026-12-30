@@ -37,11 +37,11 @@ namespace tao::pq::internal
          throw Error( "chrono value outside supported range" );
       }
       const auto value = static_cast< std::int64_t >( count );
-      if( value % Ratio::den != 0 ) {
+      if( ( value % Ratio::den ) != 0 ) {
          throw Error( "inexact chrono conversion" );
       }
       const auto quotient = value / Ratio::den;
-      if( quotient > std::numeric_limits< std::int64_t >::max() / Ratio::num || quotient < std::numeric_limits< std::int64_t >::min() / Ratio::num || !std::in_range< To >( quotient * Ratio::num ) ) {
+      if( ( quotient > ( std::numeric_limits< std::int64_t >::max() / Ratio::num ) ) || ( quotient < ( std::numeric_limits< std::int64_t >::min() / Ratio::num ) ) || !std::in_range< To >( quotient * Ratio::num ) ) {
          throw Error( "chrono value outside supported range" );
       }
       return static_cast< To >( quotient * Ratio::num );
@@ -113,7 +113,7 @@ namespace tao::pq::internal
 
       [[nodiscard]] static auto format( const value_type& value ) -> std::string
       {
-         if( value.is_negative() || value.hours() > std::chrono::hours( 24 ) ) {
+         if( value.is_negative() || ( value.hours() > std::chrono::hours( 24 ) ) ) {
             throw std::invalid_argument( "invalid time of day" );
          }
          return format_time( std::chrono::microseconds( to_ticks( value.to_duration() ) ) );

@@ -22,7 +22,7 @@ namespace tao::pq::internal
       constexpr auto max_step = duration_cast< milliseconds >( steady_clock::duration::max() );
       while( timeout > milliseconds::zero() ) {
          const auto step = std::min( timeout, max_step );
-         if( start > steady_clock::time_point::max() - step ) {
+         if( start > ( steady_clock::time_point::max() - step ) ) {
             return steady_clock::time_point::max();
          }
          start += step;
@@ -41,7 +41,7 @@ namespace tao::pq::internal
 
       [[nodiscard]] auto expired() const noexcept -> bool
       {
-         return absolute && std::chrono::steady_clock::now() >= *absolute;
+         return absolute && ( std::chrono::steady_clock::now() >= *absolute );
       }
    };
 

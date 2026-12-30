@@ -100,7 +100,7 @@ namespace tao::pq
 
       for( const auto* name : { "server_encoding", "client_encoding" } ) {
          const auto* value = PQparameterStatus( m_pgconn.get(), name );
-         if( !value || std::string_view( value ) != "UTF8" ) {
+         if( !value || ( std::string_view( value ) != "UTF8" ) ) {
             throw pq::connection_error( std::format( "taoPQ requires {} = UTF8 (reported: {})", name, value ? value : "unknown" ) );
          }
       }
@@ -330,7 +330,7 @@ namespace tao::pq
 
    auto connection::ssl_in_use() const noexcept -> bool
    {
-      return is_open() && PQsslInUse( m_pgconn.get() ) != 0;
+      return is_open() && ( PQsslInUse( m_pgconn.get() ) != 0 );
    }
 
    auto connection::ssl_attribute_impl( const char* name ) const -> std::optional< std::string >

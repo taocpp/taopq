@@ -36,7 +36,7 @@ namespace
       if( ready < 0 ) {
          throw std::runtime_error( "socket wait failed" );
       }
-      if( ready == 0 || expired( deadline ) ) {
+      if( ( ready == 0 ) || expired( deadline ) ) {
          throw std::runtime_error( "deadline expired" );
       }
    }

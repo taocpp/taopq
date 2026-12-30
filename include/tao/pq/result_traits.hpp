@@ -586,7 +586,7 @@ namespace tao::pq
       {
          std::size_t total = 0;
          for( const auto width : widths ) {
-            if( width > std::numeric_limits< std::size_t >::max() - total ) {
+            if( width > ( std::numeric_limits< std::size_t >::max() - total ) ) {
                return 0;
             }
             total += width;
@@ -628,7 +628,7 @@ namespace tao::pq
          : builtin_result< R >
       {
       private:
-         static constexpr bool direct = sizeof...( As ) == 1 && ( result_type_direct< std::decay_t< As > > && ... );
+         static constexpr bool direct = ( sizeof...( As ) == 1 ) && ( result_type_direct< std::decay_t< As > > && ... );
 
          friend struct result_parser;
 

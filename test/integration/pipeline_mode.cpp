@@ -116,7 +116,7 @@ namespace
 
          const auto first = first_result.as< int >();
          const auto second = second_result.as< int >();
-         TEST_ASSERT( first == 42 && second == 43 );
+         TEST_ASSERT( ( first == 42 ) && ( second == 43 ) );
          reject< tao::pq::conversion_error >( [ & ] { return first_result.as< char >(); } );
          TEST_ASSERT( connection->is_idle() );
       }
@@ -135,7 +135,7 @@ namespace
 
          const auto first = first_result.as< int >();
          const auto second = second_result.as< int >();
-         TEST_ASSERT( first == 42 && second == 43 );
+         TEST_ASSERT( ( first == 42 ) && ( second == 43 ) );
          reject< tao::pq::conversion_error >( [ & ] { return first_result.as< char >(); } );
          TEST_ASSERT( connection->is_idle() );
       }
@@ -288,7 +288,7 @@ namespace
          TEST_FAILED;
       }
       catch( const std::logic_error& ) {
-         TEST_ASSERT( conn.is_idle() && conn.pipeline_status() == tao::pq::pipeline_status::off );
+         TEST_ASSERT( conn.is_idle() && ( conn.pipeline_status() == tao::pq::pipeline_status::off ) );
       }
       TEST_ASSERT( conn.execute( "SELECT 42" ).as< int >() == 42 );
       const auto pl = conn.pipeline();
@@ -378,7 +378,7 @@ namespace
          pl->send( "SELECT 2" );
          pl->sync();
          const auto first = pl->get_result();
-         TEST_ASSERT( first.as< int >() == 1 && first.command_tag() == "SELECT 1" );
+         TEST_ASSERT( ( first.as< int >() == 1 ) && ( first.command_tag() == "SELECT 1" ) );
          const auto sync = pl->get_result();
          TEST_ASSERT( sync.status() == tao::pq::result_status::pipeline_sync );
          TEST_ASSERT( sync.command_tag().empty() );

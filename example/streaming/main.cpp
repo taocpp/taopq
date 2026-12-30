@@ -36,7 +36,7 @@ auto main() -> int
 
       std::cout << count << " rows, sum = " << sum << '\n';
       constexpr auto expected = std::int64_t{ row_count } * ( row_count + 1 ) / 2;
-      return count == row_count && sum == expected ? EXIT_SUCCESS : EXIT_FAILURE;
+      return ( count == row_count ) && ( sum == expected ) ? EXIT_SUCCESS : EXIT_FAILURE;
    }
    catch( const std::exception& e ) {
       std::cerr << e.what() << '\n';

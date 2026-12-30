@@ -54,11 +54,11 @@ namespace tao::pq::internal
             value = strtold_l( input, &end, locale.get() );
          }
          // Underflow can round to a subnormal or even the smallest normal value.
-         const bool rounded = errno == ERANGE && value != 0 && std::abs( value ) <= std::numeric_limits< T >::min();
-         if( end == input || ( errno != 0 && errno != ERANGE ) ) {
+         const bool rounded = ( errno == ERANGE ) && ( value != 0 ) && ( std::abs( value ) <= std::numeric_limits< T >::min() );
+         if( ( end == input ) || ( ( errno != 0 ) && ( errno != ERANGE ) ) ) {
             return { end, std::errc::invalid_argument };
          }
-         return { end, errno == ERANGE && !rounded ? std::errc::result_out_of_range : std::errc() };
+         return { end, ( errno == ERANGE ) && !rounded ? std::errc::result_out_of_range : std::errc() };
       }
 #endif
 
@@ -82,7 +82,7 @@ namespace tao::pq::internal
       {
          // Match ASCII letters independently of the application's locale.
          return std::ranges::equal( text, lowercase, []( const char c, const char lower ) {
-            return c == lower || c == lower - 'a' + 'A';
+            return ( c == lower ) || ( c == ( lower - 'a' + 'A' ) );
          } );
       }
 
@@ -107,7 +107,7 @@ namespace tao::pq::internal
          if( magnitude.starts_with( "0x" ) || magnitude.starts_with( "0X" ) ) {
             throw conversion_failure( value_message( demangle< T >(), "unexpected hexadecimal prefix", text ) );
          }
-#if LDBL_MANT_DIG == DBL_MANT_DIG && LDBL_MAX_EXP == DBL_MAX_EXP && LDBL_MIN_EXP == DBL_MIN_EXP
+#if ( LDBL_MANT_DIG == DBL_MANT_DIG ) && ( LDBL_MAX_EXP == DBL_MAX_EXP ) && ( LDBL_MIN_EXP == DBL_MIN_EXP )
          // Some libraries only provide the double overload on these targets.
          using parse_type = std::conditional_t< std::same_as< T, long double >, double, T >;
 #else
@@ -115,7 +115,7 @@ namespace tao::pq::internal
 #endif
          parse_type value;
          const auto [ ptr, ec ] = parse_number( text, value );
-         if( ec != std::errc() || ptr != text.data() + text.size() ) {
+         if( ( ec != std::errc() ) || ( ptr != ( text.data() + text.size() ) ) ) {
             throw conversion_failure( number_message( demangle< T >(), text, ec ) );
          }
          return value;
