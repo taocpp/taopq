@@ -75,7 +75,8 @@ cmake -DEXAMPLE="$PWD/build/boost_asio/boost_asio" -P test/run_example.cmake
 
 ### libuv
 
-Start with `request::advance()` in [main.cpp](../integration/libuv/main.cpp).
+Start with `request::run()` in [main.cpp](../integration/libuv/main.cpp)
+for the standalone loop. Follow `advance()` for the callback flow.
 The [libuv project](../integration/libuv/CMakeLists.txt) uses its own
 [wait.hpp](../integration/libuv/wait.hpp) for poll handles and the timer.
 

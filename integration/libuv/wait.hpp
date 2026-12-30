@@ -5,6 +5,7 @@
 #ifndef TAOPQ_INTEGRATION_LIBUV_WAIT_HPP
 #define TAOPQ_INTEGRATION_LIBUV_WAIT_HPP
 
+#include <format>
 #include <memory>
 #include <stdexcept>
 #include <utility>
@@ -15,10 +16,10 @@
 
 namespace
 {
-   void check_uv( const int status )
+   void check_uv( const char* operation, const int status )
    {
       if( status < 0 ) {
-         throw std::runtime_error( uv_strerror( status ) );
+         throw std::runtime_error( std::format( "{}: {}", operation, uv_strerror( status ) ) );
       }
    }
 
@@ -39,13 +40,13 @@ namespace
       void watch( const tao::pq::socket_interest interest, const uv_poll_cb callback )
       {
          auto handle = std::make_unique< uv_poll_t >();
-         check_uv( uv_poll_init_socket( timer.loop, handle.get(), interest.socket ) );
+         check_uv( "uv_poll_init_socket", uv_poll_init_socket( timer.loop, handle.get(), interest.socket ) );
 
          // After initialization only the close callback can free the handle.
          poll = handle.release();
          poll->data = timer.data;
          const int events = ( interest.read ? UV_READABLE : 0 ) | ( interest.write ? UV_WRITABLE : 0 );
-         check_uv( uv_poll_start( poll, events, callback ) );
+         check_uv( "uv_poll_start", uv_poll_start( poll, events, callback ) );
       }
 
       void stop_watching() noexcept

@@ -156,16 +156,19 @@ Only libpq reads or writes the socket. On timeout, this example abandons the con
 The [libuv example](../integration/libuv/main.cpp) runs the same parameterized query with callbacks.
 [Build and run it](../example/README.md#libuv) independently of Boost.Asio.
 
-`request` keeps the connection attempt, transaction and result alive across callbacks.
+The standalone program calls `request::run()` once. It creates a private loop, starts a ten-second timer and submits the connection attempt.
+If your application already runs a loop, use that loop for the timer and poll handles. Leave running and closing the loop to its owner.
+
 `advance()` runs immediately and again on socket readiness. It stops the previous watch before libpq can change the socket.
-After sending the query, `query()` checks for buffered results before registering another wait.
+`connect()` polls the attempt and returns `false` while waiting. Once connected, it sends the query and returns `true`.
+`advance()` then calls `query()` to check for buffered results before registering another wait.
 
 The [wait helpers](../integration/libuv/wait.hpp) start a fresh [poll handle](https://docs.libuv.org/en/v1.x/poll.html) for each wait.
 Closing the handle stops polling immediately and leaves the socket with libpq. Free the handle's storage only in its close callback.
-One ten-second timer covers connection setup and the query. Refresh libuv's cached loop time before checking the deadline during local work.
+The timer callback also calls `advance()`. The same deadline check covers timer expiry and local work by refreshing libuv's cached loop time.
 
-On timeout or failure, `advance()` catches the exception and closes the watches.
-Keep the request alive until `uv_run()` has drained the close callbacks. The example then reports the error in `main()` and abandons the connection.
+Keep the request alive until all close callbacks have run. On failure, the example saves the exception and closes the active handles without throwing through a C callback.
+After `uv_run()` drains the close callbacks, `run()` closes its loop and rethrows any saved exception for `main()` to report.
 
 ### Buffered data and fairness
 

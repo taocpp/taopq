@@ -9,6 +9,7 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 
 #include <uv.h>
 
@@ -24,6 +25,47 @@ namespace
       std::exception_ptr error;
       int answer = 0;
 
+      auto run( const char* info ) -> int
+      {
+         if( attempt || error ) {
+            throw std::logic_error( "a request can only run once" );
+         }
+
+         uv_loop_t loop;
+         check_uv( "uv_loop_init", uv_loop_init( &loop ) );
+         const int status = uv_timer_init( &loop, &wait.timer );
+         if( status < 0 ) {
+            uv_loop_close( &loop );
+            check_uv( "uv_timer_init", status );
+         }
+
+         wait.timer.data = this;
+         try {
+            // One deadline covers both connecting and running the query.
+            check_uv( "uv_timer_start", uv_timer_start( &wait.timer, on_timeout, 10'000, 0 ) );
+            wait.check_deadline();
+            attempt.emplace( tao::pq::connection::connect_start( info ) );
+            advance();
+         }
+         catch( ... ) {
+            fail();
+         }
+
+         // Drain close callbacks even if startup failed before the first wait.
+         uv_run( &loop, UV_RUN_DEFAULT );
+         check_uv( "uv_loop_close", uv_loop_close( &loop ) );
+         if( error ) {
+            std::rethrow_exception( error );
+         }
+         return answer;
+      }
+
+      void fail() noexcept
+      {
+         error = std::current_exception();
+         wait.finish();
+      }
+
       static void on_ready( uv_poll_t* handle, const int status, int ) noexcept
       {
          static_cast< request* >( handle->data )->advance( status );
@@ -31,50 +73,46 @@ namespace
 
       static void on_timeout( uv_timer_t* handle ) noexcept
       {
-         static_cast< request* >( handle->data )->advance( UV_ETIMEDOUT );
+         // Use the same deadline check as a socket callback.
+         static_cast< request* >( handle->data )->advance();
       }
 
-      void advance( const int status ) noexcept
+      void advance( const int status = 0 ) noexcept
       {
          // A connection poll can replace the socket, even on failure.
          wait.stop_watching();
          try {
-            check_uv( status );
+            check_uv( "uv_poll callback", status );
             wait.check_deadline();
-            if( !tr ) {
-               connect();
-            }
-            else {
+
+            if( tr ) {
                // libpq can check for input even on write readiness.
                tr->connection()->consume_input();
-               query();
             }
+            else if( !connect() ) {
+               return;
+            }
+
+            query();
          }
          catch( ... ) {
             // Never let a C++ exception escape through a libuv callback.
-            error = std::current_exception();
-            wait.finish();
+            fail();
          }
       }
 
-      void connect()
+      auto connect() -> bool
       {
-         if( !attempt ) {
-            const auto* info = std::getenv( "TAOPQ_CONNECTION_STRING" );
-            attempt.emplace( tao::pq::connection::connect_start( info ? info : "" ) );
-         }
-
-         wait.check_deadline();
          const auto connection = attempt->poll();
          if( !connection ) {
             wait.watch( attempt->interest(), on_ready );
-            return;
+            return false;
          }
 
          wait.check_deadline();
          tr = connection->direct();
          tr->send( "SELECT $1::integer + $2", 19, 23 );
-         query();
+         return true;
       }
 
       void query()
@@ -98,30 +136,12 @@ namespace
 auto main() -> int
 {
    try {
-      uv_loop_t loop;
-      check_uv( uv_loop_init( &loop ) );
-
+      const auto* info = std::getenv( "TAOPQ_CONNECTION_STRING" );
       request op;
-      const int status = uv_timer_init( &loop, &op.wait.timer );
-      if( status < 0 ) {
-         uv_loop_close( &loop );
-         check_uv( status );
-      }
+      const auto answer = op.run( info ? info : "" );
 
-      op.wait.timer.data = &op;
-      // Start the deadline before the first connection attempt.
-      const int started = uv_timer_start( &op.wait.timer, request::on_timeout, 10'000, 0 );
-      op.advance( started );
-
-      // Keep the request alive until all close callbacks have run.
-      uv_run( &loop, UV_RUN_DEFAULT );
-      check_uv( uv_loop_close( &loop ) );
-      if( op.error ) {
-         std::rethrow_exception( op.error );
-      }
-
-      std::cout << op.answer << '\n';
-      return op.answer == 42 ? EXIT_SUCCESS : EXIT_FAILURE;
+      std::cout << answer << '\n';
+      return answer == 42 ? EXIT_SUCCESS : EXIT_FAILURE;
    }
    catch( const std::exception& e ) {
       std::cerr << e.what() << '\n';
