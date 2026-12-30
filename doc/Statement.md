@@ -322,19 +322,19 @@ The list grows as you bind values, up to the [per-statement limit](#parameter-li
 ### Constructing a list
 
 `parameter params;` starts empty. Pass one or more bindable values to populate it using the [binding rules](#appending-and-replacing-values).
-A single parameter list selects a [copy or move constructor](#copying-and-combining-lists). If construction fails, no list is returned. Conversions may already have consumed arguments.
+A single parameter list selects a [copy or move constructor](#copying-and-combining-lists).
+With two or more arguments, the constructor [combines the bindings](#combining-input-lists) and leaves all input lists unchanged, even if passed with `std::move`.
+If construction fails, no list is returned. Conversions may already have consumed ordinary arguments.
 
 <details class="custom-block details">
 <summary><code>parameter(args...) → parameter</code></summary>
 
 ```c++
 explicit parameter() noexcept = default;
-template< typename... As >
-   requires( ( sizeof...( As ) > 0 )
-             && ( ( sizeof...( As ) != 1 )
-                  || !internal::has_dynamic_parameter< As... > )
-             && internal::bindable_parameters< As... > )
-explicit parameter( As&&... as );
+template< internal::bindable A, internal::bindable... As >
+   requires( ( sizeof...( As ) != 0 )
+             || !parameter_type_dynamic< A > )
+explicit parameter( A&& a, As&&... as );
 ```
 
 </details>
@@ -358,11 +358,9 @@ explicit parameter( As&&... as );
 <summary><code>params.bind(args...), params.reset(args...) → void</code></summary>
 
 ```c++
-template< typename... As >
-   requires internal::bindable_parameters< As... >
+template< internal::bindable... As >
 void bind( As&&... as ) noexcept( sizeof...( As ) == 0 );
-template< typename... As >
-   requires internal::bindable_parameters< As... >
+template< internal::bindable... As >
 void reset( As&&... as ) noexcept( sizeof...( As ) == 0 );
 ```
 
@@ -507,8 +505,7 @@ const auto rows = connection->execute(
 template< internal::bindable_direct A >
    requires( parameter_traits< std::decay_t< A > >::columns == 1 )
 [[nodiscard]] auto bind_placeholder( A&& a ) -> std::string;
-template< typename... As >
-   requires internal::bindable_parameters< As... >
+template< internal::bindable... As >
 [[nodiscard]] auto bind_placeholders( As&&... as ) noexcept(
    sizeof...( As ) == 0 ) -> std::string;
 ```

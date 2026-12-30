@@ -256,8 +256,13 @@ namespace
       result.reset( empty );
       TEST_ASSERT( result.empty() );
 
-      tao::pq::parameter list( 1 );
-      const auto copy = list;
+      tao::pq::parameter list;
+      list.bind( empty, 1, list );
+      TEST_ASSERT( empty.empty() && ( list.size() == 1 ) );
+      const tao::pq::parameter copy( list );
+      const tao::pq::parameter combined( std::move( list ), 2, copy );
+      TEST_ASSERT( list.size() == 1 );
+      TEST_ASSERT( c.execute( sql, combined ).as< int >() == 121 );
       list.bind( 2, std::as_const( list ), std::move( list ) );
       TEST_ASSERT( c.execute( "SELECT ARRAY[$1, $2, $3, $4]::int[] = ARRAY[1, 2, 1, 1]", list ).as< bool >() );
       TEST_ASSERT( c.execute( "SELECT $1::int", copy ).as< int >() == 1 );

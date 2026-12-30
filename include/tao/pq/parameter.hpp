@@ -64,9 +64,6 @@ namespace tao::pq
       concept bindable = parameter_type_dynamic< T > || bindable_direct< T >;
 
       template< typename... As >
-      concept bindable_parameters = ( bindable< As > && ... );
-
-      template< typename... As >
       concept has_dynamic_parameter = ( parameter_type_dynamic< As > || ... );
 
       // Preserve references and array bounds. A proxy such as vector<bool>::reference
@@ -308,7 +305,7 @@ namespace tao::pq
             const auto check = [ & ]< typename A >( A& a ) {
                internal::count_parameter( a, remaining );
                if constexpr( parameter_type_dynamic< A > ) {
-                  self = self || ( m_storage == a.m_storage );
+                  self = self || ( this == &a );
                }
             };
             ( check( as ), ... );
@@ -350,11 +347,11 @@ namespace tao::pq
       auto operator=( parameter&& ) noexcept -> parameter& = default;
 
       // A forwarding reference would beat the copy constructor for a mutable parameter list.
-      template< typename... As >
-         requires( ( sizeof...( As ) > 0 ) && ( ( sizeof...( As ) != 1 ) || !internal::has_dynamic_parameter< As... > ) && internal::bindable_parameters< As... > )
-      explicit parameter( As&&... as )
+      template< internal::bindable A, internal::bindable... As >
+         requires( ( sizeof...( As ) != 0 ) || !parameter_type_dynamic< A > )
+      explicit parameter( A&& a, As&&... as )
       {
-         bind( std::forward< As >( as )... );
+         bind( std::forward< A >( a ), std::forward< As >( as )... );
       }
 
       [[nodiscard]] auto size() const noexcept -> std::size_t
