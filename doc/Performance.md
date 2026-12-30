@@ -178,7 +178,7 @@ When a statement is executed repeatedly with different parameters, [prepared sta
 Each `execute()` still waits for a response. In autocommit mode, each successful write commits independently.
 Use a [transaction](Transaction.md#creating-transactions) when the writes must succeed together.
 For a batch, consider a [multi-row insert](Statement.md#inserting-several-rows) or [COPY](#bulk-transfer).
-For independent commands, [pipeline mode](#pipeline-mode) can reduce waits.
+To reduce waits between executions, prepare the statement before entering [pipeline mode](#pipeline-mode), then pass its identifier and each set of parameters to `send()`.
 
 If a [pool initializer](Connection-Pool.md#initializing-new-connections) prepares a statement named `insert_user`, you can pass [`"insert_user"_prepared`](Statement.md#prepared-statements) at the call site.
 The compiler validates the name. Even in a loop, `execute()` and `send()` use the literal directly without copying or allocating storage for the name.
@@ -220,8 +220,12 @@ If you already have COPY data in the correct format, [`insert_raw()`](Bulk-Trans
 
 ## Pipeline Mode
 
-Use a [pipeline](Pipeline.md) when you can send several commands before reading the first response.
-PostgreSQL still executes them in order on one connection. If a command fails, it skips later commands until the next [synchronization marker](Pipeline.md#consuming-synchronization-markers).
+Pipelining can improve throughput for many small commands when network latency accounts for much of the time between submissions.
+PostgreSQL executes the commands in order on one connection. If a command fails, it skips later commands until the next [synchronization marker](Pipeline.md#consuming-synchronization-markers).
+
+Compare ordinary and pipelined execution with representative data and network conditions. Measure total time, throughput, peak memory and how soon individual results become available.
+If one SQL statement can process the whole set, include it in the comparison. For inserts, consider a [multi-row `INSERT`](Statement.md#inserting-several-rows) or [COPY](#bulk-transfer).
+See [Choosing pipeline mode](Pipeline.md#choosing-pipeline-mode) for alternatives and trade-offs.
 
 ---
 

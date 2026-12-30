@@ -21,6 +21,8 @@ connection->deallocate( greet );
 Pass the identifier returned by `prepare()` or a [literal such as `"find_user"_prepared`](Statement.md#prepared-statements) to execute a prepared statement by name.
 A plain string passed to `execute()`, `execute_start()`, `stream_start()` or `send()` means SQL.
 
+To [pipeline several executions](Pipeline.md#choosing-pipeline-mode), prepare the statement on the same connection before opening the pipeline. Pass its identifier and parameters to `pipeline->send()`.
+
 ## Operations
 
 Here `c` is a connection handle.

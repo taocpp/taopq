@@ -4,7 +4,7 @@
 
 - [Poll an attempt](#polling-an-attempt) to connect, borrow a connection, [run one statement](#running-one-statement), manage transactions or prepared statements, request cancellation or start COPY. The attempt handles socket I/O.
 - [Stream a query](#streaming-a-query) with `poll_next()` to receive one chunk at a time.
-- [Drive a query manually](#driving-a-query) for native single-row mode, pipelines or direct control over socket I/O. Use the connection for I/O and the transaction or pipeline to retrieve results.
+- [Drive a query manually](#driving-a-query) for native single-row mode, [pipelines](Pipeline.md#choosing-pipeline-mode) or direct control over socket I/O. Use the connection for I/O and the transaction or pipeline to retrieve results.
 
 [Register sockets](#readiness-and-event-triggering) · [Framework integrations](Integrations.md) · [Handle concurrent work](#multiple-concurrent-operations) · [Set deadlines](#notifications-and-deadlines) · [Operation reference](#operation-reference)
 

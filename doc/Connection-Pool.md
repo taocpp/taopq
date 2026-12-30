@@ -203,6 +203,7 @@ Code taking the address of the overloaded `connection` member needs a target mem
 ## Thread Safety
 
 Each checkout follows the [connection access rules](Connection.md#thread-safety). Borrow separate connections for concurrent commands.
+If the commands can run in order, a [pipeline](Pipeline.md#choosing-pipeline-mode) can reduce waits on a single checkout.
 
 Multiple threads can borrow, return or add connections simultaneously.
 You can also call `erase_invalid()` concurrently.

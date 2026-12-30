@@ -72,7 +72,7 @@ For named fields, check [case and quoting](Result.md#column-names). For a struct
 | Limit the number of rows held at once | [Stream rows or chunks](Transaction.md#streaming-query-results). For control over when to fetch another batch, [use a cursor](Transaction.md#postgresql-cursors). |
 | Stop reading a stream early | [Choose whether to drain, cancel, roll back or close](Transaction.md#stopping-a-stream-early). |
 | Handle a slow consumer | [Pause input and resume when the consumer has capacity](Event-Loop.md#consumer-backpressure). |
-| Queue independent commands | [Enter a pipeline](Pipeline.md), then [handle errors and markers](Pipeline.md#consuming-synchronization-markers). |
+| Reduce waits between SQL commands | [Compare pipeline mode with alternatives](Pipeline.md#choosing-pipeline-mode), then [handle errors and markers](Pipeline.md#consuming-synchronization-markers). |
 | Load or extract a table | Check the [COPY format](Bulk-Transfer.md#copy-format-and-encoding). [Write](Bulk-Transfer.md#writing-rows) or [read](Bulk-Transfer.md#reading-rows), then [finish](Bulk-Transfer.md#finishing-a-transfer). |
 | Transfer binary data | [Bind a byte buffer](Binary-Data.md#binary-parameters), [send bytes without hexadecimal encoding](Binary-Data.md#binary-wire-format), [handle a binary COPY stream](Bulk-Transfer.md#reading-binary-copy-data) or [open a large object](Large-Object.md#opening-an-existing-large-object) for seekable access. |
 | Run an event loop | [Run one statement](Event-Loop.md#running-one-statement), [stream chunks](Event-Loop.md#streaming-a-query), [multiplex sockets](Event-Loop.md#multiple-concurrent-operations) or [process COPY in batches](Nonblocking-COPY.md#reading-in-batches). |

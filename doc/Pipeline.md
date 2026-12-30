@@ -2,8 +2,47 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
-Use a pipeline to submit more than one statement before reading responses. Preserve the command order, including each synchronization marker.
-[Operations](#operations) · [Ownership](#pipeline-ownership) · [Synchronization](#consuming-synchronization-markers) · [Flush requests](#pipeline-flush-requests)
+A pipeline lets you submit several SQL commands on one connection without waiting for each response before sending the next command.
+This can improve throughput when network waits account for much of the total time. PostgreSQL still executes the commands in order.
+
+[Choose an approach](#choosing-pipeline-mode) · [Run a small batch](#running-a-small-batch) · [Operations](#operations) · [Ownership](#pipeline-ownership) · [Synchronization](#consuming-synchronization-markers) · [Flush requests](#pipeline-flush-requests)
+
+## Choosing pipeline mode
+
+Consider a pipeline when you know several commands and their parameters in advance and can process the responses in submission order.
+
+| What you need | Where to start |
+|---|---|
+| Wait for one statement | [`execute()`](Statement.md#execute) |
+| Run one statement in an event loop | [`execute_start()`](Event-Loop.md#running-one-statement) |
+| Process a large result incrementally | [`stream_start()`](Event-Loop.md#streaming-a-query) or [manual streaming](Transaction.md#streaming-query-results) |
+| Reduce waits between commands | [Pipeline mode](#running-a-small-batch) |
+| Make several changes atomically | An [explicit transaction](Transaction.md#creating-transactions), optionally with a pipeline |
+| Run commands concurrently | [Separate connections](Connection-Pool.md#borrowing-connections) |
+| Repeat a statement with different parameters | A [prepared statement](Prepared-Statements.md#executing-by-name), optionally with a pipeline |
+| Insert several rows together | A [multi-row `INSERT`](Statement.md#inserting-several-rows) |
+| Transfer tabular data in bulk | [COPY](Bulk-Transfer.md) |
+
+**What pipelining saves.** In this example, the application sends all three commands before reading the first result. Responses can arrive while it is still sending commands.
+
+```text
+Ordinary    send A → read A → send B → read B → send C → read C
+Pipeline    send A → send B → send C → sync
+            read A → read B → read C → consume sync
+```
+
+**When pipelining helps less.** A later command can use changes made by an earlier one. If your application needs a [returned value](#pipeline-flush-requests) to construct the next command, it still has to wait.
+Consider whether one SQL statement can do the work instead.
+
+Expect less benefit when SQL execution or data transfer dominates. You can [stream results within a pipeline](#operations) to limit how many rows you hold at once.
+
+> [!IMPORTANT]
+> - Match [command results](Transaction.md#operations-shared-with-pipelines) to requests in submission order.
+> - Choose [synchronization points](#consuming-synchronization-markers) deliberately. They affect implicit transaction boundaries and error recovery.
+> - [Limit outstanding work](Event-Loop.md#consumer-backpressure) when submitting large batches.
+> - Read every result and synchronization marker before [leaving pipeline mode](#finishing-a-pipeline).
+
+## Running a small batch
 
 Start with an [idle connection](Connection.md#creating-a-connection). This example reads `42` and `43` in submission order.
 
@@ -29,6 +68,7 @@ const auto second = second_result.as< int >();
 Each retained result keeps its rows in memory. For larger transfers, use smaller groups with a sync after each group.
 If a [slow consumer](Event-Loop.md#consumer-backpressure) falls behind, limit how many groups you submit ahead of it. A sync marker alone does not bound outstanding work.
 While output remains buffered, [service both reads and writes](Event-Loop.md#driving-a-query) so PostgreSQL can send responses while it receives commands.
+
 If you process results as they arrive, a conversion or callback can throw with work still pending.
 To resume ordinary queries, consume all pending results, including [skipped commands and synchronization markers](#consuming-synchronization-markers), then leave pipeline mode.
 If you cannot complete recovery, close the connection.
