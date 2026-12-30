@@ -48,9 +48,10 @@ auto cancel = query.make_cancel_handle().cancel_start();
 3. Save each result or exception as it arrives. Either attempt can finish first.
 4. Once both have finished, [recover the connection](#recovering-the-connection) before reusing it.
 
-In the [runnable example](../example/cancellation/main.cpp), `execute_until()` stops waiting after one second and leaves the query pending.
+In the [runnable example](../example/cancellation/main.cpp), `wait_until()` returns `false` if the execution deadline expires while the query is pending.
 `cancel_and_drain()` drives both sockets and saves any SQL exception until dispatch finishes.
 `run()` includes rollback in the five-second cleanup budget. If dispatch, draining or rollback fails, it gives up the connection.
+After rollback, `verify_reuse()` checks that a new query returns `42` on the same PostgreSQL backend.
 See [execution and cleanup deadlines](Event-Loop.md#execution-and-cleanup-deadlines) to adapt this policy to your event loop.
 
 ### Cancellation outcomes
