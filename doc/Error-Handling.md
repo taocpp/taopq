@@ -359,7 +359,8 @@ PostgreSQL can report a failure after an operation has started or after some row
 | [Deferred constraints](Transaction.md#committing-a-transaction) | `transaction::commit()` for an explicit commit. In autocommit mode, `execute()`, the final `get_result()` or COPY completion can report the failure |
 | [Implicit pipeline commit](Pipeline.md#deferred-errors-at-synchronization) | `consume_sync()`, `get_result()` or `try_get_result()` after the last statement result. The sync marker still needs to be consumed |
 
-A pipeline's skipped commands have status `pipeline_aborted`. Inspect the exception for the original failing command and continue consuming results through the synchronization point.
+In a pipeline, [a complete statement error consumes one command response](Pipeline.md#recognizing-command-completion). A deferred error at synchronization leaves the marker pending.
+Record the original error and consume skipped commands (`pipeline_aborted`) through the synchronization point.
 
 A pool can return the connection to another borrower before your handler runs. The exception still describes the original failure.
 To keep selected diagnostics beyond the handler, copy them instead of storing a reference. To preserve the exception's dynamic type and all its diagnostics for later rethrow, capture `std::current_exception()` in the handler and use `std::rethrow_exception()`.
@@ -498,6 +499,7 @@ A transaction, pending query or cancellation attempt can keep it alive. An unuse
 | [Manual streaming](Transaction.md#stopping-a-stream-early) | Drain the response or roll back the enclosing database transaction or savepoint. A direct transaction requires draining. |
 | Poll callback interrupted manual result retrieval | If still open and the next result has yet to be retrieved, resume with `get_result()` or [`try_get_result()`](Transaction.md#nonblocking-result-retrieval) on the same owner. |
 | [Pipeline](Pipeline.md#when-a-command-fails) SQL error | Consume skipped results and the synchronization marker. Finish the pipeline before rolling back an explicit transaction. |
+| [Pipeline result conversion](Pipeline.md#exceptions-and-result-processing) failed | The result was already delivered. Continue from the next expected response and finish the pipeline. |
 | [COPY reader](Bulk-Transfer.md#recovering-from-read-errors) | A field conversion error leaves the current row available. Finish or cancel the reader. |
 | [COPY writer](Bulk-Transfer.md#aborting-copy-and-handling-errors) | Commit a complete transfer or abort it. For [nonblocking COPY](Nonblocking-COPY.md#copy-ownership-and-recovery), drive cleanup to completion. |
 | Notice or automatic notification handler threw | Retrieve the saved exception with `take_notice_exception()` or `take_notification_exception()`. Explicit notification delivery propagates exceptions directly. A handler failure alone says nothing about commit success. |

@@ -5,7 +5,7 @@
 A pipeline lets you submit several SQL commands on one connection without waiting for each response before sending the next command.
 This can improve throughput when network waits account for much of the total time. PostgreSQL still executes the commands in order.
 
-[Choose an approach](#choosing-pipeline-mode) · [Run a small batch](#running-a-small-batch) · [Transaction boundaries](#transactions-and-synchronization) · [Operations](#operations) · [Ownership](#pipeline-ownership) · [Synchronization](#consuming-synchronization-markers) · [Flush requests](#pipeline-flush-requests)
+[Choose an approach](#choosing-pipeline-mode) · [Run a small batch](#running-a-small-batch) · [Transaction boundaries](#transactions-and-synchronization) · [Match results](#matching-results-to-commands) · [Operations](#operations) · [Ownership](#pipeline-ownership) · [Synchronization](#consuming-synchronization-markers) · [Flush requests](#pipeline-flush-requests)
 
 ## Choosing pipeline mode
 
@@ -34,10 +34,10 @@ Pipeline    send A → send B → send C → sync
 **When pipelining helps less.** A later command can use changes made by an earlier one. If your application needs a [returned value](#pipeline-flush-requests) to construct the next command, it still has to wait.
 Consider whether one SQL statement can do the work instead.
 
-Expect less benefit when SQL execution or data transfer dominates. You can [stream results within a pipeline](#operations) to limit how many rows you hold at once.
+Expect less benefit when SQL execution or data transfer dominates. You can [stream results within a pipeline](#selecting-streaming-modes) to limit how many rows you hold at once.
 
 > [!IMPORTANT]
-> - Match [command results](Transaction.md#operations-shared-with-pipelines) to requests in submission order.
+> - Match [command results](#matching-results-to-commands) to requests in submission order.
 > - Choose [synchronization points](#transactions-and-synchronization) deliberately. They affect implicit transaction boundaries and error recovery.
 > - [Limit outstanding work](Event-Loop.md#consumer-backpressure) when submitting large batches.
 > - Read every result and synchronization marker before [leaving pipeline mode](#finishing-a-pipeline).
@@ -168,6 +168,124 @@ Finish     pl->finish()       → tr->commit()
 
 Here the application submits both groups before the first read. After `finish()`, it can still choose `tr->rollback()` instead of committing.
 
+## Matching results to commands
+
+taoPQ tracks outstanding commands and synchronization markers. Your application matches responses to requests in submission order.
+**One command can produce several results.** Keep the current request until its terminal response arrives. taoPQ consumes libpq’s result separators for you.
+
+### Tracking submissions
+
+For a fixed batch, read the responses in the order shown in [Running a small batch](#running-a-small-batch).
+For a changing workload, a first-in, first-out queue can track requests and markers.
+
+| Submission | What to add to the queue |
+|---|---|
+| `send()` succeeds | One command |
+| `sync()` succeeds | One marker, even for an empty group |
+| `send_flush_request()` or `connection->try_flush()` returns | Nothing |
+| Local validation or parameter conversion fails before submission | Nothing for the rejected command. Earlier submissions still count. |
+
+Reserve any storage needed to record a request or marker before submitting it. Otherwise, an allocation failure can leave you with an outstanding response and no record of its owner.
+If a native submission fails and you cannot establish what was queued, stop matching responses and [check the connection](Error-Handling.md#can-i-reuse-the-connection).
+
+### Recognizing command completion
+
+Use the same rules for `get_result()` and `try_get_result()`. Inspect the [result status](Result.md#result-status) even when there are no rows.
+
+| Observation | Advance past command? | Advance past marker? |
+|---|---|---|
+| `std::nullopt` from `try_get_result()` | No | No |
+| `single_tuple` or `tuples_chunk` | No | No |
+| `tuples_ok`, including an empty result | Yes | No |
+| `command_ok` | Yes | No |
+| SQL exception completing a statement | Yes | No |
+| `pipeline_aborted` | Yes, record the command as skipped | No |
+| [Deferred SQL error at synchronization](#deferred-errors-at-synchronization) | No | No |
+| `pipeline_sync` or a successful `consume_sync()` | No | Yes |
+
+The SQL exception rows assume a complete server response on a usable connection.
+Advancing past a command means its response is complete. Its [transaction can still fail](#what-confirms-a-commit).
+Consuming a marker ends the group and leaves an explicit transaction open. Read each marker only once.
+
+### Worked example
+
+In [`check_groups()`](../test/integration/pipeline_mode.cpp), the application prepares A and selects `set_chunk_mode(2)` for this run.
+Two consecutive syncs put an empty group between A and B. B fails, C is skipped and D runs in a new implicit transaction.
+
+```text
+A = SELECT generate_series(1, 3)     B = SELECT 1 / 0
+C = SELECT 0                         D = SELECT 42
+
+Submission order    A → sync → sync → B → C → sync → D → sync
+```
+
+The application sends the last sync after read 8. Rejected calls to `consume_sync()` leave the sequence unchanged.
+
+| Read | Response | For | Next expected |
+|---|---|---|---|
+| 1 | `tuples_chunk` with 1 and 2 | A | A |
+| 2 | `tuples_chunk` with 3 | A | A |
+| 3 | Empty `tuples_ok` | A | First marker |
+| 4 | `consume_sync()` succeeds | Group 1 | Second marker |
+| 5 | `pipeline_sync` | Group 2 | B |
+| 6 | `division_by_zero` exception | B | C |
+| 7 | `pipeline_aborted` | C | Third marker |
+| 8 | `consume_sync()` succeeds | Group 3 | D |
+| 9 | `tuples_ok` with 42 | D | Fourth marker |
+| 10 | `consume_sync()` succeeds | Group 4 | Nothing |
+
+All commands and markers have been consumed. You can now call [`finish()`](#finishing-a-pipeline).
+
+### Selecting streaming modes
+
+Choose the [streaming mode](Transaction.md#streaming-query-results) separately for each pipelined query. The setting applies to the **next command to read**, even if you have already sent later commands.
+
+1. Submit the commands and synchronization points.
+2. For a streamed first query, call `pl->set_single_row_mode()` or `pl->set_chunk_mode(rows)` before checking `is_busy()` or reading input.
+3. Read through the terminal response. A short chunk can still be followed by a SQL error.
+4. Consume any intervening markers. You cannot select a streaming mode while a marker is due.
+5. If the next query should stream, select its mode now, before checking `is_busy()` or reading more input.
+
+For example, A can deliver chunks, B an ordinary result and C individual rows.
+
+```text
+A      tuples_chunk → tuples_chunk → tuples_ok
+B      tuples_ok
+sync   pipeline_sync
+C      single_tuple → single_tuple → tuples_ok
+sync   pipeline_sync
+```
+
+### Exceptions and result processing
+
+**Record each response before converting values or calling application code.**
+If conversion throws in `pl->get_result().as<int>()`, repeating the expression would try to read the next result.
+Instead, save the result with `const auto r = pl->get_result();`, record its status and then call `r.as<int>()`. You can retry conversion on the same result.
+
+| Failure | Effect on the response sequence |
+|---|---|
+| Parameter conversion before submission | The rejected command has no response. |
+| Statement SQL error with a complete response | Advance past the failed command. |
+| Deferred SQL error at synchronization | Keep the marker pending. |
+| Conversion of a returned result | The result was already delivered. Its status determines whether the command is complete. |
+| Application code processing a row or chunk | The row or chunk was delivered. The terminal response is still due. |
+| [Transport failure](Error-Handling.md#transport-failures) | Stop matching responses. |
+
+Do not assume that a failed read always leaves the same result pending. For example, `std::bad_alloc` can occur while constructing a public result after taoPQ has consumed the native response.
+
+### Nonblocking retrieval
+
+Call `try_get_result()` only while you expect a command response or marker.
+
+| Observation | Next step |
+|---|---|
+| `std::nullopt` | Keep the current request or marker and [drive socket I/O](Event-Loop.md#driving-a-query). |
+| An engaged optional, even with zero rows | Apply the [completion rules](#recognizing-command-completion). If more responses are due, check buffered input before waiting. |
+| No outstanding command or marker | Stop reading. Another call on the open pipeline throws `std::logic_error`. |
+
+A loop such as `while( auto r = pl->try_get_result() )` can run past the last response. Check whether another response is due before each call.
+Even when no response is pending, an open group that has sent commands still [needs a sync](#pipeline-flush-requests) before you can finish the pipeline.
+
 ## Operations
 
 A managed `pipeline` shares [query operations](Transaction.md#operations-shared-with-pipelines) with transactions.
@@ -180,13 +298,11 @@ It also provides four `void` operations for pipeline control. The manual equival
 | [`consume_sync()`](#consuming-synchronization-markers) | `tr->consume_pipeline_sync()` | Wait for and consume the next due marker. |
 | [`finish()`](#finishing-a-pipeline) | `c->exit_pipeline_mode()` | Leave after consuming all results and markers. |
 
-For a nonblocking loop, use [`try_get_result()`](Transaction.md#nonblocking-result-retrieval) for both commands and markers and [drive client output](Event-Loop.md#driving-a-query).
+For [nonblocking retrieval](#nonblocking-retrieval), use [`try_get_result()`](Transaction.md#nonblocking-result-retrieval) for both commands and markers and [drive client output](Event-Loop.md#driving-a-query).
 
 See the [pipeline recovery example](Error-Handling.md#recovery-examples) for a failed command followed by a skipped command.
 
 In pipeline mode, `execute()` throws `std::logic_error` before submitting a statement. Use `send()` to queue commands.
-
-Select single-row or chunked mode separately for each pipelined query. For the first query, call `pipeline->set_single_row_mode()` or `pipeline->set_chunk_mode(rows)` before reading results. For the next query, call it immediately after reading the previous query's final result (the empty result in single-row mode). If a synchronization point separates the queries, consume the sync marker first. Do this before checking `is_busy()` or reading any more input.
 
 ## Pipeline ownership
 
@@ -265,7 +381,6 @@ Calling them outside pipeline mode, with no marker queued, or with an unread com
 The check happens before reading input, polling or applying a deadline. Even with an expired deadline, the rejection leaves the connection and pending results intact.
 Read the outstanding results or send the missing sync before retrying. Normal [deadlines](Connection.md#timeouts) apply to the next valid blocking read.
 
-taoPQ tracks one command count per outstanding marker and one for the open group.
 If allocating a marker fails, `std::bad_alloc` propagates before submission. The group remains open and you can retry the sync.
 If libpq fails while sending the sync, taoPQ closes the connection and throws `tao::pq::connection_error` because it cannot confirm the marker's position.
 

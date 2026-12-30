@@ -73,6 +73,7 @@ For named fields, check [case and quoting](Result.md#column-names). For a struct
 | Stop reading a stream early | [Choose whether to drain, cancel, roll back or close](Transaction.md#stopping-a-stream-early). |
 | Handle a slow consumer | [Pause input and resume when the consumer has capacity](Event-Loop.md#consumer-backpressure). |
 | Reduce waits between SQL commands | [Compare pipeline mode with alternatives](Pipeline.md#choosing-pipeline-mode), then [handle errors and markers](Pipeline.md#consuming-synchronization-markers). |
+| Match pipeline results to submitted commands | [Track requests and markers](Pipeline.md#matching-results-to-commands) and [recognize command completion](Pipeline.md#recognizing-command-completion). |
 | Choose which pipeline writes commit together | [Compare synchronization groups and explicit transactions](Pipeline.md#transactions-and-synchronization). |
 | Load or extract a table | Check the [COPY format](Bulk-Transfer.md#copy-format-and-encoding). [Write](Bulk-Transfer.md#writing-rows) or [read](Bulk-Transfer.md#reading-rows), then [finish](Bulk-Transfer.md#finishing-a-transfer). |
 | Transfer binary data | [Bind a byte buffer](Binary-Data.md#binary-parameters), [send bytes without hexadecimal encoding](Binary-Data.md#binary-wire-format), [handle a binary COPY stream](Bulk-Transfer.md#reading-binary-copy-data) or [open a large object](Large-Object.md#opening-an-existing-large-object) for seekable access. |

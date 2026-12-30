@@ -155,7 +155,7 @@ Use `send()` when you need to choose a streaming mode, queue pipeline commands o
 2. Check the submission deadline and call `tr->send(...)` once. Advance immediately, before waiting for a socket event.
 3. Call [`connection->try_flush()`](#manual-socket-operations). A return value of `false` means output remains buffered. Try [`tr->try_get_result()`](Transaction.md#nonblocking-result-retrieval) even if no socket event has fired.
 4. While driving the query, watch for reading whenever more input is needed. While output remains, watch for both reading and writing. When readable, call `consume_input()` before advancing again. When writable, advance again to retry the flush.
-5. Process each result. Stop when you have consumed the full response or all expected pipeline groups. If you expect more results, try the buffered input again before waiting.
+5. Process each result. Stop when you have consumed the full response or all [expected pipeline commands and markers](Pipeline.md#nonblocking-retrieval). If you expect more results, try the buffered input again before waiting.
 
 For an ordinary single-result query, call `advance()` with `readable = false` initially and on write-only events.
 On read readiness, hangup or socket error, pass `readable = true` so `consume_input()` can read any remaining data or report a failure.
@@ -279,7 +279,7 @@ If you process one chunk per turn, [choose a chunk size](Performance.md#choosing
 An application budget controls when to yield **between calls**. It cannot interrupt a single large conversion, a rollback poll or a batch of callbacks inside taoPQ.
 
 Socket readiness only describes the operating system's buffers. libpq may already hold more rows, pipeline results, COPY data or notifications even when the socket is quiet.
-When the consumer has capacity, try the next expected item before waiting for socket readiness. Respect [per-query streaming mode selection](Pipeline.md#pipeline-mode) before parsing the next pipeline response.
+When the consumer has capacity, try the next expected item before waiting for socket readiness. Respect [per-query streaming mode selection](Pipeline.md#selecting-streaming-modes) before parsing the next pipeline response.
 For example, a callback can process up to 64 rows. If it reaches that budget, post a continuation to the event loop so other work gets a turn.
 The continuation should try buffered work immediately. Register socket interest only when the step needs I/O. Repeatedly polling an incomplete operation without checking readiness can spin.
 

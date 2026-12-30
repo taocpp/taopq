@@ -654,7 +654,7 @@ The [statement types, parameter limits and submission failures](#statement-submi
 ```
 
 Keep the owner alive. Call `get_result()` to wait for the next `result` or [`try_get_result()`](#nonblocking-reads) to check buffered input.
-Outside pipeline mode, consume the result before sending the next statement on that connection.
+Outside pipeline mode, consume the result before sending the next statement on that connection. In a pipeline, [match each result to its command or marker](Pipeline.md#matching-results-to-commands).
 You can reuse the [SQL buffer](Statement.md#statement-types) as soon as `send()` returns, even before calling `sync()` on a pipeline.
 
 **Result and errors.** Each successful read returns one owning [result](Result.md#result-status). Both retrieval methods throw `std::logic_error` if no command or marker is pending on an open connection. Reading from a closed connection raises `tao::pq::connection_error`.
@@ -718,7 +718,7 @@ The [event loop](Event-Loop.md#event-loop) drives outgoing data with `try_flush(
 
 **An empty result and an incomplete response are different.** A query returning zero rows still produces an engaged optional.
 The [read errors](#waiting-for-a-result) also apply here. Recursive nonblocking retrieval throws `std::logic_error` without consuming the next result.
-Keep track of how many responses you expect, including pipeline synchronization markers.
+In a pipeline, [track outstanding commands and markers](Pipeline.md#nonblocking-retrieval) before attempting another read.
 
 You can assign successive responses to the same optional. For an ordinary single-result query, the following loop uses the [example's socket wait helper](../example/attempt.hpp). It checks buffered input before waiting. Here `tr` belongs to `connection`, and `deadline` is an absolute time in libpq microseconds.
 If the deadline expires with a response pending, [recover or close the connection](Event-Loop.md#notifications-and-deadlines) before reuse.
@@ -756,7 +756,7 @@ You can switch to `get_result()` at any point to finish reading with the usual t
 A failed drain closes the connection.
 
 For [streaming](#streaming-query-results), choose the mode immediately after submission. Process each `single_tuple` or `tuples_chunk` and [read through the final result](#recognizing-completion).
-For [pipelines](Pipeline.md#pipeline-mode), use `try_get_result()` for both commands and `pipeline_sync` markers. After an error, keep consuming `pipeline_aborted` results and the next marker.
+For [pipelines](Pipeline.md#recognizing-command-completion), use `try_get_result()` for both commands and `pipeline_sync` markers. After an error, keep consuming `pipeline_aborted` results and the next marker.
 If an implicit commit fails at synchronization, the marker remains pending. Call `try_get_result()` again.
 
 **COPY requires its own [transfer API](Bulk-Transfer.md).** Encountering a COPY response in `try_get_result()` closes the connection and throws `tao::pq::error`.
@@ -769,7 +769,7 @@ For a large sequential query, start with chunk mode. [Compare retrieval options]
 [Recognize completion](#recognizing-completion) · [Stop early](#stopping-a-stream-early) · [Recover after a failure](#recovering-after-a-processing-failure) · [Reuse the connection](#reusing-a-connection-after-streaming)
 
 In an event loop, use [`stream_start()`](Event-Loop.md#streaming-a-query) for automatic chunk mode selection and socket I/O.
-For manual retrieval, choose a streaming mode immediately after `send()` and before reading input. In a pipeline, [select the mode for each query in turn](Pipeline.md).
+For manual retrieval, choose a streaming mode immediately after `send()` and before reading input. In a pipeline, [select the mode for each query in turn](Pipeline.md#selecting-streaming-modes).
 
 ```c++
 void set_single_row_mode();

@@ -408,8 +408,8 @@ Use `status()` to distinguish a completed command from a batch of streamed rows 
 | `tuples_ok` | A query completed, possibly with zero rows. In [streaming mode](Transaction.md#streaming-query-results), this is the final empty result. |
 | `single_tuple` | One streamed row. Keep reading. |
 | `tuples_chunk` | A batch of streamed rows. Keep reading even after a short batch. |
-| `pipeline_sync` | Reading this result consumed a [synchronization marker](Pipeline.md#consuming-synchronization-markers). |
-| `pipeline_aborted` | PostgreSQL skipped this command after an earlier failure. Continue through the next synchronization marker. |
+| `pipeline_sync` | Reading this result [consumed one marker](Pipeline.md#recognizing-command-completion). |
+| `pipeline_aborted` | PostgreSQL skipped this command after an earlier failure. [Advance past the skipped command](Pipeline.md#worked-example) and continue through the next marker. |
 
 The following statuses are handled before a result reaches the caller. Reading `status()` itself never throws.
 
