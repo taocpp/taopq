@@ -84,7 +84,10 @@ namespace tao::pq::internal
       if( m_pipeline ) {
          using next_result = pq::pipeline::next_result;
          const auto next = m_pipeline->next();
-         if( ( next == next_result::command ) || ( allow_sync && ( next == next_result::sync_boundary ) ) ) {
+         if( ( next == next_result::sync_boundary ) && !allow_sync ) {
+            throw std::logic_error( "consume the pending synchronization marker before selecting a streaming mode" );
+         }
+         if( next != next_result::none ) {
             return;
          }
       }
@@ -197,11 +200,10 @@ namespace tao::pq::internal
 
          // A sync marker has no trailing empty result.
          case PGRES_PIPELINE_SYNC:
-            if( !m_pipeline || ( m_pipeline->next() != pq::pipeline::next_result::sync_boundary ) ) {
+            if( !m_pipeline || !m_pipeline->sync_consumed() ) {
                m_connection->invalidate();
                throw pq::connection_error( "unexpected pipeline synchronization marker" );
             }
-            m_pipeline->m_groups.pop_front();
             return result;
 
          case PGRES_SINGLE_TUPLE:

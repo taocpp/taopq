@@ -48,6 +48,7 @@ namespace tao::pq
       [[nodiscard]] auto next() const noexcept -> next_result;
       void command_sent() noexcept;
       void command_completed() noexcept;
+      [[nodiscard]] auto sync_consumed() noexcept -> bool;
       void check_active() const;
 
       // pass-key idiom

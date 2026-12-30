@@ -443,6 +443,17 @@ namespace
       TEST_ASSERT( next().status() == result_status::tuples_ok );
    }
 
+   void check_unexpected_sync( connection& c )
+   {
+      const auto pl = c.pipeline();
+      // Inject an untracked marker where taoPQ expects a command response.
+      TEST_ASSERT( PQpipelineSync( c.underlying_raw_ptr() ) == 1 );
+      pl->send( "SELECT 42" );
+      pl->sync();
+      expect< connection_error >( [ & ] { return pl->get_result(); } );
+      TEST_ASSERT( !c.is_open() );
+   }
+
    void check_pipeline_abandonment( connection& c, const bool read_result )
    {
       auto pl = c.pipeline();
@@ -540,6 +551,7 @@ namespace
       const auto pool = connection_pool::create( info, { .max_connections = 1 } );
       check_try_flush( *connection::create( info ) );
       check_native_failures( *pool->connection() );
+      check_unexpected_sync( *pool->connection() );
       for( const bool read_result : { false, true } ) {
          check_pipeline_abandonment( *pool->connection(), read_result );
       }

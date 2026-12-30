@@ -185,6 +185,7 @@ namespace
       pl->sync();
       pl->send( "INSERT INTO deferred_nb VALUES (1), (1)" );
       pl->sync();
+      pl->send( "" );
       pl->send( "SELECT generate_series(3, 4)" );
       pl->sync();
       expect< std::logic_error >( [ & ] { pl->consume_sync(); } );
@@ -196,6 +197,7 @@ namespace
       TEST_ASSERT( next( *pl ).status() == result_status::command_ok );
       expect< unique_violation >( [ & ] { return next( *pl ); } );
       TEST_ASSERT( next( *pl ).status() == result_status::pipeline_sync );
+      expect< error >( [ & ] { return next( *pl ); } );
       pl->set_single_row_mode();
       TEST_ASSERT( next( *pl ).as< int >() == 3 );
       expect< std::logic_error >( [ & ] { pl->consume_sync(); } );

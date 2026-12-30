@@ -32,6 +32,26 @@ namespace
       }
    }
 
+   void check_pipeline_errors( tao::pq::connection& connection )
+   {
+      const auto pl = connection.pipeline();
+      pl->sync();
+      pl->send( "" );
+      pl->send( "SELECT 42" );
+      pl->sync();
+
+      constexpr std::string_view message = "consume the pending synchronization marker before selecting a streaming mode";
+      check_error< std::logic_error >( message, [ & ] { pl->set_single_row_mode(); } );
+      check_error< std::logic_error >( message, [ & ] { pl->set_chunk_mode( { .rows_per_chunk = 2 } ); } );
+      pl->consume_sync();
+
+      // The empty query consumes one response without aborting the group.
+      check_error( "unexpected empty query", [ & ] { std::ignore = pl->get_result(); } );
+      TEST_ASSERT( pl->get_result().as< int >() == 42 );
+      pl->consume_sync();
+      pl->finish();
+   }
+
    void check_diagnostics( tao::pq::connection& connection )
    {
       // Supply known fields independently of server language and catalog contents.
@@ -124,6 +144,7 @@ namespace
       check_encoding_error( [ & ] { connection->notify( "events", "\xc3" ); } );
 
       check_diagnostics( *connection );
+      check_pipeline_errors( *connection );
 
       check_error( "unexpected empty query", [ & ] { connection->execute( "" ); } );
       check_error( "unexpected empty query", [ & ] { connection->execute( std::string_view{} ); } );

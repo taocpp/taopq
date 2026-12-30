@@ -119,10 +119,10 @@ An active pipeline can therefore have an empty `m_previous`. Use `m_connection` 
 
 A transaction tracks one pending response after `send()`. A [pipeline](../src/lib/pq/pipeline.cpp) owns its queue because only that handle can submit commands and consume responses until it finishes.
 The pipeline counts unread commands in the open group and in each group closed by a queued Sync.
-The oldest queued group takes precedence over the open group. A row or chunk leaves the count unchanged. A complete command response advances the count before converting the result, even if conversion throws a SQL exception.
+The oldest queued group takes precedence over the open group. A row or chunk leaves the count unchanged. A complete command response advances the count before constructing the public result, even for an empty query or a SQL error.
 
 * A flush can deliver every command result while the open group still needs a Sync. Allocate the marker before native submission so allocation failure leaves the group available for retry. A failed native Sync invalidates the connection.
-* When the oldest group reaches zero, a deferred SQL error can precede its synchronization marker. Only consuming the actual marker removes the group. Consecutive markers can represent empty groups.
+* When the oldest group reaches zero, a deferred SQL error can precede its synchronization marker. Only `pipeline::sync_consumed()` removes the group, after validating that the marker is due. An unexpected marker invalidates the connection. Consecutive markers can represent empty groups.
 * The [pipeline test](../test/integration/pipeline_mode.cpp) exercises queued markers followed by an open group. The [SQL diagnostics test](../test/integration/sql_diagnostics.cpp) checks recovery after a deferred error at Sync.
 
 ### Connection pool checkout

@@ -46,6 +46,15 @@ namespace tao::pq
       }
    }
 
+   auto pipeline::sync_consumed() noexcept -> bool
+   {
+      if( next() != next_result::sync_boundary ) {
+         return false;
+      }
+      m_groups.pop_front();
+      return true;
+   }
+
    auto connection::pipeline_status() const noexcept -> pq::pipeline_status
    {
       return static_cast< pq::pipeline_status >( PQpipelineStatus( m_pgconn.get() ) );

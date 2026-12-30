@@ -122,9 +122,11 @@ must leave the command successful and report the failure through
 | Bounded groups, rollback on duplicate, later commit and reuse after `finish()` | [`pipeline`](../example/pipeline/main.cpp) (example) |
 | A drained pipeline still blocks competing commands and prepared statement management until `finish()` | [`pipeline_mode`](../test/integration/pipeline_mode.cpp) |
 | Stream modes, skipped commands, interleaved reads and Sync order | [`pipeline_mode`](../test/integration/pipeline_mode.cpp), [`nonblocking`](../test/integration/nonblocking.cpp) |
+| Marker diagnostics and continued execution after an empty query | [`exception`](../test/integration/exception.cpp), [`nonblocking`](../test/integration/nonblocking.cpp) |
+| An unexpected marker closes the connection | [`transport_failure`](../test/integration/transport_failure.cpp) |
 | [Explicit transaction failure, savepoint recovery and flush without commit](Testing.md#pipeline-recovery) | [`pipeline_mode`](../test/integration/pipeline_mode.cpp) |
 | Partial submission and conversion failures with pending responses | [`pipeline_mode`](../test/integration/pipeline_mode.cpp) |
-| Late streaming error, skipped command and successful next group | [`pipeline_mode`](../test/integration/pipeline_mode.cpp), [`nonblocking`](../test/integration/nonblocking.cpp) |
+| Late streaming error, rejected mode selection for a skipped command and streaming in the next group | [`pipeline_mode`](../test/integration/pipeline_mode.cpp) |
 | Pipeline creation with and without a parent, marker allocation and result ownership after a separator | [`pool_allocation`](../test/integration/pool_allocation.cpp) |
 | Descriptor reuse, hangup and deadline expiry without a server | [`multiplexed_poll`](../test/unit/multiplexed_poll.cpp) (unit) |
 | Concurrent queries, cancellation and COPY backpressure | [`multiplexed_queries`](../test/integration/multiplexed_queries.cpp), [`multiplexed`](../example/multiplexed/main.cpp) (example) |

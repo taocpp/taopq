@@ -193,14 +193,18 @@ Use the same rules for `get_result()` and `try_get_result()`. Inspect the [resul
 | `single_tuple` or `tuples_chunk` | No | No |
 | `tuples_ok`, including an empty result | Yes | No |
 | `command_ok` | Yes | No |
+| `tao::pq::error` for an empty query | Yes | No |
 | SQL exception completing a statement | Yes | No |
 | `pipeline_aborted` | Yes, record the command as skipped | No |
 | [Deferred SQL error at synchronization](#deferred-errors-at-synchronization) | No | No |
 | `pipeline_sync` or a successful `consume_sync()` | No | Yes |
 
-The SQL exception rows assume a complete server response on a usable connection.
+The exception rows assume a complete server response on a usable connection.
 Advancing past a command means its response is complete. Its [transaction can still fail](#what-confirms-a-commit).
 Consuming a marker ends the group and leaves an explicit transaction open. Read each marker only once.
+
+For example, `pl->send( "" )` queues an empty query. Reading its response throws `tao::pq::error` and consumes one command. Later commands in the same group can still execute.
+The exception type alone does not identify an empty query. If you cannot match an error to a response, [close the connection](#choosing-a-recovery-action).
 
 ### Worked example
 
@@ -238,8 +242,12 @@ Choose the [streaming mode](Transaction.md#streaming-query-results) separately f
 1. Submit the commands and synchronization points.
 2. For a streamed first query, call `pl->set_single_row_mode()` or `pl->set_chunk_mode( { .rows_per_chunk = rows } )` before checking `is_busy()` or reading input.
 3. Read through the terminal response. A short chunk can still be followed by a SQL error.
-4. Consume any intervening markers. You cannot select a streaming mode while a marker is due.
+4. Consume any intervening markers. Selecting a streaming mode while a marker is due throws `std::logic_error` and leaves the marker pending.
 5. If the next query should stream, select its mode now, before checking `is_busy()` or reading more input.
+
+After a statement error, read each `pipeline_aborted` result up to the next marker **without selecting a streaming mode**.
+libpq already has the skipped response ready. If you try to select a mode, taoPQ throws `tao::pq::error` and the skipped response remains pending.
+Resume mode selection after consuming the marker.
 
 For example, A can deliver chunks, B an ordinary result and C individual rows.
 
@@ -503,6 +511,8 @@ while a command or marker is outstanding:
     read the next response
     on a complete statement SQL error:
         record the failure and advance past the command
+    on an empty query response:
+        record the error and advance past the command
     on a deferred SQL error at synchronization:
         record the group failure and keep the marker pending
     on a result:
@@ -512,7 +522,7 @@ while a command or marker is outstanding:
 ```
 
 In an event loop, use [`try_get_result()`](#nonblocking-retrieval) for commands and markers. On `std::nullopt`, keep the queue unchanged and [drive socket I/O](Event-Loop.md#driving-a-query).
-Keep selecting any required [streaming modes](#selecting-streaming-modes) while draining, even when discarding the rows.
+Keep selecting any required [streaming modes](#selecting-streaming-modes) while draining, even when discarding the rows. After a statement error, read the skipped responses and the marker before selecting another mode.
 
 ### Cancellation and deadlines
 

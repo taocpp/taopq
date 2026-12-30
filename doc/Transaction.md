@@ -1183,7 +1183,8 @@ For a large sequential query, start with chunk mode. [Compare retrieval options]
 [Recognize completion](#recognizing-completion) · [Stop early](#stopping-a-stream-early) · [Recover after a failure](#recovering-after-a-processing-failure) · [Reuse the connection](#reusing-a-connection-after-streaming)
 
 In an event loop, use [`stream_start()`](Event-Loop.md#streaming-a-query) for automatic chunk mode selection and socket I/O.
-For manual retrieval, choose a streaming mode immediately after `send()` and before reading input. In a pipeline, [select the mode for each query in turn](Pipeline.md#selecting-streaming-modes).
+For manual retrieval outside pipeline mode, choose a streaming mode immediately after `send()` and before reading input.
+In a pipeline, [select the mode for each query in turn](Pipeline.md#selecting-streaming-modes). Read skipped commands without selecting a mode.
 
 ```c++
 void set_single_row_mode();

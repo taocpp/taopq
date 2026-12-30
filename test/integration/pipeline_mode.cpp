@@ -209,8 +209,16 @@ namespace
          pl->send( "SELECT 43" );
          pl->sync();
 
+         const auto set_mode = [ & ] {
+            if( single ) {
+               pl->set_single_row_mode();
+            }
+            else {
+               pl->set_chunk_mode( { .rows_per_chunk = 2 } );
+            }
+         };
+         set_mode();
          if( single ) {
-            pl->set_single_row_mode();
             for( const int expected : { 5, 10 } ) {
                const auto row = pl->get_result();
                TEST_ASSERT( row.status() == tao::pq::result_status::single_tuple );
@@ -218,18 +226,21 @@ namespace
             }
          }
          else {
-            pl->set_chunk_mode( { .rows_per_chunk = 2 } );
             const auto chunk = pl->get_result();
             TEST_ASSERT( chunk.status() == tao::pq::result_status::tuples_chunk );
             TEST_ASSERT( chunk.vector< int >() == std::vector< int >{ 5, 10 } );
          }
 
-         // The SQL error completes the streamed command.
-         // The next response belongs to the skipped command.
+         // libpq already has the skipped response. Mode selection must leave it pending.
          expect< tao::pq::division_by_zero >( [ & ] { return pl->get_result(); } );
+         expect< tao::pq::error >( set_mode );
          TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::pipeline_aborted );
          pl->consume_sync();
-         TEST_ASSERT( pl->get_result().as< int >() == 43 );
+         set_mode();
+         const auto rows = pl->get_result();
+         TEST_ASSERT( rows.status() == ( single ? tao::pq::result_status::single_tuple : tao::pq::result_status::tuples_chunk ) );
+         TEST_ASSERT( rows.as< int >() == 43 );
+         TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::tuples_ok );
          pl->consume_sync();
          pl->finish();
          TEST_ASSERT( c.execute( "SELECT 1" ).as< int >() == 1 );
