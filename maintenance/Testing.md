@@ -6,7 +6,7 @@ Run commands from the repository root. Start with [Build and test](../doc/Develo
 For integration tests, configure a [dedicated database](../doc/Development.md#full-suite). Tests create and drop tables.
 
 - **Build** · [Options](#build-options) · [Presets and sanitizers](#other-targets-and-presets) · [Public headers](#testing-public-headers) · [Installation](#test-an-installation)
-- **Tests** · [Adding a test](#adding-a-test) · [Examples](#examples-and-excerpts) · [Floating point](#floating-point-conversion-contract) · [Text lengths](#testing-explicit-text-lengths) · [Encodings](#testing-connection-encodings) · [Callbacks](#testing-callback-reentrancy) · [COPY](#testing-the-text-copy-parser) · [SQLSTATE](#sqlstate-coverage)
+- **Tests** · [Adding a test](#adding-a-test) · [Pipeline recovery](#pipeline-recovery) · [Examples](#examples-and-excerpts) · [Floating point](#floating-point-conversion-contract) · [Text lengths](#testing-explicit-text-lengths) · [Encodings](#testing-connection-encodings) · [Callbacks](#testing-callback-reentrancy) · [COPY](#testing-the-text-copy-parser) · [SQLSTATE](#sqlstate-coverage)
 - **CI** · [Static analysis](#static-analysis) · [Toolchain versions](#checking-toolchain-versions) · [PostgreSQL versions](#postgresql-version-coverage) · [Explicit text lengths](#explicit-text-lengths-in-ci)
 - **Investigations** · [clang-cl retry failures](#investigating-clang-cl-retry-failures) · [Nested exceptions on macOS](#investigating-nested-exceptions-on-macos)
 
@@ -26,6 +26,25 @@ rebuild and run a single test by name. For example, to check
 cmake --build --preset dev --target taopq_test_copy_parser
 ctest --preset dev -R '^copy_parser$'
 ```
+
+## Pipeline recovery
+
+Use temporary tables and check the stored rows after recovery. In
+[`pipeline_mode`](../test/integration/pipeline_mode.cpp), distinguish
+`pipeline_aborted` before the marker from `in_failed_sql_transaction`
+in the next group of a failed explicit transaction. Finish the pipeline
+before rolling back the transaction or savepoint. Verify that a flush
+request can expose a successful insert that later rolls back.
+
+Check response order around local failures. A rejected submission adds
+no response. A conversion error after retrieval leaves the next response
+due. Keep later commands and markers queued so a misplaced read is visible.
+
+For late streaming errors, produce two rows before division by zero.
+Use single-row mode and a full two-row chunk in the blocking test.
+In [`nonblocking`](../test/integration/nonblocking.cpp), use `forbid_wait()`
+and `next()` through the last marker. Check the error, skipped command,
+marker and next group without relying on sleeps or packet boundaries.
 
 ## Build options
 

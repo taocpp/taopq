@@ -17,6 +17,7 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include <libpq-fe.h>
 
@@ -211,6 +212,29 @@ namespace
       expect< std::logic_error >( [ & ] { pl->consume_sync(); } );
       TEST_ASSERT( next( *pl ).as< int >() == 6 );
       pl->consume_sync();
+      pl->finish();
+      TEST_ASSERT( c.is_idle() );
+   }
+
+   void check_pipeline_streaming_error( connection& c )
+   {
+      forbid_wait( c );
+      const auto pl = c.pipeline();
+      pl->send( "SELECT 10 / i FROM generate_series(2, 0, -1) i" );
+      pl->send( "SELECT 42" );
+      pl->sync();
+      pl->send( "SELECT 43" );
+      pl->sync();
+      pl->set_chunk_mode( 2 );
+
+      const auto chunk = next( *pl );
+      TEST_ASSERT( chunk.status() == result_status::tuples_chunk );
+      TEST_ASSERT( chunk.vector< int >() == std::vector< int >{ 5, 10 } );
+      expect< division_by_zero >( [ & ] { return next( *pl ); } );
+      TEST_ASSERT( next( *pl ).status() == result_status::pipeline_aborted );
+      TEST_ASSERT( next( *pl ).status() == result_status::pipeline_sync );
+      TEST_ASSERT( next( *pl ).as< int >() == 43 );
+      TEST_ASSERT( next( *pl ).status() == result_status::pipeline_sync );
       pl->finish();
       TEST_ASSERT( c.is_idle() );
    }
@@ -656,6 +680,7 @@ namespace
       check_cursor( *connection::create( info ) );
       check_streams( *connection::create( info ) );
       check_pipeline( *connection::create( info ) );
+      check_pipeline_streaming_error( *connection::create( info ) );
       check_readiness( *connection::create( info ) );
       check_notifications( *connection::create( info ) );
       check_resume( *connection::create( info ) );

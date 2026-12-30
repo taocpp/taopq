@@ -121,6 +121,9 @@ must leave the command successful and report the failure through
 | External polling, provisional results and one-shot registration | [`nonblocking`](../test/integration/nonblocking.cpp) |
 | Bounded groups, rollback on duplicate, later commit and reuse after `finish()` | [`pipeline`](../example/pipeline/main.cpp) (example) |
 | Stream modes, skipped commands, interleaved reads and Sync order | [`pipeline_mode`](../test/integration/pipeline_mode.cpp), [`nonblocking`](../test/integration/nonblocking.cpp) |
+| [Explicit transaction failure, savepoint recovery and flush without commit](Testing.md#pipeline-recovery) | [`pipeline_mode`](../test/integration/pipeline_mode.cpp) |
+| Partial submission and conversion failures with pending responses | [`pipeline_mode`](../test/integration/pipeline_mode.cpp) |
+| Late streaming error, skipped command and successful next group | [`pipeline_mode`](../test/integration/pipeline_mode.cpp), [`nonblocking`](../test/integration/nonblocking.cpp) |
 | Marker allocation and result ownership after a separator | [`pool_allocation`](../test/integration/pool_allocation.cpp) |
 | Descriptor reuse, hangup and deadline expiry without a server | [`multiplexed_poll`](../test/unit/multiplexed_poll.cpp) (unit) |
 | Concurrent queries, cancellation and COPY backpressure | [`multiplexed_queries`](../test/integration/multiplexed_queries.cpp), [`multiplexed`](../example/multiplexed/main.cpp) (example) |

@@ -9,6 +9,8 @@
 #include <chrono>
 #include <memory>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 #include <tao/pq.hpp>
 
@@ -142,6 +144,145 @@ namespace
       TEST_ASSERT( connection->execute( "SELECT 1" ).as< int >() == 1 );
    }
 
+   void check_conversion_with_pending_results( tao::pq::connection& c )
+   {
+      const auto pl = c.pipeline();
+      pl->send( "SELECT 'invalid'" );
+      pl->send( "SELECT 42" );
+      pl->sync();
+      pl->send( "SELECT 43" );
+      pl->sync();
+
+      const auto first = pl->get_result();
+      reject< tao::pq::conversion_error >( [ & ] { return first.as< int >(); } );
+      TEST_ASSERT( first.as< std::string >() == "invalid" );
+      TEST_ASSERT( pl->get_result().as< int >() == 42 );
+      pl->consume_sync();
+      TEST_ASSERT( pl->get_result().as< int >() == 43 );
+      pl->consume_sync();
+      pl->finish();
+      TEST_ASSERT( c.execute( "SELECT 1" ).as< int >() == 1 );
+   }
+
+   void check_failed_transaction( tao::pq::connection& c )
+   {
+      c.execute( "CREATE TEMP TABLE pipeline_tx (id integer)" );
+      const auto tr = c.transaction();
+      const auto pl = tr->pipeline();
+      pl->send( "INSERT INTO pipeline_tx VALUES (1)" );
+      pl->sync();
+      pl->send( "INSERT INTO pipeline_tx VALUES (2)" );
+      pl->send( "SELECT 1 / 0" );
+      pl->send( "INSERT INTO pipeline_tx VALUES (3)" );
+      pl->sync();
+      pl->send( "INSERT INTO pipeline_tx VALUES (4)" );
+      pl->sync();
+
+      TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::command_ok );
+      pl->consume_sync();
+      TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::command_ok );
+      reject< tao::pq::division_by_zero >( [ & ] { return pl->get_result(); } );
+      TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::pipeline_aborted );
+      pl->consume_sync();
+
+      // Sync ends the skip period, but the transaction still needs rollback.
+      reject< tao::pq::in_failed_sql_transaction >( [ & ] { return pl->get_result(); } );
+      pl->consume_sync();
+      pl->finish();
+      TEST_ASSERT( c.is_open() && ( c.pipeline_status() == tao::pq::pipeline_status::off ) );
+      TEST_ASSERT( c.transaction_status() == tao::pq::transaction_status::error );
+      tr->rollback();
+      TEST_ASSERT( c.execute( "SELECT id FROM pipeline_tx" ).empty() );
+   }
+
+   void check_savepoint_recovery( tao::pq::connection& c )
+   {
+      c.execute( "CREATE TEMP TABLE pipeline_savepoint (id integer)" );
+      const auto parent = c.transaction();
+      parent->execute( "INSERT INTO pipeline_savepoint VALUES (1)" );
+      const auto child = parent->subtransaction();
+      const auto pl = child->pipeline();
+      pl->send( "INSERT INTO pipeline_savepoint VALUES (2)" );
+      pl->send( "SELECT 1 / 0" );
+      pl->send( "INSERT INTO pipeline_savepoint VALUES (3)" );
+      pl->sync();
+
+      TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::command_ok );
+      reject< tao::pq::division_by_zero >( [ & ] { return pl->get_result(); } );
+      TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::pipeline_aborted );
+      pl->consume_sync();
+      pl->finish();
+      child->rollback();
+
+      parent->execute( "INSERT INTO pipeline_savepoint VALUES (4)" );
+      parent->commit();
+      TEST_ASSERT( c.execute( "SELECT id FROM pipeline_savepoint ORDER BY id" ).vector< int >() == std::vector< int >{ 1, 4 } );
+   }
+
+   void check_partial_submission( tao::pq::connection& c )
+   {
+      c.execute( "CREATE TEMP TABLE pipeline_partial (id integer)" );
+      using namespace std::string_literals;
+      const auto invalid = "SELECT 0\0ignored"s;
+      {
+         const auto pl = c.pipeline();
+         pl->send( "INSERT INTO pipeline_partial VALUES (1)" );
+         reject< std::invalid_argument >( [ & ] { pl->send( invalid ); } );
+         pl->send( "INSERT INTO pipeline_partial VALUES (2)" );
+         pl->sync();
+
+         TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::command_ok );
+         TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::command_ok );
+         pl->consume_sync();
+         pl->finish();
+      }
+      TEST_ASSERT( c.execute( "SELECT id FROM pipeline_partial ORDER BY id" ).vector< int >() == std::vector< int >{ 1, 2 } );
+
+      const auto tr = c.transaction();
+      const auto pl = tr->pipeline();
+      pl->send( "INSERT INTO pipeline_partial VALUES (3)" );
+      reject< std::invalid_argument >( [ & ] { pl->send( invalid ); } );
+      pl->sync();
+      TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::command_ok );
+      pl->consume_sync();
+      pl->finish();
+      tr->rollback();
+      TEST_ASSERT( c.execute( "SELECT id FROM pipeline_partial ORDER BY id" ).vector< int >() == std::vector< int >{ 1, 2 } );
+   }
+
+   void check_streaming_error( tao::pq::connection& c )
+   {
+      for( const bool single : { true, false } ) {
+         const auto pl = c.pipeline();
+         pl->send( "SELECT 10 / i FROM generate_series(2, 0, -1) i" );
+         pl->send( "SELECT 42" );
+         pl->sync();
+         pl->send( "SELECT 43" );
+         pl->sync();
+
+         if( single ) {
+            pl->set_single_row_mode();
+            const auto first = pl->get_result();
+            TEST_ASSERT( ( first.status() == tao::pq::result_status::single_tuple ) && ( first.as< int >() == 5 ) );
+            const auto second = pl->get_result();
+            TEST_ASSERT( ( second.status() == tao::pq::result_status::single_tuple ) && ( second.as< int >() == 10 ) );
+         }
+         else {
+            pl->set_chunk_mode( 2 );
+            const auto chunk = pl->get_result();
+            TEST_ASSERT( chunk.status() == tao::pq::result_status::tuples_chunk );
+            TEST_ASSERT( chunk.vector< int >() == std::vector< int >{ 5, 10 } );
+         }
+         reject< tao::pq::division_by_zero >( [ & ] { return pl->get_result(); } );
+         TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::pipeline_aborted );
+         pl->consume_sync();
+         TEST_ASSERT( pl->get_result().as< int >() == 43 );
+         pl->consume_sync();
+         pl->finish();
+         TEST_ASSERT( c.execute( "SELECT 1" ).as< int >() == 1 );
+      }
+   }
+
    void check_groups( tao::pq::connection& c )
    {
       const auto id = c.prepare( "pipeline_series", "SELECT generate_series(1, 3)" );
@@ -228,8 +369,9 @@ namespace
          TEST_ASSERT( conn.is_idle() );
       }
 
+      conn.execute( "CREATE TEMP TABLE pipeline_flush (id integer)" );
       const auto pl = conn.pipeline();
-      pl->send( "SELECT 1" );
+      pl->send( "INSERT INTO pipeline_flush VALUES (1) RETURNING id" );
       pl->send( "SELECT 2" );
       pl->send_flush_request();
       TEST_ASSERT( pl->get_result().as< int >() == 1 );
@@ -256,12 +398,15 @@ namespace
       pl->sync();
       TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::pipeline_aborted );
       pl->consume_sync();
-      pl->send( "SELECT 4" );
+      pl->send( "INSERT INTO pipeline_flush VALUES (4) RETURNING id" );
       pl->send_flush_request();
       TEST_ASSERT( pl->get_result().as< int >() == 4 );
+      pl->send( "INSERT INTO pipeline_flush VALUES (5)" );
       pl->sync();
+      TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::command_ok );
       pl->consume_sync();
       pl->finish();
+      TEST_ASSERT( conn.execute( "SELECT id FROM pipeline_flush ORDER BY id" ).vector< int >() == std::vector< int >{ 4, 5 } );
       try {
          pl->send_flush_request();
          TEST_FAILED;
@@ -309,6 +454,11 @@ namespace
 
       check_ownership( *connection );
       check_conversion_after_exit( connection );
+      check_conversion_with_pending_results( *connection );
+      check_failed_transaction( *connection );
+      check_savepoint_recovery( *connection );
+      check_partial_submission( *connection );
+      check_streaming_error( *connection );
       check_groups( *connection );
       check_open_group( *connection );
       check_flush_request( *connection );
