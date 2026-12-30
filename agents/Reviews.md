@@ -9,6 +9,10 @@ identify the revision, scope, assumptions, decisions and deferred work.
 - Check relevant contracts against call sites, implementation and tests.
   Look for counterexamples under documented usage. Compare related paths
   to distinguish shared defects from intentional differences.
+- Review [diagnostics](Development.md#diagnostics) for common mistakes and
+  significant failures. Can callers locate the cause and decide how to
+  correct or recover from it? Flag misleading or lost context even when
+  the operation still fails as expected.
 - Weigh unnecessary safeguards as carefully as missing ones. Ask what
   would break without each check, which valid uses it excludes and what
   correct callers pay. Consider whether a simpler contract would suffice.

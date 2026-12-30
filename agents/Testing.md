@@ -25,6 +25,11 @@ or wide-ranging changes.
   the fix. Keep checks active in release builds.
 - **Failure and recovery** — Check state, resource release and reuse.
   Inject failures to reach otherwise hard-to-test paths.
+- **[Diagnostics](Development.md#diagnostics)** — For common mistakes and
+  significant failures, inspect what callers see. When changing constraints
+  or error handling, compare diagnostics before and after the change.
+  Test essential information where practical. Avoid assertions tied to
+  exact compiler wording.
 - **Database behavior** — Use PostgreSQL integration tests.
 - **Headers and templates** — Compile changed public headers independently.
   Test static guarantees at compile time. Pair rejected inputs with nearby

@@ -53,6 +53,39 @@
   Check which overloads remain viable when a constraint fails. Define
   customization precedence. Keep implementation details private.
 
+### Diagnostics
+
+- Treat diagnostics as part of public API design. Identify the failed
+  operation, offending input or declaration and unmet requirement in terms
+  callers understand without knowing taoPQ internals. Suggest a correction
+  when the cause is clear.
+- Weigh the time callers repeatedly spend diagnosing a problem against
+  implementation complexity, maintenance and build or runtime costs.
+  A common, obscure failure can justify extra work to explain it. Justify
+  [enforcing a precondition](#defensive-programming) separately.
+
+**Compile time**
+
+- Name concepts after the requirements callers must meet. Keep the cause
+  visible through overload resolution and template substitution. For
+  example, an invalid ownership declaration should lead callers to that
+  member instead of suggesting a missing conversion function.
+- Preserve the ability to probe supported operations in generic code.
+  Avoid hard errors from `static_assert` where a constraint must evaluate
+  to `false`.
+- Compare actual compiler output for representative public calls, including
+  calls through wrappers. Check whether the relevant cause is visible
+  with default diagnostic settings.
+
+**Runtime**
+
+- Include useful context when available and safe, such as a column index,
+  parameter position or expected and actual sizes. Keep sensitive data
+  out of diagnostics and avoid guessing at causes.
+- Preserve the original failure when translating errors. Capture context
+  before it is lost and avoid repeating the same message at each layer.
+  Distinguish failures that require different recovery actions.
+
 ## Ownership and Lifetime
 
 - Distinguish object lifetime, storage validity, resource usability and
