@@ -273,31 +273,7 @@ namespace tao::pq
       }
 
       [[nodiscard]] auto current_owner_description() const noexcept -> std::string_view;
-
-      // Use a snapshot for one eligibility check. Callbacks and protocol I/O
-      // can change the state before the next operation.
-      struct command_state
-      {
-         pq::transaction_status transaction;
-         bool pipelined;
-
-         [[nodiscard]] auto pending() const noexcept -> bool
-         {
-            return transaction == pq::transaction_status::active;
-         }
-
-         [[nodiscard]] auto allows( const pq::transaction_status expected ) const noexcept -> bool
-         {
-            return !pipelined && ( transaction == expected );
-         }
-
-         [[nodiscard]] auto description() const noexcept -> std::string_view;
-      };
-
-      [[nodiscard]] auto current_command_state() const noexcept -> command_state
-      {
-         return { effective_transaction_status(), pipeline_status() != pq::pipeline_status::off };
-      }
+      [[nodiscard]] static auto transaction_status_description( pq::transaction_status status ) noexcept -> std::string_view;
 
       [[nodiscard]] auto protocol_rejection_reason( const bool needs_reset ) const noexcept -> std::string_view
       {
@@ -305,9 +281,12 @@ namespace tao::pq
          if( m_streaming_mode && !needs_reset ) {
             return "streaming mode requires a regular query before reuse";
          }
-         const auto state = current_command_state();
-         if( !state.allows( pq::transaction_status::idle ) ) {
-            return state.description();
+         if( pipeline_status() != pq::pipeline_status::off ) {
+            return "pipeline mode is active";
+         }
+         const auto status = effective_transaction_status();
+         if( status != pq::transaction_status::idle ) {
+            return transaction_status_description( status );
          }
          return {};
       }

@@ -120,6 +120,7 @@ must leave the command successful and report the failure through
 |---|---|
 | External polling, provisional results and one-shot registration | [`nonblocking`](../test/integration/nonblocking.cpp) |
 | Bounded groups, rollback on duplicate, later commit and reuse after `finish()` | [`pipeline`](../example/pipeline/main.cpp) (example) |
+| A drained pipeline still blocks competing commands and prepared statement management until `finish()` | [`pipeline_mode`](../test/integration/pipeline_mode.cpp) |
 | Stream modes, skipped commands, interleaved reads and Sync order | [`pipeline_mode`](../test/integration/pipeline_mode.cpp), [`nonblocking`](../test/integration/nonblocking.cpp) |
 | [Explicit transaction failure, savepoint recovery and flush without commit](Testing.md#pipeline-recovery) | [`pipeline_mode`](../test/integration/pipeline_mode.cpp) |
 | Partial submission and conversion failures with pending responses | [`pipeline_mode`](../test/integration/pipeline_mode.cpp) |

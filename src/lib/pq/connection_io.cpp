@@ -23,6 +23,7 @@
 #include <tao/pq/pipeline_status.hpp>
 #include <tao/pq/poll.hpp>
 #include <tao/pq/socket_interest.hpp>
+#include <tao/pq/transaction_status.hpp>
 
 #include "internal/connection_receive.hpp"
 
@@ -45,8 +46,7 @@ namespace tao::pq
                                  const int lengths[],
                                  const int formats[] )
    {
-      const auto state = current_command_state();
-      if( !state.pipelined && state.pending() ) {
+      if( ( effective_transaction_status() == pq::transaction_status::active ) && ( pipeline_status() == pq::pipeline_status::off ) ) {
          throw std::logic_error( "cannot send a command with pending results" );
       }
       const auto logger = internal::connection_log( *this );

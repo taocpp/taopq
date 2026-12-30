@@ -36,18 +36,20 @@ This distinction matters during a nonblocking savepoint start. The parent report
 `check_protocol_access()` rejects competing operations during a callback or an exclusive nonblocking operation. The operation itself uses the internal I/O functions to make progress.
 Outside callbacks, `close()` remains available during an exclusive operation.
 
+A pipeline remains the current owner even when its queue is empty. The ownership checks above exclude active pipelines before pipeline entry, transaction or savepoint creation, COPY and large object operations.
+Prepared statement management can run through the connection inside a transaction, so it checks pipeline mode explicitly. Command submission uses the mode to decide whether another command can be queued. The pool checks the native mode before reuse.
+
 Public [status queries](../doc/Session.md#checking-status) report libpq's state. Internally, `effective_transaction_status()` counts a saved provisional result as active even if libpq has processed `ReadyForQuery`.
-Use `current_command_state()` for a single decision that also depends on pipeline mode. Recheck after a callback, native operation or return to the event loop.
-On rejection, use the same snapshot's `description()` to report the state. Keep operation-specific checks and their error precedence at the call site.
+Use the same status for the decision and its diagnostic. Recheck after a callback, native operation or return to the event loop.
 
 | Operation | Requirements after access and ownership checks |
 | --- | --- |
-| Start a database transaction | Idle, outside pipeline mode |
-| Create a savepoint or use a large object | In a valid database transaction, outside pipeline mode. Large objects require a database transaction handle. |
-| Start COPY | In a valid database transaction or idle with a direct handle, outside pipeline mode. A direct handle can also use a manual `BEGIN`. |
+| Start a database transaction | Idle |
+| Create a savepoint or use a large object | In a valid database transaction. Large objects require a database transaction handle. |
+| Start COPY | In a valid database transaction or idle with a direct handle. A direct handle can also use a manual `BEGIN`. |
 | Manage prepared statements | Outside pipeline mode with no pending response. PostgreSQL handles commands in an aborted transaction. |
 | Submit an asynchronous query | No pending response outside pipeline mode. Pipelines allow additional submissions. |
-| Enter a new pipeline | No current owner or entry through the current transaction. No pending response or retained streaming mode. |
+| Enter a new pipeline | No pending response or retained streaming mode. |
 | Reuse a pooled connection | Effectively idle with pipeline mode off. A retained streaming mode is allowed only while a reset is pending. The pool applies its [other reuse checks](../doc/Connection-Pool.md#reuse-checks) separately. |
 
 ### Exclusive nonblocking operations

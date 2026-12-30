@@ -85,6 +85,8 @@ auto main() -> int
       // The third group is already queued when we discover the duplicate.
       read_failed_group( *pl, second );
       read_group( *pl, third );
+
+      // An empty pipeline still owns command access.
       pl->finish();
 
       // The first insert of 4 executed, but the duplicate rolled it back.

@@ -17,7 +17,9 @@
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/internal/poll.hpp>
+#include <tao/pq/pipeline_status.hpp>
 #include <tao/pq/prepared.hpp>
+#include <tao/pq/transaction_status.hpp>
 
 #include "internal/exclusive_operation.hpp"
 
@@ -39,11 +41,10 @@ namespace tao::pq
       if( !is_open() ) {
          throw pq::connection_error( "connection closed before prepared statement command" );
       }
-      const auto state = current_command_state();
-      if( state.pipelined ) {
+      if( pipeline_status() != pq::pipeline_status::off ) {
          throw std::logic_error( "cannot manage prepared statements in pipeline mode" );
       }
-      if( state.pending() ) {
+      if( effective_transaction_status() == pq::transaction_status::active ) {
          throw std::logic_error( "cannot manage prepared statements with pending results" );
       }
    }

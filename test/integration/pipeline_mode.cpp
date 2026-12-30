@@ -405,14 +405,19 @@ namespace
 
    void check_prepared_operations( tao::pq::connection& c )
    {
+      const auto reject_management = [ & ] {
+         expect( [ & ] { return c.prepare( "pipeline_prepare", "SELECT 42" ); } );
+         expect( [ & ] { return c.describe( "pipeline_prepare" ); } );
+         expect( [ & ] { c.deallocate( "pipeline_prepare" ); } );
+      };
       const auto pl = c.pipeline();
       pl->send( "SET application_name TO DEFAULT" );
       pl->sync();
-      expect( [ & ] { return c.prepare( "pipeline_prepare", "SELECT 42" ); } );
-      expect( [ & ] { return c.describe( "pipeline_prepare" ); } );
-      expect( [ & ] { c.deallocate( "pipeline_prepare" ); } );
+      reject_management();
       TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::command_ok );
       pl->consume_sync();
+      TEST_ASSERT( c.is_idle() );
+      reject_management();
       pl->finish();
 
       const auto pipeline_prepare = c.prepare( "pipeline_prepare", "SELECT 42" );
@@ -447,6 +452,8 @@ namespace
       expect( [ & ] { return tr->execute( "SELECT 1" ); } );
       TEST_ASSERT( pl->get_result().as< int >() == 42 );
       pl->consume_sync();
+      expect( [ & ] { return tr->pipeline(); } );
+      expect( [ & ] { return tr->subtransaction(); } );
       pl->finish();
       pl->finish();
       TEST_ASSERT( tr->execute( "SELECT 1" ).as< int >() == 1 );
@@ -456,6 +463,9 @@ namespace
       expect( [ & ] { pl->sync(); } );
       expect( [ & ] { pl->consume_sync(); } );
       next->consume_sync();
+      TEST_ASSERT( c.is_idle() );
+      expect( [ & ] { return c.pipeline(); } );
+      expect( [ & ] { return c.transaction(); } );
       expect( [ & ] { return c.direct(); } );
       next->finish();
       next->finish();

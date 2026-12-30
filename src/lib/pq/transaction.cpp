@@ -137,10 +137,10 @@ namespace tao::pq
       if( !c.is_open() ) {
          throw pq::connection_error( "connection closed before starting transaction" );
       }
-      const auto state = c.current_command_state();
-      if( !state.allows( expected ) ) {
+      const auto status = c.effective_transaction_status();
+      if( status != expected ) {
          const auto operation = ( expected == transaction_status::idle ) ? "start a transaction" : "create a savepoint";
-         throw std::logic_error( std::format( "cannot {} because {}", operation, state.description() ) );
+         throw std::logic_error( std::format( "cannot {} because {}", operation, pq::connection::transaction_status_description( status ) ) );
       }
    }
 
@@ -191,9 +191,10 @@ namespace tao::pq
       if( !c->is_open() ) {
          throw pq::connection_error( "connection closed before starting COPY" );
       }
-      const auto state = c->current_command_state();
-      if( !state.allows( transaction_status::in_transaction ) && !( ( parent->m_kind == kind::direct ) && state.allows( transaction_status::idle ) ) ) {
-         throw std::logic_error( std::format( "cannot start COPY because {}", state.description() ) );
+      const auto status = c->effective_transaction_status();
+      const bool idle_direct = ( parent->m_kind == kind::direct ) && ( status == transaction_status::idle );
+      if( ( status != transaction_status::in_transaction ) && !idle_direct ) {
+         throw std::logic_error( std::format( "cannot start COPY because {}", pq::connection::transaction_status_description( status ) ) );
       }
       return std::make_shared< transaction >( private_key(), c, kind::copy_guard, parent->shared_from_this(), nullptr );
    }

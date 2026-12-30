@@ -311,6 +311,8 @@ send_group( *pl, third );
 // The third group is already queued when we discover the duplicate.
 read_failed_group( *pl, second );
 read_group( *pl, third );
+
+// An empty pipeline still owns command access.
 pl->finish();
 ```
 
@@ -574,6 +576,7 @@ For [nonblocking retrieval](#nonblocking-retrieval), use [`try_get_result()`](Tr
 | [`tr->pipeline()`](Transaction.md#opening-a-pipeline) | A direct transaction, database transaction or savepoint is current. | On `tr` |
 
 The pipeline keeps the connection and any parent transaction alive and has exclusive command access until it finishes.
+After you consume the last synchronization marker, [`connection->is_idle()`](Session.md#checking-status) can return `true` while the pipeline still owns the connection.
 Opening another pipeline, submitting statements through the connection or using the parent transaction to send commands or read results throws `std::logic_error`.
 You can still drive [socket I/O](Event-Loop.md#driving-a-query) through the connection.
 This also applies while [recovering from a failed command](#recovering-from-failures).

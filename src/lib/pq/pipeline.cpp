@@ -17,6 +17,7 @@
 #include <tao/pq/internal/nonblocking_guard.hpp>
 #include <tao/pq/pipeline_status.hpp>
 #include <tao/pq/transaction.hpp>
+#include <tao/pq/transaction_status.hpp>
 
 namespace tao::pq
 {
@@ -70,11 +71,7 @@ namespace tao::pq
       if( !c.is_open() ) {
          throw pq::connection_error( "cannot enter pipeline mode on a closed connection" );
       }
-      const auto command = c.current_command_state();
-      if( command.pipelined ) {
-         throw std::logic_error( "pipeline mode already active" );
-      }
-      if( command.pending() ) {
+      if( c.effective_transaction_status() == transaction_status::active ) {
          throw std::logic_error( "cannot enter pipeline mode with pending results" );
       }
       if( c.m_streaming_mode ) {

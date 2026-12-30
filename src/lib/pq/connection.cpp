@@ -195,12 +195,9 @@ namespace tao::pq
       std::unreachable();
    }
 
-   auto connection::command_state::description() const noexcept -> std::string_view
+   auto connection::transaction_status_description( const pq::transaction_status status ) noexcept -> std::string_view
    {
-      if( pipelined ) {
-         return "pipeline mode is active";
-      }
-      switch( transaction ) {
+      switch( status ) {
          case pq::transaction_status::idle:
             return "no database transaction is active";
          case pq::transaction_status::active:

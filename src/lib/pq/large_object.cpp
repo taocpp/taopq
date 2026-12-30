@@ -103,15 +103,15 @@ namespace tao::pq
          throw std::logic_error( "large objects require a database transaction" );
       }
       auto& conn = *tr->m_connection;
-      const auto state = conn.current_command_state();
-      if( state.transaction == transaction_status::unknown ) {
+      const auto status = conn.effective_transaction_status();
+      if( status == transaction_status::unknown ) {
          throw pq::connection_error( "large object connection is unavailable" );
       }
-      if( state.transaction == transaction_status::error ) {
+      if( status == transaction_status::error ) {
          throw std::logic_error( "large object operation in an aborted transaction" );
       }
-      if( !state.allows( transaction_status::in_transaction ) ) {
-         throw std::logic_error( std::format( "cannot use large objects because {}", state.description() ) );
+      if( status != transaction_status::in_transaction ) {
+         throw std::logic_error( std::format( "cannot use large objects because {}", pq::connection::transaction_status_description( status ) ) );
       }
       return conn;
    }
