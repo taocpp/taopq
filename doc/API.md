@@ -111,6 +111,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Access the session | [`connection`](Transaction.md#accessing-the-connection) |
 | Create a subtransaction or [use a savepoint](Transaction.md#using-savepoints) | [`subtransaction`](Transaction.md#creating-a-child-transaction) |
 | Finish work | [`commit`](Transaction.md#committing-a-transaction) · [`rollback`](Transaction.md#aborting-a-transaction) · [destruction](Transaction.md#transaction-destruction) |
+| Check the outcome | [Commit](Transaction.md#top-level-commit-outcomes) · [Rollback](Transaction.md#rollback-outcomes) |
 
 ### Retrying transactions
 
@@ -356,7 +357,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 |---|---|
 | Catch exceptions | [`error`, `network_error`, `timeout_reached`, `pool_exhausted`, `connection_error`, `connection_exception`](Error-Handling.md#choosing-an-exception-handler) |
 | Locate errors | [`error::location()`](Error-Handling.md#c-source-locations) |
-| Check commit outcomes | [`commit_rolled_back`](Error-Handling.md#taopqcommit_rolled_back) · [`transaction_outcome_unknown`](Error-Handling.md#taopqtransaction_outcome_unknown) |
+| [Handle commit exceptions](Error-Handling.md#transaction-outcomes) | [`commit_rolled_back`](Error-Handling.md#taopqcommit_rolled_back) · [`transaction_outcome_unknown`](Error-Handling.md#taopqtransaction_outcome_unknown) |
 | Check results | [`result_error`, `conversion_error`](Error-Handling.md#result-errors) |
 | Inspect conversions | [`conversion_error::diagnostics`](Result-Type-Conversion.md#diagnostic-fields) · [`conversion_diagnostics` and its fields](Result-Type-Conversion.md#diagnostic-fields) |
 | Inspect SQL errors | [`sql_error`, `sql_error::sqlstate`](Error-Handling.md#sql-errors) · [all SQLSTATE classes and exception names](SQLSTATE.md) |

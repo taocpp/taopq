@@ -128,7 +128,7 @@ Finish the pipeline before [rolling back the transaction or savepoint](Error-Han
 
 > [!IMPORTANT]
 > **A successful command result alone does not confirm a commit.** For an implicit group, check every response through the marker for errors.
-> For an explicit transaction, finish the pipeline and [commit separately](Transaction.md#top-level-commit-outcomes).
+> For an explicit transaction, finish the pipeline and [commit separately](Transaction.md#top-level-commit-outcomes). If the connection fails before an implicit group is confirmed, [reconcile its writes](Error-Handling.md#reconciling-an-uncertain-write) before replay.
 
 ### Deferred errors at synchronization
 
@@ -546,7 +546,7 @@ None confirms that you consumed all responses or that the session is ready for u
 > **Recovering the connection does not make replaying the pipeline safe.** Retrying the whole pipeline can duplicate writes in earlier or later groups.
 
 Track outcomes per implicit group or explicit transaction. Distinguish skipped commands from failed ones and keep the original diagnostics.
-[Reconcile uncertain writes](Error-Handling.md#transaction-outcomes) before repeating work. Apply the [retry criteria](Error-Handling.md#retry-decisions) to each unit of work.
+[Reconcile uncertain writes](Error-Handling.md#reconciling-an-uncertain-write) before repeating work. Apply the [retry criteria](Error-Handling.md#retry-decisions) to each unit of work.
 
 ## Operations
 

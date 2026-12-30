@@ -252,17 +252,29 @@ See [event-loop control flow](Event-Loop.md#execution-and-cleanup-deadlines) for
 
 | When time runs out | Effect | Next step |
 |---|---|---|
-| Absolute deadline before synchronous statement submission | `tao::pq::timeout_reached`. No new command was sent. | Clear or replace the deadline. Finish any active transaction. [Rollback](Transaction.md#aborting-a-transaction) with an expired deadline closes the connection. |
+| Absolute deadline before synchronous statement submission | `tao::pq::timeout_reached`. No new command was sent. | Clear or replace the deadline. Check [transaction completion](#deadlines-during-transaction-completion) before rolling back. |
 | Final synchronous polling timeout or expired absolute deadline during a required wait | taoPQ closes the connection and normally throws `timeout_reached`. | Obtain a new connection. Check the [commit outcome](Error-Handling.md#transaction-outcomes) if committing. |
 | Application execution deadline | The query can still be running. | Request cancellation or abandon the attempt. |
 | Cancellation dispatch deadline | A request may already have reached PostgreSQL. | Resolve the [query outcome](Cancellation.md#cancellation-outcomes). Discard the connection if a late request could affect later work. |
-| Application cleanup deadline | Recovery may be incomplete. | Remove watches and discard the connection if work remains. For a submitted commit, [close and poll once more](Transaction.md#ownership-and-recovery). |
+| Application cleanup deadline | Recovery may be incomplete. | Remove watches and discard the connection if work remains. For a submitted commit, [close and poll once more](Transaction.md#reporting-a-nonblocking-commit). |
 
 An application timer alone never raises `tao::pq::timeout_reached`. The [example helpers](Event-Loop.md#waiting-in-the-examples) throw `std::runtime_error` on expiry.
 In the cancellation example, `wait_until()` returns `false` instead so the caller can start cancellation.
 
-If taoPQ cannot determine the outcome after attempting to send `COMMIT`, it throws [`transaction_outcome_unknown`](Error-Handling.md#taopqtransaction_outcome_unknown). A client timeout can be the nested cause.
-Reconcile the outcome on another connection before retrying. An autocommit write may also have taken effect if its response was lost.
+### Deadlines during transaction completion
+
+An expired deadline can prevent a new commit. Once required rollback begins, taoPQ must either finish recovery or close the connection.
+The synchronous cases below apply when taoPQ detects expiry at a deadline check or times out waiting for I/O. It can still process a ready response.
+
+| When the deadline expires | Consequence |
+|---|---|
+| Before synchronous `COMMIT` submission | `timeout_reached` leaves the transaction current. Clear or extend the deadline before committing or rolling back. |
+| During a required wait for `COMMIT` confirmation | The connection closes. [`transaction_outcome_unknown`](Error-Handling.md#taopqtransaction_outcome_unknown) can contain the timeout as its nested cause. |
+| During a required synchronous wait for [cleanup after confirmation](Transaction.md#cleanup-after-confirmation) | The connection closes. The confirmed outcome stands. |
+| Before or during required synchronous [rollback](Transaction.md#rollback-outcomes) | `timeout_reached` finishes the handle and closes the connection, even before sending rollback SQL. |
+| During nonblocking transaction control | The application enforces the deadline. [Preserve a pending commit attempt](Event-Loop.md#handling-an-in-flight-commit) to report its outcome. |
+
+Finishing a direct handle requires no transaction SQL. For an uncertain write, including a lost autocommit response, [reconcile the operation](Error-Handling.md#reconciling-an-uncertain-write) before replay.
 
 ### PostgreSQL timeouts
 

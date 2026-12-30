@@ -608,7 +608,7 @@ Manual `send()`, [nonblocking result retrieval](Transaction.md#nonblocking-resul
 
 Zero and negative relative durations request a nonblocking check for each wait in a blocking operation. An operation can still succeed if the socket is ready.
 Finite waits use a fixed `std::chrono::steady_clock` deadline. Deadlines beyond the clock's range saturate at `time_point::max()`.
-A final polling timeout closes the connection and normally throws `tao::pq::timeout_reached`. During top-level commit, [confirmation determines the outcome](Error-Handling.md#transaction-outcomes).
+A final polling timeout closes the connection and normally throws `tao::pq::timeout_reached`. During top-level commit, [confirmation determines the outcome](Transaction.md#top-level-commit-outcomes) even if cleanup closes the connection.
 
 ## Interrupted synchronous operations
 

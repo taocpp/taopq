@@ -64,7 +64,8 @@ For named fields, check [case and quoting](Result.md#column-names). For a struct
 - **A pipeline command fails.** [Choose a recovery action](Pipeline.md#recovering-from-failures) and [check which groups may have committed](Pipeline.md#later-groups-can-still-execute).
 - **A result conversion fails.** Use `conversion_error::diagnostics` to [find the failing row](Result-Type-Conversion.md#find-the-failing-row) without repeating the query. Check [what you can still inspect](Result-Type-Conversion.md#after-a-conversion-failure).
 - **An operation throws.** [Choose the handler](Error-Handling.md#choosing-an-exception-handler). For a server error, inspect the [SQL diagnostics](Error-Handling.md#structured-diagnostics).
-- **Commit fails or the session closes.** [Determine the transaction outcome](Error-Handling.md#transaction-outcomes). Reconcile an unknown outcome before repeating a write.
+- **Commit fails or the session closes.** [Determine the commit outcome](Transaction.md#top-level-commit-outcomes). [Reconcile an uncertain write](Error-Handling.md#reconciling-an-uncertain-write) before repeating it.
+- **Rollback fails.** [Check whether rollback began](Transaction.md#rollback-outcomes) before trying to reuse the handle or connection.
 - **A serialization failure or deadlock occurs.** [Check replay safety](Transaction.md#failure-and-replay-rules) before using [transaction retries](Transaction.md#retrying-transactions).
 - **A request runs too long.** [Limit a statement](Timeouts.md#limiting-a-statement) or [set one deadline for the request](Timeouts.md#one-deadline-for-a-request). To stop pending work, [request cancellation](Cancellation.md) and consume the original response.
 

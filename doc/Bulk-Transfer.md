@@ -141,7 +141,7 @@ Submit each nonblocking insertion once. [Poll before the next insertion](Nonbloc
 
 ### Completing the transaction
 
-In the [writing example](#writing-rows), `writer.commit()` finishes COPY and `tr->commit()` commits the database transaction.
+In the [writing example](#writing-rows), `writer.commit()` finishes COPY and [`tr->commit()`](Transaction.md#top-level-commit-outcomes) commits the database transaction.
 The same transaction rules apply when a reader exports the results of a data-modifying query.
 
 | Context | After successful COPY |
@@ -941,7 +941,7 @@ Keep a [pool checkout](Connection-Pool.md#borrowing-connections) until you have 
 [Synchronous cleanup](#timeouts-and-deadlines) can block. In an event loop, reserve a [cleanup budget](Event-Loop.md#execution-and-cleanup-deadlines) that includes rollback. Close the connection if you run out of time.
 
 **Connection recovery does not establish whether a retry is safe.** In autocommit mode, losing confirmation after sending the COPY end marker can leave an import's outcome unknown.
-[Reconcile uncertain writes](Error-Handling.md#transaction-outcomes), including writes by readers, before [retrying](Error-Handling.md#retry-decisions).
+[Reconcile uncertain writes](Error-Handling.md#reconciling-an-uncertain-write), including writes by readers, before [retrying](Error-Handling.md#retry-decisions).
 
 ## Writing details
 

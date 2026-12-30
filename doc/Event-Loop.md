@@ -25,7 +25,7 @@ See how [Boost.Asio, GLib, libevent, libuv and Qt](Integrations.md) drive the sa
 Use a [one-shot callback](#one-shot-adapter) to repeat these steps, or see the [example helper](#waiting-in-the-examples) for a loop that waits on one socket.
 
 Never close the borrowed socket yourself. Remove registrations before [abandoning an attempt](#attempt-lifetime).
-If a commit has already started, [preserve its outcome](Transaction.md#ownership-and-recovery).
+If a commit has already started, [preserve its outcome](#handling-an-in-flight-commit).
 After COPY startup, resume the pending read, write or finish step on each readiness event.
 
 ## Running one statement
@@ -418,7 +418,7 @@ Decide what expiry means for your application. The [event-loop example](../examp
 |---|---|
 | Wait deadline | Check the time before and after each socket wait. Pass the original deadline to every wait. |
 | Submission deadline | Check before starting each operation, including `commit_start()`. Skip optional cleanup when time has run out. |
-| Hard deadline | Stop advancing ordinary work, abandon unfinished attempts and close the connection when needed. For a submitted commit, close and poll once more to report the outcome. |
+| Hard deadline | Stop advancing ordinary work, abandon unfinished attempts and close the connection when needed. For a [submitted commit](#handling-an-in-flight-commit), close and poll once more to report the outcome. |
 
 The event-loop and COPY examples use [`check_deadline()` and `complete()`](#waiting-in-the-examples) from `example/attempt.hpp`. The multiplexed and nonblocking pool examples share `check_deadline()` from [`poll.hpp`](../example/poll.hpp).
 Check the deadline **before** calling a start function. C++ evaluates `transaction_start()` before entering `complete()`, so its first deadline check may come after submission.
@@ -431,6 +431,37 @@ const auto tr = complete(
 
 Check the deadline during [buffered processing](#buffered-data-and-fairness) too. A series of immediately successful calls can run without a single socket wait.
 These checks are cooperative. They cannot interrupt a libpq call, conversion or callback already executing.
+
+### Handling an in-flight commit
+
+Handle exceptions from `commit_start()` as well as `poll()`. Keep the attempt until it reports the [commit outcome](Transaction.md#top-level-commit-outcomes).
+On a hard deadline or wait failure, remove any socket registrations, close the connection and poll once more. A confirmation recorded before cleanup can still determine the result.
+
+The [event-loop example](../example/event_loop/transaction.hpp) waits directly on the socket. Its `finish()` helper drives the submitted attempt as follows.
+
+<!-- source: example/event_loop/transaction.hpp -->
+```c++
+while( true ) {
+   // Once submitted, let the attempt report its outcome even on expiry.
+   if( expired( deadline ) ) {
+      c.close();
+   }
+
+   if( attempt.poll() ) {
+      return;
+   }
+
+   try {
+      wait_for_socket( attempt.interest(), deadline );
+   }
+   catch( ... ) {
+      // Give the attempt a chance to report a confirmed or uncertain COMMIT.
+      c.close();
+      (void)attempt.poll();
+      return;
+   }
+}
+```
 
 ### Execution and cleanup deadlines
 
@@ -479,7 +510,7 @@ on cleanup deadline with unfinished work:
 Check the cleanup deadline before advancing or starting work, including rollback. Give it priority when readiness and expiry coincide.
 On normal completion, remove the timers and any remaining watches before delivering the outcome.
 If the query connection fails, rollback fails or a late cancellation could affect later work, [discard the connection](Cancellation.md#recovering-the-connection).
-Closing it cannot establish whether a write took effect. For a submitted commit, follow the [commit recovery rules](Transaction.md#ownership-and-recovery).
+Closing it cannot establish whether a write took effect. For a submitted commit, follow the [commit recovery rules](#handling-an-in-flight-commit).
 
 ## Operation reference
 
@@ -574,7 +605,7 @@ check_deadline( deadline );
 It unwraps a successful optional and returns other completion values directly.
 
 Check the deadline **before** calling a start function. It can submit work before `complete()` gets control.
-Use [separate handling for an in-flight commit](Transaction.md#ownership-and-recovery) to preserve its outcome.
+Use [separate handling for an in-flight commit](#handling-an-in-flight-commit) to preserve its outcome.
 
 <!-- source: example/attempt.hpp -->
 ```c++

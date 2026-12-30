@@ -7,7 +7,7 @@ Include `<tao/pq.hpp>`, `<iostream>` and `<string>`. Start with an [idle connect
 
 > [!WARNING]
 > If `commit()` throws, PostgreSQL may already have committed the changes.
-> Check the [transaction outcome](Error-Handling.md#transaction-outcomes) before repeating a write.
+> Check the [commit outcome](#top-level-commit-outcomes) before repeating a write.
 
 ```c++
 const auto tr = connection->transaction();
@@ -588,8 +588,13 @@ If taoPQ cannot finish draining the response, it closes the connection.
 
 ## Terminating a Transaction
 
-See [Recovery](Error-Handling.md#recovery) for how to distinguish a failed transaction, a closed connection and an uncertain commit.
-After a [statement or lock timeout](Timeouts.md#errors-and-recovery), roll back the failed transaction or savepoint before continuing.
+After a failure, answer three questions separately.
+
+1. **Did the transaction commit?** Check the [top-level commit outcome](#top-level-commit-outcomes). Connection status alone cannot tell you whether a write took effect.
+2. **Can I reuse the connection?** Check [connection and transaction state](Error-Handling.md#connection-reuse-after-failure). Even a confirmed commit can leave a closed connection.
+3. **Is it safe to repeat the operation?** Apply the [retry criteria](Error-Handling.md#retry-decisions) to the entire unit of work.
+
+After a [statement or lock timeout](Timeouts.md#errors-and-recovery), [roll back the failed transaction or savepoint](#rollback-outcomes) before continuing.
 
 ### Committing a Transaction
 
@@ -631,20 +636,37 @@ If the connection is already closed when either command needs to be sent, `commi
 
 #### Top-level commit outcomes
 
-Once taoPQ attempts to send `COMMIT`, the transaction finishes on both success and failure.
-These outcomes also apply to [nonblocking commit](#reporting-a-nonblocking-commit) once submission begins.
+These rules cover `commit()` and [`commit_start()` followed by polling](#reporting-a-nonblocking-commit) on a database transaction, including one started under a direct handle.
+[Releasing a savepoint](#releasing-a-savepoint) and finishing a direct handle have different effects.
 
-| Server response | Result or exception | Connection |
-|---|---|---|
-| `COMMIT` | Success | Idle¹ |
-| `ROLLBACK` after an earlier error | [`tao::pq::commit_rolled_back`](Error-Handling.md#taopqcommit_rolled_back) | Idle¹ |
-| Definitive rejection, such as a deferred constraint violation | [SQL exception](Error-Handling.md#sql-errors) with [diagnostics](Error-Handling.md#structured-diagnostics) | Idle¹ |
-| No definitive confirmation | [`tao::pq::transaction_outcome_unknown`](Error-Handling.md#taopqtransaction_outcome_unknown) with nested cause | Closed |
+```text
+Request commit
+    ├── Local check fails → No COMMIT sent
+    └── Submission begins
+            ├── COMMIT confirmed     → Changes committed
+            ├── ROLLBACK confirmed   → Changes discarded
+            ├── Definitive rejection → Changes discarded
+            └── No confirmation      → Outcome unknown
+```
 
-¹ After confirmation, [failed cleanup](#cleanup-after-confirmation) closes the connection without changing the outcome.
+**The boundary is the attempt to send `COMMIT`.** Even a send failure can leave the outcome unknown.
+Once submission begins, the transaction handle finishes on success or failure. While a nonblocking commit is pending, keep polling the same attempt.
 
-**Do not retry an uncertain transaction blindly.** PostgreSQL might have committed before a disconnect or [wait timeout](Timeouts.md#client-side-waits).
-taoPQ neither retries nor sends a rollback. See [recovery by outcome](Error-Handling.md#transaction-outcomes).
+| What happened | Committed? | Connection | Next step |
+|---|---|---|---|
+| [Local check](#before-submission) rejected the call | No commit sent | Unchanged | Correct the condition. If still current, commit or roll back as appropriate. |
+| Connection already closed before submission | No commit sent | Closed | Release the handle and obtain another connection. |
+| PostgreSQL confirmed `COMMIT` | Yes | Idle | Keep the result. |
+| Confirmed `COMMIT` followed by [cleanup failure](#cleanup-after-confirmation) | Yes | Closed | Keep the result and obtain another connection. |
+| `ROLLBACK` after an earlier error | No | Normally idle | On [`commit_rolled_back`](Error-Handling.md#taopqcommit_rolled_back), diagnose the earlier failure. |
+| Definitive rejection, such as a deferred constraint violation | No | Normally idle | Inspect the [SQL exception](Error-Handling.md#structured-diagnostics) and assess replay safety. |
+| [`transaction_outcome_unknown`](Error-Handling.md#taopqtransaction_outcome_unknown) | Unknown | Closed | [Reconcile the write](Error-Handling.md#reconciling-an-uncertain-write) on another connection. |
+
+Cleanup failure also closes the connection after a confirmed rollback or rejection. An idle connection can still have a [direct owner](#direct-transactions).
+
+> [!WARNING]
+> **Do not call `rollback()` unconditionally when `commit()` throws.** The handle may already be finished. A second exception can hide the original failure, and rollback cannot undo a confirmed commit.
+> Handle [local rejections](#before-submission) separately from [outcomes after submission](Error-Handling.md#transaction-outcomes).
 
 #### Uncertain outcomes
 
@@ -657,9 +679,17 @@ A missing or malformed SQLSTATE nests `tao::pq::error` with the libpq message. A
 
 #### Cleanup after confirmation
 
-If cleanup fails after a confirmed commit, rollback or rejection, taoPQ closes the connection and preserves the outcome and diagnostics.
-A confirmed commit still returns normally. A confirmed rollback needs no further `rollback()` call. Check `is_open()` before reuse. A pool discards a closed connection.
-See [transaction logging callbacks](Logging.md#failure-and-cleanup-events) to distinguish these failures.
+For a top-level `COMMIT`, taoPQ first classifies the server response, then consumes the rest of the response and checks that the connection is idle.
+If this cleanup fails, taoPQ closes the connection and reports [`transaction.commit_cleanup_failed`](Logging.md#failure-and-cleanup-events). The caller still receives the confirmed outcome.
+
+| Response already received | What the caller observes after cleanup fails |
+|---|---|
+| `COMMIT` | Normal return from `commit()` or `true` from the finish attempt |
+| `ROLLBACK` | `tao::pq::commit_rolled_back` |
+| Definitive rejection | The original SQL exception with its diagnostics |
+
+No further rollback is needed. Check `is_open()` before reuse. A [pool discards a closed connection](Connection-Pool.md#reuse-checks) on return.
+A `ROLLBACK` tag in response to `COMMIT` differs from an [explicit rollback](#rollback-outcomes), which must complete all cleanup steps.
 
 [Notification handler exceptions](Notifications.md#asynchronous-notifications) are available through `connection->take_notification_exception()` and do not change the outcome.
 
@@ -680,11 +710,20 @@ Discard pending changes in the current transaction or savepoint.
 void rollback();
 ```
 
-| Transaction | Successful rollback |
-|---|---|
-| [Direct](#direct-transactions) | Releases the handle without SQL. Previously committed changes remain. |
-| Top-level database transaction | Waits for `ROLLBACK`. The session is idle. |
-| Savepoint | Waits for `ROLLBACK TO SAVEPOINT`, then `RELEASE SAVEPOINT`. The parent can continue even after a child SQL error. |
+#### Rollback outcomes
+
+These outcomes apply to `rollback()` and [`rollback_start()` followed by polling](#nonblocking-control). A finished handle cannot be used to retry rollback.
+
+| What happened | Handle | Connection and next step |
+|---|---|---|
+| [Local precondition](#before-rollback) rejected rollback | Unchanged | Resolve the ownership or protocol conflict first. |
+| [Direct handle](#direct-transactions) released | Finished | No SQL was sent. Earlier autocommitted changes remain. |
+| Top-level `ROLLBACK` succeeded | Finished | The session is idle. Start new work through the current owner. |
+| `ROLLBACK TO SAVEPOINT` and `RELEASE SAVEPOINT` succeeded | Finished | [Resume the parent](#savepoint-recovery-decisions). |
+| Draining pending results failed | Finished | Closed. Obtain another connection. |
+| [Deadline expired](Timeouts.md#deadlines-during-transaction-completion) during required synchronous rollback | Finished | Closed, even if rollback SQL had yet to be sent. |
+| Rollback command failed after submission | Finished | Closed. No subsequent release is attempted. |
+| Release failed after rollback to a savepoint | Finished | Closed. The parent cannot continue. |
 
 PostgreSQL [keeps the target savepoint](https://www.postgresql.org/docs/17/sql-rollback-to.html) after rollback. The second round trip [releases it](https://www.postgresql.org/docs/17/sql-release-savepoint.html).
 A finished handle returns an empty pointer from `connection()`. Keep a separate owner of the parent if you need it afterward.
@@ -1418,9 +1457,21 @@ A failed drain also closes the connection, including when it encounters active C
 Handle exceptions from both `commit_start()` and `poll()`. On a closed connection, a top-level commit raises `tao::pq::connection_error` before submission.
 Once submission begins, the [top-level commit outcomes](#top-level-commit-outcomes) apply. If sending `COMMIT` fails, `commit_start()` itself can throw `tao::pq::transaction_outcome_unknown` before returning an attempt.
 
-**If the deadline expires with a top-level commit pending, call `c->close()` and then `poll()` once more.**
-The final poll reports any outcome already recorded by the attempt, even if cleanup failed. Without confirmation it throws `tao::pq::transaction_outcome_unknown` with the original cause nested.
-[Destroying the attempt](#abandoning-an-attempt) cannot report the outcome.
+```text
+Check deadline
+    ↓
+commit_start() ── Exception → Classify the outcome
+    ↓
+poll()
+    ├── true      → Confirmed commit
+    ├── Exception → Classify the outcome
+    └── false     → Wait for readiness or expiry
+```
+
+On readiness, poll the same attempt again. An empty output buffer does not confirm commit.
+**At the hard deadline, remove socket registrations, close the connection and poll the pending attempt once more.**
+The final poll reports any outcome already recorded, even if cleanup failed. Without confirmation it throws `tao::pq::transaction_outcome_unknown` with a nested cause.
+[Abandoning the attempt](#abandoning-an-attempt) cannot report the outcome. See [handling an in-flight commit](Event-Loop.md#handling-an-in-flight-commit) for the example's wait loop.
 
 The [event-loop helpers](../example/event_loop/transaction.hpp) roll back a failed query only while time remains. They preserve the original error if cleanup fails.
 

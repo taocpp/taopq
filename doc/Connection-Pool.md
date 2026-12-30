@@ -497,6 +497,7 @@ Use separate pools for different security contexts. To close every returned sess
 ### Reuse checks
 
 After a failure, decide [whether to discard the checkout](Error-Handling.md#returning-a-pooled-connection) separately from [whether to retry the command](Error-Handling.md#retry-decisions).
+If [cleanup closes the connection after a confirmed commit](Transaction.md#cleanup-after-confirmation), keep the successful result and release the checkout.
 
 The pool checks new connections before lending them. It checks existing connections on return, before reuse and during [cleanup](#cleanup).
 After a [transport failure](Error-Handling.md#transport-failures), the native connection is already closed. The checkout still occupies a slot until its last owner releases it, including any transaction or attempt that retains it. The pool then discards it.

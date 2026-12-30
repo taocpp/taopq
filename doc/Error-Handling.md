@@ -435,8 +435,8 @@ For [specialized operations](#specialized-operations), finish the protocol steps
 | [Direct transaction](Transaction.md#direct-transactions) abandoned with unread results outside pipeline mode | No | Check whether the command took effect. |
 | Final [synchronous polling timeout](Timeouts.md#client-side-waits) or [incomplete synchronous response](Connection.md#interrupted-synchronous-operations) | No | Obtain a new connection and check the write outcome. |
 | [Transport failure](#transport-failures), explicit closure or unexpected COPY during nonblocking query retrieval | No | Release the closed connection and obtain another one. |
-| Transaction rollback or savepoint release failed after dispatch | No | Release the transaction and obtain a new connection. |
-| [Commit outcome unknown](#taopqtransaction_outcome_unknown) | No | Reconcile the operation on another connection before retrying. |
+| Transaction rollback or savepoint release failed after dispatch | No | Release the [finished handle](Transaction.md#rollback-outcomes) and obtain a new connection. |
+| [Commit outcome unknown](#taopqtransaction_outcome_unknown) | No | [Reconcile the operation](#reconciling-an-uncertain-write) on another connection before retrying. |
 
 ### What connection status tells you
 
@@ -479,7 +479,7 @@ Keep your transaction or savepoint handle until you finish it. [Abandoning a tra
 The same applies when a nonblocking operation releases the last owner of a transaction that needs rollback, even if it started synchronously.
 
 The [cancellation example](../example/cancellation/main.cpp) drives both sockets, rolls back and verifies reuse.
-The [event-loop example](../example/event_loop/transaction.hpp) handles a [pending commit](#transaction-outcomes) separately so it can report the outcome.
+The [event-loop example](../example/event_loop/transaction.hpp) handles a [pending commit](Event-Loop.md#handling-an-in-flight-commit) separately so it can report the outcome.
 
 ### Returning a pooled connection
 
@@ -506,18 +506,48 @@ A transaction, pending query or cancellation attempt can keep it alive. An unuse
 
 ### Transaction outcomes
 
-For [pipeline writes](Pipeline.md#what-confirms-a-commit), check each implicit group through its synchronization marker. An explicit transaction needs separate commit confirmation. [Check later groups too](Pipeline.md#deciding-whether-to-retry) before retrying.
+For a managed top-level commit, identify **which operation raised the exception and when**. The same [commit outcomes](Transaction.md#top-level-commit-outcomes) apply to `commit()` and [nonblocking commit](Transaction.md#reporting-a-nonblocking-commit).
+Catch specific exceptions before `tao::pq::error`. Both `commit_rolled_back` and `transaction_outcome_unknown` derive directly from that base, so a `sql_error` handler misses both.
 
-For a **top-level database transaction**, including one started under `direct()`, check the [commit outcome](Transaction.md#top-level-commit-outcomes) before deciding whether to retry.
-The same confirmation rules apply to `commit()` and `commit_start()`.
+| Exception at this stage | What you know |
+|---|---|
+| `std::logic_error` from a [local precondition](Transaction.md#before-submission) | No command was submitted. Resolve the outstanding work or ownership conflict. |
+| `timeout_reached` before synchronous commit submission | The transaction remains current. [Clear or extend the deadline](Timeouts.md#deadlines-during-transaction-completion) before finishing it. |
+| `connection_error` because the connection was already closed | This call could not submit `COMMIT`. Obtain another connection. |
+| [`commit_rolled_back`](#taopqcommit_rolled_back) | PostgreSQL rolled back the transaction. Look for the earlier statement error. |
+| `sql_error` reporting a definitive commit rejection | The transaction ended without committing. Inspect the [diagnostics](#structured-diagnostics). |
+| [`transaction_outcome_unknown`](#taopqtransaction_outcome_unknown) | The write might have committed. Reconcile it before replay. |
 
-- **Before submission**, resolve any [local rejection](Transaction.md#before-submission). If pending results or an expired deadline prevented submission, the transaction remains active. Finish pending reads and clear or extend the deadline as needed. A transaction or savepoint can [discard unread results during rollback](Transaction.md#draining-and-failure). Synchronous rollback with an expired absolute deadline closes the connection.
-- **While a [nonblocking attempt](Transaction.md#ownership-and-recovery) is pending**, keep it alive and continue polling. At a hard deadline, close the connection and poll once more to learn the outcome. Abandoning the attempt cannot report success or failure.
-- **After confirmation**, keep a successful commit even if [cleanup failed](Transaction.md#cleanup-after-confirmation). A confirmed rollback (`commit_rolled_back`) or definitive rejection ends the transaction without committing. No further rollback is needed. Apply the [retry criteria](#retry-decisions) to the entire transaction.
-- **If the outcome is uncertain**, reconcile the write on a new connection using an application-specific identifier before considering a retry. Only repeat work you know is safe to repeat.
+A nested exception explains a failure to confirm the outcome. Even a nested `serialization_failure` cannot establish rejection or justify automatic replay.
+After a confirmed rollback or rejection, no additional rollback is needed. Apply the [retry criteria](#retry-decisions) to the entire transaction.
+For an aborted savepoint, [roll back the child](Transaction.md#savepoint-recovery-decisions) before resuming the parent.
 
-For a **nested savepoint**, a rejected local commit after a SQL error leaves the child current. Roll it back explicitly to restore the parent.
-After a failed attempt to release the savepoint the connection is closed. For manual SQL and autocommit writes, an interrupted response can leave the outcome unknown without a dedicated commit exception.
+An interrupted response to manual transaction SQL, an autocommit write or an implicit pipeline transaction can leave the outcome uncertain without a dedicated commit exception.
+For [pipeline writes](Pipeline.md#what-confirms-a-commit), check each implicit group through its synchronization marker, including [later groups](Pipeline.md#deciding-whether-to-retry).
+
+### Reconciling an uncertain write
+
+Suppose an application creates an order. Generate an operation ID **once per logical request**, before starting the transaction.
+Keep the ID and the original request across attempts. Give `orders.operation_id` a non-null unique constraint and store the ID with the order.
+
+```sql
+INSERT INTO orders (operation_id, customer_id, amount)
+VALUES ($1, $2, $3)
+```
+
+If commit confirmation is lost, taoPQ closes the connection and neither retries the managed commit nor sends a rollback. Use another connection to look up that same ID. Read from a session that can see recent commits. A lagging replica can miss the order.
+
+```sql
+SELECT customer_id, amount
+FROM orders
+WHERE operation_id = $1
+```
+
+- **Matching order.** Use the recorded result. Avoid creating a second order.
+- **Different request under the same ID.** Treat this as a conflict. Uniqueness alone cannot verify the request contents.
+- **No row yet.** The original transaction may still be completing. Keep the outcome unresolved or retry only through a procedure that safely handles a concurrent or completed insert with the same ID and verifies the stored request.
+
+This lookup covers the order recorded by the transaction. Reconcile external effects such as payment requests or messages separately.
 
 ### Recovery examples
 
@@ -684,7 +714,7 @@ Failures from the default operating-system polling function raise `network_error
 
 ### `tao::pq::commit_rolled_back`
 
-[`transaction::commit()`](Transaction.md#committing-a-transaction) throws `tao::pq::commit_rolled_back` when PostgreSQL confirms a rollback with the `ROLLBACK` command tag.
+Both [`transaction::commit()`](Transaction.md#committing-a-transaction) and [polling a nonblocking commit](Transaction.md#reporting-a-nonblocking-commit) throw `tao::pq::commit_rolled_back` when PostgreSQL confirms a rollback with the `ROLLBACK` command tag.
 The exception derives directly from `tao::pq::error`, so existing handlers for that base class still catch it.
 The command tag carries no SQLSTATE.
 
