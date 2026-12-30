@@ -59,7 +59,7 @@ For named fields, check [case and quoting](Result.md#column-names). For a struct
 - **Can I reuse a connection after an error?** Follow the [recovery checklist](Error-Handling.md#can-i-reuse-the-connection) or [look up the failure](Error-Handling.md#connection-reuse-after-failure).
 - **PostgreSQL cannot determine a parameter type (`42P18`).** [Cast the placeholder](Statement.md#parameter-types) where SQL provides no type information.
 - **A parent transaction cannot send a command.** [Check which handle is current](Transaction.md#transaction-ordering) and [finish outstanding operations](Transaction.md#ownership-during-other-operations).
-- **One statement can fail inside a transaction.** [Create a savepoint first](Getting-Started.md#recover-from-an-expected-error). Catch the expected error and explicitly roll back the child before continuing through its parent.
+- **Part of a transaction can fail.** [Create a savepoint first](Transaction.md#using-savepoints). Catch the expected error and explicitly roll back the child before continuing through its parent.
 - **PostgreSQL says the transaction is aborted (`25P02`).** [Find the original error and roll back](Error-Handling.md#recovering-a-transaction-or-savepoint) before sending more work.
 - **A pipeline command fails.** [Choose a recovery action](Pipeline.md#recovering-from-failures) and [check which groups may have committed](Pipeline.md#later-groups-can-still-execute).
 - **A result conversion fails.** Use `conversion_error::diagnostics` to [find the failing row](Result-Type-Conversion.md#find-the-failing-row) without repeating the query. Check [what you can still inspect](Result-Type-Conversion.md#after-a-conversion-failure).

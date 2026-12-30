@@ -415,7 +415,7 @@ To return to ordinary queries on the same connection, keep the pipeline and any 
 3. If commands remain unsynchronized, decide [whether it is safe to send a sync](#partially-submitted-groups).
 4. [Drain all outstanding groups](#draining-a-pipeline), including skipped commands and markers. Record further failures without losing the original one.
 5. Call `finish()` or, for [manual ownership](#pipeline-ownership), `exit_pipeline_mode()`.
-6. [Roll back a failed transaction or savepoint](Error-Handling.md#recovering-a-transaction-or-savepoint), then check [connection reuse](Error-Handling.md#can-i-reuse-the-connection).
+6. [Roll back a failed transaction](Error-Handling.md#recovering-a-transaction-or-savepoint) or [recover the savepoint](Transaction.md#savepoint-recovery-decisions), then check [connection reuse](Error-Handling.md#can-i-reuse-the-connection).
 
 To stay in pipeline mode, you can continue after consuming the affected marker if the transaction state permits it. Keep processing any work already queued in order.
 

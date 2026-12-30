@@ -31,7 +31,7 @@ Values passed to `writer.insert()` do not count toward the [statement parameter 
 **COPY or a pipeline?** COPY has one final outcome for the transfer. A pipeline returns results for individual commands and uses [synchronization points](Pipeline.md#transactions-and-synchronization) for error recovery.
 Neither runs multiple commands in parallel on one connection. Leave pipeline mode before starting COPY and finish COPY before issuing other commands on that connection.
 
-For application-controlled retries of individual rows, use separate statements. Within a transaction, use [savepoints](Getting-Started.md#recover-from-an-expected-error) to isolate expected errors.
+For application-controlled retries of individual rows, use separate statements. Within a transaction, use [savepoints](Transaction.md#using-savepoints) to isolate expected errors.
 Server options vary by version. For example, PostgreSQL 17 supports [`ON_ERROR ignore`➚](https://www.postgresql.org/docs/17/sql-copy.html) to skip rows with input conversion errors in text or CSV imports. This does not cover constraint violations.
 
 ### Using a staging table
@@ -838,7 +838,7 @@ The destructor skips the drain or abort and reports the failure through `table_r
 2. Check whether COPY started and whether the connection is still open. A local rejection before submission leaves no new transfer to clean up. A [final response](#checking-the-final-response) can end COPY even when it reports an error.
 3. For an active transfer, check whether you can continue [reading](#recovering-from-read-errors) or [writing](#recovering-a-writer). Otherwise [choose how to stop](#choosing-how-to-stop).
 4. Complete cleanup, including any separate cancellation dispatch, before issuing another command. If you cannot complete it safely, close the connection.
-5. [Roll back a failed transaction or savepoint](Error-Handling.md#recovering-a-transaction-or-savepoint). Check [connection reuse and write outcomes](#connection-reuse-and-retry-decisions) separately.
+5. [Roll back a failed transaction](Error-Handling.md#recovering-a-transaction-or-savepoint) or [recover the savepoint](Transaction.md#savepoint-recovery-decisions). Check [connection reuse and write outcomes](#connection-reuse-and-retry-decisions) separately.
 
 ### Choosing how to stop
 

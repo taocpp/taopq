@@ -21,7 +21,7 @@ std::cout << zone.as< std::string >() << '\n';
 This prints `UTC`. The local setting expires when the [database transaction](https://www.postgresql.org/docs/current/tutorial-transactions.html) ends.
 Use [`rollback()`](#aborting-a-transaction) to discard uncommitted changes.
 
-[Choose a transaction type](#choosing-a-transaction-type) · [Start a transaction](#creating-transactions) · [Ownership](#ownership-and-lifetimes) · [Use a savepoint](#child-transactions) · [Retry a transaction](#retrying-transactions) · [Synopsis](#synopsis)
+[Choose a transaction type](#choosing-a-transaction-type) · [Start a transaction](#creating-transactions) · [Ownership](#ownership-and-lifetimes) · [Use a savepoint](#using-savepoints) · [Retry a transaction](#retrying-transactions) · [Synopsis](#synopsis)
 
 ## Choosing a transaction type
 
@@ -35,7 +35,7 @@ Within a database transaction, use `subtransaction()` to isolate work you may ne
 | Pass a transaction handle to a helper without starting a database transaction | [`connection->direct()`](#direct-transactions) | Sends no transaction control SQL. |
 | Commit several statements together | [`connection->transaction()`](#creating-transactions) | Run the statements through the returned handle and commit explicitly. |
 | Choose isolation or read-only access | [`connection->transaction(...)`](Connection.md#creating-a-database-transaction) | The settings apply to this database transaction. |
-| Preserve earlier work if a statement fails | [`tr->subtransaction()`](#child-transactions) | Creates a savepoint inside a database transaction. Create it before the statement. |
+| Preserve earlier work if a statement fails | [`tr->subtransaction()`](#child-transactions) | Create the [savepoint](#using-savepoints) inside a database transaction before the statement. |
 | Start a database transaction from a direct handle | [`direct->subtransaction()`](#child-transactions) | Starts a top-level database transaction. |
 | Replay work after an eligible serialization failure or deadlock | [`retry_transaction()`](#retrying-transactions) | The whole operation must be safe to repeat. |
 | Manage transaction boundaries yourself | [Manual transaction SQL](#manual-transaction-handling) | You must keep server state consistent with taoPQ's handles. |
@@ -422,6 +422,127 @@ In the second case, even successful query completion closes the connection becau
 The same last-owner rule applies during nonblocking stream, transaction, prepared statement and COPY cleanup, including during exception unwinding.
 Even a successful [`pipeline->finish()`](Pipeline.md#finishing-a-pipeline) can release the last owner of an open database transaction and close the connection.
 A pipeline created with `connection->pipeline()` has a direct parent that needs no rollback.
+
+## Using savepoints
+
+Use a savepoint when several changes belong together but earlier work should survive if this group fails.
+[Create the child](#child-transactions) **before** the first statement you may need to undo. Once PostgreSQL has aborted the transaction, it is too late to create a savepoint.
+Start from a database transaction. A child of a [direct handle](#direct-transactions) starts a top-level transaction instead.
+
+| What should happen? | Approach |
+|---|---|
+| Ignore a specific duplicate | Consider [`INSERT ... ON CONFLICT`](Getting-Started.md#ignoring-a-duplicate). |
+| Change a row only if a condition holds | Use a [conditional `UPDATE` or `DELETE`](#when-one-statement-is-enough). |
+| Recover from one expected statement error | Run the statement through a savepoint. |
+| Undo several related statements together | Run them through the same savepoint. |
+| Discard all work | Finish any active child, then [roll back the parent transaction](#aborting-a-transaction). |
+| Repeat the whole operation after an eligible conflict | Check [replay safety](#retrying-transactions). |
+
+### What survives rollback
+
+Suppose an account can exist without a public profile. Creating the profile and reserving its username must succeed together.
+
+```text
+Start transaction
+    ├── Insert account
+    ├── Create savepoint
+    │       ├── Insert profile
+    │       ├── Reserve username → already taken
+    │       └── Roll back savepoint
+    ├── Insert account preferences
+    └── Commit transaction
+```
+
+The account and preferences survive. Rolling back the savepoint undoes the successful profile insert as well.
+After a successful [release](#releasing-a-savepoint), the parent can still roll back the entire transaction.
+
+Rollback cannot undo changes committed on another connection, sequence increments, changes to C++ variables or external effects such as files and messages.
+It cannot retract rows already delivered to the application. Treat [streamed results](#streaming-query-results) and [COPY output](Bulk-Transfer.md#data-modifying-copy-readers) from writes as provisional until commit.
+
+### Recovering from an expected conflict
+
+Here `parent` is the current database transaction and the account already exists.
+Assume `profiles(account_id)` and `usernames(name, account_id)` with an immediate unique constraint named `usernames_name_key` on `usernames.name`.
+Include `<memory>` for `std::shared_ptr`.
+
+```c++
+bool create_profile(
+   const std::shared_ptr< tao::pq::transaction >& parent,
+   const int account_id,
+   const std::string& name )
+{
+   const auto child = parent->subtransaction();
+   try {
+      child->execute(
+         "INSERT INTO profiles (account_id) VALUES ($1)", account_id );
+      child->execute(
+         "INSERT INTO usernames (name, account_id) VALUES ($1, $2)",
+         name, account_id );
+   }
+   catch( const tao::pq::unique_violation& e ) {
+      if( ( e.diagnostics.table_name != "usernames" ) ||
+          ( e.diagnostics.constraint_name != "usernames_name_key" ) ) {
+         throw;
+      }
+      child->rollback();
+      return false;
+   }
+
+   child->commit();
+   return true;
+}
+```
+
+The caller can continue through `parent` after either return value. `false` means the name was taken and rollback succeeded. `true` means both inserts are pending in the parent.
+Check [structured diagnostics](Error-Handling.md#structured-diagnostics) so an unrelated uniqueness violation propagates, including when the server omits the identifying fields.
+
+Keep savepoint creation and release outside the statement handler. Catch only errors you know how to recover from.
+Let rollback and release failures propagate. Attempting to roll back an already finished child can hide the original error.
+
+### Savepoint recovery decisions
+
+Assume you retained the parent and the connection remains open unless the operation closes it.
+
+| Situation | Child state | How to continue |
+|---|---|---|
+| Savepoint created or statement succeeded | Current | Continue through the child, then release or roll it back. |
+| PostgreSQL rejected a statement | Aborted | Roll back the child before resuming the parent. |
+| Local parameter conversion failed before submission | Normally unchanged | Correct the input or finish the child. |
+| Result conversion failed after execution | The statement may already have changed data. | Check [transaction state](Session.md#checking-status) and decide whether to undo the changes. |
+| Child release or rollback succeeded | Finished | Resume the parent. |
+| Attempt to commit an aborted child | Still current | Roll back the child. No release was sent. |
+| Release failed after submission | Finished | The connection closes. Discard it. |
+| Rollback failed after it began | Finished | The connection closes, even if only the final release failed. |
+| Unfinished child created with `subtransaction_start()` lost its last owner | Destroyed | The connection closes. The parent cannot continue. |
+
+See [start failures](#start-failures), [checks before commit](#before-submission) and [rollback failures](#draining-and-failure) for local rejections, deadline expiry and protocol errors.
+
+**Roll back explicitly when you intend to continue.** `child->rollback()` waits for recovery and reports errors.
+[Automatic rollback](#automatic-rollback) of a synchronous child can help during exception unwinding, but its destructor suppresses cleanup errors.
+A successful rollback normally requires both `ROLLBACK TO SAVEPOINT` and `RELEASE SAVEPOINT`. Consider the [cost of per-row recovery](Bulk-Transfer.md#choosing-a-bulk-transfer-strategy) before creating a savepoint for every row.
+
+> [!IMPORTANT]
+> Explicit or automatic savepoint rollback can restore a healthy parent before a serialization failure or deadlock reaches [`retry_transaction()`](#failure-and-replay-rules). In that case the helper propagates the error without replay.
+
+### Nonblocking savepoint recovery
+
+Keep both parent and child alive. Handle failures from each start method and from [polling the attempt](#driving-an-attempt).
+
+```text
+parent->subtransaction_start() → Poll until the child is available
+    ↓
+Run statements through the child
+    ├── Success            → child->commit_start()
+    └── Expected SQL error → child->rollback_start()
+    ↓
+Poll the finish attempt to completion
+    ↓
+Resume the parent after successful cleanup
+```
+
+Before starting recovery, finish any active [stream](#stopping-a-stream-early), [pipeline](Pipeline.md#recovering-from-failures) or [COPY transfer](Nonblocking-COPY.md#stopping-a-transfer).
+Allow [time for cleanup](Event-Loop.md#execution-and-cleanup-deadlines), including both rollback commands. [Abandoning a pending attempt](#abandoning-an-attempt) closes the connection.
+If recovery fails, follow the [savepoint recovery decisions](#savepoint-recovery-decisions) before issuing another command.
 
 ## Statement Execution
 

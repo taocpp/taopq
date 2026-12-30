@@ -130,7 +130,7 @@ catch( const tao::pq::unique_violation& e ) {
 tr->commit();
 ```
 
-On the expected error, `rollback()` restores the parent transaction. The tutorial prints PostgreSQL's message so you can see which key conflicted.
+On the expected error, `rollback()` restores the parent transaction. See [what survives a savepoint rollback](Transaction.md#what-survives-rollback) when the child runs several statements. The tutorial prints PostgreSQL's message so you can see which key conflicted.
 In this example, the detail can include `(name)=(Ada)`.
 `commit()` makes the first two inserts visible in this session's temporary table.
 For an unexpected error, consult the [outcome table](Transaction.md#top-level-commit-outcomes) before retrying any write.

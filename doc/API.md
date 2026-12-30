@@ -109,7 +109,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Run SQL | [`execute`](Transaction.md#statement-execution) · [`execute_start`](Event-Loop.md#running-one-statement) · [`stream_start`](Event-Loop.md#streaming-a-query) |
 | [Share a transaction or pipeline](Transaction.md#ownership-and-lifetimes) | [`shared_from_this`, `weak_from_this`](Transaction.md#shared-ownership) |
 | Access the session | [`connection`](Transaction.md#accessing-the-connection) |
-| Create a subtransaction or savepoint | [`subtransaction`](Transaction.md#creating-a-child-transaction) |
+| Create a subtransaction or [use a savepoint](Transaction.md#using-savepoints) | [`subtransaction`](Transaction.md#creating-a-child-transaction) |
 | Finish work | [`commit`](Transaction.md#committing-a-transaction) · [`rollback`](Transaction.md#aborting-a-transaction) · [destruction](Transaction.md#transaction-destruction) |
 
 ### Retrying transactions

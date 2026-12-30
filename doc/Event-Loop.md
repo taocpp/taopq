@@ -192,7 +192,7 @@ For a [stream](Transaction.md#streaming-query-results) or [pipeline](Pipeline.md
 On a [transport failure](#manual-socket-operations), remove registrations and release the failed connection.
 For a pipeline on an open connection, [drain outstanding responses](Pipeline.md#draining-a-pipeline) and leave pipeline mode before starting rollback.
 If a server error aborts an explicit transaction, call [`tr->rollback_start()`](Transaction.md#nonblocking-control) and [poll the attempt](#polling-an-attempt) to completion before reusing the connection.
-For an error inside a savepoint, drive `child->rollback_start()` to completion before continuing through the parent. See [transaction recovery](Error-Handling.md#recovering-a-transaction-or-savepoint).
+For an error inside a savepoint, [drive `child->rollback_start()` to completion](Transaction.md#nonblocking-savepoint-recovery) before continuing through the parent.
 
 ## Managing sockets and lifetimes
 

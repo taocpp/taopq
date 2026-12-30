@@ -458,7 +458,7 @@ For [nonblocking control](Transaction.md#nonblocking-control), call `rollback_st
 
 **If you see `in_failed_sql_transaction` (`25P02`), look for the first error.**
 PostgreSQL rejected a later command because the transaction was already aborted. Preserve the original [SQL diagnostics](#structured-diagnostics).
-See the [rollback and savepoint examples](#recovery-examples).
+See the [savepoint recovery table](Transaction.md#savepoint-recovery-decisions) and [rollback examples](#recovery-examples).
 
 ### Recovering nonblocking operations
 
@@ -538,7 +538,7 @@ catch( const tao::pq::division_by_zero& ) {
 connection->execute( "SELECT 1" );
 ```
 
-**Keep the parent transaction.** Create the savepoint before the statement that can fail. The parent becomes current again after the child ends.
+**Keep the parent transaction.** This statement deliberately fails. Roll back the child before resuming the parent.
 
 ```c++
 const auto parent = connection->transaction();
@@ -546,7 +546,6 @@ const auto child = parent->subtransaction();
 
 try {
    child->execute( "SELECT 1 / 0" );
-   child->commit();
 }
 catch( const tao::pq::division_by_zero& ) {
    child->rollback();
@@ -555,6 +554,8 @@ catch( const tao::pq::division_by_zero& ) {
 parent->execute( "SELECT 1" );
 parent->commit();
 ```
+
+When the statement can succeed, [release the savepoint outside the statement handler](Transaction.md#recovering-from-an-expected-conflict) so release failures propagate separately.
 
 **Handle a rejected commit.** A deferred constraint lets the insert succeed before PostgreSQL rejects the transaction.
 
