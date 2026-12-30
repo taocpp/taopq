@@ -75,7 +75,7 @@ Keep connection strings out of build files and command lines.
 For examples that require another framework, use a standalone project in
 `integration/<name>/` instead. Give each integration its own CMake project
 and sources, including any wait helpers. The [Boost.Asio](../integration/boost_asio/CMakeLists.txt),
-[libuv](../integration/libuv/CMakeLists.txt) and [Qt](../integration/qt/CMakeLists.txt)
+[GLib](../integration/glib/CMakeLists.txt), [libuv](../integration/libuv/CMakeLists.txt) and [Qt](../integration/qt/CMakeLists.txt)
 directories can each be copied and built on their own. Find only the
 installed taoPQ package and the dependencies needed by that integration.
 Keep framework dependencies out of the parent build, presets and exported
@@ -104,7 +104,7 @@ mode under `build/<source-dir>` against the installation in
 - Use `database` for all examples and the Qt reuse test. This mode runs
   the executable through the [guarded launcher](../test/run_example.cmake).
 - Use `standalone` only for tests that need no database, such as the
-  Boost.Asio and libuv socket tests.
+  Boost.Asio, GLib and libuv socket tests.
 
 The execution timeout defaults to 30 seconds. Allow `45s` for Qt reuse.
 
@@ -129,14 +129,15 @@ verify, put a focused test in `test/framework/<name>/`. Build the example's
 actual sources with a separate test driver. Keep the example independently
 buildable.
 
-The [Boost.Asio](../test/framework/boost_asio/wait.cpp) and
+The [Boost.Asio](../test/framework/boost_asio/wait.cpp),
+[GLib](../test/framework/glib/wait.cpp) and
 [libuv](../test/framework/libuv/wait.cpp) tests use POSIX socket pairs.
 Run them directly without PostgreSQL. From the checkout root, use the
 installation prefix and dependencies for the
 [framework examples](../doc/Integrations.md#build-and-run).
 
 ```sh
-for name in boost_asio libuv; do
+for name in boost_asio glib libuv; do
   dir="build/framework-$name"
   cmake -S "test/framework/$name" -B "$dir" \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$HOME/.local"
@@ -150,6 +151,14 @@ when only writing is possible, then leave a byte unread across successive
 read waits to check rearming. Verify the borrowed socket still works after
 cleanup. The Asio test also checks peer hangup. The libuv test requires
 the loop to close cleanly after both readiness and expiry.
+
+For GLib, use a private `GMainContext` and the example's custom source.
+Switch to a different descriptor while the old one remains readable.
+Verify that only the new one triggers dispatch and that the destroy
+notifier runs on completion, timeout and explicit source destruction.
+A context iteration can wake without dispatching a source. Wait for
+completion when testing the deadline. Run with `G_DEBUG=fatal-warnings`
+to catch invalid source operations.
 
 The [Qt reuse test](../test/framework/qt/reuse.cpp) restarts one `Query`
 directly from both completion slots. Queued delivery would hide a reset

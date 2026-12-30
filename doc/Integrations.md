@@ -2,21 +2,23 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
-Choose the example that matches your application's event loop. All three connect to PostgreSQL, bind `19` and `23` to `SELECT $1::integer + $2` and print `42`.
+Choose the example that matches your application's event loop. All four connect to PostgreSQL, bind `19` and `23` to `SELECT $1::integer + $2` and print `42`.
 Each uses a single ten-second deadline for connection setup and the query.
 Both `connect_start()` and [`execute_start()`](Event-Loop.md#running-one-statement) return an attempt. Poll it immediately, then wait on its current socket interest whenever it needs I/O.
 
-| Concern | [Boost.Asio](#boostasio) | [libuv](#libuv) | [Qt](#qt) |
+| Framework | Programming model | Event loop | Socket readiness | Deadline |
+|---|---|---|---|---|
+| [Boost.Asio](#boostasio) | Coroutines | `io_context` | `stream_descriptor` | `steady_timer` |
+| [GLib](#glib) | Custom event source | `GMainLoop` | Unix descriptor on a `GSource` | Same source's ready time |
+| [libuv](#libuv) | C callbacks | `uv_loop_t` | `uv_poll_t` | `uv_timer_t` |
+| [Qt](#qt) | Signals and slots | `QCoreApplication` | `QSocketNotifier` | `QTimer` and `QDeadlineTimer` |
+
+| Start reading | Operation state | Completion and errors | Cleanup |
 |---|---|---|---|
-| Programming model | Coroutines | C callbacks | Signals and slots |
-| Event loop | `io_context` | `uv_loop_t` | `QCoreApplication` |
-| Socket readiness | `stream_descriptor` | `uv_poll_t` | `QSocketNotifier` |
-| Deadline | `steady_timer` | `uv_timer_t` | `QTimer` and `QDeadlineTimer` |
-| Operation state | Coroutine frame | `request` | `Query` object |
-| Completion | Future | Callback updates the request | `finished` or `failed` signal |
-| Error propagation | `future::get()` rethrows | `run()` rethrows after cleanup | `failed()` carries the message |
-| Cleanup | Scope guard releases the descriptor on coroutine exit | Stop polling, then drain close callbacks | Disable notifiers and reset before signaling |
-| Start reading | [`query()`](../integration/boost_asio/main.cpp) | [`advance()`](../integration/libuv/main.cpp) | [`Query::advance()`](../integration/qt/query.cpp) |
+| [Boost.Asio `query()`](../integration/boost_asio/main.cpp) | Coroutine frame | `future::get()` returns or rethrows | Scope guard releases the descriptor |
+| [GLib `request::advance()`](../integration/glib/main.cpp) | Source callback data | Read the answer or rethrow after the loop returns | Source removal releases the request |
+| [libuv `request::advance()`](../integration/libuv/main.cpp) | `request` object | `run()` returns or rethrows after cleanup | Stop polling, then drain close callbacks |
+| [Qt `Query::advance()`](../integration/qt/query.cpp) | `Query` object | `finished` or `failed` signal | Disable notifiers and reset before signaling |
 
 ## Build and run
 
@@ -46,6 +48,29 @@ The local `complete()` coroutine drives both attempts with the same wait loop. I
 The [wait helpers](../integration/boost_asio/wait.hpp) register each requested direction and start a timer for the remaining time.
 Asio's `wait_for_one()` cancels the other waits on the first completion. The coroutine checks that completion for errors and checks the deadline even on socket readiness.
 A scope guard calls `release()` on every exit so the Asio descriptor cannot close libpq's socket.
+
+## GLib
+
+The [GLib project](../integration/glib/CMakeLists.txt) requires Unix, GLib 2.36 or newer and pkg-config. It runs without GTK or a display server.
+
+```sh
+cmake -S integration/glib -B build/glib \
+  -DCMAKE_PREFIX_PATH="$HOME/.local"
+cmake --build build/glib
+cmake -DEXAMPLE="$PWD/build/glib/glib_example" -P test/run_example.cmake
+```
+
+[One custom source](../integration/glib/wait.hpp) handles both socket readiness and the deadline.
+An initial [ready time](https://docs.gtk.org/glib/method.Source.set_ready_time.html) of zero dispatches the first poll immediately.
+When an attempt needs I/O, `watch()` registers the [borrowed descriptor](https://docs.gtk.org/glib/method.Source.add_unix_fd.html) and sets the ready time to the original monotonic deadline.
+On each dispatch, `resume()` removes the old watch and checks the deadline before polling again.
+
+In [main.cpp](../integration/glib/main.cpp), the source owns a C++ `request` through its callback data.
+Returning `G_SOURCE_REMOVE` releases that state through the destroy notifier.
+The caller owns the `outcome` so it can read the answer or rethrow the saved exception after the loop returns.
+
+In an existing application, attach the source to the application's `GMainContext` and deliver completion there instead of quitting the loop.
+Keep any borrowed application state alive until the source is removed. To abandon a pending request, destroy the source on the loop thread before releasing that state.
 
 ## libuv
 
@@ -96,7 +121,7 @@ An immediate startup error can emit `failed()` before `start()` returns, so avoi
 
 ## Handling failures
 
-All three programs report errors on standard error and exit unsuccessfully.
+All four programs report errors on standard error and exit unsuccessfully.
 For a PostgreSQL error, they include the [SQLSTATE](Error-Handling.md#sqlstate) when available.
 If you keep a connection for reuse, a complete SQL error response leaves the protocol synchronized. Roll back a failed transaction or savepoint before continuing.
 A [transport failure](Error-Handling.md#transport-failures) closes the connection.

@@ -28,7 +28,7 @@
 | Transfer 100,000 rows. See `write_rows()` and `read_rows()` | [nonblocking_copy](../example/nonblocking_copy/main.cpp) | [COPY](../doc/Nonblocking-COPY.md) |
 | Stream a query and read COPY rows concurrently. Start with `run()` | [multiplexed](../example/multiplexed/main.cpp) | [Concurrency](../doc/Event-Loop.md#multiple-concurrent-operations) |
 
-For an existing event loop, compare the standalone [Boost.Asio](../doc/Integrations.md#boostasio), [libuv](../doc/Integrations.md#libuv) and [Qt](../doc/Integrations.md#qt) projects.
+For an existing event loop, compare the standalone [Boost.Asio](../doc/Integrations.md#boostasio), [GLib](../doc/Integrations.md#glib), [libuv](../doc/Integrations.md#libuv) and [Qt](../doc/Integrations.md#qt) projects.
 
 ## Build and run
 

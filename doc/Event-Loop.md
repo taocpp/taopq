@@ -20,7 +20,7 @@ Keep the returned handle alive until the operation finishes.
 4. Remove or disable the registration before polling again. Retrieve a fresh interest after every incomplete step. Both the descriptor and the flags can change. [Recheck readiness](#readiness-and-event-triggering) even when neither changes.
 
 For example, call `tao::pq::connection::connect_start( info )` once and keep the attempt in your operation state.
-See how [Boost.Asio, libuv and Qt](Integrations.md) drive the same query.
+See how [Boost.Asio, GLib, libuv and Qt](Integrations.md) drive the same query.
 Use a [one-shot callback](#one-shot-adapter) to repeat these steps, or see the [example helper](#waiting-in-the-examples) for a loop that waits on one socket.
 
 Never close the borrowed socket yourself. Remove registrations before [abandoning an attempt](#attempt-lifetime).
