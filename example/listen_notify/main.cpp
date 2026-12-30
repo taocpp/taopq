@@ -3,7 +3,6 @@
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
 #include "../attempt.hpp"
-#include "../connection_info.hpp"
 
 #include <cstdlib>
 #include <exception>
@@ -18,7 +17,8 @@
 auto main() -> int
 {
    try {
-      const auto info = connection_info();
+      const auto* database = std::getenv( "TAOPQ_TEST_DATABASE" );
+      const auto* info = database ? database : "";
       bool ready = false;
       const auto listener = tao::pq::connection::create( info );
       const auto sender = tao::pq::connection::create( info );

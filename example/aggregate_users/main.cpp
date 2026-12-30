@@ -1,5 +1,3 @@
-#include "../connection_info.hpp"
-
 #include <cstdlib>
 #include <exception>
 #include <iostream>
@@ -20,8 +18,8 @@ inline constexpr bool tao::pq::is_aggregate< user > = true;
 auto main() -> int
 {
    try {
-      const auto conn = tao::pq::connection::create(
-         connection_info() );
+      const auto* database = std::getenv( "TAOPQ_TEST_DATABASE" );
+      const auto conn = tao::pq::connection::create( database ? database : "" );
 
       conn->execute(
          "CREATE TEMP TABLE users (name text PRIMARY KEY, "

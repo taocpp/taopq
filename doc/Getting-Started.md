@@ -2,35 +2,46 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
-Build the [tutorial program](../example/tutorial/main.cpp) from a taoPQ checkout without installing the library. You will insert two readers, recover from a duplicate name and read the saved rows.
-For your own application, start with [a standalone first query](Installation.md#run-a-first-query).
+Start with a standalone query, then [run the tutorial](#build-and-run) from a checkout without installing taoPQ.
+The tutorial inserts two readers, recovers from a duplicate name and reads the saved rows.
 
 [Build and run](#build-and-run) · [Write rows](#insert-two-rows-together) · [Recover](#recover-from-an-expected-error) · [Read rows](#read-the-rows)
 
 ## Bind a value
 
-The first query prints `Hello, Ada`. The tutorial’s [`connection_info()` helper](../example/connection_info.hpp) reads `TAOPQ_TEST_DATABASE`.
-In your own code, pass a [libpq connection string](Connection.md#connection-strings) or [structured parameters](Connection.md#structured-connection-parameters) directly to `create()`.
+This complete program prints `Hello, Ada`. Use your database name in place of `taopq_demo`.
+See [Installation](Installation.md#run-a-first-query) to build it in your own project.
 
-<!-- source: example/tutorial/main.cpp -->
+<!-- source: doc/Installation.md -->
 ```c++
-const auto connection = tao::pq::connection::create(
-   connection_info() );
+#include <iostream>
+#include <string>
 
-const auto result = connection->execute(
-   "SELECT 'Hello, ' || $1", "Ada" );
-std::cout << result.as< std::string >() << '\n';
+#include <tao/pq.hpp>
+
+auto main() -> int
+{
+   const auto connection = tao::pq::connection::create(
+      "dbname=taopq_demo" );
+
+   const auto result = connection->execute(
+      "SELECT 'Hello, ' || $1", "Ada" );
+
+   std::cout << result.as< std::string >() << '\n';
+}
 ```
 
-`create()` opens a connection and returns a shared owner. `execute()` waits for a result.
-PostgreSQL receives the SQL and the value for [`$1`](Statement.md#positional-parameters) separately.
-`as<std::string>()` requires one row and one column. The returned string owns its contents and can outlive the result.
+- `create()` opens a connection and returns a shared owner. Pass `""` to use [libpq defaults and environment variables](Connection.md#creating-a-connection).
+- `execute()` sends the SQL and the value for [`$1`](Statement.md#positional-parameters) separately and waits for a result.
+- `as<std::string>()` requires one row and one column. The returned string can outlive the result.
 
 You can replace `"Ada"` with a variable, even if the name contains an apostrophe.
 Bind values as arguments. Formatting user input into SQL can cause SQL injection.
 Use [identifier quoting](Connection.md#quoting-identifiers) for dynamic table or column names.
 
 ## Build and run
+
+The [tutorial program](../example/tutorial/main.cpp) starts with the same query. It reads its connection string from `TAOPQ_TEST_DATABASE` and catches exceptions that would terminate the minimal program.
 
 Check the [build requirements](Requirements.md#at-a-glance).
 Use a dedicated database where your role can create temporary tables. The tutorial leaves no permanent tables.

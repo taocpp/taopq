@@ -46,13 +46,16 @@ duplicate-key error and recovers.
 
 ## Use the code in your application
 
-The [connection helper](../example/connection_info.hpp) reads `TAOPQ_TEST_DATABASE`.
-When you run a program directly without that variable, it uses libpq defaults.
+The examples use only public APIs. When run directly, they read a
+connection string or URI from `TAOPQ_TEST_DATABASE`. If it is unset or empty,
+libpq uses its defaults. CTest requires a dedicated database.
 In your own code, pass your [connection settings](../doc/Connection.md#creating-a-connection)
 directly to taoPQ.
 
-The [socket waits](../example/attempt.hpp) and [multi-socket poller](../example/multiplexed/poll.hpp)
-belong to the examples. When adapting them to your event loop, preserve the
+For the tutorial and synchronous queries, copy just `main.cpp`.
+For `listen_notify`, `event_loop`, `nonblocking_copy` and `multiplexed`,
+copy the example directory and keep [`attempt.hpp`](../example/attempt.hpp) in its parent directory.
+When adapting the socket waits or [multi-socket poller](../example/multiplexed/poll.hpp) to your event loop, preserve the
 [readiness checks](../doc/Event-Loop.md#readiness-and-event-triggering)
 and choose [deadlines](../doc/Event-Loop.md#notifications-and-deadlines) for your application.
 

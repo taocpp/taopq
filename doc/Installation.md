@@ -78,11 +78,11 @@ You can also [request a specific version](#requesting-a-specific-cmake-package-v
 
 Save this program as `main.cpp` in the same directory as the
 [application's `CMakeLists.txt`](#using-the-installed-package).
-An empty connection string uses [libpq defaults and environment variables](Connection.md#creating-a-connection).
+Use an existing database in place of `taopq_demo`, or create one locally with
+`createdb taopq_demo` if you have permission. Pass `""` to use
+[libpq defaults and environment variables](Connection.md#creating-a-connection).
 
 ```c++
-#include <cstdlib>
-#include <exception>
 #include <iostream>
 #include <string>
 
@@ -90,20 +90,17 @@ An empty connection string uses [libpq defaults and environment variables](Conne
 
 auto main() -> int
 {
-   try {
-      const auto connection = tao::pq::connection::create( "" );
+   const auto connection = tao::pq::connection::create(
+      "dbname=taopq_demo" );
 
-      const auto result = connection->execute(
-         "SELECT 'Hello, ' || $1", "Ada" );
-      std::cout << result.as< std::string >() << '\n';
-      return EXIT_SUCCESS;
-   }
-   catch( const std::exception& e ) {
-      std::cerr << e.what() << '\n';
-      return EXIT_FAILURE;
-   }
+   const auto result = connection->execute(
+      "SELECT 'Hello, ' || $1", "Ada" );
+
+   std::cout << result.as< std::string >() << '\n';
 }
 ```
+
+This minimal program leaves exceptions uncaught. The [tutorial](../example/tutorial/main.cpp) shows how to report failures.
 
 From the application directory, build the example. If you installed taoPQ
 elsewhere, replace `$HOME/.local` with your installation prefix.
@@ -115,20 +112,15 @@ cmake --build build --config Release
 
 ### Run the application
 
-Replace `taopq_demo` with the name of an existing database. If you have a
-local server and permission to create databases, you can create one with
-`createdb taopq_demo`.
-
 In a POSIX shell with a single-configuration generator, run
 
 ```sh
-PGDATABASE=taopq_demo ./build/example
+./build/example
 ```
 
 In PowerShell with Visual Studio, run
 
 ```powershell
-$env:PGDATABASE = 'taopq_demo'
 .\build\Release\example.exe
 ```
 
@@ -188,12 +180,12 @@ With GCC on macOS, add [`-fvisibility-inlines-hidden`](#gcc-on-macos) when
 compiling both taoPQ and your application. pkg-config omits this flag.
 
 In a POSIX shell with GCC or Clang, compile [`main.cpp`](#run-a-first-query)
-and run it against [your database](#run-the-application).
+and [run the application](#run-the-application).
 
 ```sh
 c++ -std=c++23 main.cpp -o example \
    $(pkg-config --cflags --libs taopq)
-PGDATABASE=taopq_demo ./example
+./example
 ```
 
 Expect `Hello, Ada`. For static linking, use

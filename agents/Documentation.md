@@ -65,6 +65,10 @@
   checkout and for using the library in their own application. Put prerequisites
   before the commands and expected output immediately after them. Explain
   intentional errors and how to recognize success.
+- Open with a short, complete program that readers can copy into `main.cpp`.
+  Include the headers, a concrete connection string without credentials,
+  a bound value and the expected output. Explain what to change locally.
+  If the program leaves exceptions uncaught, say so and link to error handling.
 - Build the tutorial around one example. Keep code close to its explanation
   and introduce example-specific helpers before using them. Move optional
   variations after the main walkthrough when they interrupt the sequence.
@@ -163,6 +167,10 @@ reading the whole page.
 
 ## Examples
 
+- Make runnable examples self-contained. Use public APIs and keep test
+  infrastructure out of the source. Keep introductory programs in one file.
+  Identify any additional files needed for more complex examples.
+  Enforce the dedicated test database in the test launcher.
 - Give each program a clear learning objective. Keep the relevant taoPQ
   operations easy to find. Move supporting code and test-specific checks
   out of the main flow where practical.

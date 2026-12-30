@@ -5,10 +5,15 @@ foreach(name IN ITEMS
   add_executable(taopq_example_${name} ${name}/main.cpp)
   target_link_libraries(taopq_example_${name} PRIVATE taocpp::taopq)
   taopq_set_warnings(taopq_example_${name})
+  if(MSVC)
+    # The examples read the environment before starting any work.
+    target_compile_definitions(taopq_example_${name} PRIVATE _CRT_SECURE_NO_WARNINGS)
+  endif()
 
   if(BUILD_TESTING AND TAOPQ_BUILD_INTEGRATION_TESTS)
-    add_test(NAME ${name} COMMAND taopq_example_${name})
-    set_tests_properties(${name} PROPERTIES LABELS "integration;example" TIMEOUT 180
-      ENVIRONMENT "TAOPQ_REQUIRE_TEST_DATABASE=1")
+    add_test(NAME ${name} COMMAND "${CMAKE_COMMAND}"
+      "-DEXAMPLE=$<TARGET_FILE:taopq_example_${name}>"
+      -P "${PROJECT_SOURCE_DIR}/test/run_example.cmake")
+    set_tests_properties(${name} PROPERTIES LABELS "integration;example" TIMEOUT 180)
   endif()
 endforeach()

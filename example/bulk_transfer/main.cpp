@@ -2,8 +2,6 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
-#include "../connection_info.hpp"
-
 #include <cstddef>
 #include <cstdlib>
 #include <exception>
@@ -16,7 +14,8 @@
 auto main() -> int
 {
    try {
-      const auto connection = tao::pq::connection::create( connection_info() );
+      const auto* database = std::getenv( "TAOPQ_TEST_DATABASE" );
+      const auto connection = tao::pq::connection::create( database ? database : "" );
       const auto tr = connection->transaction();
       tr->execute(
          "CREATE TEMP TABLE users "

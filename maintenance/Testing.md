@@ -65,14 +65,16 @@ ctest --preset dev --parallel "$(nproc)"
 
 Put each complete example in `example/<name>/main.cpp` and add its directory
 name to [example/CMakeLists.txt](../example/CMakeLists.txt) and the [examples index](../example/README.md).
-Use the [shared connection helper](../example/connection_info.hpp) so CTest
-requires a dedicated database and standalone runs honor libpq defaults.
+Read `TAOPQ_TEST_DATABASE` with `std::getenv` and use an empty connection
+string if it is unset. The [CTest launcher](../test/run_example.cmake)
+rejects missing, empty and whitespace-only values before starting the program.
+Keep connection strings out of build files and command lines.
 
 For a contiguous excerpt, place `<!-- source: example/tutorial/main.cpp -->`
 immediately above the `c++` fence, substituting the actual source path.
 Use the same convention for excerpts from regression tests under `test/`.
 
-The README and website share their first query with the standalone program in [Installation](../doc/Installation.md#run-a-first-query). The README marks the excerpt with `<!-- source: doc/Installation.md -->`.
+The README and Getting Started share the complete first program from [Installation](../doc/Installation.md#run-a-first-query). The website uses the README block. Mark both copies with `<!-- source: doc/Installation.md -->`.
 
 Run the [documentation checks](../doc/Development.md#checking-documentation).
 Review the surrounding prose against the overload constraints, defaults,

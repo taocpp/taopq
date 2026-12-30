@@ -3,7 +3,6 @@
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
 #include "../attempt.hpp"
-#include "../connection_info.hpp"
 #include "transaction.hpp"
 
 #include <cstdlib>
@@ -85,7 +84,8 @@ auto main() -> int
 {
    try {
       const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
-      const auto pool = tao::pq::connection_pool::create( connection_info(), { .max_connections = 1 } );
+      const auto* database = std::getenv( "TAOPQ_TEST_DATABASE" );
+      const auto pool = tao::pq::connection_pool::create( database ? database : "", { .max_connections = 1 } );
       const auto connection = checkout_again( *pool, deadline );
 
       check_deadline( deadline );

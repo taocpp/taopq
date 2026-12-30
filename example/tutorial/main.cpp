@@ -1,5 +1,3 @@
-#include "../connection_info.hpp"
-
 #include <cstdlib>
 #include <exception>
 #include <iostream>
@@ -12,8 +10,8 @@
 auto main() -> int
 {
    try {
-      const auto connection = tao::pq::connection::create(
-         connection_info() );
+      const auto* database = std::getenv( "TAOPQ_TEST_DATABASE" );
+      const auto connection = tao::pq::connection::create( database ? database : "" );
 
       const auto result = connection->execute(
          "SELECT 'Hello, ' || $1", "Ada" );

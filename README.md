@@ -14,23 +14,34 @@ The website covers the development branch. For the version in this checkout, see
 
 ## Your first query
 
-An empty connection string uses libpq defaults and environment variables.
-This query [binds](doc/Statement.md#positional-parameters) `"Ada"` to `$1` and prints `Hello, Ada`.
+Replace `taopq_demo` with your database name or pass `""` to use libpq defaults.
+This program [binds](doc/Statement.md#positional-parameters) `"Ada"` to `$1` and prints `Hello, Ada`.
 
 <!-- source: doc/Installation.md -->
 ```c++
-const auto connection = tao::pq::connection::create( "" );
+#include <iostream>
+#include <string>
 
-const auto result = connection->execute(
-   "SELECT 'Hello, ' || $1", "Ada" );
-std::cout << result.as< std::string >() << '\n';
+#include <tao/pq.hpp>
+
+auto main() -> int
+{
+   const auto connection = tao::pq::connection::create(
+      "dbname=taopq_demo" );
+
+   const auto result = connection->execute(
+      "SELECT 'Hello, ' || $1", "Ada" );
+
+   std::cout << result.as< std::string >() << '\n';
+}
 ```
 
-[Run the complete program in your own project](doc/Installation.md#run-a-first-query) or [try the tutorial from a checkout](doc/Getting-Started.md#build-and-run) without installing taoPQ.
+[Build this program](doc/Installation.md#run-a-first-query) or [run the tutorial from a checkout](doc/Getting-Started.md#build-and-run).
+The tutorial catches and reports exceptions that would terminate this minimal program.
 
 ## Work with your own types
 
-Register a struct once at namespace scope to use it for both parameters and results.
+Add `#include <optional>` and place this registration before `main()` to use `reader` for both parameters and results.
 
 <!-- source: example/aggregate_readers/main.cpp -->
 ```c++
@@ -44,7 +55,7 @@ template<>
 inline constexpr bool tao::pq::is_aggregate< reader > = true;
 ```
 
-Reuse the connection above. You need permission to create temporary tables.
+Add the following code inside `main()`, after the greeting. You need permission to create temporary tables.
 `INSERT ... RETURNING` inserts both readers and returns their rows in one statement.
 
 <!-- source: example/aggregate_readers/main.cpp -->

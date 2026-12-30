@@ -7,7 +7,6 @@
 // B rolls back to release the lock. Waiting for A alone would stall all three.
 
 #include "../attempt.hpp"
-#include "../connection_info.hpp"
 #include "query.hpp"
 
 #include <array>
@@ -27,7 +26,8 @@ namespace
 
    auto connect_three( const pg_usec_time_t deadline )
    {
-      const auto info = connection_info();
+      const auto* database = std::getenv( "TAOPQ_TEST_DATABASE" );
+      const auto* info = database ? database : "";
       const auto start = [ & ] {
          check_deadline( deadline );
          return connection::connect_start( info );

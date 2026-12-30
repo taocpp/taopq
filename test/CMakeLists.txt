@@ -41,6 +41,15 @@ if(NOT CMAKE_CROSSCOMPILING)
   set_tests_properties(pg_config PROPERTIES LABELS unit)
 endif()
 
+# Exercise the launcher without a database or an example executable.
+foreach(case IN ITEMS missing blank)
+  add_test(NAME example_database_${case} COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/run_example.cmake")
+  set_tests_properties(example_database_${case} PROPERTIES LABELS unit
+    PASS_REGULAR_EXPRESSION "Set TAOPQ_TEST_DATABASE")
+endforeach()
+set_tests_properties(example_database_missing PROPERTIES ENVIRONMENT_MODIFICATION "TAOPQ_TEST_DATABASE=unset:")
+set_tests_properties(example_database_blank PROPERTIES ENVIRONMENT "TAOPQ_TEST_DATABASE= \t ")
+
 taopq_add_tests(unit
   binary
   channel_name

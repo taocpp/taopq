@@ -2,8 +2,6 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
-#include "../connection_info.hpp"
-
 #include <cstdlib>
 #include <exception>
 #include <iostream>
@@ -14,8 +12,8 @@
 auto main() -> int
 {
    try {
-      const auto pool = tao::pq::connection_pool::create(
-         connection_info(), { .max_connections = 1 } );
+      const auto* database = std::getenv( "TAOPQ_TEST_DATABASE" );
+      const auto pool = tao::pq::connection_pool::create( database ? database : "", { .max_connections = 1 } );
 
       const auto original = pool->execute( "SHOW TimeZone" ).as< std::string >();
       {

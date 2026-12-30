@@ -151,13 +151,10 @@ The [complete example](../example/aggregate_users/main.cpp) registers one type f
 It uses the `user` registration at the start of this chapter.
 
 Each `user` expands into three parameters in member order.
-The temporary table belongs to this connection. The query returns the same three columns in the same order.
+Start with an open connection named `conn`. The temporary table belongs to this connection. The query returns the same three columns in the same order.
 
 <!-- source: example/aggregate_users/main.cpp -->
 ```c++
-const auto conn = tao::pq::connection::create(
-   connection_info() );
-
 conn->execute(
    "CREATE TEMP TABLE users (name text PRIMARY KEY, "
    "age integer NOT NULL, planet text NOT NULL)" );
