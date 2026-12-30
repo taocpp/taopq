@@ -18,6 +18,7 @@
 | Bind a struct to a prepared statement and iterate over typed rows | [aggregate_users](../example/aggregate_users/main.cpp) | [Typed rows](../doc/Aggregate-Support.md#example) |
 | Write and read typed rows with COPY | [bulk_transfer](../example/bulk_transfer/main.cpp) | [Bulk transfer](../doc/Bulk-Transfer.md#writing-rows) |
 | Process a large query result one chunk at a time | [streaming](../example/streaming/main.cpp) | [Streaming](../doc/Transaction.md#streaming-query-results) · [Choosing a chunk size](../doc/Performance.md#choosing-a-chunk-size) |
+| Bound queued inserts and recover from a duplicate key | [pipeline](../example/pipeline/main.cpp) | [Pipeline scheduling](../doc/Pipeline.md#running-two-groups-at-a-time) |
 | Send a notification and wait for it on a second connection | [listen_notify](../example/listen_notify/main.cpp) | [Notifications](../doc/Notifications.md#receiving-a-notification) |
 
 ## Nonblocking operations
@@ -47,6 +48,14 @@ Look for `Ada - London` and `Grace - unknown` in either order and a passing test
 To run another example, replace `aggregate_readers` in both commands with
 the name in the **Source** column. The tutorial deliberately triggers a
 duplicate-key error and recovers.
+
+### Pipeline recovery
+
+Run `ctest --preset dev -R '^pipeline$' -V` after building
+`taopq_example_pipeline`. The middle group deliberately inserts `4` twice.
+Look for `Duplicate 4 (SQLSTATE 23505)` and `Skipped 5`. The first insert of
+`4` rolls back. The next group succeeds and the final query prints
+`Committed IDs: 1 2 3 6 7 8`.
 
 ### Bounded concurrency
 

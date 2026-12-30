@@ -119,6 +119,7 @@ must leave the command successful and report the failure through
 | Behavior | Tests |
 |---|---|
 | External polling, provisional results and one-shot registration | [`nonblocking`](../test/integration/nonblocking.cpp) |
+| Bounded groups, rollback on duplicate, later commit and reuse after `finish()` | [`pipeline`](../example/pipeline/main.cpp) (example) |
 | Stream modes, skipped commands, interleaved reads and Sync order | [`pipeline_mode`](../test/integration/pipeline_mode.cpp), [`nonblocking`](../test/integration/nonblocking.cpp) |
 | Marker allocation and result ownership after a separator | [`pool_allocation`](../test/integration/pool_allocation.cpp) |
 | Descriptor reuse, hangup and deadline expiry without a server | [`multiplexed_poll`](../test/unit/multiplexed_poll.cpp) (unit) |

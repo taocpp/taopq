@@ -72,6 +72,13 @@ before starting the program. It overrides `TAOPQ_CONNECTION_STRING` with
 the validated value, even when the caller supplied a standalone setting.
 Keep connection strings out of build files and command lines.
 
+Keep the [pipeline example](../example/pipeline/main.cpp) bounded to two
+outstanding groups. Submit the third after reading the first marker and
+before reading the second group. Check the expected duplicate and skipped
+response, consume all markers and verify the committed IDs on the same
+connection after `finish()`. Keep the scheduling excerpt in
+[Pipeline Mode](../doc/Pipeline.md#running-two-groups-at-a-time) in sync.
+
 Use [`attempt.hpp`](../example/attempt.hpp) to complete individual attempts
 and [`poll.hpp`](../example/poll.hpp) to drive several sockets on one thread.
 For [`query_stream`](../doc/Event-Loop.md#streaming-a-query), poll once per

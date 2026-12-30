@@ -290,18 +290,44 @@ Start with **one bounded group at a time**. You still avoid waiting for each com
 | Several bounded groups | Keep a limited number of groups outstanding. Replenish them as you consume markers. |
 | Sliding command window | For continuous work or a long group, replace completed commands up to a fixed limit. Track synchronization points separately. |
 
-Suppose you allow two groups of three commands each. On the success path, with room in the consumer queue, the sequence could look like this.
+### Running two groups at a time
 
-```text
-Action                            Outstanding groups
-Submit    A B C sync   D E F sync          2
-Consume   A B C sync                       1
-Submit    G H I sync                       2
-Consume   D E F sync                       1
+The [pipeline example](../example/pipeline/main.cpp) inserts three groups of IDs into a temporary table with a primary key.
+[Build and run it](../example/README.md#pipeline-recovery) to see which inserts survive a duplicate in the middle group.
+
+`send_group()` sends one parameterized `INSERT` per ID and calls `sync()`.
+`read_group()` reads one response per ID in submission order, then calls `consume_sync()`.
+
+<!-- source: example/pipeline/main.cpp -->
+```c++
+const auto pl = connection->pipeline();
+send_group( *pl, first );
+send_group( *pl, second );
+
+// Keep at most two groups outstanding.
+read_group( *pl, first );
+send_group( *pl, third );
+
+// The third group is already queued when we discover the duplicate.
+read_group( *pl, second );
+read_group( *pl, third );
+pl->finish();
 ```
 
-After submitting F and its marker, consume the first marker before submitting G.
-If the consumer is full, wait longer. If a command fails, [decide how to recover](#recovering-from-failures) before submitting more work.
+Consuming the first marker makes room for the third group. The example prints responses immediately. If your consumer is full, wait for capacity before submitting more.
+
+| Group | IDs | Outcome |
+|---|---|---|
+| `first` | `1, 2, 3` | All three inserts commit. |
+| `second` | `4, 4, 5` | The first insert executes. The duplicate rolls it back and PostgreSQL skips `5`. |
+| `third` | `6, 7, 8` | All three inserts commit in the next implicit transaction. |
+
+`read_group()` catches the expected `unique_violation`, reads the `pipeline_aborted` response for `5` and consumes the marker.
+The third group is already outstanding, so the example reads it too. After `finish()`, an ordinary `SELECT` on the same connection verifies the committed IDs.
+Unexpected errors end the program without attempting reuse.
+
+Blocking retrieval suits these small commands and responses. For large or continuous workloads, [drive both directions in an event loop](#backpressure-in-an-event-loop).
+For bulk insertion, compare a [multi-row `INSERT`](Statement.md#inserting-several-rows) or [COPY](Bulk-Transfer.md).
 
 ### What to limit
 
