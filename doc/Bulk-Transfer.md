@@ -415,11 +415,9 @@ Keep pipeline mode off until the transfer finishes.
 Both constructors accept [SQL text](Statement.md#statement-types) or [prepared identifiers](Statement.md#prepared-statements).
 You can release the statement buffer as soon as the constructor returns, even if the transfer is still in progress.
 Passing a completed transaction or a parent with an active subtransaction throws `std::logic_error` before sending the COPY statement.
-The [ordering diagnostic](Transaction.md#transaction-ordering) tells you whether the handle has finished or another owner has command access.
 
 A direct transaction can start COPY on an idle connection or inside a valid manual transaction. A database transaction or savepoint requires an active, uncommitted database transaction without errors.
 Both constructors reject an invalid transaction or pipeline state with `std::logic_error` and a closed connection with `tao::pq::connection_error`.
-The state diagnostic identifies what prevents COPY from starting, such as pending results or an aborted transaction.
 These checks run before converting statement parameters or sending SQL. Pending results remain available to the caller.
 
 ### COPY and query parameters

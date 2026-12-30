@@ -57,8 +57,6 @@ A direct transaction itself is rejected even if you issued `BEGIN` manually.
 
 The constructor, the static functions and the descriptor operations `read()`, `write()`, `resize()`, `seek()` and `tell()` check the transaction before invoking large object logging callbacks or calling the corresponding libpq function.
 They leave pending results and active transfers untouched when validation fails.
-If a child owns the connection, the [ordering diagnostic](Transaction.md#transaction-ordering) identifies that owner.
-For a current database transaction, the state diagnostic distinguishes pending results, pipeline mode and a missing or aborted database transaction.
 
 | Condition | Exception |
 |---|---|

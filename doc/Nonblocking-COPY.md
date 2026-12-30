@@ -321,11 +321,9 @@ As with other [nonblocking operations](Transaction.md#ownership-and-recovery), k
 If transfer completion releases its last owner, taoPQ closes the connection to avoid a blocking rollback.
 After completion, use the transaction or connection for further work. Polling, reading, writing or finishing again throws `std::logic_error`.
 
-If a call conflicts with a pending step, the diagnostic identifies how to continue. For example, after a pending `try_commit()`, repeat `try_commit()` even if you accidentally called `try_abort()`.
-
 * Invalid transaction order, pipeline mode and parameter conversion errors before submission leave existing work alone.
 * A non-COPY command is consumed before raising an error. A fully consumed SQL error preserves its diagnostics. An explicit transaction may require rollback. The [final command tag and late error rules](Bulk-Transfer.md#checking-the-final-response) apply in both directions.
-* A direction mismatch closes the connection. The diagnostic identifies the expected and received directions. Readers require COPY TO STDOUT and writers require COPY FROM STDIN.
+* A direction mismatch closes the connection.
 * A transport failure or incomplete protocol response closes the connection. A hard deadline can be enforced with `connection::close()`. Check the outcome before repeating a write in autocommit mode.
 * Destroying or overwriting an unfinished handle closes the connection immediately, including during startup. The destructor never waits, sends cancellation, drains rows or attempts an abort. Use explicit draining or abortion to preserve the session.
 

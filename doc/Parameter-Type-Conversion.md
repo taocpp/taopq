@@ -421,7 +421,7 @@ It owns the encoded text, retains no references to the input and preserves the [
 Use it in statements and typed COPY inserts. Its traits borrow the text during conversion. A dynamic parameter list copies the encoded text when binding.
 After moving from an array parameter, assign a new value before using it again.
 
-Do not specialize `parameter_traits` for the return type. Direct execution can bypass a replacement and send the text that `as_array()` already encoded.
+Do not specialize `parameter_traits` for the return type.
 To change how individual elements are encoded, [customize the element type](#custom-data-types).
 
 An empty range produces an empty array. A disengaged optional element produces a NULL element.
@@ -630,9 +630,6 @@ concept parameter_type
 Use `tao::pq::parameter_type<T>` to check a single argument at compile time. In a forwarding function taking `T&&`, use the deduced `T` without removing references or qualifiers.
 The concept accepts a fixed-width argument (`parameter_type_direct<T>`) or a non-volatile [dynamic parameter list](Statement.md#dynamic-parameters) (`parameter_type_dynamic<T>`).
 These concepts check SQL parameter support. [Array elements and typed COPY fields](#array-and-copy-serialization) have separate serialization requirements.
-
-If a diagnostic mentions `valid_parameter_traits`, check the [metadata and column accessors](#taopqparameter_traits-t-) of the specialization.
-If construction fails, check which argument type the constructor receives.
 
 For fixed-width statements and typed COPY inserts, taoPQ forwards each argument to its traits constructor.
 For example, if the constructor accepts only `value&&`, then `parameter_type_direct<value>` holds and `parameter_type_direct<value&>` does not.

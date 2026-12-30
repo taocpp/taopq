@@ -639,7 +639,7 @@ Both metadata members are optional.
 * `static constexpr bool self_contained` declares whether the returned value is independent of the input. It defaults to `false` (borrowed).
 
 Use `tao::pq::result_traits_size<T>` only to query the column count. Applications must not specialize it for any type.
-For a custom row conversion, declare the width in `result_traits<T>::size`. A separate override can cause an enclosing conversion to read the wrong columns.
+For a custom row conversion, declare the width in `result_traits<T>::size`.
 
 The result concepts require the exact member types shown above and constant expressions for their values.
 The same checks apply to [ownership overrides for `from_taopq()`](#ownership-of-custom-conversions).
@@ -677,8 +677,6 @@ If you omit `null()`, reading SQL NULL as `label` throws `conversion_error`.
 
 ### Direct and row conversions
 
-The variable templates `tao::pq::result_traits_size<T>` and `tao::pq::result_traits_self_contained<T>` report the conversion's column count and ownership.
-Applications must not specialize either query. The result concepts do not validate such specializations.
 In generic code, check `tao::pq::result_type<T>` before reading `result_traits_size<T>` or `result_traits_self_contained<T>` directly.
 Reading these variables for malformed traits can cause a compilation error.
 
