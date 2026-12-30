@@ -642,7 +642,7 @@ namespace
          conn->set_poll_callback( [ & ]( int, bool, int ms ) {
             if( timeout ) {
                TEST_ASSERT( ms >= 0 );
-               TEST_ASSERT( ( budget <= 10 ) ? ms == 0 : ms <= ( budget - 10 ) );
+               TEST_ASSERT( ( budget <= 10 ) ? ( ms == 0 ) : ( ms <= ( budget - 10 ) ) );
             }
             else {
                TEST_ASSERT( ( budget == -1 ) && ( ms == -1 ) );
@@ -716,7 +716,7 @@ namespace
          bool expect_timeout = timed;
          int polls = 0;
          c.set_poll_callback( [ &, poll = c.poll_callback() ]( int socket, bool write, int ms ) {
-            TEST_ASSERT( expect_timeout ? ( ( ms > 0 ) && ( ms <= 60000 ) ) : ms == -1 );
+            TEST_ASSERT( expect_timeout ? ( ( ms > 0 ) && ( ms <= 60000 ) ) : ( ms == -1 ) );
             ++polls;
             return poll( socket, write, ms );
          } );

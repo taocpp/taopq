@@ -107,7 +107,7 @@ namespace
          ++native;
          const auto* value = PQsslAttribute( raw, name.c_str() );
          const auto attribute = c.ssl_attribute( name );
-         TEST_ASSERT( value ? attribute == value : !attribute );
+         TEST_ASSERT( value ? ( attribute == value ) : !attribute );
       }
       TEST_ASSERT( !native || !*native );
       if( c.ssl_in_use() ) {

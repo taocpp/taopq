@@ -198,8 +198,8 @@ In C++ code, including tests, examples and documentation, use parentheses
 to show how conditions are grouped.
 
 - Parenthesize comparisons used as operands of `&&` or `||`.
-- Parenthesize the entire condition of `?:` when its outermost operator
-  is a comparison, `&&` or `||`.
+- Parenthesize any operand of `?:` whose outermost operator is a
+  comparison, `&&` or `||`.
 - Parenthesize a comparison when it is the entire right-hand side of
   `=` in an assignment or variable initialization. Leave direct and list
   initialization alone.
@@ -219,6 +219,7 @@ const bool timeout = ( test == scenario::timeout );
 ready = ( status != pending );
 const auto label = ( count == 1 ) ? "row" : "rows";
 const auto result = ( ready && ( count > 0 ) ) ? first : fallback;
+const bool valid = strict ? ( count == limit ) : ( count <= limit );
 
 if( ( ( a + b ) < limit ) && ready ) {
    // ...
