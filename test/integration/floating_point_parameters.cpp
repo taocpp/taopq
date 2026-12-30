@@ -134,7 +134,7 @@ namespace
       check_conversions( *c );
 
       // Only this test process changes LC_NUMERIC, before starting any threads.
-      const auto required = tao::pq::internal::getenv( "TAOPQ_TEST_NUMERIC_LOCALE", "" );
+      const auto required = tao::pq::internal::getenv( "TAOPQ_TEST_NUMERIC_LOCALE" );
       if( !required.empty() && !select_decimal_comma( required.c_str() ) ) {
          throw std::runtime_error( "Expected an installed decimal-comma locale for TAOPQ_TEST_NUMERIC_LOCALE=" + required );
       }

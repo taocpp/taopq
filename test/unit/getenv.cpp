@@ -34,13 +34,6 @@ namespace
 
    void run()
    {
-      TEST_ASSERT( !tao::pq::internal::getenv( "PATH" ).empty() );
-      TEST_THROWS( tao::pq::internal::getenv( "TAOPQ_DOESNOTEXIST" ) );
-
-      TEST_ASSERT( !tao::pq::internal::getenv( "PATH", "" ).empty() );
-      TEST_ASSERT( tao::pq::internal::getenv( "TAOPQ_DOESNOTEXIST", "" ).empty() );
-      TEST_ASSERT( tao::pq::internal::getenv( "TAOPQ_DOESNOTEXIST", "DEFAULT VALUE" ) == "DEFAULT VALUE" );
-
       // A standalone example setting must never select the test database.
       set_variable( "TAOPQ_CONNECTION_STRING", "dbname=application" );
 #ifndef _WIN32
@@ -54,7 +47,6 @@ namespace
       const auto* expected = "dbname=taopq_test application_name=getenv";
       set_variable( "TAOPQ_TEST_CONNECTION_STRING", expected );
       TEST_ASSERT( tao::pq::internal::getenv( "TAOPQ_TEST_CONNECTION_STRING" ) == expected );
-      TEST_ASSERT( tao::pq::internal::getenv( "TAOPQ_TEST_CONNECTION_STRING", "fallback" ) == expected );
       TEST_ASSERT( tao::pq::internal::test_database() == expected );
    }
 

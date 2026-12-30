@@ -30,10 +30,10 @@ try {
          throw std::runtime_error( std::string( "Expected " ) + name + " major version " + expected_major );
       }
    };
-   report_version( "libpq", PQlibVersion(), tao::pq::internal::getenv( "TAOPQ_TEST_LIBPQ_MAJOR", "" ) );
+   report_version( "libpq", PQlibVersion(), tao::pq::internal::getenv( "TAOPQ_TEST_LIBPQ_MAJOR" ) );
 
-   const auto expected_server = tao::pq::internal::getenv( "TAOPQ_TEST_SERVER_MAJOR", "" );
-   const auto database = tao::pq::internal::getenv( "TAOPQ_TEST_CONNECTION_STRING", "" );
+   const auto expected_server = tao::pq::internal::getenv( "TAOPQ_TEST_SERVER_MAJOR" );
+   const auto database = tao::pq::internal::getenv( "TAOPQ_TEST_CONNECTION_STRING" );
    if( database.find_first_not_of( " \t\n\r\f\v" ) != std::string::npos ) {
       const std::unique_ptr< PGconn, decltype( &PQfinish ) > connection( PQconnectdb( database.c_str() ), &PQfinish );
       if( !connection || ( PQstatus( connection.get() ) != CONNECTION_OK ) ) {

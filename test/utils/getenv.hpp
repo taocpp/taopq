@@ -6,7 +6,6 @@
 #define SRC_TEST_GETENV_HPP
 
 #include <cstdlib>
-#include <format>
 #include <stdexcept>
 #include <string>
 
@@ -16,7 +15,7 @@
 
 namespace tao::pq::internal
 {
-   [[nodiscard]] inline auto getenv( const char* name, const char* default_value = nullptr ) -> std::string
+   [[nodiscard]] inline auto getenv( const char* name ) -> std::string
    {
 #ifdef _MSC_VER
       char* value = nullptr;
@@ -29,15 +28,12 @@ namespace tao::pq::internal
          return value;
       }
 #endif
-      if( default_value ) {
-         return default_value;
-      }
-      throw std::runtime_error( std::format( "environment variable not found: {}", name ) );
+      return {};
    }
 
    [[nodiscard]] inline auto test_database() -> std::string
    {
-      auto database = internal::getenv( "TAOPQ_TEST_CONNECTION_STRING", "" );
+      auto database = internal::getenv( "TAOPQ_TEST_CONNECTION_STRING" );
       if( database.find_first_not_of( " \t\n\r\f\v" ) == std::string::npos ) {
          throw std::runtime_error( "Set TAOPQ_TEST_CONNECTION_STRING to a connection string or URI for a dedicated PostgreSQL test database. Integration tests create and drop tables." );
       }

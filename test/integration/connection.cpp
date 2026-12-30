@@ -67,7 +67,7 @@ namespace
       const auto separator = uri ? ( info.contains( '?' ) ? "&" : "?" ) : " ";
       check_encoding_failure( info + separator + "client_encoding=LATIN1", "client_encoding" );
 
-      const auto other = tao::pq::internal::getenv( "TAOPQ_TEST_NON_UTF8_DATABASE", "" );
+      const auto other = tao::pq::internal::getenv( "TAOPQ_TEST_NON_UTF8_DATABASE" );
       if( !other.empty() ) {
          check_encoding_failure( other, "server_encoding" );
       }
