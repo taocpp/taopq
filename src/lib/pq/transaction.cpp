@@ -129,7 +129,7 @@ namespace tao::pq
    {
       c.check_protocol_access();
       if( c.m_current_query ) {
-         throw std::logic_error( "invalid transaction order" );
+         throw std::logic_error( std::format( "connection already has a current {}", c.current_owner_description() ) );
       }
    }
 
@@ -138,8 +138,10 @@ namespace tao::pq
       if( !c.is_open() ) {
          throw pq::connection_error( "connection closed before starting transaction" );
       }
-      if( !c.current_command_state().allows( expected ) ) {
-         throw std::logic_error( "invalid connection state for starting transaction" );
+      const auto state = c.current_command_state();
+      if( !state.allows( expected ) ) {
+         const auto operation = expected == transaction_status::idle ? "start a transaction" : "create a savepoint";
+         throw std::logic_error( std::format( "cannot {} because {}", operation, state.description() ) );
       }
    }
 
@@ -192,7 +194,7 @@ namespace tao::pq
       }
       const auto state = c->current_command_state();
       if( !state.allows( transaction_status::in_transaction ) && !( parent->m_kind == kind::direct && state.allows( transaction_status::idle ) ) ) {
-         throw std::logic_error( "invalid connection state for starting COPY" );
+         throw std::logic_error( std::format( "cannot start COPY because {}", state.description() ) );
       }
       return std::make_shared< transaction >( private_key(), c, kind::copy_guard, parent->shared_from_this(), nullptr );
    }

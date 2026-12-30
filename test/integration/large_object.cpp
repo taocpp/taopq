@@ -163,7 +163,7 @@ namespace
    }
 
    template< typename Exception >
-   void expect_exception( const auto& operation )
+   void expect_exception( const auto& operation, const std::string_view detail = {} )
    {
       try {
          operation();
@@ -171,6 +171,7 @@ namespace
       }
       catch( const Exception& e ) {
          TEST_ASSERT( typeid( e ) == typeid( Exception ) );
+         TEST_ASSERT( std::string_view( e.what() ).contains( detail ) );
       }
    }
 
@@ -199,7 +200,7 @@ namespace
    }
 
    template< typename Exception >
-   void check_rejected( const std::shared_ptr< tao::pq::transaction >& tr )
+   void check_rejected( const std::shared_ptr< tao::pq::transaction >& tr, const std::string_view detail = {} )
    {
       using namespace tao::pq;
       const auto conn = tr ? tr->connection() : nullptr;
@@ -213,7 +214,7 @@ namespace
          logger->large_object.open.before = unexpected;
          conn->set_log_handler( logger );
       }
-      expect_exception< Exception >( [ & ] { std::ignore = large_object::create( tr ); } );
+      expect_exception< Exception >( [ & ] { std::ignore = large_object::create( tr ); }, detail );
       expect_exception< Exception >( [ & ] { large_object::remove( tr, oid::invalid ); } );
       expect_exception< Exception >( [ & ] { std::ignore = large_object::import_file( tr, "" ); } );
       expect_exception< Exception >( [ & ] { large_object::export_file( tr, oid::invalid, "" ); } );
@@ -250,11 +251,11 @@ namespace
       {
          const auto tr = conn.transaction();
          tr->send( "SELECT 42" );
-         check_rejected< std::logic_error >( tr );
+         check_rejected< std::logic_error >( tr, "results are pending" );
          TEST_ASSERT( tr->get_result().as< int >() == 42 );
 
          conn.enter_pipeline_mode();
-         check_rejected< std::logic_error >( tr );
+         check_rejected< std::logic_error >( tr, "pipeline mode is active" );
          conn.exit_pipeline_mode();
          const auto pl = tr->pipeline();
          check_rejected< std::logic_error >( tr );
@@ -269,13 +270,13 @@ namespace
       {
          const auto tr = conn.transaction();
          tr->execute( "ROLLBACK" );
-         check_rejected< std::logic_error >( tr );
+         check_rejected< std::logic_error >( tr, "no database transaction is active" );
          TEST_ASSERT( conn.is_idle() );
       }
       {
          const auto tr = conn.transaction();
          TEST_THROWS( tr->execute( "SELECT 1 / 0" ) );
-         check_rejected< std::logic_error >( tr );
+         check_rejected< std::logic_error >( tr, "an aborted transaction" );
          tr->rollback();
          TEST_ASSERT( conn.is_idle() );
       }

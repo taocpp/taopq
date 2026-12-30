@@ -111,7 +111,7 @@ namespace tao::pq
          throw std::logic_error( "large object operation in an aborted transaction" );
       }
       if( !state.allows( transaction_status::in_transaction ) ) {
-         throw std::logic_error( "large objects require a current database transaction without pending commands" );
+         throw std::logic_error( std::format( "cannot use large objects because {}", state.description() ) );
       }
       return conn;
    }

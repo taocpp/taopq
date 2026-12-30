@@ -29,6 +29,7 @@
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/nonblocking_guard.hpp>
 #include <tao/pq/internal/poll.hpp>
+#include <tao/pq/transaction.hpp>
 #include <tao/pq/transaction_status.hpp>
 
 namespace tao::pq
@@ -173,6 +174,46 @@ namespace tao::pq
          m_pgconn.reset();
          internal::connection_log( *this ).invoke( &log::connection_t::invalidated, *this );
       }
+   }
+
+   auto connection::current_owner_description() const noexcept -> std::string_view
+   {
+      assert( m_current_query );
+      const auto* owner = m_current_query->m_owner;
+      if( !owner ) {
+         return "pipeline";
+      }
+      switch( owner->m_kind ) {
+         case pq::transaction::kind::direct:
+            return "direct transaction";
+         case pq::transaction::kind::top_level:
+            return "database transaction";
+         case pq::transaction::kind::savepoint:
+            return "savepoint";
+         case pq::transaction::kind::copy_guard:
+            return "COPY transfer";
+      }
+      std::unreachable();
+   }
+
+   auto connection::command_state::description() const noexcept -> std::string_view
+   {
+      if( pipelined ) {
+         return "pipeline mode is active";
+      }
+      switch( transaction ) {
+         case pq::transaction_status::idle:
+            return "no database transaction is active";
+         case pq::transaction_status::active:
+            return "results are pending";
+         case pq::transaction_status::in_transaction:
+            return "a database transaction is already active";
+         case pq::transaction_status::error:
+            return "the database transaction is aborted";
+         case pq::transaction_status::unknown:
+            return "the database transaction status is unknown";
+      }
+      std::unreachable();
    }
 
    void connection::check_protocol_access() const

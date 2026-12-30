@@ -131,6 +131,8 @@ They reject an existing transaction opened with manual `BEGIN`. Creating a savep
 Finish reading any pending results and exit pipeline mode before starting either kind of transaction.
 
 An invalid state on an open connection throws `std::logic_error` before sending SQL. A closed connection raises `tao::pq::connection_error`.
+The state diagnostic identifies whether taoPQ was starting a database transaction or creating a savepoint and why it could not proceed.
+For example, pending results need to be read, while an aborted transaction needs to be rolled back before you can create another savepoint.
 If an [absolute deadline](Timeouts.md#one-deadline-for-a-request) prevents synchronous submission, taoPQ throws `tao::pq::timeout_reached`. The connection stays idle for a top-level start. A savepoint start leaves its parent current.
 taoPQ prepares both rollback and release commands before registering a savepoint or sending SQL.
 If a precondition fails or local preparation throws, the previous transaction remains current and any pending results remain available.
@@ -322,6 +324,9 @@ For example, releasing the last owner of a savepoint during [notification delive
 
 Only the current owner can issue commands. Finish the innermost child before using its parent again.
 An out-of-order call throws `std::logic_error` and leaves the current owner and its parents unchanged.
+The diagnostic distinguishes a finished transaction or pipeline from a handle temporarily blocked by a child.
+For an ownership conflict, the message identifies the current owner as a direct transaction, database transaction, savepoint, pipeline or COPY transfer.
+For example, if a COPY reader owns the connection, finish reading before committing its parent.
 
 An unfinished child keeps its parent alive. When the child finishes, taoPQ restores the parent as current, then releases the child's references to the parent and connection.
 A finished handle's [`connection()`](#accessing-the-connection) returns an empty pointer. If finishing the child closed the connection, the restored parent refers to that closed connection.

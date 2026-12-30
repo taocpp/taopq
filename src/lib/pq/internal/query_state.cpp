@@ -47,8 +47,11 @@ namespace tao::pq::internal
 
    void query_state::check_order() const
    {
-      if( !m_connection || this != m_connection->m_current_query ) {
-         throw std::logic_error( "invalid transaction order" );
+      if( !m_connection ) {
+         throw std::logic_error( m_owner ? "transaction is already finished" : "pipeline is already finished" );
+      }
+      if( this != m_connection->m_current_query ) {
+         throw std::logic_error( std::format( "finish the current {} before using its parent transaction", m_connection->current_owner_description() ) );
       }
    }
 

@@ -306,6 +306,8 @@ namespace tao::pq
          return m_partial_result ? pq::transaction_status::active : transaction_status();
       }
 
+      [[nodiscard]] auto current_owner_description() const noexcept -> std::string_view;
+
       // Use a snapshot for one eligibility check. Callbacks and protocol I/O
       // can change the state before the next operation.
       struct command_state
@@ -322,6 +324,8 @@ namespace tao::pq
          {
             return !pipelined && transaction == expected;
          }
+
+         [[nodiscard]] auto description() const noexcept -> std::string_view;
       };
 
       [[nodiscard]] auto current_command_state() const noexcept -> command_state

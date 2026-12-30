@@ -58,7 +58,7 @@ namespace
    {};
 
    template< typename Exception >
-   void expect_exception( const auto& operation )
+   void expect_exception( const auto& operation, const std::string_view detail = {} )
    {
       try {
          operation();
@@ -66,6 +66,7 @@ namespace
       }
       catch( const Exception& e ) {
          TEST_ASSERT( typeid( e ) == typeid( Exception ) );
+         TEST_ASSERT( std::string_view( e.what() ).contains( detail ) );
       }
    }
 
@@ -297,19 +298,19 @@ namespace
    void test_copy_start( tao::pq::connection& c )
    {
       c.execute( "CREATE TEMP TABLE writer_start (value integer)" );
-      const auto reject = []( const auto& tr ) {
+      const auto reject = []( const auto& tr, const std::string_view detail ) {
          bool converted = false;
-         expect_exception< std::logic_error >( [ & ] { tao::pq::table_writer writer( tr, "COPY writer_start FROM STDIN", example::conversion_probe{ converted } ); } );
+         expect_exception< std::logic_error >( [ & ] { tao::pq::table_writer writer( tr, "COPY writer_start FROM STDIN", example::conversion_probe{ converted } ); }, detail );
          TEST_ASSERT( !converted );
-         expect_exception< std::logic_error >( [ & ] { tao::pq::table_reader reader( tr, "COPY writer_start TO STDOUT", example::conversion_probe{ converted } ); } );
+         expect_exception< std::logic_error >( [ & ] { tao::pq::table_reader reader( tr, "COPY writer_start TO STDOUT", example::conversion_probe{ converted } ); }, detail );
          TEST_ASSERT( !converted );
       };
       const auto direct = c.direct();
       direct->send( "SELECT 42" );
-      reject( direct );
+      reject( direct, "cannot start COPY because results are pending" );
       TEST_ASSERT( direct->get_result().as< int >() == 42 );
       c.enter_pipeline_mode();
-      reject( direct );
+      reject( direct, "cannot start COPY because pipeline mode is active" );
       c.exit_pipeline_mode();
       direct->execute( "BEGIN" );
       tao::pq::table_writer writer( direct, "COPY writer_start FROM STDIN" );
@@ -319,11 +320,11 @@ namespace
 
       const auto tr = c.transaction();
       TEST_THROWS( tr->execute( "SELECT 1 / 0" ) );
-      reject( tr );
+      reject( tr, "cannot start COPY because the database transaction is aborted" );
       tr->rollback();
       const auto ended = c.transaction();
       ended->execute( "ROLLBACK" );
-      reject( ended );
+      reject( ended, "cannot start COPY because no database transaction is active" );
       TEST_ASSERT( c.is_idle() );
    }
 

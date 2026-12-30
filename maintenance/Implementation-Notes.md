@@ -31,11 +31,14 @@ The [notices test](../test/integration/notices.cpp) checks receiver restoration 
 The [caller keeps objects alive during calls](../doc/Callbacks.md#lifetime-during-calls), so a member function can borrow `this` across callbacks.
 The connection borrows a pointer to the current transaction, pipeline or COPY guard. Each child retains its parent until it restores the previous owner.
 For transaction-level operations, `check_current_transaction()` checks this ordering before calling `check_protocol_access()`.
-The latter rejects competing operations during a callback or an exclusive nonblocking operation. The operation itself uses the internal I/O functions to make progress.
+For a new root handle, `check_root()` checks protocol access first. Both ordering checks use `current_owner_description()` only for an ownership conflict.
+This distinction matters during a nonblocking savepoint start. The parent reports the current savepoint, while a new root reports the operation in progress.
+`check_protocol_access()` rejects competing operations during a callback or an exclusive nonblocking operation. The operation itself uses the internal I/O functions to make progress.
 Outside callbacks, `close()` remains available during an exclusive operation.
 
 Public [status queries](../doc/Session.md#checking-status) report libpq's state. Internally, `effective_transaction_status()` counts a saved provisional result as active even if libpq has processed `ReadyForQuery`.
 Use `current_command_state()` for a single decision that also depends on pipeline mode. Recheck after a callback, native operation or return to the event loop.
+On rejection, use the same snapshot's `description()` to report the state. Keep operation-specific checks and their error precedence at the call site.
 
 | Operation | Requirements after access and ownership checks |
 | --- | --- |

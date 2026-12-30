@@ -2,6 +2,7 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
+#include "utils/attempt.hpp"
 #include "utils/expect.hpp"
 #include "utils/getenv.hpp"
 #include "utils/macros.hpp"
@@ -285,41 +286,63 @@ namespace
       }
    }
 
-   void expect_logic_error( const auto& operation )
+   void expect_logic_error( const std::string_view detail, const auto& operation )
    {
       try {
          operation();
          TEST_FAILED;
       }
-      catch( const std::logic_error& ) {
+      catch( const std::logic_error& e ) {
+         TEST_ASSERT( std::string_view( e.what() ).contains( detail ) );
       }
    }
 
    void check_control_preconditions( tao::pq::connection& c )
    {
       c.execute( "BEGIN" );
-      expect_logic_error( [ & ] { std::ignore = c.transaction(); } );
+      expect_logic_error( "database transaction is already active", [ & ] { std::ignore = c.transaction(); } );
+      expect_logic_error( "database transaction is already active", [ & ] { std::ignore = c.transaction_start(); } );
       const auto direct = c.direct();
-      expect_logic_error( [ & ] { std::ignore = direct->subtransaction(); } );
+      expect_logic_error( "current direct transaction", [ & ] { c.execute( "SELECT 1" ); } );
+      expect_logic_error( "database transaction is already active", [ & ] { std::ignore = direct->subtransaction(); } );
       TEST_ASSERT( c.transaction_status() == tao::pq::transaction_status::in_transaction );
       direct->execute( "ROLLBACK" );
       direct->send( "SELECT 42" );
-      expect_logic_error( [ & ] { std::ignore = direct->subtransaction(); } );
+      expect_logic_error( "results are pending", [ & ] { std::ignore = direct->subtransaction(); } );
       TEST_ASSERT( direct->get_result().as< int >() == 42 );
       direct->commit();
+      expect_logic_error( "transaction is already finished", [ & ] { direct->commit(); } );
 
       c.enter_pipeline_mode();
-      expect_logic_error( [ & ] { std::ignore = c.transaction(); } );
+      expect_logic_error( "pipeline mode is active", [ & ] { std::ignore = c.transaction(); } );
       c.exit_pipeline_mode();
       const auto parent = c.transaction();
+      expect_logic_error( "current database transaction", [ & ] { std::ignore = c.direct(); } );
+      {
+         auto start = parent->subtransaction_start();
+         expect_logic_error( "operation in progress", [ & ] { std::ignore = c.direct(); } );
+         expect_logic_error( "current savepoint", [ & ] { parent->rollback(); } );
+         tao::pq::internal::complete_attempt( start )->rollback();
+      }
       c.enter_pipeline_mode();
-      expect_logic_error( [ & ] { std::ignore = parent->subtransaction(); } );
-      expect_logic_error( [ & ] { parent->commit(); } );
-      expect_logic_error( [ & ] { parent->rollback(); } );
+      expect_logic_error( "savepoint because pipeline mode is active", [ & ] { std::ignore = parent->subtransaction(); } );
+      expect_logic_error( "pipeline mode", [ & ] { parent->commit(); } );
+      expect_logic_error( "pipeline mode", [ & ] { parent->rollback(); } );
       c.exit_pipeline_mode();
 
+      const auto pipeline = parent->pipeline();
+      expect_logic_error( "current pipeline", [ & ] { parent->commit(); } );
+      expect_logic_error( "current pipeline", [ & ] { std::ignore = c.transaction_start(); } );
+      pipeline->finish();
+      expect_logic_error( "pipeline is already finished", [ & ] { pipeline->sync(); } );
+
+      tao::pq::table_reader reader( parent, "COPY (SELECT 42) TO STDOUT" );
+      expect_logic_error( "current COPY transfer", [ & ] { parent->rollback(); } );
+      TEST_ASSERT( reader.vector< int >() == std::vector< int >{ 42 } );
+
       parent->send( "SELECT 42" );
-      expect_logic_error( [ & ] { std::ignore = parent->subtransaction(); } );
+      expect_logic_error( "savepoint because results are pending", [ & ] { std::ignore = parent->subtransaction(); } );
+      expect_logic_error( "results are pending", [ & ] { std::ignore = parent->subtransaction_start(); } );
       TEST_ASSERT( parent->get_result().as< int >() == 42 );
       parent->execute( "CREATE TEMP TABLE saved_changes (n integer)" );
       parent->execute( "INSERT INTO saved_changes VALUES (1)" );
@@ -330,9 +353,10 @@ namespace
          const auto log = std::make_shared< tao::pq::log >();
          log->connection.send_query.before = []( const auto&... ) { TEST_FAILED; };
          c.set_log_handler( log );
-         expect_logic_error( [ & ] { std::ignore = child->subtransaction(); } );
-         expect_logic_error( [ & ] { child->commit(); } );
-         expect_logic_error( [ & ] { parent->commit(); } );
+         expect_logic_error( "savepoint because the database transaction is aborted", [ & ] { std::ignore = child->subtransaction(); } );
+         expect_logic_error( "current savepoint", [ & ] { std::ignore = c.transaction(); } );
+         expect_logic_error( "aborted savepoint", [ & ] { child->commit(); } );
+         expect_logic_error( "current savepoint", [ & ] { parent->commit(); } );
          c.reset_log_handler();
          TEST_ASSERT( child->connection() && c.transaction_status() == tao::pq::transaction_status::error );
          if( explicit_rollback ) {
@@ -341,6 +365,11 @@ namespace
       }
       parent->commit();
       TEST_ASSERT( c.execute( "SELECT n FROM saved_changes" ).as< int >() == 1 );
+
+      const auto ended = c.transaction();
+      ended->execute( "ROLLBACK" );
+      expect_logic_error( "no database transaction is active", [ & ] { std::ignore = ended->subtransaction(); } );
+      TEST_ASSERT( c.is_idle() );
    }
 
    void check_invalid_options( tao::pq::connection& c )
