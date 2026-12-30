@@ -55,6 +55,7 @@ For named fields, check [case and quoting](Result.md#column-names). For a struct
 
 ## Recover from failure
 
+- **A COPY transfer fails.** [Check what can be retried](Bulk-Transfer.md#stopping-early-and-recovering-from-failures) and [decide whether to reuse the connection](Bulk-Transfer.md#connection-reuse-and-retry-decisions).
 - **Can I reuse a connection after an error?** Follow the [recovery checklist](Error-Handling.md#can-i-reuse-the-connection) or [look up the failure](Error-Handling.md#connection-reuse-after-failure).
 - **PostgreSQL cannot determine a parameter type (`42P18`).** [Cast the placeholder](Statement.md#parameter-types) where SQL provides no type information.
 - **One statement can fail inside a transaction.** [Create a savepoint first](Getting-Started.md#recover-from-an-expected-error). Catch the expected error and explicitly roll back the child before continuing through its parent.
@@ -81,6 +82,7 @@ For named fields, check [case and quoting](Result.md#column-names). For a struct
 | Load or extract a table | Check the [COPY format](Bulk-Transfer.md#copy-format-and-encoding). [Write](Bulk-Transfer.md#writing-rows) or [read](Bulk-Transfer.md#reading-rows), then [finish](Bulk-Transfer.md#finishing-a-transfer). |
 | Bound memory during COPY | [Budget for buffers and queues](Bulk-Transfer.md#bounding-application-memory). In an event loop, [pause reads](Nonblocking-COPY.md#reading-in-batches) or [pause the producer](Nonblocking-COPY.md#writing-in-batches). |
 | Keep COPY data after advancing the reader | [Copy borrowed values or convert to owning types](Bulk-Transfer.md#keeping-data-across-reads) before the next read. |
+| Stop COPY early | [Choose whether to drain, cancel or abort](Bulk-Transfer.md#choosing-how-to-stop). In an event loop, [drive cleanup to completion](Nonblocking-COPY.md#stopping-a-transfer). |
 | Check whether COPY succeeded | Check the [final read](Bulk-Transfer.md#recognizing-reader-completion) or [writer commit](Bulk-Transfer.md#recognizing-writer-completion), then [finish any enclosing transaction](Bulk-Transfer.md#completing-the-transaction). |
 | Transfer binary data | [Bind a byte buffer](Binary-Data.md#binary-parameters), [send bytes without hexadecimal encoding](Binary-Data.md#binary-wire-format), [handle a binary COPY stream](Bulk-Transfer.md#reading-binary-copy-data) or [open a large object](Large-Object.md#opening-an-existing-large-object) for seekable access. |
 | Run an event loop | [Run one statement](Event-Loop.md#running-one-statement), [stream chunks](Event-Loop.md#streaming-a-query), [multiplex sockets](Event-Loop.md#multiple-concurrent-operations) or [process COPY in batches](Nonblocking-COPY.md#reading-in-batches). |

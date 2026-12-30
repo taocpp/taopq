@@ -286,7 +286,11 @@ A terminated session requires a new connection and may surface as a `connection_
 
 [Transaction retries](Transaction.md#failure-and-replay-rules) do not automatically replay timeouts or cancellations.
 When an otherwise eligible retry runs out of time after recovery, `timeout_reached` retains the SQL error as a nested exception.
-After a pipeline statement timeout on an open connection, [process all outstanding responses](Pipeline.md#cancellation-and-deadlines). During [COPY writer abort](Bulk-Transfer.md#aborting-copy-and-handling-errors), any `57014` counts as completed cleanup.
+After a pipeline statement timeout on an open connection, [process all outstanding responses](Pipeline.md#cancellation-and-deadlines).
+
+A server timeout reporting `57014` counts as completed cleanup during [synchronous COPY reader cancellation or COPY writer abort](Bulk-Transfer.md#cancellation-and-abortion).
+[Synchronous COPY cleanup](Bulk-Transfer.md#timeouts-and-deadlines) observes the absolute deadline, but cannot interrupt a blocking cancellation request already in progress.
+For [nonblocking COPY](Nonblocking-COPY.md#stopping-a-transfer), budget separately for cleanup and any rollback.
 
 ## Connection pools
 

@@ -41,7 +41,7 @@ Choose a more specific handler when your application can respond to that failure
 
 | Failure | Exception to catch |
 |---|---|
-| PostgreSQL reports [query cancellation](Cancellation.md#query-cancellation) (SQLSTATE `57014`) | `tao::pq::query_canceled` on the thread processing the result, except during [COPY writer abort](Bulk-Transfer.md#aborting-copy-and-handling-errors), which accepts any `57014` |
+| PostgreSQL reports [query cancellation](Cancellation.md#query-cancellation) (SQLSTATE `57014`) | `tao::pq::query_canceled` on the thread processing the result, except during [synchronous COPY reader cancellation or COPY writer abort](Bulk-Transfer.md#cancellation-and-abortion), which accept any `57014` |
 | Native cancellation request fails | `tao::pq::error` on the thread sending the request |
 | Any SQLSTATE exception, including class `08` | `tao::pq::sql_error` |
 
@@ -354,7 +354,7 @@ PostgreSQL can report a failure after an operation has started or after some row
 | [Nonblocking prepared statement management](Prepared-Statements.md#nonblocking-prepared-statement-management) | The start method for validation or submission failures, `poll()` for server errors and failures reading the response |
 | [Nonblocking queries](Event-Loop.md#running-one-statement) | `query.poll()` or [`stream.poll_next()`](Event-Loop.md#streaming-a-query), even after earlier chunks arrived |
 | [Separate sends, manual streaming and pipelines](Transaction.md#statement-execution) | `get_result()` or `try_get_result()` for the failing statement, even after earlier rows or chunks arrived |
-| [COPY](Bulk-Transfer.md#transfer-lifecycle) | The reader or writer constructor, a read through the end of the stream, `table_writer::commit()` or a server error other than `57014` surfaced by [`table_writer::abort()`](Bulk-Transfer.md#aborting-copy-and-handling-errors) |
+| [COPY](Bulk-Transfer.md#transfer-lifecycle) | The reader or writer constructor, a read through the end of the stream, `table_writer::commit()` or a server error other than `57014` during [reader cancellation or writer abort](Bulk-Transfer.md#cancellation-and-abortion) |
 | [Nonblocking COPY](Nonblocking-COPY.md#nonblocking-copy) | Startup `poll()`, the final read or drain, `try_commit()` or `try_abort()` (except `57014` during abort). A pending step can still fail. |
 | [Deferred constraints](Transaction.md#committing-a-transaction) | `transaction::commit()` for an explicit commit. In autocommit mode, `execute()`, the final `get_result()` or [COPY completion](Bulk-Transfer.md#checking-the-final-response) can report the failure |
 | [Implicit pipeline commit](Pipeline.md#deferred-errors-at-synchronization) | `consume_sync()`, `get_result()` or `try_get_result()` after the last statement result. The sync marker still needs to be consumed |
@@ -501,7 +501,7 @@ A transaction, pending query or cancellation attempt can keep it alive. An unuse
 | [Pipeline](Pipeline.md#recovering-from-failures) SQL error | Drain all groups and finish the pipeline before rolling back a failed transaction. |
 | [Pipeline result conversion](Pipeline.md#exceptions-and-result-processing) failed | Resume at the next expected response. Check whether it is [safe to synchronize an open group](Pipeline.md#partially-submitted-groups). |
 | [COPY reader](Bulk-Transfer.md#recovering-from-read-errors) | A field conversion error leaves the current row available. Finish or cancel the reader. |
-| [COPY writer](Bulk-Transfer.md#aborting-copy-and-handling-errors) | Commit a complete transfer or abort it. For [nonblocking COPY](Nonblocking-COPY.md#copy-ownership-and-recovery), drive cleanup to completion. |
+| [COPY writer](Bulk-Transfer.md#recovering-a-writer) | Check whether any part of the insertion was sent before retrying. Drive [nonblocking cleanup](Nonblocking-COPY.md#stopping-a-transfer) to completion. |
 | Notice or automatic notification handler threw | Retrieve the saved exception with `take_notice_exception()` or `take_notification_exception()`. Explicit notification delivery propagates exceptions directly. A handler failure alone says nothing about commit success. |
 
 ### Transaction outcomes

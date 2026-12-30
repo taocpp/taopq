@@ -6,7 +6,7 @@ Use `table_reader::start()` and `table_writer::start()` for an [event loop](Even
 They return move-only `nonblocking_table_reader` and `nonblocking_table_writer` handles. Each handle owns its transfer exclusively.
 The [runnable example](../example/nonblocking_copy/main.cpp) uses [`execute_start()`](Event-Loop.md#running-one-statement) to create a temporary table, then writes and reads 100,000 rows with COPY under the same deadline.
 
-[Choose a transfer strategy](Bulk-Transfer.md#choosing-a-bulk-transfer-strategy) · [Compare execution models](Bulk-Transfer.md#choosing-blocking-or-nonblocking-copy) · [Start a transfer](#starting-a-transfer) · [Read rows](#reading-without-waiting) · [Write rows](#writing-without-waiting) · [Batch writes](#writing-in-batches) · [Recovery](#copy-ownership-and-recovery)
+[Choose a transfer strategy](Bulk-Transfer.md#choosing-a-bulk-transfer-strategy) · [Compare execution models](Bulk-Transfer.md#choosing-blocking-or-nonblocking-copy) · [Start a transfer](#starting-a-transfer) · [Read rows](#reading-without-waiting) · [Write rows](#writing-without-waiting) · [Batch writes](#writing-in-batches) · [Stop early](#stopping-a-transfer) · [Recovery](#copy-ownership-and-recovery)
 
 ## Operations
 
@@ -180,10 +180,7 @@ Use the [conversion diagnostics](Result-Type-Conversion.md#diagnostic-fields) to
 Copy the values before handing them to an asynchronous consumer that may outlive the row.
 Parsing modifies raw bytes in place. Copy any bytes you need before parsing.
 
-To stop reading early, call `try_drain()` until it returns true. It discards remaining rows and checks the final response. Once draining starts, continue with `try_drain()`.
-To stop the server too, obtain a [cancellation handle](Cancellation.md#nonblocking-cancellation-dispatch) **before** starting COPY.
-Drive `cancel_start()` on its own socket while continuing the drain on the original connection.
-Draining raises `query_canceled` if cancellation takes effect and can succeed if COPY finishes first. Settle both operations before reusing the connection.
+To [stop reading early](#stopping-a-transfer), drain the reader or request cancellation and drain. If you may need cancellation, obtain a cancellation handle **before** starting COPY.
 
 ### Reading in batches
 
@@ -351,7 +348,46 @@ Use the handle's `interest()` for socket watches and keep a deadline timer activ
 `start_commit()` starts a separate phase that repeats `try_commit()` on the requested readiness. If you already know a buffer was the last, you can start that phase immediately after submitting it.
 Handle [failures and cleanup](#copy-ownership-and-recovery) according to your application's policy.
 
+## Stopping a transfer
+
+First [choose how to stop](Bulk-Transfer.md#choosing-how-to-stop). These workflows assume startup succeeded.
+Keep the handle alive and start each cleanup step immediately. On a pending result, watch the operation’s `interest()` and resume that step on readiness.
+Keep a [cleanup deadline](Event-Loop.md#execution-and-cleanup-deadlines) active, including time for any rollback.
+
+**Discard unread data.** Stop delivering rows and drive `try_drain()` even if the consumer queue is full.
+
+```text
+try_drain() → false → Wait for readiness → Repeat try_drain()
+            → true  → COPY completed successfully
+```
+
+Draining checks the final response and propagates late SQL errors. It allows [data-modifying queries](Bulk-Transfer.md#data-modifying-copy-readers) to complete.
+Once draining starts, continue with `try_drain()`. Choose [incremental discarding](#reading-in-batches) beforehand if you need to limit work per turn.
+
+**Abort an import.** Stop the producer. You can start `try_abort()` with an insertion pending, provided commit has not begun. The writer discards unsent application data.
+
+```text
+try_abort() → false → Wait for readiness → Repeat try_abort()
+            → true  → COPY failed and cleanup completed
+```
+
+Check the [abort response rules](Bulk-Transfer.md#cancellation-and-abortion) and roll back any failed transaction or savepoint.
+
+**Cancel a reader and recover.** Obtain `connection->make_cancel_handle()` before starting COPY. When you need to stop the server, call [`cancel_start()`](Cancellation.md#nonblocking-cancellation-dispatch) on that handle.
+
+```text
+Cancellation socket → Poll the dispatch attempt
+COPY socket         → Drive try_drain() on the original connection
+                    → Resolve both before rollback or reuse
+```
+
+Drive both operations concurrently. A successful dispatch cannot tell you whether cancellation took effect.
+The drain throws `query_canceled` on `57014` and can succeed if COPY finishes first. If one operation finishes or throws, account for the other before issuing any new command.
+[Discard the connection](Cancellation.md#recovering-the-connection) if a late cancellation could still reach it or cleanup cannot finish within budget.
+
 ## COPY ownership and recovery
+
+See [COPY recovery](Bulk-Transfer.md#stopping-early-and-recovering-from-failures) for local failures, transaction state and write outcomes.
 
 <details class="custom-block details">
 <summary>Copy, move and destruction of nonblocking COPY handles</summary>
@@ -399,7 +435,7 @@ Competing commands, manual socket I/O and pipeline operations throw `std::logic_
 Calling a transfer operation recursively from another transfer operation also throws `std::logic_error`.
 As with other [nonblocking operations](Transaction.md#ownership-and-recovery), keep an explicit transaction alive and finish it separately to avoid [destructor cleanup](Transaction.md#transaction-destruction).
 If transfer completion releases its last owner, taoPQ closes the connection to avoid a blocking rollback.
-After completion, use the transaction or connection for further work. Polling, reading, writing or finishing again throws `std::logic_error`.
+After completion, [check the transaction before reuse](Bulk-Transfer.md#connection-reuse-and-retry-decisions). Polling, reading, writing or finishing again throws `std::logic_error`.
 
 * Invalid transaction order, pipeline mode and parameter conversion errors before submission leave existing work alone.
 * A non-COPY command is consumed before raising an error. A fully consumed SQL error preserves its diagnostics. An explicit transaction may require rollback. The [final command tag and late error rules](Bulk-Transfer.md#checking-the-final-response) apply in both directions.

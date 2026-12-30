@@ -292,7 +292,7 @@ On an open connection, pipeline mode, unread results on a direct transaction or 
 
 #### Draining and failure
 
-An active [`query_stream`](Event-Loop.md#streaming-a-query) reserves the connection. Finish the stream before requesting rollback.
+An active [`query_stream`](Event-Loop.md#streaming-a-query) reserves the connection. Finish the stream before requesting rollback. For an active COPY transfer, [complete COPY cleanup](Bulk-Transfer.md#stopping-early-and-recovering-from-failures) first.
 For a database transaction or savepoint with a manual `send()` pending, explicit or automatic rollback can wait until the query completes. It discards any provisional result retained by `try_get_result()` and drains unread rows, chunks and errors without cancelling the query.
 One [deadline](Connection.md#timeouts) covers draining and both savepoint commands when applicable.
 

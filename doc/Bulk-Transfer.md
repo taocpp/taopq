@@ -5,7 +5,7 @@
 Use PostgreSQL COPY to [write rows](#writing-rows) or [read rows](#reading-rows) in bulk.
 These calls can block. For event loops, use [Nonblocking COPY](Nonblocking-COPY.md).
 
-[Choose a strategy](#choosing-a-bulk-transfer-strategy) · [Transfer lifecycle](#transfer-lifecycle) · [Write rows](#writing-rows) · [Read rows](#reading-rows) · [Ownership](#ownership-and-lifetimes) · [Buffering](#memory-consumption-and-buffering) · [Start](#starting-a-transfer) · [Finish](#finishing-a-transfer) · [Synopsis](#synopsis)
+[Choose a strategy](#choosing-a-bulk-transfer-strategy) · [Transfer lifecycle](#transfer-lifecycle) · [Write rows](#writing-rows) · [Read rows](#reading-rows) · [Ownership](#ownership-and-lifetimes) · [Buffering](#memory-consumption-and-buffering) · [Start](#starting-a-transfer) · [Finish](#finishing-a-transfer) · [Recover](#stopping-early-and-recovering-from-failures) · [Synopsis](#synopsis)
 
 ## Choosing a bulk transfer strategy
 
@@ -64,7 +64,7 @@ Staging costs extra storage and processing. To inspect invalid values before con
 For large reads, prefer [streaming queries](Performance.md#retrieval) when you need ordinary result handling, adjustable chunk sizes or bound parameters. PostgreSQL rejects placeholders even inside `COPY (SELECT …) TO STDOUT`.
 COPY is particularly useful when the destination accepts the encoded data directly. Typed access requires the [default text format](#copy-format-and-encoding).
 
-`COPY TO STDOUT` can also export the results of a [data-modifying query with `RETURNING`➚](https://www.postgresql.org/docs/17/sql-copy.html). Such a query can change the database even if you stop reading early.
+`COPY TO STDOUT` can also export the results of a [data-modifying query with `RETURNING`➚](https://www.postgresql.org/docs/17/sql-copy.html). Such a query can change the database [even if you stop reading early](#data-modifying-copy-readers).
 
 ### Choosing blocking or nonblocking COPY
 
@@ -96,7 +96,7 @@ The synchronous constructors wait for the startup response. Nonblocking `start()
 | [Read a typed row](#reading-the-next-row) | `get_row()` | `try_get_row()` |
 | [Read raw data](#accessing-copy-fields-directly) | `get_raw_data()` | `try_get_raw_data()` |
 | Discard remaining data | Read through the end | [`try_drain()`](Nonblocking-COPY.md#reading-without-waiting) |
-| [Request cancellation](#stopping-a-reader-early) | `cancel()` | [Cancellation handle and drain](Nonblocking-COPY.md#reading-without-waiting) |
+| [Request cancellation](#stopping-a-reader-early) | `cancel()` | [Cancellation handle and drain](Nonblocking-COPY.md#stopping-a-transfer) |
 | [Start writing](#starting-a-transfer) | `table_writer(...)` | `table_writer::start()` then `poll()` |
 | [Submit a row](#writing-rows) | `insert()` | `insert()` then `poll()` |
 | [Submit encoded data](#writing-raw-data) | `insert_raw()` | `insert_raw()` then `poll()` |
@@ -196,7 +196,7 @@ Use [`insert_raw()`](#writing-raw-data) for preformatted data.
 
 An unexpected tag or a count that does not fit in `std::size_t` throws `tao::pq::result_error`.
 The writer is finished and the server may already have applied the rows. Check the outcome before retrying.
-If a write fails, see [aborting COPY and handling errors](#aborting-copy-and-handling-errors).
+If a write fails, [check whether the writer remains usable](#recovering-a-writer).
 
 ## Reading Rows
 
@@ -283,7 +283,7 @@ Use [self-contained values](Result-Type-Conversion.md#self-contained-and-borrowe
 | Destroy or overwrite the owning reader | Views into that transfer expire. |
 | Move a nonblocking reader between calls | Views into the transferred buffer remain valid through the new owner. |
 
-A failed field conversion leaves the parsed row available. An operation rejected before it touches the buffer can also leave the data intact. See [reader state after an exception](#reader-state-after-an-exception).
+A failed field conversion leaves the parsed row available. An operation rejected before it touches the buffer can also leave the data intact. See [reader state after an exception](#recovering-from-read-errors).
 [`parse_row()`](#accessing-copy-fields-directly) changes raw bytes in place. Copy the original bytes before parsing if you need both representations. A parsing failure discards the buffer.
 
 **Moving between fields and moving between rows have different effects.** A `table_row` or slice supports random access to the current fields.
@@ -805,6 +805,118 @@ If taoPQ cannot consume the final COPY response, it closes the connection.
 Destroying an active reader or writer during [notification delivery](Notifications.md#using-a-connection-during-notification-delivery) on the same connection also closes it.
 The destructor skips the drain or abort and reports the failure through `table_reader.destructor_cleanup_failed` or `table_writer.destructor_cleanup_failed`.
 
+## Stopping early and recovering from failures
+
+**Stopping application processing does not stop PostgreSQL.** Keep the transfer and its parent transaction alive while deciding what to do.
+
+1. Pause the producer or consumer. Save the original exception and [SQL diagnostics](Error-Handling.md#structured-diagnostics).
+2. Check whether COPY started and whether the connection is still open. A local rejection before submission leaves no new transfer to clean up. A [final response](#checking-the-final-response) can end COPY even when it reports an error.
+3. For an active transfer, check whether you can continue [reading](#recovering-from-read-errors) or [writing](#recovering-a-writer). Otherwise [choose how to stop](#choosing-how-to-stop).
+4. Complete cleanup, including any separate cancellation dispatch, before issuing another command. If you cannot complete it safely, close the connection.
+5. [Roll back a failed transaction or savepoint](Error-Handling.md#recovering-a-transaction-or-savepoint). Check [connection reuse and write outcomes](#connection-reuse-and-retry-decisions) separately.
+
+### Choosing how to stop
+
+| Goal | Synchronous | [Nonblocking](Nonblocking-COPY.md#stopping-a-transfer) |
+|---|---|---|
+| Continue processing after a local error | Resume reading or writing | Resume the appropriate operation |
+| Discard unread data and check completion | Read `get_raw_data()` until empty | Repeat `try_drain()` until true |
+| Ask PostgreSQL to stop producing rows | [`cancel()`](#stopping-a-reader-early) | Dispatch cancellation and drain |
+| Keep the input supplied so far | `commit()` | Drive `try_commit()` to completion |
+| Discard an unfinished import | [`abort()`](#aborting-copy-and-handling-errors) | Drive `try_abort()` to completion |
+| Abandon the session immediately | Close the connection | Close the connection or destroy the unfinished handle |
+
+Finish a partial import only if the submitted data forms a complete, acceptable input stream. Once nonblocking commit or abort begins, continue that operation.
+[Destructor behavior](#leaving-a-transfer-unfinished) differs between execution models.
+
+### Data-modifying COPY readers
+
+A reader can receive rows from a statement that writes to the database. For example, given a table `items` with an integer column `id`, the following statement inserts two rows.
+
+```sql
+COPY (
+   INSERT INTO items (id) VALUES (1), (2)
+   RETURNING id
+) TO STDOUT
+```
+
+Breaking out of iteration leaves a live reader active. Draining the reader, including during synchronous destruction, allows the statement to finish and commit in autocommit mode.
+Cancellation can arrive too late. Losing the connection before confirmation can leave the outcome unknown.
+
+> [!WARNING]
+> If stopping early must discard transactional changes, start an explicit transaction before COPY. Finish the transfer and roll back the transaction or enclosing savepoint, even if COPY succeeded.
+> Rollback cannot undo external effects such as files written or messages sent while processing rows.
+
+### Recovering from read errors
+
+Retrieving a row advances the stream. Decoding parses the received bytes. Conversion uses the decoded fields.
+The stage that failed determines what you can still inspect or retry.
+
+| Failure | Reader state and next step |
+|---|---|
+| Operation rejected before reading | Correct the call and resume if the reader is still active. |
+| Typed access to binary COPY (`std::logic_error`) | The stream is unchanged. Continue with [raw reads](#reading-binary-copy-data). |
+| Malformed text row (`tao::pq::result_error`) | Decoding discarded the row. Read the next row or stop the transfer. |
+| Field conversion ([`tao::pq::conversion_error`](Result-Type-Conversion.md#after-a-conversion-failure)) | The parsed row remains available. Inspect the reported column in `reader.row()` or retry conversion before advancing. |
+| Application processing failed | The row was already retrieved. Decide whether to continue or stop. See also [failed collection](#recovering-from-a-failed-collection). |
+| Final SQL error | COPY has ended after the complete response. Check transaction state. |
+| Invalid final tag or count (`tao::pq::result_error`) | The reader is finished. Check the outcome of any writes. |
+| Lost connection or incomplete cleanup | Discard the connection if you cannot complete recovery. |
+
+Local parsing and conversion failures leave COPY active. If a synchronous reader goes out of scope while an exception propagates, its destructor attempts to drain the stream.
+After a successful drain you can continue in the same transaction if you kept its handle. A late server error can abort it even though the original exception continues to propagate.
+
+### Recovering a writer
+
+**Check whether transmission began before repeating an insertion.** A local failure can leave earlier rows pending in an active transfer.
+
+| Failure | Writer state and next step |
+|---|---|
+| Wrong typed row width or invalid raw argument rejected locally | Correct the input and retry. No data from that call was sent. |
+| Typed insertion into binary COPY | Continue with [raw insertion](#writing-raw-data). |
+| Parameter conversion or serialization failed | No part of this insertion was sent. The writer remains usable. |
+| Synchronous transmission failed | The writer attempts [automatic abort](#conversion-and-transmission-failures) and rethrows the original exception. Do not retry on this writer. |
+| Nonblocking transport failure | The transfer is unusable and the connection closes. |
+| PostgreSQL rejected the completed import | Inspect [SQL diagnostics](#cleanup-and-server-errors) and roll back any failed transaction or savepoint. |
+| Invalid final tag or count | The writer is finished. Establish the write outcome before retrying. |
+| Abort failed | Check whether the response was fully consumed and the connection remains open. |
+
+Suppose the first two `insert()` calls succeed and serialization of row 3 throws. You can correct row 3 and submit it again, skip it if appropriate, or abort the import.
+Committing now can keep rows 1 and 2. A transmission failure is different because part of the insertion may already have reached libpq.
+
+### Cancellation and abortion
+
+PostgreSQL can report SQLSTATE `57014` for a cancellation request, a statement timeout, a writer's `CopyFail` message or an error raised by server-side code.
+The SQLSTATE alone cannot identify the cause.
+
+| Operation receiving `57014` | Behavior |
+|---|---|
+| Ordinary reader completion, including nonblocking reads and `try_drain()` | Throws `tao::pq::query_canceled` |
+| Synchronous `reader.cancel()` | Accepts the response as completed cleanup |
+| `writer.commit()` or `writer.try_commit()` | Throws `tao::pq::query_canceled` |
+| `writer.abort()` or `writer.try_abort()` | Accepts the response as completed cleanup |
+
+A normal return from `reader.cancel()` can also mean COPY succeeded before cancellation took effect.
+A successful abort of an active writer means COPY failed and its response was consumed. Other server errors propagate. Unexpected success during abort raises `tao::pq::result_error`.
+
+### Connection reuse and retry decisions
+
+| Situation | Before reusing the connection |
+|---|---|
+| Local failure with COPY active | Continue or explicitly finish the transfer. |
+| Successful COPY in autocommit mode | You can ordinarily issue another command. |
+| Successful COPY inside an explicit transaction | Continue through the current transaction. |
+| Complete SQL error in a failed transaction | Roll back the transaction or savepoint. |
+| Abort or cancellation completed | Settle any separate cancellation dispatch and check [transaction status](Session.md#checking-status) before continuing. |
+| Invalid completion tag after the complete response | The tag error alone does not prevent reuse. |
+| Closed connection or cleanup cannot be completed | Discard the connection and obtain another one. |
+
+Keep a [pool checkout](Connection-Pool.md#borrowing-connections) until you have resolved the transfer, cancellation and transaction state.
+[Synchronous cleanup](#timeouts-and-deadlines) can block. In an event loop, reserve a [cleanup budget](Event-Loop.md#execution-and-cleanup-deadlines) that includes rollback. Close the connection if you run out of time.
+
+**Connection recovery does not establish whether a retry is safe.** In autocommit mode, losing confirmation after sending the COPY end marker can leave an import's outcome unknown.
+[Reconcile uncertain writes](Error-Handling.md#transaction-outcomes), including writes by readers, before [retrying](Error-Handling.md#retry-decisions).
+
 ## Writing details
 
 ### Row types and column counts
@@ -879,12 +991,11 @@ void abort();
 
 > [!WARNING]
 > After aborting COPY, roll back the enclosing transaction or savepoint before continuing.
-> In autocommit mode you can reuse the connection once taoPQ consumes the response.
+> In autocommit mode, [settle any separate cancellation dispatch](Cancellation.md#recovering-the-connection) before reuse.
 
 Call `writer.abort()` (returns `void`) to discard the entire COPY operation and wait for PostgreSQL's response.
 A normal return from an active writer means COPY failed and taoPQ consumed the response.
-PostgreSQL reports the writer's `CopyFail` message as SQLSTATE `57014` (`query_canceled`). An independent cancellation, a server-side `statement_timeout` or a trigger can produce the same SQLSTATE first.
-The writer accepts any `57014` during abort, so a normal return cannot tell you what caused the cancellation.
+Abort accepts [any `57014`](#cancellation-and-abortion), even if an independent cancellation reached PostgreSQL first.
 Other server errors, such as invalid input with SQLSTATE `22P02`, propagate as [SQLSTATE exceptions](Error-Handling.md). An unexpected success response throws `tao::pq::result_error`.
 
 For diagnostics, the `connection.get_result.result` [logging callback](Logging.md#logging) can inspect the final result before the writer checks the SQLSTATE.
@@ -1049,7 +1160,7 @@ for( const auto row :
 
 `get_row()` can block. It advances the stream and returns `true` for a decoded text row or `false` after the final response.
 `has_row()` checks the current buffer without advancing. `row()` borrows the current row and throws `std::logic_error` if there is none. Finish using the row before advancing, cancelling or destroying the reader.
-See [reader state after an exception](#reader-state-after-an-exception) before resuming a failed read.
+See [reader state after an exception](#recovering-from-read-errors) before resuming a failed read.
 
 For the [two-column reader](#reading-rows), you can replace the typed loop with this one.
 
@@ -1238,11 +1349,9 @@ The same [optional result requirements](Result-Type-Conversion.md#optional-resul
 Direct conversions to `T` honor a custom [`result_traits<T>::null()`](Result-Type-Conversion.md#direct-and-row-conversions), which must return exactly `T`.
 The low-level [`reader.fields()`](#accessing-copy-fields-directly) span represents SQL NULL as `nullptr`.
 
-### Recovering from read errors
+### Recovering from a failed collection
 
-See [Recovery](Error-Handling.md#recovery) for transaction and connection handling after COPY ends or fails.
-
-#### Recovering from a failed collection
+See [reader recovery](#recovering-from-read-errors) for the current row and [COPY recovery](#stopping-early-and-recovering-from-failures) before reusing the connection.
 
 COPY is forward-only. If `vector()` or another container conversion throws, it destroys the container it was building. Rows already consumed cannot be replayed. A subsequent container conversion starts at the next unread row.
 Before constructing the container or reading any data, the reader checks that the container's `value_type` expects exactly the number of columns announced by COPY.
@@ -1251,21 +1360,6 @@ A mismatch throws `tao::pq::result_error` and leaves the reader unchanged. The c
 
 If constructing the container throws, collection has consumed no rows. If converting or inserting an element throws, the parsed row remains available through `row()`.
 If you process rows in a loop, any work you completed before the exception remains your responsibility.
-
-#### Reader state after an exception
-
-When you catch an exception while the reader is still alive, the next step depends on where the error occurred.
-
-| Failure | Reader state and recovery |
-|---|---|
-| Malformed text row (`tao::pq::result_error`) | The reader discards the failed row. You can read the next row or cancel the transfer. |
-| Field conversion ([`tao::pq::conversion_error`](Result-Type-Conversion.md#after-a-conversion-failure)) | The parsed row remains available. Use the reported column to inspect the field in `reader.row()` or try another conversion before advancing. |
-| Typed access to binary COPY (`std::logic_error`) | The binary stream is unchanged. Continue with [raw reads](#reading-binary-copy-data). |
-| PostgreSQL reports an error at the end of COPY | The reader releases its transaction guard. Roll back an aborted transaction or savepoint before continuing. |
-| Invalid [COPY completion tag](#finishing-a-transfer) (`tao::pq::result_error`) | The reader is finished and has released its transaction guard. The connection remains usable after the complete response has been consumed. |
-
-Local parsing and conversion failures leave COPY active. If the reader goes out of scope during exception handling, its destructor attempts to drain the stream.
-After a successful drain you can continue using the same transaction. A later server error during cleanup can still abort the transaction. The original exception continues to propagate.
 
 ### Reader callbacks
 
