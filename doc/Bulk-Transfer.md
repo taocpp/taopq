@@ -72,7 +72,7 @@ Iteration and container conversion propagate the exception. See [recovering from
 
 ## Synopsis
 
-In the reference, `call → result` shows a common call and its return type. Expand a summary for the exact declarations. Here `tr` is a transaction handle and `args...` stands for zero or more query parameters.
+Here `tr` is a transaction handle and `args...` stands for zero or more query parameters.
 
 [Start a transfer](#starting-a-transfer) with the current transaction and a COPY statement.
 Both reader and writer report the COPY width with [`columns()`](#starting-a-transfer).

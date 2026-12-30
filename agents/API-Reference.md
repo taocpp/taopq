@@ -96,7 +96,8 @@ exceptions explicitly. Preserve scope in summaries and examples.
   summary, as in `result.vector<T>() → std::vector<T>`. Include the receiver
   and arguments for member calls. Name the operations so readers can find
   them by searching. Group calls only when the same result applies. Explain
-  this shorthand once per page and keep exact declarations inside the block.
+  the shorthand in the [API index](../doc/API.md#reading-the-reference).
+  Define local names where needed and keep exact declarations inside the block.
 - Use a descriptive summary when naming the operation or guarantee tells
   readers more than a sample call. For example, group copy, move and
   destruction declarations under one label. Keep the ownership rules visible.

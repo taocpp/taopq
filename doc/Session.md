@@ -9,7 +9,7 @@ Finish pending work before reuse. An open socket alone cannot establish that the
 
 ## Checking Status
 
-In the reference, `call → result` shows a common call and its return type. Expand a summary for the exact declarations. Here `c` is a connection handle.
+Here `c` is a connection handle.
 
 <details class="custom-block details">
 <summary>Connection, transaction and pipeline status checks</summary>

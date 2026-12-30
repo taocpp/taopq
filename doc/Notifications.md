@@ -21,7 +21,7 @@ PostgreSQL can send informational messages and warnings even when a command succ
 For example, `DROP TABLE IF EXISTS` can report that it skipped a missing table.
 Use a connection's notice handler to collect these messages independently of query results and `LISTEN`/`NOTIFY` channels.
 
-In the reference, `call → result` shows a common call and its return type. Expand a summary for the exact declarations. Here `c` is a connection handle.
+Here `c` is a connection handle.
 
 <details class="custom-block details">
 <summary><code>c-&gt;set_notice_handler(handler) → void</code></summary>
@@ -50,7 +50,7 @@ struct notice
 };
 ```
 
-Use a connection with no existing notice handler or pending notice exception. This [tested helper](../test/integration/notices.cpp) runs trusted SQL synchronously.
+Use a connection with no existing notice handler or pending notice exception. This helper runs trusted SQL synchronously.
 
 > [!WARNING]
 > The handler borrows `messages`. Remove the registration on **both** exit paths before the vector dies.

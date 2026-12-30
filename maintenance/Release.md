@@ -19,11 +19,22 @@ Keep findings and decisions in the review report. When assumptions, contracts, e
 | 5 | Performance | Identify unnecessary work, resource consumption and scaling problems. Assess complete operations and their costs to callers. Measure performance-sensitive trade-offs before accepting additional complexity. |
 | 6 | Compatibility and release readiness | Assess source, behavioral, binary and build compatibility. Verify [supported environments, upgrades, release artifacts and independent consumers](#release-checklist). Resolve release blockers and document remaining limitations. |
 
+## Assessing compatibility
+
+Apply the [compatibility policy](../doc/Development.md#compatibility) and [versioning rules](../doc/Development.md#versioning) when classifying changes.
+
+- Before 1.0, favor design corrections over compatibility. Keep compatibility aliases only for concrete migration needs.
+- Investigate gaps before classifying undocumented interfaces as private.
+- Assess source, behavioral, binary and build effects separately. Check overload resolution, constraints, defaults, exception specifications, lifetimes and silent changes to data interpretation, even in fixes.
+- Avoid needless ABI changes. Weigh migration costs and prefer documented replacements and deprecation before removal. Consider builds that treat deprecation warnings as errors.
+- If correctness conflicts with a public contract, prioritize correctness. Discuss alternatives, compatibility, migration and versioning with the maintainer before changing the contract. Never redefine valid usage as misuse to accommodate an implementation limitation.
+
 ## Release checklist
 
+Distinguish development builds and prereleases from stable releases. Never replace a published release under the same version.
 Before selecting the candidate, update the numeric `VERSION` in the top-level `project()` call.
 
-1. Identify the candidate revision and the previous release used for comparison. Assess changes to public contracts and [requirements](../doc/Requirements.md) against the [compatibility policy](../doc/Development.md#compatibility).
+1. Identify the candidate revision and the previous release used for comparison. [Assess changes](#assessing-compatibility) to public contracts and [requirements](../doc/Requirements.md) against the [compatibility policy](../doc/Development.md#compatibility).
 2. [Build and test](../doc/Development.md#build-and-test) from a clean checkout. If distributing a source archive, verify its sources, build files and license and test the unpacked archive.
 3. Check minimum and representative supported configurations. [Compile public headers independently](Testing.md#testing-public-headers).
    Record the [toolchain](Testing.md#checking-toolchain-versions), standard library, build-time and runtime libpq and [server versions](Testing.md#postgresql-version-coverage). Distinguish prerequisites, supported environments and actual test coverage.

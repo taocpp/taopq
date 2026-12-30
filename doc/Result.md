@@ -63,8 +63,7 @@ Choose by the number of rows you expect. Use [`result_traits`](Result-Type-Conve
 **Shared guarantees.** Reads and conversions leave the result and existing views unchanged, even on failure. They cannot undo side effects of application code.
 Keep the [original result alive and unchanged](#copies-moves-and-assignment) while using borrowed data.
 
-**Reading the declarations.** Expand a summary for the exact overloads.
-The shorthand `call → result` shows a common call and what it returns. In these calls, `result`, `row` and `field` stand for named objects.
+**Reading the declarations.** In call summaries, `result`, `row` and `field` stand for named objects.
 Member declarations use names from their class scope. Constraints in `internal` are implementation details.
 In generic code, use public concepts or test the call in a dependent `requires` expression.
 

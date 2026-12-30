@@ -19,13 +19,11 @@ For a variable number of values, [match a list with one array](#matching-a-list-
 
 ## `execute()`
 
-In the reference, `call → result` shows a common call and its return type. Expand a summary for the exact declarations. Here `c` is a connection handle and `args...` stands for zero or more arguments.
-
-Use `execute()` on a transaction, connection, or connection pool to send a statement and wait for its result. For separate send and receive operations, see [sending and receiving separately](Transaction.md#sending-and-receiving-separately).
-All three accept ordinary SQL or a [prepared statement identifier](#prepared-statements).
+Pass [SQL text](#statement-types) or a [prepared statement identifier](#prepared-statements) followed by zero or more [positional parameters](#positional-parameters).
+`execute()` waits for a [`tao::pq::result`](Result.md). To submit work without waiting for the result, [send and receive separately](Transaction.md#sending-and-receiving-separately).
 
 <details class="custom-block details">
-<summary><code>c-&gt;execute(statement, args...) → result</code></summary>
+<summary><code>connection-&gt;execute(statement, args...) → result</code></summary>
 
 ```c++
 template< statement_type S, typename... As >
@@ -35,18 +33,15 @@ auto execute( S&& statement, As&&... as ) -> result;
 
 </details>
 
-The same declaration applies to all three receivers. See [submission failures](Transaction.md#statement-submission), [server responses](Transaction.md#statement-outcomes) and [pool checkout](Connection-Pool.md#borrowing-connections) for the applicable failure rules.
+All three receivers share this declaration. The [parameter constraints](Parameter-Type-Conversion.md#checking-parameter-support) depend on whether any argument is a dynamic list.
 
 | Call | Session and transaction |
 |---|---|
-| [`connection.execute(statement, args...)`](Connection.md#executing-statements) | Uses a temporary direct transaction on this session. |
-| [`transaction.execute(statement, args...)`](Transaction.md#statement-execution) | Runs in the current transaction or savepoint. |
-| [`pool.execute(statement, args...)`](Connection-Pool.md#executing-statements) | [Checks out a session](Connection-Pool.md#executing-statements) for this call. |
+| [`connection->execute(statement, args...)`](Connection.md#executing-statements) | Uses a temporary direct transaction on this session. |
+| [`tr->execute(statement, args...)`](Transaction.md#statement-execution) | Runs in the current transaction or savepoint. |
+| [`pool->execute(statement, args...)`](Connection-Pool.md#executing-statements) | Checks out a session for this call. |
 
-Pass the statement first, followed by its [positional parameters](#positional-parameters).
-The [parameter constraints](Parameter-Type-Conversion.md#checking-parameter-support) depend on whether any argument is a dynamic list.
-`execute()` returns a [`tao::pq::result`](Result.md).
-[Recovery](Error-Handling.md#recovery) depends on whether submission, execution or result conversion failed.
+[Recovery](Error-Handling.md#recovery) depends on whether [checkout](Connection-Pool.md#borrowing-connections), [submission](Transaction.md#statement-submission), [execution](Transaction.md#statement-outcomes) or result conversion failed.
 
 ### Statement types
 

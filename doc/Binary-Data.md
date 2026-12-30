@@ -109,8 +109,6 @@ Use unwrapped byte vectors or spans for array elements and typed COPY fields. Th
 
 ## Passing Binary Data
 
-In the reference, `call → result` shows a common call and its return type. Expand a summary for the exact declarations.
-
 Use `tao::pq::to_binary_view()` to borrow bytes or `tao::pq::to_binary()` to make an independent copy. Both helpers preserve the raw bytes without encoding them.
 
 ```c++

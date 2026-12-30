@@ -2,7 +2,7 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
-[Contributing](../CONTRIBUTING.md) · [Unit tests](#unit-tests) · [Full suite](#full-suite) · [Documentation](#checking-documentation) · [Formatting](#formatting) · [Compatibility](#compatibility) · [Versioning](#versioning)
+[Contributing](../CONTRIBUTING.md) · [Unit tests](#unit-tests) · [Full suite](#full-suite) · [Documentation](#checking-documentation) · [Warnings](#compiler-warnings) · [Formatting](#formatting) · [Compatibility](#compatibility) · [Versioning](#versioning)
 
 ## Build and test
 
@@ -88,6 +88,14 @@ See [Examples and excerpts](../maintenance/Testing.md#examples-and-excerpts) to 
 For a local preview and the full [CI checks](../.github/workflows/documentation.yml),
 follow the [website instructions](../website/README.md).
 
+## Compiler warnings
+
+| Compiler | Options supported by taoPQ |
+|---|---|
+| [Visual Studio➚](https://docs.microsoft.com/en-us/cpp/build/reference/compiler-option-warning-level) | `/W4` |
+| [GCC➚](https://gcc.gnu.org/onlinedocs/gcc/Warning-Options.html) | `-pedantic`, `-Wall`, `-Wextra` |
+| [Clang➚](https://clang.llvm.org/docs/DiagnosticsReference.html) | `-pedantic`, `-Wall`, `-Wextra`, [`-fms-extensions`➚](https://clang.llvm.org/docs/MSVCCompatibility.html) |
+
 ## Formatting
 
 Use clang-format 22.x or 23.x locally with the repository's [`.clang-format`](../.clang-format).
@@ -102,35 +110,19 @@ git ls-files -z -- '*.hpp' '*.cpp' |
 
 ## Compatibility
 
-- Before 1.0, favor design corrections over compatibility. Keep compatibility
-  aliases only for concrete migration needs.
-- From 1.0, preserve source, behavioral and build compatibility within each
-  stable major version. Cover public headers, APIs, customization points,
-  version macros and documented build interfaces.
-- Exclude `tao::pq::internal` and internal headers. Transitive includes and
-  exact diagnostic wording can change unless guaranteed. Investigate gaps
-  before classifying undocumented interfaces as private.
-- Documented public requirements and guarantees are commitments. Stronger
-  preconditions, weaker guarantees, higher minimum requirements and dropped
-  support break compatibility, even through documentation alone.
-- Assess source, behavioral, binary and build effects separately. Check
-  overload resolution, constraints, defaults, exception specifications,
-  lifetimes and silent changes to data interpretation, even in fixes.
-- Avoid needless ABI changes. We do not guarantee binary compatibility
-  across versions. Rebuild taoPQ and dependent code with matching headers.
-- Weigh migration costs. Prefer documented replacements and deprecation
-  before removal. Consider builds that treat deprecation warnings as errors.
-- If correctness conflicts with a public contract, prioritize correctness.
-  Discuss alternatives, compatibility, migration and versioning with the
-  maintainer before changing the contract. Never redefine valid usage as
-  misuse to accommodate an implementation limitation.
+Before 1.0, releases can introduce incompatible changes. Check the [migration guide](Migration.md) when upgrading.
+From 1.0, taoPQ preserves source, behavioral and build compatibility within each stable major version.
+This covers public headers, APIs, customization points, version macros and documented build interfaces.
+
+Documented public requirements and guarantees are commitments. Stronger preconditions, weaker guarantees, higher minimum requirements and dropped support break compatibility, even through documentation alone.
+Internal headers and `tao::pq::internal` are excluded. Transitive includes and exact diagnostic wording can change unless guaranteed.
+
+Binary compatibility across versions is not guaranteed. Rebuild taoPQ and dependent code with matching headers.
 
 ## Versioning
 
-Apply [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html) to taoPQ's public API, documented behavior and build requirements.
-Use the [compatibility policy](#compatibility) to classify changes.
-From 1.0, use patch releases for compatible fixes, minor releases for compatible additions and deprecations, and major releases for breaking changes.
-Distinguish development builds and prereleases from stable releases. Never replace a published release under the same version.
+taoPQ follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html) for its public API, documented behavior and build requirements.
+From 1.0, patch releases contain compatible fixes, minor releases add compatible features or deprecations, and major releases allow breaking changes.
 
 CMake generates the version macros exposed by `tao/pq/version.hpp`, the CMake package version and `taopq.pc` from the top-level CMake project version.
 Use the `taocpp::taopq` target to pick up both the source and generated headers.

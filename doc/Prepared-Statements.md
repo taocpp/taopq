@@ -30,7 +30,7 @@ connection->execute( "find_user"_prepared, 42 );
 
 ## Operations
 
-In the reference, `call → result` shows a common call and its return type. Expand a summary for the exact declarations. Here `c` is a connection handle.
+Here `c` is a connection handle.
 
 [Choose a name](#choosing-a-name) · [Prepare and deallocate](#preparing-and-deallocating) · [Describe](#describing-prepared-statements) · [Use an event loop](#nonblocking-prepared-statement-management)
 

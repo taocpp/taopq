@@ -31,6 +31,12 @@ You can use an older PostgreSQL server, even for
 Keep exceptions and RTTI enabled. The options `-fno-exceptions` and `-fno-rtti` are unsupported.
 The old libstdc++ ABI (`_GLIBCXX_USE_CXX11_ABI=0`) is not supported because it lacks `std::string::resize_and_overwrite()`.
 
+<a name="compiler-optionswarnings"></a>
+
+<a name="compiler-warnings"></a>
+
+Applications can choose their own [compiler warning options](Development.md#compiler-warnings).
+
 ## Database requirements
 
 Use [protocol version 3➚](https://www.postgresql.org/docs/current/protocol.html).
@@ -57,18 +63,6 @@ Keep the client encoding unchanged throughout the session, including in pool ini
 The [connection pool](Connection-Pool.md#reuse-checks) rechecks the client encoding when validating connections.
 taoPQ does not monitor individual statements, transcode text or validate every byte sequence for UTF-8.
 Convert text from other encodings before passing it to taoPQ.
-
-<a name="compiler-optionswarnings"></a>
-
-## Compiler warnings
-
-Applications can choose their own warning options.
-
-| Compiler | Options supported by taoPQ |
-|---|---|
-| [Visual Studio➚](https://docs.microsoft.com/en-us/cpp/build/reference/compiler-option-warning-level) | `/W4` |
-| [GCC➚](https://gcc.gnu.org/onlinedocs/gcc/Warning-Options.html) | `-pedantic`, `-Wall`, `-Wextra` |
-| [Clang➚](https://clang.llvm.org/docs/DiagnosticsReference.html) | `-pedantic`, `-Wall`, `-Wextra`, [`-fms-extensions`➚](https://clang.llvm.org/docs/MSVCCompatibility.html) |
 
 ---
 

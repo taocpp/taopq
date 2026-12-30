@@ -63,7 +63,6 @@ To [consume a synchronization marker](#consuming-a-marker), call `consume_pipeli
 
 ### Reading this reference
 
-In summaries, `call → result` shows a common call and its return type. Expand a summary for the exact declarations.
 Declarations use names from their class scope in `tao::pq`. Here `tr` is a transaction handle and `args...` stands for zero or more statement parameters.
 
 **Ownership.** Keep the owner [alive throughout each call](Callbacks.md#lifetime-during-calls), including conversions and callbacks.
@@ -117,10 +116,8 @@ A child of a direct transaction starts a top-level database transaction. Committ
 
 Within a database transaction, each call to `subtransaction()` creates a savepoint. You can nest savepoints by calling `subtransaction()` on the child.
 
-SQL logs show names such as `"TAOPQ_1"` and `"TAOPQ_2"`. The same name identifies the savepoint when taoPQ rolls back to it or releases it.
-Each connection has its own sequence, which continues across transactions and when the connection returns to a pool.
-If this sequence is exhausted, creating a nested subtransaction throws `tao::pq::error` before sending the savepoint command.
-Different connections can use the same name. The names are internal and applications should not rely on their exact values.
+SQL logs show generated savepoint names such as `"TAOPQ_1"`. Do not rely on their exact values.
+If the connection runs out of savepoint identifiers, `subtransaction()` throws `tao::pq::error` before sending the savepoint command.
 
 <a id="construction-and-failure-guarantees"></a>
 
@@ -142,22 +139,11 @@ An existing parent then refers to a closed connection. The pool discards the con
 
 ## Statement Execution
 
-Use `execute()` to send one statement and wait for an owning [result](Result.md).
-
-<details class="custom-block details">
-<summary><code>tr-&gt;execute(statement, args...) → result</code></summary>
-
-```c++
-template< statement_type S, typename... As >
-   requires internal::statement_parameters< As... >
-auto execute( S&& statement, As&&... as ) -> result;
-```
-
-</details>
+[`tr->execute(statement, args...)`](Statement.md#execute) runs one statement in the current transaction or savepoint and waits for an owning [result](Result.md).
 
 ### Statement submission
 
-`execute()` and [`send()`](#sending-and-receiving) accept [SQL text or a prepared identifier](Statement.md#statement-types) followed by [positional parameters](Statement.md#positional-parameters).
+[`execute()`](Statement.md#execute) and [`send()`](#sending-and-receiving) accept the same [statement types](Statement.md#statement-types) and [parameters](Statement.md#positional-parameters).
 Keep borrowed SQL and parameter storage alive and unchanged through the call.
 The fixed parameter types must support [binding](Statement.md#parameter-types) and fit the [65,535-position limit](Statement.md#parameter-limits). Dynamic parameter lists contribute their actual sizes at runtime.
 
@@ -816,7 +802,7 @@ For this query, continue calling `tr->get_result()` until it returns the final e
 Draining the response can block and a late server error can still propagate.
 
 Destroying the last owner of a [direct transaction](#direct-transactions) with unread results closes the connection.
-This applies even when only the final empty result remains. The [streaming test](../test/integration/single_row_mode.cpp) exercises both paths after a conversion failure.
+This applies even when only the final empty result remains.
 
 See [PostgreSQL's guide to retrieving results in chunks➚](https://www.postgresql.org/docs/17/libpq-single-row-mode.html).
 

@@ -10,7 +10,7 @@ The [runnable example](../example/nonblocking_copy/main.cpp) creates a temporary
 
 ## Operations
 
-In the reference, `call → result` shows a common call and its return type. Expand a summary for the exact declarations. Here `tr` is a transaction handle and `args...` stands for zero or more query parameters.
+Here `tr` is a transaction handle and `args...` stands for zero or more query parameters.
 
 Start with the [COPY preconditions](Bulk-Transfer.md#starting-a-transfer) and [format rules](Bulk-Transfer.md#copy-format-and-encoding).
 `table_reader::start(tr, statement, args...)` returns `nonblocking_table_reader`. `table_writer::start` takes the same arguments and returns `nonblocking_table_writer`.

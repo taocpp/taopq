@@ -23,7 +23,7 @@ tr->commit();
 
 ## Synopsis
 
-In the reference, `call → result` shows a common call and its return type. Expand a summary for the exact declarations. Here `lo` is an open descriptor.
+Here `lo` is an open descriptor.
 
 `large_object` is a move-only descriptor. Its operations can block. Use a current database transaction (`tr`) and a PostgreSQL `oid` (`id`).
 

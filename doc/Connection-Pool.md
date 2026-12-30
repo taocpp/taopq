@@ -25,7 +25,7 @@ By default, checking out a valid idle connection requires no database round trip
 
 ## Synopsis
 
-In the reference, `call → result` shows a common call and its return type. Expand a summary for the exact declarations. Here `pool` is a shared pointer to a pool.
+Here `pool` is a shared pointer to a pool.
 
 ### Using a pool
 
@@ -53,20 +53,7 @@ If all slots are occupied and no idle session qualifies, ordinary checkout throw
 
 ## Executing Statements
 
-<details class="custom-block details">
-<summary><code>pool-&gt;execute(statement, args...) → result</code></summary>
-
-```c++
-template< statement_type S, typename... As >
-   requires internal::statement_parameters< As... >
-auto execute( S&& statement, As&&... as ) -> result;
-```
-
-</details>
-
-Use `pool->execute(statement, args...)` for one independent statement. It [borrows a connection](#borrowing-connections), waits for a [`result`](Result.md) and releases its owner after execution.
-Pass [SQL or a prepared identifier](Statement.md#statement-types) followed by zero or more [parameters](Statement.md#positional-parameters).
-The [parameter requirements](Parameter-Type-Conversion.md#checking-parameter-support) depend on whether you supply a dynamic list.
+For one independent statement, [`pool->execute(statement, args...)`](Statement.md#execute) [borrows a connection](#borrowing-connections), waits for a [`result`](Result.md) and releases its owner after execution.
 
 See [statement submission](Transaction.md#statement-submission) and [statement outcomes](Transaction.md#statement-outcomes) for exceptions after checkout. A failed checkout sends no application statement.
 

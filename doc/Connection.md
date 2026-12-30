@@ -30,18 +30,8 @@ Keep the [connection alive](#connection-lifetime) throughout each call and [seri
 
 ## Executing Statements
 
-Use [`connection->execute(statement, args...)`](Statement.md#execute) for a single statement. Pass [parameter values](Statement.md#positional-parameters) separately from the SQL.
-This query binds `"Ada"` to `$1` and prints `Hello, Ada`.
-
-```c++
-const auto result = connection->execute(
-   "SELECT 'Hello, ' || $1", "Ada" );
-std::cout << result.as< std::string >() << '\n';
-```
-
-Pass [SQL text or a prepared statement identifier](Statement.md#statement-types) followed by zero or more arguments.
-The [parameter requirements](Parameter-Type-Conversion.md#checking-parameter-support) depend on whether you supply a dynamic list.
-The call uses a temporary direct transaction and waits for a [`result`](Result.md). Use the current transaction's [`execute()`](Transaction.md#statement-execution) inside a transaction.
+On an idle connection, [`connection->execute(statement, args...)`](Statement.md#execute) uses a temporary direct transaction and waits for a [`result`](Result.md).
+Inside a transaction, call [`execute()`](Transaction.md#statement-execution) on the current transaction.
 
 To reuse a statement on this session, [prepare it once](#reusing-a-statement).
 For a table or column name supplied at runtime, [quote the identifier](#quoting-identifiers).
@@ -67,7 +57,7 @@ After a successful commit, both rows are visible on this session. If `commit()` 
 
 ## Synopsis
 
-In the reference, `call → result` shows a common call and its return type. Expand a summary for the exact declarations. Member calls use `c` for a connection handle.
+Member calls use `c` for a connection handle.
 
 ### Statements and transactions
 
