@@ -22,6 +22,7 @@
 #include <type_traits>
 #include <typeinfo>
 #include <utility>
+#include <vector>
 
 #include <libpq-fe.h>
 
@@ -486,6 +487,14 @@ namespace
       drain( check );
    }
 
+   void check_no_current_row( nonblocking_table_reader& reader )
+   {
+      TEST_ASSERT( !reader.has_row() );
+      TEST_ASSERT( reader.fields().empty() );
+      expect( [ & ] { return reader.row(); } );
+      TEST_ASSERT( !reader.parse_row() );
+   }
+
    void check_errors( connection& c )
    {
       c.execute( "CREATE TEMP TABLE nb_errors (n integer UNIQUE DEFERRABLE INITIALLY DEFERRED)" );
@@ -509,7 +518,7 @@ namespace
       expect< conversion_error >( [ & ] { return reader.row().as< int >(); } );
       TEST_ASSERT( reader.row().as< std::string >() == "bad" );
       expect< result_error >( [ & ] { return next( reader ); } );
-      TEST_ASSERT( !reader.has_row() && !reader.parse_row() );
+      check_no_current_row( reader );
       TEST_ASSERT( next( reader ) && ( reader.row().as< int >() == 42 ) );
       drain( reader );
       auto invalid = table_writer::start( direct, "COPY nb_errors FROM STDIN" );
@@ -570,7 +579,7 @@ namespace
       filtered.insert( 0 );
       TEST_ASSERT( commit( filtered ) == 0 );
       TEST_ASSERT( complete_attempt( tr->commit_start() ) );
-      TEST_ASSERT( complete_attempt( c.execute_start( "SELECT array_agg(id ORDER BY id) FROM nb_recovery" ) ).as< std::string >() == "{1,42}" );
+      TEST_ASSERT( complete_attempt( c.execute_start( "SELECT id FROM nb_recovery ORDER BY id" ) ).vector< int >() == std::vector< int >{ 1, 42 } );
    }
 
    void check_deferred_constraint( connection& c )
@@ -697,6 +706,30 @@ namespace
       }
    };
 
+   void check_raw_ownership( connection& c, transaction& blocker, nonblocking_table_writer& writer )
+   {
+      std::string expected;
+      for( char ch = 'a'; ch <= 'h'; ++ch ) {
+         expected.append( 1024 * 1024, ch );
+      }
+      auto bytes = expected + '\n';
+      writer.insert_raw( bytes );
+      TEST_ASSERT( !writer.poll() && writer.interest().write );
+
+      // Keep the storage alive but overwrite it before the remaining chunks reach libpq.
+      std::ranges::fill( bytes, 'x' );
+      bool resumed = false;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.put_copy_data.before = [ & ]( const auto&, std::size_t ) { resumed = true; };
+      c.set_log_handler( logger );
+      blocker.rollback();
+      TEST_ASSERT( commit( writer ) == 2 );
+      c.reset_log_handler();
+      TEST_ASSERT( resumed );
+      const auto check = complete_attempt( c.execute_start( "SELECT value FROM nb_slow WHERE value <> 'first'" ) );
+      TEST_ASSERT( check.as< std::string_view >() == expected );
+   }
+
    enum class pending_write
    {
       typed_commit,
@@ -718,26 +751,7 @@ namespace
       writer.insert( "first" );
       ready( writer );
       if( action == pending_write::raw_commit ) {
-         std::string expected;
-         for( char ch = 'a'; ch <= 'h'; ++ch ) {
-            expected.append( 1024 * 1024, ch );
-         }
-         auto bytes = expected + '\n';
-         writer.insert_raw( bytes );
-         TEST_ASSERT( !writer.poll() && writer.interest().write );
-
-         // Keep the storage alive but overwrite it before the remaining chunks reach libpq.
-         std::ranges::fill( bytes, 'x' );
-         bool resumed = false;
-         const auto logger = std::make_shared< tao::pq::log >();
-         logger->connection.put_copy_data.before = [ & ]( const auto&, std::size_t ) { resumed = true; };
-         c.set_log_handler( logger );
-         blocker->rollback();
-         TEST_ASSERT( commit( writer ) == 2 );
-         c.reset_log_handler();
-         TEST_ASSERT( resumed );
-         const auto check = complete_attempt( c.execute_start( "SELECT value FROM nb_slow WHERE value <> 'first'" ) );
-         TEST_ASSERT( check.as< std::string_view >() == expected );
+         check_raw_ownership( c, *blocker, writer );
          return;
       }
 
@@ -820,16 +834,16 @@ namespace
       const auto sql = "COPY canceled_write FROM STDIN";
       enum class scenario
       {
-         trigger,
-         commit,
-         cancellation,
+         trigger_abort,
+         trigger_commit,
+         cancellation_abort,
          automatic_abort
       };
-      for( const auto test : { scenario::trigger, scenario::commit, scenario::cancellation, scenario::automatic_abort } ) {
+      for( const auto test : { scenario::trigger_abort, scenario::trigger_commit, scenario::cancellation_abort, scenario::automatic_abort } ) {
          if( nonblocking && ( test == scenario::automatic_abort ) ) {
             continue;
          }
-         const bool dispatch = ( test == scenario::cancellation );
+         const bool dispatch = ( test == scenario::cancellation_abort );
          bool observed = false;
          const auto tr = c.transaction();
          auto handle = c.make_cancel_handle();
@@ -856,7 +870,7 @@ namespace
             if( dispatch ) {
                cancel_blocked_writer( c, *blocker, handle, true );
             }
-            if( test == scenario::commit ) {
+            if( test == scenario::trigger_commit ) {
                expect< query_canceled >( [ & ] { commit( writer ); } );
             }
             else {
@@ -870,7 +884,7 @@ namespace
             if( dispatch ) {
                cancel_blocked_writer( c, *blocker, handle, false );
             }
-            if( test == scenario::commit ) {
+            if( test == scenario::trigger_commit ) {
                expect< query_canceled >( [ & ] { std::ignore = writer.commit(); } );
             }
             else if( test != scenario::automatic_abort ) {
@@ -908,8 +922,8 @@ namespace
       auto handle = c.make_cancel_handle();
       forbid_wait( c );
       // Send enough rows to fill the server's output buffer, then hold back the final row.
-      auto reader = table_reader::start( tr, "COPY (SELECT i, repeat('x', 1024) FROM generate_series(1,32) i "
-                                             "UNION ALL SELECT 0, '' FROM pg_advisory_xact_lock(17424,pg_backend_pid())) TO STDOUT" );
+      auto reader = table_reader::start( tr, "COPY (SELECT i, CASE WHEN i = 33 THEN pg_advisory_xact_lock(17424,pg_backend_pid())::text "
+                                             "ELSE repeat('x', 1024) END FROM generate_series(1,33) i ORDER BY i) TO STDOUT" );
       ready( reader );
       TEST_ASSERT( next( reader ) && ( reader.row().get< int >( 0 ) == 1 ) );
       int rows = 1;
@@ -933,9 +947,7 @@ namespace
       }
 
       // Even a pending operation invalidates the previous row. Inspect only the reader.
-      TEST_ASSERT( !reader.has_row() && reader.fields().empty() );
-      expect( [ & ] { return reader.row(); } );
-      TEST_ASSERT( !reader.parse_row() );
+      check_no_current_row( reader );
       const auto interest = reader.interest();
       TEST_ASSERT( interest.read && !interest.write );
 
@@ -958,18 +970,17 @@ namespace
       if( action == pending_read::drain ) {
          drain( reader );
       }
+      else if( action == pending_read::raw ) {
+         while( !raw( reader ).empty() ) {
+            TEST_ASSERT( reader.parse_row() && ( reader.row().get< int >( 0 ) == ++rows ) );
+         }
+         TEST_ASSERT( rows == 33 );
+      }
       else {
-         if( action == pending_read::raw ) {
-            TEST_ASSERT( !raw( reader ).empty() && reader.parse_row() );
-         }
-         else {
-            TEST_ASSERT( next( reader ) );
-         }
-         while( reader.row().get< int >( 0 ) != 0 ) {
+         while( next( reader ) ) {
             TEST_ASSERT( reader.row().get< int >( 0 ) == ++rows );
-            TEST_ASSERT( next( reader ) );
          }
-         TEST_ASSERT( ( rows == 32 ) && !next( reader ) );
+         TEST_ASSERT( rows == 33 );
       }
       inactive( reader );
       TEST_ASSERT( complete_attempt( tr->execute_start( "SELECT 42" ) ).as< int >() == 42 );

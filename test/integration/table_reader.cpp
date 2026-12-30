@@ -346,8 +346,7 @@ namespace
       child->rollback();
 
       tao::pq::table_reader check( tr, "COPY reader_recovery TO STDOUT" );
-      TEST_ASSERT( check.get_row() && ( check.row().as< int >() == 42 ) );
-      TEST_ASSERT( !check.get_row() );
+      TEST_ASSERT( check.vector< int >() == std::vector< int >{ 42 } );
       tr->commit();
    }
 
