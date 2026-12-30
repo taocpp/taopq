@@ -18,7 +18,7 @@ if(TAOPQ_TEST_HEADERS)
   endforeach()
 endif()
 
-# Compile the implementation with incomplete traits, without linking duplicate definitions.
+# Check that reserved scalar conversions have explicit specializations.
 add_library(taopq_test_trait_instantiation OBJECT trait_instantiation.cpp)
 target_link_libraries(taopq_test_trait_instantiation PRIVATE taocpp::taopq)
 taopq_set_warnings(taopq_test_trait_instantiation)

@@ -23,7 +23,6 @@
 
 #include <tao/pq/binary.hpp>
 #include <tao/pq/bind.hpp>
-#include <tao/pq/internal/integer_type.hpp>
 #include <tao/pq/internal/parameter_traits_helper.hpp>
 #include <tao/pq/is_array.hpp>
 #include <tao/pq/null.hpp>
@@ -255,11 +254,93 @@ namespace tao::pq
       }
    };
 
-   template< internal::integer_type T >
-   struct parameter_traits< T >
+   // Explicit specializations prevent applications from replacing these scalar conversions.
+   template<>
+   struct parameter_traits< signed char >
       : internal::to_chars_helper
    {
-      explicit constexpr parameter_traits( const std::same_as< T > auto v ) noexcept
+      explicit constexpr parameter_traits( const std::same_as< signed char > auto v ) noexcept
+         : internal::to_chars_helper( v )
+      {}
+   };
+
+   template<>
+   struct parameter_traits< unsigned char >
+      : internal::to_chars_helper
+   {
+      explicit constexpr parameter_traits( const std::same_as< unsigned char > auto v ) noexcept
+         : internal::to_chars_helper( v )
+      {}
+   };
+
+   template<>
+   struct parameter_traits< short >
+      : internal::to_chars_helper
+   {
+      explicit constexpr parameter_traits( const std::same_as< short > auto v ) noexcept
+         : internal::to_chars_helper( v )
+      {}
+   };
+
+   template<>
+   struct parameter_traits< unsigned short >
+      : internal::to_chars_helper
+   {
+      explicit constexpr parameter_traits( const std::same_as< unsigned short > auto v ) noexcept
+         : internal::to_chars_helper( v )
+      {}
+   };
+
+   template<>
+   struct parameter_traits< int >
+      : internal::to_chars_helper
+   {
+      explicit constexpr parameter_traits( const std::same_as< int > auto v ) noexcept
+         : internal::to_chars_helper( v )
+      {}
+   };
+
+   template<>
+   struct parameter_traits< unsigned int >
+      : internal::to_chars_helper
+   {
+      explicit constexpr parameter_traits( const std::same_as< unsigned int > auto v ) noexcept
+         : internal::to_chars_helper( v )
+      {}
+   };
+
+   template<>
+   struct parameter_traits< long >
+      : internal::to_chars_helper
+   {
+      explicit constexpr parameter_traits( const std::same_as< long > auto v ) noexcept
+         : internal::to_chars_helper( v )
+      {}
+   };
+
+   template<>
+   struct parameter_traits< unsigned long >
+      : internal::to_chars_helper
+   {
+      explicit constexpr parameter_traits( const std::same_as< unsigned long > auto v ) noexcept
+         : internal::to_chars_helper( v )
+      {}
+   };
+
+   template<>
+   struct parameter_traits< long long >
+      : internal::to_chars_helper
+   {
+      explicit constexpr parameter_traits( const std::same_as< long long > auto v ) noexcept
+         : internal::to_chars_helper( v )
+      {}
+   };
+
+   template<>
+   struct parameter_traits< unsigned long long >
+      : internal::to_chars_helper
+   {
+      explicit constexpr parameter_traits( const std::same_as< unsigned long long > auto v ) noexcept
          : internal::to_chars_helper( v )
       {}
    };
@@ -279,13 +360,33 @@ namespace tao::pq
       }
    };
 
-   template< internal::floating_point_type T >
-   struct parameter_traits< T >
-      : internal::buffer_helper< internal::floating_point_buffer_size< T > >
+   template<>
+   struct parameter_traits< float >
+      : internal::buffer_helper< internal::floating_point_buffer_size< float > >
    {
-      explicit parameter_traits( const T v )
+      explicit parameter_traits( const float v )
       {
-         internal::format_floating_point( this->m_buffer, v );
+         internal::format_floating_point( m_buffer, v );
+      }
+   };
+
+   template<>
+   struct parameter_traits< double >
+      : internal::buffer_helper< internal::floating_point_buffer_size< double > >
+   {
+      explicit parameter_traits( const double v )
+      {
+         internal::format_floating_point( m_buffer, v );
+      }
+   };
+
+   template<>
+   struct parameter_traits< long double >
+      : internal::buffer_helper< internal::floating_point_buffer_size< long double > >
+   {
+      explicit parameter_traits( const long double v )
+      {
+         internal::format_floating_point( m_buffer, v );
       }
    };
 
@@ -316,8 +417,8 @@ namespace tao::pq
 
    }  // namespace internal
 
-   template< internal::character_pointer P >
-   struct parameter_traits< P >
+   template<>
+   struct parameter_traits< char* >
       : internal::char_pointer_helper
    {
       // Deduce the original argument before array-to-pointer conversion.
@@ -350,29 +451,115 @@ namespace tao::pq
       }
    };
 
-   template< typename T >
-      requires( std::same_as< T, std::string > || std::same_as< T, std::string_view > )
-   struct parameter_traits< T >
+   template<>
+   struct parameter_traits< const char* >
+      : internal::char_pointer_helper
+   {
+      // Deduce the original argument before array-to-pointer conversion.
+      template< text_type T >
+         requires internal::character_pointer< std::decay_t< T > >
+      explicit parameter_traits( T&& input )
+         : internal::char_pointer_helper( internal::check_text_parameter( input ).data )
+      {}
+
+      template< std::size_t I >
+      void element( std::string& data ) const
+      {
+         if( m_p ) {
+            internal::array_append( data, m_p );
+         }
+         else {
+            parameter_traits< null_t >::element< I >( data );
+         }
+      }
+
+      template< std::size_t I >
+      void copy_to( std::string& data ) const
+      {
+         if( m_p ) {
+            internal::table_writer_append( data, m_p );
+         }
+         else {
+            parameter_traits< null_t >::copy_to< I >( data );
+         }
+      }
+   };
+
+   template<>
+   struct parameter_traits< std::string >
    {
    private:
-      // libpq requires a terminator for text format. Only strings already guarantee one.
-      std::conditional_t< std::same_as< T, std::string >, const std::string&, std::string > m_v;
+      const std::string& m_v;
 
-      [[nodiscard]] static auto checked( const T& v ) -> const T&
+   public:
+      // An implicit conversion could leave us borrowing a temporary string.
+      explicit parameter_traits( const std::same_as< std::string > auto& v )
+         : m_v( v )
       {
          static_cast< void >( internal::check_text_parameter( v ) );
-         // The constructor borrows the caller's string or immediately copies the view.
-         return v;  // NOLINT(bugprone-return-const-ref-from-parameter)
+      }
+
+      static constexpr std::size_t columns = 1;
+      static constexpr bool self_contained = false;
+
+      template< std::size_t I >
+      [[nodiscard]] static constexpr auto type() noexcept -> oid
+      {
+         return oid::invalid;
+      }
+
+      template< std::size_t I >
+      [[nodiscard]] auto value() const noexcept -> const char*
+      {
+         return m_v.c_str();
+      }
+
+      template< std::size_t I >
+      [[nodiscard]] static constexpr auto length() noexcept -> int
+      {
+         return 0;
+      }
+
+      template< std::size_t I >
+      [[nodiscard]] static constexpr auto format() noexcept -> int
+      {
+         return 0;
+      }
+
+      template< std::size_t I >
+      void element( std::string& data ) const
+      {
+         internal::array_append( data, m_v );
+      }
+
+      template< std::size_t I >
+      void copy_to( std::string& data ) const
+      {
+         internal::table_writer_append( data, m_v );
+      }
+   };
+
+   template<>
+   struct parameter_traits< std::string_view >
+   {
+   private:
+      // libpq requires a terminator for text format. Validate before copying.
+      std::string m_v;
+
+      [[nodiscard]] static auto checked( const std::string_view v ) -> std::string_view
+      {
+         static_cast< void >( internal::check_text_parameter( v ) );
+         return v;
       }
 
    public:
-      // An implicit conversion could lose an array bound or leave us borrowing a temporary string.
-      explicit parameter_traits( const std::same_as< T > auto& v )
+      // An implicit conversion could lose an array bound.
+      explicit parameter_traits( const std::same_as< std::string_view > auto& v )
          : m_v( checked( v ) )
       {}
 
       static constexpr std::size_t columns = 1;
-      static constexpr bool self_contained = std::same_as< T, std::string_view >;
+      static constexpr bool self_contained = true;
 
       template< std::size_t I >
       [[nodiscard]] static constexpr auto type() noexcept -> oid

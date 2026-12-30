@@ -63,6 +63,20 @@ If you cannot modify the type or its namespace, you can specialize `tao::pq::bin
 Use composition to extend row and field views or wrap [transaction handles](Transaction.md).
 Names in `tao::pq::internal` are implementation details and carry no compatibility guarantees.
 
+### Reserved scalar conversions
+
+taoPQ defines explicit specializations of both `parameter_traits` and `result_traits` for these types.
+
+* `bool`, `char` and `tao::pq::oid`
+* The signed and unsigned forms of `char`, `short`, `int`, `long` and `long long`
+* `float`, `double` and `long double`
+* `const char*`, `std::string` and `std::string_view`
+
+It also defines `parameter_traits` for `char*`, `tao::pq::null_t` and `tao::pq::binary_parameter`, and `result_traits` for `tao::pq::binary`.
+
+Defining any of these specializations again is a compile-time error. A type alias such as `using user_id = int;` names the same type.
+For a different conversion, wrap the value in a distinct type and customize that type.
+
 ---
 
 This document is part of [taoPQ](https://github.com/taocpp/taopq).

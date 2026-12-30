@@ -836,7 +836,9 @@ Registration leaves the copy and move semantics of `T` unchanged. Your own trait
 For a `to_taopq()` conversion, `parameter_traits<T>::result_t` names the stored conversion result type.
 The adapter constructs the result and its traits in place. It forwards each column's operations, preserving static access, [type and format](#composite-parameter-metadata) and [array and COPY support](#array-and-copy-serialization).
 
-For direct control over the encoding, specialize the `tao::pq::parameter_traits` class template.
+For direct control over the encoding, specialize `tao::pq::parameter_traits<T>` for your type.
+For a [reserved scalar conversion](Headers.md#reserved-scalar-conversions), specialize the traits for a distinct wrapper type instead.
+
 Each specialization must declare or inherit two constants.
 
 * `static constexpr std::size_t columns` gives the expanded width, from 1 to `PQ_QUERY_PARAM_MAX_LIMIT` (65,535) inclusive.

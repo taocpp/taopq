@@ -251,6 +251,9 @@ Conversion throws `std::length_error` if the complete array text exceeds `INT_MA
 
 ### Custom parameter traits
 
+If you defined `parameter_traits<char*>`, move the conversion to a distinct wrapper type.
+taoPQ now defines this specialization for mutable C strings.
+
 If you use generated traits directly, construct them in place and pass them by const reference.
 Aggregate parameter traits no longer expose the intermediate tuple as `result_t` or derive from its `parameter_traits` specialization.
 If you specialized that tuple, check the [aggregate's column count, order and encoding](Parameter-Type-Conversion.md#aggregates). Customize the individual members or replace aggregate parameter registration with a conversion for the whole type.
@@ -456,6 +459,11 @@ catch( const tao::pq::sql_error& e ) {
 ## Intermediate development revisions
 
 Skip this section if you are upgrading directly from beta.3. These changes affect code written against intermediate versions of the development branch.
+
+### Scalar conversions
+
+Some development revisions allowed applications to replace integer parameter and result conversions, floating-point parameter conversions and text parameter conversions.
+If your specialization now causes a redefinition error, check the [reserved scalar conversions](Headers.md#reserved-scalar-conversions) and move the conversion to a distinct wrapper type.
 
 ### Layouts and prepared identifiers
 

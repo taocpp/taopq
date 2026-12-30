@@ -618,7 +618,9 @@ inline constexpr bool result_traits_self_contained< T >
 
 </details>
 
-If the above custom data type registration via `from_taopq()` is somehow not sufficient, you can specialize the `tao::pq::result_traits` class template.
+For direct control over decoding, specialize `tao::pq::result_traits<T>` for your type.
+For a [reserved scalar conversion](Headers.md#reserved-scalar-conversions), specialize the traits for a distinct wrapper type instead.
+
 For a single field, implement `from( const char* )` to convert a non-null, zero-terminated value.
 To give SQL NULL a value of type `T`, also provide a static `null()` function. Both functions must return exactly `T`.
 
