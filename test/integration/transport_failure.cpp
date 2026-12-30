@@ -365,6 +365,37 @@ namespace
       TEST_ASSERT( internal::complete_attempt( c.execute_start( "SELECT 7" ) ).as< int >() == 7 );
    }
 
+   void check_buffered_chunk( connection& c )
+   {
+      auto stream = c.stream_start( { .rows_per_chunk = 1 }, "SELECT generate_series(1, 2)" );
+      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+      const auto next = [ & ] {
+         while( true ) {
+            if( auto r = stream.poll_next() ) {
+               return std::move( *r );
+            }
+            internal::wait_for_interest( stream.interest(), deadline );
+         }
+      };
+      TEST_ASSERT( next().as< int >() == 1 );
+
+      // Buffer the next result without taking it from libpq. The two rows
+      // may have arrived together or in separate reads.
+      auto* raw = c.underlying_raw_ptr();
+      while( PQisBusy( raw ) ) {
+         internal::wait_for_interest( { c.socket(), true, false }, deadline );
+         TEST_ASSERT( PQconsumeInput( raw ) == 1 );
+      }
+
+      inject = fault::input;
+      const auto chunk = stream.poll_next();
+      TEST_ASSERT( chunk && ( chunk->status() == result_status::tuples_chunk ) && ( chunk->as< int >() == 2 ) );
+      TEST_ASSERT( inject == fault::input );
+      inject = fault::none;
+
+      TEST_ASSERT( next().status() == result_status::tuples_ok );
+   }
+
    void check_failure( connection& c, const auto& operation )
    {
       int invalidations = 0;
@@ -453,6 +484,7 @@ namespace
       check_disconnect( *pool->connection(), *connection::create( info ) );
       check_query_disconnect( *pool->connection(), *connection::create( info ) );
       check_query_interest( *pool->connection(), *connection::create( info ) );
+      check_buffered_chunk( *pool->connection() );
       check_confirmed_commit( *pool->connection(), false );
       check_confirmed_commit( *pool->connection(), true );
 

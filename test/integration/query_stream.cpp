@@ -113,6 +113,19 @@ namespace
       TEST_ASSERT( complete_attempt( c.execute_start( "SELECT 42" ) ).as< int >() == 42 );
    }
 
+   void check_conversion_failure( connection& c )
+   {
+      auto stream = c.stream_start( two_rows, "SELECT unnest(ARRAY['bad', '2', '3', '4', '5'])" );
+      const auto first = next_chunk( stream, 2 );
+      expect< conversion_error >( [ & ] { return first[ 0 ].as< int >(); } );
+      TEST_ASSERT( first[ 1 ].as< int >() == 2 );
+      const auto second = next_chunk( stream, 2 );
+      TEST_ASSERT( ( second[ 0 ].as< int >() == 3 ) && ( second[ 1 ].as< int >() == 4 ) );
+      TEST_ASSERT( next_chunk( stream, 1 ).as< int >() == 5 );
+      expect_end( stream );
+      TEST_ASSERT( c.execute( "SELECT 42" ).as< int >() == 42 );
+   }
+
    void check_recovery( connection& c )
    {
       constexpr auto sql = "SELECT 12 / i FROM generate_series(3, 0, -1) i";
@@ -199,6 +212,7 @@ namespace
       const auto info = internal::test_database();
       check_submission( *connection::create( info ) );
       check_chunks( *connection::create( info ) );
+      check_conversion_failure( *connection::create( info ) );
       check_recovery( *connection::create( info ) );
       check_cancel( *connection::create( info ), *connection::create( info ) );
       check_pool( info, session_reset::preserve );
