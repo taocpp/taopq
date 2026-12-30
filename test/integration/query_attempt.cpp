@@ -40,6 +40,12 @@ namespace
       c.set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
    }
 
+   void check_reuse( connection& c )
+   {
+      TEST_ASSERT( c.is_idle() );
+      TEST_ASSERT( complete_attempt( c.execute_start( "SELECT 42" ) ).as< int >() == 42 );
+   }
+
    void check_submission( connection& c )
    {
       const auto id = c.prepare( "sum_values", "SELECT $1::integer + $2" );
@@ -57,11 +63,17 @@ namespace
       c.exit_pipeline_mode();
    }
 
+   auto acquire_lock( connection& other, const int pid )
+   {
+      const auto blocker = other.transaction();
+      blocker->execute( "SELECT pg_advisory_xact_lock(17423, $1::integer)", pid );
+      return blocker;
+   }
+
    void check_pending( connection& c, connection& other )
    {
       // Hold the response back independently of client and server timing.
-      const auto blocker = other.transaction();
-      blocker->execute( "SELECT pg_advisory_xact_lock(17423, $1::integer)", c.backend_pid() );
+      const auto blocker = acquire_lock( other, c.backend_pid() );
       const auto tr = c.direct();
       forbid_wait( c );
       auto query = tr->execute_start( "SELECT 42 FROM pg_advisory_xact_lock(17423, pg_backend_pid())" );
@@ -100,19 +112,23 @@ namespace
 
    void wait_for_lock( query_attempt& query, transaction& blocker, const int pid )
    {
+      using namespace std::chrono_literals;
+
       TEST_ASSERT( !query.poll() );
       TEST_ASSERT( !query.interest().write );
 
       // A pending poll alone does not mean the backend has started the query.
-      const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 10 );
-      while( !blocker.execute( "SELECT EXISTS (SELECT FROM pg_locks WHERE pid=$1 AND locktype='advisory' AND NOT granted)", pid ).as< bool >() ) {
+      constexpr auto waiting = "SELECT EXISTS (SELECT FROM pg_locks "
+                               "WHERE pid=$1 AND locktype='advisory' AND NOT granted)";
+      const auto deadline = std::chrono::steady_clock::now() + 10s;
+      while( !blocker.execute( waiting, pid ).as< bool >() ) {
          if( std::chrono::steady_clock::now() >= deadline ) {
             TEST_FAILED;
          }
       }
    }
 
-   void check_canceled( query_attempt& query )
+   void expect_cancellation( query_attempt& query )
    {
       try {
          complete_attempt( query );
@@ -126,29 +142,28 @@ namespace
 
    void check_cancellation( connection& c, connection& other )
    {
-      const auto blocker = other.transaction();
       const auto pid = c.backend_pid();
-      blocker->execute( "SELECT pg_advisory_xact_lock(17423, $1::integer)", pid );
+      const auto blocker = acquire_lock( other, pid );
       forbid_wait( c );
+
       // The synchronous deadline must not govern submission, polling or recovery.
       const auto expired = std::chrono::steady_clock::now();
       c.set_deadline( expired );
+
       const auto cancel = [ & ]( query_attempt query ) {
          wait_for_lock( query, *blocker, pid );
          TEST_ASSERT( complete_attempt( query.make_cancel_handle().cancel_start() ) );
-         check_canceled( query );
+         expect_cancellation( query );
       };
 
       cancel( c.execute_start( blocked_statement ) );
-      TEST_ASSERT( c.is_idle() );
-      TEST_ASSERT( complete_attempt( c.execute_start( "SELECT 42" ) ).as< int >() == 42 );
+      check_reuse( c );
 
       const auto tr = complete_attempt( c.transaction_start() );
       cancel( tr->execute_start( blocked_statement ) );
       TEST_ASSERT( c.transaction_status() == transaction_status::error );
       TEST_ASSERT( complete_attempt( tr->rollback_start() ) );
-      TEST_ASSERT( c.is_idle() );
-      TEST_ASSERT( complete_attempt( c.execute_start( "SELECT 42" ) ).as< int >() == 42 );
+      check_reuse( c );
 
       const auto parent = complete_attempt( c.transaction_start() );
       const auto child = complete_attempt( parent->subtransaction_start() );
@@ -167,42 +182,43 @@ namespace
       forbid_wait( c );
       const auto tr = complete_attempt( c.transaction_start() );
       complete_attempt( tr->execute_start( "SET LOCAL statement_timeout = '100ms'" ) );
+
       // PostgreSQL raises the same SQLSTATE without a client cancellation request.
       auto query = tr->execute_start( "SELECT pg_sleep(30)" );
-      check_canceled( query );
+      expect_cancellation( query );
       TEST_ASSERT( c.is_open() && ( c.transaction_status() == transaction_status::error ) );
       TEST_ASSERT( complete_attempt( tr->rollback_start() ) );
-      TEST_ASSERT( c.is_idle() );
-      TEST_ASSERT( complete_attempt( c.execute_start( "SELECT 42" ) ).as< int >() == 42 );
+      check_reuse( c );
    }
 
    void check_pool_cancellation( connection_pool& pool, connection& other )
    {
       const auto pid = pool.connection()->backend_pid();
-      const auto retained = [ & ] {
+
+      const auto check_retained = [ & ] {
          TEST_ASSERT( ( pool.borrowed() == 1 ) && pool.empty() );
          expect< pool_exhausted >( [ & ] { return pool.connection(); } );
       };
-      const auto reused = [ & ] {
+
+      const auto check_returned = [ & ] {
          TEST_ASSERT( ( pool.borrowed() == 0 ) && ( pool.size() == 1 ) );
          const auto c = pool.connection();
          TEST_ASSERT( c->backend_pid() == pid );
-         TEST_ASSERT( complete_attempt( c->execute_start( "SELECT 42" ) ).as< int >() == 42 );
+         check_reuse( *c );
       };
 
       // Dispatch finishes first. Only the query keeps the checkout alive.
       {
-         const auto blocker = other.transaction();
-         blocker->execute( "SELECT pg_advisory_xact_lock(17423, $1::integer)", pid );
+         const auto blocker = acquire_lock( other, pid );
          auto query = pool.connection()->execute_start( blocked_statement );
          wait_for_lock( query, *blocker, pid );
-         retained();
+         check_retained();
          auto cancel = query.make_cancel_handle().cancel_start();
-         retained();
+         check_retained();
          TEST_ASSERT( complete_attempt( cancel ) );
-         retained();
-         check_canceled( query );
-         reused();
+         check_retained();
+         expect_cancellation( query );
+         check_returned();
       }
 
       // Finish the query first by deferring cancellation polling. Either server
@@ -210,7 +226,7 @@ namespace
       {
          auto query = pool.connection()->execute_start( "SELECT 42" );
          auto cancel = query.make_cancel_handle().cancel_start();
-         retained();
+         check_retained();
          try {
             TEST_ASSERT( complete_attempt( query ).as< int >() == 42 );
          }
@@ -218,9 +234,9 @@ namespace
             TEST_ASSERT( e.sqlstate == "57014" );
          }
          inactive( query );
-         retained();
+         check_retained();
          TEST_ASSERT( complete_attempt( cancel ) );
-         reused();
+         check_returned();
       }
 
       // Abandoning the query closes the session while dispatch still holds it.
@@ -232,7 +248,7 @@ namespace
          auto cancel = query->make_cancel_handle().cancel_start();
          TEST_ASSERT( !cancel.poll() && cancel.interest().write );
          query.reset();
-         retained();
+         check_retained();
          const auto closed = checkout.lock();
          TEST_ASSERT( closed && !closed->is_open() );
       }
