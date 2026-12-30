@@ -222,7 +222,10 @@ The continuation should try buffered work immediately. Register socket interest 
 The [multiplexed example](../example/multiplexed/main.cpp) opens two connections concurrently on one thread.
 One streams query results in chunks while the other reads COPY rows. The loop gives each ready connection a turn until both transfers finish.
 
-The [polling helper](../example/poll.hpp) uses `poll()` on POSIX and `WSAPoll()` on Windows. The multiplexed and cancellation examples share this helper. It is not installed with taoPQ.
+The [nonblocking pool example](../example/nonblocking_pool/main.cpp) uses two reusable slots to [schedule six independent queries](Connection-Pool.md#scheduling-more-requests-than-connections).
+Each slot drives checkout and query execution before accepting another request.
+
+Both examples and the [cancellation example](../example/cancellation/main.cpp) share a [polling helper](../example/poll.hpp) that uses `poll()` on POSIX and `WSAPoll()` on Windows. It is not installed with taoPQ.
 Each operation starts ready. Give every ready operation one turn, then rebuild the list of sockets.
 
 | Outcome of one step | Next turn |
@@ -232,12 +235,12 @@ Each operation starts ready. Give every ready operation one turn, then rebuild t
 | The processing budget is exhausted | Keep the operation ready. Check the other sockets with a zero timeout before continuing locally. |
 | Work completes or fails | Remove the registration before releasing the operation and its owners. |
 
-The example processes at most one query chunk and 128 COPY rows per turn. Its [query helper](../example/multiplexed/query.hpp) handles individual `SELECT` statements, including streamed results.
+The multiplexed example processes at most one query chunk and 128 COPY rows per turn. Its [query helper](../example/multiplexed/query.hpp) handles individual `SELECT` statements, including streamed results.
 The loop borrows the operation records for one call to `next_turn()`. Each record stores a copy of the requested events and a borrowed descriptor. Keep the corresponding attempt, connection and transaction alive.
 The loop dispatches readiness to the original records before running any application code. It retains no descriptor list across turns, so an old event cannot be delivered to a new owner of the same descriptor.
 
 Check the earliest active deadline on every turn, even during continuous progress. With no local work, wait only until that deadline. Recompute the remaining time after an interrupted wait.
-The example gives the whole sequence ten seconds and exits on failure. For independent operations, give each its own deadline and handle expiry or failure for the affected operation. Remove its watch, then [recover or close its connection](Error-Handling.md#recovering-nonblocking-operations) and continue servicing the others.
+The multiplexed and nonblocking pool examples each give the whole batch ten seconds and exit on failure. If requests must fail independently, give each its own deadline and handle expiry or failure for the affected operation. Remove its watch, then [recover or close its connection](Error-Handling.md#recovering-nonblocking-operations) and continue servicing the others.
 An expired application deadline does not cancel server work automatically.
 
 [Graceful cancellation](#execution-and-cleanup-deadlines) needs a separate registration for the cancellation attempt.

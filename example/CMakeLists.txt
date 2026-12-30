@@ -1,7 +1,7 @@
 foreach(name IN ITEMS
     get_version tutorial pool_checkout
     aggregate_readers aggregate_users bulk_transfer streaming listen_notify
-    event_loop cancellation nonblocking_copy multiplexed)
+    event_loop cancellation nonblocking_copy multiplexed nonblocking_pool)
   add_executable(taopq_example_${name} ${name}/main.cpp)
   target_link_libraries(taopq_example_${name} PRIVATE taocpp::taopq)
   taopq_set_warnings(taopq_example_${name})

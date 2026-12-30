@@ -182,6 +182,7 @@ from an idle session when checking reuse.
 | Behavior | Tests |
 |---|---|
 | Cross-thread handoff, idle reuse and defaults | [`connection_pool`](../test/integration/connection_pool.cpp) |
+| Bounded scheduling, nonblocking checkout and query completion | [`nonblocking_pool`](../example/nonblocking_pool/main.cpp) (example) |
 | Nonblocking creation, capacity and abandonment | [`connection_pool_attempt`](../test/integration/connection_pool_attempt.cpp) |
 | Reset, initializer overrides and backend reuse | [`session_reset`](../test/integration/session_reset.cpp) |
 | Streaming mode and pipeline eligibility | [`pipeline_mode`](../test/integration/pipeline_mode.cpp), [`session_reset`](../test/integration/session_reset.cpp) |
@@ -192,6 +193,11 @@ pool owner during callbacks. Check that callback state survives handoff,
 borrower overrides are cleared before validation and failed or abandoned
 operations release capacity. Disabling libpq nonblocking mode during
 initialization must trigger rejection and replacement.
+
+**Bounded scheduling.** Keep more requests than slots in `nonblocking_pool`.
+Verify every result, the completion count and the release of all checkouts.
+Allow either slot to finish first. Avoid sleeps and assumptions about backend
+assignment. Keep the same deadline when refilling a slot.
 
 **Cleanup notifications.** In `connection_pool`, use latches to pause
 validation while cleanup holds every idle connection in a full pool.

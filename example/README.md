@@ -25,6 +25,7 @@
 | Task | Source | Manual |
 |---|---|---|
 | Run a transaction under one deadline. Start with `run_query()` | [event_loop](../example/event_loop/main.cpp) | [Query attempts](../doc/Event-Loop.md#running-one-statement) |
+| Schedule six queries on two pooled connections. Start with `run()` | [nonblocking_pool](../example/nonblocking_pool/main.cpp) | [Bounded concurrency](../doc/Connection-Pool.md#scheduling-more-requests-than-connections) |
 | Cancel a slow query, roll back and reuse the session. Start with `run()` | [cancellation](../example/cancellation/main.cpp) | [Graceful cancellation](../doc/Cancellation.md#graceful-cancellation) |
 | Transfer 100,000 rows. See `write_rows()` and `read_rows()` | [nonblocking_copy](../example/nonblocking_copy/main.cpp) | [COPY](../doc/Nonblocking-COPY.md) |
 | Stream a query and read COPY rows concurrently. Start with `run()` | [multiplexed](../example/multiplexed/main.cpp) | [Concurrency](../doc/Event-Loop.md#multiple-concurrent-operations) |
@@ -46,6 +47,13 @@ Look for `Ada - London` and `Grace - unknown` in either order and a passing test
 To run another example, replace `aggregate_readers` in both commands with
 the name in the **Source** column. The tutorial deliberately triggers a
 duplicate-key error and recovers.
+
+### Bounded concurrency
+
+Run `ctest --preset dev -R '^nonblocking_pool$' -V` after building
+`taopq_example_nonblocking_pool`. Requests 1 through 6 each return their
+input multiplied by seven. They can finish in any order. Look for
+`Completed 6 requests.` after the last checkout has been released.
 
 ### Cancellation and recovery
 
@@ -80,7 +88,7 @@ headers in its parent directory.
 | Example | Shared headers |
 |---|---|
 | `listen_notify`, `event_loop`, `nonblocking_copy` | [`attempt.hpp`](../example/attempt.hpp) |
-| `multiplexed` | [`poll.hpp`](../example/poll.hpp) |
+| `multiplexed`, `nonblocking_pool` | [`poll.hpp`](../example/poll.hpp) |
 | `cancellation` | [`attempt.hpp`](../example/attempt.hpp) and [`poll.hpp`](../example/poll.hpp) |
 
 When adapting the socket waits to your event loop, preserve the

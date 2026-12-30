@@ -591,6 +591,7 @@ auto operator=( connection_pool_attempt&& ) noexcept
 </details>
 
 Use `pool->connection_start()` when the application drives socket waits. Call `poll()` **immediately**.
+See [how to schedule more requests than connections](#scheduling-more-requests-than-connections) for a complete example.
 The returned `connection_pool_attempt` produces a `std::shared_ptr<connection>` from `poll()`. While the pointer is empty, use `interest() const` to get the next `socket_interest`.
 Use the [same polling protocol](Event-Loop.md#polling-an-attempt) for new sessions and idle connections.
 If checkout needs I/O, follow the [readiness and rearming rules](Event-Loop.md#readiness-and-event-triggering) for each fresh interest.
@@ -645,6 +646,21 @@ The attempt keeps the pool alive until completion or abandonment.
 The returned [checkout](#ownership-and-return) holds only a weak reference to the pool.
 Destroying or overwriting a pending attempt closes the connection and frees its slot, including during reset. No reset or rollback SQL is run by the destructor.
 Destroying or overwriting a ready attempt returns its checkout through the usual reuse checks.
+
+#### Scheduling more requests than connections
+
+The [nonblocking pool example](../example/nonblocking_pool/main.cpp) runs six independent queries on one thread.
+The application keeps pending requests in an array. It starts two checkouts with `connection_start()`, one per slot, before waiting for either socket.
+
+When a checkout completes, `advance()` submits the query with [`execute_start()`](Event-Loop.md#running-one-statement).
+The query attempt keeps the checkout alive and releases it on completion. The result remains valid.
+As soon as a slot finishes, `run()` assigns it the next request without waiting for the other slot.
+
+One ten-second deadline covers the entire batch, including time spent waiting for a slot.
+On expiry or any failure, the example reports the error and abandons outstanding work.
+
+The loop is the pool's only borrower, so matching the number of slots to `max_connections` bounds concurrency.
+If other callers share the pool, handle [`pool_exhausted`](#choosing-a-checkout-method) even when your loop has a free slot.
 
 ### Application-managed creation
 

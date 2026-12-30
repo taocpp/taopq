@@ -8,7 +8,7 @@ Check the [database settings](Requirements.md#database-requirements) for the typ
 - **Query** · [Build filters](#build-a-query-with-optional-filters) · [Write rows](#write-rows) · [Read results](#choose-a-result-conversion)
 - **Connections** · [Reuse a connection](#reuse-a-connection-safely) · [Observe a session](#observe-a-session)
 - **Large workloads** · [Stream results](Transaction.md#streaming-query-results) · [Transfer data](#move-data-or-reduce-waits) · [Improve performance](Performance.md)
-- **Waiting and concurrency** · [Set timeouts](Timeouts.md#choosing-a-timeout) · [Cancel work](Cancellation.md#choosing-a-cancellation-strategy) · [Use an event loop](Event-Loop.md)
+- **Waiting and concurrency** · [Set timeouts](Timeouts.md#choosing-a-timeout) · [Cancel work](Cancellation.md#choosing-a-cancellation-strategy) · [Use an event loop](Event-Loop.md) · [Run more queries than connections](Connection-Pool.md#scheduling-more-requests-than-connections)
 - **Errors** · [Diagnose failures](Error-Handling.md#structured-diagnostics) · [Recover from failure](#recover-from-failure)
 
 ## Build a query with optional filters

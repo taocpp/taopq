@@ -77,7 +77,12 @@ and [`poll.hpp`](../example/poll.hpp) to drive several sockets on one thread.
 The [cancellation example](../example/cancellation/main.cpp) waits directly
 with `PQsocketPoll()` until execution time runs out. Keep that transition
 separate from cleanup expiry, which ends recovery. After changes to the
-shared poller, run `ctest --preset dev -R '^(multiplexed.*|cancellation|session_reset)$'`.
+shared poller, run
+
+```sh
+ctest --preset dev -R \
+  '^(multiplexed.*|cancellation|nonblocking_pool|session_reset)$'
+```
 
 For examples that require another framework, use a standalone project in
 `integration/<name>/` instead. Give each integration its own CMake project
