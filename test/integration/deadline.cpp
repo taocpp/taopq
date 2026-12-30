@@ -56,13 +56,24 @@ namespace
       TEST_ASSERT( !c.deadline() );
       const auto limit = std::chrono::steady_clock::now() + 1h;
       c.set_deadline( limit );
-      c.set_timeout( std::chrono::milliseconds::max() );
       const auto logger = std::make_shared< tao::pq::log >();
       int results = 0;
       logger->connection.get_result.before = [ & ]( const auto&, const auto end ) {
          TEST_ASSERT( end == limit );
          ++results;
       };
+      int waits = 0;
+      logger->connection.wait = [ & ]( const auto&, bool, const auto end ) {
+         TEST_ASSERT( end == limit );
+         ++waits;
+      };
+      c.set_log_handler( logger );
+      TEST_ASSERT( c.execute( "SELECT 42" ).as< int >() == 42 );
+      c.reset_log_handler();
+      TEST_ASSERT( results == 2 && waits > 0 );
+
+      results = 0;
+      c.set_timeout( std::chrono::milliseconds::max() );
       logger->connection.send_query.before = [ & ]( const auto&... ) {
          c.set_deadline( expired );
          c.reset_timeout();

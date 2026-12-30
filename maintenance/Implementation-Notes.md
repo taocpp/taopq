@@ -90,6 +90,10 @@ Passing a deadline by value to `read_native_result()` or `complete_response()` s
 If the connection fails during completion, preserve any server error already received so the caller still gets its SQLSTATE and diagnostics.
 Synchronous execution and prepared commands use `require_first_result()` to invalidate the connection if the first read fails or returns a separator. These callers cannot resume the read.
 
+Each blocking `get_result()` calls [`operation_deadline()`](../include/tao/pq/connection.hpp), even when the next row is already buffered.
+It reads the clock to calculate a relative timeout or to report the start of an unlimited operation to [`get_result.before` or `wait`](../doc/Logging.md#waiting-for-results).
+An absolute deadline already supplies the timestamp. Keep the separate expiry checks before submission and while consuming buffered results.
+
 [Transaction control](../src/lib/pq/transaction.cpp) requires a separator immediately after the command result. Blocking commands use `expect_response_end()` and nonblocking attempts check the separator in a separate phase.
 Classify a top-level COMMIT before reading its separator. Losing the connection before confirmation can leave the outcome unknown. A cleanup failure after confirmation invalidates the connection and preserves the confirmed outcome.
 
@@ -141,8 +145,9 @@ Instantiating the same traits in the library can make the program ill-formed wit
 [`rows_affected()`](../src/lib/pq/result.cpp) parses the command count with `internal::from_chars` and translates conversion failures at the call site.
 [`notify()`](../src/lib/pq/connection_notifications.cpp) binds an internal text type through the normal execution path.
 
-The [compile-only test](../test/trait_instantiation.cpp) builds both implementations with incomplete specializations of `result_traits<std::size_t>` and `parameter_traits<std::string_view>`.
-Build `taopq_test_trait_instantiation` with explicit text lengths both enabled and disabled when changing these paths.
+Keep [reserved scalar conversions](../doc/Headers.md#reserved-scalar-conversions) explicit. A constrained partial specialization would let an application replace the conversion for an individual type.
+The [compile-only test](../test/trait_instantiation.cpp) redeclares the specializations and checks that the types still support direct conversion.
+With only a partial specialization, the declaration would leave the corresponding traits incomplete.
 
 ## Row and field views
 

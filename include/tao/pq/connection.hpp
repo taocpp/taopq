@@ -348,12 +348,20 @@ namespace tao::pq
 
       [[nodiscard]] auto operation_deadline() const noexcept -> internal::deadline
       {
-         const auto start = std::chrono::steady_clock::now();
-         const auto relative = m_timeout ? internal::timeout_deadline( start, *m_timeout ) : start;
-         if( m_deadline && ( !m_timeout || *m_deadline < relative ) ) {
+         if( m_timeout ) {
+            const auto relative = internal::timeout_deadline( std::chrono::steady_clock::now(), *m_timeout );
+            if( !m_deadline || relative < *m_deadline ) {
+               return { relative, true, m_deadline };
+            }
+         }
+         if( m_deadline ) {
             return { *m_deadline, true, m_deadline };
          }
-         return { relative, m_timeout.has_value(), m_deadline };
+         // Only these callbacks observe the start time of an unlimited operation.
+         if( m_log && ( m_log->connection.get_result.before || m_log->connection.wait ) ) {
+            return { std::chrono::steady_clock::now(), false, std::nullopt };
+         }
+         return {};
       }
 
       [[noreturn]] void throw_timeout( const char* message );

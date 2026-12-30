@@ -732,6 +732,33 @@ namespace
       c.reset_timeout();
    }
 
+   void check_unlimited_start( tao::pq::connection& c )
+   {
+      using clock = std::chrono::steady_clock;
+      // Either timestamp callback alone must capture the start before submission.
+      for( const bool wait_only : { false, true } ) {
+         const auto log = std::make_shared< tao::pq::log >();
+         clock::time_point submission;
+         std::optional< clock::time_point > start;
+         log->connection.send_query.before = [ & ]( const auto&... ) { submission = clock::now(); };
+         const auto observe = [ & ]( const clock::time_point time ) {
+            TEST_ASSERT( !start || *start == time );
+            start = time;
+         };
+         if( wait_only ) {
+            log->connection.wait = [ & ]( const auto&, bool, const auto time ) { observe( time ); };
+         }
+         else {
+            log->connection.get_result.before = [ & ]( const auto&, const auto time ) { observe( time ); };
+         }
+         c.set_log_handler( log );
+         const auto before = clock::now();
+         TEST_ASSERT( c.execute( "SELECT 42" ).as< int >() == 42 );
+         c.reset_log_handler();
+         TEST_ASSERT( start && before <= *start && *start <= submission );
+      }
+   }
+
    void check_shared_deadline( tao::pq::connection& c )
    {
       using clock = std::chrono::steady_clock;
@@ -941,6 +968,7 @@ namespace
       check_failure_events( tao::pq::connection_pool::create( connection_string ) );
       check_poll_budget( tao::pq::connection_pool::create( connection_string ) );
       check_timeout_changes( *tao::pq::connection::create( connection_string ) );
+      check_unlimited_start( *tao::pq::connection::create( connection_string ) );
       check_shared_deadline( *tao::pq::connection::create( connection_string ) );
       check_interrupted_results( tao::pq::connection_pool::create( connection_string ) );
       check_recursive_logging( tao::pq::connection_pool::create( connection_string ) );
