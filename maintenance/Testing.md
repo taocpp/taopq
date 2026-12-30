@@ -87,6 +87,8 @@ Link each project from the [examples index](../example/README.md). Update
 the [framework comparison](../doc/Integrations.md), prerequisites, CI coverage,
 build commands and expected output together. Where practical, use the same
 query and deadline so readers can compare how each event loop handles them.
+Drive `connect_start()` and `execute_start()` through `poll()` and `interest()`.
+Use manual I/O for examples that teach streaming, pipelines or socket handling.
 
 Use the marked [Linux matrix entry](../.github/workflows/linux.yml) to
 install framework dependencies after taoPQ has been built, tested and

@@ -187,8 +187,9 @@ settings from initializer overrides and the original pool logger.
 | Transaction commands, savepoints and rollback with unread results | [`transaction`](../test/integration/transaction.cpp), [`transaction_attempt`](../test/integration/transaction_attempt.cpp) |
 | Confirmed commit followed by cleanup failure | [`commit`](../test/integration/commit.cpp), [`transaction_attempt`](../test/integration/transaction_attempt.cpp) |
 | Retry eligibility, fresh snapshots, backoff and pool release | [`retry_transaction`](../test/integration/retry_transaction.cpp) |
+| Nonblocking statement execution, exclusive access, abandonment and checkout release | [`query_attempt`](../test/integration/query_attempt.cpp), [`transport_failure`](../test/integration/transport_failure.cpp) |
 | Preparation, description, deallocation and aliased SQL | [`prepared_attempt`](../test/integration/prepared_attempt.cpp), [`text_input`](../test/integration/text_input.cpp) |
-| Allocation failure before transaction control or preparation | [`pool_allocation`](../test/integration/pool_allocation.cpp) |
+| Allocation failure before query submission, transaction control or preparation | [`pool_allocation`](../test/integration/pool_allocation.cpp) |
 | Cursor lifetime, savepoint rollback and nonblocking commands | [`cursor`](../test/integration/cursor.cpp), [`nonblocking`](../test/integration/nonblocking.cpp) |
 
 **Retries.** Commit a competing update between the first read and write to

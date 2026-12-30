@@ -7,7 +7,6 @@
 #include <cstdlib>
 #include <exception>
 #include <iostream>
-#include <memory>
 #include <optional>
 #include <stdexcept>
 
@@ -21,7 +20,7 @@ namespace
    {
       socket_wait wait;
       std::optional< tao::pq::connection_attempt > attempt;
-      std::shared_ptr< tao::pq::transaction > tr;
+      std::optional< tao::pq::query_attempt > query;
       std::exception_ptr error;
       int answer = 0;
 
@@ -85,15 +84,18 @@ namespace
             check_uv( "uv_poll callback", status );
             wait.check_deadline();
 
-            if( tr ) {
-               // libpq can check for input even on write readiness.
-               tr->connection()->consume_input();
-            }
-            else if( !connect() ) {
+            if( !query && !connect() ) {
                return;
             }
 
-            query();
+            wait.check_deadline();
+            if( auto result = query->poll() ) {
+               answer = result->as< int >();
+               wait.finish();
+            }
+            else {
+               wait.watch( query->interest(), on_ready );
+            }
          }
          catch( ... ) {
             // Never let a C++ exception escape through a libuv callback.
@@ -110,25 +112,8 @@ namespace
          }
 
          wait.check_deadline();
-         tr = connection->direct();
-         tr->send( "SELECT $1::integer + $2", 19, 23 );
+         query.emplace( connection->execute_start( "SELECT $1::integer + $2", 19, 23 ) );
          return true;
-      }
-
-      void query()
-      {
-         wait.check_deadline();
-         auto& connection = *tr->connection();
-         const bool write = !connection.try_flush();
-
-         // Check buffered input before waiting, including on the first turn.
-         if( auto result = tr->try_get_result() ) {
-            answer = result->as< int >();
-            wait.finish();
-         }
-         else {
-            wait.watch( { connection.socket(), true, write }, on_ready );
-         }
       }
    };
 }  // namespace

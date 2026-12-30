@@ -6,7 +6,6 @@
 #define TAOPQ_INTEGRATION_QT_QUERY_HPP
 
 #include <exception>
-#include <memory>
 #include <optional>
 
 #include <QDeadlineTimer>
@@ -16,8 +15,8 @@
 #include <QTimer>
 
 #include <tao/pq/connection_attempt.hpp>
+#include <tao/pq/query_attempt.hpp>
 #include <tao/pq/socket_interest.hpp>
-#include <tao/pq/transaction.hpp>
 
 class Query : public QObject
 {
@@ -45,7 +44,7 @@ private:
 
    // Members are destroyed in reverse order. Stop watching before libpq closes the socket.
    std::optional< tao::pq::connection_attempt > attempt;
-   std::shared_ptr< tao::pq::transaction > transaction;
+   std::optional< tao::pq::query_attempt > query;
    QDeadlineTimer deadline;
    QTimer timer{ this };
    QSocketNotifier readNotifier{ QSocketNotifier::Read, this };

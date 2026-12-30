@@ -305,6 +305,20 @@ namespace
       blocker->rollback();
    }
 
+   void check_query_interest( connection& c, connection& other )
+   {
+      const auto blocker = other.transaction();
+      blocker->execute( "SELECT pg_advisory_xact_lock(17424, $1::integer)", c.backend_pid() );
+      auto query = c.execute_start( "SELECT 42 FROM pg_advisory_xact_lock(17424, pg_backend_pid())" );
+      inject = fault::flush_pending;
+      TEST_ASSERT( !query.poll() );
+      TEST_ASSERT( query.interest().read && query.interest().write );
+      TEST_ASSERT( !query.poll() );
+      TEST_ASSERT( query.interest().read && !query.interest().write );
+      blocker->rollback();
+      TEST_ASSERT( internal::complete_attempt( query ).as< int >() == 42 );
+   }
+
    void check_failure( connection& c, const auto& operation )
    {
       int invalidations = 0;
@@ -392,9 +406,18 @@ namespace
       check_manual( *pool, fault::input );
       check_disconnect( *pool->connection(), *connection::create( info ) );
       check_query_disconnect( *pool->connection(), *connection::create( info ) );
+      check_query_interest( *pool->connection(), *connection::create( info ) );
       check_confirmed_commit( *pool->connection(), false );
       check_confirmed_commit( *pool->connection(), true );
 
+      for( const auto failure : { fault::flush, fault::input } ) {
+         check_failure( *pool->connection(), [ failure ]( connection& c ) {
+            auto query = c.execute_start( "SELECT 1" );
+            inject = failure;
+            expect< connection_error >( [ & ] { return query.poll(); } );
+            expect< std::logic_error >( [ & ] { return query.interest(); } );
+         } );
+      }
       check_failure( *pool->connection(), []( connection& c ) {
          const auto tr = c.direct();
          tr->send( "SELECT 1" );
@@ -446,6 +469,10 @@ namespace
       } );
 
       check_sql_error< division_by_zero >( *pool->connection(), "22012", []( connection& c ) { c.execute( "SELECT 1 / 0" ); } );
+      check_sql_error< division_by_zero >( *pool->connection(), "22012", []( connection& c ) {
+         auto query = c.execute_start( "SELECT 1 / 0" );
+         advance( query );
+      } );
       check_sql_error< undefined_table >( *pool->connection(), "42P01", []( connection& c ) {
          auto attempt = c.prepare_start( "transport", "SELECT * FROM pg_catalog.taopq_missing_relation" );
          advance( attempt );

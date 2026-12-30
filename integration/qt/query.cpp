@@ -41,7 +41,7 @@ void Query::start( const char* info )
 
 bool Query::isRunning() const noexcept
 {
-   return attempt.has_value() || ( transaction != nullptr );
+   return attempt.has_value() || query.has_value();
 }
 
 void Query::advance()
@@ -55,11 +55,7 @@ void Query::advance()
    std::optional< int > answer;
    try {
       checkDeadline();
-      if( transaction ) {
-         // libpq can check for input even on write readiness.
-         transaction->connection()->consume_input();
-      }
-      else if( !connectDatabase() ) {
+      if( !query && !connectDatabase() ) {
          return;
       }
 
@@ -87,23 +83,18 @@ bool Query::connectDatabase()
 
    attempt.reset();
    checkDeadline();
-   transaction = connection->direct();
-   transaction->send( "SELECT $1::integer + $2", 19, 23 );
+   query.emplace( connection->execute_start( "SELECT $1::integer + $2", 19, 23 ) );
    return true;
 }
 
 auto Query::readResult() -> std::optional< int >
 {
    checkDeadline();
-   auto& connection = *transaction->connection();
-   const bool write = !connection.try_flush();
-
-   // Check for a buffered result before waiting for another signal.
-   if( auto result = transaction->try_get_result() ) {
+   if( auto result = query->poll() ) {
       return result->as< int >();
    }
 
-   waitForSocket( { connection.socket(), true, write } );
+   waitForSocket( query->interest() );
    return std::nullopt;
 }
 
@@ -131,7 +122,7 @@ void Query::reset()
 {
    stopWatching();
    timer.stop();
-   transaction.reset();
+   query.reset();
    attempt.reset();
 }
 

@@ -517,6 +517,8 @@ namespace
          }
       };
       using tao::pq::internal::complete_attempt;
+      auto query = construct( [ & ] { return c.execute_start( "SELECT 42" ); }, tao::pq::transaction_status::idle );
+      TEST_ASSERT( complete_attempt( query ).as< int >() == 42 );
       const auto direct = construct( [ & ] { return c.direct(); }, tao::pq::transaction_status::idle );
       allocations_before_failure = -1;  // direct() sends no SQL.
       construct( [ & ] { return direct->subtransaction(); }, tao::pq::transaction_status::idle )->rollback();

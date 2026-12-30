@@ -49,6 +49,7 @@
 #include <tao/pq/poll.hpp>
 #include <tao/pq/prepared.hpp>
 #include <tao/pq/prepared_attempt.hpp>
+#include <tao/pq/query_attempt.hpp>
 #include <tao/pq/result.hpp>
 #include <tao/pq/result_status.hpp>
 #include <tao/pq/statement_type.hpp>
@@ -85,6 +86,7 @@ namespace tao::pq
       friend class large_object;
       friend class pipeline;
       friend class prepare_attempt;
+      friend class query_attempt;
       friend class table_reader;
       friend class table_writer;
       friend class transaction;
@@ -163,13 +165,14 @@ namespace tao::pq
       bool m_polling = false;
       bool m_nonblocking_read = false;
       bool m_nonblocking_cleanup = false;
-      // One nonblocking transaction, prepared statement or COPY operation
+      // One nonblocking query, transaction, prepared statement or COPY operation
       // can reserve the protocol across calls, even while libpq reports idle.
       enum class exclusive_operation_kind : unsigned char
       {
          none,
          transaction,
          prepared_statement,
+         query,
          copy
       };
       exclusive_operation_kind m_exclusive_operation = exclusive_operation_kind::none;
@@ -815,6 +818,13 @@ namespace tao::pq
       {
          const internal::checked_statement checked( statement );
          return pq::transaction::make_local_direct( *this ).execute_impl( checked.get(), std::forward< As >( as )... );
+      }
+
+      template< statement_type S, typename... As >
+         requires internal::statement_parameters< As... >
+      [[nodiscard]] auto execute_start( S&& statement, As&&... as ) -> query_attempt
+      {
+         return direct()->execute_start( std::forward< S >( statement ), std::forward< As >( as )... );
       }
 
       template< text_type C >

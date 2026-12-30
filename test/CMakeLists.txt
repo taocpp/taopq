@@ -135,6 +135,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     pool_allocation
     prepared
     prepared_attempt
+    query_attempt
     recovery
     result
     retry_transaction

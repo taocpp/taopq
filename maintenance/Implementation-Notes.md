@@ -57,13 +57,14 @@ An active reservation owns a shared connection reference, including any pool che
 
 | Operation | Acquisition | Owner retained by the operation |
 | --- | --- | --- |
+| [Query](../src/lib/pq/query_attempt.cpp) | Allocate before binding, reserve after successful submission | The direct transaction, explicit transaction or savepoint |
 | [Prepared statement](../src/lib/pq/prepared_attempt.cpp) | During construction, before submission | The current transaction or savepoint, if any |
 | [Transaction control](../src/lib/pq/transaction.cpp) | During construction, including a direct finish that completes locally on its first poll | The transaction and its parents. A successful start transfers the live transaction to the caller. A finish detaches it. |
 | [COPY](../src/lib/pq/nonblocking_copy.cpp) | After successful submission | The COPY guard and its parent. If conversion fails before submission, drop the guard under nonblocking protection without releasing a reservation. |
 
-Transaction and prepared statement attempts own their operation through a `unique_ptr`. The [handle lifetime rules](../doc/Event-Loop.md#attempt-lifetime) allow `poll()` to borrow it through callbacks.
+Query, transaction and prepared statement attempts own their operation through a `unique_ptr`. The [handle lifetime rules](../doc/Event-Loop.md#attempt-lifetime) allow `poll()` to borrow it through callbacks.
 Define move operations and destructors where the operation type is complete.
-Transaction and prepared statement polls call `guard_poll()` before entering their error handlers so a rejected recursive call leaves the outer poll intact.
+Their polls call `guard_poll()` before entering their error handlers so a rejected recursive call leaves the outer poll intact.
 The guard retains the connection until it has restored the recursion flag.
 
 Each nonblocking COPY handle owns its operation through a `unique_ptr`. Moving the handle between calls leaves the operation at the same address, so borrowed rows and the writer's view of unsent bytes remain valid.
@@ -74,7 +75,7 @@ When the operation finishes, keep the guard returned by `release()` in scope whi
 This ends exclusive access immediately and keeps the connection alive with blocking destructor rollback disabled.
 Dropping the last owner of a parent transaction can run its destructor here. A consumed handle must release its checkout even if the caller keeps the handle.
 
-Release a synchronized response before propagating a prepared statement or COPY error. For abandonment or an incomplete, unrecoverable response, invalidate the connection before releasing the reservation.
+Release a synchronized response before propagating a query, prepared statement or COPY error. For abandonment or an incomplete, unrecoverable response, invalidate the connection before releasing the reservation.
 Transaction control first distinguishes an unknown COMMIT outcome from a confirmed outcome with failed cleanup. Its logging and outcome handling stay in the transaction implementation.
 The reservation destructor invalidates any still-active connection as a fallback. Each operation remains responsible for releasing its own transaction owners in the correct order.
 

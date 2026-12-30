@@ -4,6 +4,7 @@
 
 Choose the example that matches your application's event loop. All three connect to PostgreSQL, bind `19` and `23` to `SELECT $1::integer + $2` and print `42`.
 Each uses a single ten-second deadline for connection setup and the query.
+Both `connect_start()` and [`execute_start()`](Event-Loop.md#running-one-statement) return an attempt. Poll it immediately, then wait on its current socket interest whenever it needs I/O.
 
 | Concern | [Boost.Asio](#boostasio) | [libuv](#libuv) | [Qt](#qt) |
 |---|---|---|---|
@@ -38,7 +39,7 @@ cmake -DEXAMPLE="$PWD/build/boost_asio/boost_asio" -P test/run_example.cmake
 ```
 
 In [main.cpp](../integration/boost_asio/main.cpp), `co_spawn()` returns a future. Run the event loop before calling `get()` so the coroutine can finish on the same thread.
-In an existing coroutine, use `co_await query(info)` to receive the answer directly.
+The local `complete()` coroutine drives both attempts with the same wait loop. In an existing coroutine, use `co_await query(info)` to receive the answer directly.
 
 The [wait helpers](../integration/boost_asio/wait.hpp) register each requested direction and start a timer for the remaining time.
 Asio's `wait_for_one()` cancels the other waits on the first completion. The coroutine checks that completion for errors and checks the deadline even on socket readiness.
@@ -56,7 +57,7 @@ cmake -DEXAMPLE="$PWD/build/libuv/libuv_example" -P test/run_example.cmake
 ```
 
 In [main.cpp](../integration/libuv/main.cpp), `request::run()` creates a private loop, starts the timer and submits the connection attempt.
-`advance()` runs immediately and again on socket readiness or timeout. It stops the old watch before polling can change the socket.
+`advance()` runs immediately and again on socket readiness or timeout. It stops the old watch before polling can change the socket. Once connected, it polls the query and registers the next watch only if the result is pending.
 The [wait helpers](../integration/libuv/wait.hpp) refresh libuv's cached loop time before checking the deadline.
 
 Closing a [poll handle](https://docs.libuv.org/en/v1.x/poll.html) stops polling immediately. Free its storage only in the close callback.
@@ -82,8 +83,8 @@ In a GUI application, give `Query` a parent on the event-loop thread and connect
 
 [query.cpp](../integration/qt/query.cpp) uses separate [socket notifiers](https://doc.qt.io/qt-6/qsocketnotifier.html) for reading and writing.
 Either activation calls `advance()`, which disables both notifiers before polling.
-`connectDatabase()` releases the connection attempt once connected and sends the query.
-`readResult()` checks for a buffered result before waiting for socket readiness.
+`connectDatabase()` releases the connection attempt once connected and starts the query.
+`readResult()` polls the query attempt and arms the requested notifiers while the response is pending.
 `QTimer` wakes the loop on expiry. `QDeadlineTimer` checks the same time budget during local work.
 
 **Reusing a query.** Call `start()` again on the same `Query` object, even directly from a slot connected to `finished(int)` or `failed(const QString&)`.
@@ -93,8 +94,8 @@ An immediate startup error can emit `failed()` before `start()` returns, so avoi
 
 ## Adapting the examples
 
-- [Poll the connection attempt](Event-Loop.md#polling-an-attempt) immediately. Refresh the socket and events after every incomplete step.
-- [Drive the query](Event-Loop.md#driving-a-query) through taoPQ. Only libpq reads, writes or closes its socket. Check for buffered results before waiting.
+- [Poll each attempt](Event-Loop.md#polling-an-attempt) immediately. Refresh the socket and events after every incomplete step.
+- Remove the watch before polling again or abandoning the attempt. Only libpq reads, writes or closes its socket.
 - [Choose a deadline policy](Event-Loop.md#notifications-and-deadlines). These examples abandon the connection on expiry. If you need to stop server work, see [query cancellation](Cancellation.md#query-cancellation).
 
 ---

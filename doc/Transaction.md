@@ -36,6 +36,7 @@ Choose a [database transaction](#creating-transactions) for work that must commi
 | [`direct()`](#direct-transactions) | Use autocommit | No transaction SQL |
 | [`transaction()`](#creating-transactions) | Start on a connection | Waits for the server |
 | [`execute()`](#statement-execution) | Run a statement | Waits for a result |
+| [`execute_start()`](Event-Loop.md#running-one-statement) | Run one statement without waiting | Poll the query attempt |
 | [`subtransaction()`](#child-transactions) | Isolate child work | Finish the child first |
 | [`commit()`](#committing-a-transaction) | Accept changes | A savepoint release is provisional |
 | [`rollback()`](#aborting-a-transaction) | Undo pending changes | Can drain unread results |
@@ -143,14 +144,14 @@ An existing parent then refers to a closed connection. The pool discards the con
 
 ### Statement submission
 
-[`execute()`](Statement.md#execute) and [`send()`](#sending-and-receiving) accept the same [statement types](Statement.md#statement-types) and [parameters](Statement.md#positional-parameters).
+[`execute()`](Statement.md#execute), [`execute_start()`](Event-Loop.md#running-one-statement) and [`send()`](#sending-and-receiving) accept the same [statement types](Statement.md#statement-types) and [parameters](Statement.md#positional-parameters).
 Keep borrowed SQL and parameter storage alive and unchanged through the call.
 The fixed parameter types must support [binding](Statement.md#parameter-types) and fit the [65,535-position limit](Statement.md#parameter-limits). Dynamic parameter lists contribute their actual sizes at runtime.
 
 | Before submission | Exception |
 |---|---|
 | Invalid [statement text](Statement.md#text-arguments) or empty prepared name | `std::invalid_argument` |
-| Pending response outside pipeline mode, or `execute()` in pipeline mode | `std::logic_error` |
+| Pending response outside pipeline mode, or use of `execute()` or `execute_start()` in pipeline mode | `std::logic_error` |
 | Too many positions after counting dynamic lists | `std::length_error` |
 | Parameter conversion fails | The original exception |
 | Deadline prevents `execute()` from submitting | `tao::pq::timeout_reached` |
@@ -361,7 +362,7 @@ Each child follows its own creation method. Abandoning a nonblocking savepoint c
 A synchronous savepoint inside a nonblocking transaction still attempts automatic rollback.
 
 **Keep the parent alive while finishing a child or pipeline.** If a nonblocking operation releases the last owner of an unfinished database transaction or savepoint that needs rollback, taoPQ closes the connection without waiting, even for a synchronously created transaction.
-This applies to pipeline cleanup and nonblocking transaction, prepared statement and COPY operations, including during exception unwinding.
+This applies to pipeline cleanup and nonblocking query, transaction, prepared statement and COPY operations, including during exception unwinding.
 For example, if a pipeline is the last owner of an open database transaction, a successful `pipeline->finish()` releases that transaction and closes the connection.
 A pipeline created with `connection->pipeline()` has a direct transaction as its parent. That parent needs no rollback.
 
@@ -741,7 +742,7 @@ Assigning `std::nullopt` clears an engaged optional. Both clearing it and [repla
 An ordinary command result is provisional until the end of its response. For example, a deferred constraint can fail after PostgreSQL reports the affected row count.
 taoPQ retains the native result between calls and reports a late error in place of success. Keep the transaction alive even if [`is_busy()`](Session.md#checking-status) returned false.
 Outside pipeline mode, the response remains pending until taoPQ delivers the result or reports its error.
-Even if libpq has already parsed `ReadyForQuery`, a second `send()` or `execute()`, prepared statement management and entering pipeline mode throw `std::logic_error`.
+Even if libpq has already parsed `ReadyForQuery`, a new `send()`, `execute()` or `execute_start()`, prepared statement management and entering pipeline mode throw `std::logic_error`.
 Starting a child transaction or COPY, committing and accessing a large object in a database transaction throw `std::logic_error`.
 These checks preserve the pending response. Continue reading it through the same transaction, or roll back the enclosing database transaction or savepoint.
 A [direct transaction](#direct-transactions) must finish reading before either explicit finish operation.

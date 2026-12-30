@@ -145,7 +145,7 @@ const auto m = conn->execute(
 The parameter traits borrow character arrays, C strings and `std::string` objects. Keep them alive and unchanged through the call, including during callbacks.
 The traits copy a `std::string_view` into a zero-terminated string, so a substring needs no trailing zero. This copy can allocate.
 
-Without a [dynamic parameter list](Statement.md#dynamic-parameters), `execute()` and `send()` borrow even `std::string` rvalues.
+Without a [dynamic parameter list](Statement.md#dynamic-parameters), `execute()`, `execute_start()` and `send()` borrow even `std::string` rvalues.
 Passing a dynamic list, even an empty one, selects dynamic binding for all parameters.
 Dynamic lists capture values at binding time and keep their own storage.
 They copy `std::string` lvalues and can move from non-const `std::string` rvalues passed as top-level arguments.
@@ -159,7 +159,7 @@ A temporary string passed directly to `execute()` or `bind()` is safe.
 
 ### Explicit text lengths
 
-With [`TAOPQ_USE_EXPLICIT_TEXT_LENGTHS`](Installation.md#explicit-text-lengths) enabled, `execute()` and `send()` pass the byte count of each top-level built-in text value to libpq, avoiding a scan for the terminator.
+With [`TAOPQ_USE_EXPLICIT_TEXT_LENGTHS`](Installation.md#explicit-text-lengths) enabled, `execute()`, `execute_start()` and `send()` pass the byte count of each top-level built-in text value to libpq, avoiding a scan for the terminator.
 
 - For `std::string`, `std::string_view`, character pointers and bounded character arrays, taoPQ reuses the validated byte count. It borrows a string view without copying it. Keep the underlying bytes alive and unchanged through the call, including callbacks.
 - For `bool`, `char`, integers, floating-point values and `oid`, taoPQ uses the length of the formatted value.

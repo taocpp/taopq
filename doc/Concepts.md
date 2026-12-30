@@ -55,6 +55,7 @@ Choose `vector<std::string>()` to take the text away. Check the same distinction
 
 | Observation | Meaning | Remaining work |
 |---|---|---|
+| [`execute_start()`](Event-Loop.md#running-one-statement) returns | The query attempt owns the pending response. | Poll it until completion or failure. |
 | `send()` returns | The client has submitted a statement to libpq. | Drive output and consume the response on the same owner. |
 | `try_flush()` returns true | The client output buffer is empty. | Read the server response. |
 | `try_get_result()` returns an empty optional | No complete result is available yet. | [Drive the query](Event-Loop.md#driving-a-query). Never resubmit just because it is pending. |

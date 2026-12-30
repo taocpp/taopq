@@ -25,6 +25,7 @@
 #include <tao/pq/placeholder.hpp>
 #include <tao/pq/prepared.hpp>
 #include <tao/pq/prepared_attempt.hpp>
+#include <tao/pq/query_attempt.hpp>
 #include <tao/pq/session_reset.hpp>
 #include <tao/pq/socket_interest.hpp>
 #include <tao/pq/statement_type.hpp>

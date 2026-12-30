@@ -53,6 +53,7 @@ Member calls use `c` for a connection handle.
 | Method | Purpose | Important notes |
 |---|---|---|
 | [`execute()`](#executing-statements) | Run one statement | Waits for the result |
+| [`execute_start()`](Event-Loop.md#running-one-statement) | Run one statement without waiting | Poll the query attempt |
 | [`prepare()`](#reusing-a-statement) | Name a statement for reuse | Local to the session |
 | [`direct()`](#creating-a-direct-transaction) | Get a transaction handle | No `BEGIN` |
 | [`transaction()`](#creating-a-database-transaction) | Start a transaction | Commit or roll back as a unit |

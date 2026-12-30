@@ -17,6 +17,7 @@
 #include <tao/pq/internal/statement.hpp>
 #include <tao/pq/isolation_level.hpp>
 #include <tao/pq/parameter.hpp>
+#include <tao/pq/query_attempt.hpp>
 #include <tao/pq/result.hpp>
 #include <tao/pq/statement_type.hpp>
 #include <tao/pq/transaction_attempt.hpp>
@@ -33,6 +34,7 @@ namespace tao::pq
    private:
       friend class connection;
       friend class pipeline;
+      friend class query_attempt;
       friend class internal::transaction_operation;
       friend class connection_pool;
       friend class large_object;
@@ -155,6 +157,22 @@ namespace tao::pq
       {
          const internal::checked_statement checked( statement );
          return execute_impl( checked.get(), std::forward< As >( as )... );
+      }
+
+      template< statement_type S, typename... As >
+         requires internal::statement_parameters< As... >
+      [[nodiscard]] auto execute_start( S&& statement, As&&... as ) -> query_attempt
+      {
+         const internal::checked_statement checked( statement );
+         check_current_transaction();
+         if( in_pipeline() ) {
+            throw std::logic_error( "cannot start a query attempt in pipeline mode" );
+         }
+         // Allocate before submission so a pending response always has an owner.
+         query_attempt attempt( shared_from_this() );
+         send_impl( nullptr, checked.get(), std::forward< As >( as )... );
+         attempt.acquire();
+         return attempt;
       }
 
       [[nodiscard]] auto subtransaction_start() -> transaction_attempt;

@@ -15,37 +15,28 @@
 
 namespace
 {
+   // Both attempts can finish immediately or request another socket wait.
+   auto complete( auto attempt, const clock_type::time_point deadline ) -> asio::awaitable< decltype( attempt.poll() ) >
+   {
+      while( true ) {
+         check_deadline( deadline );
+         if( auto value = attempt.poll() ) {
+            co_return value;
+         }
+         // The socket and requested events can change after each poll.
+         co_await wait_for_socket( attempt.interest(), deadline );
+      }
+   }
+
    auto query( const char* info ) -> asio::awaitable< int >
    {
       using namespace std::chrono_literals;
       const auto deadline = clock_type::now() + 10s;
-      auto attempt = tao::pq::connection::connect_start( info );
-      check_deadline( deadline );
-      auto connection = attempt.poll();
-      while( !connection ) {
-         // Both the socket and the requested events can change after each poll.
-         co_await wait_for_socket( attempt.interest(), deadline );
-         connection = attempt.poll();
-      }
+      const auto connection = co_await complete( tao::pq::connection::connect_start( info ), deadline );
 
       check_deadline( deadline );
-      const auto tr = connection->direct();
-      tr->send( "SELECT $1::integer + $2", 19, 23 );
-
-      while( true ) {
-         check_deadline( deadline );
-         const bool write = !connection->try_flush();
-
-         // A result may already be buffered, even on the first turn.
-         if( auto result = tr->try_get_result() ) {
-            co_return result->as< int >();
-         }
-
-         co_await wait_for_socket( { connection->socket(), true, write }, deadline );
-
-         // libpq can safely check for input even on write readiness.
-         connection->consume_input();
-      }
+      const auto result = co_await complete( connection->execute_start( "SELECT $1::integer + $2", 19, 23 ), deadline );
+      co_return result->as< int >();
    }
 }  // namespace
 

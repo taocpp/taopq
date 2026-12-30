@@ -32,6 +32,7 @@ namespace tao::pq
    class connection;
    class large_object;
    class pipeline;
+   class query_attempt;
    class transaction;
    class table_reader;
    class table_writer;
@@ -86,6 +87,7 @@ namespace tao::pq
          friend class pq::connection;
          friend class pq::large_object;
          friend class pq::pipeline;
+         friend class pq::query_attempt;
          friend class pq::table_reader;
          friend class pq::table_writer;
          friend class pq::transaction;

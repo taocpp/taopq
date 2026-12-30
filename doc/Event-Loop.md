@@ -2,8 +2,8 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
-- [Poll an attempt](#polling-an-attempt) to connect, borrow a connection, manage transactions or prepared statements, request cancellation or start COPY. The attempt handles socket I/O.
-- [Drive a query](#driving-a-query) after sending SQL or a prepared statement. Use the connection for I/O and the transaction or pipeline to retrieve results.
+- [Poll an attempt](#polling-an-attempt) to connect, borrow a connection, [run one statement](#running-one-statement), manage transactions or prepared statements, request cancellation or start COPY. The attempt handles socket I/O.
+- [Drive a query manually](#driving-a-query) for streaming, pipelines or direct control over socket I/O. Use the connection for I/O and the transaction or pipeline to retrieve results.
 
 [Register sockets](#readiness-and-event-triggering) · [Framework integrations](Integrations.md) · [Handle concurrent work](#multiple-concurrent-operations) · [Set deadlines](#notifications-and-deadlines) · [Operation reference](#operation-reference)
 
@@ -25,7 +25,62 @@ Never close the borrowed socket yourself. Remove registrations before [abandonin
 If a commit has already started, [preserve its outcome](Transaction.md#ownership-and-recovery).
 After COPY startup, resume the pending read, write or finish step on each readiness event.
 
+## Running one statement
+
+Use `execute_start()` for a single SQL command or prepared statement. On an idle connection it uses autocommit. Inside a transaction or savepoint, call it on the current transaction handle.
+
+```c++
+check_deadline( deadline );
+auto query = connection->execute_start( "SELECT $1::integer + $2", 19, 23 );
+const auto answer = complete( query, deadline ).as< int >();
+```
+
+Here [`complete()`](#waiting-in-the-examples) waits on one socket. In an event loop, keep the attempt and [poll it](#polling-an-attempt) from your coroutine or callback as in the [framework examples](Integrations.md).
+Check the deadline **before** starting. The call submits once and returns without waiting for the response.
+
+<details class="custom-block details">
+<summary><code>connection-&gt;execute_start(statement, args...)</code> or <code>tr-&gt;execute_start(statement, args...) → query_attempt</code></summary>
+
+```c++
+// connection and transaction
+template< statement_type S, typename... As >
+   requires internal::statement_parameters< As... >
+[[nodiscard]] auto execute_start( S&& statement, As&&... as ) -> query_attempt;
+
+// query_attempt
+query_attempt( const query_attempt& ) = delete;
+query_attempt( query_attempt&& ) noexcept;
+auto operator=( const query_attempt& ) -> query_attempt& = delete;
+auto operator=( query_attempt&& ) noexcept -> query_attempt&;
+~query_attempt();
+
+[[nodiscard]] auto poll() -> std::optional< result >;
+[[nodiscard]] auto interest() const -> socket_interest;
+```
+
+</details>
+
+Include `<tao/pq.hpp>`. The [statement and parameter rules](Transaction.md#statement-submission) are the same as for `execute()`. You can reuse the input buffers when `execute_start()` returns.
+The move-only `query_attempt` keeps the transaction and connection alive until completion or failure.
+Keep your own transaction handle to commit or roll back later. If the attempt releases the last owner of a transaction that needs rollback, [the connection closes](Transaction.md#transaction-destruction).
+Starting in pipeline mode, with a pending response or on the wrong transaction throws `std::logic_error`. The attempt reserves the protocol until it finishes.
+
+| Outcome of `poll()` | Next step |
+|---|---|
+| `std::nullopt` | Register the current `interest()` and resume on either requested event. |
+| Engaged optional | Use the owning [result](Result.md), even if it has zero rows. |
+| [SQL exception](Error-Handling.md#sql-errors) after a complete response | The protocol is synchronized. Roll back a failed transaction or savepoint before continuing. |
+
+`poll()` flushes output, checks buffered results and reads available input. It never waits for readiness or uses the connection's timeout or polling callback.
+Competing protocol calls such as `try_flush()`, `consume_input()` and `try_get_result()` throw `std::logic_error`. A recursive poll throws `std::logic_error` and leaves the outer poll in control.
+For COPY, use the [nonblocking transfer handles](Nonblocking-COPY.md). An unexpected COPY response closes the connection and throws `tao::pq::error`.
+
+Destroying or overwriting a pending attempt closes the connection without waiting. A [transport failure](Error-Handling.md#transport-failures) also closes it. If the server already reported a SQL error, its diagnostics take precedence.
+Losing the response does not tell you whether an autocommit write took effect. See [attempt lifetime](#attempt-lifetime) and [cancellation](Cancellation.md#query-cancellation).
+
 ## Driving a query
+
+Use `send()` when you need to choose a streaming mode, queue pipeline commands or control I/O yourself.
 
 1. For autocommit, call `auto tr = connection->direct();` and keep `tr` alive until the response is complete. For an explicit transaction, [poll its start attempt](Transaction.md#nonblocking-control) first.
 2. Check the submission deadline and call `tr->send(...)` once. Advance immediately, before waiting for a socket event.
@@ -93,7 +148,7 @@ If a callback requests abandonment, record the request and let `poll()` finish. 
 Success and terminal failures consume single-operation attempts.
 Calling `poll()` or `interest()` on a moved-from or consumed attempt throws `std::logic_error`.
 For COPY, successful startup leaves the handle ready for transfer. When a later step needs I/O, use `interest()` and repeat that step.
-Keeping a completed prepared statement attempt, transaction attempt or COPY handle alive does not retain a pool checkout. A transaction returned by a successful start still owns its connection.
+Keeping a completed query attempt, prepared statement attempt, transaction attempt or COPY handle alive does not retain a pool checkout. A transaction returned by a successful start still owns its connection.
 See each operation's documentation for abandonment and recovery, especially [commit outcomes](Transaction.md#ownership-and-recovery).
 
 ## Readiness and event triggering
@@ -231,6 +286,7 @@ Use the same protocol for every attempt and for COPY startup. The start operatio
 | [`pool->connection_start`](Connection-Pool.md#nonblocking-checkout) | `connection_pool_attempt` | Shared connection |
 | [`transaction_start` or `subtransaction_start`](Transaction.md#nonblocking-control) | `transaction_attempt` | Shared transaction |
 | [`commit_start` or `rollback_start`](Transaction.md#nonblocking-control) | `transaction_finish_attempt` | `true` |
+| [`execute_start`](#running-one-statement) | `query_attempt` | Optional with `result` |
 | [`prepare_start`](Prepared-Statements.md#nonblocking-prepared-statement-management) | `prepare_attempt` | Optional with `prepared` |
 | [`describe_start`](Prepared-Statements.md#nonblocking-prepared-statement-management) | `describe_attempt` | Optional with `result` |
 | [`deallocate_start`](Prepared-Statements.md#nonblocking-prepared-statement-management) | `deallocate_attempt` | `true` |
@@ -261,7 +317,7 @@ namespace tao::pq
 | Operation | Requested events |
 | --- | --- |
 | [Connection](Connection.md#nonblocking-connection-establishment), [pool checkout](Connection-Pool.md#nonblocking-checkout), [cancellation](Cancellation.md#nonblocking-query-cancellation) | Write initially, then read or write for establishment and cancellation. An idle checkout completes immediately unless [reset](Connection-Pool.md#resetting-sessions-on-checkout) is required. Reset requests read, plus write while output needs flushing. |
-| [Transaction control](Transaction.md#nonblocking-transaction-control), [prepared statements](Prepared-Statements.md#nonblocking-prepared-statement-management), [COPY](Nonblocking-COPY.md#nonblocking-copy) | Read, plus write while output needs flushing. |
+| [Query](#running-one-statement), [transaction control](Transaction.md#nonblocking-transaction-control), [prepared statements](Prepared-Statements.md#nonblocking-prepared-statement-management), [COPY](Nonblocking-COPY.md#nonblocking-copy) | Read, plus write while output needs flushing. |
 
 ### Manual socket operations
 

@@ -47,6 +47,7 @@ namespace tao::pq
    private:
       friend class connection;
       friend class describe_attempt;
+      friend class query_attempt;
       friend class row;
       friend class table_reader;
       friend class table_writer;

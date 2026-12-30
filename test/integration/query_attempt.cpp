@@ -1,0 +1,184 @@
+// Copyright (c) 2026 Daniel Frey and Dr. Colin Hirsch
+// Distributed under the Boost Software License, Version 1.0.
+// (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
+
+#include "utils/attempt.hpp"
+#include "utils/expect.hpp"
+#include "utils/getenv.hpp"
+#include "utils/macros.hpp"
+#include "utils/run.hpp"
+
+#include <chrono>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <type_traits>
+#include <utility>
+
+#include <tao/pq.hpp>
+
+namespace
+{
+   using namespace tao::pq;
+   using internal::complete_attempt;
+   using internal::expect;
+
+   static_assert( internal::valid_attempt< query_attempt > );
+   static_assert( std::is_same_v< decltype( std::declval< query_attempt& >().poll() ), std::optional< result > > );
+
+   void inactive( query_attempt& attempt )
+   {
+      expect( [ & ] { return attempt.poll(); } );
+      expect( [ & ] { return attempt.interest(); } );
+   }
+
+   void forbid_wait( connection& c )
+   {
+      c.set_timeout( std::chrono::milliseconds::zero() );
+      c.set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
+   }
+
+   void check_submission( connection& c )
+   {
+      const auto id = c.prepare( "sum_values", "SELECT $1::integer + $2" );
+      forbid_wait( c );
+      auto query = c.execute_start( id, parameter( 19 ), 23 );
+      TEST_ASSERT( complete_attempt( query ).as< int >() == 42 );
+      inactive( query );
+      TEST_ASSERT( complete_attempt( c.execute_start( "SELECT 1 WHERE false" ) ).empty() );
+
+      const auto tr = c.direct();
+      expect< std::invalid_argument >( [ & ] { return tr->execute_start( "SELECT $1", std::string( "a\0b", 3 ) ); } );
+      TEST_ASSERT( complete_attempt( tr->execute_start( "SELECT 7" ) ).as< int >() == 7 );
+      c.enter_pipeline_mode();
+      expect( [ & ] { return tr->execute_start( "SELECT 1" ); } );
+      c.exit_pipeline_mode();
+   }
+
+   void check_pending( connection& c, connection& other )
+   {
+      // Hold the response back independently of client and server timing.
+      const auto blocker = other.transaction();
+      blocker->execute( "SELECT pg_advisory_xact_lock(17423, $1::integer)", c.backend_pid() );
+      const auto tr = c.direct();
+      forbid_wait( c );
+      auto query = tr->execute_start( "SELECT 42 FROM pg_advisory_xact_lock(17423, pg_backend_pid())" );
+      TEST_ASSERT( !query.poll() );
+      const auto interest = query.interest();
+      TEST_ASSERT( ( interest.socket == c.socket() ) && interest.read && !interest.write );
+      expect( [ & ] { return c.try_flush(); } );
+      expect( [ & ] { c.consume_input(); } );
+      expect( [ & ] { tr->send( "SELECT 2" ); } );
+      expect( [ & ] { return tr->try_get_result(); } );
+      expect( [ & ] { return tr->execute_start( "SELECT 3" ); } );
+      expect( [ & ] { return tr->rollback_start(); } );
+
+      auto moved = std::move( query );
+      inactive( query );
+      bool checked = false;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.is_busy.before = [ & ]( const auto& ) {
+         expect( [ & ] { return moved.poll(); } );
+         checked = true;
+      };
+      c.set_log_handler( logger );
+      blocker->rollback();
+      TEST_ASSERT( complete_attempt( moved ).as< int >() == 42 );
+      c.reset_log_handler();
+      TEST_ASSERT( checked );
+      inactive( moved );
+   }
+
+   void check_recovery( connection& c )
+   {
+      {
+         const auto tr = c.direct();
+         tr->send( "SELECT 8" );
+         expect( [ & ] { return tr->execute_start( "SELECT 9" ); } );
+         TEST_ASSERT( tr->get_result().as< int >() == 8 );
+      }
+
+      // The command can succeed before the server checks the constraint.
+      c.execute( "CREATE TEMP TABLE deferred_query (i integer UNIQUE DEFERRABLE INITIALLY DEFERRED)" );
+      auto insert = c.execute_start( "INSERT INTO deferred_query VALUES (1), (1)" );
+      try {
+         complete_attempt( insert );
+         TEST_FAILED;
+      }
+      catch( const unique_violation& e ) {
+         TEST_ASSERT( e.sqlstate == "23505" );
+         TEST_ASSERT( e.diagnostics.table_name == "deferred_query" );
+      }
+      inactive( insert );
+      const auto tr = complete_attempt( c.transaction_start() );
+      auto child = complete_attempt( tr->subtransaction_start() );
+      expect< division_by_zero >( [ & ] { return complete_attempt( child->execute_start( "SELECT 1/0" ) ); } );
+      complete_attempt( child->rollback_start() );
+      TEST_ASSERT( complete_attempt( tr->execute_start( "SELECT 42" ) ).as< int >() == 42 );
+      complete_attempt( tr->commit_start() );
+   }
+
+   void check_lifetime( connection_pool& pool )
+   {
+      auto query = pool.connection()->execute_start( "SELECT 42" );
+      TEST_ASSERT( pool.borrowed() == 1 );
+      const auto answer = complete_attempt( query );
+      TEST_ASSERT( ( pool.borrowed() == 0 ) && ( pool.size() == 1 ) );
+      TEST_ASSERT( answer.as< int >() == 42 );
+      auto failed = pool.connection()->execute_start( "SELECT 1/0" );
+      expect< division_by_zero >( [ & ] { return complete_attempt( failed ); } );
+      TEST_ASSERT( ( pool.borrowed() == 0 ) && ( pool.size() == 1 ) );
+      {
+         auto abandoned = pool.connection()->execute_start( "SELECT 1" );
+         abandoned = pool.connection()->execute_start( "SELECT 2" );
+         TEST_ASSERT( pool.borrowed() == 1 );
+      }
+      TEST_ASSERT( pool.empty() && ( pool.borrowed() == 0 ) );
+   }
+
+   void check_last_owner( connection& c )
+   {
+      auto tr = c.transaction();
+      forbid_wait( c );
+      auto query = tr->execute_start( "SELECT 42" );
+      tr.reset();
+      TEST_ASSERT( c.is_open() );
+      TEST_ASSERT( complete_attempt( query ).as< int >() == 42 );
+      // Releasing the last transaction owner must not wait for rollback.
+      TEST_ASSERT( !c.is_open() );
+   }
+
+   void check_copy( connection& c )
+   {
+      auto query = c.execute_start( "COPY (SELECT 1) TO STDOUT" );
+      expect< error >( [ & ] { return complete_attempt( query ); } );
+      TEST_ASSERT( !c.is_open() );
+      inactive( query );
+   }
+
+   void check_closed( connection& c )
+   {
+      auto query = c.execute_start( "SELECT 1" );
+      c.close();
+      expect< connection_error >( [ & ] { return query.poll(); } );
+      inactive( query );
+   }
+
+   void run()
+   {
+      const auto info = internal::test_database();
+      check_submission( *connection::create( info ) );
+      check_pending( *connection::create( info ), *connection::create( info ) );
+      check_recovery( *connection::create( info ) );
+      check_lifetime( *connection_pool::create( info ) );
+      check_last_owner( *connection::create( info ) );
+      check_copy( *connection::create( info ) );
+      check_closed( *connection::create( info ) );
+   }
+}  // namespace
+
+auto main() -> int
+{
+   return tao::pq::internal::run_test( run );
+}

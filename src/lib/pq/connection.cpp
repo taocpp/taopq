@@ -225,6 +225,8 @@ namespace tao::pq
             throw std::logic_error( "connection reserved by a nonblocking transaction operation" );
          case exclusive_operation_kind::prepared_statement:
             throw std::logic_error( "connection reserved by a nonblocking prepared statement operation" );
+         case exclusive_operation_kind::query:
+            throw std::logic_error( "connection reserved by a nonblocking query" );
          case exclusive_operation_kind::copy:
             throw std::logic_error( "connection reserved by a nonblocking COPY transfer" );
       }
