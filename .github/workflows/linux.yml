@@ -29,6 +29,7 @@ jobs:
             compiler: g++-15
             libpq: 18
             server: 18
+            integrations: true
           - runner: ubuntu-26.04-arm
             compiler: g++-15
             server: 18
@@ -118,6 +119,18 @@ jobs:
 
     - name: Install taoPQ
       run: cmake --install build/ci --config Release --prefix "$RUNNER_TEMP/taopq"
+
+    - name: Build and run the standalone Boost.Asio example
+      if: matrix.integrations
+      timeout-minutes: 5
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libboost-dev
+        cmake -S integration/boost_asio -B build/boost_asio \
+          -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/taopq"
+        cmake --build build/boost_asio
+        timeout 30s cmake -DEXAMPLE="$PWD/build/boost_asio/boost_asio" \
+          -P test/run_example.cmake
 
   minimum-cmake:
     runs-on: ubuntu-24.04

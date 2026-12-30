@@ -72,6 +72,20 @@ before starting the program. It overrides `TAOPQ_CONNECTION_STRING` with
 the validated value, even when the caller supplied a standalone setting.
 Keep connection strings out of build files and command lines.
 
+For examples that require another framework, use a standalone project in
+`integration/<name>/` instead. Follow the [Boost.Asio project](../integration/boost_asio/CMakeLists.txt).
+Find the installed taoPQ package and the framework in that project only.
+Keep framework dependencies out of the parent build, presets and exported
+package. List prerequisites, CI platforms, build commands and expected
+output in the [examples index](../example/README.md#framework-integrations).
+
+Use the marked [Linux matrix entry](../.github/workflows/linux.yml) to
+install framework dependencies after taoPQ has been built, tested and
+installed. Build each consumer separately against that installation and
+run it through the same guarded launcher with a timeout. Run these checks
+on library changes too, since an integration can break without changes
+to its own source.
+
 For a contiguous excerpt, place `<!-- source: example/tutorial/main.cpp -->`
 immediately above the `c++` fence, substituting the actual source path.
 Use the same convention for excerpts from regression tests under `test/`.

@@ -1,6 +1,6 @@
 # Examples
 
-[Build and run](#build-and-run) · [Use the code in your application](#use-the-code-in-your-application)
+[Build and run](#build-and-run) · [Framework integrations](#framework-integrations) · [Use the code in your application](#use-the-code-in-your-application)
 
 ## Queries and connections
 
@@ -43,6 +43,29 @@ Look for `Ada - London` and `Grace - unknown` in either order and a passing test
 To run another example, replace `aggregate_readers` in both commands with
 the name in the **Source** column. The tutorial deliberately triggers a
 duplicate-key error and recovers.
+
+## Framework integrations
+
+These are standalone CMake projects. Only the integration you build needs
+its framework. You can copy the project directory into your own checkout.
+
+| Task | Source | Requirements | CI |
+|---|---|---|---|
+| [Run a query in a coroutine](../doc/Event-Loop.md#boostasio) | [boost_asio](../integration/boost_asio/main.cpp) | POSIX, Boost 1.85 or newer | Linux |
+
+[Install taoPQ](../doc/Installation.md#installing-from-source) and the Boost
+development headers. From the taoPQ checkout root, configure the
+[Asio project](../integration/boost_asio/CMakeLists.txt) with your installation
+prefix. Use the same `TAOPQ_TEST_CONNECTION_STRING` as [above](#build-and-run).
+
+```sh
+cmake -S integration/boost_asio -B build/boost_asio \
+  -DCMAKE_PREFIX_PATH="$HOME/.local"
+cmake --build build/boost_asio
+cmake -DEXAMPLE="$PWD/build/boost_asio/boost_asio" -P test/run_example.cmake
+```
+
+Expect `42`. To run the executable directly, set `TAOPQ_CONNECTION_STRING`.
 
 ## Use the code in your application
 

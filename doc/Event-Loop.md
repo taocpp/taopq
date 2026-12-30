@@ -5,7 +5,7 @@
 - [Poll an attempt](#polling-an-attempt) to connect, borrow a connection, manage transactions or prepared statements, request cancellation or start COPY. The attempt handles socket I/O.
 - [Drive a query](#driving-a-query) after sending SQL or a prepared statement. Use the connection for I/O and the transaction or pipeline to retrieve results.
 
-[Register sockets](#readiness-and-event-triggering) · [Handle concurrent work](#multiple-concurrent-operations) · [Set deadlines](#notifications-and-deadlines) · [Operation reference](#operation-reference)
+[Register sockets](#readiness-and-event-triggering) · [Boost.Asio](#boostasio) · [Handle concurrent work](#multiple-concurrent-operations) · [Set deadlines](#notifications-and-deadlines) · [Operation reference](#operation-reference)
 
 ## Polling an attempt
 
@@ -135,6 +135,18 @@ advance():
 Resume on either requested event. On hangup or socket error, let the operation observe the connection state.
 Serialize callbacks for each operation. On completion, failure or abandonment, cancel the watch and timer before releasing the attempt.
 Queued callbacks can outlive a registration. Use a weak reference to the operation and a registration generation number to ignore stale callbacks, including after descriptor reuse.
+
+### Boost.Asio
+
+The [standalone POSIX example](../integration/boost_asio/main.cpp) connects and runs a parameterized query in a coroutine on one `io_context` thread.
+[Build and run it](../example/README.md#framework-integrations) with an installed copy of taoPQ.
+
+Start with `query()`. It polls the connection attempt immediately and checks for a buffered result before waiting.
+`wait_for_socket()` registers the current descriptor for each requested direction and starts a timer for the same absolute deadline on every turn.
+Asio's `wait_for_one()` cancels the remaining waits as soon as one completes. The coroutine checks the first completion for errors and checks the deadline even when the socket was ready.
+
+The Asio descriptor normally closes its socket on destruction. A scope guard calls `release()` on every exit so libpq keeps ownership.
+Only libpq reads or writes the socket. On timeout, this example abandons the connection.
 
 ### Buffered data and fairness
 
