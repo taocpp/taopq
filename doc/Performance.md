@@ -77,6 +77,7 @@ Streaming lets you process a query without keeping every row in memory.
 | Previous results | Distinct chunks that still have owners |
 | Converted values | C++ objects, their allocations and any containers |
 | Pending work | Data retained by queued tasks |
+| [COPY transfers](Bulk-Transfer.md#memory-consumption-and-buffering) | Current row or raw chunk, encoded writer input and producer or consumer queues |
 | Concurrent queries | Active streams and their connection buffers |
 
 Once the query has been flushed, [pause input](Event-Loop.md#consumer-backpressure) when the consumer queue fills up to limit further buffering in libpq.
@@ -215,7 +216,7 @@ taoPQ borrows the lists’ encoded values. Capturing ordinary arguments can allo
 
 For large imports and exports, [compare COPY with SQL statements, pipelines and streaming](Bulk-Transfer.md#choosing-a-bulk-transfer-strategy).
 COPY avoids a separate round trip per row. Typed transfer still converts each field.
-The [synchronous writer](Bulk-Transfer.md#writing-rows) periodically flushes output and reuses a buffer large enough for a whole encoded row.
+The [synchronous writer](Bulk-Transfer.md#what-the-flush-limit-controls) periodically flushes output and reuses a buffer large enough for a whole encoded row.
 If you already have COPY data in the correct format, [`insert_raw()`](Bulk-Transfer.md#writing-raw-data) can send it in smaller pieces, even within a field.
 
 Measure total time, rows and bytes per second, peak application memory and time to the first usable row. Include serialization, conversion and any required post-processing.

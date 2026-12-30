@@ -270,7 +270,8 @@ One call can process a large amount of data when the socket stays ready or libpq
 | `send()` | Convert and submit all parameters | Bound parameter sizes |
 | [`poll_next()`](#streaming-a-query) | Flush, read input and deliver at most one result | Bound rows per chunk and chunks per turn |
 | `try_get_result()` | Process a large result and deliver notifications | [Stream rows or chunks](Transaction.md#streaming-query-results) and limit the number processed per turn |
-| COPY `insert()`, `insert_raw()` and writer `poll()` | Serialize or copy an insertion and send multiple chunks | [Bound row and buffer sizes](Nonblocking-COPY.md#writing-without-waiting) and pause the producer during backpressure |
+| COPY `try_get_row()` | Parse a complete row | [Limit work per turn](Nonblocking-COPY.md#work-per-turn) and account for large fields |
+| COPY `insert()`, `insert_raw()`, writer `poll()` and `try_commit()` | Serialize, copy or finish sending an insertion across multiple chunks | [Bound input sizes](Bulk-Transfer.md#bounding-application-memory) and [write in batches](Nonblocking-COPY.md#writing-in-batches) |
 | COPY `try_drain()` | Discard all available COPY data | [Discard raw chunks incrementally](Nonblocking-COPY.md#reading-in-batches) |
 | Rollback attempt `poll()` | Drain buffered results before sending rollback SQL | When practical, consume pending results in batches before starting [rollback](Transaction.md#nonblocking-transaction-control) |
 | Notification delivery | Invoke handlers for all available notifications | Keep handlers short and queue expensive work separately |
@@ -369,8 +370,8 @@ During graceful cancellation, resume reading and [drain unwanted chunks](Transac
 |---|---|
 | Query with pending output | Keep watching for both reading and writing until [flushing completes](#driving-a-query). |
 | [Pipeline](Pipeline.md#backpressure-in-an-event-loop) | [Limit outstanding work](Pipeline.md#bounding-outstanding-work) and service both reads and writes while output is pending. |
-| [COPY reader](Nonblocking-COPY.md#reading-in-batches) | Pause between reads and resume from buffered data. |
-| [COPY writer](Nonblocking-COPY.md#writing-without-waiting) | Pause the producer until `writer.poll()` returns true. libpq may still buffer data. |
+| [COPY reader](Nonblocking-COPY.md#reading-in-batches) | Pause when the consumer is full. Resume from buffered data when capacity returns. |
+| [COPY writer](Nonblocking-COPY.md#writing-in-batches) | Pause the producer until `writer.poll()` returns true. libpq may still buffer data. |
 | [Ordinary query attempt](#running-one-statement) | Limit concurrent queries and result sizes. Each attempt delivers a complete result. |
 
 ## Multiple concurrent operations

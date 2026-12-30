@@ -5,7 +5,7 @@
 Use PostgreSQL COPY to [write rows](#writing-rows) or [read rows](#reading-rows) in bulk.
 These calls can block. For event loops, use [Nonblocking COPY](Nonblocking-COPY.md).
 
-[Choose a strategy](#choosing-a-bulk-transfer-strategy) · [Transfer lifecycle](#transfer-lifecycle) · [Write rows](#writing-rows) · [Read rows](#reading-rows) · [Ownership](#ownership-and-lifetimes) · [Start](#starting-a-transfer) · [Finish](#finishing-a-transfer) · [Synopsis](#synopsis)
+[Choose a strategy](#choosing-a-bulk-transfer-strategy) · [Transfer lifecycle](#transfer-lifecycle) · [Write rows](#writing-rows) · [Read rows](#reading-rows) · [Ownership](#ownership-and-lifetimes) · [Buffering](#memory-consumption-and-buffering) · [Start](#starting-a-transfer) · [Finish](#finishing-a-transfer) · [Synopsis](#synopsis)
 
 ## Choosing a bulk transfer strategy
 
@@ -314,6 +314,70 @@ writer.insert( i, "sample " + std::to_string( i ) );
 ```
 
 The temporary can be destroyed at the end of the expression, even if [`poll()`](Nonblocking-COPY.md#writing-without-waiting) still has work to do.
+
+## Memory consumption and buffering
+
+COPY lets you process a large transfer incrementally. A single wide row can still require substantial memory.
+Budget for the data held at the same time, limit how far the producer can run ahead of the consumer and, in an event loop, [limit work per turn](Nonblocking-COPY.md#work-per-turn).
+
+### Where data accumulates
+
+```text
+Reading
+PostgreSQL → Socket buffers → libpq input
+    → Current row or raw chunk → Converted values → Consumer queue
+
+Writing
+Producer queue → Row values or raw input → Writer storage if needed
+    → libpq output → Socket buffers → PostgreSQL
+```
+
+Several stages can hold data at once. Converting a large field to `std::string` can retain both the decoded row and a copy of the text.
+A nonblocking raw write can temporarily hold the original input, the writer's copy and bytes already queued in libpq.
+
+| Operation | Storage to account for |
+|---|---|
+| Typed read | One complete COPY row decoded in place, plus field pointers |
+| Raw read | The complete chunk returned by libpq |
+| Conversion and collection | Any allocations for converted fields and all values retained by the container |
+| Typed `insert()`, either writer | A reusable buffer for the entire encoded row |
+| Synchronous `insert_raw()` | The caller's [borrowed buffer](#transfer-handles-and-input-buffers) |
+| Nonblocking `insert_raw()` | A writer-owned copy of the entire input |
+| Pending nonblocking write | The same writer buffer holds one insertion. Transmission resumes at the first unsent byte. |
+
+### What the flush limit controls
+
+Both writers count COPY payload across `insert()` and `insert_raw()` calls and submit at most 1 MiB between required flushes.
+The synchronous writer flushes before the next chunk would exceed the limit and can wait for socket readiness.
+The nonblocking writer can fill the remaining allowance, attempt a flush and return with work pending. Both writers split large inputs into submissions of at most 1 MiB.
+
+> [!IMPORTANT]
+> **The 1 MiB limit is not a memory ceiling.** A row or insertion can be larger. Allow separately for protocol overhead, allocated buffer capacity, conversion storage, application queues and socket buffers.
+
+### Raw reads and writes
+
+For [raw writes](#writing-raw-data), you choose how much input to supply per call. Split the stream even within a field or escape sequence as long as the concatenated bytes form valid COPY data.
+This lets you produce a large row in pieces when you already control its encoding.
+
+For raw reads, [`PQgetCopyData()`➚](https://www.postgresql.org/docs/17/libpq-copy.html) supplies complete COPY data rows. You cannot request a smaller read.
+Raw access avoids typed decoding, but a large field still has to fit in memory. Slicing a returned view cannot reduce the storage needed to receive it.
+For [binary COPY](#reading-binary-copy-data), account for the stream header and trailer as well.
+
+### Bounding application memory
+
+| Situation | What to do |
+|---|---|
+| Many rows | [Iterate](#typed-copy-iteration) instead of collecting the entire transfer. |
+| Large individual fields | Select only needed columns. If a single value is too large, reconsider how you represent it. |
+| Large encoded input | Supply bounded buffers to `insert_raw()`. |
+| Expensive conversions | Convert only needed fields. Use [borrowed values](#keeping-data-across-reads) when their lifetime is sufficient. |
+| Slow consumer | Bound queue length and bytes. [Pause reads](Nonblocking-COPY.md#reading-in-batches) when the queue fills. |
+| Fast producer | [Pause production](Nonblocking-COPY.md#writing-in-batches) while the writer has a pending insertion. |
+| Concurrent transfers | Budget for each connection, transfer and application queue. |
+| Occasional large rows | Allow for reusable buffers retaining capacity after a large insertion. |
+
+For example, 1,000 queued rows averaging 10 KiB each occupy about 9.8 MiB of payload alone, before allocation overhead, reader storage and libpq buffers.
+A queue length limit gives little control over memory if row sizes vary widely.
 
 ## Synopsis
 
@@ -770,9 +834,7 @@ Each `insert()` call must supply the entire row. Compiler and standard library l
 
 ### Buffering and flushes
 
-The synchronous writer submits at most 1 MiB of COPY payload between flushes, counting both `insert()` and `insert_raw()` calls.
-If the next chunk would exceed this limit, the writer flushes libpq's output and waits for socket readiness as needed.
-Even a small insertion can therefore wait. The limit excludes protocol overhead, libpq's buffer capacity and the writer's own row buffer.
+Even a small insertion can wait for earlier output to flush. The [1 MiB payload limit](#what-the-flush-limit-controls) applies across insertions.
 
 ### Writing raw data
 
@@ -805,8 +867,8 @@ Construct the view explicitly for braced character pointer and length pairs or c
 
 An empty `insert_raw()` call on an active writer sends nothing. To write a row containing one empty text field in the default format, use `writer.insert( "" )` or `writer.insert_raw( "\n" )`.
 
-taoPQ sends large buffers in chunks of at most 1 MiB. You can pass a buffer larger than `INT_MAX` bytes to `insert_raw()` without splitting it yourself.
-Chunks can span rows or split a field or escape sequence.
+taoPQ splits large buffers into [smaller submissions](#what-the-flush-limit-controls), so you can pass more than `INT_MAX` bytes to `insert_raw()`.
+You can also [split the input yourself](#raw-reads-and-writes).
 `insert_raw()` borrows the supplied buffer. Keep it alive and unchanged until the call returns, including during callbacks.
 
 ### Aborting COPY and handling errors

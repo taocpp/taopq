@@ -6,7 +6,7 @@ Use `table_reader::start()` and `table_writer::start()` for an [event loop](Even
 They return move-only `nonblocking_table_reader` and `nonblocking_table_writer` handles. Each handle owns its transfer exclusively.
 The [runnable example](../example/nonblocking_copy/main.cpp) uses [`execute_start()`](Event-Loop.md#running-one-statement) to create a temporary table, then writes and reads 100,000 rows with COPY under the same deadline.
 
-[Choose a transfer strategy](Bulk-Transfer.md#choosing-a-bulk-transfer-strategy) · [Compare execution models](Bulk-Transfer.md#choosing-blocking-or-nonblocking-copy) · [Start a transfer](#starting-a-transfer) · [Read rows](#reading-without-waiting) · [Write rows](#writing-without-waiting) · [Recovery](#copy-ownership-and-recovery)
+[Choose a transfer strategy](Bulk-Transfer.md#choosing-a-bulk-transfer-strategy) · [Compare execution models](Bulk-Transfer.md#choosing-blocking-or-nonblocking-copy) · [Start a transfer](#starting-a-transfer) · [Read rows](#reading-without-waiting) · [Write rows](#writing-without-waiting) · [Batch writes](#writing-in-batches) · [Recovery](#copy-ownership-and-recovery)
 
 ## Operations
 
@@ -101,7 +101,7 @@ Whenever a step is pending, follow the [common polling protocol](Event-Loop.md#p
 Follow the [readiness and rearming rules](Event-Loop.md#readiness-and-event-triggering). After a row, try the next step before sleeping, since libpq may already have the data.
 If you yield after a batch, schedule a continuation to resume reading even if no new socket event arrives.
 The handles flush and consume input internally. They never wait for socket readiness, use a synchronous timeout or call the configured polling callback.
-Callbacks, serialization, parsing and memory allocation run on the calling thread.
+See [work per turn](#work-per-turn) when sharing the event loop with other operations.
 
 The following examples use the [polling helpers](../example/attempt.hpp) with one absolute `deadline` in libpq microseconds.
 `complete()` checks the clock before each poll. `wait_for_socket()` checks before and after each blocking wait.
@@ -109,6 +109,15 @@ Check before submission and between rows too. A transfer can make progress entir
 In an event loop register the same interests and your own timer.
 
 On expiry these examples let the exception unwind through the active handle. See [cleanup and recovery](#copy-ownership-and-recovery).
+
+### Work per turn
+
+Nonblocking COPY avoids waiting for socket readiness. Copying, parsing, conversion, allocation and callbacks still run on the calling thread.
+`try_get_row()` can parse a large row, and `try_drain()` can discard all available data.
+`insert()` serializes a whole row and `insert_raw()` copies the whole input. An insertion or `poll()` can send multiple chunks while the socket stays writable. `try_commit()` can also finish a pending insertion.
+
+Combine row, byte and elapsed-time budgets as needed. A row limit alone cannot bound the duration of a callback.
+Checking a budget or deadline between calls cannot interrupt a call already in progress. [Bound individual inputs](Bulk-Transfer.md#bounding-application-memory) where practical.
 
 ## Reading without waiting
 
@@ -181,13 +190,26 @@ Draining raises `query_canceled` if cancellation takes effect and can succeed if
 To share the event loop with other work, limit how many rows a callback processes. The [multiplexed example](../example/multiplexed/main.cpp) reads up to 128 COPY rows per turn so a query on another connection can also make progress.
 The example tracks startup with `started`. Once `reader.poll()` succeeds, resume pending reads with `try_get_row()`. Calling `poll()` while waiting for the final COPY response throws `std::logic_error`.
 
-The following pseudocode assumes startup has completed. The application retains the reader across callbacks and schedules the same callback again on readiness or after yielding.
+A turn budget gives other callbacks time to run. A [bounded queue](Event-Loop.md#consumer-backpressure) limits how much data the consumer retains. You may need both.
+
+| Why reading stopped | Next step |
+|---|---|
+| Read returned `pending` | Wait for the requested readiness and repeat the read. |
+| Turn budget exhausted | Post a continuation for a later turn. |
+| Consumer queue full | Pause reads. Post a continuation when capacity returns. |
+| Reader returned `done` | COPY succeeded. No further read is needed. |
+| Consumer stopped permanently | Choose [draining, cancellation](#reading-without-waiting) or [abandonment](#copy-ownership-and-recovery). |
+
+The following pseudocode assumes startup has completed. The application retains the reader across callbacks.
+As in [pausing a stream](Event-Loop.md#pausing-and-resuming-a-stream), `has_room_or_notify()` checks capacity for the next row and arranges a wakeup if full. If row sizes vary, allow space for a single large row even when limiting the queue by bytes.
 Arm a timer as well so the deadline can expire while the socket is quiet. On expiry, remove pending callbacks before [abandoning the reader](#copy-ownership-and-recovery).
 
 ```pseudocode
 read_batch():
     repeat up to 128 times:
         check_deadline(deadline)
+        if not has_room_or_notify(read_batch):
+            return
         status = reader.try_get_row()
         if status == pending:
             watch_once(reader.interest(), read_batch)
@@ -199,8 +221,8 @@ read_batch():
     post(read_batch)
 ```
 
-Only a pending read requires socket readiness. Posting the next batch lets other callbacks run while preserving progress on [buffered input](Event-Loop.md#buffered-data-and-fairness).
-If the consumer cannot accept more data, [pause reads](Event-Loop.md#consumer-backpressure) and post the continuation when it has capacity again. Copy any borrowed values needed after the next read.
+While the queue is full, leave the read watch disarmed and keep the deadline timer active. Resume from [buffered input](Event-Loop.md#buffered-data-and-fairness) without waiting for another socket event.
+Copy any borrowed values needed after the next read.
 
 One `try_drain()` call can discard all available data. To limit work per callback, choose incremental discarding **before** starting a drain.
 Use the same loop with `try_get_raw_data()` and ignore each nonempty chunk. On `std::nullopt`, wait for the requested readiness. An engaged empty view signals completion.
@@ -268,18 +290,66 @@ The same [format and width checks](Bulk-Transfer.md#row-types-and-column-counts)
 Both calls attempt immediate transmission. You can [release the input](Bulk-Transfer.md#transfer-handles-and-input-buffers) when the call returns.
 
 The writer retains at most one logical insertion and resumes at the first unsent byte.
-Large writes are sent to libpq in chunks of at most 1 MiB. A single insertion or `poll()` can send many such chunks if the socket stays writable.
+The [1 MiB flush limit](Bulk-Transfer.md#what-the-flush-limit-controls) does not bound the size of that insertion.
 To limit copying and submission work, feed `insert_raw()` bounded buffers, for example 64 KiB at a time. Buffer boundaries can fall inside fields or rows. Preserve the exact byte sequence of the COPY stream.
 For typed `insert()`, the unit of work is a complete row, so consider the size of individual fields too.
 
 Call `poll()` until it returns true before submitting another insertion. Inserting while a write is pending throws `std::logic_error`.
-Pause the producer while an insertion is pending. If several insertions complete immediately, yield after a batch and post a continuation to submit the next buffer.
+[Pause the producer](#writing-in-batches) while an insertion is pending.
 Readiness means the writer can accept the next insertion. Small writes may remain buffered in libpq and PostgreSQL can still reject the data.
 
 * `try_commit()` resumes any pending insertion, queues the end marker once, flushes output and checks the complete response. It returns the validated row count on success. [Commit any enclosing transaction separately](Bulk-Transfer.md#completing-the-transaction).
 * `try_abort()` discards unsent application data, requests failure and returns false while pending. It returns true after consuming a `57014` response, even if an independent cancellation reached PostgreSQL first. The same [abort rules](Bulk-Transfer.md#aborting-copy-and-handling-errors) apply to other errors and unexpected success. Roll back an enclosing transaction or savepoint after abort.
 
 Once either finish operation begins, repeat only that operation until completion. Switching between commit and abort or inserting more data throws `std::logic_error`.
+
+### Writing in batches
+
+```text
+Obtain input → Insert once → Poll
+                              ├─ Pending → Wait for readiness → Poll again
+                              └─ Ready   → Accept the next insertion
+```
+
+| Situation | Next step |
+|---|---|
+| Startup incomplete | Continue startup with `poll()`. |
+| Writer ready and input available | Submit the next insertion once. |
+| Insertion pending | Pause the producer. Resume with `poll()` on the requested readiness. |
+| Writer ready but producer has no data yet | Wait for input or end of input from the producer. |
+| Turn budget exhausted | Post a continuation. |
+| All input submitted | Drive `try_commit()` to completion. |
+| Need to discard the transfer | Drive `try_abort()` to completion if commit has not begun. |
+
+Call `write_batch()` once startup succeeds. Initialize `insertion_pending` to false and retain it with the writer across callbacks.
+The application's `take_or_notify()` returns a bounded buffer, signals that input has ended or arranges to post `write_batch()` when input becomes available and returns pending. Coordinate the input check and wakeup registration so new input or end of input cannot be missed.
+
+```pseudocode
+write_batch():
+    repeat up to the application budget:
+        check_deadline(deadline)
+        if insertion_pending:
+            if not writer.poll():
+                watch_once(writer.interest(), write_batch)
+                return
+            insertion_pending = false
+
+        input = take_or_notify(write_batch)
+        if input == pending:
+            return
+        if input == end:
+            start_commit()
+            return
+
+        writer.insert_raw(input)
+        insertion_pending = true
+    post(write_batch)
+```
+
+Here `insertion_pending` means the application still needs to check readiness for the next buffer, even if the insertion completed immediately.
+Use the handle's `interest()` for socket watches and keep a deadline timer active during producer and socket waits.
+`start_commit()` starts a separate phase that repeats `try_commit()` on the requested readiness. If you already know a buffer was the last, you can start that phase immediately after submitting it.
+Handle [failures and cleanup](#copy-ownership-and-recovery) according to your application's policy.
 
 ## COPY ownership and recovery
 
