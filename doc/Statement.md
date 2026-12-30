@@ -581,7 +581,7 @@ if( !params.empty() ) {
 }
 ```
 
-Here the list holds at most 512 two-column rows. For larger transfers, consider [COPY](Bulk-Transfer.md).
+Here the list holds at most 512 two-column rows. For larger transfers, [compare multi-row inserts with COPY](Bulk-Transfer.md#writing-data).
 If you need separate statements, [pipeline mode](Pipeline.md#choosing-pipeline-mode) can reduce waits between submissions.
 
 ### Copying and combining lists

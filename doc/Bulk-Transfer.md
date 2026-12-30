@@ -4,9 +4,79 @@
 
 Use PostgreSQL COPY to [write rows](#writing-rows) or [read rows](#reading-rows) in bulk.
 These calls can block. For event loops, use [Nonblocking COPY](Nonblocking-COPY.md).
-For large reads, [compare COPY with ordinary queries, streaming and cursors](Performance.md#retrieval).
 
-[Starting a transfer](#starting-a-transfer) · [Finishing a transfer](#finishing-a-transfer) · [Synopsis](#synopsis)
+[Choose a strategy](#choosing-a-bulk-transfer-strategy) · [Write rows](#writing-rows) · [Read rows](#reading-rows) · [Start](#starting-a-transfer) · [Finish](#finishing-a-transfer) · [Synopsis](#synopsis)
+
+## Choosing a bulk transfer strategy
+
+Use COPY when you can process a sequence of rows as one transfer. Choose ordinary SQL when you need to make decisions between rows or bind parameters to a query.
+
+### Writing data
+
+| What you need | Where to start |
+|---|---|
+| Insert one or a few rows | [Parameterized `INSERT`](Statement.md#positional-parameters) |
+| Insert a batch with SQL expressions | [Multi-row `INSERT`](Statement.md#inserting-several-rows) |
+| Update existing rows or handle conflicts | `UPDATE`, [`INSERT … ON CONFLICT`](Getting-Started.md#ignoring-a-duplicate) or [`MERGE`➚](https://www.postgresql.org/docs/17/sql-merge.html) where supported |
+| Obtain generated values | [`INSERT … RETURNING`](Result.md#reading-a-generated-id) |
+| Repeat a statement with different values | [Prepared statement](Prepared-Statements.md#executing-by-name) |
+| Reduce waits between separate commands | [Pipeline mode](Pipeline.md#choosing-pipeline-mode), optionally with prepared statements |
+| Load structured rows as they arrive | [`table_writer::insert()`](#writing-rows) |
+| Load data already encoded for COPY | [`table_writer::insert_raw()`](#writing-raw-data) |
+| Validate or transform an import with SQL | [COPY into a staging table](#using-a-staging-table) |
+
+A multi-row `INSERT` is convenient when the batch is already in memory. `COPY FROM STDIN` lets you supply rows incrementally without building a large statement or parameter list.
+Values passed to `writer.insert()` do not count toward the [statement parameter limit](Statement.md#parameter-limits).
+
+**COPY or a pipeline?** COPY has one final outcome for the transfer. A pipeline returns results for individual commands and uses [synchronization points](Pipeline.md#transactions-and-synchronization) for error recovery.
+Neither runs multiple commands in parallel on one connection. Leave pipeline mode before starting COPY and finish COPY before issuing other commands on that connection.
+
+For application-controlled retries of individual rows, use separate statements. Within a transaction, use [savepoints](Getting-Started.md#recover-from-an-expected-error) to isolate expected errors.
+Server options vary by version. For example, PostgreSQL 17 supports [`ON_ERROR ignore`➚](https://www.postgresql.org/docs/17/sql-copy.html) to skip rows with input conversion errors in text or CSV imports. This does not cover constraint violations.
+
+### Using a staging table
+
+When you need SQL processing after loading the data, use the same connection throughout. Wrap the steps in an explicit transaction if the import and destination changes must commit together.
+
+```text
+Create a temporary staging table
+  → COPY rows into it and finish COPY
+  → Validate, deduplicate or join the rows with existing data
+  → Insert or update destination rows, optionally with RETURNING
+```
+
+`COPY FROM` has no `RETURNING` clause. A subsequent `INSERT … SELECT … RETURNING` can give you the generated values.
+Staging costs extra storage and processing. To inspect invalid values before converting them, stage selected columns as text. The input must still have valid COPY framing and encoding.
+
+### Reading data
+
+| What you need | Where to start |
+|---|---|
+| Retrieve an ordinary result | [`execute()`](Statement.md#execute) |
+| Retrieve a known subset or stop after a few rows | SQL filtering and [`LIMIT`➚](https://www.postgresql.org/docs/current/queries-limit.html) |
+| Process a large result incrementally | [Chunk mode](Transaction.md#streaming-query-results) |
+| Process individual rows as they arrive | [Single-row mode](Transaction.md#streaming-query-results) |
+| Fetch the next batch on demand | [Cursor](Transaction.md#postgresql-cursors) |
+| Filter a large result with bound parameters | [Parameterized streaming query](#copy-and-query-parameters) |
+| Export structured rows sequentially | [Typed `table_reader` iteration](#typed-copy-iteration) |
+| Export CSV or binary COPY data | [`table_reader::get_raw_data()`](#accessing-copy-fields-directly) |
+
+For large reads, prefer [streaming queries](Performance.md#retrieval) when you need ordinary result handling, adjustable chunk sizes or bound parameters. PostgreSQL rejects placeholders even inside `COPY (SELECT …) TO STDOUT`.
+COPY is particularly useful when the destination accepts the encoded data directly. Typed access requires the [default text format](#copy-format-and-encoding).
+
+`COPY TO STDOUT` can also export the results of a [data-modifying query with `RETURNING`➚](https://www.postgresql.org/docs/17/sql-copy.html). Such a query can change the database even if you stop reading early.
+
+### Choosing blocking or nonblocking COPY
+
+Both APIs transfer data incrementally. Choose who handles socket waits.
+
+| Application | Starting point |
+|---|---|
+| Command-line tool or dedicated database worker | [Synchronous reader and writer](../example/bulk_transfer/main.cpp) |
+| Event loop, producer or consumer that must yield during socket waits | [Nonblocking COPY](Nonblocking-COPY.md) and its [runnable example](../example/nonblocking_copy/main.cpp) |
+| Several transfers on one thread | Separate connections with [multiplexed polling](../example/multiplexed/main.cpp) |
+
+Nonblocking COPY still converts data on the calling thread. It does not guarantee lower memory use or higher throughput. [Compare strategies with your workload](Performance.md#bulk-transfer).
 
 ## Writing Rows
 

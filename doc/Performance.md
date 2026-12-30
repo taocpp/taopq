@@ -213,10 +213,15 @@ taoPQ borrows the lists’ encoded values. Capturing ordinary arguments can allo
 
 ## Bulk Transfer
 
-For loading or downloading large amounts of data row by row, use [bulk transfer](Bulk-Transfer.md) via `table_writer` and `table_reader`.
+For large imports and exports, [compare COPY with SQL statements, pipelines and streaming](Bulk-Transfer.md#choosing-a-bulk-transfer-strategy).
 COPY avoids a separate round trip per row. Typed transfer still converts each field.
 The [synchronous writer](Bulk-Transfer.md#writing-rows) periodically flushes output and reuses a buffer large enough for a whole encoded row.
 If you already have COPY data in the correct format, [`insert_raw()`](Bulk-Transfer.md#writing-raw-data) can send it in smaller pieces, even within a field.
+
+Measure total time, rows and bytes per second, peak application memory and time to the first usable row. Include serialization, conversion and any required post-processing.
+Compare equivalent transaction boundaries and wait for final completion, including commit. Comparing one COPY transaction with individually committed inserts also measures the cost of those commits.
+
+Check transaction duration and the work needed to recover from a failed batch. Row width, indexes, constraints and network latency can all change which strategy works best.
 
 ## Pipeline Mode
 

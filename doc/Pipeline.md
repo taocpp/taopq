@@ -21,7 +21,7 @@ Consider a pipeline when you know several commands and their parameters in advan
 | Run commands concurrently | [Separate connections](Connection-Pool.md#borrowing-connections) |
 | Repeat a statement with different parameters | A [prepared statement](Prepared-Statements.md#executing-by-name), optionally with a pipeline |
 | Insert several rows together | A [multi-row `INSERT`](Statement.md#inserting-several-rows) |
-| Transfer tabular data in bulk | [COPY](Bulk-Transfer.md) |
+| Transfer tabular data in bulk | [COPY](Bulk-Transfer.md#choosing-a-bulk-transfer-strategy) |
 
 **What pipelining saves.** In this example, the application sends all three commands before reading the first result. Responses can arrive while it is still sending commands.
 
@@ -328,7 +328,7 @@ The third group is already outstanding, so the example reads it too. After `fini
 Unexpected errors end the program without attempting reuse.
 
 Blocking retrieval suits these small commands and responses. For large or continuous workloads, [drive both directions in an event loop](#backpressure-in-an-event-loop).
-For bulk insertion, compare a [multi-row `INSERT`](Statement.md#inserting-several-rows) or [COPY](Bulk-Transfer.md).
+For bulk insertion, compare a [multi-row `INSERT`](Statement.md#inserting-several-rows) or [COPY](Bulk-Transfer.md#choosing-a-bulk-transfer-strategy).
 
 ### What to limit
 
