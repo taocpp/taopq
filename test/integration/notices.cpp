@@ -326,7 +326,7 @@ namespace
       c->execute( emit );
       const auto old = c->execute( "SELECT 1" );
       c.reset();
-      TEST_ASSERT( pool->size() == 1 );
+      TEST_ASSERT( pool->statistics().idle == 1 );
       c = pool->connection();
       TEST_ASSERT( c->underlying_raw_ptr() == raw );
       TEST_ASSERT( !c->notice_handler() && !c->take_notice_exception() );

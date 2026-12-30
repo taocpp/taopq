@@ -57,10 +57,7 @@ With `discard_all`, it throws `std::logic_error` even when the pool is empty.
 | [`retry_transaction()`](#retrying-a-transaction) | Retry a replayable transaction with a fresh checkout per attempt |
 | [`add_connection()`](#adding-an-idle-connection) | Open one idle connection, returning `false` if there is no room |
 | [`erase_invalid()`](#cleanup) | Remove unsuitable idle connections |
-| [`empty()`](#pool-statistics) | Check whether the idle list is empty |
-| [`size()`](#pool-statistics) | Count idle connections |
-| [`borrowed()`](#pool-statistics) | Count connections on loan |
-| [`statistics()`](#pool-statistics) | Read all four counters at the same instant |
+| [`statistics()`](#pool-statistics) | Count idle and borrowed connections, pending creations and connections being processed |
 | [`snapshot()`](#idle-connection-ages) | Inspect pool counters and idle connection ages |
 
 - **Session policy** · [Options](#pool-options) · [Initialization](#initializing-new-connections) · [Reset](#resetting-sessions-on-checkout) · [Validation](#custom-validation)
@@ -822,7 +819,7 @@ void replenish( tao::pq::connection_pool& pool,
    constexpr std::size_t max_additions = 4;
 
    for( std::size_t i = 0;
-        ( i < max_additions ) && ( pool.size() < target_idle );
+        ( i < max_additions ) && ( pool.statistics().idle < target_idle );
         ++i ) {
       if( !pool.add_connection() ) {
          break;
@@ -847,9 +844,8 @@ Calling `connection()`, `connection_start()` or `pool->execute()` can still open
 
 ### Pool statistics
 
-Use `statistics()` for monitoring and diagnostics. It captures all four counters at the same instant.
-When [estimating memory for concurrent streams](Performance.md#concurrent-streams), include results retained after checkout ends.
-You can call it from an initialization, validation or logging callback.
+Use `statistics()` for monitoring and diagnostics, including inside initialization, validation and logging callbacks.
+Read related counters from one call so they describe the same instant.
 
 ```c++
 const auto stats = pool->statistics();
@@ -860,17 +856,16 @@ std::clog << stats.idle << " idle, "
           << stats.total() << " total\n";
 ```
 
-`size()` counts idle connections. `empty()` returns `true` when that count is zero.
-An empty pool might still have room to grow, be opening its first connection or have every connection on loan.
+`stats.idle == 0` means no connection is waiting in the idle list.
+The pool might still have room to grow, be opening its first connection or have every connection on loan.
+`stats.total() == 0` means all slots are free.
+When [estimating memory for concurrent streams](Performance.md#concurrent-streams), include results retained after checkout ends.
 
 > [!IMPORTANT]
 > **Reading statistics reserves no capacity.** Another caller can take the last slot before your next checkout.
 > [Attempt checkout directly](#choosing-a-checkout-method) and handle `pool_exhausted` or an empty result from `try_borrow_idle()`.
 
 ```c++
-[[nodiscard]] auto empty() const noexcept -> bool;
-[[nodiscard]] auto size() const noexcept -> std::size_t;
-[[nodiscard]] auto borrowed() const noexcept -> std::size_t;
 [[nodiscard]] auto statistics() const noexcept
    -> connection_pool_statistics;
 ```
@@ -896,8 +891,8 @@ Each connection or pending creation occupies exactly one slot in the snapshot.
 
 | Field | What it counts |
 | --- | --- |
-| `idle` | Connections available for checkout, equivalent to `size()` at that instant. |
-| `borrowed` | Connections on loan, including those held by ready checkout attempts. `borrowed()` counts each connection once, even with several owners. |
+| `idle` | Connections in the idle list, awaiting checkout. |
+| `borrowed` | Connections on loan, including those held by ready checkout attempts. Each connection counts once, even with several owners. |
 | `creating` | Reservations for new connections, including establishment, initialization and initial validation. |
 | `processing` | Existing connections removed from the idle list for checkout or cleanup, or being returned by their last owner. This includes reset, reinitialization and discarding these connections. |
 
@@ -983,7 +978,7 @@ Allow room under both limits for old and replacement connections to coexist.
 void erase_invalid();
 ```
 
-Call `erase_invalid()` to apply the [reuse checks](#reuse-checks) to idle connections. It returns `void`. Borrowed connections are unaffected. The pool runs no background cleanup thread. Cleanup checks one idle connection at a time. While it is being checked, that connection is temporarily unavailable and excluded from `size()`. Concurrent checkouts and returns can change which connections a cleanup pass examines.
+Call `erase_invalid()` to apply the [reuse checks](#reuse-checks) to idle connections. It returns `void`. Borrowed connections are unaffected. The pool runs no background cleanup thread. Cleanup checks one idle connection at a time. During the check, that connection is temporarily unavailable and moves from `idle` to `processing` in the [pool statistics](#pool-statistics). Concurrent checkouts and returns can change which connections a cleanup pass examines.
 
 ### Maintenance notifications
 
@@ -1136,7 +1131,7 @@ const std::weak_ptr weak_pool{ pool };
 log->connection.timeout = [ weak_pool ]( const auto& ) {
    if( const auto owner = weak_pool.lock() ) {
       std::clog << "Connections on loan at timeout: "
-                << owner->borrowed() << '\n';
+                << owner->statistics().borrowed << '\n';
    }
 };
 

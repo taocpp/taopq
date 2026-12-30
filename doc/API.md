@@ -47,8 +47,8 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Configure checkout defaults | [Timeout](Connection-Pool.md#operation-timeout) · [Polling callback](Connection-Pool.md#customizable-poll-callback) · [Logging](Connection-Pool.md#pool-wide-logging) |
 | Borrow a session | [`connection`](Connection-Pool.md#borrowing-connections) · [`connection_start`](Connection-Pool.md#nonblocking-checkout) · [`try_borrow_idle`](Connection-Pool.md#application-managed-creation) |
 | Maintain idle sessions | [`add_connection`](Connection-Pool.md#adding-an-idle-connection) · [`erase_invalid`](Connection-Pool.md#cleanup) · [`on_change`](Connection-Pool.md#maintenance-notifications) |
-| Read counts | [`empty`, `size`, `borrowed`, `statistics`, `total`](Connection-Pool.md#pool-statistics) |
-| Inspect slots | [`connection_pool_statistics`, `idle`, `creating`, `processing`](Connection-Pool.md#pool-statistics) |
+| Read counts | [`statistics`, `connection_pool_statistics`, `total`](Connection-Pool.md#pool-statistics) |
+| Inspect slots | [`idle`, `borrowed`, `creating`, `processing`](Connection-Pool.md#pool-statistics) |
 | Check ages | [`connection_pool_snapshot`, `idle_created_at`, `snapshot`](Connection-Pool.md#idle-connection-ages) |
 
 ### Inspecting session state

@@ -440,7 +440,7 @@ namespace
       expect< serialization_failure >( [ & ] { failing->retry_transaction( []( const handle& ) { TEST_FAILED; } ); } );
       report_pool( *failing );
       check_count( "initializations", initialized, 1 );
-      TEST_ASSERT( failing->empty() );
+      TEST_ASSERT( failing->statistics().idle == 0 );
 
       auto pool = connection_pool::create( info, { .max_connections = 1 } );
       expect< std::invalid_argument >( [ & ] { pool->retry_transaction( []( const handle& ) { TEST_FAILED; }, { .max_attempts = 0 } ); } );
@@ -465,7 +465,7 @@ namespace
             child->commit();
          },
          { .on_retry = [ & ]( auto, const auto& ) {
-            TEST_ASSERT( checkout.expired() && ( weak.lock()->borrowed() == 0 ) );
+            TEST_ASSERT( checkout.expired() && ( weak.lock()->statistics().borrowed == 0 ) );
             TEST_ASSERT( weak.lock()->execute( "SELECT 42" ).as< int >() == 42 );
          } } );
       check_count( "attempts", attempts, 2 );
@@ -492,7 +492,7 @@ namespace
       } );
       check_count( "attempts", attempts, 1 );
       check_count( "retries", retries, 1 );
-      TEST_ASSERT( checkout && ( pool->borrowed() == 1 ) );
+      TEST_ASSERT( checkout && ( pool->statistics().borrowed == 1 ) );
       checkout.reset();
       TEST_ASSERT( pool->execute( "SELECT 42" ).as< int >() == 42 );
    }
@@ -516,7 +516,7 @@ namespace
          },
          { .on_retry = [ & ]( auto, const auto& ) {
             ++retries;
-            TEST_ASSERT( pool->borrowed() == 1 );
+            TEST_ASSERT( pool->statistics().borrowed == 1 );
             expect< pool_exhausted >( [ & ] { return pool->connection(); } );
          } } );
       check_count( "attempts", attempts, 2 );
@@ -568,7 +568,8 @@ namespace
             { .on_retry = [ & ]( std::size_t n, const sql_error& e ) {
                ++retries;
                TEST_ASSERT( ( n == 1 ) && ( e.sqlstate == "40001" ) && ( e.diagnostics.message_primary == "commit conflict" ) );
-               TEST_ASSERT( provisional.expired() && ( pool->borrowed() == 0 ) && ( pool->empty() == cleanup_failure ) );
+               const auto stats = pool->statistics();
+               TEST_ASSERT( provisional.expired() && ( stats.borrowed == 0 ) && ( stats.idle == ( cleanup_failure ? 0U : 1U ) ) );
             } } );
          check_count( "retries", retries, 1 );
          check_count( "attempts", attempts, 2 );
@@ -579,7 +580,7 @@ namespace
             pending = tr->connection()->underlying_raw_ptr();
             return 42;
          } );
-         TEST_ASSERT( ( result == 42 ) && pool->empty() );
+         TEST_ASSERT( ( result == 42 ) && ( pool->statistics().idle == 0 ) );
       }
 
       auto c = connection::create( info );
@@ -621,7 +622,7 @@ namespace
       } );
       report_pool( *pool );
       check_count( "interrupted commits", commits, 1 );
-      TEST_ASSERT( pool->empty() );
+      TEST_ASSERT( pool->statistics().idle == 0 );
 
       for( const bool commit : { false, true } ) {
          int attempts = 0;
@@ -642,7 +643,7 @@ namespace
          }
          report_pool( *pool );
          check_count( commit ? "commit timeout attempts" : "query timeout attempts", attempts, 1 );
-         TEST_ASSERT( pool->empty() );
+         TEST_ASSERT( pool->statistics().idle == 0 );
       }
       int attempts = 0;
       expect< timeout_reached >( [ & ] {
@@ -659,7 +660,7 @@ namespace
       } );
       report_pool( *pool );
       check_count( "rollback timeout attempts", attempts, 1 );
-      TEST_ASSERT( pool->empty() );
+      TEST_ASSERT( pool->statistics().idle == 0 );
    }
 
    void check_deadline_options( connection& c )
@@ -791,7 +792,8 @@ namespace
             },
                                      { .on_retry = [ & ]( auto, const auto& ) {
                                          ++callbacks;
-                                         TEST_ASSERT( ( pool->statistics().idle == 1 ) && ( pool->borrowed() == 0 ) );
+                                         const auto returned = pool->statistics();
+                                         TEST_ASSERT( ( returned.idle == 1 ) && ( returned.borrowed == 0 ) );
                                          std::this_thread::sleep_until( deadline );
                                       },
                                        .deadline = deadline } );

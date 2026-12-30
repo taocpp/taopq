@@ -414,7 +414,7 @@ namespace
          const auto c = pool->connection();
          fail( c, [ & ] { std::ignore = c->transaction(); } );
       }
-      TEST_ASSERT( pool->empty() );
+      TEST_ASSERT( pool->statistics().idle == 0 );
       {
          const auto c = pool->connection();
          const auto tr = c->transaction();
@@ -422,7 +422,7 @@ namespace
          fail( c, [ & ] { tr->rollback(); } );
          TEST_ASSERT( !tr->connection() );
       }
-      TEST_ASSERT( pool->empty() );
+      TEST_ASSERT( pool->statistics().idle == 0 );
       for( const bool direct : { false, true } ) {
          {
             const auto c = pool->connection();
@@ -437,14 +437,14 @@ namespace
             catch( const tao::pq::connection_error& ) {
             }
          }
-         TEST_ASSERT( pool->empty() );
+         TEST_ASSERT( pool->statistics().idle == 0 );
          {
             const auto c = pool->connection();
             const auto tr = direct ? c->direct()->subtransaction() : c->transaction();
             fail( c, [ & ] { tr->rollback(); } );
             TEST_ASSERT( !tr->connection() );
          }
-         TEST_ASSERT( pool->empty() );
+         TEST_ASSERT( pool->statistics().idle == 0 );
       }
       {
          const auto c = pool->connection();
@@ -454,7 +454,7 @@ namespace
          TEST_ASSERT( !child->connection() );
          TEST_THROWS( parent->commit() );
       }
-      TEST_ASSERT( pool->empty() );
+      TEST_ASSERT( pool->statistics().idle == 0 );
       {
          const auto c = pool->connection();
          const auto parent = c->transaction();
@@ -471,7 +471,7 @@ namespace
          }
          TEST_ASSERT( !child->connection() && !c->is_open() );
       }
-      TEST_ASSERT( pool->empty() );
+      TEST_ASSERT( pool->statistics().idle == 0 );
    }
 
    void check_control_response( const std::string& info )
@@ -612,10 +612,10 @@ namespace
       {
          const auto pool = tao::pq::connection_pool::create( connection_string );
          const auto child = pool->connection()->direct()->subtransaction();
-         TEST_ASSERT( pool->borrowed() == 1 );
+         TEST_ASSERT( pool->statistics().borrowed == 1 );
          child->commit();
-         TEST_ASSERT( pool->borrowed() == 0 );
-         TEST_ASSERT( pool->size() == 1 );
+         const auto returned = pool->statistics();
+         TEST_ASSERT( ( returned.idle == 1 ) && ( returned.borrowed == 0 ) );
       }
 
       connection->execute( "DROP TABLE IF EXISTS tao_transaction_test" );

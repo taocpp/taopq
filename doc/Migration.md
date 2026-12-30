@@ -148,11 +148,21 @@ Replace `create< my_pool >( info )` with `create( info, options )` and store the
 `shared_from_this()` and `weak_from_this()` now refer to `tao::pq::connection_pool` directly.
 Use `connection()` for checkout. The former internal base class and its `get()` method are gone, so all checkout paths apply the pool's configuration and validation.
 
-Replace `pool->attached()` with `pool->borrowed()`. The count has the same meaning.
-
 `connection_pool::attach()` and `connection_pool::detach()` have been removed.
 Replace `connection_pool::detach( conn )` with `conn->discard_on_return()` when the goal is to prevent reuse.
 If you previously transferred connections between pools, borrow from the destination pool so its connection settings, initialization and limits apply.
+
+### Reading pool counters
+
+Read [pool statistics](Connection-Pool.md#pool-statistics) once with `const auto stats = pool->statistics();` when comparing several counters.
+
+| Previous call | Replacement |
+|---|---|
+| `pool->size()` | `stats.idle` |
+| `pool->empty()` | `stats.idle == 0` |
+| `pool->attached()` or `pool->borrowed()` | `stats.borrowed` |
+
+Use `stats.total()` to count all occupied slots, including pending creations and connections being processed.
 
 ## Event loops and callbacks
 

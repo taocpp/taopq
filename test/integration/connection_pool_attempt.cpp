@@ -71,7 +71,7 @@ namespace
       };
       logger->connection_pool.create_failed = [ & ]( const auto& ) { TEST_FAILED; };
       logger->connection_pool.create.result = [ & ]( const auto& p, const auto& ) {
-         TEST_ASSERT( p.borrowed() == 1 );
+         TEST_ASSERT( p.statistics().borrowed == 1 );
          events += 'R';
       };
       logger->connection_pool.borrow = [ & ]( const auto&, const auto& ) { events += 'B'; };
@@ -104,14 +104,14 @@ namespace
       const auto pid = c->backend_pid();
       const std::weak_ptr old = c;
       c.reset();
-      TEST_ASSERT( old.expired() && ( pool->size() == 1 ) );
+      TEST_ASSERT( old.expired() && ( pool->statistics().idle == 1 ) );
       events.clear();
       {
          auto ready = pool->connection_start();
-         TEST_ASSERT( ( events == "NB" ) && ( pool->borrowed() == 1 ) );
+         TEST_ASSERT( ( events == "NB" ) && ( pool->statistics().borrowed == 1 ) );
          reject< std::logic_error >( [ & ] { return ready.interest(); } );
       }
-      TEST_ASSERT( ( events == "NBLN" ) && ( pool->size() == 1 ) );
+      TEST_ASSERT( ( events == "NBLN" ) && ( pool->statistics().idle == 1 ) );
       auto ready = pool->connection_start();
       c = ready.poll();
       check_inactive( ready );
@@ -182,7 +182,7 @@ namespace
       b.reset();
       auto idle = pool->connection_start();
       TEST_ASSERT( idle.poll()->backend_pid() == pid );
-      TEST_ASSERT( pool->size() == 1 );
+      TEST_ASSERT( pool->statistics().idle == 1 );
       reject_pid = pid;
       auto replacement = pool->connection_start();
       TEST_ASSERT( pool->statistics().creating == 1 );

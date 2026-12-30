@@ -776,24 +776,6 @@ namespace tao::pq
       return result;
    }
 
-   auto connection_pool::empty() const noexcept -> bool
-   {
-      const std::lock_guard lock( m_mutex );
-      return m_idle.empty();
-   }
-
-   auto connection_pool::size() const noexcept -> std::size_t
-   {
-      const std::lock_guard lock( m_mutex );
-      return m_idle.size();
-   }
-
-   auto connection_pool::borrowed() const noexcept -> std::size_t
-   {
-      const std::lock_guard lock( m_mutex );
-      return m_borrowed;
-   }
-
    void connection_pool::erase_invalid()
    {
       const auto keep_alive = shared_from_this();
@@ -801,7 +783,7 @@ namespace tao::pq
       // Rotate one entry at a time so other idle connections remain available.
       // Bound the pass even when more connections are returned concurrently.
       std::list< std::shared_ptr< pq::connection > > item;
-      for( auto remaining = size(); remaining != 0; --remaining ) {
+      for( auto remaining = statistics().idle; remaining != 0; --remaining ) {
          reservation slot( *this );
          {
             const std::lock_guard lock( m_mutex );

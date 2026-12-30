@@ -269,7 +269,7 @@ namespace
             TEST_ASSERT( failed && !c->is_open() );
          }
       }
-      TEST_ASSERT( pool.empty() );
+      TEST_ASSERT( pool.statistics().idle == 0 );
    }
 
    void check_pipeline_cleanup( connection_pool& pool )
@@ -297,7 +297,7 @@ namespace
          }
          TEST_ASSERT( weak.expired() && !c->is_open() && ( abandoned == 1 ) );
       }
-      TEST_ASSERT( pool.empty() && ( pool.borrowed() == 0 ) );
+      TEST_ASSERT( pool.statistics().total() == 0 );
    }
 
    void run()

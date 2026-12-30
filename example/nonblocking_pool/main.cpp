@@ -108,7 +108,7 @@ namespace
       if( completed != requests.size() ) {
          throw std::runtime_error( "not all requests completed" );
       }
-      if( pool->borrowed() != 0 ) {
+      if( pool->statistics().borrowed != 0 ) {
          throw std::runtime_error( "pool still has outstanding checkouts" );
       }
       std::cout << "Completed " << completed << " requests.\n";

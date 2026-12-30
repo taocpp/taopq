@@ -177,11 +177,12 @@ namespace
       const auto pool = connection_pool::create( info, { .max_connections = 1, .reset = reset } );
       auto stream = pool->connection()->stream_start( two_rows, "SELECT pg_backend_pid()" );
       const auto chunk = next_chunk( stream, 1 );
-      TEST_ASSERT( ( pool->borrowed() == 1 ) && pool->empty() );
+      const auto stats = pool->statistics();
+      TEST_ASSERT( ( stats.borrowed == 1 ) && ( stats.idle == 0 ) );
       expect_end( stream );
-      TEST_ASSERT( pool->borrowed() == 0 );
+      TEST_ASSERT( pool->statistics().borrowed == 0 );
       if( reset == session_reset::preserve ) {
-         TEST_ASSERT( pool->empty() );
+         TEST_ASSERT( pool->statistics().idle == 0 );
       }
       else {
          TEST_ASSERT( complete_attempt( pool->connection_start() )->backend_pid() == chunk.as< int >() );

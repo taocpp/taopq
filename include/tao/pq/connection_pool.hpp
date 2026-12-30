@@ -197,9 +197,6 @@ namespace tao::pq
       [[nodiscard]] auto try_borrow_idle() -> std::shared_ptr< pq::connection >;
       [[nodiscard]] auto add_connection() -> bool;
 
-      [[nodiscard]] auto empty() const noexcept -> bool;
-      [[nodiscard]] auto size() const noexcept -> std::size_t;
-      [[nodiscard]] auto borrowed() const noexcept -> std::size_t;
       [[nodiscard]] auto statistics() const noexcept -> connection_pool_statistics;
       [[nodiscard]] auto snapshot() const -> connection_pool_snapshot;
       void erase_invalid();

@@ -264,22 +264,24 @@ namespace
    void check_lifetime( connection_pool& pool )
    {
       auto attempt = pool.connection()->transaction_start();
-      TEST_ASSERT( pool.size() == 0 );
+      TEST_ASSERT( pool.statistics().idle == 0 );
       auto tr = complete_attempt( attempt );
-      TEST_ASSERT( pool.size() == 0 );
+      TEST_ASSERT( pool.statistics().idle == 0 );
       auto finish = tr->rollback_start();
       const std::weak_ptr owner = tr;
       tr.reset();
       TEST_ASSERT( !owner.expired() );
-      TEST_ASSERT( complete_attempt( finish ) && ( pool.size() == 1 ) );
+      TEST_ASSERT( complete_attempt( finish ) && ( pool.statistics().idle == 1 ) );
       TEST_ASSERT( owner.expired() );
       inactive( attempt );
       inactive( finish );
 
       // Even a local finish owns the checkout until its first poll.
       auto local = pool.connection()->direct()->commit_start();
-      TEST_ASSERT( pool.borrowed() == 1 );
-      TEST_ASSERT( local.poll() && ( pool.borrowed() == 0 ) && ( pool.size() == 1 ) );
+      TEST_ASSERT( pool.statistics().borrowed == 1 );
+      TEST_ASSERT( local.poll() );
+      const auto stats = pool.statistics();
+      TEST_ASSERT( ( stats.borrowed == 0 ) && ( stats.idle == 1 ) );
       inactive( local );
       const auto c = pool.connection();
       {
@@ -287,7 +289,7 @@ namespace
          abandoned = pool.connection()->transaction_start();
          TEST_ASSERT( !c->is_open() );
       }
-      TEST_ASSERT( pool.size() == 0 );
+      TEST_ASSERT( pool.statistics().idle == 0 );
       const auto other = pool.connection();
       bool unknown = false;
       const auto logger = std::make_shared< tao::pq::log >();
@@ -434,7 +436,7 @@ namespace
          logger->transaction.abandoned = [ & ]( const transaction& tr ) {
             TEST_ASSERT( installed.use_count() == 1 );
             TEST_ASSERT( ( tr.connection() == weak.lock() ) && !tr.connection()->is_open() );
-            TEST_ASSERT( pool->borrowed() == 1 );
+            TEST_ASSERT( pool->statistics().borrowed == 1 );
             expect( [ & ] { tr.connection()->close(); } );
             events += 'A';
             throw std::runtime_error( "ignored logging failure" );

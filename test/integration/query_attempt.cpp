@@ -196,12 +196,14 @@ namespace
       const auto pid = pool.connection()->backend_pid();
 
       const auto check_retained = [ & ] {
-         TEST_ASSERT( ( pool.borrowed() == 1 ) && pool.empty() );
+         const auto pending = pool.statistics();
+         TEST_ASSERT( ( pending.borrowed == 1 ) && ( pending.idle == 0 ) );
          expect< pool_exhausted >( [ & ] { return pool.connection(); } );
       };
 
       const auto check_returned = [ & ] {
-         TEST_ASSERT( ( pool.borrowed() == 0 ) && ( pool.size() == 1 ) );
+         const auto finished = pool.statistics();
+         TEST_ASSERT( ( finished.borrowed == 0 ) && ( finished.idle == 1 ) );
          const auto c = pool.connection();
          TEST_ASSERT( c->backend_pid() == pid );
          check_reuse( *c );
@@ -288,21 +290,23 @@ namespace
    void check_lifetime( connection_pool& pool )
    {
       auto query = pool.connection()->execute_start( "SELECT 42" );
-      TEST_ASSERT( pool.borrowed() == 1 );
+      TEST_ASSERT( pool.statistics().borrowed == 1 );
       auto handle = query.make_cancel_handle();
       const auto answer = complete_attempt( query );
-      TEST_ASSERT( ( pool.borrowed() == 0 ) && ( pool.size() == 1 ) );
+      const auto after_success = pool.statistics();
+      TEST_ASSERT( ( after_success.borrowed == 0 ) && ( after_success.idle == 1 ) );
       TEST_ASSERT( answer.as< int >() == 42 );
       expect( [ & ] { return handle.cancel_start(); } );
       auto failed = pool.connection()->execute_start( "SELECT 1/0" );
       expect< division_by_zero >( [ & ] { return complete_attempt( failed ); } );
-      TEST_ASSERT( ( pool.borrowed() == 0 ) && ( pool.size() == 1 ) );
+      const auto after_failure = pool.statistics();
+      TEST_ASSERT( ( after_failure.borrowed == 0 ) && ( after_failure.idle == 1 ) );
       {
          auto abandoned = pool.connection()->execute_start( "SELECT 1" );
          abandoned = pool.connection()->execute_start( "SELECT 2" );
-         TEST_ASSERT( pool.borrowed() == 1 );
+         TEST_ASSERT( pool.statistics().borrowed == 1 );
       }
-      TEST_ASSERT( pool.empty() && ( pool.borrowed() == 0 ) );
+      TEST_ASSERT( pool.statistics().total() == 0 );
    }
 
    void check_last_owner( connection& c )

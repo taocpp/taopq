@@ -572,7 +572,7 @@ namespace
          }
       }
       TEST_ASSERT( events == std::vector< std::string >{ "timeout", "invalidated" } );
-      TEST_ASSERT( pool->empty() );
+      TEST_ASSERT( pool->statistics().idle == 0 );
    }
 
    void check_interrupted_results( const std::shared_ptr< tao::pq::connection_pool >& pool )

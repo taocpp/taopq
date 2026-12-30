@@ -138,7 +138,7 @@ namespace
       const auto before = changes;
       const auto previous_waits = waits;
       reject< timeout_reached >( [ & ] { return pool->connection( expired ); } );
-      TEST_ASSERT( ( changes == before ) && ( pool->size() == 1 ) );
+      TEST_ASSERT( ( changes == before ) && ( pool->statistics().idle == 1 ) );
       c = pool->connection( time_point::max() );
       TEST_ASSERT( ( c->deadline() == time_point::max() ) && ( c->backend_pid() == pid ) );
       c.reset();
@@ -264,7 +264,8 @@ namespace
       pool->set_log_handler( logger );
       reject< timeout_reached >( [ & ] { return pool->connection( steady_clock::now() + 100ms ); } );
       pool->reset_log_handler();
-      TEST_ASSERT( borrow_logged && ( pool->statistics().idle == 1 ) && ( pool->statistics().borrowed == 0 ) );
+      const auto stats = pool->statistics();
+      TEST_ASSERT( borrow_logged && ( stats.idle == 1 ) && ( stats.borrowed == 0 ) );
       const auto c = pool->connection();
       TEST_ASSERT( !c->deadline() && ( c->backend_pid() == pid ) );
    }

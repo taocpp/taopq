@@ -303,7 +303,7 @@ namespace
          }
 
          // Query the same temporary table after the failing checkout returned.
-         TEST_ASSERT( pool->size() == 1 );
+         TEST_ASSERT( pool->statistics().idle == 1 );
          TEST_ASSERT( pool->execute( "SELECT id FROM diagnostic_items" ).as< int >() == 1 );
       }
 

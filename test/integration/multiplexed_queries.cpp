@@ -149,14 +149,16 @@ namespace
             }
          }
          TEST_ASSERT( !blocked.finished && fresh && ( fresh->backend_pid() != pid ) );
-         TEST_ASSERT( ( pool.statistics().borrowed == 3 ) && ( pool.statistics().creating == 0 ) );
+         const auto during = pool.statistics();
+         TEST_ASSERT( ( during.borrowed == 3 ) && ( during.creating == 0 ) );
          check_reuse( *fresh );
          observer->rollback();
          while( next_turn( { &blocked } ) ) {
             (void)read_result( blocked, *tr );
          }
       }
-      TEST_ASSERT( ( pool.statistics().idle == 2 ) && ( pool.statistics().borrowed == 1 ) );
+      const auto after = pool.statistics();
+      TEST_ASSERT( ( after.idle == 2 ) && ( after.borrowed == 1 ) );
       check_reuse( *active );
    }
 

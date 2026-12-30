@@ -103,7 +103,7 @@ namespace
          } );
          check_unknown< poll_failure >( tr );
       }
-      TEST_ASSERT( pool->size() == 0 );
+      TEST_ASSERT( pool->statistics().idle == 0 );
       TEST_ASSERT( observer->execute( "SELECT id FROM tao_commit_test" ).as< int >() == 42 );
       observer->execute( "DROP TABLE tao_commit_test" );
    }

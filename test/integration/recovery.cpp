@@ -47,7 +47,7 @@ namespace
             TEST_ASSERT( !c->is_open() && ( c->status() == connection_status::bad ) );
             TEST_ASSERT( !c->is_idle() && ( c->transaction_status() == transaction_status::unknown ) );
          }
-         TEST_ASSERT( pool.empty() && ( invalidations == 1 ) );
+         TEST_ASSERT( ( pool.statistics().idle == 0 ) && ( invalidations == 1 ) );
       };
 
       check( []( connection& c ) { return [ & ] { c.execute( "SELECT 42" ); }; } );
@@ -61,7 +61,7 @@ namespace
       invalidations = 0;
       pool.set_poll_callback( interrupt );
       expect< interrupted >( [ & ] { pool.execute( "SELECT 42" ); } );
-      TEST_ASSERT( pool.empty() && ( invalidations == 1 ) );
+      TEST_ASSERT( ( pool.statistics().idle == 0 ) && ( invalidations == 1 ) );
       pool.reset_poll_callback();
       pool.reset_log_handler();
    }
@@ -188,7 +188,7 @@ namespace
          }
          TEST_ASSERT( !c->is_open() );
       }
-      TEST_ASSERT( pool.empty() );
+      TEST_ASSERT( pool.statistics().idle == 0 );
       const auto c = pool.connection();
       c->direct()->send( "SELECT 42" );
       TEST_ASSERT( !c->is_open() );

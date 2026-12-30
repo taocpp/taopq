@@ -92,7 +92,7 @@ namespace
       config.max_connections = 2;
       const auto pool = connection_pool::create( params, config );
       params.add( "application_name", "changed" );
-      TEST_ASSERT( ( initialized == 0 ) && pool->empty() );
+      TEST_ASSERT( ( initialized == 0 ) && ( pool->statistics().idle == 0 ) );
       TEST_ASSERT( pool->add_connection() );
       params = {};
       const auto first = pool->connection();

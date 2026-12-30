@@ -75,8 +75,8 @@ namespace
       TEST_ASSERT( alias == std::string( 64, 'x' ) );
       const auto moved = std::move( copy );
       TEST_ASSERT( ( moved.size() == 3 ) && ( params.size() == 2 ) );
-      TEST_ASSERT( connection_pool::create( {} )->empty() );
-      TEST_ASSERT( connection_pool::create( moved )->empty() );
+      TEST_ASSERT( connection_pool::create( {} )->statistics().total() == 0 );
+      TEST_ASSERT( connection_pool::create( moved )->statistics().total() == 0 );
    }
 }  // namespace
 
@@ -101,9 +101,9 @@ auto main() -> int
    reject( "taopq_unknown_option=secret\0dbname=test"sv );
    reject( std::string( "taopq_unknown_option=secret\0"sv ) );
    char buffer[ 32 ] = "dbname=test";
-   TEST_ASSERT( tao::pq::connection_pool::create( buffer )->empty() );
-   TEST_ASSERT( tao::pq::connection_pool::create( std::string_view{} )->empty() );
-   TEST_ASSERT( tao::pq::connection_pool::create( "" )->empty() );
-   TEST_ASSERT( tao::pq::connection_pool::create( "dbname=test" )->empty() );
+   TEST_ASSERT( tao::pq::connection_pool::create( buffer )->statistics().total() == 0 );
+   TEST_ASSERT( tao::pq::connection_pool::create( std::string_view{} )->statistics().total() == 0 );
+   TEST_ASSERT( tao::pq::connection_pool::create( "" )->statistics().total() == 0 );
+   TEST_ASSERT( tao::pq::connection_pool::create( "dbname=test" )->statistics().total() == 0 );
    return 0;
 }

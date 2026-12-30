@@ -982,7 +982,7 @@ namespace
             TEST_ASSERT( !e.connection->take_notification_exception() );
          }
       }
-      TEST_ASSERT( checkout.expired() && ( pool.size() == 1 ) );
+      TEST_ASSERT( checkout.expired() && ( pool.statistics().idle == 1 ) );
 
       // An exception with an owned payload and a weak reference can outlive the checkout.
       struct payload_failure
@@ -1000,7 +1000,7 @@ namespace
       TEST_ASSERT( failure );
       c->unlisten( channel );
       c.reset();
-      TEST_ASSERT( pool.size() == 1 );
+      TEST_ASSERT( pool.statistics().idle == 1 );
       try {
          std::rethrow_exception( failure );
       }

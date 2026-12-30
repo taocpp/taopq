@@ -641,18 +641,18 @@ namespace
    {
       {
          auto reader = table_reader::start( pool.connection()->direct(), "COPY (SELECT 1) TO STDOUT" );
-         TEST_ASSERT( pool.borrowed() == 1 );
+         TEST_ASSERT( pool.statistics().borrowed == 1 );
          ready( reader );
          TEST_ASSERT( next( reader ) );
          reader = table_reader::start( pool.connection()->direct(), "COPY (SELECT 2) TO STDOUT" );
-         TEST_ASSERT( pool.borrowed() == 1 );
+         TEST_ASSERT( pool.statistics().borrowed == 1 );
       }
-      TEST_ASSERT( pool.empty() && ( pool.borrowed() == 0 ) );
+      TEST_ASSERT( pool.statistics().total() == 0 );
       {
          auto reader = table_reader::start( pool.connection()->direct(), "COPY (SELECT 1) TO STDOUT" );
          ready( reader );
          drain( reader );
-         TEST_ASSERT( pool.size() == 1 );
+         TEST_ASSERT( pool.statistics().idle == 1 );
       }
       pool.connection()->execute( "CREATE TEMP TABLE nb_abandon (id integer)" );
       auto completed = table_writer::start( pool.connection()->direct(), "COPY nb_abandon FROM STDIN" );
@@ -660,7 +660,8 @@ namespace
       completed.insert( 1 );
       TEST_ASSERT( commit( completed ) == 1 );
       inactive( completed );
-      TEST_ASSERT( ( pool.size() == 1 ) && ( pool.borrowed() == 0 ) );
+      const auto stats = pool.statistics();
+      TEST_ASSERT( ( stats.idle == 1 ) && ( stats.borrowed == 0 ) );
 
       const auto c = pool.connection();
       int invalidations = 0;

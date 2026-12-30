@@ -394,7 +394,7 @@ namespace
          TEST_ASSERT( tr->get_result().size() == 1 );
          TEST_ASSERT( tr->get_result().empty() );
       }
-      TEST_ASSERT( pool->empty() );
+      TEST_ASSERT( pool->statistics().idle == 0 );
       {
          const auto pl = pool->connection()->pipeline();
          pl->send( "SELECT generate_series(1, 3)" );
@@ -411,7 +411,7 @@ namespace
          TEST_ASSERT( tr->get_result().empty() );
          TEST_ASSERT( tr->execute( "SELECT generate_series(1, 3)" ).size() == 3 );
       }
-      TEST_ASSERT( pool->size() == 1 );
+      TEST_ASSERT( pool->statistics().idle == 1 );
    }
 
    void check_prepared_operations( tao::pq::connection& c )
@@ -489,9 +489,10 @@ namespace
       const auto pool = tao::pq::connection_pool::create( connection_string );
       {
          const auto pl = pool->connection()->pipeline();
-         TEST_ASSERT( pool->borrowed() == 1 );
+         TEST_ASSERT( pool->statistics().borrowed == 1 );
          pl->finish();
-         TEST_ASSERT( ( pool->borrowed() == 0 ) && ( pool->size() == 1 ) );
+         const auto stats = pool->statistics();
+         TEST_ASSERT( ( stats.borrowed == 0 ) && ( stats.idle == 1 ) );
       }
       {
          const auto c = pool->connection();
@@ -502,7 +503,7 @@ namespace
          TEST_ASSERT( pl->get_result().as< int >() == 42 );
          pl->consume_sync();
       }
-      TEST_ASSERT( pool->size() == 1 );
+      TEST_ASSERT( pool->statistics().idle == 1 );
       {
          const auto c = pool->connection();
          {
@@ -512,7 +513,7 @@ namespace
          }
          TEST_ASSERT( !c->is_open() );
       }
-      TEST_ASSERT( pool->empty() );
+      TEST_ASSERT( pool->statistics().idle == 0 );
       TEST_ASSERT( pool->execute( "SELECT 42" ).as< int >() == 42 );
       {
          const auto c = pool->connection();
@@ -525,7 +526,7 @@ namespace
          }
          TEST_ASSERT( !c->is_open() );
       }
-      TEST_ASSERT( pool->empty() );
+      TEST_ASSERT( pool->statistics().idle == 0 );
    }
 
    void check_closed_connection( const std::string& connection_string )

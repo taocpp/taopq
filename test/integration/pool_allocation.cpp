@@ -635,8 +635,8 @@ try {
    int discarded = 0;
    const auto log = std::make_shared< tao::pq::log >();
    log->connection_pool.discard = [ & ]( const auto& source, const auto& ) {
-      TEST_ASSERT( source.empty() );
-      TEST_ASSERT( source.statistics().processing == 1 );
+      const auto stats = source.statistics();
+      TEST_ASSERT( ( stats.idle == 0 ) && ( stats.processing == 1 ) );
       ++discarded;
    };
    pool->set_log_handler( log );
@@ -662,17 +662,15 @@ try {
       const auto remaining = std::exchange( allocations_before_failure, -1 );
       TEST_ASSERT( remaining == -1 );
       TEST_ASSERT( checkout.expired() );
-      TEST_ASSERT( pool->borrowed() == 0 );
-      TEST_ASSERT( pool->empty() );
       TEST_ASSERT( pool->statistics().total() == 0 );
       TEST_ASSERT( discarded == ( i + 1 ) );
    }
 
    pool->connection().reset();
-   TEST_ASSERT( pool->size() == 1 );
+   TEST_ASSERT( pool->statistics().idle == 1 );
    pool->connection().reset();
-   TEST_ASSERT( pool->size() == 1 );
-   TEST_ASSERT( pool->borrowed() == 0 );
+   const auto returned = pool->statistics();
+   TEST_ASSERT( ( returned.idle == 1 ) && ( returned.borrowed == 0 ) );
    TEST_ASSERT( discarded == 2 );
    pool.reset();
 
@@ -697,7 +695,7 @@ try {
    }
    catch( const std::bad_alloc& ) {
    }
-   TEST_ASSERT( pool->size() == 1 );
+   TEST_ASSERT( pool->statistics().idle == 1 );
    TEST_ASSERT( pool->snapshot().idle_created_at.size() == 1 );
    check_notice_allocation( *pool->connection() );
    check_parameter_allocation( *pool->connection() );

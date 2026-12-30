@@ -722,7 +722,7 @@ namespace
             }
             expect_exception< tao::pq::connection_error >( [ & ] { start_copy( tr ); } );
          }
-         TEST_ASSERT( pool->empty() );
+         TEST_ASSERT( pool->statistics().idle == 0 );
          TEST_ASSERT( pool->execute( "SELECT 42" ).as< int >() == 42 );
       };
       check_start_failure( []( const auto& tr ) { tao::pq::table_reader reader( tr, "COPY (SELECT 1) TO STDOUT" ); } );

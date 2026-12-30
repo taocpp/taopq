@@ -98,7 +98,7 @@ namespace
       c->set_notification_handler( []( const auto& ) { TEST_FAILED; } );
       const std::weak_ptr previous = c;
       c.reset();
-      TEST_ASSERT( previous.expired() && ( pool->size() == 1 ) );
+      TEST_ASSERT( previous.expired() && ( pool->statistics().idle == 1 ) );
       pool->erase_invalid();
       TEST_ASSERT( !other.execute( "SELECT pg_try_advisory_xact_lock(17430,$1::integer)", pid ).as< bool >() );
       other.notify( "taopq_reset", "old" );
@@ -119,7 +119,7 @@ namespace
       TEST_ASSERT( c->execute( prepared( "baseline" ) ).as< int >() == 42 );
       c->discard_on_return();
       c.reset();
-      TEST_ASSERT( pool->empty() && ( initialized == 2 ) );
+      TEST_ASSERT( ( pool->statistics().idle == 0 ) && ( initialized == 2 ) );
       TEST_ASSERT( ( pool->execute( "SELECT 42" ).as< int >() == 42 ) && ( initialized == 3 ) );
    }
 
@@ -147,9 +147,9 @@ namespace
       c->set_log_handler( logger );
       pool->set_log_handler( logger );
       c.reset();
-      TEST_ASSERT( pool->size() == 1 );
+      TEST_ASSERT( pool->statistics().idle == 1 );
       pool->erase_invalid();
-      TEST_ASSERT( ( pool->size() == 1 ) && ( queries == 0 ) );
+      TEST_ASSERT( ( pool->statistics().idle == 1 ) && ( queries == 0 ) );
 
       c = borrow( *pool, async );
       TEST_ASSERT( ( c->backend_pid() == pid ) && ( queries == 1 ) );
@@ -361,11 +361,11 @@ namespace
       pool->reset_poll_callback();
       pool->reset_log_handler();
       auto c = complete_attempt( *attempt );
-      TEST_ASSERT( initialized && borrowed && ( c->backend_pid() == pid ) && ( pool->borrowed() == 1 ) );
+      TEST_ASSERT( initialized && borrowed && ( c->backend_pid() == pid ) && ( pool->statistics().borrowed == 1 ) );
       TEST_ASSERT( ( c->timeout() == 10s ) && ( c->log_handler() == replacement ) );
       TEST_ASSERT( c->poll_callback().target_type() == typeid( poll ) );
       c.reset();
-      TEST_ASSERT( returned && ( pool->size() == 1 ) );
+      TEST_ASSERT( returned && ( pool->statistics().idle == 1 ) );
    }
 
    void check_lifecycle( const std::string& info )
@@ -385,7 +385,8 @@ namespace
          events += 'S';
       };
       logger->connection_pool.reset.result = [ & ]( const auto& p, const auto& ) {
-         TEST_ASSERT( ( p.borrowed() == 1 ) && ( p.statistics().processing == 0 ) );
+         const auto stats = p.statistics();
+         TEST_ASSERT( ( stats.borrowed == 1 ) && ( stats.processing == 0 ) );
          events += 'C';
       };
       logger->connection_pool.borrow = [ & ]( const auto&, const auto& ) { events += 'B'; };
@@ -397,7 +398,8 @@ namespace
       pool->set_log_handler( logger );
       events.clear();
       auto attempt = pool->connection_start();
-      TEST_ASSERT( ( pool->statistics().processing == 1 ) && pool->empty() );
+      const auto during_reset = pool->statistics();
+      TEST_ASSERT( ( during_reset.processing == 1 ) && ( during_reset.idle == 0 ) );
       reject< pool_exhausted >( [ & ] { return pool->connection(); } );
       reject< pool_exhausted >( [ & ] { return pool->connection_start(); } );
       auto moved = std::move( attempt );
@@ -479,7 +481,8 @@ namespace
             TEST_ASSERT( pool->statistics().processing == 1 );
             if( mode == interruption::overwrite ) {
                *attempt = pool->connection_start();
-               TEST_ASSERT( ( pool->statistics().processing == 0 ) && ( pool->statistics().creating == 1 ) );
+               const auto stats = pool->statistics();
+               TEST_ASSERT( ( stats.processing == 0 ) && ( stats.creating == 1 ) );
                attempt.reset();
             }
             else {
@@ -499,7 +502,8 @@ namespace
                      TEST_ASSERT( r->as< int >() == 42 );
                   }
                }
-               TEST_ASSERT( ( pool->statistics().processing == 1 ) && ( pool->borrowed() == 1 ) );
+               const auto resetting = pool->statistics();
+               TEST_ASSERT( ( resetting.processing == 1 ) && ( resetting.borrowed == 1 ) );
                peer->discard_on_return();
                TEST_ASSERT( blocker->execute( "SELECT pg_terminate_backend($1)", pid ).as< bool >() );
                reject< error >( [ & ] { return complete_attempt( *attempt ); } );

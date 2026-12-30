@@ -118,7 +118,7 @@ namespace
       auto expired = c->make_cancel_handle();
       auto stale = c->make_cancel_handle();
       c.reset();
-      TEST_ASSERT( pool->size() == 1 );
+      TEST_ASSERT( pool->statistics().idle == 1 );
       expect< std::logic_error >( [ & ] { idle.cancel(); } );
       expect< std::logic_error >( [ & ] { (void)expired.cancel_start(); } );
       c = pool->connection();
@@ -143,7 +143,7 @@ namespace
          TEST_ASSERT( pool->statistics().borrowed == 1 );
          finish( first );
          TEST_ASSERT( pool->statistics().borrowed == 0 );
-         TEST_ASSERT( pool->size() == 2 );
+         TEST_ASSERT( pool->statistics().idle == 2 );
       }
       {
          auto abandoned = pool->connection()->make_cancel_handle().cancel_start();
@@ -151,7 +151,7 @@ namespace
          TEST_ASSERT( pool->statistics().borrowed == 1 );
       }
       TEST_ASSERT( pool->statistics().borrowed == 0 );
-      TEST_ASSERT( pool->size() == 2 );
+      TEST_ASSERT( pool->statistics().idle == 2 );
    }
 
    void check_cancellation( connection& target, connection& observer, const auto& dispatch )

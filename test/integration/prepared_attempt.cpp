@@ -238,21 +238,22 @@ namespace
       auto c = pool.connection();
       auto attempt = c->prepare_start( "answer", "SELECT 42 AS value" );
       c.reset();
-      TEST_ASSERT( pool.borrowed() == 1 );
+      TEST_ASSERT( pool.statistics().borrowed == 1 );
       const auto id = complete_attempt( attempt );
-      TEST_ASSERT( pool.size() == 1 );
+      TEST_ASSERT( pool.statistics().idle == 1 );
       auto missing = pool.connection()->describe_start( "absent" );
       expect< invalid_sql_statement_name >( [ & ] { complete_attempt( missing ); } );
       inactive( missing );
-      TEST_ASSERT( ( pool.size() == 1 ) && ( pool.borrowed() == 0 ) );
+      const auto stats = pool.statistics();
+      TEST_ASSERT( ( stats.idle == 1 ) && ( stats.borrowed == 0 ) );
       const auto snapshot = complete_attempt( pool.connection()->describe_start( id ) );
-      TEST_ASSERT( pool.size() == 1 );
+      TEST_ASSERT( pool.statistics().idle == 1 );
       {
          auto abandoned = pool.connection()->deallocate_start( id );
          abandoned = pool.connection()->deallocate_start( "other" );
-         TEST_ASSERT( pool.borrowed() == 1 );
+         TEST_ASSERT( pool.statistics().borrowed == 1 );
       }
-      TEST_ASSERT( pool.empty() && ( pool.borrowed() == 0 ) );
+      TEST_ASSERT( pool.statistics().total() == 0 );
       TEST_ASSERT( snapshot.name( 0 ) == "value" );
    }
 

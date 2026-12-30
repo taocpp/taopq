@@ -531,7 +531,7 @@ namespace
       }
       TEST_ASSERT( c->is_idle() );
       c.reset();
-      TEST_ASSERT( pool.size() == 1 );
+      TEST_ASSERT( pool.statistics().idle == 1 );
       const auto reused = pool.connection();
       TEST_ASSERT( reused->backend_pid() == pid );
       const auto direct = reused->direct();
@@ -587,7 +587,7 @@ namespace
          expect< connection_error >( [ & ] { return tr->try_get_result(); } );
          expect< connection_error >( [ & ] { return tr->get_result(); } );
       }
-      TEST_ASSERT( pool.empty() );
+      TEST_ASSERT( pool.statistics().idle == 0 );
       {
          const auto c = pool.connection();
          const auto pl = c->pipeline();
@@ -597,14 +597,14 @@ namespace
          c->close();
          expect< connection_error >( [ & ] { return pl->try_get_result(); } );
       }
-      TEST_ASSERT( pool.empty() );
+      TEST_ASSERT( pool.statistics().idle == 0 );
       {
          const auto c = pool.connection();
          const table_reader reader( c->direct(), "COPY (SELECT 1) TO STDOUT" );
          forbid_wait( *c );
          c->close();
       }
-      TEST_ASSERT( pool.empty() );
+      TEST_ASSERT( pool.statistics().idle == 0 );
       {
          const auto c = pool.connection();
          c->execute( "CREATE TEMP TABLE nb_data (i integer)" );
@@ -612,7 +612,7 @@ namespace
          forbid_wait( *c );
          c->close();
       }
-      TEST_ASSERT( pool.empty() );
+      TEST_ASSERT( pool.statistics().idle == 0 );
       for( const bool input : { false, true } ) {
          const auto c = pool.connection();
          c->execute( "CREATE TEMP TABLE nb_data (i integer)" );
@@ -628,7 +628,7 @@ namespace
          }
          TEST_ASSERT( !c->is_open() );
       }
-      TEST_ASSERT( pool.empty() );
+      TEST_ASSERT( pool.statistics().idle == 0 );
    }
 
    void check_lifetime( connection_pool& pool )
@@ -637,10 +637,11 @@ namespace
          auto tr = pool.connection()->direct();
          forbid_wait( *tr->connection() );
          tr->send( "SELECT 42" );
-         TEST_ASSERT( ( pool.borrowed() == 1 ) && !tr->try_get_result() );
+         TEST_ASSERT( ( pool.statistics().borrowed == 1 ) && !tr->try_get_result() );
          const auto r = next( *tr );
          tr.reset();
-         TEST_ASSERT( ( pool.borrowed() == 0 ) && ( pool.size() == 1 ) && ( r.as< int >() == 42 ) );
+         const auto stats = pool.statistics();
+         TEST_ASSERT( ( stats.borrowed == 0 ) && ( stats.idle == 1 ) && ( r.as< int >() == 42 ) );
       }
       for( const bool direct : { false, true } ) {
          const auto c = pool.connection();
