@@ -20,15 +20,19 @@ namespace
       auto& c = *tr.connection();
       check_deadline( deadline );
       tr.send( "SELECT $1::integer + $2", 19, 23 );
+
       while( true ) {
          check_deadline( deadline );
          const bool write = !c.try_flush();
+
          // Check libpq's buffered input before waiting, including on the first turn.
          if( auto result = tr.try_get_result() ) {
             return result->as< int >();
          }
+
          // Resume on either event. A persistent edge alone can miss unread data.
          wait_for_socket( { c.socket(), true, write }, deadline );
+
          // PQsocketPoll does not identify which direction was ready.
          // consume_input() is safe even if only writing was possible.
          c.consume_input();
@@ -57,6 +61,7 @@ auto main() -> int
       const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
       const auto* connection_string = std::getenv( "TAOPQ_CONNECTION_STRING" );
       const auto* info = connection_string ? connection_string : "";
+
       check_deadline( deadline );
       const auto connection = complete( tao::pq::connection::connect_start( info ), deadline );
 

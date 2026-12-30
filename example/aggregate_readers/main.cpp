@@ -13,6 +13,7 @@ struct reader
    std::optional< std::string > city;
 };
 
+// Each reader supplies two parameters in member order.
 template<>
 inline constexpr bool tao::pq::is_aggregate< reader > = true;
 
@@ -21,15 +22,18 @@ auto main() -> int
    try {
       const auto* connection_string = std::getenv( "TAOPQ_CONNECTION_STRING" );
       const auto connection = tao::pq::connection::create( connection_string ? connection_string : "" );
+
       connection->execute(
          "CREATE TEMP TABLE readers (name text, city text)" );
 
+      // std::nullopt writes SQL NULL and reads back as an empty optional.
       const auto rows = connection->execute(
          "INSERT INTO readers (name, city) "
          "VALUES ($1, $2), ($3, $4) "
          "RETURNING name, city",
          reader{ "Ada", "London" },
          reader{ "Grace", std::nullopt } );
+
       const auto readers = rows.vector< reader >();
 
       // RETURNING does not guarantee row order.
@@ -40,6 +44,7 @@ auto main() -> int
          found_grace |= ( r.name == "Grace" ) && !r.city;
          std::cout << r.name << " - " << r.city.value_or( "unknown" ) << '\n';
       }
+
       if( ( readers.size() != 2 ) || !found_ada || !found_grace ) {
          throw std::runtime_error( "Unexpected readers returned by INSERT." );
       }

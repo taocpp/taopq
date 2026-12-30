@@ -316,6 +316,8 @@ auto complete( auto&& attempt,
 {
    while( true ) {
       check_deadline( deadline );
+
+      // An attempt can finish on the first poll without a socket wait.
       if( auto value = attempt.poll() ) {
          if constexpr( requires { value.has_value(); } ) {
             return std::move( *value );

@@ -20,9 +20,11 @@ namespace
          if( expired( deadline ) ) {
             c.close();
          }
+
          if( attempt.poll() ) {
             return;
          }
+
          try {
             wait_for_socket( attempt.interest(), deadline );
          }

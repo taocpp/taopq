@@ -19,9 +19,12 @@ auto main() -> int
       {
          const auto connection = pool->connection();
          const auto tr = connection->transaction();
+
+         // SET LOCAL expires at commit, even if the pool reuses this session.
          tr->execute( "SET LOCAL TIME ZONE 'UTC'" );
          const auto zone = tr->execute( "SHOW TimeZone" ).as< std::string >();
          tr->commit();
+
          std::cout << "In the transaction: " << zone << '\n';
          if( zone != "UTC" ) {
             return EXIT_FAILURE;

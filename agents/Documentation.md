@@ -176,6 +176,10 @@ reading the whole page.
 - Give each program a clear learning objective. Keep the relevant taoPQ
   operations easy to find. Move supporting code and test-specific checks
   out of the main flow where practical.
+- Assume readers know C++ and are new to taoPQ. Use short comments to
+  explain why ordering, ownership or error recovery matters, especially
+  where changing a step could break the example. Skip comments that repeat
+  the code. Keep detailed explanations and alternatives in the manual.
 - List complete programs in the [examples index](../example/README.md)
   by task. Share build and run instructions and show how to recognize success.
 - Explain non-obvious scenarios and distinguish example helpers and application
@@ -194,9 +198,11 @@ to register programs and link excerpts to source files.
   [project style](../doc/Development.md#formatting) for C++ spacing,
   braces and indentation. Indent each level by three spaces and align
   continuation lines consistently.
-- Use blank lines to separate logical steps such as setup, execution and
-  result handling. Use a block with braces on their own lines when it
-  helps readers see where a resource's lifetime ends.
+- Prefer a few extra lines when they make the sequence easier to follow.
+  Separate setup, execution and result handling with blank lines. Keep
+  closely related operations together, such as a deadline check and the
+  call it guards. Use a block with braces on their own lines when it helps
+  readers see where a resource's lifetime ends.
 - Aim for about 60 columns so examples fit beside the manual's sidebar.
   Break long calls between arguments, SQL between clauses and method
   chains before the next call. Move long comments above the code.

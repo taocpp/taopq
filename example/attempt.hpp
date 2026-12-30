@@ -33,6 +33,7 @@ namespace
    {
       check_deadline( deadline );
       const auto ready = PQsocketPoll( interest.socket, interest.read, interest.write, deadline );
+
       if( ready < 0 ) {
          throw std::runtime_error( "socket wait failed" );
       }
@@ -46,6 +47,8 @@ namespace
    {
       while( true ) {
          check_deadline( deadline );
+
+         // An attempt can finish on the first poll without a socket wait.
          if( auto value = attempt.poll() ) {
             if constexpr( requires { value.has_value(); } ) {
                return std::move( *value );

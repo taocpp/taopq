@@ -31,6 +31,7 @@ auto main() -> int
       tr->execute( insert, "Grace", tao::pq::null )
          .expect_rows_affected( 1 );
 
+      // Roll back just the duplicate insert by using a savepoint.
       const auto child = tr->subtransaction();
       try {
          child->execute( insert, "Ada", "Paris" );
@@ -42,11 +43,13 @@ auto main() -> int
          std::clog << "Expected duplicate name. "
                    << e.what() << '\n';
       }
+
       tr->commit();
 
       const auto rows = connection->execute(
          "SELECT name, city FROM readers ORDER BY name" );
       rows.expect_rows( 2 );
+
       for( const auto row : rows ) {
          const auto name = row[ "name" ].view();
          const auto city = row[ "city" ].optional< std::string >();

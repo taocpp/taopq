@@ -15,19 +15,24 @@ auto main() -> int
    try {
       const auto* connection_string = std::getenv( "TAOPQ_CONNECTION_STRING" );
       const auto connection = tao::pq::connection::create( connection_string ? connection_string : "" );
+
       const auto tr = connection->direct();
       constexpr int row_count = 100000;
       tr->send( "SELECT generate_series(1, $1)", row_count );
+
+      // Choose the chunk size after send() and before the first get_result().
       tr->set_chunk_mode( 256 );
 
       std::size_t count = 0;
       std::int64_t sum = 0;
       while( true ) {
          const auto chunk = tr->get_result();
+
          // Wait for final success even after receiving the last row.
          if( chunk.status() == tao::pq::result_status::tuples_ok ) {
             break;
          }
+
          for( const int value : chunk.iter< int >() ) {
             sum += value;
          }

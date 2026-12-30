@@ -22,8 +22,10 @@ namespace multiplexed
       if( std::exchange( op.notified, false ) ) {
          c.consume_input();
       }
+
       const bool write = !c.try_flush();
       auto result = tr.try_get_result();
+
       if( !result ) {
          op.wait( { c.socket(), true, write } );
       }

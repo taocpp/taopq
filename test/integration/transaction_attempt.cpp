@@ -11,6 +11,7 @@
 
 #include <chrono>
 #include <exception>
+#include <iostream>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -310,6 +311,25 @@ namespace
          TEST_ASSERT( std::string( e.what() ) == "deadline expired" );
       }
       TEST_ASSERT( !c.is_open() );
+   }
+
+   void deallocate_after_commit( tao::pq::connection& c, const tao::pq::prepared& id, const pg_usec_time_t deadline )
+   {
+      if( !c.is_open() ) {
+         return;
+      }
+      if( expired( deadline ) ) {
+         c.close();
+         return;
+      }
+      try {
+         complete( c.deallocate_start( id ), deadline );
+      }
+      catch( const std::exception& e ) {
+         // Optional cleanup cannot change the confirmed commit.
+         c.close();
+         std::cerr << "Prepared statement cleanup failed after commit. Session closed. " << e.what() << '\n';
+      }
    }
 
    void check_cleanup_deadline( connection& c )

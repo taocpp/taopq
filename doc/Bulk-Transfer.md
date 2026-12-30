@@ -28,6 +28,7 @@ tao::pq::table_writer writer(
 writer.insert( "Morgan", 42 );
 writer.insert( "Tom", 41 );
 
+// Finish COPY before committing the enclosing transaction.
 const auto rows_written = writer.commit();
 tr->commit();
 ```

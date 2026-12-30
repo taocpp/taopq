@@ -34,13 +34,17 @@ namespace
    {
       const auto* connection_string = std::getenv( "TAOPQ_CONNECTION_STRING" );
       const auto* info = connection_string ? connection_string : "";
+
       const auto start = [ & ] {
          check_deadline( deadline );
          return connection::connect_start( info );
       };
+
+      // Start both connections before waiting for either one.
       std::array attempts{ start(), start() };
       std::array< std::shared_ptr< connection >, 2 > sessions;
       std::array opening{ operation{ deadline }, operation{ deadline } };
+
       while( next_turn( { &opening[ 0 ], &opening[ 1 ] } ) ) {
          for( std::size_t i = 0; i < opening.size(); ++i ) {
             if( opening[ i ].ready() ) {
@@ -68,6 +72,7 @@ namespace
             return;
          }
       }
+
       // Yield after a bounded batch, even if libpq still has rows.
       for( int i = 0; i < 128; ++i ) {
          check_deadline( copy.deadline );
@@ -80,6 +85,7 @@ namespace
             copy.finish();
             return;
          }
+
          if( reader.row().as< int >() != ++copied ) {
             throw std::runtime_error( "unexpected COPY row" );
          }
@@ -106,6 +112,8 @@ namespace
       int streamed = 0;
       int copied = 0;
       bool started = false;
+
+      // Give each ready operation one turn, even if the other has buffered data.
       while( next_turn( { &stream, &copy } ) ) {
          if( const auto result = read_result( stream, *tr ) ) {
             for( const auto row : *result ) {
@@ -114,6 +122,7 @@ namespace
                }
             }
          }
+
          if( copy.ready() ) {
             read_copy_batch( copy, reader, started, copied );
          }

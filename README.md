@@ -51,6 +51,7 @@ struct reader
    std::optional< std::string > city;
 };
 
+// Each reader supplies two parameters in member order.
 template<>
 inline constexpr bool tao::pq::is_aggregate< reader > = true;
 ```
@@ -63,18 +64,18 @@ Add the following code inside `main()`, after the greeting. You need permission 
 connection->execute(
    "CREATE TEMP TABLE readers (name text, city text)" );
 
+// std::nullopt writes SQL NULL and reads back as an empty optional.
 const auto rows = connection->execute(
    "INSERT INTO readers (name, city) "
    "VALUES ($1, $2), ($3, $4) "
    "RETURNING name, city",
    reader{ "Ada", "London" },
    reader{ "Grace", std::nullopt } );
+
 const auto readers = rows.vector< reader >();
 ```
 
-Each `reader` supplies two parameters in member order.
-The same order maps the returned columns into a `std::vector<reader>`.
-Grace's city goes to PostgreSQL as SQL `NULL` and comes back as an empty `std::optional`.
+`rows.vector<reader>()` maps each returned row to a `reader` in column order.
 
 See the [complete example](example/aggregate_readers/main.cpp), [aggregate support](doc/Aggregate-Support.md) and [custom conversions](doc/Result-Type-Conversion.md#custom-data-types).
 

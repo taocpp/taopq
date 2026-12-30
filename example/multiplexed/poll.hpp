@@ -35,6 +35,7 @@ namespace multiplexed
       bool finished = false;
       bool notified = false;
 
+      // A live operation can run until it asks to wait for socket readiness.
       [[nodiscard]] auto ready() const noexcept -> bool
       {
          return !finished && !interest;
@@ -79,11 +80,13 @@ namespace multiplexed
             if( op->finished ) {
                continue;
             }
+
             deadline = std::min( deadline, op->deadline );
             if( !op->interest ) {
                runnable = true;
                continue;
             }
+
             const auto [ socket, read, write ] = *op->interest;
             auto& fd = sockets[ count ];
             fd.fd = static_cast< decltype( fd.fd ) >( socket );
@@ -111,6 +114,7 @@ namespace multiplexed
       if( !watches.runnable && ( watches.count == 0 ) ) {
          return false;
       }
+
       while( true ) {
          const auto now = PQgetCurrentTimeUSec();
          if( now >= watches.deadline ) {
@@ -119,6 +123,7 @@ namespace multiplexed
          if( watches.count == 0 ) {
             return true;
          }
+
          // Check ready peers even when a local continuation needs no wait.
          const auto remaining = watches.deadline - now;
          const auto ms = 1 + ( remaining - 1 ) / 1000;
@@ -134,6 +139,7 @@ namespace multiplexed
             continue;
          }
 #endif
+
          if( result < 0 ) {
             throw std::runtime_error( "socket wait failed" );
          }
@@ -143,6 +149,7 @@ namespace multiplexed
          if( PQgetCurrentTimeUSec() >= watches.deadline ) {
             throw std::runtime_error( "operation deadline expired" );
          }
+
          watches.deliver();
          return true;
       }

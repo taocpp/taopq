@@ -16,6 +16,7 @@ auto main() -> int
    try {
       const auto* connection_string = std::getenv( "TAOPQ_CONNECTION_STRING" );
       const auto connection = tao::pq::connection::create( connection_string ? connection_string : "" );
+
       const auto tr = connection->transaction();
       tr->execute(
          "CREATE TEMP TABLE users "
@@ -26,8 +27,10 @@ auto main() -> int
       writer.insert( "Morgan", 42 );
       writer.insert( "Tom", 41 );
 
+      // Finish COPY before committing the enclosing transaction.
       const auto rows_written = writer.commit();
       tr->commit();
+
       std::cout << rows_written << " rows written\n";
 
       std::size_t rows_read = 0;
@@ -40,6 +43,7 @@ auto main() -> int
          ++rows_read;
          std::cout << name << ' ' << age << '\n';
       }
+
       return ( rows_written == 2 ) && ( rows_read == rows_written ) ? EXIT_SUCCESS : EXIT_FAILURE;
    }
    catch( const std::exception& e ) {

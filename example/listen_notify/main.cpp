@@ -19,9 +19,11 @@ auto main() -> int
    try {
       const auto* connection_string = std::getenv( "TAOPQ_CONNECTION_STRING" );
       const auto* info = connection_string ? connection_string : "";
+
       bool ready = false;
       const auto listener = tao::pq::connection::create( info );
       const auto sender = tao::pq::connection::create( info );
+
       const auto pid = listener->backend_pid();
       const auto channel = "report_" + std::to_string( pid );
 
@@ -37,12 +39,15 @@ auto main() -> int
       sender->notify( channel, "ready" );
 
       const auto deadline = PQgetCurrentTimeUSec() + 5'000'000;
+
+      // Dispatch messages already buffered by libpq before waiting.
       listener->dispatch_notifications();
       while( !ready ) {
          wait_for_socket(
             { listener->socket(), true, false }, deadline );
          listener->read_and_dispatch_notifications();
       }
+
       std::cout << "Report ready\n";
       return EXIT_SUCCESS;
    }

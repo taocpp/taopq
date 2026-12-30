@@ -107,7 +107,6 @@ tr->execute( insert, "Grace", tao::pq::null )
 ## Recover from an expected error
 
 The next insert deliberately violates the primary key so you can practice recovering from a failed statement.
-Put it in a savepoint so that rolling it back preserves the earlier inserts.
 If a duplicate should simply leave the existing row unchanged, see [ignoring a duplicate](#ignoring-a-duplicate) below.
 
 > [!WARNING]
@@ -115,6 +114,7 @@ If a duplicate should simply leave the existing row unchanged, see [ignoring a d
 
 <!-- source: example/tutorial/main.cpp -->
 ```c++
+// Roll back just the duplicate insert by using a savepoint.
 const auto child = tr->subtransaction();
 try {
    child->execute( insert, "Ada", "Paris" );
@@ -126,6 +126,7 @@ catch( const tao::pq::unique_violation& e ) {
    std::clog << "Expected duplicate name. "
              << e.what() << '\n';
 }
+
 tr->commit();
 ```
 
@@ -141,6 +142,7 @@ For an unexpected error, consult the [outcome table](Transaction.md#top-level-co
 const auto rows = connection->execute(
    "SELECT name, city FROM readers ORDER BY name" );
 rows.expect_rows( 2 );
+
 for( const auto row : rows ) {
    const auto name = row[ "name" ].view();
    const auto city = row[ "city" ].optional< std::string >();

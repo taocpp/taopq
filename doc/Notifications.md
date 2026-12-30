@@ -149,6 +149,7 @@ The five-second deadline covers the wait for delivery. The [socket helper](../ex
 bool ready = false;
 const auto listener = tao::pq::connection::create( info );
 const auto sender = tao::pq::connection::create( info );
+
 const auto pid = listener->backend_pid();
 const auto channel = "report_" + std::to_string( pid );
 
@@ -164,6 +165,8 @@ listener->listen( channel );
 sender->notify( channel, "ready" );
 
 const auto deadline = PQgetCurrentTimeUSec() + 5'000'000;
+
+// Dispatch messages already buffered by libpq before waiting.
 listener->dispatch_notifications();
 while( !ready ) {
    wait_for_socket(
@@ -172,7 +175,7 @@ while( !ready ) {
 }
 ```
 
-`dispatch_notifications()` delivers messages already buffered by libpq. If the expected message is still missing, wait for readability and call `read_and_dispatch_notifications()`.
+If the expected message is still missing, wait for readability and call `read_and_dispatch_notifications()`.
 Readability alone does not establish that the expected message arrived. Check the flag after each dispatch and keep the original deadline.
 
 The handler runs synchronously during dispatch. Declaring `ready` before the listener keeps the flag alive until the listener releases the handler.
