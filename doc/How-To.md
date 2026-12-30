@@ -50,16 +50,17 @@ For named fields, check [case and quoting](Result.md#column-names). For a struct
 
 1. [Choose a pool limit](Connection-Pool.md#connection-limits). The default preserves session state. If borrowers require a reset, [configure it before checkout](Connection-Pool.md#resetting-sessions-on-checkout).
 2. [Borrow once](Connection-Pool.md#borrowing-connections) for work sharing a transaction, temporary table, notification subscription or statement prepared on that session. To execute a statement by name across checkouts, [prepare it on every session](Connection-Pool.md#initializing-new-connections).
-3. [Finish pending work](Error-Handling.md#recovery). To prevent reuse of that session, [mark it for discard](Connection-Pool.md#discard-on-return).
+3. [Finish pending work](Error-Handling.md#returning-a-pooled-connection). To prevent reuse of that session, [mark it for discard](Connection-Pool.md#discard-on-return).
 4. [Release all owners](Connection-Pool.md#ownership-and-return), including saved connection pointers. For pool exhaustion see [capacity recovery](Error-Handling.md#pool-exhaustion).
 
 ## Recover from failure
 
+- **Can I reuse a connection after an error?** Follow the [recovery checklist](Error-Handling.md#can-i-reuse-the-connection) or [look up the failure](Error-Handling.md#connection-reuse-after-failure).
 - **PostgreSQL cannot determine a parameter type (`42P18`).** [Cast the placeholder](Statement.md#parameter-types) where SQL provides no type information.
 - **One statement can fail inside a transaction.** [Create a savepoint first](Getting-Started.md#recover-from-an-expected-error). Catch the expected error and explicitly roll back the child before continuing through its parent.
-- **PostgreSQL says the transaction is aborted (`25P02`).** [Find the original error and roll back](Error-Handling.md#recovery) before sending more work.
+- **PostgreSQL says the transaction is aborted (`25P02`).** [Find the original error and roll back](Error-Handling.md#recovering-a-transaction-or-savepoint) before sending more work.
 - **A result conversion fails.** Use `conversion_error::diagnostics` to [find the failing row](Result-Type-Conversion.md#find-the-failing-row) without repeating the query. Check [what you can still inspect](Result-Type-Conversion.md#after-a-conversion-failure).
-- **An operation throws.** [Choose the handler](Error-Handling.md#choosing-an-exception-handler) and check [what remains usable](Error-Handling.md#recovery). For a server error, inspect the [SQL diagnostics](Error-Handling.md#structured-diagnostics).
+- **An operation throws.** [Choose the handler](Error-Handling.md#choosing-an-exception-handler). For a server error, inspect the [SQL diagnostics](Error-Handling.md#structured-diagnostics).
 - **Commit fails or the session closes.** [Determine the transaction outcome](Error-Handling.md#transaction-outcomes). Reconcile an unknown outcome before repeating a write.
 - **A serialization failure or deadlock occurs.** [Check replay safety](Transaction.md#failure-and-replay-rules) before using [transaction retries](Transaction.md#retrying-transactions).
 - **A request runs too long.** [Limit a statement](Timeouts.md#limiting-a-statement) or [set one deadline for the request](Timeouts.md#one-deadline-for-a-request). To stop pending work, [request cancellation](Cancellation.md) and consume the original response.

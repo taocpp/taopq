@@ -1028,7 +1028,6 @@ The final poll reports any outcome already recorded by the attempt, even if clea
 [Destroying the attempt](#abandoning-an-attempt) cannot report the outcome.
 
 The [event-loop helpers](../example/event_loop/transaction.hpp) roll back a failed query only while time remains. They preserve the original error if cleanup fails.
-After a confirmed commit, they skip deallocation on a closed connection and discard the session if cleanup fails or time runs out.
 
 #### Abandoning an attempt
 

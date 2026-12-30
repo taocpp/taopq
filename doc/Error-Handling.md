@@ -4,8 +4,8 @@
 
 Choose a handler by the failure you can address. Before retrying, answer three questions separately.
 
-1. **Can I reuse the connection?** Check for closure and [unfinished work](#recovery).
-2. **Can I continue the transaction?** A [statement error](#conversion-and-statement-failures) can require rollback even when the connection stays open.
+1. **Can I reuse the connection?** Use the [recovery checklist](#can-i-reuse-the-connection).
+2. **Can I continue the transaction?** A [statement error](#recovering-a-transaction-or-savepoint) can require rollback even when the connection stays open.
 3. **Did the operation take effect?** A conversion can fail after a successful write. A lost response can leave the [commit outcome](#transaction-outcomes) unknown.
 
 [Catch an exception](#choosing-an-exception-handler) · [Read diagnostics](#structured-diagnostics) · [Recover](#recovery) · [Check a commit](#transaction-outcomes) · [Decide whether to retry](#retry-decisions)
@@ -397,73 +397,115 @@ The [condition list](SQLSTATE.md#conditions) includes the specializations for SQ
 
 ## Recovery
 
-[Statements](#conversion-and-statement-failures) · [Commit](#transaction-outcomes) · [Timeouts](#timeouts-and-interrupted-waits) · [Examples](#recovery-examples) · [Retries](#retry-decisions)
+[Reuse table](#connection-reuse-after-failure) · [Transactions](#recovering-a-transaction-or-savepoint) · [Nonblocking operations](#recovering-nonblocking-operations) · [Pool checkouts](#returning-a-pooled-connection) · [Commit](#transaction-outcomes) · [Examples](#recovery-examples) · [Retries](#retry-decisions)
 
-If taoPQ closed the connection, obtain another one. Otherwise finish any outstanding response or transfer.
-[Connection status](Session.md#checking-status) alone cannot establish that the connection is ready for new work.
-If the transaction is in `transaction_status::error`, roll back the current savepoint or transaction before continuing.
+### Can I reuse the connection?
 
-A confirmed commit stands even if cleanup closes the connection. Losing the response to an autocommit write can leave the outcome unknown.
+1. **Check `is_open()`.** If it returns `false`, obtain another connection.
+2. **Finish outstanding work.** Process the original response and any cancellation attempt. Finish active [streams, transfers or pipelines](#specialized-operations).
+3. **Check `transaction_status()`.** For `transaction_status::error`, roll back the failed savepoint or transaction.
+4. **Use the current owner.** Continue through the current transaction or finish it before starting unrelated work.
+5. **Check session state.** Restore application settings or [discard the checkout](#returning-a-pooled-connection) if the next borrower should not inherit them.
 
-**If you see `in_failed_sql_transaction` (`25P02`), look for the first error in the transaction.**
-PostgreSQL has rejected a later command because the transaction is already aborted.
-Keep the original [SQL diagnostics](#structured-diagnostics). [Roll back](#recovery-examples) to a savepoint created before the failure or roll back the transaction.
+> [!IMPORTANT]
+> **Decide separately whether to [retry the operation](#retry-decisions).** A failed statement can leave the connection usable. A write can succeed even if you lose the connection before receiving its response.
 
-The recovery tables assume an ordinary SQL error with a complete response and successful cleanup unless stated otherwise. A connection failure or a second error during cleanup can change what remains usable.
+### Connection reuse after failure
 
-### Conversion and statement failures
+The table assumes the connection was usable before the failure and any required cleanup succeeds. SQL error rows assume an open connection and a complete response.
+For [specialized operations](#specialized-operations), finish the protocol steps below before issuing new commands.
 
-| Failure | State and next step |
+| What happened | Reuse? | Next step |
+|---|---|---|
+| Parameter conversion failed before submission | Yes | Correct the input. No new statement was sent. |
+| [Absolute deadline](Timeouts.md#one-deadline-for-a-request) prevented synchronous statement submission | Yes | Clear or replace the deadline before continuing. |
+| [Result conversion](Result-Type-Conversion.md#after-a-conversion-failure) failed after completion | Yes | Inspect the retained result. The command already ran. |
+| SQL error in autocommit | Yes | Handle the error and continue. |
+| SQL error in a database transaction | After recovery | Roll back the transaction. |
+| SQL error inside a savepoint | After recovery | Roll back the child to resume the parent. |
+| [Statement or lock timeout](Timeouts.md#postgresql-timeouts) | After recovery | Apply the SQL error rule for the current transaction context. |
+| PostgreSQL reported `query_canceled` | After recovery | Finish any cancellation dispatch and recover the transaction if needed. |
+| [Cancellation dispatch](Cancellation.md#cancellation-outcomes) failed | Depends | Resolve the original response. Discard the connection if a late request could affect later work. |
+| [Application deadline](Timeouts.md#deadlines-in-an-event-loop) expired | Depends | Finish recovery within the remaining budget or abandon the work. |
+| Allocation failed (`std::bad_alloc`) while constructing a result | Depends | Check for closure and unfinished work. Verify the outcome of a write before retrying. |
+| Pending `query_attempt` destroyed or overwritten | No | Obtain a new connection. |
+| [Direct transaction](Transaction.md#direct-transactions) abandoned with unread results outside pipeline mode | No | Check whether the command took effect. |
+| Final [synchronous polling timeout](Timeouts.md#client-side-waits) or [incomplete synchronous response](Connection.md#interrupted-synchronous-operations) | No | Obtain a new connection and check the write outcome. |
+| [Transport failure](#transport-failures), explicit closure or unexpected COPY during nonblocking query retrieval | No | Release the closed connection and obtain another one. |
+| Transaction rollback or savepoint release failed after dispatch | No | Release the transaction and obtain a new connection. |
+| [Commit outcome unknown](#taopqtransaction_outcome_unknown) | No | Reconcile the operation on another connection before retrying. |
+
+### What connection status tells you
+
+[Session status](Session.md#checking-status) describes libpq's view. Even `c->is_open() && c->is_idle()` can be true while taoPQ holds a provisional result or a direct transaction still owns the connection.
+
+| Observation | What you know | What to consider |
+|---|---|---|
+| `is_open()` | libpq considers the connection open. | A later I/O operation can still fail. |
+| `is_idle()` | libpq reports no active command or database transaction. | Check for unfinished retrieval, a current owner or pipeline mode. |
+| `!is_busy()` | The next native result call would not wait for input. | The response may still need more input to finish. |
+| `transaction_status::error` | The transaction has failed. | Check which savepoint or transaction to roll back. |
+| SQL exception | PostgreSQL supplied a diagnostic. | Check `is_open()`. taoPQ preserves the SQL error even if [later I/O fails](#transport-failures). |
+
+### Recovering a transaction or savepoint
+
+In autocommit, an ordinary SQL error needs no rollback once you have consumed the complete response.
+In a failed transaction, call `tr->rollback()`. If the statement failed inside a savepoint, call `child->rollback()` to continue through the parent.
+For [nonblocking control](Transaction.md#nonblocking-control), call `rollback_start()` on the same owner and poll the returned attempt to completion.
+
+**If you see `in_failed_sql_transaction` (`25P02`), look for the first error.**
+PostgreSQL rejected a later command because the transaction was already aborted. Preserve the original [SQL diagnostics](#structured-diagnostics).
+See the [rollback and savepoint examples](#recovery-examples).
+
+### Recovering nonblocking operations
+
+Keep a [pending attempt](Event-Loop.md#attempt-lifetime) alive and continue polling it. To stop a query and keep the session, [request cancellation](Cancellation.md#graceful-cancellation).
+If dispatch finishes first, keep reading the response. If the query finishes first, finish dispatch before issuing another command, including rollback.
+
+Destroying a pending `query_attempt` closes its connection without waiting or sending a cancellation request. Remove its socket watch first.
+
+```c++
+{
+   auto query = c->execute_start( "SELECT 1" );
+   // The attempt is still pending because we never polled it.
+}
+// c->is_open() is now false.
+```
+
+Keep your transaction or savepoint handle until you finish it. [Abandoning a transaction started nonblockingly](Transaction.md#transaction-destruction) closes the connection.
+The same applies when a nonblocking operation releases the last owner of a transaction that needs rollback, even if it started synchronously.
+
+The [cancellation example](../example/cancellation/main.cpp) drives both sockets, rolls back and verifies reuse.
+The [event-loop example](../example/event_loop/transaction.hpp) handles a [pending commit](#transaction-outcomes) separately so it can report the outcome.
+
+### Returning a pooled connection
+
+Keep a checkout reference while deciding whether the session is safe for another borrower. The [pool checks](Connection-Pool.md#reuse-checks) transaction and protocol state, but an idle session can still carry application settings.
+If those settings or a possible late cancellation make reuse unsafe, call [`c->discard_on_return()`](Connection.md#discard-on-return) before releasing the checkout.
+You can return a healthy session after recovering from an ordinary SQL or conversion error.
+
+The checkout occupies a slot until its [last owner](Connection-Pool.md#ownership-and-return) releases it, even after closure.
+A transaction, pending query or cancellation attempt can keep it alive. An unused cancellation handle holds only a weak reference.
+
+### Specialized operations
+
+| Operation | Before reusing the connection |
 |---|---|
-| Parameter conversion before submission | The statement was never sent. Correct the input. |
-| Allocation failure (`std::bad_alloc`) | Constructing the C++ result can fail after PostgreSQL has executed the statement. Check whether a write took effect before retrying it. |
-| [Conversion of a returned result](Result-Type-Conversion.md#after-a-conversion-failure) | The command has already run. Inspect the retained result without repeating the command. Finish any remaining stream. |
-| SQL error in autocommit | The statement failed. After consuming its response you can send another command. |
-| SQL error in a database transaction | Roll back the transaction. If a savepoint contains the error, roll back that savepoint to recover the parent. |
-
-### Commit failures
-
-| Failure | State and next step |
-|---|---|
-| [Pending results or an expired deadline prevent submission](Transaction.md#before-submission) | The transaction remains active. Clear or extend an expired deadline. Finish pending reads before committing. A database transaction or savepoint can [discard unread results during rollback](Transaction.md#draining-and-failure). |
-| PostgreSQL definitively rejects a top-level `COMMIT` or confirms rollback (`commit_rolled_back`) | The transaction has ended without committing. Handle the rejection or earlier SQL error. No further rollback is needed. |
-| [`transaction_outcome_unknown`](#taopqtransaction_outcome_unknown) | The connection is closed. Reconcile the operation on a new connection before deciding whether to repeat it. |
-
-### Timeouts and interrupted waits
-
-| Failure | State and next step |
-|---|---|
-| [Absolute deadline](Timeouts.md#one-deadline-for-a-request) before submission | Clear or replace the deadline. The connection and current transaction remain usable. Rollback that cannot perform required cleanup closes the connection. |
-| [Client polling timeout](Timeouts.md#client-side-waits) | The connection is closed. During commit, use the [commit outcome rules](Transaction.md#committing-a-transaction). |
-| [Interrupted synchronous command](Connection.md#interrupted-synchronous-operations) | After submission, failure to obtain the response closes the connection. Check the outcome of an autocommit write. |
-| Poll callback interrupts an asynchronous read | If the connection remains open and the next result has yet to be retrieved, resume with `get_result()` or [`try_get_result()`](Transaction.md#nonblocking-result-retrieval) on the same owner. |
-| [Nonblocking transaction control](Transaction.md#ownership-and-recovery) reaches a hard deadline | Close the connection and poll the attempt once more. A confirmed commit keeps its outcome. An unconfirmed commit raises `transaction_outcome_unknown`. |
-
-### Closure and cleanup
-
-| Failure | State and next step |
-|---|---|
-| [Explicit closure](Connection.md#closing-a-connection) or unexpected COPY during nonblocking retrieval | Obtain a new connection. Check the outcome before repeating a write. |
-| [Direct transaction](Transaction.md#direct-transactions) abandoned with unread results outside pipeline mode | The connection is closed. The command may have completed. |
-| Failed transaction rollback or failed savepoint release after dispatch | The connection is closed. Discard the transaction and obtain a new connection. |
-
-### Pipelines, cancellation and callbacks
-
-| Failure | State and next step |
-|---|---|
+| [Streaming](Transaction.md#streaming-query-results) | Finish reading outstanding results, even after a conversion error. |
+| Poll callback interrupted manual result retrieval | If still open and the next result has yet to be retrieved, resume with `get_result()` or [`try_get_result()`](Transaction.md#nonblocking-result-retrieval) on the same owner. |
 | [Pipeline](Pipeline.md#pipeline-mode) SQL error | Consume skipped results and the synchronization marker. Finish the pipeline before rolling back an explicit transaction. |
-| [Query cancellation](Cancellation.md#cancellation-outcomes) | Keep reading the original response even if dispatch failed. Check whether a late request could affect later work before [reusing the connection](Cancellation.md#recovering-the-connection). |
-| [COPY read error](Bulk-Transfer.md#recovering-from-read-errors) | A field conversion leaves the current row available. Finish or cancel an active reader before using the transaction again. |
-| Notice or automatic notification handler throws | Retrieve the saved exception with `take_notice_exception()` or `take_notification_exception()`. Explicit notification delivery propagates exceptions directly. A handler failure alone says nothing about commit success. |
+| [COPY reader](Bulk-Transfer.md#recovering-from-read-errors) | A field conversion error leaves the current row available. Finish or cancel the reader. |
+| [COPY writer](Bulk-Transfer.md#aborting-copy-and-handling-errors) | Commit a complete transfer or abort it. For [nonblocking COPY](Nonblocking-COPY.md#copy-ownership-and-recovery), drive cleanup to completion. |
+| Notice or automatic notification handler threw | Retrieve the saved exception with `take_notice_exception()` or `take_notification_exception()`. Explicit notification delivery propagates exceptions directly. A handler failure alone says nothing about commit success. |
 
 ### Transaction outcomes
 
 For a **top-level database transaction**, including one started under `direct()`, check the [commit outcome](Transaction.md#top-level-commit-outcomes) before deciding whether to retry.
 The same confirmation rules apply to `commit()` and `commit_start()`.
 
-- **Before submission**, resolve any [local rejection](Transaction.md#before-submission). Finish outstanding results and clear or extend an expired synchronous deadline.
+- **Before submission**, resolve any [local rejection](Transaction.md#before-submission). If pending results or an expired deadline prevented submission, the transaction remains active. Finish pending reads and clear or extend the deadline as needed. A transaction or savepoint can [discard unread results during rollback](Transaction.md#draining-and-failure). Synchronous rollback with an expired absolute deadline closes the connection.
 - **While a [nonblocking attempt](Transaction.md#ownership-and-recovery) is pending**, keep it alive and continue polling. At a hard deadline, close the connection and poll once more to learn the outcome. Abandoning the attempt cannot report success or failure.
-- **After confirmation**, keep a successful commit even if [cleanup failed](Transaction.md#cleanup-after-confirmation). For a confirmed rollback, handle the earlier error without rolling back again. For a rejection, apply the [retry criteria](#retry-decisions) to the entire transaction.
+- **After confirmation**, keep a successful commit even if [cleanup failed](Transaction.md#cleanup-after-confirmation). A confirmed rollback (`commit_rolled_back`) or definitive rejection ends the transaction without committing. No further rollback is needed. Apply the [retry criteria](#retry-decisions) to the entire transaction.
 - **If the outcome is uncertain**, reconcile the write on a new connection using an application-specific identifier before considering a retry. Only repeat work you know is safe to repeat.
 
 For a **nested savepoint**, a rejected local commit after a SQL error leaves the child current. Roll it back explicitly to restore the parent.

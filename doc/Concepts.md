@@ -90,9 +90,9 @@ See [transaction destruction](Transaction.md#transaction-destruction) for mixed 
 ## Exceptions and external effects
 
 If parameter conversion fails before submission, the statement never reaches PostgreSQL.
-If [result conversion fails](Error-Handling.md#conversion-and-statement-failures), the statement has already run. Inspect the retained result before considering another write.
+If [result conversion fails](Result-Type-Conversion.md#after-a-conversion-failure), the statement has already run. Inspect the retained result before considering another write.
 Loss of confirmation during commit can leave the outcome unknown. Conversely, cleanup can close the connection after PostgreSQL has confirmed success.
-Use the [recovery table](Error-Handling.md#recovery) to decide what to do with the owner, session and application data independently.
+Use the [recovery table](Error-Handling.md#connection-reuse-after-failure) to decide what to do with the owner, session and application data independently.
 
 ## Callbacks and threads
 

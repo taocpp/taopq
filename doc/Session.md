@@ -70,7 +70,7 @@ At that point `transaction_status()` can report `idle` or `in_transaction` while
 
 An idle session can still have a [direct transaction](Transaction.md#direct-transactions) registered with taoPQ.
 Use that object or finish it before starting another transaction on the connection.
-The pool applies additional [reuse checks](Connection-Pool.md#reuse-checks). For failure handling, see [Recovery](Error-Handling.md#recovery).
+The pool applies additional [reuse checks](Connection-Pool.md#reuse-checks). After a failure, [check for unfinished work](Error-Handling.md#can-i-reuse-the-connection) before submitting another command.
 
 ## Connection and Server Metadata
 

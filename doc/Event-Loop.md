@@ -127,7 +127,7 @@ For a [stream](Transaction.md#streaming-query-results) or [pipeline](Pipeline.md
 
 On a [transport failure](#manual-socket-operations), remove registrations and release the failed connection.
 If a server error aborts an explicit transaction, call [`tr->rollback_start()`](Transaction.md#nonblocking-control) and [poll the attempt](#polling-an-attempt) to completion before reusing the connection.
-For an error inside a savepoint, drive `child->rollback_start()` to completion before continuing through the parent. See [transaction recovery](Error-Handling.md#recovery).
+For an error inside a savepoint, drive `child->rollback_start()` to completion before continuing through the parent. See [transaction recovery](Error-Handling.md#recovering-a-transaction-or-savepoint).
 
 ## Managing sockets and lifetimes
 
@@ -237,7 +237,7 @@ The loop borrows the operation records for one call to `next_turn()`. Each recor
 The loop dispatches readiness to the original records before running any application code. It retains no descriptor list across turns, so an old event cannot be delivered to a new owner of the same descriptor.
 
 Check the earliest active deadline on every turn, even during continuous progress. With no local work, wait only until that deadline. Recompute the remaining time after an interrupted wait.
-The example gives the whole sequence ten seconds and exits on failure. For independent operations, give each its own deadline and handle expiry or failure for the affected operation. Remove its watch, then [recover or close its connection](Error-Handling.md) and continue servicing the others.
+The example gives the whole sequence ten seconds and exits on failure. For independent operations, give each its own deadline and handle expiry or failure for the affected operation. Remove its watch, then [recover or close its connection](Error-Handling.md#recovering-nonblocking-operations) and continue servicing the others.
 An expired application deadline does not cancel server work automatically.
 
 [Graceful cancellation](#execution-and-cleanup-deadlines) needs a separate registration for the cancellation attempt.

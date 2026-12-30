@@ -79,18 +79,13 @@ SQLSTATE `57014` can also come from a server-side [`statement_timeout`](Timeouts
 
 ### Recovering the connection
 
-After `query_canceled`, check that the connection is still open and that you have processed the complete response.
-A [transport failure](Error-Handling.md#transport-failures) can close the connection even when a SQL exception takes precedence.
+Before issuing another command, including rollback, finish dispatch and process the complete query response.
+If a late cancellation could still reach the backend, discard the connection.
+For a [pooled connection](Error-Handling.md#returning-a-pooled-connection), keep a checkout reference until you have made that decision.
 
-| Context | Before continuing |
-|---|---|
-| Autocommit | Reuse the open connection once dispatch and the query have both finished safely. |
-| Explicit transaction | Call [`tr->rollback_start()`](Transaction.md#nonblocking-control) once and poll the returned attempt to completion. |
-| Savepoint | Complete `child->rollback_start()` before resuming the parent transaction. |
-| Pool checkout | Keep your own checkout reference through recovery. If reuse is unsafe, [mark it for discard](Connection.md#discard-on-return) before releasing it. |
-
-Retain the transaction or savepoint handle until rollback finishes. If the query releases the last owner of a transaction that needs rollback, taoPQ [closes the connection](Transaction.md#transaction-destruction).
-If rollback fails or runs out of time, close the connection.
+After `query_canceled`, [check that the connection is still open](Error-Handling.md#what-connection-status-tells-you).
+In autocommit you can then continue. In a failed transaction, [roll back the transaction or savepoint](Error-Handling.md#recovering-a-transaction-or-savepoint).
+Keep the transaction handle alive and include rollback in the [cleanup budget](Event-Loop.md#execution-and-cleanup-deadlines).
 
 In a [pipeline](Pipeline.md#pipeline-mode), the request can affect whichever command is running. Consume skipped results and the synchronization marker as usual.
 For an active synchronous COPY transfer, use the reader's [`cancel()`](Bulk-Transfer.md#stopping-a-reader-early) or the writer's [`abort()`](Bulk-Transfer.md#aborting-copy-and-handling-errors) on the owning thread to perform protocol cleanup.

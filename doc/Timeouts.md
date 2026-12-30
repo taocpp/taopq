@@ -278,9 +278,8 @@ A server SQLSTATE is available only if the client receives the diagnostic. The e
 A SQLSTATE can have several causes. For example, `57014` cannot distinguish a statement timeout from a cancellation request, and `NOWAIT` can also produce `55P03`.
 Use [structured diagnostics](Error-Handling.md#structured-diagnostics) for logging. Avoid basing recovery decisions on localized message text.
 
-After a statement or lock timeout, consume the complete response and check that the connection is still open.
-If you also requested cancellation, [finish dispatch](Cancellation.md#recovering-the-connection) before issuing another command.
-In autocommit you can then reuse the connection. In a transaction, roll back the failed transaction or savepoint with `rollback()` or poll the attempt returned by [`rollback_start()`](Transaction.md#nonblocking-control) to completion.
+After a statement or lock timeout, consume the complete response and [check whether the connection is reusable](Error-Handling.md#connection-reuse-after-failure).
+If you also requested cancellation, [finish dispatch](Cancellation.md#recovering-the-connection) before issuing another command, including rollback.
 
 A terminated session requires a new connection and may surface as a `connection_error` before the server diagnostic arrives.
 
