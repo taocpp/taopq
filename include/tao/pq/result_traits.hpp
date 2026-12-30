@@ -112,8 +112,6 @@ namespace tao::pq
          }
       };
 
-      // Check supplied members before instantiating the variable templates, then
-      // check the effective values in case the caller specialized them directly.
       // clang-format off
       template< typename T >
       concept valid_result_metadata =
@@ -124,13 +122,7 @@ namespace tao::pq
          ( !requires { result_traits< T >::self_contained; } || requires {
             requires std::same_as< decltype( result_traits< T >::self_contained ), const bool >;
             typename std::bool_constant< result_traits< T >::self_contained >;
-         } ) &&
-         requires {
-            requires std::same_as< decltype( result_traits_size< T > ), const std::size_t >;
-            typename std::integral_constant< std::size_t, result_traits_size< T > >;
-            requires std::same_as< decltype( result_traits_self_contained< T > ), const bool >;
-            typename std::bool_constant< result_traits_self_contained< T > >;
-         };
+         } );
       // clang-format on
 
       template< typename T >

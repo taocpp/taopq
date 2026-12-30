@@ -302,11 +302,6 @@ namespace example
       static auto from_taopq( int ) -> integer_override;
    };
 
-   struct size_override
-   {
-      static auto from_taopq( int ) -> size_override;
-   };
-
    struct ownership_override
    {};
 
@@ -740,14 +735,6 @@ struct tao::pq::result_traits< example::reference_ownership >
    static auto from( const char* ) -> example::reference_ownership;
 };
 
-namespace tao::pq
-{
-   // MSVC 14.44 and 14.52 emit unresolved global references (LNK2001) for
-   // qualified inline specializations with dynamic initialization.
-   template<>
-   const std::size_t result_traits_size< example::size_override > = example::runtime_value( 1U );
-}  // namespace tao::pq
-
 using characters = std::vector< char >;
 
 template<>
@@ -857,7 +844,6 @@ static_assert( check_rejected_result< example::signed_size< -1 > >() );
 static_assert( check_rejected_result< example::integer_ownership >() );
 static_assert( check_rejected_result< example::reference_ownership >() );
 static_assert( check_rejected_result< example::integer_override >() );
-static_assert( check_rejected_result< example::size_override >() );
 static_assert( check_rejected_result< example::ownership_override >() );
 static_assert( !tao::pq::result_type< std::vector< example::runtime_ownership > > );
 static_assert( !tao::pq::result_type< std::pair< int, example::runtime_size > > );

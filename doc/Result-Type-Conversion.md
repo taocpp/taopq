@@ -641,7 +641,8 @@ Both metadata members are optional.
 Use `tao::pq::result_traits_size<T>` only to query the column count. Applications must not specialize it for any type.
 For a custom row conversion, declare the width in `result_traits<T>::size`. A separate override can cause an enclosing conversion to read the wrong columns.
 
-The result concepts check the exact types and require constant expressions, including for [ownership overrides](#ownership-of-custom-conversions).
+The result concepts require the exact member types shown above and constant expressions for their values.
+The same checks apply to [ownership overrides for `from_taopq()`](#ownership-of-custom-conversions).
 An invalid member rejects both direct and row conversions. Only an omitted member receives its default.
 For example, `static constexpr auto size = 2;` deduces `int`. Use `static constexpr std::size_t size = 2;` instead.
 
@@ -676,7 +677,8 @@ If you omit `null()`, reading SQL NULL as `label` throws `conversion_error`.
 
 ### Direct and row conversions
 
-`tao::pq::result_traits_size<T>` gives the number of columns consumed by `T`.
+The variable templates `tao::pq::result_traits_size<T>` and `tao::pq::result_traits_self_contained<T>` report the conversion's column count and ownership.
+Applications must not specialize either query. The result concepts do not validate such specializations.
 In generic code, check `tao::pq::result_type<T>` before reading `result_traits_size<T>` or `result_traits_self_contained<T>` directly.
 Reading these variables for malformed traits can cause a compilation error.
 
