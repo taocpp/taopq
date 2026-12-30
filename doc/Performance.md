@@ -223,6 +223,8 @@ If you already have COPY data in the correct format, [`insert_raw()`](Bulk-Trans
 Pipelining can improve throughput for many small commands when network latency accounts for much of the time between submissions.
 PostgreSQL executes the commands in order on one connection. If a command fails, it skips later commands until the next [synchronization marker](Pipeline.md#consuming-synchronization-markers).
 
+Decide [which changes must commit together](Pipeline.md#transactions-and-synchronization) before tuning how often you call `sync()`. Outside an explicit transaction, changing that frequency can change transaction boundaries as well as performance.
+
 Compare ordinary and pipelined execution with representative data and network conditions. Measure total time, throughput, peak memory and how soon individual results become available.
 If one SQL statement can process the whole set, include it in the comparison. For inserts, consider a [multi-row `INSERT`](Statement.md#inserting-several-rows) or [COPY](#bulk-transfer).
 See [Choosing pipeline mode](Pipeline.md#choosing-pipeline-mode) for alternatives and trade-offs.

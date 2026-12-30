@@ -72,7 +72,8 @@ Choose `vector<std::string>()` to take the text away. Check the same distinction
 
 | Observation | Meaning | Remaining work |
 |---|---|---|
-| A pipeline yields a command result | One response in a group arrived. | [Consume all responses and markers](Pipeline.md#consuming-synchronization-markers). |
+| A pipeline command succeeds | Its transaction can still fail. | [Read through the synchronization marker](Pipeline.md#consuming-synchronization-markers). |
+| A pipeline yields a synchronization marker | The group ended, possibly with errors. | [Check the group outcome](Pipeline.md#what-confirms-a-commit). An explicit transaction remains open. |
 | Cancellation dispatch succeeds | The request was sent. | [Read the original response](Cancellation.md). The command might have finished first. |
 | A COPY writer finishes successfully | PostgreSQL accepted the transfer. | [Commit an enclosing transaction separately](Bulk-Transfer.md#writing-rows). |
 

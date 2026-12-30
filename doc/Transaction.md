@@ -175,6 +175,7 @@ A [cancellation handle](Cancellation.md#query-cancellation) can be created on th
 If PostgreSQL reports cancellation, reading the response throws `tao::pq::query_canceled`.
 
 In autocommit mode, PostgreSQL can finish a statement and then reject the implicit commit, for example when checking a deferred constraint.
+In a pipeline, [an implicit commit can fail at synchronization](Pipeline.md#deferred-errors-at-synchronization).
 Outside pipeline mode, `execute()` or the final `get_result()` throws the corresponding [SQLSTATE exception](Error-Handling.md#sqlstate) with its diagnostics.
 This also applies to prepared statements and statements with `RETURNING`. Rows or chunks already received do not establish that the changes committed.
 taoPQ consumes the rest of the response within the same deadline. After a complete error response the connection is ready for another command.
@@ -415,6 +416,7 @@ Use `connection->direct()` to hold command access without starting a database tr
 
 This connection method sends no SQL and does not wait for the server. An existing owner or conflicting protocol access throws `std::logic_error` without replacing the owner.
 Outside a database transaction and pipeline mode, PostgreSQL [commits each successful statement automatically](https://www.postgresql.org/docs/current/sql-begin.html).
+In a pipeline, [synchronization points](Pipeline.md#transactions-and-synchronization) normally delimit implicit transactions.
 
 On a direct transaction, `commit()` and `rollback()` both release the transaction object’s claim on the connection without sending SQL.
 Neither can undo an autocommitted statement. You can usually let the object go out of scope instead.
@@ -676,6 +678,7 @@ Call [`tr->pipeline()`](Pipeline.md) to queue commands without waiting between s
 ```
 
 The pipeline keeps the transaction alive and takes [command access](Pipeline.md#pipeline-ownership) until it finishes. Entering pipeline mode does not wait for a server response.
+Inside an [explicit transaction](Pipeline.md#using-an-explicit-transaction), finish the pipeline before committing or rolling back. Synchronization leaves the transaction open.
 Pending results, active pipeline mode or a preceding streamed query without an intervening ordinary command raise `std::logic_error`.
 A closed connection or failed libpq mode change raises `tao::pq::connection_error`. Failure to enter leaves the previous owner in place.
 

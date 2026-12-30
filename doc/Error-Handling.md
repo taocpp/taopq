@@ -357,7 +357,7 @@ PostgreSQL can report a failure after an operation has started or after some row
 | [COPY](Bulk-Transfer.md) | The reader or writer constructor, a read through the end of the stream, `table_writer::commit()` or a server error other than `57014` surfaced by [`table_writer::abort()`](Bulk-Transfer.md#aborting-copy-and-handling-errors) |
 | [Nonblocking COPY](Nonblocking-COPY.md#nonblocking-copy) | Startup `poll()`, the final read or drain, `try_commit()` or `try_abort()` (except `57014` during abort). A pending step can still fail. |
 | [Deferred constraints](Transaction.md#committing-a-transaction) | `transaction::commit()` for an explicit commit. In autocommit mode, `execute()`, the final `get_result()` or COPY completion can report the failure |
-| [Implicit pipeline commit](Pipeline.md#pipeline-mode) | `consume_sync()` or `get_result()` after the last statement result. The sync marker still needs to be consumed |
+| [Implicit pipeline commit](Pipeline.md#deferred-errors-at-synchronization) | `consume_sync()`, `get_result()` or `try_get_result()` after the last statement result. The sync marker still needs to be consumed |
 
 A pipeline's skipped commands have status `pipeline_aborted`. Inspect the exception for the original failing command and continue consuming results through the synchronization point.
 
@@ -497,12 +497,14 @@ A transaction, pending query or cancellation attempt can keep it alive. An unuse
 | [`query_stream`](Event-Loop.md#streaming-a-query) | Drain with `poll_next()` before attempting rollback or reuse. |
 | [Manual streaming](Transaction.md#stopping-a-stream-early) | Drain the response or roll back the enclosing database transaction or savepoint. A direct transaction requires draining. |
 | Poll callback interrupted manual result retrieval | If still open and the next result has yet to be retrieved, resume with `get_result()` or [`try_get_result()`](Transaction.md#nonblocking-result-retrieval) on the same owner. |
-| [Pipeline](Pipeline.md#pipeline-mode) SQL error | Consume skipped results and the synchronization marker. Finish the pipeline before rolling back an explicit transaction. |
+| [Pipeline](Pipeline.md#when-a-command-fails) SQL error | Consume skipped results and the synchronization marker. Finish the pipeline before rolling back an explicit transaction. |
 | [COPY reader](Bulk-Transfer.md#recovering-from-read-errors) | A field conversion error leaves the current row available. Finish or cancel the reader. |
 | [COPY writer](Bulk-Transfer.md#aborting-copy-and-handling-errors) | Commit a complete transfer or abort it. For [nonblocking COPY](Nonblocking-COPY.md#copy-ownership-and-recovery), drive cleanup to completion. |
 | Notice or automatic notification handler threw | Retrieve the saved exception with `take_notice_exception()` or `take_notification_exception()`. Explicit notification delivery propagates exceptions directly. A handler failure alone says nothing about commit success. |
 
 ### Transaction outcomes
+
+For [pipeline writes](Pipeline.md#what-confirms-a-commit), check each implicit group through its synchronization marker. An explicit transaction needs separate commit confirmation.
 
 For a **top-level database transaction**, including one started under `direct()`, check the [commit outcome](Transaction.md#top-level-commit-outcomes) before deciding whether to retry.
 The same confirmation rules apply to `commit()` and `commit_start()`.
@@ -614,7 +616,7 @@ catch( const interrupted& ) {
 }
 ```
 
-**Recover a pipeline.** The second command in this group is skipped. A deferred error reported by `consume_sync()` itself requires [another read of the pending marker](Pipeline.md#pipeline-mode).
+**Recover a pipeline.** The second command in this group is skipped. A deferred error reported by `consume_sync()` itself requires [another read of the pending marker](Pipeline.md#deferred-errors-at-synchronization).
 
 ```c++
 const auto pl = connection->pipeline();

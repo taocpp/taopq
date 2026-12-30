@@ -5,7 +5,7 @@
 A pipeline lets you submit several SQL commands on one connection without waiting for each response before sending the next command.
 This can improve throughput when network waits account for much of the total time. PostgreSQL still executes the commands in order.
 
-[Choose an approach](#choosing-pipeline-mode) · [Run a small batch](#running-a-small-batch) · [Operations](#operations) · [Ownership](#pipeline-ownership) · [Synchronization](#consuming-synchronization-markers) · [Flush requests](#pipeline-flush-requests)
+[Choose an approach](#choosing-pipeline-mode) · [Run a small batch](#running-a-small-batch) · [Transaction boundaries](#transactions-and-synchronization) · [Operations](#operations) · [Ownership](#pipeline-ownership) · [Synchronization](#consuming-synchronization-markers) · [Flush requests](#pipeline-flush-requests)
 
 ## Choosing pipeline mode
 
@@ -38,7 +38,7 @@ Expect less benefit when SQL execution or data transfer dominates. You can [stre
 
 > [!IMPORTANT]
 > - Match [command results](Transaction.md#operations-shared-with-pipelines) to requests in submission order.
-> - Choose [synchronization points](#consuming-synchronization-markers) deliberately. They affect implicit transaction boundaries and error recovery.
+> - Choose [synchronization points](#transactions-and-synchronization) deliberately. They affect implicit transaction boundaries and error recovery.
 > - [Limit outstanding work](Event-Loop.md#consumer-backpressure) when submitting large batches.
 > - Read every result and synchronization marker before [leaving pipeline mode](#finishing-a-pipeline).
 
@@ -65,7 +65,7 @@ const auto first = first_result.as< int >();
 const auto second = second_result.as< int >();
 ```
 
-Each retained result keeps its rows in memory. For larger transfers, use smaller groups with a sync after each group.
+Each retained result keeps its rows in memory. For larger transfers, use smaller groups where [transaction boundaries](#transactions-and-synchronization) permit.
 If a [slow consumer](Event-Loop.md#consumer-backpressure) falls behind, limit how many groups you submit ahead of it. A sync marker alone does not bound outstanding work.
 While output remains buffered, [service both reads and writes](Event-Loop.md#driving-a-query) so PostgreSQL can send responses while it receives commands.
 
@@ -73,6 +73,100 @@ If you process results as they arrive, a conversion or callback can throw with w
 To resume ordinary queries, consume all pending results, including [skipped commands and synchronization markers](#consuming-synchronization-markers), then leave pipeline mode.
 If you cannot complete recovery, close the connection.
 For writes, establish the [transaction outcome](Error-Handling.md#transaction-outcomes) before retrying.
+
+## Transactions and synchronization
+
+A **synchronization group** contains the commands you submit from pipeline entry or the previous `sync()` up to the next `sync()`.
+You can submit several groups before reading any responses. Each `sync()` requests a synchronization point. When PostgreSQL reaches that point, libpq reports a synchronization marker.
+
+**Outside an explicit transaction, each group normally runs in its own implicit transaction.** Inside an explicit transaction, groups share the transaction until you commit or roll it back.
+
+```text
+One implicit transaction       [ A B C sync ]
+Three implicit transactions    [ A sync ] [ B sync ] [ C sync ]
+One explicit transaction       [ BEGIN  A sync  B sync  C sync  COMMIT ]
+```
+
+Brackets show transaction boundaries for ordinary transactional SQL. Use [transaction handles](Transaction.md#creating-transactions) for `BEGIN` and `COMMIT` outside the pipeline.
+Some commands have special rules. For example, a successful `CREATE DATABASE` forces an immediate commit. See [PostgreSQL’s extended query protocol➚](https://www.postgresql.org/docs/18/protocol-flow.html#PROTOCOL-FLOW-PIPELINING).
+
+| What you need | How to submit the commands |
+|---|---|
+| Commit each statement independently | Outside an explicit transaction, call `sync()` after each statement. You can still send the next one immediately. |
+| Commit several statements together | Put them in one implicit group and submit the whole group before calling `sync()`. |
+| Commit several groups together | [Open an explicit transaction](#using-an-explicit-transaction) before entering pipeline mode. |
+| Inspect results before deciding whether to commit | Use an explicit transaction and keep its handle until you decide. |
+| Read intermediate results without ending the group | Call [`send_flush_request()`](#pipeline-flush-requests). |
+
+> [!WARNING]
+> **Use an explicit transaction if a partially submitted batch must never commit.** If local validation or parameter conversion rejects B after you submit A, B never reaches PostgreSQL.
+> Synchronizing the open implicit group can commit A alone. This is why the [pipeline destructor](#finishing-a-pipeline) never sends a sync.
+
+### When a command fails
+
+Suppose A and C are valid inserts and PostgreSQL rejects B during execution. Assume no other failures or intervening savepoints.
+
+| Commands in submission order | A | B | C |
+|---|---|---|---|
+| Implicit `A B C sync` | Rolled back | Failed | Skipped |
+| Implicit `A sync B C sync` | Committed | Failed | Skipped |
+| Implicit `A sync B sync C sync` | Committed | Failed | Commits in its own group |
+| Explicit `A B C sync` | Will roll back | Failed | Skipped |
+| Explicit `A sync B sync C sync` | Will roll back | Failed | Rejected in the failed transaction |
+
+Reading B’s response with `get_result()` or `try_get_result()` raises a SQL exception. PostgreSQL skips commands after B until the next synchronization point. Each skipped command yields `result_status::pipeline_aborted`.
+**Synchronization resumes command processing but leaves a failed explicit transaction in error.** In the last row, reading C’s response throws `tao::pq::in_failed_sql_transaction` (SQLSTATE `25P02`).
+Finish the pipeline before [rolling back the transaction or savepoint](Error-Handling.md#recovering-a-transaction-or-savepoint). See [PostgreSQL’s pipeline error handling➚](https://www.postgresql.org/docs/18/libpq-pipeline-mode.html#LIBPQ-PIPELINE-ERRORS).
+
+### What confirms a commit
+
+| Observation | What you know |
+|---|---|
+| `send()` returns | libpq accepted the command for submission. |
+| `connection->try_flush()` returns `true` | The client output buffer is empty. |
+| `send_flush_request()` returns | libpq queued a request for the server to send buffered responses. |
+| `sync()` returns | libpq accepted a synchronization point. The server may still be working. |
+| A command returns `command_ok` or `tuples_ok` | The command succeeded. Its transaction can still fail. |
+| You consume a synchronization marker | The server reached the end of the group, even if the group failed. |
+| `finish()` returns | You have left pipeline mode. A [retained parent transaction](#finishing-a-pipeline) remains open. |
+| A top-level database transaction’s `commit()` succeeds | PostgreSQL confirmed the commit. |
+
+> [!IMPORTANT]
+> **A successful command result alone does not confirm a commit.** For an implicit group, check every response through the marker for errors.
+> For an explicit transaction, finish the pipeline and [commit separately](Transaction.md#top-level-commit-outcomes).
+
+### Deferred errors at synchronization
+
+If two inserts violate a deferred unique constraint, PostgreSQL can reject the implicit transaction after both inserts appear to succeed.
+
+```text
+First INSERT     → command_ok
+Second INSERT    → command_ok
+Implicit commit  → unique_violation
+Next read        → pipeline_sync
+```
+
+When `consume_sync()`, `get_result()` or `try_get_result()` reports a deferred SQL error such as `tao::pq::unique_violation` at implicit commit, **the marker remains pending**.
+[Consume it](#consuming-synchronization-markers) before processing the next group. In an explicit transaction, a constraint that remains deferred can fail at `commit()` after the pipeline has finished.
+
+### Using an explicit transaction
+
+Keep the transaction handle alive while the pipeline owns command access. For two writes A and B in separate groups, follow this sequence on success.
+
+```text
+Open       tr = connection->transaction()
+           pl = tr->pipeline()
+
+Submit     pl->send(A)        → pl->sync()
+           pl->send(B)        → pl->sync()
+
+Read       pl->get_result()   → pl->consume_sync()
+           pl->get_result()   → pl->consume_sync()
+
+Finish     pl->finish()       → tr->commit()
+```
+
+Here the application submits both groups before the first read. After `finish()`, it can still choose `tr->rollback()` instead of committing.
 
 ## Operations
 
@@ -91,8 +185,6 @@ For a nonblocking loop, use [`try_get_result()`](Transaction.md#nonblocking-resu
 See the [pipeline recovery example](Error-Handling.md#recovery-examples) for a failed command followed by a skipped command.
 
 In pipeline mode, `execute()` throws `std::logic_error` before submitting a statement. Use `send()` to queue commands.
-
-Use `connection->pipeline()` to open a pipeline directly or `tr->pipeline()` to open one within an existing transaction. Queue commands with `send()`, then call `sync()` to send a synchronization point and flush the queued commands. Read each result in send order. At each synchronization point, either call `consume_sync()` or read the marker with `get_result()`, which returns a result with status `tao::pq::result_status::pipeline_sync`.
 
 Select single-row or chunked mode separately for each pipelined query. For the first query, call `pipeline->set_single_row_mode()` or `pipeline->set_chunk_mode(rows)` before reading results. For the next query, call it immediately after reading the previous query's final result (the empty result in single-row mode). If a synchronization point separates the queries, consume the sync marker first. Do this before checking `is_busy()` or reading any more input.
 
@@ -177,12 +269,8 @@ taoPQ tracks one command count per outstanding marker and one for the open group
 If allocating a marker fails, `std::bad_alloc` propagates before submission. The group remains open and you can retry the sync.
 If libpq fails while sending the sync, taoPQ closes the connection and throws `tao::pq::connection_error` because it cannot confirm the marker's position.
 
-If a statement fails, its `get_result()` call throws. Later commands skipped before the next synchronization point return `result_status::pipeline_aborted`. Consume those results and the synchronization result as well. Call `finish()` only after consuming all queued results and synchronization points. For a pipeline opened within an explicit transaction, finish the pipeline before committing or rolling back the transaction. See [PostgreSQL's pipeline documentation➚](https://www.postgresql.org/docs/14/libpq-pipeline-mode.html).
-
-An implicit transaction can fail at synchronization even if every statement returned a successful result.
-For example, a deferred unique constraint can cause `consume_sync()` or `get_result()` to throw `tao::pq::unique_violation` after the last statement result.
-**The synchronization marker remains pending.** Call `consume_sync()` again or read the marker with `get_result()` before processing the next group.
-The same rule applies to `consume_pipeline_sync()` when managing pipeline mode manually.
+After a [statement failure](#when-a-command-fails), read each skipped result and the marker. If `consume_sync()` throws a [deferred SQL error](#deferred-errors-at-synchronization), call it again or read the marker with `get_result()`.
+The same rules apply to `consume_pipeline_sync()` in manual mode.
 
 ### Finishing a pipeline
 
@@ -238,7 +326,7 @@ void send_flush_request();
 
 Use `pipeline::send_flush_request()` to read intermediate results without ending the current group of commands.
 The second command below depends on the first value, so the first conversion must happen while the group is open.
-If that conversion fails, send a sync and consume it before finishing, or close the connection.
+If that conversion fails, synchronizing can [commit earlier writes](#transactions-and-synchronization). For this read-only group, send and consume a sync before finishing, or close the connection.
 
 ```c++
 const auto pl = connection->pipeline();
@@ -260,7 +348,7 @@ const auto second = second_result.as< int >();
 |---|---|
 | `connection::try_flush()` | Attempts to write buffered client output to the socket. Returns `true` when the client output buffer is empty and `false` while output remains. |
 | `pipeline::send_flush_request()` | Queues a request for the server to send buffered results. |
-| `pipeline::sync()` | Establishes a synchronization point and flushes queued commands. |
+| `pipeline::sync()` | Queues a synchronization point and attempts to flush client output. |
 
 With manual pipeline management, use `connection::send_flush_request()`.
 [libpq](https://www.postgresql.org/docs/17/libpq-pipeline-mode.html) can buffer the request itself. `get_result()` drives the client flush and waits using the regular timeout. In a custom event loop, drive `connection::try_flush()` as usual.
