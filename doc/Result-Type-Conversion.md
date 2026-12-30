@@ -562,22 +562,29 @@ struct tao::pq::bind< some_coordinates >
 
 ### Ownership of custom conversions
 
-You can query `tao::pq::result_traits_self_contained<T>` for any result type.
-You may specialize it only when taoPQ generates the conversion for `T` from `T::from_taopq()` or `tao::pq::bind<T>::from_taopq()`.
-If you specialize [`result_traits<T>`](#taopqresult_traits-t-) yourself, use its optional `self_contained` member to declare ownership.
-The default conversions for optionals, pairs, tuples and registered aggregates derive ownership from their components.
+Use `tao::pq::result_traits_self_contained<T>` to query whether a result conversion produces [self-contained values](#self-contained-and-borrowed-results).
+Applications must not specialize this variable template for any type.
 
-For both forms of `from_taopq()`, taoPQ infers that the returned value is self-contained when all the converted arguments are self-contained.
-You can take a converted argument by reference, for example `from_taopq( const std::string& name )`.
-Copy any text you need to keep before the call returns. taoPQ cannot inspect what your custom conversion stores.
+By default, a `from_taopq()` conversion is self-contained if all its converted arguments are self-contained.
+To override this inference, declare a public `static constexpr bool` alongside the function.
 
-You can override the inferred value with `true` or `false`. Declare the specialization in the same header as the conversion, before its first use.
+| Conversion | Optional ownership member |
+|---|---|
+| `T::from_taopq()` | `T::taopq_self_contained` |
+| `tao::pq::bind<T>::from_taopq()` | `tao::pq::bind<T>::self_contained` |
+
+Only the member on the class providing the conversion applies. An override with the wrong type or a nonconstant value makes the conversion unavailable.
+Use `true` only if every returned value remains valid after the input storage is released. Use `false` to apply the borrowing rules.
+Never retain references to temporary arguments created during conversion, even when you take an argument by reference.
+
 For example, this conversion takes a borrowed view but keeps only its length.
 
 ```c++
 struct text_length
 {
    std::size_t bytes;
+
+   static constexpr bool taopq_self_contained = true;
 
    static auto from_taopq( std::string_view text ) noexcept
       -> text_length
@@ -586,15 +593,11 @@ struct text_length
    }
 };
 
-template<>
-inline constexpr bool
-   tao::pq::result_traits_self_contained< text_length > =
-      true;
+static_assert( tao::pq::self_contained_result_type< text_length > );
 ```
 
-The specialization takes precedence over the inferred value. Its value must be a `bool` constant expression.
-Only declare a conversion self-contained if every returned value is independent of the input.
-Never retain references to temporary arguments created during conversion.
+If you specialize [`result_traits<T>`](#taopqresult_traits-t-) yourself, use its optional `self_contained` member.
+The default conversions for optionals, pairs, tuples and registered aggregates derive ownership from their components.
 
 ### `tao::pq::result_traits< T >`
 

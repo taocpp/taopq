@@ -298,6 +298,7 @@ namespace example
 
    struct integer_override
    {
+      static constexpr int taopq_self_contained = 1;
       static auto from_taopq( int ) -> integer_override;
    };
 
@@ -307,9 +308,7 @@ namespace example
    };
 
    struct ownership_override
-   {
-      static auto from_taopq( int ) -> ownership_override;
-   };
+   {};
 
    inline auto runtime_value( const auto value ) noexcept
    {
@@ -397,24 +396,39 @@ namespace example
       std::string_view text;
    };
 
-   struct length;
-
-}  // namespace example
-
-// Declaring the ownership override must not instantiate the conversion.
-template<>
-inline constexpr bool tao::pq::result_traits_self_contained< example::length > = true;
-
-namespace example
-{
    struct length
    {
       std::size_t value;
+
+      static constexpr bool taopq_self_contained = true;
 
       static auto from_taopq( const std::string_view text ) noexcept -> length
       {
          return { text.size() };
       }
+   };
+
+   struct bound_length
+   {
+      std::size_t value;
+   };
+
+   struct conservative
+   {
+      static constexpr bool taopq_self_contained = false;
+      static auto from_taopq( int ) -> conservative;
+   };
+
+   struct bound_conservative
+   {
+      // Only the binding provides the conversion.
+      static constexpr bool taopq_self_contained = true;
+   };
+
+   struct unrelated_member
+   {
+      static constexpr bool self_contained = true;
+      static auto from_taopq( std::string_view ) -> unrelated_member;
    };
 
    struct wrapped_length
@@ -462,6 +476,31 @@ inline constexpr bool tao::pq::is_array_result< example::both_insertions > = tru
 
 template<>
 inline constexpr bool tao::pq::is_array_result< example::insert_only > = true;
+
+template<>
+struct tao::pq::bind< example::bound_length >
+{
+   static constexpr bool self_contained = true;
+
+   static auto from_taopq( const std::string_view text ) -> example::bound_length
+   {
+      return { text.size() };
+   }
+};
+
+template<>
+struct tao::pq::bind< example::bound_conservative >
+{
+   static constexpr bool self_contained = false;
+   static auto from_taopq( int, int ) noexcept -> example::bound_conservative;
+};
+
+template<>
+struct tao::pq::bind< example::ownership_override >
+{
+   static inline const bool self_contained = example::runtime_value( true );
+   static auto from_taopq( int ) -> example::ownership_override;
+};
 
 template<>
 struct tao::pq::bind< example::invalid_binding >
@@ -701,18 +740,12 @@ struct tao::pq::result_traits< example::reference_ownership >
    static auto from( const char* ) -> example::reference_ownership;
 };
 
-template<>
-inline constexpr int tao::pq::result_traits_self_contained< example::integer_override > = 1;
-
 namespace tao::pq
 {
    // MSVC 14.44 and 14.52 emit unresolved global references (LNK2001) for
    // qualified inline specializations with dynamic initialization.
    template<>
    const std::size_t result_traits_size< example::size_override > = example::runtime_value( 1U );
-
-   template<>
-   const bool result_traits_self_contained< example::ownership_override > = example::runtime_value( true );
 }  // namespace tao::pq
 
 using characters = std::vector< char >;
@@ -911,7 +944,12 @@ namespace
    static_assert( check_result< example::record< example::immovable >, composite, self_contained >() );
 
    // Composing traits must honor the explicit override of the inferred lifetime.
-   static_assert( !tao::pq::result_traits< example::length >::self_contained );
+   static_assert( tao::pq::result_traits< example::length >::self_contained );
+   static_assert( tao::pq::result_traits< example::bound_length >::self_contained );
+   static_assert( check_with_optional< example::bound_length, direct, self_contained >() );
+   static_assert( check_with_optional< example::conservative, direct, borrowed >() );
+   static_assert( check_result< example::bound_conservative, composite, borrowed, 2 >() );
+   static_assert( check_result< example::unrelated_member, direct, borrowed >() );
    static_assert( check_with_optional< example::length, direct, self_contained >() );
    static_assert( self_contained_result_type< std::pair< const example::length, example::length > > );
    static_assert( self_contained_result_type< std::tuple< example::length > > );
@@ -1453,6 +1491,9 @@ auto main() -> int
       TEST_ASSERT( lengths.size() == 3 );
       TEST_ASSERT( lengths.front().value == 3 );
       TEST_ASSERT( lengths.back().value == 5 );
+
+      const auto bound = result_traits< std::vector< example::bound_length > >::from( "{four}" );
+      TEST_ASSERT( bound.size() == 1 && bound.front().value == 4 );
    }
 
    // Use heap-backed strings so a copy cannot reuse the original buffer.

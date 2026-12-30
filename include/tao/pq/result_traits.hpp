@@ -609,8 +609,29 @@ namespace tao::pq
       struct from_taopq
       {};
 
+      // Only inspect the class providing from_taopq(). An application type
+      // can have an unrelated member named self_contained.
+      template< typename T, typename R >
+      concept has_intrusive_ownership = std::same_as< T, R > && requires { T::taopq_self_contained; };
+
+      template< typename T, typename R >
+      concept has_binding_ownership = !std::same_as< T, R > && requires { T::self_contained; };
+
+      // clang-format off
+      template< typename T, typename R >
+      concept valid_conversion_ownership =
+         ( !has_intrusive_ownership< T, R > || requires {
+            requires std::same_as< decltype( T::taopq_self_contained ), const bool >;
+            typename std::bool_constant< T::taopq_self_contained >;
+         } ) &&
+         ( !has_binding_ownership< T, R > || requires {
+            requires std::same_as< decltype( T::self_contained ), const bool >;
+            typename std::bool_constant< T::self_contained >;
+         } );
+      // clang-format on
+
       template< typename T, typename R, result_argument< R >... As >
-         requires( composite_result_size< std::decay_t< As >... > > 0 )
+         requires( composite_result_size< std::decay_t< As >... > > 0 ) && valid_conversion_ownership< T, R >
       struct from_taopq< T, R, R( As... ) >
          : builtin_result< R >
       {
@@ -627,7 +648,17 @@ namespace tao::pq
 
       public:
          static constexpr std::size_t size = composite_result_size< std::decay_t< As >... >;
-         static constexpr bool self_contained = ( result_traits_self_contained< std::decay_t< As > > && ... );
+         static constexpr bool self_contained = [] {
+            if constexpr( has_intrusive_ownership< T, R > ) {
+               return T::taopq_self_contained;
+            }
+            else if constexpr( has_binding_ownership< T, R > ) {
+               return T::self_contained;
+            }
+            else {
+               return ( result_traits_self_contained< std::decay_t< As > > && ... );
+            }
+         }();
 
          [[nodiscard]] static auto null() -> R
             requires( direct && requires { T::from_taopq( result_traits< std::decay_t< As > >::null()... ); } )

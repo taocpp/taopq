@@ -534,9 +534,14 @@ If a PostgreSQL type uses one of these delimiters, use a custom conversion for t
 
 ### Typed iteration and result traits
 
-Keep [`result_traits_self_contained<T>` specializations](Result-Type-Conversion.md#ownership-of-custom-conversions) only for conversions taoPQ generates from `T::from_taopq()` or `tao::pq::bind<T>::from_taopq()`.
-If you provide `result_traits<T>` yourself, move the ownership declaration into its `static constexpr bool self_contained` member.
-Remove overrides for built-in conversions and set ownership on the individual custom conversions used by wrappers and aggregates.
+Remove specializations of [`result_traits_self_contained<T>`](Result-Type-Conversion.md#ownership-of-custom-conversions), even if they still compile.
+Move each override to a public `static constexpr bool` alongside the conversion, preserving its value.
+
+* For `T::from_taopq()`, use `T::taopq_self_contained`.
+* For `bind<T>::from_taopq()`, use `bind<T>::self_contained`.
+* For a custom `result_traits<T>`, use `result_traits<T>::self_contained`.
+
+Remove overrides for built-in conversions. Wrappers and registered aggregates inherit ownership from their components.
 
 When a custom conversion returns a reference, [`rows.iter<T>()`](Result.md#typed-iteration) now preserves it on dereference.
 A mutable reference now lets you modify the original object, and moving from an rvalue reference can consume it.
