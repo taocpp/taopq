@@ -52,11 +52,19 @@ its framework. You can copy the project directory into your own checkout.
 | Task | Source | Requirements | CI |
 |---|---|---|---|
 | [Run a query in a coroutine](../doc/Event-Loop.md#boostasio) | [boost_asio](../integration/boost_asio/main.cpp) | POSIX, Boost 1.85 or newer | Linux |
+| [Run a query with callbacks](../doc/Event-Loop.md#libuv) | [libuv](../integration/libuv/main.cpp) | libuv 1.40 or newer, pkg-config | Linux |
 
-[Install taoPQ](../doc/Installation.md#installing-from-source) and the Boost
-development headers. From the taoPQ checkout root, configure the
-[Asio project](../integration/boost_asio/CMakeLists.txt) with your installation
-prefix. Use the same `TAOPQ_TEST_CONNECTION_STRING` as [above](#build-and-run).
+[Install taoPQ](../doc/Installation.md#installing-from-source) and the development
+files for your chosen framework. Run the commands below from the checkout root,
+substituting your installation prefix for `$HOME/.local`. Use the same
+`TAOPQ_TEST_CONNECTION_STRING` as [above](#build-and-run). Both programs
+print `42`. When running either executable directly, set `TAOPQ_CONNECTION_STRING`.
+
+### Boost.Asio
+
+Start with `query()` in [main.cpp](../integration/boost_asio/main.cpp).
+Keep [wait.hpp](../integration/boost_asio/wait.hpp) alongside it when copying
+the [Asio project](../integration/boost_asio/CMakeLists.txt).
 
 ```sh
 cmake -S integration/boost_asio -B build/boost_asio \
@@ -65,10 +73,18 @@ cmake --build build/boost_asio
 cmake -DEXAMPLE="$PWD/build/boost_asio/boost_asio" -P test/run_example.cmake
 ```
 
-Expect `42`. To run the executable directly, set `TAOPQ_CONNECTION_STRING`.
-Start with `query()` in [main.cpp](../integration/boost_asio/main.cpp).
-Keep [wait.hpp](../integration/boost_asio/wait.hpp) alongside it for socket
-readiness and deadline handling.
+### libuv
+
+Start with `request::advance()` in [main.cpp](../integration/libuv/main.cpp).
+The [libuv project](../integration/libuv/CMakeLists.txt) uses its own
+[wait.hpp](../integration/libuv/wait.hpp) for poll handles and the timer.
+
+```sh
+cmake -S integration/libuv -B build/libuv \
+  -DCMAKE_PREFIX_PATH="$HOME/.local"
+cmake --build build/libuv
+cmake -DEXAMPLE="$PWD/build/libuv/libuv_example" -P test/run_example.cmake
+```
 
 ## Use the code in your application
 

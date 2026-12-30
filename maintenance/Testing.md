@@ -73,18 +73,27 @@ the validated value, even when the caller supplied a standalone setting.
 Keep connection strings out of build files and command lines.
 
 For examples that require another framework, use a standalone project in
-`integration/<name>/` instead. Follow the [Boost.Asio project](../integration/boost_asio/CMakeLists.txt).
-Find the installed taoPQ package and the framework in that project only.
+`integration/<name>/` instead. Give each integration its own CMake project
+and sources, including any wait helpers. The [Boost.Asio](../integration/boost_asio/CMakeLists.txt)
+and [libuv](../integration/libuv/CMakeLists.txt) directories can each be copied
+and built on their own. Find only the installed taoPQ package and the
+dependencies needed by that integration.
 Keep framework dependencies out of the parent build, presets and exported
 package. List prerequisites, CI platforms, build commands and expected
 output in the [examples index](../example/README.md#framework-integrations).
 
 Use the marked [Linux matrix entry](../.github/workflows/linux.yml) to
 install framework dependencies after taoPQ has been built, tested and
-installed. Build each consumer separately against that installation and
-run it through the same guarded launcher with a timeout. Run these checks
-on library changes too, since an integration can break without changes
-to its own source.
+installed. Give each consumer its own build directory and CI step. Run it
+against that installation through the same guarded launcher with a timeout.
+Run these checks on library changes too, since an integration can break
+without changes to its own source.
+
+Exercise failure paths that affect the integration, including connection
+failure, deadline expiry and cleanup of outstanding waits. Check that the
+loop exits, that only libpq closes its socket and that callback state
+outlives pending callbacks. Keep application policies such as retries out
+of examples unless they are the subject of the example.
 
 For a contiguous excerpt, place `<!-- source: example/tutorial/main.cpp -->`
 immediately above the `c++` fence, substituting the actual source path.

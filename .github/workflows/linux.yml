@@ -120,16 +120,30 @@ jobs:
     - name: Install taoPQ
       run: cmake --install build/ci --config Release --prefix "$RUNNER_TEMP/taopq"
 
+    - name: Install integration dependencies
+      if: matrix.integrations
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libboost-dev libuv1-dev pkg-config
+
     - name: Build and run the standalone Boost.Asio example
       if: matrix.integrations
       timeout-minutes: 5
       run: |
-        sudo apt-get update
-        sudo apt-get install -y libboost-dev
         cmake -S integration/boost_asio -B build/boost_asio \
           -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/taopq"
         cmake --build build/boost_asio
         timeout 30s cmake -DEXAMPLE="$PWD/build/boost_asio/boost_asio" \
+          -P test/run_example.cmake
+
+    - name: Build and run the standalone libuv example
+      if: matrix.integrations
+      timeout-minutes: 5
+      run: |
+        cmake -S integration/libuv -B build/libuv \
+          -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/taopq"
+        cmake --build build/libuv
+        timeout 30s cmake -DEXAMPLE="$PWD/build/libuv/libuv_example" \
           -P test/run_example.cmake
 
   minimum-cmake:
