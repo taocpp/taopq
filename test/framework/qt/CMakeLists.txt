@@ -4,7 +4,7 @@ project(taopq_qt_reuse LANGUAGES CXX)
 find_package(taopq CONFIG REQUIRED)
 find_package(Qt6 6.1 REQUIRED COMPONENTS Core)
 
-set(example_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../../integration/qt")
+set(example_dir ../../../integration/qt)
 add_executable(qt_reuse reuse.cpp "${example_dir}/query.cpp" "${example_dir}/query.hpp")
 set_target_properties(qt_reuse PROPERTIES AUTOMOC ON)
 target_include_directories(qt_reuse PRIVATE "${example_dir}" ../..)
