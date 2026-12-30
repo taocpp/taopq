@@ -168,7 +168,8 @@ Catch `tao::pq::error` after any more specific handlers. taoPQ throws this base 
 
 The message is available through `what()`. [Error verbosity and context](Session.md#error-verbosity-and-context) control libpq formatting without changing structured diagnostic fields. Only `tao::pq::sql_error` and its subclasses carry a SQLSTATE.
 
-Failures in libpq while escaping a notification channel identifier or computing a password throw `tao::pq::error` with libpq's message.
+Failures in libpq while quoting an identifier (including a notification channel) or computing a password throw `tao::pq::error`.
+The message names `PQescapeIdentifier()` or `PQencryptPasswordConn()` and includes any available libpq diagnostic.
 Exhaustion of the connection's savepoint identifiers also throws `tao::pq::error`.
 
 ## Result errors
@@ -637,6 +638,9 @@ A failed [connection attempt](Connection.md) throws `tao::pq::connection_error` 
 For [structured connection parameters](Connection.md#structured-connection-parameters), invalid text and empty keywords throw `std::invalid_argument` when the entry is constructed. libpq rejects unknown options when opening a connection, which can happen after pool creation.
 The same exception reports a missing or unsupported [database or client encoding](Connection.md#creating-a-connection) during connection creation.
 This type derives directly from `tao::pq::error`. Use `what()` for the message.
+
+When libpq fails to enable nonblocking mode, submit a statement, send a prepared statement command or manage a pipeline, the message identifies the native call and includes any available libpq diagnostic.
+For example, `PQsendPrepare()` submits a statement for preparation and `PQsendQueryPrepared()` submits a prepared statement for execution.
 
 PostgreSQL errors in SQLSTATE class `08` derive from `tao::pq::connection_exception`, which derives from `tao::pq::sql_error`.
 For example, SQLSTATE `08006` throws `tao::pq::connection_failure`. A reported `08000` throws `tao::pq::connection_exception` itself.

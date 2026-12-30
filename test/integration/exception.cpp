@@ -7,6 +7,7 @@
 #include "utils/run.hpp"
 
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <tuple>
 #include <typeinfo>
@@ -93,9 +94,20 @@ namespace
       const auto connection_string = tao::pq::internal::test_database();
       const auto connection = tao::pq::connection::create( connection_string );
 
-      // libpq supplies localized messages for these failures.
-      check_error( {}, [ & ] { std::ignore = connection->password( "test", "user", "unsupported" ); } );
-      check_error( {}, [ & ] { connection->listen( "\xc3" ); } );  // Incomplete UTF-8 identifier.
+      // Compare with libpq's localized message, including any trailing newline.
+      const auto check_native = [ & ]( const std::string& operation, const auto& call ) {
+         try {
+            call();
+            TEST_FAILED;
+         }
+         catch( const tao::pq::error& e ) {
+            TEST_ASSERT( typeid( e ) == typeid( tao::pq::error ) );
+            const auto native = connection->error_message();
+            TEST_ASSERT( !native.empty() && e.what() == operation + " failed: " + native );
+         }
+      };
+      check_native( "PQencryptPasswordConn()", [ & ] { std::ignore = connection->password( "test", "user", "unsupported" ); } );
+      check_native( "PQescapeIdentifier()", [ & ] { connection->listen( "\xc3" ); } );  // Incomplete UTF-8 identifier.
 
       // Both notify overloads send the channel as a text parameter.
       const auto check_encoding_error = []( const auto& operation ) {
@@ -166,6 +178,12 @@ namespace
       }
       TEST_THROWS( connection->execute( "SELECT * FROM tao_exception_test WHERE a = 42" ) );
       TEST_THROWS( connection->execute( "SELECT * FROM tao_exception_test WHERE a[0] = 'FOO'" ) );
+
+      const auto id = connection->prepare( "send_test", "SELECT 42" );
+      const auto tr = connection->direct();
+      connection->close();
+      check_error< tao::pq::connection_error >( "PQsendQueryParams() failed: no diagnostic available", [ & ] { tr->send( "SELECT 42" ); } );
+      check_error< tao::pq::connection_error >( "PQsendQueryPrepared() failed: no diagnostic available", [ & ] { tr->send( id ); } );
    }
 
 }  // namespace

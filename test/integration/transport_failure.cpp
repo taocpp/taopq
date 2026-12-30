@@ -27,12 +27,33 @@ namespace
       flush,
       flush_pending,
       input,
+      cancel_start,
+      pipeline_entry,
       pipeline_sync,
       separator
    };
 
    fault inject = fault::none;
+   std::string sync_diagnostic;
 }  // namespace
+
+extern "C" auto taopq_test_cancel_start( PGcancelConn* c ) -> int
+{
+   if( inject == fault::cancel_start ) {
+      inject = fault::none;
+      return 0;
+   }
+   return PQcancelStart( c );
+}
+
+extern "C" auto taopq_test_enter_pipeline( PGconn* c ) -> int
+{
+   if( inject == fault::pipeline_entry ) {
+      inject = fault::none;
+      return PQsendQuery( c, nullptr );
+   }
+   return PQenterPipelineMode( c );
+}
 
 extern "C" auto taopq_test_flush( PGconn* c ) -> int
 {
@@ -53,6 +74,9 @@ extern "C" auto taopq_test_pipeline_sync( PGconn* c ) -> int
    if( inject == fault::pipeline_sync ) {
       // Simulate failure after libpq has queued the synchronization point.
       TEST_ASSERT( result == 1 );
+      TEST_ASSERT( PQsendQuery( c, nullptr ) == 0 );
+      sync_diagnostic = PQerrorMessage( c );
+      TEST_ASSERT( !sync_diagnostic.empty() );
       inject = fault::none;
       return 0;
    }
@@ -81,6 +105,32 @@ namespace
 {
    using namespace tao::pq;
    using internal::expect;
+
+   void check_native_failures( connection& c )
+   {
+      auto handle = c.make_cancel_handle();
+      inject = fault::cancel_start;
+      try {
+         (void)handle.cancel_start();
+         TEST_FAILED;
+      }
+      catch( const error& e ) {
+         TEST_ASSERT( std::string_view( e.what() ).starts_with( "PQcancelStart() failed: " ) );
+      }
+      TEST_ASSERT( inject == fault::none );
+      expect< std::logic_error >( [ & ] { handle.cancel(); } );
+
+      inject = fault::pipeline_entry;
+      try {
+         c.enter_pipeline_mode();
+         TEST_FAILED;
+      }
+      catch( const connection_error& e ) {
+         TEST_ASSERT( !c.error_message().empty() && e.what() == "PQenterPipelineMode() failed: " + c.error_message() );
+      }
+      TEST_ASSERT( inject == fault::none && c.pipeline_status() == pipeline_status::off );
+      TEST_ASSERT( c.execute( "SELECT 42" ).as< int >() == 42 );
+   }
 
    void check_try_flush( connection& c )
    {
@@ -335,6 +385,7 @@ namespace
       const auto info = internal::test_database();
       const auto pool = connection_pool::create( info, { .max_connections = 1 } );
       check_try_flush( *connection::create( info ) );
+      check_native_failures( *pool->connection() );
       check_copy_flush( *connection::create( info ), fault::flush_pending );
       check_copy_flush( *connection::create( info ), fault::flush );
       check_manual( *pool, fault::flush );
@@ -359,7 +410,13 @@ namespace
          const auto pl = c.pipeline();
          pl->send( "SELECT 42" );
          inject = fault::pipeline_sync;
-         expect< connection_error >( [ & ] { pl->sync(); } );
+         try {
+            pl->sync();
+            TEST_FAILED;
+         }
+         catch( const connection_error& e ) {
+            TEST_ASSERT( e.what() == "PQpipelineSync() failed: " + sync_diagnostic );
+         }
          TEST_ASSERT( !c.is_open() );
          expect< connection_error >( [ & ] { pl->consume_sync(); } );
       } );

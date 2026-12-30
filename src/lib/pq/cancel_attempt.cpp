@@ -61,7 +61,7 @@ namespace tao::pq
       // Consume the attempt even on failure, keeping the handle alive for PQcancelErrorMessage().
       const auto finished = std::move( *this );
       if( status == PGRES_POLLING_FAILED ) {
-         throw pq::error( PQcancelErrorMessage( finished.m_cancel.get() ) );
+         throw pq::error( internal::libpq_error_message( "PQcancelPoll()", PQcancelErrorMessage( finished.m_cancel.get() ) ) );
       }
       if( status != PGRES_POLLING_OK ) {
          throw pq::error( "unexpected PQcancelPoll() status" );

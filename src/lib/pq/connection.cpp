@@ -107,7 +107,7 @@ namespace tao::pq
 
       m_default_receiver = PQsetNoticeReceiver( m_pgconn.get(), nullptr, nullptr );
       if( PQsetnonblocking( m_pgconn.get(), 1 ) != 0 ) {
-         throw pq::connection_error( error_message_raw() );  // LCOV_EXCL_LINE
+         throw pq::connection_error( internal::libpq_error_message( "PQsetnonblocking()", error_message_raw() ) );  // LCOV_EXCL_LINE
       }
    }
 
@@ -403,7 +403,7 @@ namespace tao::pq
       }
       std::unique_ptr< char, decltype( &PQfreemem ) > buffer( PQescapeIdentifier( m_pgconn.get(), identifier.data(), identifier.size() ), &PQfreemem );
       if( !buffer ) {
-         throw pq::error( error_message_raw() );
+         throw pq::error( internal::libpq_error_message( "PQescapeIdentifier()", error_message_raw() ) );
       }
       return buffer;
    }
@@ -424,7 +424,7 @@ namespace tao::pq
    {
       const std::unique_ptr< char, decltype( &PQfreemem ) > buffer( PQencryptPasswordConn( m_pgconn.get(), passwd, user, algorithm ), &PQfreemem );
       if( !buffer ) {
-         throw pq::error( error_message_raw() );
+         throw pq::error( internal::libpq_error_message( "PQencryptPasswordConn()", error_message_raw() ) );
       }
       return buffer.get();
    }

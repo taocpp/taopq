@@ -163,6 +163,9 @@ namespace
 
 auto main() -> int
 {
+   TEST_ASSERT( internal::libpq_error_message( "op()", nullptr ) == "op() failed: no diagnostic available" );
+   TEST_ASSERT( internal::libpq_error_message( "op()", "" ) == "op() failed: no diagnostic available" );
+   TEST_ASSERT( internal::libpq_error_message( "op()", "detail\n" ) == "op() failed: detail\n" );
    check_location();
    check_diagnostics();
 

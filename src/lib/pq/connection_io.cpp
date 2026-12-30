@@ -74,7 +74,8 @@ namespace tao::pq
          result = logger.call( &events::send_query, *this, send, statement.value, n_params, types, values, lengths, formats );
       }
       if( result == 0 ) {
-         throw pq::connection_error( error_message_raw() );  // LCOV_EXCL_LINE
+         const auto* operation = statement.is_prepared ? "PQsendQueryPrepared()" : "PQsendQueryParams()";
+         throw pq::connection_error( internal::libpq_error_message( operation, error_message_raw() ) );
       }
    }
 
@@ -247,7 +248,7 @@ namespace tao::pq
       try {
          throw_server_error( result ? result : m_partial_result.get() );
          const auto* message = m_pgconn ? error_message_raw() : "connection closed";
-         throw pq::connection_error( std::format( "{} failed: {}", operation, message && *message ? message : "no diagnostic available" ) );
+         throw pq::connection_error( internal::libpq_error_message( operation, message ) );
       }
       catch( ... ) {
          // Even failure to allocate the diagnostic must close the session.

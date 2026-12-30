@@ -150,13 +150,16 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
   # Redirect only this executable's copies. The static library and the test's
   # forwarding functions continue to use unmodified libpq.
   target_sources(taopq_test_transport_failure PRIVATE
+    ../src/lib/pq/cancel_handle.cpp
     ../src/lib/pq/connection_io.cpp
     ../src/lib/pq/pipeline.cpp
   )
+  set_source_files_properties(../src/lib/pq/cancel_handle.cpp PROPERTIES COMPILE_DEFINITIONS
+    "PQcancelStart=taopq_test_cancel_start")
   set_source_files_properties(../src/lib/pq/connection_io.cpp PROPERTIES COMPILE_DEFINITIONS
     "PQflush=taopq_test_flush;PQconsumeInput=taopq_test_consume;PQisBusy=taopq_test_busy")
   set_source_files_properties(../src/lib/pq/pipeline.cpp PROPERTIES COMPILE_DEFINITIONS
-    "PQpipelineSync=taopq_test_pipeline_sync")
+    "PQenterPipelineMode=taopq_test_enter_pipeline;PQpipelineSync=taopq_test_pipeline_sync")
 
   # Wrap scalar operator new on LP64 Linux so sanitizer runtimes retain their
   # allocation operators. _Znwm is operator new(unsigned long) in the Itanium ABI.

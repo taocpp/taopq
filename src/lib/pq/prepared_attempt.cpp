@@ -52,26 +52,30 @@ namespace tao::pq
    {
       internal::check_submission( end );
       const auto logger = internal::connection_log( *this );
+      std::string_view operation;
       int sent = 0;
       switch( command ) {
          case prepared_command::prepare:
+            operation = "PQsendPrepare()";
             sent = logger.call( &events::send_prepare, *this, [ & ] {
                internal::check_submission( end );
                return PQsendPrepare( m_pgconn.get(), name, statement, 0, nullptr ); }, name, statement );
             break;
          case prepared_command::describe:
+            operation = "PQsendDescribePrepared()";
             sent = logger.call( &events::send_describe_prepared, *this, [ & ] {
                internal::check_submission( end );
                return PQsendDescribePrepared( m_pgconn.get(), name ); }, name );
             break;
          case prepared_command::deallocate:
+            operation = "PQsendClosePrepared()";
             sent = logger.call( &events::send_close_prepared, *this, [ & ] {
                internal::check_submission( end );
                return PQsendClosePrepared( m_pgconn.get(), name ); }, name );
             break;
       }
       if( sent == 0 ) {
-         throw pq::connection_error( error_message_raw() );
+         throw pq::connection_error( internal::libpq_error_message( operation, error_message_raw() ) );
       }
       m_streaming_mode = false;
    }

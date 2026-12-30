@@ -7,6 +7,7 @@
 #include <charconv>
 #include <cstddef>
 #include <cstring>
+#include <format>
 #include <optional>
 #include <source_location>
 #include <string>
@@ -37,6 +38,11 @@ namespace tao::pq
 
 namespace tao::pq::internal
 {
+   auto libpq_error_message( const std::string_view operation, const char* message ) -> std::string
+   {
+      return std::format( "{} failed: {}", operation, message && *message ? message : "no diagnostic available" );
+   }
+
    auto is_valid_sqlstate( const std::string_view state ) noexcept -> bool
    {
       return state.size() == 5 && state.find_first_not_of( "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ" ) == std::string_view::npos;

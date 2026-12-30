@@ -141,8 +141,11 @@ native call occurs so forwarding functions still reach libpq.
   Force pending output independently of socket buffer size, or delay the
   separator and fail a read after a real result. Check that the original
   diagnostic and confirmed commit outcome survive.
-- `pipeline.cpp` redirects `PQpipelineSync`. A reported failure after a
-  real marker was queued must close the session.
+- `cancel_handle.cpp` redirects `PQcancelStart`. Failed dispatch consumes
+  the handle and leaves the original connection usable.
+- `pipeline.cpp` redirects `PQenterPipelineMode` and `PQpipelineSync`.
+  Failed entry leaves the connection usable. A reported failure after a
+  real marker was queued must preserve the diagnostic and close the session.
 - `connection_attempt.cpp` redirects `poll_connect` for checkout only.
   A longer timeout set by the initializer must not extend checkout.
 

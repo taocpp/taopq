@@ -101,7 +101,7 @@ namespace tao::pq
          return entered;
       } );
       if( result == 0 ) {
-         throw pq::connection_error( "unable to enter pipeline mode" );
+         throw pq::connection_error( internal::libpq_error_message( "PQenterPipelineMode()", error_message_raw() ) );
       }
    }
 
@@ -130,7 +130,7 @@ namespace tao::pq
       }
       const auto result = internal::connection_log( *this ).call( &events::exit_pipeline_mode, *this, [ & ] { return PQexitPipelineMode( m_pgconn.get() ); } );
       if( result == 0 ) {
-         throw pq::connection_error( error_message_raw() );
+         throw pq::connection_error( internal::libpq_error_message( "PQexitPipelineMode()", error_message_raw() ) );
       }
       m_pipeline.reset();
    }
@@ -151,7 +151,7 @@ namespace tao::pq
       check_pipeline();
       const auto result = internal::connection_log( *this ).call( &events::send_flush_request, *this, [ this ] { return PQsendFlushRequest( m_pgconn.get() ); } );
       if( result == 0 ) {
-         throw pq::connection_error( error_message_raw() );
+         throw pq::connection_error( internal::libpq_error_message( "PQsendFlushRequest()", error_message_raw() ) );
       }
    }
 
@@ -171,8 +171,13 @@ namespace tao::pq
       } );
       if( result == 0 ) {
          // A failed flush can leave it unclear whether the Sync was queued.
-         invalidate();
-         throw pq::connection_error( "unable to sync pipeline" );
+         try {
+            throw pq::connection_error( internal::libpq_error_message( "PQpipelineSync()", error_message_raw() ) );
+         }
+         catch( ... ) {
+            invalidate();
+            throw;
+         }
       }
    }
 

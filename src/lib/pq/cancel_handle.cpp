@@ -25,7 +25,7 @@ namespace tao::pq
          throw pq::error( "unable to allocate cancellation connection" );
       }
       if( PQcancelStatus( m_cancel.get() ) == CONNECTION_BAD ) {
-         throw pq::error( PQcancelErrorMessage( m_cancel.get() ) );
+         throw pq::error( internal::libpq_error_message( "PQcancelCreate()", PQcancelErrorMessage( m_cancel.get() ) ) );
       }
    }
 
@@ -50,7 +50,7 @@ namespace tao::pq
       // Only synchronous COPY cleanup may access the connection's logger.
       const auto result = log_source ? internal::connection_log( *log_source ).call( &log::connection_t::cancel, *log_source, send ) : send();
       if( result == 0 ) {
-         throw pq::error( PQcancelErrorMessage( request.m_cancel.get() ) );
+         throw pq::error( internal::libpq_error_message( "PQcancelBlocking()", PQcancelErrorMessage( request.m_cancel.get() ) ) );
       }
    }
 
@@ -63,7 +63,7 @@ namespace tao::pq
    {
       auto attempt = consume();
       if( PQcancelStart( attempt.m_cancel.get() ) == 0 ) {
-         throw pq::error( PQcancelErrorMessage( attempt.m_cancel.get() ) );
+         throw pq::error( internal::libpq_error_message( "PQcancelStart()", PQcancelErrorMessage( attempt.m_cancel.get() ) ) );
       }
       return attempt;
    }
