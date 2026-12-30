@@ -130,7 +130,7 @@ namespace
                tr->set_single_row_mode();
             }
             else {
-               tr->set_chunk_mode( 2 );
+               tr->set_chunk_mode( { .rows_per_chunk = 2 } );
             }
             expect< std::logic_error >( [ & ] { c.enter_pipeline_mode(); } );
             const auto first = next( *tr );
@@ -225,7 +225,7 @@ namespace
       pl->sync();
       pl->send( "SELECT 43" );
       pl->sync();
-      pl->set_chunk_mode( 2 );
+      pl->set_chunk_mode( { .rows_per_chunk = 2 } );
 
       const auto chunk = next( *pl );
       TEST_ASSERT( chunk.status() == result_status::tuples_chunk );
@@ -305,7 +305,7 @@ namespace
             tr->set_single_row_mode();
          }
          else {
-            tr->set_chunk_mode( 31 );
+            tr->set_chunk_mode( { .rows_per_chunk = 31 } );
          }
          int rows = 0;
          const auto turns = loop.results( *tr, [ & ]( const result& r ) {
@@ -584,7 +584,7 @@ namespace
          TEST_ASSERT( ( closed == 1 ) && !c->underlying_raw_ptr() );
          expect< connection_error >( [ & ] { return c->socket(); } );
          expect< connection_error >( [ & ] { tr->set_single_row_mode(); } );
-         expect< connection_error >( [ & ] { tr->set_chunk_mode( 1 ); } );
+         expect< connection_error >( [ & ] { tr->set_chunk_mode( { .rows_per_chunk = 1 } ); } );
          expect< connection_error >( [ & ] { return tr->try_get_result(); } );
          expect< connection_error >( [ & ] { return tr->get_result(); } );
       }

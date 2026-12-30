@@ -122,7 +122,7 @@ namespace
             tr->set_single_row_mode();
          }
          else {
-            tr->set_chunk_mode( 2 );
+            tr->set_chunk_mode( { .rows_per_chunk = 2 } );
          }
          TEST_ASSERT( tr->get_result().size() == ( single ? 1 : 2 ) );
          if( single ) {
@@ -200,7 +200,7 @@ namespace
                TEST_ASSERT( tr->get_result().size() == 1 );
             }
             else {
-               tr->set_chunk_mode( 2 );
+               tr->set_chunk_mode( { .rows_per_chunk = 2 } );
                TEST_ASSERT( tr->get_result().size() == 2 );
             }
             expect_failure( [ & ] { std::ignore = tr->get_result(); } );

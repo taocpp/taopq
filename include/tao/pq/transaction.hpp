@@ -129,9 +129,9 @@ namespace tao::pq
          internal::query_state::set_single_row_mode();
       }
 
-      void set_chunk_mode( const int rows )
+      void set_chunk_mode( const stream_options options )
       {
-         internal::query_state::set_chunk_mode( rows );
+         internal::query_state::set_chunk_mode( options );
       }
 
       [[nodiscard]] auto get_result() -> result
@@ -180,12 +180,10 @@ namespace tao::pq
          requires internal::statement_parameters< As... >
       [[nodiscard]] auto stream_start( const stream_options options, S&& statement, As&&... as ) -> query_stream
       {
-         if( options.rows_per_chunk <= 0 ) {
-            throw std::invalid_argument( "rows_per_chunk must be positive" );
-         }
+         const auto rows = checked_rows_per_chunk( options );
          // The attempt owns the pending response even if mode selection fails.
          auto attempt = execute_start( std::forward< S >( statement ), std::forward< As >( as )... );
-         set_chunk_mode_impl( options.rows_per_chunk );
+         set_chunk_mode_impl( rows );
          return query_stream( std::move( attempt ) );
       }
 

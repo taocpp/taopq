@@ -220,7 +220,7 @@ namespace
          calls = 0;
          tr->send( prepared );
          if( chunk ) {
-            tr->set_chunk_mode( 2 );
+            tr->set_chunk_mode( { .rows_per_chunk = 2 } );
          }
          else {
             tr->set_single_row_mode();

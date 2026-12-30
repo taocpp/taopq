@@ -60,7 +60,7 @@ namespace
       c.reset_log_handler();
       expect( [ & ] { c.exit_pipeline_mode(); } );
       TEST_ASSERT( tr->get_result().as< int >() == 43 );
-      expect( [ & ] { tr->set_chunk_mode( 1 ); } );
+      expect( [ & ] { tr->set_chunk_mode( { .rows_per_chunk = 1 } ); } );
       expect( [ & ] { c.exit_pipeline_mode(); } );
       tr->consume_pipeline_sync();
       c.exit_pipeline_mode();
@@ -265,7 +265,7 @@ namespace
             }
          }
          else {
-            pl->set_chunk_mode( 2 );
+            pl->set_chunk_mode( { .rows_per_chunk = 2 } );
             const auto chunk = pl->get_result();
             TEST_ASSERT( chunk.status() == tao::pq::result_status::tuples_chunk );
             TEST_ASSERT( chunk.vector< int >() == std::vector< int >{ 5, 10 } );
@@ -300,7 +300,8 @@ namespace
             pl->set_single_row_mode();
          }
          else {
-            pl->set_chunk_mode( 2 );
+            expect< std::invalid_argument >( [ & ] { pl->set_chunk_mode( {} ); } );
+            pl->set_chunk_mode( { .rows_per_chunk = 2 } );
          }
          expect( [ & ] { pl->consume_sync(); } );
          TEST_ASSERT( pl->get_result().size() == ( single ? 1U : 2U ) );
@@ -341,7 +342,7 @@ namespace
       // The unsynchronized commands behind the markers cannot be streamed yet.
       expect( [ & ] { pl->set_single_row_mode(); } );
       pl->consume_sync();
-      expect( [ & ] { pl->set_chunk_mode( 1 ); } );
+      expect( [ & ] { pl->set_chunk_mode( { .rows_per_chunk = 1 } ); } );
       pl->consume_sync();
       TEST_ASSERT( pl->get_result().as< int >() == 2 );
       expect( [ & ] { pl->consume_sync(); } );
@@ -710,7 +711,7 @@ namespace
       TEST_ASSERT( pl->get_result().status() == tao::pq::result_status::command_ok );
       pl->consume_sync();
       TEST_ASSERT( notifications == 1 );
-      pl->set_chunk_mode( 2 );
+      pl->set_chunk_mode( { .rows_per_chunk = 2 } );
       TEST_ASSERT( pl->get_result().size() == 2 );
       TEST_ASSERT( pl->get_result().size() == 1 );
       TEST_ASSERT( pl->get_result().empty() );
@@ -737,9 +738,9 @@ namespace
       check_open_group( *connection );
       check_flush_request( *connection );
       check_streaming_mode( *connection, []( auto& tr ) { tr.set_single_row_mode(); } );
-      check_streaming_mode( *connection, []( auto& tr ) { tr.set_chunk_mode( 2 ); } );
+      check_streaming_mode( *connection, []( auto& tr ) { tr.set_chunk_mode( { .rows_per_chunk = 2 } ); } );
       check_pooled_streaming_mode( connection_string, []( auto& tr ) { tr.set_single_row_mode(); } );
-      check_pooled_streaming_mode( connection_string, []( auto& tr ) { tr.set_chunk_mode( 2 ); } );
+      check_pooled_streaming_mode( connection_string, []( auto& tr ) { tr.set_chunk_mode( { .rows_per_chunk = 2 } ); } );
 
       check_prepared_operations( *connection );
       check_command_tags( *connection );

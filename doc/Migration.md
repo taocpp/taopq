@@ -95,7 +95,8 @@ For a [pooled connection](Connection-Pool.md#ownership-and-return), release that
 
 The public `tao::pq::transaction_base` class and `<tao/pq/transaction_base.hpp>` header have been removed.
 Include `<tao/pq/transaction.hpp>`, `<tao/pq/pipeline.hpp>` or the umbrella header `<tao/pq.hpp>`.
-Calls to [shared query operations](Transaction.md#shared-operations) through the concrete handles keep their usual syntax.
+On both handles, replace `set_chunk_mode( rows )` with [`set_chunk_mode( { .rows_per_chunk = rows } )`](Transaction.md#streaming-query-results).
+The other [shared query operations](Transaction.md#shared-operations) keep their usual syntax.
 
 Use `transaction&` or `pipeline&` when a helper accepts only one type.
 For a helper that borrowed either through `transaction_base&`, a function template can serve both.

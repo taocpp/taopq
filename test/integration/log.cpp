@@ -350,9 +350,9 @@ namespace
          TEST_ASSERT( tr->get_result().empty() );
          TEST_ASSERT( events == std::vector< std::string >{ "single", "single 1" } );
          events.clear();
-         TEST_THROWS( tr->set_chunk_mode( 2 ) );
+         TEST_THROWS( tr->set_chunk_mode( { .rows_per_chunk = 2 } ) );
          tr->send( "SELECT generate_series(1,2)" );
-         tr->set_chunk_mode( 2 );
+         tr->set_chunk_mode( { .rows_per_chunk = 2 } );
          TEST_ASSERT( tr->get_result().size() == 2 );
          TEST_ASSERT( tr->get_result().empty() );
          TEST_ASSERT( events == std::vector< std::string >{ "chunk", "chunk 1" } );

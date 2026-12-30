@@ -51,7 +51,7 @@ namespace
       const auto check_chunks = [ & ]( const int rows, const std::initializer_list< std::size_t > sizes ) {
          tr->send( select_users );
          int previous_age = 0;
-         tr->set_chunk_mode( rows );
+         tr->set_chunk_mode( { .rows_per_chunk = rows } );
          bool received_tag = false;
          for( const auto size : sizes ) {
             const auto result = tr->get_result();
@@ -84,17 +84,18 @@ namespace
       log->connection.set_single_row_mode.before = []( const auto&... ) { TEST_FAILED; };
       conn->set_log_handler( log );
       reject< std::logic_error >( [ & ] { tr->set_single_row_mode(); } );
-      reject< std::logic_error >( [ & ] { tr->set_chunk_mode( 2 ); } );
+      reject< std::logic_error >( [ & ] { tr->set_chunk_mode( { .rows_per_chunk = 2 } ); } );
 
       tr->send( select_users );
-      reject< std::invalid_argument >( [ & ] { tr->set_chunk_mode( 0 ); } );
-      reject< std::invalid_argument >( [ & ] { tr->set_chunk_mode( -1 ); } );
+      reject< std::invalid_argument >( [ & ] { tr->set_chunk_mode( {} ); } );
+      reject< std::invalid_argument >( [ & ] { tr->set_chunk_mode( { .rows_per_chunk = 0 } ); } );
+      reject< std::invalid_argument >( [ & ] { tr->set_chunk_mode( { .rows_per_chunk = -1 } ); } );
       conn->reset_log_handler();
-      tr->set_chunk_mode( 2 );
-      tr->set_chunk_mode( 4 );
+      tr->set_chunk_mode( { .rows_per_chunk = 2 } );
+      tr->set_chunk_mode( { .rows_per_chunk = 4 } );
       tr->set_single_row_mode();
-      tr->set_chunk_mode( 2 );
-      reject< std::invalid_argument >( [ & ] { tr->set_chunk_mode( -1 ); } );
+      tr->set_chunk_mode( { .rows_per_chunk = 2 } );
+      reject< std::invalid_argument >( [ & ] { tr->set_chunk_mode( { .rows_per_chunk = -1 } ); } );
       for( int i = 0; i < 3; ++i ) {
          TEST_ASSERT( tr->get_result().size() == 2 );
       }

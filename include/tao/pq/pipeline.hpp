@@ -11,6 +11,7 @@
 
 #include <tao/pq/internal/query_state.hpp>
 #include <tao/pq/parameter.hpp>
+#include <tao/pq/query_stream.hpp>
 #include <tao/pq/result.hpp>
 #include <tao/pq/statement_type.hpp>
 
@@ -63,9 +64,9 @@ namespace tao::pq
          internal::query_state::set_single_row_mode();
       }
 
-      void set_chunk_mode( const int rows )
+      void set_chunk_mode( const stream_options options )
       {
-         internal::query_state::set_chunk_mode( rows );
+         internal::query_state::set_chunk_mode( options );
       }
 
       [[nodiscard]] auto get_result() -> result

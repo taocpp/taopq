@@ -204,7 +204,7 @@ Consuming a marker ends the group and leaves an explicit transaction open. Read 
 
 ### Worked example
 
-In [`check_groups()`](../test/integration/pipeline_mode.cpp), the application prepares A and selects `set_chunk_mode(2)` for this run.
+In [`check_groups()`](../test/integration/pipeline_mode.cpp), the application prepares A and calls `pl->set_chunk_mode( { .rows_per_chunk = 2 } )` for this run.
 Two consecutive syncs put an empty group between A and B. B fails, C is skipped and D runs in a new implicit transaction.
 
 ```text
@@ -236,7 +236,7 @@ All commands and markers have been consumed. You can now call [`finish()`](#fini
 Choose the [streaming mode](Transaction.md#streaming-query-results) separately for each pipelined query. The setting applies to the **next command to read**, even if you have already sent later commands.
 
 1. Submit the commands and synchronization points.
-2. For a streamed first query, call `pl->set_single_row_mode()` or `pl->set_chunk_mode(rows)` before checking `is_busy()` or reading input.
+2. For a streamed first query, call `pl->set_single_row_mode()` or `pl->set_chunk_mode( { .rows_per_chunk = rows } )` before checking `is_busy()` or reading input.
 3. Read through the terminal response. A short chunk can still be followed by a SQL error.
 4. Consume any intervening markers. You cannot select a streaming mode while a marker is due.
 5. If the next query should stream, select its mode now, before checking `is_busy()` or reading more input.

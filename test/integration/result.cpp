@@ -376,7 +376,7 @@ namespace
       tr->get_result().expect_rows( 0 );
 
       tr->send( "SELECT generate_series(1,3)" );
-      tr->set_chunk_mode( 2 );
+      tr->set_chunk_mode( { .rows_per_chunk = 2 } );
       tr->get_result().expect_rows( 2 );
       tr->get_result().expect_rows( 1 );
       tr->get_result().expect_rows( 0 );

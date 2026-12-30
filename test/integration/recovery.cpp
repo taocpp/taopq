@@ -177,7 +177,7 @@ namespace
                   tr->set_single_row_mode();
                }
                else {
-                  tr->set_chunk_mode( rows );
+                  tr->set_chunk_mode( { .rows_per_chunk = rows } );
                }
                TEST_ASSERT( tr->get_result().size() == static_cast< std::size_t >( rows ) );
             }

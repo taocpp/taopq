@@ -33,6 +33,7 @@ namespace tao::pq
    class large_object;
    class pipeline;
    class query_attempt;
+   struct stream_options;
    class transaction;
    class table_reader;
    class table_writer;
@@ -235,7 +236,8 @@ namespace tao::pq
          }
 
          void set_single_row_mode();
-         void set_chunk_mode( const int rows );
+         [[nodiscard]] static auto checked_rows_per_chunk( stream_options options ) -> int;
+         void set_chunk_mode( stream_options options );
          void set_chunk_mode_impl( int rows );
 
          [[nodiscard]] auto try_get_result() -> std::optional< result >;

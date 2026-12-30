@@ -21,7 +21,7 @@ auto main() -> int
       tr->send( "SELECT generate_series(1, $1)", row_count );
 
       // Choose the chunk size after send() and before the first get_result().
-      tr->set_chunk_mode( 256 );
+      tr->set_chunk_mode( { .rows_per_chunk = 256 } );
 
       std::size_t count = 0;
       std::int64_t sum = 0;

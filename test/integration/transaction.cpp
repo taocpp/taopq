@@ -48,7 +48,9 @@ namespace
       static_assert( std::same_as< decltype( &T::get_result ), result ( T::* )() > );
       static_assert( std::same_as< decltype( &T::try_get_result ), std::optional< result > ( T::* )() > );
       static_assert( std::same_as< decltype( &T::set_single_row_mode ), void ( T::* )() > );
-      static_assert( std::same_as< decltype( &T::set_chunk_mode ), void ( T::* )( int ) > );
+      static_assert( std::same_as< decltype( &T::set_chunk_mode ), void ( T::* )( stream_options ) > );
+      static_assert( !requires( T& t ) { t.set_chunk_mode( 2 ); } );
+      static_assert( !requires( T& t ) { t.set_chunk_mode( true ); } );
       TEST_ASSERT( std::invoke( &T::connection, *handle ) == handle->connection() );
 
       const auto& owner = *handle;
@@ -632,7 +634,7 @@ namespace
       check_control_failures( connection_string );
       check_control_response( connection_string );
       check_abandoned_stream( connection, []( const auto& tr ) { tr->set_single_row_mode(); } );
-      check_abandoned_stream( connection, []( const auto& tr ) { tr->set_chunk_mode( 2 ); } );
+      check_abandoned_stream( connection, []( const auto& tr ) { tr->set_chunk_mode( { .rows_per_chunk = 2 } ); } );
       {
          const auto tr = connection->transaction();
          tr->send( "SELECT 10 / i FROM generate_series(1, 0, -1) i" );

@@ -58,7 +58,7 @@ Use these operations on a `transaction` or [`pipeline`](Pipeline.md#operations).
 | [`get_result()`](#waiting-for-a-result) | Wait for a result | Starts a new relative timeout |
 | [`try_get_result()`](#nonblocking-reads) | Check buffered input | `std::nullopt` while pending |
 | [`set_single_row_mode()`](#streaming-query-results) | Read one row at a time | Select before reading |
-| [`set_chunk_mode()`](#streaming-query-results) | Read batches | Positive size required |
+| [`set_chunk_mode()`](#streaming-query-results) | Read batches | Supply a positive `rows_per_chunk` |
 | [`connection()`](#accessing-the-connection) | Copy the shared owner | Empty after finish |
 
 To [consume a synchronization marker](#consuming-a-marker), call `consume_pipeline_sync()` on a transaction in manual pipeline mode or `consume_sync()` on a managed pipeline.
@@ -774,13 +774,13 @@ For manual retrieval, choose a streaming mode immediately after `send()` and bef
 
 ```c++
 void set_single_row_mode();
-void set_chunk_mode( const int rows );
+void set_chunk_mode( const stream_options options );
 ```
 
 - `set_single_row_mode()` delivers one row per result.
-- `set_chunk_mode(rows)` delivers up to `rows` rows per result. Pass a positive `int`. [Choose a chunk size](Performance.md#choosing-a-chunk-size) based on row width and your [memory budget](Performance.md#memory-consumption).
+- `tr->set_chunk_mode( { .rows_per_chunk = 256 } )` delivers up to 256 rows per result. It takes the same `stream_options` as [`stream_start()`](Event-Loop.md#streaming-a-query). [Choose a chunk size](Performance.md#choosing-a-chunk-size) based on row width and your [memory budget](Performance.md#memory-consumption).
 
-A nonpositive chunk size throws `std::invalid_argument`. Both mode setters throw `std::logic_error` if there is no pending query or a synchronization marker is next.
+An omitted or nonpositive `rows_per_chunk` throws `std::invalid_argument`. Both mode setters throw `std::logic_error` if there is no pending query or a synchronization marker is next.
 These checks run before the native mode call and its logging callbacks. You can correct the size and retry without resending the query.
 A closed connection raises `tao::pq::connection_error`. If libpq rejects a mode change, taoPQ throws `tao::pq::error` and leaves the query pending. Continue reading without resending it.
 

@@ -653,7 +653,7 @@ namespace
             expect_logic_error( [ & ] { pl->consume_sync(); } );
             expect_logic_error( [ & ] { pl->finish(); } );
             expect_logic_error( [ & ] { pl->set_single_row_mode(); } );
-            expect_logic_error( [ & ] { pl->set_chunk_mode( 2 ); } );
+            expect_logic_error( [ & ] { pl->set_chunk_mode( { .rows_per_chunk = 2 } ); } );
             delivered = true;
          } );
          pl->send( "NOTIFY taopq_active" );

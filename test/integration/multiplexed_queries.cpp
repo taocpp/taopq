@@ -214,7 +214,7 @@ namespace
          operation query{ deadline() };
          block( *observer, *tr, query );
          independent->send( "SELECT generate_series(1,4096)" );
-         independent->set_chunk_mode( 16 );
+         independent->set_chunk_mode( { .rows_per_chunk = 16 } );
          TEST_ASSERT( observer->execute( "SELECT pg_terminate_backend($1)", victim->backend_pid() ).as< bool >() );
          int rows = 0;
          while( next_turn( { &query, &unrelated } ) ) {
@@ -271,7 +271,7 @@ namespace
          // the large stream finish before the short query.
          const auto stream = source.direct();
          stream->send( "SELECT generate_series(1,65536) UNION ALL SELECT 65537 FROM pg_advisory_xact_lock(17429,pg_backend_pid())" );
-         stream->set_chunk_mode( 32 );
+         stream->set_chunk_mode( { .rows_per_chunk = 32 } );
          const auto short_query = peer.direct();
          short_query->send( "SELECT 42" );
          operation input{ deadline() };

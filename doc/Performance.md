@@ -24,7 +24,7 @@ Start with `execute()` for an ordinary query. For larger results, decide [how ma
 | An ordinary query result | [`execute()`](Statement.md#execute) | The complete result |
 | An ordinary query result in an event loop | [`execute_start()`](Event-Loop.md#running-one-statement) | The complete result when the attempt finishes |
 | A large scan in an event loop | [`stream_start()`](Event-Loop.md#streaming-a-query) and `poll_next()` | Up to `rows_per_chunk` rows per result |
-| A large scan with manual submission | `send()` and [`set_chunk_mode(n)`](Transaction.md#streaming-query-results) | Up to `n` rows per result |
+| A large scan with manual submission | `send()` and [`set_chunk_mode()`](Transaction.md#streaming-query-results) | Up to `rows_per_chunk` rows per result |
 | Individual rows as they arrive | `send()` and [`set_single_row_mode()`](Transaction.md#streaming-query-results) | One row per result |
 | Batches on demand or the option to [stop early](Transaction.md#stopping-a-stream-early) | [PostgreSQL cursor](Transaction.md#postgresql-cursors) | One result per `FETCH` |
 | Bulk data transfer | [COPY](Bulk-Transfer.md) | A stream of rows or raw data |
@@ -33,7 +33,7 @@ Start with `execute()` for an ordinary query. For larger results, decide [how ma
 > [!IMPORTANT]
 > - `result.iter<T>()` converts rows on demand. The result is already in memory.
 > - `execute_start()` gives you control over socket waits. It still collects the complete result before delivering it.
-> - `rows_per_chunk` and `set_chunk_mode(n)` limit the number of rows in each result. The size in bytes depends on the data.
+> - Both `stream_start()` and `set_chunk_mode()` use `rows_per_chunk` to limit the number of rows in each result. The size in bytes depends on the data.
 
 For a large sequential query, start with chunk mode. Grouping rows into chunks reduces the number of result objects you process.
 For individual rows, use `.rows_per_chunk = 1` in an event loop or select single-row mode manually.

@@ -158,7 +158,7 @@ namespace
       auto tr = c.direct();
       tr->send( "SELECT 42" );
       inject = fault::chunk_mode;
-      expect< error >( [ & ] { tr->set_chunk_mode( 2 ); } );
+      expect< error >( [ & ] { tr->set_chunk_mode( { .rows_per_chunk = 2 } ); } );
       TEST_ASSERT( tr->get_result().as< int >() == 42 );
       tr.reset();
 

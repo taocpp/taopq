@@ -520,7 +520,7 @@ namespace
       for( const bool async : { false, true } ) {
          check_state( info, *other, async );
          check_streaming( info, async, []( auto& tr ) { tr.set_single_row_mode(); } );
-         check_streaming( info, async, []( auto& tr ) { tr.set_chunk_mode( 2 ); } );
+         check_streaming( info, async, []( auto& tr ) { tr.set_chunk_mode( { .rows_per_chunk = 2 } ); } );
          check_poll_copy( info, async );
          check_failures( info, async );
       }

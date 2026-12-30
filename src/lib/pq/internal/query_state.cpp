@@ -21,6 +21,7 @@
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
+#include <tao/pq/query_stream.hpp>
 #include <tao/pq/result.hpp>
 #include <tao/pq/transaction.hpp>
 
@@ -102,12 +103,18 @@ namespace tao::pq::internal
       m_connection->m_streaming_mode = ( m_connection->pipeline_status() == pq::pipeline_status::off );
    }
 
-   void query_state::set_chunk_mode( const int rows )
+   auto query_state::checked_rows_per_chunk( const stream_options options ) -> int
+   {
+      if( options.rows_per_chunk <= 0 ) {
+         throw std::invalid_argument( "rows_per_chunk must be positive" );
+      }
+      return options.rows_per_chunk;
+   }
+
+   void query_state::set_chunk_mode( const stream_options options )
    {
       check_current_transaction();
-      if( rows <= 0 ) {
-         throw std::invalid_argument( "chunk size must be positive" );
-      }
+      const auto rows = checked_rows_per_chunk( options );
       check_pending_result( false );
       set_chunk_mode_impl( rows );
    }

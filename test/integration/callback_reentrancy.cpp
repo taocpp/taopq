@@ -205,7 +205,7 @@ namespace
          rejected( [ & ] { pl->finish(); } );
          rejected( [ & ] { pl->consume_sync(); } );
          rejected( [ & ] { pl->set_single_row_mode(); } );
-         rejected( [ & ] { pl->set_chunk_mode( 1 ); } );
+         rejected( [ & ] { pl->set_chunk_mode( { .rows_per_chunk = 1 } ); } );
          checked = true;
       };
       c.set_log_handler( logger );

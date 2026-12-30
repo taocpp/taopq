@@ -107,7 +107,7 @@ namespace
       nested->send( "SELECT 1 / 0" );
       TEST_ASSERT( complete_attempt( nested->rollback_start() ) );
       parent->send( "SELECT generate_series(1,1000)" );
-      parent->set_chunk_mode( 10 );
+      parent->set_chunk_mode( { .rows_per_chunk = 10 } );
       expect( [ & ] { return parent->commit_start(); } );
       TEST_ASSERT( complete_attempt( parent->rollback_start() ) );
       TEST_ASSERT( c.is_idle() );

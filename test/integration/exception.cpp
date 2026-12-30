@@ -132,7 +132,7 @@ namespace
       check_error( "unexpected empty query", [ & ] { connection->execute( prefix ); } );
       check_error< std::logic_error >( "no pending result", [ & ] { std::ignore = connection->direct()->get_result(); } );
       check_error< std::logic_error >( "no pending query", [ & ] { connection->direct()->set_single_row_mode(); } );
-      check_error< std::logic_error >( "no pending query", [ & ] { connection->direct()->set_chunk_mode( 2 ); } );
+      check_error< std::logic_error >( "no pending query", [ & ] { connection->direct()->set_chunk_mode( { .rows_per_chunk = 2 } ); } );
       check_error( "COPY reader requires COPY TO STDOUT", [ & ] { tao::pq::table_reader reader( connection->direct(), "SELECT 1" ); } );
       check_error( "COPY writer requires COPY FROM STDIN", [ & ] { tao::pq::table_writer writer( connection->direct(), "SELECT 1" ); } );
       check_error( "unexpected empty query", [ & ] { tao::pq::table_writer writer( connection->direct(), "" ); } );
