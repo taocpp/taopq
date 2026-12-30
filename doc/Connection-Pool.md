@@ -49,7 +49,7 @@ If all slots are occupied and no idle session qualifies, ordinary checkout throw
 
 - **Session policy** · [Options](#pool-options) · [Initialization](#initializing-new-connections) · [Reset](#resetting-sessions-on-checkout) · [Validation](#custom-validation)
 - **Monitoring** · [`empty()`, `size()`, `borrowed()`, `statistics()`](#pool-statistics) · [`snapshot()`](#idle-connection-ages) · [Maintenance notifications](#maintenance-notifications)
-- **Checkout defaults** · [`timeout()`](#operation-timeout) · [`poll_callback()`](#customizable-poll-callback) · [`log_handler()`](#pool-wide-logging)
+- **[Checkout defaults](#checkout-settings)** · [`timeout()`](#operation-timeout) · [`poll_callback()`](#customizable-poll-callback) · [`log_handler()`](#pool-wide-logging)
 
 ## Executing Statements
 
@@ -138,13 +138,27 @@ Destroying the pool closes its idle connections. Borrowed connections remain usa
 
 ### Checkout settings
 
-Each checkout copies the pool timeout and polling callback and shares the current logger before removing an idle entry or reserving capacity.
-If copying the callback throws, the pool keeps its idle entries and the exception propagates.
-Changing pool defaults during checkout leaves this snapshot unchanged.
+Before removing an idle entry or reserving capacity, each checkout copies the pool timeout and polling callback once and shares the current logger.
+If copying the polling callback throws, the pool keeps its idle entries and the exception propagates.
+Changing the pool defaults leaves this snapshot unchanged, including during a nonblocking checkout.
 
 The pool applies the snapshot once, before [session reset](#resetting-sessions-on-checkout), [initialization](#initializing-new-connections) or direct handoff of an idle connection.
-The borrower receives the operation timeout, polling callback and connection logger in effect after initialization.
-To configure every checkout, set the pool defaults. With `preserve`, reusing an idle session skips initialization.
+The initializer can override the timeout, polling callback and logger for this checkout. With `preserve`, reusing an idle session skips initialization.
+
+| Setting | What the borrower receives | On return |
+|---|---|---|
+| [Operation timeout](#operation-timeout) | Pool timeout unless overridden | Cleared |
+| [Polling callback](#customizable-poll-callback) | Copy of the pool callback unless overridden | Built-in poller restored |
+| [Connection logger](#pool-wide-logging) | Shared pool logger unless overridden | Released |
+| [Deadline](#checkout-with-a-deadline) | Original checkout deadline, if supplied | Cleared |
+| [Notice](Notifications.md#server-notices-and-warnings) and [notification handlers](Notifications.md#handling-messages) | None | Removed |
+| [Saved handler exceptions](Notifications.md#ownership-of-saved-notification-exceptions) | None | Cleared |
+| [Error verbosity and context visibility](Session.md#error-verbosity-and-context) | Defaults | Defaults restored |
+| [Native protocol tracing](Session.md#native-protocol-tracing) | Unchanged by the pool | Disable before return |
+
+These rules apply under both reset policies. You can override settings on a borrowed connection.
+Install application handlers on each checkout and retrieve saved exceptions before returning it.
+PostgreSQL [session state](#session-state) follows separate rules. For example, a `LISTEN` subscription can outlive its handler.
 
 ### Checkout with a deadline
 
@@ -373,22 +387,20 @@ const auto result = pool->execute( "find_user"_prepared, 42 );
 const auto name = result.as< std::string >();
 ```
 
-Creating the pool opens no connections. When checkout or `add_connection()` opens a new connection, the pool applies its timeout, polling callback and log handler, then calls `initialize`. With the default policy this happens only once per physical connection.
+Creating the pool opens no connections. When checkout or `add_connection()` opens a new connection, the pool applies the [checkout settings](#checkout-settings) before calling `initialize`. With the default policy this happens only once per physical connection.
 Each new connection must pass the [encoding checks](Connection.md#checking-the-encoding) before initialization.
 If a check fails, the operation that opened the connection throws `tao::pq::connection_error`, releases the reserved slot and skips `initialize`.
 Set `client_encoding=UTF8` in the connection string if needed. The initializer runs too late to correct an unsupported encoding.
 
-Changes that `initialize` makes to the connection's operation timeout, polling callback or logger last for the [current checkout](#borrowing-connections), including `pool->execute()`.
-For example, calling `c.reset_log_handler()` in the initializer disables connection logging for the borrower too.
+For example, calling `c.reset_log_handler()` during checkout initialization disables connection logging for the borrower, including during `pool->execute()`.
 Keep any references captured by installed callbacks valid through the checkout, which can outlive the pool.
-The pool clears notice and notification handlers and their saved exceptions before handing the connection to the borrower.
 
 [`add_connection()`](#application-managed-creation) places the new connection in the idle pool. The first borrower gets fresh checkout defaults and keeps PostgreSQL session state such as prepared statements.
 
 The callback can execute SQL, use transactions and prepare statements. It runs synchronously outside the pool mutex and may run concurrently for different connections.
 Capture configuration by value or ensure it remains valid and safe to read throughout the pool's lifetime.
 
-Finish all operations and release transactions and other owners before returning. Follow the [callback ownership rules](#callback-ownership) and do not borrow recursively from the same pool.
+Finish all operations and release transactions and other owners before returning. Follow the [callback ownership rules](#callback-lifetimes-and-ownership) and do not borrow recursively from the same pool.
 Leave [libpq's nonblocking mode](Session.md#underlying-connection-pointer) enabled. The pool checks [validity](#reuse-checks) after initialization.
 If the initializer leaves the connection in blocking mode, the pool discards it and raises `tao::pq::error` before calling the custom validator.
 The same rejection applies to an unsupported client encoding, an open transaction, an active pipeline, a retained shared owner or a call to `discard_on_return()` during initialization.
@@ -516,7 +528,7 @@ The example limits reuse. A borrower can hold a connection past the cutoff. Idle
 Call `erase_invalid()` periodically if idle connections should close sooner. Allow enough time for outstanding operations when choosing a cutoff for a firewall deadline.
 
 Keep the callback fast, nonblocking and thread-safe. It can run concurrently on different connections and always runs outside the pool mutex.
-Inspect only local state. Follow the [callback ownership rules](#callback-ownership). Do not execute SQL or recursively borrow from or clean up the same pool.
+Inspect only local state. Follow the [callback ownership rules](#callback-lifetimes-and-ownership). Do not execute SQL or recursively borrow from or clean up the same pool.
 Make sure any captured references remain valid for the lifetime of the pool.
 For new connections, validation follows initialization. For idle connections, validation precedes application of checkout defaults. On return it runs after the pool clears the borrower's timeout, deadline and callbacks.
 
@@ -671,7 +683,7 @@ Pending additions count once in `creating` and do not appear in `idle` until rea
 A concurrent return or cleanup cannot use a reserved idle slot and can therefore discard a connection while an addition is pending.
 
 Creation and initialization exceptions propagate to the caller. A failed validation raises `tao::pq::error`.
-Failure releases both reservations. The pool clears the operation timeout and [client callbacks](#callback-ownership) before storing the new connection, as it does on return.
+Failure releases both reservations. The pool clears the operation timeout and [client callbacks](#checkout-settings) before storing the new connection, as it does on return.
 [Prepared statements](#initializing-new-connections) and other session state survive.
 
 Keep ordinary requests on `try_borrow()` if the application must control all connection creation.
@@ -863,9 +875,7 @@ void reset_timeout() noexcept;
 ```
 
 Use `pool->set_timeout(duration)` with `std::chrono::milliseconds` to limit [synchronous waits](Connection.md#timeouts) on future checkouts.
-Call `reset_timeout()` to remove the limit. Both return `void`.
-`timeout() const` returns a copy as `std::optional<std::chrono::milliseconds>`, initially `std::nullopt`.
-All three operations are `noexcept`.
+The default is no limit (`std::nullopt`). Call `reset_timeout()` to restore it.
 
 The operation timeout does not limit connection establishment. For a budget that includes setup, use [checkout with a deadline](#checkout-with-a-deadline).
 
@@ -880,7 +890,7 @@ Use `set_poll_callback()` to choose the [polling function](Callbacks.md#customiz
    -> const std::function< poll::callback >&;
 ```
 
-The pool stores the supplied function by value. These operations are non-throwing, though constructing or copying the argument can throw before the setter runs.
+The pool stores the supplied function by value. Constructing or copying the argument can throw before the setter runs.
 
 ```c++
 void set_poll_callback(
@@ -889,31 +899,18 @@ void reset_poll_callback() noexcept;
 ```
 
 Calling `reset_poll_callback()` or passing `{}`, `nullptr` or an empty `std::function` to `set_poll_callback()` restores the built-in poller for future checkouts.
-Each checkout copies the pool callback once at startup, including when reusing an idle connection.
 Synchronous reset, initialization and the borrower use the same callable, including its mutable state, until the connection callback is replaced or reset.
-Changing the pool default leaves existing checkouts and pending nonblocking checkout attempts unchanged.
 
 Resetting the callback [on a borrowed connection](Callbacks.md#customizable-poll-callback) selects the built-in poller for that checkout, even if the pool has a custom default.
-Returning the connection releases its callback. The next checkout applies the pool's current default.
 
-### Callback Ownership
+### Callback lifetimes and ownership
 
 The pool follows the same [callback getter ownership rules](Callbacks.md#callback-getter-ownership) as a connection.
 A reference from `poll_callback()` observes changes to the pool default. A snapshot from `log_handler()` keeps the selected logger alive.
 Follow the [thread safety rules](#thread-safety) when changing pool defaults.
 
-The pool restores the default [error verbosity and context visibility](Session.md#error-verbosity-and-context) after initialization and when a borrower returns a connection.
-Native [protocol tracing](Session.md#native-protocol-tracing) is outside this cleanup. Disable it before releasing a borrowed connection.
-
-The pool clears the [connection deadline](Connection.md#timeouts) on return under both session reset policies.
-Each borrower starts with the deadline supplied at checkout, or none by default. Deadlines set by the initializer do not carry over.
-To include checkout in [one request deadline](Timeouts.md#one-deadline-for-a-request), pass it to [`connection(deadline)`](#checkout-with-a-deadline) or drive a [nonblocking checkout](#nonblocking-checkout).
-
-You can override the [checkout settings](#checkout-settings) on a borrowed connection. A transaction that holds the connection keeps its callbacks active. On return, the connection clears its operation timeout and releases its log handler, polling callback and all notice and notification handlers. It also clears their saved exceptions. Install application handlers each time you borrow a connection.
-Use the active connection logger's `log->connection.notice` callback for [server notices and warnings](Notifications.md#server-notices-and-warnings), including during `pool->execute()`. Retrieve any saved notice exception before returning a borrowed connection.
-Keep the checkout alive [throughout notification delivery](Callbacks.md#lifetime-during-calls). Exceptions from explicit delivery propagate to the caller.
-The next borrower inherits neither the handlers nor any saved exception, even when reusing the same PostgreSQL session.
-The session's [`LISTEN` subscriptions](#session-state) can still be active.
+A transaction that holds the connection keeps its callbacks active. Keep the checkout alive [throughout notification delivery](Callbacks.md#lifetime-during-calls).
+Exceptions from explicit delivery propagate to the caller.
 
 A [notification handler snapshot](Notifications.md#handling-messages) retained by the borrower keeps the callable and its captures alive without registering it on the next checkout.
 
@@ -937,13 +934,15 @@ void set_log_handler(
 void reset_log_handler() noexcept;
 ```
 
-Logging is disabled by default. Call `pool->set_log_handler(log)` with a configured `std::shared_ptr<const tao::pq::log>` to enable it. The pool retains the handler until you replace it, call `pool->reset_log_handler()`, or destroy the pool. `log_handler() const` returns a copy of the shared pointer. The setter and reset function return `void`. All three operations are `noexcept`.
+Logging is disabled by default. Call `pool->set_log_handler(log)` to enable it.
+The pool retains the handler until you replace it, call `pool->reset_log_handler()` or destroy the pool.
+See [checkout settings](#checkout-settings) for when borrowers receive the new logger.
 
 The same [logging exception policy](Logging.md#logging) applies to pool-wide and connection-specific handlers.
-Changes apply to subsequent borrows. Connections already in use keep their current handler.
+Use the active connection logger's `log->connection.notice` callback for [server notices and warnings](Notifications.md#server-notices-and-warnings), including during `pool->execute()`.
 
 To customize logging for one borrow, change the [connection logger](Logging.md#logging) only between calls on that connection.
-Use `connection->set_log_handler()` to install a separate handler or `connection->reset_log_handler()` to disable logging. The initializer can also [override the connection logger](#initializing-new-connections) for the current checkout. Never modify it through a retained mutable alias.
+Use `connection->set_log_handler()` to install a separate handler or `connection->reset_log_handler()` to disable logging. Never modify it through a retained mutable alias.
 
 The pool owns its logger, so capturing `pool` by value in one of its callbacks creates an [ownership cycle](Logging.md#avoiding-ownership-cycles). Pool lifecycle callbacks already receive the pool by reference. For a connection callback that also needs the pool, capture a `std::weak_ptr` by value. A borrowed connection can outlive the pool, so check the result of `lock()` before using it.
 

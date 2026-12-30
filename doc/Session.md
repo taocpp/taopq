@@ -306,7 +306,7 @@ Existing exceptions and notices keep their messages. An invalid enum value throw
 `error_verbosity()` and `error_context_visibility()` report the settings tracked by taoPQ, including after the connection closes.
 Calling native libpq setters directly bypasses this tracking.
 Use `reset_error_verbosity()` and `reset_error_context_visibility()` to restore the defaults independently.
-The [connection pool](Connection-Pool.md#callback-ownership) restores both defaults before the first checkout and on return.
+The [connection pool](Connection-Pool.md#checkout-settings) restores both defaults before the first checkout and on return.
 
 ---
 

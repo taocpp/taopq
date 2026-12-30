@@ -26,7 +26,7 @@ The guard remains active if a callback on a second connection calls back into th
 Direct calls through [the native pointer](Session.md#underlying-connection-pointer) bypass these checks.
 
 Pool initialization can run SQL on the new connection. You can also replace the [pool logger](Connection-Pool.md#pool-wide-logging) from a callback.
-See [pool callback ownership](Connection-Pool.md#callback-ownership).
+See [pool callback ownership](Connection-Pool.md#callback-lifetimes-and-ownership).
 
 ## Lifetime during calls
 
@@ -81,7 +81,7 @@ Invoking a notice or notification snapshot updates the same callable state as de
 
 Keep the connection or pool alive while using a polling reference. For a pooled connection, keep the checkout alive.
 Replacement or reset can invalidate pointers obtained from `std::function::target<T>()`. Obtain a fresh pointer before inspecting the new target.
-See [pool callback ownership](Connection-Pool.md#callback-ownership) for checkout and return.
+See [checkout settings](Connection-Pool.md#checkout-settings) for what the pool restores on return.
 
 ## Customizable `poll()`-callback
 

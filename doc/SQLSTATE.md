@@ -2,12 +2,11 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
-Find a five-character SQLSTATE or a C++ exception name. Names below are in `tao::pq`.
-The [SQL error contract](Error-Handling.md#sql-errors) explains when taoPQ has a usable code. A successful PostgreSQL response does not trigger a SQL exception.
+Look up a five-character SQLSTATE or a C++ exception name. Names below are in `tao::pq`.
 
-The first two characters select a class derived from `sql_error`. An unlisted code in a known class selects that class.
-An unknown class selects `sql_error`. The original code remains in `sqlstate`. Catch a specific condition before its class.
-For example, `unique_violation` (`23505`) derives from `integrity_constraint_violation`, which catches other class `23` errors too.
+For example, [`23505`](#conditions-23-to-2f) maps to `unique_violation`, which derives from `integrity_constraint_violation` (class `23`).
+
+See [SQLSTATE mapping and catch order](Error-Handling.md#class-of-error) for unlisted codes and [SQL errors](Error-Handling.md#sql-errors) for when taoPQ throws a SQL exception.
 
 [Find a class](#classes) · [Look up a condition](#conditions) · [Read diagnostics](Error-Handling.md#structured-diagnostics) · [Recover](Error-Handling.md#recovery)
 

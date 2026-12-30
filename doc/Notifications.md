@@ -424,7 +424,7 @@ The saved exception belongs to the connection. It survives later commands, SQL e
 For example, if a handler throws while you read pipeline results, continue processing results and sync markers as usual. A later SQL error still reaches the caller separately.
 After you take the saved exception, the next automatic handler failure can be saved again.
 
-For pooled connections, retrieve the exception before returning the connection to the pool. [Returning it](Connection-Pool.md#callback-ownership) clears any pending failure.
+For pooled connections, retrieve the exception before returning the connection to the pool. [Returning it](Connection-Pool.md#checkout-settings) clears any pending failure.
 
 ```c++
 void dispatch_notifications();
