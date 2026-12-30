@@ -99,7 +99,7 @@ namespace tao::pq
             return input;
          }
          else {
-            return result_parser::convert< T >( input.c_str() );
+            return result_parser::convert< T >( { input.c_str() } );
          }
       }
 

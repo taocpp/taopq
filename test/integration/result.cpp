@@ -26,6 +26,7 @@
 #include <vector>
 
 #include <libpq-events.h>
+#include <libpq-fe.h>
 
 #include <tao/pq.hpp>
 
@@ -447,6 +448,29 @@ namespace
       check_exception< std::out_of_range >( [ & ] { return row.slice( 0, 1 )[ 1 ].view(); } );
    }
 
+   void check_text_lengths( tao::pq::connection& connection )
+   {
+      // PostgreSQL text cannot contain a zero byte. Give libpq a synthetic
+      // value so a C-string scan and the stored length yield different results.
+      auto rows = connection.execute( "SELECT 'prefix', 'value', NULL::text, ''" );
+      char text[] = "a\0bc";
+      const std::string_view expected( text, sizeof( text ) - 1 );
+      TEST_ASSERT( PQsetvalue( rows.underlying_raw_ptr(), 0, 1, text, sizeof( text ) - 1 ) == 1 );
+
+      const auto slice = rows[ 0 ].slice( 1, 3 );
+      const auto field = slice[ 0 ];
+      TEST_ASSERT( field.view() == expected );
+      TEST_ASSERT( field.as< std::string_view >() == expected );
+      TEST_ASSERT( field.as< std::string_view >().data() == field.get() );
+      TEST_ASSERT( slice.get< std::string >( 0 ) == expected );
+      TEST_ASSERT( field.optional< std::string >() == expected );
+      using wrapped = std::tuple< std::string_view >;
+      TEST_ASSERT( std::get< 0 >( slice.optional< wrapped >( 0 ).value() ) == expected );
+      TEST_ASSERT( slice.get< example::explicit_move< std::string_view > >( 0 ).value == expected );
+      TEST_ASSERT( !slice.optional< std::string_view >( 1 ) );
+      TEST_ASSERT( slice.optional< std::string_view >( 2 ).value().empty() );
+   }
+
    void check_native_ownership()
    {
       struct events
@@ -562,6 +586,7 @@ namespace
       check_stream_assertions( *connection );
       check_metadata( *connection );
       check_field_views( *connection );
+      check_text_lengths( *connection );
       check_assignment( *connection );
 
       TEST_THROWS( connection->execute( "SELECT NULL" ).is_null( 0, 1 ) );

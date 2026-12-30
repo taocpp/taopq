@@ -638,7 +638,8 @@ A field also exposes [column metadata](#column-metadata) and the raw text return
 `size()` counts bytes excluding the terminating NUL. For `bytea` it measures the returned text representation before decoding.
 Both SQL NULL and empty text have size zero. Use `is_null()` to distinguish them. For SQL NULL, `view()` and `get()` throw `tao::pq::conversion_error`.
 
-`view()` uses the length supplied by libpq and borrows the same storage as `get()`. Keep the [result alive](#borrowing-and-temporaries) while using either value. The row and field objects can be temporary.
+`view()` and `as<std::string_view>()` both use the length supplied by libpq and borrow the same storage as `get()`.
+Keep the [result alive](#borrowing-and-temporaries) while using any of these values. The row and field objects can be temporary.
 
 ```c++
 const auto rows = connection->execute( "SELECT $1", "Ada" );

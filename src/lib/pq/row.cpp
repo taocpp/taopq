@@ -9,6 +9,7 @@
 #include <format>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 #include <libpq-fe.h>
 
@@ -16,6 +17,7 @@
 #include <tao/pq/internal/conversion.hpp>
 #include <tao/pq/oid.hpp>
 #include <tao/pq/result.hpp>
+#include <tao/pq/result_traits.hpp>
 
 namespace tao::pq
 {
@@ -93,6 +95,14 @@ namespace tao::pq
       ensure_column( column );
       assert( m_result );
       return PQgetisnull( m_result->m_pgresult.get(), static_cast< int >( m_row ), static_cast< int >( m_offset + column ) ) != 0;
+   }
+
+   auto internal::result_input::view() const noexcept -> std::string_view
+   {
+      if( source ) {
+         return { data, source->field_size_unchecked( column ) };
+      }
+      return data;
    }
 
    auto row::field_size_unchecked( const std::size_t column ) const noexcept -> std::size_t

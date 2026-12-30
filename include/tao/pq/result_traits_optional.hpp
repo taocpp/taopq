@@ -68,10 +68,10 @@ struct tao::pq::result_traits< std::optional< T > >
 private:
    friend struct internal::result_parser;
 
-   [[nodiscard]] static auto parse( const char* value ) -> std::optional< T >
+   [[nodiscard]] static auto parse( const internal::result_input input ) -> std::optional< T >
       requires result_type_direct< T >
    {
-      return std::optional< T >( std::in_place, internal::result_parser::convert< T >( value ) );
+      return std::optional< T >( std::in_place, internal::result_parser::convert< T >( input ) );
    }
 };
 

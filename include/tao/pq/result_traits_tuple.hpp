@@ -40,9 +40,9 @@ public:
 private:
    friend struct internal::result_parser;
 
-   [[nodiscard]] static auto parse( const char* value ) -> std::tuple< T >
+   [[nodiscard]] static auto parse( const internal::result_input input ) -> std::tuple< T >
    {
-      return std::tuple< T >( internal::result_parser::convert< DT >( value ) );
+      return std::tuple< T >( internal::result_parser::convert< DT >( input ) );
    }
 };
 

@@ -154,7 +154,11 @@ Use [`internal::check_column()` and `internal::check_slice()`](../include/tao/pq
 Check the offset before subtracting it from the available width to avoid unsigned overflow. Keep the zero-width slice check first.
 
 [`internal::convert_field<T>()`](../include/tao/pq/result_traits.hpp) reads nullable text for traits with `null()`. Otherwise it calls the source's `get()` to preserve the source-specific NULL diagnostic.
-For non-null text, use [`internal::result_parser::convert<T>()`](#result-conversion-diagnostics). It passes a named `const char*` variable to custom `result_traits<T>::from()` overloads.
+For non-null text, pass an `internal::result_input` to [`internal::result_parser::convert<T>()`](#result-conversion-diagnostics).
+Forward the whole input through built-in wrappers. It borrows the row and its slice-relative column only during conversion, so text conversions can obtain the field length without making every parser look it up.
+COPY fields, decoded array elements and standalone `from()` calls have no query row and use null-terminated text.
+
+Pass `input.data` as a `const char*` lvalue to custom `result_traits<T>::from()` overloads.
 The `result_type_direct` concept checks a pointer lvalue. Passing `get()` or `c_str()` directly to a custom `from()` can select a different overload.
 For direct conversions, require a callable `null()` to return exactly `T` so fields, array elements and wrappers receive the same type.
 Check for a direct `from()` independently of `null()` so an invalid return type cannot silently select a row overload.

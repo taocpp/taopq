@@ -262,6 +262,10 @@ If you need to retain the original subscripts, select `array_lower(column, dimen
 A conversion is *self-contained* if its return value remains valid after the input storage is released.
 For example, `std::string` copies the text, while `std::string_view` and `const char*` borrow it.
 
+For query results, the built-in conversions to `std::string_view` and `std::string` use the field length supplied by libpq, including inside `std::optional`.
+Creating the view takes constant time. Copying the string takes time proportional to its length.
+For [COPY fields](Bulk-Transfer.md#sql-null-and-field-text), both conversions scan for the terminating NUL.
+
 > [!WARNING]
 > Keep the query result alive and [unchanged](Result.md#copying-moving-and-assigning-results) for as long as you use any borrowed values, including those inside a container.
 > Custom conversion code must also leave the result in place while reading it, even if it has a mutable reference to the same object.

@@ -59,6 +59,7 @@ for compiler limits and the 257-column cases.
 |---|---|
 | Numeric errors, array positions and truncated previews | [`result_traits`](../test/unit/result_traits.cpp) (unit) |
 | Field positions, source locations and diagnostic lifetime | [`result`](../test/integration/result.cpp) |
+| Stored text lengths through slices and nested conversions | [`result`](../test/integration/result.cpp) |
 | Width overflow and competing row overloads | [`result_type`](../test/unit/result_type.cpp) (unit), [`aggregate`](../test/integration/aggregate.cpp) |
 | Subnormal rounding, locale and PostgreSQL round trips | [`floating_point`](../test/unit/floating_point.cpp) (unit), [`floating_point_parameters`](../test/integration/floating_point_parameters.cpp) |
 | Allocation-free integer conversion with long column names | [`pool_allocation`](../test/integration/pool_allocation.cpp) |

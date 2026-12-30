@@ -49,8 +49,21 @@ namespace tao::pq
       requires requires { result_traits< T >::self_contained; }
    inline constexpr bool result_traits_self_contained< T > = result_traits< T >::self_contained;
 
+   class row;
+
    namespace internal
    {
+      // Borrow the query row through nested conversions so only string and
+      // string_view need to look up the field length. COPY has no such row.
+      struct result_input
+      {
+         const char* data;
+         const row* source = nullptr;
+         std::size_t column = 0;
+
+         [[nodiscard]] auto view() const noexcept -> std::string_view;
+      };
+
       template< typename T >
       struct builtin_result;
 
@@ -63,14 +76,22 @@ namespace tao::pq
       {
          // Only built-in parsers defer reporting failures until the field is known.
          template< typename T >
-         [[nodiscard]] static constexpr auto convert( const char* value ) -> T
+         [[nodiscard]] static constexpr auto convert( result_input input ) -> T
          {
-            if constexpr( uses_builtin_result< T > ) {
-               return result_traits< T >::parse( value );
+            if constexpr( std::same_as< T, std::string_view > || std::same_as< T, std::string > ) {
+               return T( input.view() );
+            }
+            else if constexpr( uses_builtin_result< T > ) {
+               if constexpr( requires { result_traits< T >::parse( input ); } ) {
+                  return result_traits< T >::parse( input );
+               }
+               else {
+                  return result_traits< T >::parse( input.data );
+               }
             }
             else {
                // Pass a pointer lvalue so overload resolution matches result_type_direct.
-               return result_traits< T >::from( value );
+               return result_traits< T >::from( input.data );
             }
          }
       };
@@ -84,7 +105,7 @@ namespace tao::pq
          [[nodiscard]] static constexpr auto from( const char* value ) -> T
          {
             try {
-               return result_parser::convert< T >( value );
+               return result_parser::convert< T >( { value } );
             }
             catch( conversion_failure& e ) {
                e.raise();
@@ -128,7 +149,6 @@ namespace tao::pq
    template< typename T >
    concept result_type_direct = internal::valid_result_metadata< T > && internal::has_direct_from< T > && internal::valid_result_null< T >;
 
-   class row;
    class table_row;
 
    // An invalid null() must not redirect a direct conversion to the row overload.
@@ -293,14 +313,21 @@ namespace tao::pq
       [[nodiscard]] auto convert_field( const Row source, const std::size_t column ) -> T
       {
          try {
+            const char* value;
             if constexpr( requires { result_traits< T >::null(); } ) {
-               if( const auto* value = source.get_nullable( column ) ) {
-                  return result_parser::convert< T >( value );
+               value = source.get_nullable( column );
+               if( !value ) {
+                  return result_traits< T >::null();
                }
-               return result_traits< T >::null();
             }
             else {
-               return result_parser::convert< T >( source.get( column ) );
+               value = source.get( column );
+            }
+            if constexpr( std::same_as< Row, row > ) {
+               return result_parser::convert< T >( { value, &source, column } );
+            }
+            else {
+               return result_parser::convert< T >( { value } );
             }
          }
          catch( conversion_failure& e ) {
@@ -457,10 +484,10 @@ namespace tao::pq
 
          friend struct result_parser;
 
-         [[nodiscard]] static auto parse( const char* value ) -> R
+         [[nodiscard]] static auto parse( const result_input input ) -> R
             requires direct
          {
-            return T::from_taopq( result_parser::convert< std::decay_t< As > >( value )... );
+            return T::from_taopq( result_parser::convert< std::decay_t< As > >( input )... );
          }
 
       public:

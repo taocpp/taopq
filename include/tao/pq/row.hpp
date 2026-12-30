@@ -33,6 +33,7 @@ namespace tao::pq
    {
    private:
       friend class field;
+      friend struct internal::result_input;
       friend class result;
 
       template< result_type_direct T, internal::result_row Row >
