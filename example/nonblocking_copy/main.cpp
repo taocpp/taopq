@@ -3,8 +3,8 @@
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
 #include "../attempt.hpp"
-#include "read_batch.hpp"
 
+#include <cstddef>
 #include <cstdlib>
 #include <exception>
 #include <iostream>
@@ -18,6 +18,8 @@
 
 namespace
 {
+   constexpr int row_count = 100'000;
+
    void create_table( tao::pq::transaction& tr, const pg_usec_time_t deadline )
    {
       check_deadline( deadline );
@@ -39,14 +41,10 @@ namespace
       check_deadline( deadline );
       auto writer = tao::pq::table_writer::start( tr, "COPY samples (id, label) FROM STDIN" );
       complete( writer, deadline );
-      // Produce one small row at a time. For insert_raw(), use bounded input
-      // buffers too. Each call copies the entire buffer before it returns.
-      for( int i = 1; i <= 100000; ++i ) {
+      for( int i = 1; i <= row_count; ++i ) {
          check_deadline( deadline );
          writer.insert( i, "sample " + std::to_string( i ) );
-         // Resume the same insertion on backpressure. Never submit the row twice.
-         // Pause the producer until this insertion completes. In a shared loop,
-         // also yield between batches even if every poll succeeds immediately.
+         // Finish this insertion before submitting the next row.
          complete( writer, deadline );
       }
       while( true ) {
@@ -65,17 +63,19 @@ namespace
       complete( reader, deadline );
       std::size_t count = 0;
       while( true ) {
-         switch( read_batch( reader, count, deadline ) ) {
-            case tao::pq::copy_read_status::pending:
-               // Only a pending step needs a fresh readiness check.
-               wait_for_socket( reader.interest(), deadline );
-               break;
-            case tao::pq::copy_read_status::row:
-               // Batch complete. A shared event loop would post the next batch
-               // here. This single-transfer example can resume immediately.
-               break;
-            case tao::pq::copy_read_status::done:
-               return count;
+         check_deadline( deadline );
+         const auto status = reader.try_get_row();
+         if( status == tao::pq::copy_read_status::pending ) {
+            wait_for_socket( reader.interest(), deadline );
+            continue;
+         }
+         if( status == tao::pq::copy_read_status::done ) {
+            return count;
+         }
+         const auto [ id, label ] = reader.row().pair< std::size_t, std::string >();
+         ++count;
+         if( ( id != count ) || ( label != ( "sample " + std::to_string( id ) ) ) ) {
+            throw std::runtime_error( "unexpected sample" );
          }
       }
    }
@@ -95,7 +95,7 @@ auto main() -> int
       const auto written = write_rows( tr, deadline );
       const auto read = read_rows( tr, deadline );
       std::cout << written << " rows written, " << read << " rows read\n";
-      return ( written == 100000 ) && ( written == read ) ? EXIT_SUCCESS : EXIT_FAILURE;
+      return ( written == row_count ) && ( written == read ) ? EXIT_SUCCESS : EXIT_FAILURE;
    }
    catch( const std::exception& e ) {
       std::cerr << e.what() << '\n';

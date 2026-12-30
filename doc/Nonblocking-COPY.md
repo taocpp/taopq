@@ -74,7 +74,7 @@ template< statement_type S, typename... As >
 
 `poll()` returns `false` while pending and `true` when startup or the previous insertion is complete.
 
-The [runnable example](../example/nonblocking_copy/main.cpp) checks its [absolute deadline](Event-Loop.md#notifications-and-deadlines) before each insertion, each attempt to finish writing and each [batch of up to 64 rows](../example/nonblocking_copy/read_batch.hpp), even when all data is buffered.
+The [runnable example](../example/nonblocking_copy/main.cpp) checks its [absolute deadline](Event-Loop.md#notifications-and-deadlines) before each insertion, each attempt to finish writing and each call to `try_get_row()`, even when all data is buffered.
 
 > [!WARNING]
 > On expiry, destroying an unfinished transfer closes the connection without a cleanup grace period. In a direct transaction, losing the connection after sending the COPY end marker but before receiving confirmation can leave the write outcome unknown. Check the database before retrying.
@@ -171,13 +171,13 @@ Draining raises `query_canceled` if cancellation takes effect and can succeed if
 
 ### Reading in batches
 
-To share the event loop with other work, limit how many rows a callback processes. The [runnable example](../example/nonblocking_copy/main.cpp) reads up to 64 rows per batch.
+To share the event loop with other work, limit how many rows a callback processes. The [multiplexed example](../example/multiplexed/main.cpp) reads up to 128 COPY rows per turn so a query on another connection can also make progress.
 In this pseudocode, the application retains the reader across callbacks and schedules the same callback again on readiness or after yielding.
 Arm a timer as well so the deadline can expire while the socket is quiet. On expiry, remove pending callbacks before [abandoning the reader](#copy-ownership-and-recovery).
 
 ```pseudocode
 read_batch():
-    repeat up to 64 times:
+    repeat up to 128 times:
         check_deadline(deadline)
         status = reader.try_get_row()
         if status == pending:

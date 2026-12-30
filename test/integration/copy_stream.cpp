@@ -2,7 +2,7 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
-#include "../../example/nonblocking_copy/read_batch.hpp"
+#include "../../example/attempt.hpp"
 #include "utils/attempt.hpp"
 #include "utils/expect.hpp"
 #include "utils/getenv.hpp"
@@ -140,10 +140,10 @@ namespace
       }
    }
 
-   auto next( nonblocking_table_reader& reader ) -> bool
+   auto next( nonblocking_table_reader& reader, const pg_usec_time_t deadline = PQgetCurrentTimeUSec() + 10'000'000 ) -> bool
    {
-      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
       while( true ) {
+         check_deadline( deadline );
          const auto status = reader.try_get_row();
          if( status != copy_read_status::pending ) {
             return status == copy_read_status::row;
@@ -382,24 +382,17 @@ namespace
       TEST_ASSERT( ( commit( zero ) == 0 ) && c.is_idle() );
    }
 
-   void check_batch_deadline( connection& c )
+   void check_read_deadline( connection& c )
    {
       forbid_wait( c );
-      auto reader = table_reader::start( c.direct(), "COPY (SELECT i, 'sample ' || i FROM generate_series(1, 128) i) TO STDOUT" );
+      auto reader = table_reader::start( c.direct(), "COPY (SELECT generate_series(1, 2)) TO STDOUT" );
       const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
       complete( reader, deadline );
-      std::size_t count = 0;
-      while( count < 64 ) {
-         const auto status = read_batch( reader, count, deadline );
-         TEST_ASSERT( status != copy_read_status::done );
-         if( status == copy_read_status::pending ) {
-            wait_for_socket( reader.interest(), deadline );
-         }
-      }
-      const auto before = count;
-      expect< std::runtime_error >( [ & ] { return read_batch( reader, count, PQgetCurrentTimeUSec() ); } );
-      TEST_ASSERT( count == before );
-      drain( reader );
+      TEST_ASSERT( next( reader, deadline ) && ( reader.row().as< int >() == 1 ) );
+      // Expiry must stop the read even if the next row is already buffered.
+      expect< std::runtime_error >( [ & ] { return next( reader, PQgetCurrentTimeUSec() ); } );
+      TEST_ASSERT( next( reader, deadline ) && ( reader.row().as< int >() == 2 ) );
+      TEST_ASSERT( !next( reader, deadline ) );
    }
 
    void check_bounded_writes( connection& c )
@@ -961,7 +954,7 @@ namespace
       check_null_access( *connection::create( info ) );
       check_expansion( *connection::create( info ) );
       check_roundtrip( *connection::create( info ) );
-      check_batch_deadline( *connection::create( info ) );
+      check_read_deadline( *connection::create( info ) );
       check_bounded_writes( *connection::create( info ) );
       check_binary( *connection::create( info ) );
       check_errors( *connection::create( info ) );
