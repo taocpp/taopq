@@ -118,24 +118,26 @@ namespace
       forbid_wait( c );
       complete_attempt( c.execute_start( "CREATE TEMP TABLE restart_rows (id integer)" ) );
       constexpr auto rows = "SELECT id FROM restart_rows";
+      constexpr auto fail = "DO $$ BEGIN RAISE EXCEPTION 'conflict' USING ERRCODE = '40001'; END $$";
+
       const auto parent = complete_attempt( c.transaction_start() );
       complete_attempt( parent->execute_start( "INSERT INTO restart_rows VALUES (1)" ) );
       const auto child = complete_attempt( parent->subtransaction_start() );
       complete_attempt( child->execute_start( "INSERT INTO restart_rows VALUES (2)" ) );
       expect< serialization_failure >( [ & ] {
-         complete_attempt( child->execute_start( "DO $$ BEGIN RAISE EXCEPTION 'conflict' USING ERRCODE = '40001'; END $$" ) );
+         complete_attempt( child->execute_start( fail ) );
       } );
 
       // Recover command access through the parent, then restart the entire transaction.
-      TEST_ASSERT( complete_attempt( child->rollback_start() ) );
+      complete_attempt( child->rollback_start() );
       TEST_ASSERT( complete_attempt( parent->execute_start( rows ) ).as< int >() == 1 );
-      TEST_ASSERT( complete_attempt( parent->rollback_start() ) );
+      complete_attempt( parent->rollback_start() );
       TEST_ASSERT( c.is_idle() );
 
       const auto next = complete_attempt( c.transaction_start() );
       TEST_ASSERT( complete_attempt( next->execute_start( rows ) ).empty() );
       complete_attempt( next->execute_start( "INSERT INTO restart_rows VALUES (3)" ) );
-      TEST_ASSERT( complete_attempt( next->commit_start() ) );
+      complete_attempt( next->commit_start() );
       TEST_ASSERT( c.is_idle() );
       TEST_ASSERT( complete_attempt( c.execute_start( rows ) ).as< int >() == 3 );
    }

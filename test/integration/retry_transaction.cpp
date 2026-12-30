@@ -206,6 +206,17 @@ namespace
       check_once< std::logic_error >( c, [ & ]( const handle& tr ) { retained = tr; } );
       TEST_ASSERT( !retained->connection() );
 
+      // Keeping an extra owner prevents replay even when the parent is failed.
+      c.execute( "CREATE TEMP TABLE retained_rows (id integer)" );
+      retained.reset();
+      check_once< serialization_failure >( c, [ & ]( const handle& tr ) {
+         retained = tr;
+         tr->execute( "INSERT INTO retained_rows VALUES (1)" );
+         tr->execute( fail );
+      } );
+      TEST_ASSERT( retained && !retained->connection() );
+      TEST_ASSERT( c.execute( "SELECT id FROM retained_rows" ).empty() );
+
       int attempts = 0;
       expect< deadlock_detected >( [ & ] {
          c.retry_transaction(
@@ -233,13 +244,18 @@ namespace
       c.execute( "CREATE TEMP TABLE retry_rows (id integer)" );
       constexpr auto rows = "SELECT id FROM retry_rows ORDER BY id";
 
+      const auto start_child = []( const handle& tr ) {
+         tr->execute( "INSERT INTO retry_rows VALUES (1)" );
+         const auto child = tr->subtransaction();
+         child->execute( "INSERT INTO retry_rows VALUES (2)" );
+         return child;
+      };
+
       // Both paths restore a healthy parent before the error reaches the helper.
       // The escaping exception still rolls back the parent's earlier insert.
       for( const bool explicit_rollback : { false, true } ) {
-         check_once< serialization_failure >( c, [ explicit_rollback ]( const handle& tr ) {
-            tr->execute( "INSERT INTO retry_rows VALUES (1)" );
-            const auto child = tr->subtransaction();
-            child->execute( "INSERT INTO retry_rows VALUES (2)" );
+         check_once< serialization_failure >( c, [ &start_child, explicit_rollback ]( const handle& tr ) {
+            const auto child = start_child( tr );
             try {
                child->execute( fail );
             }
@@ -253,88 +269,75 @@ namespace
          TEST_ASSERT( c.execute( rows ).empty() );
       }
 
-      int attempts = 0;
-      c.retry_transaction(
-         [ & ]( const handle& tr ) {
-            ++attempts;
-            tr->execute( "INSERT INTO retry_rows VALUES (1)" );
-            const auto child = tr->subtransaction();
-            child->execute( "INSERT INTO retry_rows VALUES (2)" );
-            expect< serialization_failure >( [ & ] { child->execute( fail ); } );
-            child->rollback();
-            tr->execute( "INSERT INTO retry_rows VALUES (3)" );
-         },
-         { .on_retry = []( auto, const auto& ) { TEST_FAILED; } } );
-      check_count( "attempts", attempts, 1 );
-      TEST_ASSERT( c.is_idle() );
-      TEST_ASSERT( c.execute( rows ).vector< int >() == std::vector< int >{ 1, 3 } );
+      {
+         int attempts = 0;
+         c.retry_transaction(
+            [ & ]( const handle& tr ) {
+               ++attempts;
+               const auto child = start_child( tr );
+               expect< serialization_failure >( [ & ] { child->execute( fail ); } );
+               child->rollback();
+               tr->execute( "INSERT INTO retry_rows VALUES (3)" );
+            },
+            { .on_retry = []( auto, const auto& ) { TEST_FAILED; } } );
+         check_count( "attempts", attempts, 1 );
+         TEST_ASSERT( c.is_idle() );
+         TEST_ASSERT( c.execute( rows ).vector< int >() == std::vector< int >{ 1, 3 } );
+      }
 
       // A new error on the parent after recovery can still cause replay.
       c.execute( "TRUNCATE retry_rows" );
-      attempts = 0;
+      {
+         int attempts = 0;
+         int retries = 0;
+         c.retry_transaction(
+            [ & ]( const handle& tr ) {
+               ++attempts;
+               tr->execute( "INSERT INTO retry_rows VALUES ($1)", attempts );
+               if( attempts == 1 ) {
+                  const auto child = tr->subtransaction();
+                  expect< serialization_failure >( [ & ] { child->execute( fail ); } );
+                  child->rollback();
+                  tr->execute( fail );
+               }
+            },
+            { .on_retry = [ & ]( auto, const auto& ) { ++retries; } } );
+         check_count( "attempts", attempts, 2 );
+         check_count( "retries", retries, 1 );
+         TEST_ASSERT( c.execute( rows ).as< int >() == 2 );
+      }
+   }
+
+   void check_exception_propagation( connection& c )
+   {
+      // The same server error leaves the parent failed in both cases.
+      int attempts = 0;
       int retries = 0;
       c.retry_transaction(
          [ & ]( const handle& tr ) {
-            tr->execute( "INSERT INTO retry_rows VALUES ($1)", ++attempts );
-            if( attempts == 1 ) {
-               const auto child = tr->subtransaction();
-               expect< serialization_failure >( [ & ] { child->execute( fail ); } );
-               child->rollback();
-               tr->execute( fail );
+            if( ++attempts == 1 ) {
+               try {
+                  tr->execute( fail );
+               }
+               catch( const serialization_failure& ) {
+                  throw;
+               }
             }
          },
          { .on_retry = [ & ]( auto, const auto& ) { ++retries; } } );
       check_count( "attempts", attempts, 2 );
       check_count( "retries", retries, 1 );
-      TEST_ASSERT( c.execute( rows ).as< int >() == 2 );
-   }
 
-   void check_escaped_failure( connection& c )
-   {
-      // The same server error leaves the parent failed in both cases.
-      int attempts = 0;
-      int retries = 0;
-      const auto work = [ & ]( const handle& tr, const bool translate ) {
-         if( ++attempts == 1 ) {
-            try {
-               tr->execute( fail );
-            }
-            catch( const serialization_failure& ) {
-               if( translate ) {
-                  throw std::runtime_error( "translated conflict" );
-               }
-               throw;
-            }
+      struct translated_conflict
+      {};
+      check_once< translated_conflict >( c, []( const handle& tr ) {
+         try {
+            tr->execute( fail );
          }
-      };
-      c.retry_transaction( [ & ]( const handle& tr ) { work( tr, false ); },
-                           { .on_retry = [ & ]( auto, const auto& ) { ++retries; } } );
-      check_count( "attempts", attempts, 2 );
-      check_count( "retries", retries, 1 );
-
-      attempts = retries = 0;
-      try {
-         c.retry_transaction( [ & ]( const handle& tr ) { work( tr, true ); },
-                              { .on_retry = [ & ]( auto, const auto& ) { ++retries; } } );
-         TEST_FAILED;
-      }
-      catch( const std::runtime_error& e ) {
-         TEST_ASSERT( std::string_view( e.what() ) == "translated conflict" );
-      }
-      check_count( "attempts", attempts, 1 );
-      check_count( "retries", retries, 0 );
-      TEST_ASSERT( c.is_idle() );
-
-      // Keeping an extra owner prevents replay even when the parent is failed.
-      c.execute( "CREATE TEMP TABLE retained_rows (id integer)" );
-      handle retained;
-      check_once< serialization_failure >( c, [ & ]( const handle& tr ) {
-         retained = tr;
-         tr->execute( "INSERT INTO retained_rows VALUES (1)" );
-         tr->execute( fail );
+         catch( const serialization_failure& ) {
+            throw translated_conflict{};
+         }
       } );
-      TEST_ASSERT( retained && !retained->connection() );
-      TEST_ASSERT( c.execute( "SELECT id FROM retained_rows" ).empty() );
    }
 
    void check_conflict( connection& c, connection& other )
@@ -473,9 +476,10 @@ namespace
       int retries = 0;
       c->retry_transaction(
          [ & ]( const handle& tr ) {
+            ++attempts;
             // The session keeps the table, but rollback removes the first row.
             TEST_ASSERT( tr->execute( "SELECT id FROM borrowed_rows" ).empty() );
-            tr->execute( "INSERT INTO borrowed_rows VALUES ($1)", ++attempts );
+            tr->execute( "INSERT INTO borrowed_rows VALUES ($1)", attempts );
             if( attempts == 1 ) {
                tr->execute( fail );
             }
@@ -866,7 +870,7 @@ namespace
       check_options( *c );
       check_failures( *c, *other );
       check_savepoint_recovery( *c );
-      check_escaped_failure( *c );
+      check_exception_propagation( *c );
       check_conflict( *c, *other );
       check_shift_example( c );
       check_pool( info );
