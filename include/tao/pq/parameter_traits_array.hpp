@@ -115,21 +115,28 @@ namespace tao::pq
 
    }  // namespace internal
 
-   template< oid Type >
-   class array_parameter final
+   template< internal::array_range R >
+   [[nodiscard]] auto as_array( R&& range );
+
+   namespace internal
    {
-      template< internal::array_range R >
-      friend auto as_array( R&& range );
+      template< oid Type >
+      class array_parameter final
+      {
+         template< array_range R >
+         friend auto pq::as_array( R&& range );
 
-      friend struct parameter_traits< array_parameter >;
-      friend struct internal::explicit_text_parameter< Type >;
+         friend struct pq::parameter_traits< array_parameter >;
+         friend struct explicit_text_parameter< Type >;
 
-      std::string m_text;
+         std::string m_text;
 
-      explicit array_parameter( std::string&& text ) noexcept
-         : m_text( std::move( text ) )
-      {}
-   };
+         explicit array_parameter( std::string&& text ) noexcept
+            : m_text( std::move( text ) )
+         {}
+      };
+
+   }  // namespace internal
 
    template< internal::array_range R >
    [[nodiscard]] auto as_array( R&& range )
@@ -138,14 +145,14 @@ namespace tao::pq
       using element = std::conditional_t< internal::array_parameter_element< reference >, reference, std::ranges::range_value_t< R > >;
       std::string text;
       internal::to_array< element >( text, range );
-      return array_parameter< internal::array_parameter_oid< element > >( std::move( text ) );
+      return internal::array_parameter< internal::array_parameter_oid< element > >( std::move( text ) );
    }
 
    template< oid Type >
-   struct parameter_traits< array_parameter< Type > >
+   struct parameter_traits< internal::array_parameter< Type > >
       : internal::char_pointer_helper
    {
-      explicit parameter_traits( const array_parameter< Type >& value ) noexcept
+      explicit parameter_traits( const internal::array_parameter< Type >& value ) noexcept
          : internal::char_pointer_helper( value.m_text.c_str() )
       {}
 

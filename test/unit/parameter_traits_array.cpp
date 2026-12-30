@@ -103,7 +103,6 @@ inline constexpr bool tao::pq::is_array_parameter< tuple_array > = true;
 namespace
 {
    using namespace tao::pq::test;
-   using tao::pq::array_parameter;
    using tao::pq::as_array;
    using tao::pq::oid;
    using tao::pq::parameter_traits;
@@ -153,12 +152,11 @@ namespace
    void check_array_encoding( R&& input, const std::string_view text, const std::source_location location = std::source_location::current() )
    {
       using container = std::remove_cvref_t< R >;
-      using encoded = array_parameter< Type >;
+      using encoded = decltype( as_array( input ) );
       static_assert( tao::pq::is_array_parameter< container > );
       static_assert( check_scalar_arguments< container >() );
       static_assert( check_text_traits< container, Type, true >() );
       static_assert( !std::is_nothrow_constructible_v< parameter_traits< container >, const container& > );
-      static_assert( std::same_as< decltype( as_array( input ) ), encoded > );
       static_assert( std::copyable< encoded > && !std::constructible_from< encoded, std::string > );
       static_assert( check_scalar_arguments< encoded, false >() );
       static_assert( check_text_traits< encoded, Type, false >() );
@@ -198,8 +196,8 @@ namespace
    void check_types()
    {
       using ids = std::vector< oid >;
-      using encoded_ids = array_parameter< oid::oid_array >;
-      static_assert( std::same_as< decltype( as_array( std::views::empty< oid > ) ), encoded_ids > );
+      using encoded_ids = decltype( as_array( std::views::empty< oid > ) );
+      static_assert( parameter_traits< encoded_ids >::type< 0 >() == oid::oid_array );
       static_assert( parameter_traits< std::array< ids, 2 > >::type< 0 >() == oid::oid_array );
       static_assert( parameter_traits< std::optional< ids > >::type< 0 >() == oid::oid_array );
       static_assert( parameter_traits< std::optional< encoded_ids > >::type< 0 >() == oid::oid_array );

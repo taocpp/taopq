@@ -59,6 +59,7 @@ auto numbers( const tao::pq::row& row )
 For SQL parameters, [choose a `to_taopq()` customization](Parameter-Type-Conversion.md#custom-data-types) or specialize `parameter_traits` for direct control over encoding.
 For values read from PostgreSQL, [provide `from_taopq()` or specialize `result_traits`](Result-Type-Conversion.md#custom-data-types).
 If you cannot modify the type or its namespace, you can specialize `tao::pq::bind<T>` to provide either or both conversions.
+Before specializing traits, check the [reserved scalar conversions](#reserved-scalar-conversions) and the [restriction on `parameter_traits` for encoded arrays](Parameter-Type-Conversion.md#explicit-array-conversion).
 
 Use composition to extend row and field views or wrap [transaction handles](Transaction.md).
 Names in `tao::pq::internal` are implementation details and carry no compatibility guarantees.

@@ -416,18 +416,26 @@ Temporary ranges and [views into the current COPY row](Bulk-Transfer.md#typed-co
 For example, [`tao::pq::as_array( reader.iter< std::string_view >() )`](Bulk-Transfer.md#range-adaptors-and-copy-consumption) captures a single text column before each borrowed view expires.
 The function stores the complete array text without collecting the elements in an intermediate container.
 
-The result is a copyable, movable `tao::pq::array_parameter<Type>` that owns the text and retains no references to the input.
+The return type is unspecified. Use `auto` to store the copyable, movable result.
+It owns the encoded text, retains no references to the input and preserves the [array OID](#array-parameter-types) or `tao::pq::oid::invalid` for server inference.
 Use it in statements and typed COPY inserts. Its traits borrow the text during conversion. A dynamic parameter list copies the encoded text when binding.
 After moving from an array parameter, assign a new value before using it again.
 
-`Type` is the [array OID](#array-parameter-types) or `tao::pq::oid::invalid` for server inference.
+Do not specialize `parameter_traits` for the return type. Direct execution can bypass a replacement and send the text that `as_array()` already encoded.
+To change how individual elements are encoded, [customize the element type](#custom-data-types).
+
 An empty range produces an empty array. A disengaged optional element produces a NULL element.
-To send SQL NULL for the whole array, use a disengaged `std::optional<tao::pq::array_parameter<Type>>`.
+To send SQL NULL for the whole array, use a disengaged optional. With the view above, `decltype` deduces the type without traversing the range.
+
+```c++
+using encoded = decltype( tao::pq::as_array( even ) );
+const std::optional< encoded > missing;
+```
 
 * Each element must support single-column [array serialization](#array-and-copy-serialization). It need not support COPY individually.
   taoPQ uses the dereferenced element directly when possible. For a proxy value such as `std::vector<bool>::reference`, it can use an implicit conversion to the range's value type.
 * Only the outer range needs explicit conversion. For additional dimensions, use supported array containers as elements.
-  Arbitrary nested views and previously encoded `array_parameter` values do not automatically become array elements.
+  Arbitrary nested views and values returned by `as_array()` do not automatically become array elements.
 * A range of `char[N]` buffers produces one text element per buffer. Passing a string itself processes individual characters.
   A string literal includes its terminating NUL, so `as_array( "abc" )` throws `std::invalid_argument`.
   A range of `std::byte` has no scalar element conversion. Pass a byte vector directly for `bytea` or a range of binary values for `bytea[]`.
@@ -838,6 +846,7 @@ The adapter constructs the result and its traits in place. It forwards each colu
 
 For direct control over the encoding, specialize `tao::pq::parameter_traits<T>` for your type.
 For a [reserved scalar conversion](Headers.md#reserved-scalar-conversions), specialize the traits for a distinct wrapper type instead.
+taoPQ also reserves the traits for [encoded arrays returned by `as_array()`](#explicit-array-conversion).
 
 Each specialization must declare or inherit two constants.
 

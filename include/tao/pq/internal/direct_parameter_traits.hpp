@@ -17,15 +17,12 @@
 #include <tao/pq/parameter_traits.hpp>
 #include <tao/pq/text_type.hpp>
 
-namespace tao::pq
-{
-   template< oid Type >
-   class array_parameter;
-}
-
 namespace tao::pq::internal
 {
 #if TAOPQ_USE_EXPLICIT_TEXT_LENGTHS
+   template< oid Type >
+   class array_parameter;
+
    // libpq uses the length for nonzero formats but sends only the low 16 bits (text).
    template< typename Base >
    struct explicit_text_format

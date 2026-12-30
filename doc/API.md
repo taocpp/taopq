@@ -222,7 +222,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 |---|---|
 | Register aggregates | [`is_aggregate`, `is_aggregate_parameter`, `is_aggregate_result`](Aggregate-Support.md#registration) |
 | Configure arrays | [`is_array`](Parameter-Type-Conversion.md#using-a-container-as-a-scalar) · [`array_delimiter`](Parameter-Type-Conversion.md#array-delimiters) |
-| Bind arrays | [`is_array_parameter`](Parameter-Type-Conversion.md#using-a-container-as-a-scalar) · [`as_array`, `array_parameter`](Parameter-Type-Conversion.md#explicit-array-conversion) |
+| Bind arrays | [`is_array_parameter`](Parameter-Type-Conversion.md#using-a-container-as-a-scalar) · [`as_array`](Parameter-Type-Conversion.md#explicit-array-conversion) |
 | Read arrays | [`is_array_result`](Result-Type-Conversion.md#array-result-containers) |
 
 ### Optional values, pairs and tuples

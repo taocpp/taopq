@@ -106,7 +106,7 @@ namespace
       using id = pq::oid;
       const auto empty = pq::as_array( std::views::empty< id > );
       const auto nulls = pq::as_array( std::array< std::optional< id >, 2 >{} );
-      const std::optional< pq::array_parameter< id::oid_array > > missing;
+      const std::optional< decltype( pq::as_array( std::views::empty< id > ) ) > missing;
       const pq::parameter< 3 > bound( std::tie( empty, nulls ), missing );
       const auto typed = c.execute( "SELECT $1, $2, $3", bound );
       TEST_ASSERT( typed.type( 0 ) == id::oid_array && typed.type( 1 ) == id::oid_array && typed.type( 2 ) == id::oid_array );

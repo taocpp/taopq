@@ -460,6 +460,12 @@ catch( const tao::pq::sql_error& e ) {
 
 Skip this section if you are upgrading directly from beta.3. These changes affect code written against intermediate versions of the development branch.
 
+### Encoded arrays
+
+The return type of [`as_array()`](Parameter-Type-Conversion.md#explicit-array-conversion) is now unspecified.
+Replace `tao::pq::array_parameter<Type>` with `auto` when storing a result.
+For a type alias or an optional, use `decltype( tao::pq::as_array( range ) )` with the range you intend to encode.
+
 ### Scalar conversions
 
 Some development revisions allowed applications to replace integer parameter and result conversions, floating-point parameter conversions and text parameter conversions.
