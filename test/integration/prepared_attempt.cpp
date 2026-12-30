@@ -126,11 +126,11 @@ namespace
       expect< std::invalid_argument >( [ & ] { return c.prepare_start( "ok", "SELECT 1\0hidden" ); } );
       expect< std::invalid_argument >( [ & ] { return c.describe_start( "" ); } );
       expect< std::invalid_argument >( [ & ] { return c.deallocate_start( "bad\0name" ); } );
-      c.enter_pipeline_mode();
+      const auto pl = c.pipeline();
       expect( [ & ] { return c.prepare_start( "p", "SELECT 1" ); } );
       expect( [ & ] { return c.describe_start( "p" ); } );
       expect( [ & ] { return c.deallocate_start( "p" ); } );
-      c.exit_pipeline_mode();
+      pl->finish();
       const auto tr = c.transaction();
       tr->send( "SELECT 42" );
       expect< std::logic_error >( [ & ] { return c.prepare_start( "p", "SELECT 0" ); } );
@@ -152,7 +152,7 @@ namespace
       expect_conflict( "connection reserved by a nonblocking prepared statement operation", [ & ] { return c.try_flush(); } );
       expect( [ & ] { c.consume_input(); } );
       expect( [ & ] { return c.is_busy(); } );
-      expect( [ & ] { c.enter_pipeline_mode(); } );
+      expect( [ & ] { return child->pipeline(); } );
       const auto id = complete_attempt( attempt );
       TEST_ASSERT( child->execute( id ).as< int >() == 42 );
       expect< invalid_sql_statement_name >( [ & ] { complete_attempt( c.describe_start( "absent" ) ); } );

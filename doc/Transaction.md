@@ -121,7 +121,7 @@ Use these operations on a `transaction` or [`pipeline`](Pipeline.md#operations).
 | [`set_chunk_mode()`](#streaming-query-results) | Read batches | Supply a positive `rows_per_chunk` |
 | [`connection()`](#accessing-the-connection) | Copy the shared owner | Empty after finish |
 
-To [consume a synchronization marker](#consuming-a-marker), call `consume_pipeline_sync()` on a transaction in manual pipeline mode or `consume_sync()` on a managed pipeline.
+Use [`pipeline->consume_sync()`](Pipeline.md#consuming-synchronization-markers) to wait for and consume a synchronization marker.
 
 ### Reading this reference
 
@@ -356,7 +356,7 @@ Keep the parent handle if you plan to continue through it. The table assumes suc
 | Operation | What it holds | When access returns |
 |---|---|---|
 | [Child transaction](#child-transactions) | Parent transaction | After child commit or rollback |
-| [Managed pipeline](Pipeline.md#pipeline-ownership) | Parent and command access | After `finish()` or successful exit during destruction |
+| [Pipeline](Pipeline.md#pipeline-ownership) | Parent and command access | After `finish()` or successful exit during destruction |
 | [Synchronous COPY](Bulk-Transfer.md#transfer-lifecycle) | Transaction guard | After transfer completion or cleanup |
 | [Nonblocking COPY](Nonblocking-COPY.md#copy-ownership-and-recovery) | Transaction guard and exclusive protocol access | After transfer completion |
 | [`execute_start()`](Event-Loop.md#running-one-statement) | Transaction and exclusive protocol access | When the query attempt finishes |
@@ -365,7 +365,7 @@ Keep the parent handle if you plan to continue through it. The table assumes suc
 | [Transaction start or finish attempt](#nonblocking-control) | Transaction hierarchy and exclusive protocol access | On completion, through the new handle or the restored parent, if any |
 | [Manual `send()`](#sending-and-receiving) | Pending results on the current owner | After consuming the response or [applicable rollback](#draining-and-failure) |
 
-A completed attempt can release its references while still in scope. Outside pipeline mode, **retain the owner** from `send()` through the complete response. [Manual pipeline mode](Pipeline.md#pipeline-ownership) has its own queue.
+A completed attempt can release its references while still in scope. **Retain the transaction or pipeline** from `send()` through the complete response.
 Abandoning an operation can close the connection. After a failure, [check the transaction state](Error-Handling.md#recovering-a-transaction-or-savepoint) even when protocol access has returned.
 
 ### Transaction destruction
@@ -376,7 +376,7 @@ Explicitly finish the transaction to observe cleanup errors.
 | Unfinished handle | Destructor behavior |
 |---|---|
 | [Direct](#direct-transactions) without pending results | Releases its claim on the connection without SQL. |
-| Direct with unread ordinary results | Closes the connection. In [manual pipeline mode](Pipeline.md#pipeline-ownership), the connection owns the queue. |
+| Direct with unread results | Closes the connection. |
 | Database transaction started with `transaction()` or `direct->subtransaction()` | Attempts rollback. |
 | Savepoint created with `subtransaction()` | Attempts rollback to the savepoint and release. |
 | Database transaction started with `transaction_start()` or `direct->subtransaction_start()` | Closes the connection without waiting. |
@@ -558,7 +558,7 @@ The fixed parameter types must support [binding](Statement.md#parameter-types) a
 | Before submission | Exception |
 |---|---|
 | Invalid [statement text](Statement.md#text-arguments) or empty prepared name | `std::invalid_argument` |
-| Pending response outside pipeline mode, or use of `execute()`, `execute_start()` or `stream_start()` in pipeline mode | `std::logic_error` |
+| Pending response on a transaction or submission outside the active pipeline | `std::logic_error` |
 | Too many positions after counting dynamic lists | `std::length_error` |
 | Parameter conversion fails | The original exception |
 | Deadline prevents `execute()` from submitting | `tao::pq::timeout_reached` |
@@ -624,7 +624,7 @@ Keep your own reference to the [parent transaction](#transaction-ordering). Othe
 | Another object is [current](#transaction-ordering) | Finish the innermost child, pipeline or [COPY transfer](Bulk-Transfer.md#completing-the-transaction) before using its parent. |
 | [Protocol access unavailable](Callbacks.md#callback-reentrancy) | Finish the active operation or callback first. |
 | Transaction [managed by the retry helper](#finishing-the-work) | Let the helper finish it. |
-| Pipeline mode active or results pending on an open connection | Finish reading and exit pipeline mode if active. |
+| Results pending on an open connection | Finish reading the response. |
 | [Manual SQL](#manual-transaction-handling) ended the database transaction | Check the [destruction policy](#transaction-destruction) before releasing the handle. |
 | Aborted savepoint | [Roll back the child](#releasing-a-savepoint). |
 
@@ -732,7 +732,7 @@ A finished handle returns an empty pointer from `connection()`. Keep a separate 
 #### Before rollback
 
 `std::logic_error` leaves ownership and pending results unchanged if the handle is finished, out of order, managed by the retry helper or blocked by another protocol operation.
-On an open connection, pipeline mode, unread results on a direct transaction or a database transaction already ended by manual SQL also prevent rollback.
+On an open connection, unread results on a direct transaction or a database transaction already ended by manual SQL also prevent rollback.
 
 #### Draining and failure
 
@@ -767,7 +767,7 @@ In a pipeline, [synchronization points](Pipeline.md#transactions-and-synchroniza
 On a direct transaction, `commit()` and `rollback()` both release the transaction object’s claim on the connection without sending SQL.
 Neither can undo an autocommitted statement. You can usually let the object go out of scope instead.
 
-Outside pipeline mode, keep the direct transaction alive from `send()` until you have read the complete response, including the final result of a [stream](#streaming-query-results).
+Keep the direct transaction alive from `send()` until you have read the complete response, including the final result of a [stream](#streaming-query-results).
 
 ```c++
 auto tr = connection->direct();
@@ -779,7 +779,6 @@ tr->commit();  // Optional. Releases the connection.
 
 * With unread results, both `commit()` and `rollback()` throw `std::logic_error`. The transaction stays current so you can finish reading and try again.
 * Destroying the last owner with unread results closes the connection without waiting for completion or requesting cancellation. This includes `connection->direct()->send( ... )` when the temporary is the only owner.
-* In [manual pipeline mode](Pipeline.md#pipeline-mode), the pipeline owns queued responses. Destroying a direct transaction leaves the pipeline active. Read the results and synchronization markers and exit pipeline mode before explicitly finishing the transaction.
 
 A [child of a direct transaction](#child-transactions) starts a top-level database transaction.
 
@@ -1051,7 +1050,7 @@ There is no built-in delay. Use the callback for logging or [backoff within the 
 
 The helper owns the top-level transaction. Calling its `commit()` or `rollback()` inside the work throws `std::logic_error`.
 You can use savepoints, COPY and pipelines. Finish them and read all pending results before returning.
-Returning with another owner of the managed transaction throws `std::logic_error`. An unfinished child or manual pipeline can prevent rollback and force the connection to close.
+Returning with another owner of the managed transaction throws `std::logic_error`. An unfinished child transaction or pipeline can prevent rollback and force the connection to close.
 Do not issue manual transaction control SQL or change the transaction through the native pointer. These operations bypass the ownership checks.
 
 See [Retry decisions](Error-Handling.md#retry-decisions) for application-specific conflicts and uncertain outcomes.
@@ -1092,10 +1091,10 @@ You can reuse the [SQL buffer](Statement.md#statement-types) as soon as `send()`
 A complete statement error consumes that response and raises the corresponding [SQL exception](Error-Handling.md#sql-errors). An empty query or a missing expected result raises `tao::pq::error`.
 See [statement outcomes](#statement-outcomes) for autocommit and [pipeline recovery](Pipeline.md#recovering-from-failures) for queued work.
 
-**Deadline.** Each call to `get_result()`, `consume_sync()` or `consume_pipeline_sync()` starts a fresh relative timeout and uses the connection's absolute deadline if one is set.
+**Deadline.** Each call to `get_result()` or [`consume_sync()`](Pipeline.md#consuming-synchronization-markers) starts a fresh relative timeout and uses the connection's absolute deadline if one is set.
 `send()` and `try_get_result()` leave deadlines to the application. An expired connection deadline on a subsequent blocking retrieval closes the connection with pending work, including between single rows or chunks and before a pipeline synchronization marker.
 
-If the polling callback throws while `get_result()` is waiting for the next result, the transaction still owns the pending query.
+If the polling callback throws while `get_result()` is waiting for the next result, the transaction or pipeline still owns the pending query.
 When the connection remains open and no part of that result has been consumed, you can replace the callback and call `get_result()` again without resending the statement.
 Timeouts and failures while draining a response still close the connection.
 With `execute()`, an interrupted wait closes the connection even before the first result arrives.
@@ -1112,22 +1111,6 @@ The pipeline keeps the transaction alive and takes [command access](Pipeline.md#
 Inside an [explicit transaction](Pipeline.md#using-an-explicit-transaction), finish the pipeline before committing or rolling back. Synchronization leaves the transaction open.
 Pending results, active pipeline mode or a preceding streamed query without an intervening ordinary command raise `std::logic_error`.
 A closed connection or failed libpq mode change raises `tao::pq::connection_error`. Failure to enter leaves the previous owner in place.
-
-### Consuming a marker
-
-```c++
-// transaction
-void consume_pipeline_sync();
-
-// pipeline
-void consume_sync();
-```
-
-Use `tr->consume_pipeline_sync()` in manual pipeline mode or `pipeline->consume_sync()` on a managed pipeline.
-Both wait for and consume one [due synchronization marker](Pipeline.md#consuming-synchronization-markers).
-Outside pipeline mode, with no marker queued or with earlier command results outstanding, `std::logic_error` leaves the queue unchanged.
-A closed connection raises `tao::pq::connection_error`. An unexpected result status raises `tao::pq::error`.
-If the server rejects an implicit commit at synchronization, the SQL exception leaves the marker pending. Read it before continuing.
 
 <a id="nonblocking-result-retrieval"></a>
 
@@ -1569,7 +1552,7 @@ auto operator=( transaction_finish_attempt&& ) noexcept
 
 **Check the [submission deadline](Event-Loop.md#notifications-and-deadlines) before calling a start method.** It can send SQL before the first `poll()`.
 The usual [start](#start-failures) and [finish](#terminating-a-transaction) checks apply.
-Order errors, pending results on commit, pipeline mode and local allocation failures leave the original owner in place. The [retry helper](#finishing-the-work) alone can finish its managed transaction.
+Order errors, pending results on commit and local allocation failures leave the original owner in place. The [retry helper](#finishing-the-work) alone can finish its managed transaction.
 
 An accepted finish attempt consumes the transaction on success or failure. When finishing a child successfully, taoPQ reads the entire response before restoring the parent.
 A direct transaction with no pending results finishes locally on the first poll.

@@ -139,7 +139,6 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Manage a pipeline | [`pipeline`](Pipeline.md#pipeline-ownership) · [`finish`](Pipeline.md#finishing-a-pipeline) |
 | Synchronize commands | [`sync`, `consume_sync`](Pipeline.md#consuming-synchronization-markers) |
 | Request buffered results | [`send_flush_request`](Pipeline.md#pipeline-flush-requests) |
-| Control pipeline mode | [`enter_pipeline_mode`, `exit_pipeline_mode`](Pipeline.md#pipeline-ownership) · [`pipeline_sync`, `consume_pipeline_sync`](Pipeline.md#consuming-synchronization-markers) |
 
 <a id="results-and-conversion"></a>
 

@@ -164,7 +164,7 @@ namespace
 
       inject = fault::pipeline_entry;
       try {
-         c.enter_pipeline_mode();
+         (void)c.pipeline();
          TEST_FAILED;
       }
       catch( const connection_error& e ) {

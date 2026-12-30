@@ -50,7 +50,7 @@ In [pipeline mode](Pipeline.md#pipeline-mode), `pipeline_status::on` means the p
 Both `on` and `aborted` require the same [pipeline owner](Pipeline.md#pipeline-ownership) to finish the pipeline.
 
 An idle connection can still retain single-row or chunked mode from a query outside a pipeline.
-In that state, `pipeline()` and `enter_pipeline_mode()` throw `std::logic_error` before invoking the native pipeline-entry logging callbacks. [Finish a regular query](Pipeline.md#opening-a-pipeline-after-streaming) on the same connection before retrying.
+In that state, `pipeline()` throws `std::logic_error` before invoking the native pipeline-entry logging callbacks. [Finish a regular query](Pipeline.md#opening-a-pipeline-after-streaming) on the same connection before retrying.
 
 | Example | `is_open()` | `is_idle()` | `is_busy()` | Next step |
 |---|---|---|---|---|

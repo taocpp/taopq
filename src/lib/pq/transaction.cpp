@@ -24,7 +24,6 @@
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/isolation_level.hpp>
-#include <tao/pq/pipeline_status.hpp>
 
 #include "internal/exclusive_operation.hpp"
 
@@ -76,7 +75,7 @@ namespace tao::pq
    };
 
    transaction::transaction( private_key /*unused*/, const std::shared_ptr< pq::connection >& c, const kind type, std::shared_ptr< transaction > previous, std::unique_ptr< savepoint_commands > savepoint ) noexcept
-      : internal::query_state( c, this ),
+      : internal::query_state( c, *this ),
         m_kind( type ),
         m_previous( std::move( previous ) ),
         m_savepoint( std::move( savepoint ) )
@@ -299,7 +298,7 @@ namespace tao::pq
       if( !is_open() ) {
          return false;
       }
-      if( ( m_current_query != tr.get() ) || ( pipeline_status() != pq::pipeline_status::off ) || is_idle() ) {
+      if( ( m_current_query != tr.get() ) || is_idle() ) {
          // An escaped child or manual transaction control prevents safe rollback.
          invalidate();
          return false;
@@ -481,9 +480,6 @@ namespace tao::pq
          throw std::logic_error( "cannot finish a transaction managed by retry_transaction()" );
       }
       if( m_connection->is_open() ) {
-         if( in_pipeline() ) {
-            throw std::logic_error( "cannot finish transaction in pipeline mode" );
-         }
          if( m_kind == kind::direct ) {
             if( m_pending_result ) {
                throw std::logic_error( "cannot finish direct transaction with pending results" );

@@ -76,10 +76,7 @@ namespace
       rejected( [ & ] { return c.describe( "nested" ); } );
       rejected( [ & ] { return c.describe_start( "nested" ); } );
       rejected( [ & ] { c.deallocate( "nested" ); } );
-      rejected( [ & ] { c.enter_pipeline_mode(); } );
-      rejected( [ & ] { c.exit_pipeline_mode(); } );
-      rejected( [ & ] { c.send_flush_request(); } );
-      rejected( [ & ] { c.pipeline_sync(); } );
+      rejected( [ & ] { return c.pipeline(); } );
       rejected( [ & ] { return c.transaction(); } );
       rejected( [ & ] { return c.direct(); } );
       rejected( [ & ] { return c.execute( "SELECT 1" ); } );
@@ -212,11 +209,7 @@ namespace
       pl->send( "SELECT 42" );
       pl->sync();
       TEST_ASSERT( checked );
-      checked = false;
-      c.pipeline_sync();
-      TEST_ASSERT( checked );
       TEST_ASSERT( pl->get_result().as< int >() == 42 );
-      pl->consume_sync();
       pl->consume_sync();
       pl->finish();
       c.reset_log_handler();

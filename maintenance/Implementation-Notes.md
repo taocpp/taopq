@@ -17,7 +17,7 @@ The [connection class](../include/tao/pq/connection.hpp) owns the native handle 
 | [connection_io.cpp](../src/lib/pq/connection_io.cpp) | Query submission, deadlines, polling, transport errors and response boundaries |
 | [connection_copy.cpp](../src/lib/pq/connection_copy.cpp) | COPY startup, data transfer and completion |
 | [connection_notifications.cpp](../src/lib/pq/connection_notifications.cpp) | Notice handlers, channel subscriptions and notification delivery |
-| [pipeline.cpp](../src/lib/pq/pipeline.cpp) | Pipeline factories, manual and managed pipeline mode, flushing and synchronization |
+| [pipeline.cpp](../src/lib/pq/pipeline.cpp) | Pipeline ownership, command accounting, flushing and synchronization |
 | [prepared_attempt.cpp](../src/lib/pq/prepared_attempt.cpp) | Name validation and synchronous and nonblocking preparation, description and deallocation |
 | [transaction.cpp](../src/lib/pq/transaction.cpp) | Transaction factories, cleanup and retry helpers |
 
@@ -47,8 +47,8 @@ On rejection, use the same snapshot's `description()` to report the state. Keep 
 | Start COPY | In a valid database transaction or idle with a direct handle, outside pipeline mode. A direct handle can also use a manual `BEGIN`. |
 | Manage prepared statements | Outside pipeline mode with no pending response. PostgreSQL handles commands in an aborted transaction. |
 | Submit an asynchronous query | No pending response outside pipeline mode. Pipelines allow additional submissions. |
-| Enter a new pipeline | No pending response or retained streaming mode. Repeated manual entry into a manual pipeline is allowed. |
-| Reuse a pooled connection | Effectively idle with no pipeline bookkeeping or native pipeline. A retained streaming mode is allowed only while a reset is pending. The pool applies its [other reuse checks](../doc/Connection-Pool.md#reuse-checks) separately. |
+| Enter a new pipeline | Current transaction with no pending response or retained streaming mode. |
+| Reuse a pooled connection | Effectively idle with pipeline mode off. A retained streaming mode is allowed only while a reset is pending. The pool applies its [other reuse checks](../doc/Connection-Pool.md#reuse-checks) separately. |
 
 ### Exclusive nonblocking operations
 
@@ -112,7 +112,8 @@ The [result test](../test/integration/result.cpp) uses libpq events to check nat
 
 ### Pipeline accounting
 
-Outside a pipeline, public `send()` makes the transaction responsible for the response. In a pipeline, [`pipeline_state`](../src/lib/pq/pipeline.cpp) counts unread commands in the open group and in each group closed by a queued Sync.
+A transaction tracks one pending response after `send()`. A [pipeline](../src/lib/pq/pipeline.cpp) owns its queue because only that handle can submit commands and consume responses until it finishes.
+The pipeline counts unread commands in the open group and in each group closed by a queued Sync.
 The oldest queued group takes precedence over the open group. A row or chunk leaves the count unchanged. A complete command response advances the count before converting the result, even if conversion throws a SQL exception.
 
 * A flush can deliver every command result while the open group still needs a Sync. Allocate the marker before native submission so allocation failure leaves the group available for retry. A failed native Sync invalidates the connection.

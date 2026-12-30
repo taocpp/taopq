@@ -51,27 +51,18 @@ namespace tao::pq
       }
       const auto logger = internal::connection_log( *this );
       internal::check_submission( statement.end );
-      const auto sent = [ this ]( const int status ) {
-         if( status != 0 ) {
-            m_streaming_mode = false;
-            if( m_pipeline ) {
-               m_pipeline->command_sent();
-            }
-         }
-         return status;
-      };
       int result;
       if( statement.is_prepared ) {
          const auto send = [ & ] {
             internal::check_submission( statement.end );
-            return sent( PQsendQueryPrepared( m_pgconn.get(), statement.value, n_params, values, lengths, formats, 0 ) );
+            return PQsendQueryPrepared( m_pgconn.get(), statement.value, n_params, values, lengths, formats, 0 );
          };
          result = logger.call( &events::send_query_prepared, *this, send, statement.value, n_params, values, lengths, formats );
       }
       else {
          const auto send = [ & ] {
             internal::check_submission( statement.end );
-            return sent( PQsendQueryParams( m_pgconn.get(), statement.value, n_params, types, values, lengths, formats, 0 ) );
+            return PQsendQueryParams( m_pgconn.get(), statement.value, n_params, types, values, lengths, formats, 0 );
          };
          result = logger.call( &events::send_query, *this, send, statement.value, n_params, types, values, lengths, formats );
       }
@@ -79,6 +70,7 @@ namespace tao::pq
          const auto* operation = statement.is_prepared ? "PQsendQueryPrepared()" : "PQsendQueryParams()";
          throw pq::connection_error( internal::libpq_error_message( operation, error_message_raw() ) );
       }
+      m_streaming_mode = false;
    }
 
    void connection::throw_timeout( const char* message )

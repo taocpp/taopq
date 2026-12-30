@@ -132,7 +132,7 @@ namespace
             else {
                tr->set_chunk_mode( { .rows_per_chunk = 2 } );
             }
-            expect< std::logic_error >( [ & ] { c.enter_pipeline_mode(); } );
+            expect< std::logic_error >( [ & ] { return tr->pipeline(); } );
             const auto first = next( *tr );
             TEST_ASSERT( first.status() == ( single ? result_status::single_tuple : result_status::tuples_chunk ) );
             TEST_ASSERT( first.size() == ( single ? 1 : 2 ) );
@@ -155,7 +155,6 @@ namespace
             logger->connection.enter_pipeline_mode.before = []( const auto& ) { TEST_FAILED; };
             logger->connection.send_query.before = []( const auto&... ) { TEST_FAILED; };
             c.set_log_handler( logger );
-            expect< std::logic_error >( [ & ] { c.enter_pipeline_mode(); } );
             expect< std::logic_error >( [ & ] { return tr->pipeline(); } );
             TEST_ASSERT( c.is_idle() && ( c.pipeline_status() == pipeline_status::off ) );
             c.reset_log_handler();
@@ -392,7 +391,6 @@ namespace
       expect< std::logic_error >( [ & ] { return c.prepare_start( "busy", "SELECT 0" ); } );
       expect< std::logic_error >( [ & ] { return c.describe_start( "busy" ); } );
       expect< std::logic_error >( [ & ] { return c.deallocate_start( "busy" ); } );
-      expect< std::logic_error >( [ & ] { c.enter_pipeline_mode(); } );
       expect< std::logic_error >( [ & ] { return tr->pipeline(); } );
       expect< std::logic_error >( [ & ] { return tr->subtransaction(); } );
       expect< std::logic_error >( [ & ] { return tr->subtransaction_start(); } );
@@ -437,7 +435,6 @@ namespace
          }
       }
       TEST_ASSERT( received && !tr->try_get_result() );
-      expect< std::logic_error >( [ & ] { tr->consume_pipeline_sync(); } );
       expect< std::logic_error >( [ & ] { tr->commit(); } );
       if( action == completion::abandon ) {
          tr.reset();

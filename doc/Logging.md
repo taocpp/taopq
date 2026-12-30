@@ -233,7 +233,7 @@ Public `cancel_handle::cancel()` does not invoke the connection's cancellation c
 
 A successful `send_flush_request.result` means libpq queued a [server flush request](Pipeline.md#pipeline-flush-requests). There is no corresponding result or synchronization marker.
 A successful `pipeline_sync.result` means libpq queued a synchronization request. You still need to [consume the marker](Pipeline.md#consuming-synchronization-markers).
-Repeated manual entry or exit that has no effect, conflicting ownership changes and premature [sync consumption](Pipeline.md#consuming-synchronization-markers) produce no native-operation log events.
+Opening a second pipeline, calling `finish()` on a finished pipeline and [consuming a marker before it is due](Pipeline.md#consuming-synchronization-markers) produce no native-operation log events.
 
 When a pending response prevents query submission, prepared statement management or pipeline entry, taoPQ rejects the operation before invoking the corresponding libpq logging callbacks.
 

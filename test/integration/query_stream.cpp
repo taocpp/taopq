@@ -81,15 +81,15 @@ namespace
       expect_inactive( command );
 
       const auto tr = c.direct();
-      expect( [ & ] { c.enter_pipeline_mode(); } );
+      expect( [ & ] { return tr->pipeline(); } );
 
       tr->send( "SELECT id FROM items" );
       expect( [ & ] { return tr->stream_start( two_rows, "SELECT 1" ); } );
       TEST_ASSERT( tr->get_result().as< int >() == 42 );
 
-      c.enter_pipeline_mode();
+      const auto pl = tr->pipeline();
       expect( [ & ] { return tr->stream_start( two_rows, "SELECT 1" ); } );
-      c.exit_pipeline_mode();
+      pl->finish();
    }
 
    void check_chunks( connection& c )

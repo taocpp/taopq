@@ -170,7 +170,6 @@ namespace tao::pq
    {
       if( m_pgconn ) {
          m_partial_result.reset();
-         m_pipeline.reset();
          m_pgconn.reset();
          internal::connection_log( *this ).invoke( &log::connection_t::invalidated, *this );
       }
@@ -179,7 +178,7 @@ namespace tao::pq
    auto connection::current_owner_description() const noexcept -> std::string_view
    {
       assert( m_current_query );
-      const auto* owner = m_current_query->m_owner;
+      const auto* owner = m_current_query->m_transaction;
       if( !owner ) {
          return "pipeline";
       }

@@ -31,7 +31,7 @@ See [pool callback ownership](Connection-Pool.md#callback-lifetimes-and-ownershi
 ## Lifetime during calls
 
 You must keep connections, transactions, pipelines, COPY readers and writers, and large objects alive until each call on them returns or unwinds.
-This includes callbacks, parameter conversions and operations through another object, such as calling `connection->pipeline_sync()` on a managed pipeline.
+This includes parameter conversions and callbacks invoked by the underlying connection.
 Destroying an object during a call on it can cause undefined behavior.
 
 You may release a shared pointer if another owner keeps the object alive. For example, if a notification handler can erase a connection from a registry of shared pointers, copy the pointer before dispatch.

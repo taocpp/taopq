@@ -502,9 +502,9 @@ namespace
       direct->send( "SELECT 42" );
       expect( [ & ] { return table_reader::start( direct, "COPY nb_errors TO STDOUT" ); } );
       TEST_ASSERT( direct->get_result().as< int >() == 42 );
-      c.enter_pipeline_mode();
+      const auto pl = direct->pipeline();
       expect( [ & ] { return table_writer::start( direct, "COPY nb_errors FROM STDIN" ); } );
-      c.exit_pipeline_mode();
+      pl->finish();
       forbid_wait( c );
       auto bad = table_reader::start( direct, "COPY no_such_nb_table TO STDOUT" );
       expect< undefined_table >( [ & ] { ready( bad ); } );

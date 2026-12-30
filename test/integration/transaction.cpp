@@ -315,9 +315,6 @@ namespace
       direct->commit();
       expect_logic_error( "transaction is already finished", [ & ] { direct->commit(); } );
 
-      c.enter_pipeline_mode();
-      expect_logic_error( "pipeline mode is active", [ & ] { std::ignore = c.transaction(); } );
-      c.exit_pipeline_mode();
       const auto parent = c.transaction();
       expect_logic_error( "current database transaction", [ & ] { std::ignore = c.direct(); } );
       {
@@ -326,14 +323,12 @@ namespace
          expect_logic_error( "current savepoint", [ & ] { parent->rollback(); } );
          tao::pq::internal::complete_attempt( start )->rollback();
       }
-      c.enter_pipeline_mode();
-      expect_logic_error( "savepoint because pipeline mode is active", [ & ] { std::ignore = parent->subtransaction(); } );
-      expect_logic_error( "pipeline mode", [ & ] { parent->commit(); } );
-      expect_logic_error( "pipeline mode", [ & ] { parent->rollback(); } );
-      c.exit_pipeline_mode();
 
       const auto pipeline = parent->pipeline();
+      expect_logic_error( "current pipeline", [ & ] { std::ignore = parent->subtransaction(); } );
       expect_logic_error( "current pipeline", [ & ] { parent->commit(); } );
+      expect_logic_error( "current pipeline", [ & ] { parent->rollback(); } );
+      expect_logic_error( "current pipeline", [ & ] { std::ignore = c.transaction(); } );
       expect_logic_error( "current pipeline", [ & ] { std::ignore = c.transaction_start(); } );
       pipeline->finish();
       expect_logic_error( "pipeline is already finished", [ & ] { pipeline->sync(); } );

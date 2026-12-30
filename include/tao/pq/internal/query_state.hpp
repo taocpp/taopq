@@ -78,12 +78,9 @@ namespace tao::pq
       private:
          std::shared_ptr< pq::connection > m_connection;
 
-         // A prepared attempt retains the enclosing transaction through this
-         // pointer. A pipeline has no transaction subobject and cannot prepare.
-         pq::transaction* const m_owner;
-
-         // Only public send() outside pipeline mode transfers a response to this object.
-         bool m_pending_result = false;
+         // Exactly one points to the enclosing object and its pending responses.
+         pq::transaction* const m_transaction = nullptr;
+         pq::pipeline* const m_pipeline = nullptr;
 
          friend class pq::connection;
          friend class pq::large_object;
@@ -95,7 +92,8 @@ namespace tao::pq
          friend class transaction_operation;
          friend class prepared_operation;
 
-         explicit query_state( const std::shared_ptr< pq::connection >& connection, pq::transaction* owner ) noexcept;
+         query_state( const std::shared_ptr< pq::connection >& connection, pq::transaction& owner ) noexcept;
+         query_state( const std::shared_ptr< pq::connection >& connection, pq::pipeline& owner ) noexcept;
 
          ~query_state() = default;
 
@@ -107,7 +105,6 @@ namespace tao::pq
          [[nodiscard]] auto retain_transaction() const -> std::shared_ptr< pq::transaction >;
          void check_current_transaction() const;
          [[nodiscard]] auto operation_deadline() const -> internal::deadline;
-         [[nodiscard]] auto in_pipeline() const noexcept -> bool;
          [[nodiscard]] auto get_execute_result( internal::deadline end ) -> result;
 
          // The caller has checked transaction order and protocol access before binding.
@@ -232,7 +229,6 @@ namespace tao::pq
             const internal::checked_statement checked( statement );
             check_current_transaction();
             send_impl( nullptr, checked.get(), std::forward< As >( as )... );
-            m_pending_result = !in_pipeline();
          }
 
          void set_single_row_mode();
@@ -242,7 +238,6 @@ namespace tao::pq
 
          [[nodiscard]] auto try_get_result() -> std::optional< result >;
          [[nodiscard]] auto get_result() -> result;
-         void consume_pipeline_sync();
       };
 
    }  // namespace internal

@@ -8,7 +8,6 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -36,6 +35,7 @@ namespace tao::pq
       friend class connection;
       friend class pipeline;
       friend class query_attempt;
+      friend class internal::query_state;
       friend class internal::transaction_operation;
       friend class connection_pool;
       friend class large_object;
@@ -63,6 +63,7 @@ namespace tao::pq
       const kind m_kind;
       cleanup_policy m_cleanup = cleanup_policy::detach;
       bool m_managed = false;
+      bool m_pending_result = false;
       std::shared_ptr< transaction > m_previous;
       std::unique_ptr< savepoint_commands > m_savepoint;
 
@@ -96,9 +97,6 @@ namespace tao::pq
       auto execute_impl( const internal::statement statement, As&&... as ) -> result
       {
          const auto end = operation_deadline();
-         if( in_pipeline() ) {
-            throw std::logic_error( "cannot execute a synchronous statement in pipeline mode" );
-         }
          send_impl( &end, statement, std::forward< As >( as )... );
          return get_execute_result( end );
       }
@@ -122,6 +120,7 @@ namespace tao::pq
       void send( S&& statement, As&&... as )
       {
          internal::query_state::send( std::forward< S >( statement ), std::forward< As >( as )... );
+         m_pending_result = true;
       }
 
       void set_single_row_mode()
@@ -144,11 +143,6 @@ namespace tao::pq
          return internal::query_state::try_get_result();
       }
 
-      void consume_pipeline_sync()
-      {
-         internal::query_state::consume_pipeline_sync();
-      }
-
       [[nodiscard]] auto subtransaction() -> std::shared_ptr< transaction >;
       [[nodiscard]] auto pipeline() -> std::shared_ptr< pq::pipeline >;
 
@@ -166,9 +160,6 @@ namespace tao::pq
       {
          const internal::checked_statement checked( statement );
          check_current_transaction();
-         if( in_pipeline() ) {
-            throw std::logic_error( "cannot start a query attempt in pipeline mode" );
-         }
          // Allocate before submission so a pending response always has an owner.
          query_attempt attempt( shared_from_this() );
          send_impl( nullptr, checked.get(), std::forward< As >( as )... );

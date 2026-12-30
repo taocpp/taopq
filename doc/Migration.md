@@ -114,7 +114,23 @@ To store either kind of owner at runtime, consider a `std::variant` of the two c
 
 - [`shared_from_this()` and `weak_from_this()`](Transaction.md#shared-ownership) preserve the concrete type and constness. Check overload selection even where `auto` still compiles.
 - Take member pointers on the concrete class, for example `&tao::pq::transaction::get_result`. Both classes are now non-polymorphic. Replace downcasts from the old base with typed parameters or overloads.
-- Use `pipeline->consume_sync()` on a managed pipeline and `tr->consume_pipeline_sync()` in [manual pipeline mode](Pipeline.md#pipeline-ownership).
+
+### Migrating manual pipelines
+
+Keep one [pipeline handle](Pipeline.md#pipeline-ownership) from submission through recovery and completion.
+If you have a current transaction or savepoint `tr`, open the pipeline on it. Otherwise open it on the connection `c`.
+
+| Previous call | Replacement |
+|---|---|
+| `c->enter_pipeline_mode()` | `const auto pl = tr->pipeline();` or `const auto pl = c->pipeline();` |
+| `tr->send(...)`, `tr->get_result()` | `pl->send(...)`, `pl->get_result()` |
+| `c->pipeline_sync()` | `pl->sync()` |
+| `tr->consume_pipeline_sync()` | `pl->consume_sync()` |
+| `c->exit_pipeline_mode()` | `pl->finish()` |
+
+Pass `pl` to callbacks that continue the batch. Opening another pipeline throws while the first is active.
+Releasing the last owner with unread responses or an unsynchronized group [closes the connection](Pipeline.md#abandonment-and-reuse).
+If you opened the pipeline on an explicit transaction, retain `tr` and use it to commit or roll back after `pl->finish()`.
 
 ### Migrating derived pools
 
@@ -176,7 +192,7 @@ Take any saved exception before releasing the checkout. Use a dedicated connecti
 
 ### Migrating calls that passed a start time
 
-Rebuild dependent code and remove the argument from `get_result(start)`, `pipeline::consume_sync(start)` and `consume_pipeline_sync(start)`.
+Remove the argument from `get_result(start)` and `pipeline::consume_sync(start)`. Replace `tr->consume_pipeline_sync(start)` with [`pl->consume_sync()`](#migrating-manual-pipelines).
 The old argument supplied the starting point for the relative timeout. It had no effect when the relative timeout was unset.
 
 For a fresh wait budget on each call, keep `set_timeout()` and call the methods without arguments.
@@ -529,7 +545,8 @@ Logging handlers now receive `send_close_prepared` instead of `send_query` for `
 ### Nonblocking attempts and manual I/O
 
 Replace attempt-level `socket()` and `wait_for_write()` with `interest()`. For connection and cancellation attempts, move the first `poll()` ahead of the first wait.
-Manual queries and pipelines still use `connection::socket()`, `try_flush()`, `consume_input()` and `try_get_result()`.
+For manual I/O, use `socket()`, `try_flush()` and `consume_input()` on the connection and `try_get_result()` on the transaction or pipeline.
+Replace `connection::send_flush_request()` with [`pipeline::send_flush_request()`](Pipeline.md#pipeline-flush-requests) to request buffered responses from the server.
 
 If a callback moves, replaces or destroys a pool checkout, transaction or prepared statement attempt during `poll()`, defer that action until the call returns.
 Earlier development versions kept the operation alive independently of its handle. Follow the [attempt lifetime rules](Event-Loop.md#attempt-lifetime) and rebuild code that stores these handles.

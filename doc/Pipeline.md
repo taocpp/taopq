@@ -414,7 +414,7 @@ To return to ordinary queries on the same connection, keep the pipeline and any 
 2. Check `is_open()` and [which responses are outstanding](#matching-results-to-commands). If the connection is closed or you have lost track of the responses, [replace the connection](#abandonment-and-reuse).
 3. If commands remain unsynchronized, decide [whether it is safe to send a sync](#partially-submitted-groups).
 4. [Drain all outstanding groups](#draining-a-pipeline), including skipped commands and markers. Record further failures without losing the original one.
-5. Call `finish()` or, for [manual ownership](#pipeline-ownership), `exit_pipeline_mode()`.
+5. Call [`finish()`](#finishing-a-pipeline).
 6. [Roll back a failed transaction](Error-Handling.md#recovering-a-transaction-or-savepoint) or [recover the savepoint](Transaction.md#savepoint-recovery-decisions), then check [connection reuse](Error-Handling.md#can-i-reuse-the-connection).
 
 To stay in pipeline mode, you can continue after consuming the affected marker if the transaction state permits it. Keep processing any work already queued in order.
@@ -531,10 +531,9 @@ Each blocking `get_result()` or `consume_sync()` starts a fresh relative timeout
 | Action | Consequence |
 |---|---|
 | Call `finish()` with unread responses or an unsynchronized group | `std::logic_error` leaves the pipeline active. |
-| Release the last owner of a managed pipeline | The destructor tries to exit without sending a sync. If it cannot exit, it closes the connection. |
-| Release a direct transaction in manual pipeline mode | The connection remains in pipeline mode. |
+| Release the last owner of the pipeline | The destructor tries to exit without sending a sync. If it cannot exit, it closes the connection. |
 | Close the connection | All owners lose the session. |
-| Return a checkout with pipeline mode still active | The [pool discards it](Connection-Pool.md#reuse-checks). |
+| Release your connection pointer while a pipeline is active | The pipeline [keeps the checkout alive](Connection-Pool.md#ownership-and-return) until it finishes or is destroyed. |
 | Finish a pipeline inside a failed transaction | The transaction still needs rollback. |
 
 `is_open()`, `is_idle()` and `pipeline_status()` each describe only [part of the connection state](Error-Handling.md#what-connection-status-tells-you).
@@ -550,94 +549,54 @@ Track outcomes per implicit group or explicit transaction. Distinguish skipped c
 
 ## Operations
 
-A managed `pipeline` shares [query operations](Transaction.md#operations-shared-with-pipelines) with transactions.
-It also provides four `void` operations for pipeline control. The manual equivalents use a connection `c` and its current transaction `tr`.
+A `pipeline` shares [query operations](Transaction.md#operations-shared-with-pipelines) with transactions.
+Use `send()` to queue commands and the following operations to control the pipeline.
 
-| Managed operation | Manual equivalent | Effect |
-|---|---|---|
-| [`sync()`](#consuming-synchronization-markers) | `c->pipeline_sync()` | Queue a marker for later consumption. |
-| [`send_flush_request()`](#pipeline-flush-requests) | `c->send_flush_request()` | Request buffered responses within the group. |
-| [`consume_sync()`](#consuming-synchronization-markers) | `tr->consume_pipeline_sync()` | Wait for and consume the next due marker. |
-| [`finish()`](#finishing-a-pipeline) | `c->exit_pipeline_mode()` | Leave after consuming all results and markers. |
+| Operation | Effect |
+|---|---|
+| [`sync()`](#consuming-synchronization-markers) | Queue a marker for later consumption. |
+| [`send_flush_request()`](#pipeline-flush-requests) | Request buffered responses within the group. |
+| [`consume_sync()`](#consuming-synchronization-markers) | Wait for and consume the next due marker. |
+| [`finish()`](#finishing-a-pipeline) | Leave after consuming all results and markers. |
 
 For [nonblocking retrieval](#nonblocking-retrieval), use [`try_get_result()`](Transaction.md#nonblocking-result-retrieval) for both commands and markers and [drive client output](Event-Loop.md#driving-a-query).
-
-In pipeline mode, `execute()` throws `std::logic_error` before submitting a statement. Use `send()` to queue commands.
 
 ## Pipeline ownership
 
 ```c++
-// connection
+// connection and transaction
 [[nodiscard]] auto pipeline() -> std::shared_ptr< pq::pipeline >;
 ```
 
-[`tr->pipeline()`](Transaction.md#opening-a-pipeline) opens a managed pipeline on the current transaction. For [manual control](#pipeline-ownership), use these connection methods.
+Use `connection->pipeline()` when no transaction owns the connection. It creates a [direct transaction](Transaction.md#direct-transactions) for the pipeline.
+If you already have a current transaction or savepoint, use [`tr->pipeline()`](Transaction.md#opening-a-pipeline).
 
-```c++
-void enter_pipeline_mode();
-void exit_pipeline_mode();
-```
+The pipeline keeps its parent alive and takes exclusive command access until it finishes.
+Opening another pipeline or using the parent to send commands or read results throws `std::logic_error`.
+You can still drive [socket I/O](Event-Loop.md#driving-a-query) through the connection.
+This also applies while [recovering from a failed command](#recovering-from-failures).
 
-Choose one way to enter and leave pipeline mode on a connection.
+Keep the returned shared pointer until you have consumed every response and called [`finish()`](#finishing-a-pipeline).
+To continue in another callback, keep the pipeline with your [record of outstanding commands](#matching-results-to-commands). The connection alone cannot resume the queue.
+[Releasing the last owner](#abandonment-and-reuse) with unfinished work closes the connection.
 
-| Ownership | Enter | Leave |
-|---|---|---|
-| Managed | `connection->pipeline()` or `tr->pipeline()` | `pipeline->finish()` |
-| Manual | `connection->enter_pipeline_mode()` | `connection->exit_pipeline_mode()` |
-
-A managed pipeline keeps its parent transaction alive and temporarily takes its place for sending and reading commands.
-While it is active, manual entry and exit throw `std::logic_error`. Opening another managed pipeline while either kind of pipeline is active also throws `std::logic_error`.
-Repeated manual entry leaves the current manual pipeline unchanged. Manual exit when mode is already off has no effect.
-These rules also apply while recovering from a failed command.
-Entering or leaving pipeline mode on a closed connection, or a failure of the corresponding libpq call, raises `tao::pq::connection_error`.
-
-In manual mode the connection owns the queue. Use the current transaction to submit commands and read results.
-If a send or read throws, releasing the direct transaction alone does not exit manual pipeline mode.
-Follow the [recovery rules](#recovering-from-failures) or close the connection. Here is the same successful sequence with manual ownership.
-
-<!-- source: test/integration/pipeline_mode.cpp -->
-```c++
-const auto tr = connection->direct();
-connection->enter_pipeline_mode();
-tr->send( "SELECT $1", 42 );
-tr->send( "SELECT $1", 43 );
-connection->pipeline_sync();
-
-const auto first_result = tr->get_result();
-const auto second_result = tr->get_result();
-tr->consume_pipeline_sync();
-connection->exit_pipeline_mode();
-tr->commit();
-
-const auto first = first_result.as< int >();
-const auto second = second_result.as< int >();
-```
-
-`connection->pipeline_sync()` and `connection->send_flush_request()` work with either owner.
-For a managed pipeline, keep the pipeline object alive [throughout both calls](Callbacks.md#lifetime-during-calls), including callbacks.
-Outside pipeline mode both throw `std::logic_error`. Pipeline operations on a closed connection throw `tao::pq::connection_error`.
+Opening a pipeline with [pending results or retained streaming mode](#opening-a-pipeline-after-streaming) throws `std::logic_error`.
+A closed connection or failed libpq call during entry raises `tao::pq::connection_error`. Failed entry leaves the previous owner in place.
 
 ## Consuming synchronization markers
 
 ```c++
-// pipeline
 void sync();
 void consume_sync();
-
-// connection
-void pipeline_sync();
-
-// transaction
-void consume_pipeline_sync();
 ```
 
-Each successful `sync()` or `pipeline_sync()` queues one marker, even for an empty group.
+Each successful `sync()` queues one marker, even for an empty group.
 Read every command result before consuming its marker, including the final empty result of a successful single-row or chunked query.
 You can mix `get_result()` and [`try_get_result()`](Transaction.md#nonblocking-result-retrieval) to read commands and markers in order.
 Reading a `result_status::pipeline_sync` result consumes that marker.
 
-`consume_sync()` and `consume_pipeline_sync()` wait for the next marker only when it is due.
-Calling them outside pipeline mode, with no marker queued, or with an unread command before the marker throws `std::logic_error`.
+`consume_sync()` waits for the next marker only when it is due.
+Calling it with no marker queued or with an unread command before the marker throws `std::logic_error`.
 The check happens before reading input, polling or applying a deadline. Even with an expired deadline, the rejection leaves the connection and pending results intact.
 Read the outstanding results or [decide whether to send the missing sync](#partially-submitted-groups) before retrying. Normal [deadlines](Connection.md#timeouts) apply to the next valid blocking read.
 
@@ -645,7 +604,7 @@ If allocating a marker fails, `std::bad_alloc` propagates before submission. The
 If libpq fails while sending the sync, taoPQ closes the connection and throws `tao::pq::connection_error` because it cannot confirm the marker's position.
 
 After a [statement failure](#when-a-command-fails), read each skipped result and the marker. If `consume_sync()` throws a [deferred SQL error](#deferred-errors-at-synchronization), call it again or read the marker with `get_result()`.
-The same rules apply to `consume_pipeline_sync()` in manual mode.
+An unexpected result status raises `tao::pq::error`. Both `sync()` and `consume_sync()` throw `std::logic_error` after `finish()` and `tao::pq::connection_error` if the connection closes while the pipeline is active.
 
 ### Finishing a pipeline
 
@@ -653,9 +612,11 @@ The same rules apply to `consume_pipeline_sync()` in manual mode.
 void finish();
 ```
 
-If results or markers are pending, `finish()` or manual `exit_pipeline_mode()` throws `std::logic_error` and leaves the pipeline active. Consume the remaining results and synchronization points, then retry. Once `finish()` succeeds, further calls to it have no effect.
+Call `finish()` to exit pipeline mode and restore the parent transaction. Once it succeeds, further calls to `finish()` have no effect.
+If results or markers are pending or the last group still needs a sync, `finish()` throws `std::logic_error` and leaves the pipeline active.
+[Drain the pipeline](#draining-a-pipeline) before retrying. A closed connection or failed libpq call during exit raises `tao::pq::connection_error`.
 
-The pipeline destructor attempts to exit pipeline mode without sending a synchronization point. If it cannot exit, it closes the connection.
+The [pipeline destructor](#abandonment-and-reuse) never sends a sync because it could commit a partially submitted group.
 Keep an explicit database transaction alive until after `finish()`. With `connection->transaction()->pipeline()`, the pipeline owns the only reference to its parent, so finishing or destroying it [closes the connection](Transaction.md#mixing-synchronous-and-nonblocking-operations) to avoid waiting for rollback.
 
 ## Opening a pipeline after streaming
@@ -664,7 +625,7 @@ After using single-row or chunked mode **outside a pipeline**, [finish the strea
 Even after you read the entire stream, libpq can carry the streaming mode into the first pipelined query and split its result into several parts.
 taoPQ enforces this rule on all supported libpq versions, including when a streamed query ends with an error.
 
-While results are pending, pipeline entry throws `std::logic_error`. Once the stream is complete, `tr->pipeline()`, `connection->pipeline()` and `connection->enter_pipeline_mode()` throw `std::logic_error` if the streaming mode remains set.
+While results are pending, pipeline entry throws `std::logic_error`. Once the stream is complete, `tr->pipeline()` and `connection->pipeline()` throw `std::logic_error` if the streaming mode remains set.
 Rejection leaves the connection, current transaction and pending results unchanged. taoPQ sends no SQL and does not wait for socket readiness.
 
 Any regular query you already need can clear the setting. For example, after reading the final stream result, you can use the same transaction synchronously.
@@ -695,7 +656,6 @@ If the stream failed inside a database transaction, [roll back](Transaction.md#a
 ## Pipeline flush requests
 
 ```c++
-// pipeline and connection
 void send_flush_request();
 ```
 
@@ -725,14 +685,13 @@ const auto second = second_result.as< int >();
 | `pipeline::send_flush_request()` | Queues a request for the server to send buffered results. |
 | `pipeline::sync()` | Queues a synchronization point and attempts to flush client output. |
 
-With manual pipeline management, use `connection::send_flush_request()`.
 [libpq](https://www.postgresql.org/docs/17/libpq-pipeline-mode.html) can buffer the request itself. `get_result()` drives the client flush and waits using the regular timeout. In a custom event loop, drive `connection::try_flush()` as usual.
 A flush request has no result of its own. It neither commits an implicit transaction nor recovers an aborted pipeline.
 Always send and consume a synchronization point before finishing the group, even after reading the last query result.
-If you call `finish()` or `exit_pipeline_mode()` with commands sent since the last sync, taoPQ throws `std::logic_error` and leaves the pipeline active.
+If you call `finish()` with commands sent since the last sync, taoPQ throws `std::logic_error` and leaves the pipeline active.
 Before synchronizing after a failure, check whether [the partial group may commit](#partially-submitted-groups).
 
-Calling either flush-request method outside pipeline mode, on a finished pipeline or during notice or notification delivery throws `std::logic_error`.
+Calling `send_flush_request()` on a finished pipeline or during notice or notification delivery throws `std::logic_error`.
 A closed connection or failed native request raises `tao::pq::connection_error`.
 
 ---

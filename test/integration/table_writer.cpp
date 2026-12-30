@@ -309,9 +309,9 @@ namespace
       direct->send( "SELECT 42" );
       reject( direct, "cannot start COPY because results are pending" );
       TEST_ASSERT( direct->get_result().as< int >() == 42 );
-      c.enter_pipeline_mode();
-      reject( direct, "cannot start COPY because pipeline mode is active" );
-      c.exit_pipeline_mode();
+      const auto pl = direct->pipeline();
+      reject( direct, "finish the current pipeline before using its parent transaction" );
+      pl->finish();
       direct->execute( "BEGIN" );
       tao::pq::table_writer writer( direct, "COPY writer_start FROM STDIN" );
       TEST_ASSERT( writer.commit() == 0 );

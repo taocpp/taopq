@@ -603,10 +603,6 @@ namespace
          expect_logic_error( [ & ] { (void)c.quote_identifier( "name" ); } );
          expect_logic_error( [ & ] { (void)c.describe( prepared ); } );
          expect_logic_error( [ & ] { c.deallocate( prepared ); } );
-         expect_logic_error( [ & ] { c.enter_pipeline_mode(); } );
-         expect_logic_error( [ & ] { c.exit_pipeline_mode(); } );
-         expect_logic_error( [ & ] { c.send_flush_request(); } );
-         expect_logic_error( [ & ] { c.pipeline_sync(); } );
          expect_logic_error( [ & ] { c.consume_input(); } );
          expect_logic_error( [ & ] { (void)c.try_flush(); } );
          expect_logic_error( [ & ] { c.listen( "taopq_operations" ); } );
@@ -650,6 +646,7 @@ namespace
          bool delivered = false;
          c.set_notification_handler( "taopq_active", [ & ]( const char* ) {
             expect_logic_error( [ & ] { pl->sync(); } );
+            expect_logic_error( [ & ] { pl->send_flush_request(); } );
             expect_logic_error( [ & ] { pl->consume_sync(); } );
             expect_logic_error( [ & ] { pl->finish(); } );
             expect_logic_error( [ & ] { pl->set_single_row_mode(); } );

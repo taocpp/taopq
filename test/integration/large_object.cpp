@@ -254,11 +254,8 @@ namespace
          check_rejected< std::logic_error >( tr, "results are pending" );
          TEST_ASSERT( tr->get_result().as< int >() == 42 );
 
-         conn.enter_pipeline_mode();
-         check_rejected< std::logic_error >( tr, "pipeline mode is active" );
-         conn.exit_pipeline_mode();
          const auto pl = tr->pipeline();
-         check_rejected< std::logic_error >( tr );
+         check_rejected< std::logic_error >( tr, "current pipeline" );
          pl->finish();
 
          table_reader reader( tr, "COPY (SELECT 42) TO STDOUT" );

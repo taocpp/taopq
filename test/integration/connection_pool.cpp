@@ -417,7 +417,7 @@ namespace
       pool->execute( "BEGIN" );
       TEST_ASSERT( checks == 6 );
       TEST_ASSERT( pool->empty() );
-      pool->connection()->enter_pipeline_mode();
+      pool->connection()->pipeline()->send( "SELECT 42" );
       TEST_ASSERT( checks == 7 );
       TEST_ASSERT( pool->empty() );
 

@@ -58,9 +58,9 @@ namespace
       const auto tr = c.direct();
       expect< std::invalid_argument >( [ & ] { return tr->execute_start( "SELECT $1", std::string( "a\0b", 3 ) ); } );
       TEST_ASSERT( complete_attempt( tr->execute_start( "SELECT 7" ) ).as< int >() == 7 );
-      c.enter_pipeline_mode();
+      const auto pl = tr->pipeline();
       expect( [ & ] { return tr->execute_start( "SELECT 1" ); } );
-      c.exit_pipeline_mode();
+      pl->finish();
    }
 
    auto acquire_lock( connection& other, const int pid )

@@ -21,6 +21,7 @@
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
+#include <tao/pq/pipeline.hpp>
 #include <tao/pq/query_stream.hpp>
 #include <tao/pq/result.hpp>
 #include <tao/pq/transaction.hpp>
@@ -34,22 +35,26 @@ namespace tao::pq::internal
       storage.reserve( columns, bindings, PQ_QUERY_PARAM_MAX_LIMIT );
    }
 
-   query_state::query_state( const std::shared_ptr< pq::connection >& connection, pq::transaction* owner ) noexcept
-      : m_connection( connection ), m_owner( owner )
+   query_state::query_state( const std::shared_ptr< pq::connection >& connection, pq::transaction& owner ) noexcept
+      : m_connection( connection ), m_transaction( &owner )
+   {}
+
+   query_state::query_state( const std::shared_ptr< pq::connection >& connection, pq::pipeline& owner ) noexcept
+      : m_connection( connection ), m_pipeline( &owner )
    {}
 
    auto query_state::retain_transaction() const -> std::shared_ptr< pq::transaction >
    {
-      if( !m_owner ) {
+      if( !m_transaction ) {
          throw std::logic_error( "prepared command on pipeline" );
       }
-      return m_owner->shared_from_this();
+      return m_transaction->shared_from_this();
    }
 
    void query_state::check_order() const
    {
       if( !m_connection ) {
-         throw std::logic_error( m_owner ? "transaction is already finished" : "pipeline is already finished" );
+         throw std::logic_error( m_transaction ? "transaction is already finished" : "pipeline is already finished" );
       }
       if( this != m_connection->m_current_query ) {
          throw std::logic_error( std::format( "finish the current {} before using its parent transaction", m_connection->current_owner_description() ) );
@@ -70,6 +75,9 @@ namespace tao::pq::internal
                                   const int formats[] )
    {
       m_connection->send_params( statement, n_params, types, values, lengths, formats );
+      if( m_pipeline ) {
+         m_pipeline->command_sent();
+      }
    }
 
    void query_state::check_pending_result( const bool allow_sync ) const
@@ -78,14 +86,14 @@ namespace tao::pq::internal
          m_connection->invalidate();
          throw pq::connection_error( "connection closed before reading result" );
       }
-      if( const auto& pipeline = m_connection->m_pipeline ) {
-         using next_result = pq::connection::pipeline_state::next_result;
-         const auto next = pipeline->next();
+      if( m_pipeline ) {
+         using next_result = pq::pipeline::next_result;
+         const auto next = m_pipeline->next();
          if( ( next == next_result::command ) || ( allow_sync && ( next == next_result::sync_boundary ) ) ) {
             return;
          }
       }
-      else if( m_pending_result ) {
+      else if( m_transaction->m_pending_result ) {
          return;
       }
       throw std::logic_error( allow_sync ? "no pending result" : "no pending query" );
@@ -100,7 +108,7 @@ namespace tao::pq::internal
       if( result == 0 ) {
          throw pq::error( "unable to switch to single row mode" );
       }
-      m_connection->m_streaming_mode = ( m_connection->pipeline_status() == pq::pipeline_status::off );
+      m_connection->m_streaming_mode = !m_pipeline;
    }
 
    auto query_state::checked_rows_per_chunk( const stream_options options ) -> int
@@ -126,7 +134,7 @@ namespace tao::pq::internal
       if( result == 0 ) {
          throw pq::error( "unable to switch to chunk mode" );
       }
-      m_connection->m_streaming_mode = ( m_connection->pipeline_status() == pq::pipeline_status::off );
+      m_connection->m_streaming_mode = !m_pipeline;
    }
 
    auto query_state::get_result() -> result
@@ -161,11 +169,6 @@ namespace tao::pq::internal
       return m_connection->operation_deadline();
    }
 
-   auto query_state::in_pipeline() const noexcept -> bool
-   {
-      return m_connection->pipeline_status() != pipeline_status::off;
-   }
-
    auto query_state::read_query_result( native_result result, const deadline* end ) -> native_result
    {
       if( !m_connection->is_open() ) {
@@ -192,16 +195,18 @@ namespace tao::pq::internal
 
          case PGRES_COPY_OUT:
             std::ignore = m_connection->finish_copy( pq::connection::copy_end::cancel, *end );
-            m_pending_result = false;
+            if( m_transaction ) {
+               m_transaction->m_pending_result = false;
+            }
             throw pq::error( "unexpected COPY TO STDOUT, use table_reader" );
 
          // A sync marker has no trailing empty result.
          case PGRES_PIPELINE_SYNC:
-            if( !m_connection->m_pipeline || ( m_connection->m_pipeline->next() != pq::connection::pipeline_state::next_result::sync_boundary ) ) {
+            if( !m_pipeline || ( m_pipeline->next() != pq::pipeline::next_result::sync_boundary ) ) {
                m_connection->invalidate();
                throw pq::connection_error( "unexpected pipeline synchronization marker" );
             }
-            m_connection->m_pipeline->sync_consumed();
+            m_pipeline->m_groups.pop_front();
             return result;
 
          case PGRES_SINGLE_TUPLE:
@@ -216,35 +221,13 @@ namespace tao::pq::internal
       }
 
       // Construction can throw a SQL error even though the entire response was read.
-      if( auto& pipeline = m_connection->m_pipeline ) {
-         pipeline->command_completed();
+      if( m_pipeline ) {
+         m_pipeline->command_completed();
       }
-      m_pending_result = false;
+      else {
+         m_transaction->m_pending_result = false;
+      }
       return result;
-   }
-
-   void query_state::consume_pipeline_sync()
-   {
-      check_order();
-      m_connection->check_pipeline();
-      const auto& pipeline = m_connection->m_pipeline;
-      if( !pipeline->has_sync() ) {
-         throw std::logic_error( "no pipeline synchronization marker pending" );
-      }
-      if( ( pipeline->next() != pq::connection::pipeline_state::next_result::sync_boundary ) || m_connection->m_partial_result ) {
-         throw std::logic_error( "cannot consume synchronization marker with pending command results" );
-      }
-
-      const auto end = m_connection->operation_deadline();
-      m_connection->check_deadline( end );
-      const auto result = read_query_result( {}, &end );
-      const auto status = PQresultStatus( result.get() );
-      if( status == PGRES_FATAL_ERROR ) {
-         throw_sqlstate( result.get() );
-      }
-      if( status != PGRES_PIPELINE_SYNC ) {
-         throw pq::error( std::format( "unexpected result status: {}", PQresStatus( status ) ) );
-      }
    }
 
 }  // namespace tao::pq::internal

@@ -17,12 +17,6 @@
 
 namespace
 {
-   template< typename T >
-   concept has_manual_sync = requires( T& tr ) { tr.consume_pipeline_sync(); };
-
-   static_assert( has_manual_sync< tao::pq::transaction > );
-   static_assert( !has_manual_sync< tao::pq::pipeline > );
-
    using tao::pq::internal::expect;
 
    void check_ownership( tao::pq::connection& c )
@@ -31,7 +25,6 @@ namespace
       const auto fail = []( const auto&... ) { TEST_FAILED; };
       log->connection.enter_pipeline_mode.before = fail;
       log->connection.exit_pipeline_mode.before = fail;
-      log->connection.pipeline_sync.before = fail;
       log->connection.get_result.before = fail;
       log->connection.wait = fail;
       log->connection.timeout = fail;
@@ -40,54 +33,34 @@ namespace
       tr->send( "SELECT 42" );
       c.set_log_handler( log );
       c.set_deadline( std::chrono::steady_clock::now() );
-      c.exit_pipeline_mode();
-      expect( [ & ] { c.pipeline_sync(); } );
-      expect( [ & ] { tr->consume_pipeline_sync(); } );
+      expect( [ & ] { return tr->pipeline(); } );
       c.reset_deadline();
       c.reset_log_handler();
       TEST_ASSERT( tr->get_result().as< int >() == 42 );
-
-      c.enter_pipeline_mode();
-      expect( [ & ] { return tr->get_result(); } );
-      expect( [ & ] { return tr->try_get_result(); } );
-      tr->send( "SELECT 43" );
-      expect( [ & ] { c.exit_pipeline_mode(); } );
-      c.pipeline_sync();
-      c.set_log_handler( log );
-      c.enter_pipeline_mode();
-      expect( [ & ] { return tr->pipeline(); } );
-      expect( [ & ] { tr->consume_pipeline_sync(); } );
-      c.reset_log_handler();
-      expect( [ & ] { c.exit_pipeline_mode(); } );
-      TEST_ASSERT( tr->get_result().as< int >() == 43 );
-      expect( [ & ] { tr->set_chunk_mode( { .rows_per_chunk = 1 } ); } );
-      expect( [ & ] { c.exit_pipeline_mode(); } );
-      tr->consume_pipeline_sync();
-      c.exit_pipeline_mode();
       tr->commit();
-
-      c.enter_pipeline_mode();
-      expect( [ & ] { return c.pipeline(); } );
-      TEST_ASSERT( c.pipeline_status() == tao::pq::pipeline_status::on );
-      c.exit_pipeline_mode();
 
       const auto parent = c.transaction();
       const auto pl = parent->pipeline();
       c.set_log_handler( log );
-      expect( [ & ] { c.enter_pipeline_mode(); } );
-      expect( [ & ] { c.exit_pipeline_mode(); } );
       expect( [ & ] { return parent->pipeline(); } );
       expect( [ & ] { return c.pipeline(); } );
+      expect( [ & ] { return pl->get_result(); } );
+      expect( [ & ] { return pl->try_get_result(); } );
       expect( [ & ] { pl->consume_sync(); } );
       c.reset_log_handler();
       pl->send( "SELECT 44" );
-      c.send_flush_request();
-      c.pipeline_sync();
+      pl->send_flush_request();
+      expect( [ & ] { pl->finish(); } );
+      pl->sync();
+      c.set_log_handler( log );
       c.set_deadline( std::chrono::steady_clock::now() );
       expect( [ & ] { pl->consume_sync(); } );
-      expect( [ & ] { c.exit_pipeline_mode(); } );
+      expect( [ & ] { pl->finish(); } );
       c.reset_deadline();
+      c.reset_log_handler();
       TEST_ASSERT( pl->get_result().as< int >() == 44 );
+      expect( [ & ] { pl->set_chunk_mode( { .rows_per_chunk = 1 } ); } );
+      expect( [ & ] { pl->finish(); } );
       pl->consume_sync();
       pl->finish();
       parent->commit();
@@ -96,42 +69,21 @@ namespace
 
    void check_conversion_after_exit( const std::shared_ptr< tao::pq::connection >& connection )
    {
-      {
-         const auto pipeline = connection->pipeline();
-         pipeline->send( "SELECT $1", 42 );
-         pipeline->send( "SELECT $1", 43 );
-         pipeline->sync();
+      const auto pipeline = connection->pipeline();
+      pipeline->send( "SELECT $1", 42 );
+      pipeline->send( "SELECT $1", 43 );
+      pipeline->sync();
 
-         const auto first_result = pipeline->get_result();
-         const auto second_result = pipeline->get_result();
-         pipeline->consume_sync();
-         pipeline->finish();
+      const auto first_result = pipeline->get_result();
+      const auto second_result = pipeline->get_result();
+      pipeline->consume_sync();
+      pipeline->finish();
 
-         const auto first = first_result.as< int >();
-         const auto second = second_result.as< int >();
-         TEST_ASSERT( ( first == 42 ) && ( second == 43 ) );
-         expect< tao::pq::conversion_error >( [ & ] { return first_result.as< char >(); } );
-         TEST_ASSERT( connection->is_idle() );
-      }
-      {
-         const auto tr = connection->direct();
-         connection->enter_pipeline_mode();
-         tr->send( "SELECT $1", 42 );
-         tr->send( "SELECT $1", 43 );
-         connection->pipeline_sync();
-
-         const auto first_result = tr->get_result();
-         const auto second_result = tr->get_result();
-         tr->consume_pipeline_sync();
-         connection->exit_pipeline_mode();
-         tr->commit();
-
-         const auto first = first_result.as< int >();
-         const auto second = second_result.as< int >();
-         TEST_ASSERT( ( first == 42 ) && ( second == 43 ) );
-         expect< tao::pq::conversion_error >( [ & ] { return first_result.as< char >(); } );
-         TEST_ASSERT( connection->is_idle() );
-      }
+      const auto first = first_result.as< int >();
+      const auto second = second_result.as< int >();
+      TEST_ASSERT( ( first == 42 ) && ( second == 43 ) );
+      expect< tao::pq::conversion_error >( [ & ] { return first_result.as< char >(); } );
+      TEST_ASSERT( connection->is_idle() );
       TEST_ASSERT( connection->execute( "SELECT 1" ).as< int >() == 1 );
    }
 
@@ -362,8 +314,6 @@ namespace
    {
       using namespace std::chrono_literals;
       conn.set_timeout( 5s );
-      expect( [ & ] { conn.send_flush_request(); } );
-      TEST_ASSERT( conn.is_idle() );
 
       conn.execute( "CREATE TEMP TABLE pipeline_flush (id integer)" );
       const auto pl = conn.pipeline();
@@ -378,7 +328,7 @@ namespace
 
       // A flush produces no result and leaves this implicit transaction open.
       pl->send( "SELECT 1 / 0" );
-      conn.send_flush_request();
+      pl->send_flush_request();
       expect< tao::pq::division_by_zero >( [ & ] { return pl->get_result(); } );
       TEST_ASSERT( conn.pipeline_status() == tao::pq::pipeline_status::aborted );
       pl->send( "SELECT 3" );
@@ -515,7 +465,6 @@ namespace
          const auto pl = c->pipeline();
          pl->send( "SELECT 42" );
          pl->sync();
-         expect( [ & ] { c->exit_pipeline_mode(); } );
          expect( [ & ] { pl->consume_sync(); } );
          TEST_ASSERT( pl->get_result().as< int >() == 42 );
          pl->consume_sync();
@@ -526,7 +475,6 @@ namespace
          {
             const auto pl = c->pipeline();
             pl->send( "SELECT 42" );
-            expect( [ & ] { c->exit_pipeline_mode(); } );
             expect( [ & ] { pl->consume_sync(); } );
          }
          TEST_ASSERT( !c->is_open() );
@@ -545,49 +493,24 @@ namespace
          TEST_ASSERT( !c->is_open() );
       }
       TEST_ASSERT( pool->empty() );
-      pool->connection()->enter_pipeline_mode();
-      TEST_ASSERT( pool->empty() );
    }
 
    void check_closed_connection( const std::string& connection_string )
    {
       const auto closed = tao::pq::connection::create( connection_string );
-      const auto tr = closed->direct();
       closed->close();
-      expect< tao::pq::connection_error >( [ & ] { closed->enter_pipeline_mode(); } );
-      expect< tao::pq::connection_error >( [ & ] { closed->exit_pipeline_mode(); } );
-      expect< tao::pq::connection_error >( [ & ] { closed->pipeline_sync(); } );
-      expect< tao::pq::connection_error >( [ & ] { tr->consume_pipeline_sync(); } );
+      expect< tao::pq::connection_error >( [ & ] { return closed->pipeline(); } );
+
+      const auto c = tao::pq::connection::create( connection_string );
+      const auto pl = c->pipeline();
+      c->close();
+      expect< tao::pq::connection_error >( [ & ] { pl->send_flush_request(); } );
+      expect< tao::pq::connection_error >( [ & ] { pl->sync(); } );
+      expect< tao::pq::connection_error >( [ & ] { pl->consume_sync(); } );
+      expect< tao::pq::connection_error >( [ & ] { pl->finish(); } );
    }
 
-   void check_manual_interleaving( tao::pq::connection& c, tao::pq::transaction& tr )
-   {
-      TEST_ASSERT( c.pipeline_status() == tao::pq::pipeline_status::off );
-
-      c.enter_pipeline_mode();
-      TEST_ASSERT( c.pipeline_status() == tao::pq::pipeline_status::on );
-
-      tr.send( "SELECT 42" );
-      tr.send( "SELECT 1234" );
-      c.pipeline_sync();
-
-      TEST_ASSERT( tr.get_result().as< int >() == 42 );
-
-      tr.send( "SELECT 1701" );
-      c.pipeline_sync();
-
-      TEST_ASSERT( tr.get_result().as< int >() == 1234 );
-      tr.consume_pipeline_sync();
-
-      TEST_ASSERT( tr.get_result().as< int >() == 1701 );
-      tr.consume_pipeline_sync();
-
-      TEST_ASSERT( c.pipeline_status() == tao::pq::pipeline_status::on );
-      c.exit_pipeline_mode();
-      TEST_ASSERT( c.pipeline_status() == tao::pq::pipeline_status::off );
-   }
-
-   void check_managed_interleaving( tao::pq::pipeline& pl )
+   void interleave_groups( tao::pq::pipeline& pl )
    {
       pl.send( "SELECT 42" );
       pl.send( "SELECT 1234" );
@@ -609,33 +532,16 @@ namespace
 
    void check_interleaving( tao::pq::connection& c )
    {
-      c.exit_pipeline_mode();
-      TEST_ASSERT( c.pipeline_status() == tao::pq::pipeline_status::off );
-
-      c.enter_pipeline_mode();
-      TEST_ASSERT( c.pipeline_status() == tao::pq::pipeline_status::on );
-
-      c.exit_pipeline_mode();
-      TEST_ASSERT( c.pipeline_status() == tao::pq::pipeline_status::off );
-
-      {
-         const auto tr = c.direct();
-         check_manual_interleaving( c, *tr );
-         tr->commit();
-      }
-      {
-         const auto tr = c.transaction();
-         check_manual_interleaving( c, *tr );
-         tr->commit();
-      }
       {
          const auto pl = c.pipeline();
-         check_managed_interleaving( *pl );
+         TEST_ASSERT( c.pipeline_status() == tao::pq::pipeline_status::on );
+         interleave_groups( *pl );
+         TEST_ASSERT( c.pipeline_status() == tao::pq::pipeline_status::off );
       }
       {
          const auto tr = c.transaction();
          const auto pl = tr->pipeline();
-         check_managed_interleaving( *pl );
+         interleave_groups( *pl );
          TEST_ASSERT( c.transaction_status() == tao::pq::transaction_status::in_transaction );
          tr->rollback();
       }

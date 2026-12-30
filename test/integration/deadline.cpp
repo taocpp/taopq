@@ -37,7 +37,6 @@ namespace
    static_assert( noexcept( std::declval< const connection& >().deadline() ) );
 
    static_assert( std::is_same_v< decltype( &transaction::get_result ), result ( transaction::* )() > );
-   static_assert( std::is_same_v< decltype( &transaction::consume_pipeline_sync ), void ( transaction::* )() > );
    static_assert( std::is_same_v< decltype( &pipeline::consume_sync ), void ( pipeline::* )() > );
 
    void expect_timeout( const auto& operation )
@@ -121,20 +120,13 @@ namespace
       check_relative( 1, 1min );
       check_relative( 2, 2min );
 
-      // The earlier absolute limit now applies to the result and both markers.
+      // The earlier absolute limit now applies to the result and marker.
       c.set_timeout( 2h );
       observed.reset();
       TEST_ASSERT( pl->get_result().as< int >() == 3 );
       pl->consume_sync();
       TEST_ASSERT( ( reads == 7 ) && ( observed == limit ) && ( c.deadline() == limit ) );
       pl->finish();
-
-      const auto tr = c.direct();
-      c.enter_pipeline_mode();
-      c.pipeline_sync();
-      tr->consume_pipeline_sync();
-      TEST_ASSERT( ( reads == 8 ) && ( observed == limit ) && ( c.deadline() == limit ) );
-      c.exit_pipeline_mode();
       c.reset_log_handler();
       c.reset_deadline();
       TEST_ASSERT( !c.deadline() && ( c.timeout() == 2h ) );
@@ -309,14 +301,6 @@ namespace
       c->set_deadline( expired );
       expect_timeout( [ & ] { pl->consume_sync(); } );
       TEST_ASSERT( !c->is_open() );
-
-      const auto manual = connection::create( info );
-      const auto tr = manual->direct();
-      manual->enter_pipeline_mode();
-      manual->pipeline_sync();
-      manual->set_deadline( expired );
-      expect_timeout( [ & ] { tr->consume_pipeline_sync(); } );
-      TEST_ASSERT( !manual->is_open() );
    }
 
    void check_copy( const std::string& info )

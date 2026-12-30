@@ -129,7 +129,7 @@ Pending results throw `std::logic_error` when they prevent another command, prep
 Reading without a pending result, selecting a streaming mode without a pending query, using typed binary COPY reads and accessing large objects in an aborted transaction also raise `std::logic_error`.
 Nonpositive chunk sizes raise `std::invalid_argument` and oversized large object transfers raise `std::length_error`.
 
-Conflicting [pipeline ownership](Pipeline.md#pipeline-ownership) and attempts to consume a synchronization marker before it is due throw `std::logic_error`.
+Opening a [second pipeline on the same connection](Pipeline.md#pipeline-ownership) or consuming a synchronization marker before it is due throws `std::logic_error`.
 Calling `consume_sync()` without queuing a marker leaves pending results available.
 
 Throughout the API, allocation failures such as `std::bad_alloc` normally propagate unchanged.

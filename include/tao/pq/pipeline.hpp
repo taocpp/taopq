@@ -5,6 +5,8 @@
 #ifndef TAO_PQ_PIPELINE_HPP
 #define TAO_PQ_PIPELINE_HPP
 
+#include <cstddef>
+#include <list>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -27,8 +29,25 @@ namespace tao::pq
    private:
       std::shared_ptr< transaction > m_previous;
 
-      friend class transaction;
+      // Even after a flush returns every command result, the group still needs a Sync.
+      bool m_needs_sync = false;
+      std::size_t m_pending = 0;          // Unread commands in the open group.
+      std::list< std::size_t > m_groups;  // Unread commands before each queued Sync.
 
+      friend class transaction;
+      friend class internal::query_state;
+
+      enum class next_result
+      {
+         none,
+         command,
+         sync_boundary
+      };
+
+      [[nodiscard]] auto next() const noexcept -> next_result;
+      void command_sent() noexcept;
+      void command_completed() noexcept;
+      void check_active() const;
       void finish_impl();
 
       // pass-key idiom

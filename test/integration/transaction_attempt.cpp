@@ -46,9 +46,9 @@ namespace
       c.execute( "BEGIN" );
       expect( [ & ] { return c.transaction_start(); } );
       c.execute( "ROLLBACK" );
-      c.enter_pipeline_mode();
+      const auto direct_pipeline = c.pipeline();
       expect( [ & ] { return c.transaction_start(); } );
-      c.exit_pipeline_mode();
+      direct_pipeline->finish();
       c.retry_transaction( []( const std::shared_ptr< transaction >& tr ) {
          expect( [ & ] { return tr->commit_start(); } );
          expect( [ & ] { return tr->rollback_start(); } );
@@ -61,7 +61,7 @@ namespace
       expect( [ & ] { return c.try_flush(); } );
       expect( [ & ] { return c.is_busy(); } );
       expect( [ & ] { c.consume_input(); } );
-      expect( [ & ] { c.enter_pipeline_mode(); } );
+      expect( [ & ] { return c.pipeline(); } );
       expect( [ & ] { return c.prepare( "p", "SELECT 1" ); } );
       auto moved = std::move( start );
       inactive( start );
@@ -69,10 +69,10 @@ namespace
       inactive( moved );
       TEST_ASSERT( tr->execute( "SHOW transaction_isolation" ).as< std::string >() == "serializable" );
       TEST_ASSERT( tr->execute( "SHOW transaction_read_only" ).as< std::string >() == "on" );
-      c.enter_pipeline_mode();
+      const auto pl = tr->pipeline();
       expect( [ & ] { return tr->commit_start(); } );
       expect( [ & ] { return tr->rollback_start(); } );
-      c.exit_pipeline_mode();
+      pl->finish();
 
       auto child_start = tr->subtransaction_start();
       expect( [ & ] { tr->rollback(); } );

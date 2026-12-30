@@ -196,19 +196,19 @@ namespace
 
    void check_pipeline( connection& c )
    {
-      c.enter_pipeline_mode();
-      expect< std::logic_error >( [ & ] { c.execute( "SELECT 0" ); } );
-      c.direct()->send( "SELECT 41" );  // The manual pipeline owns this response.
       const auto tr = c.direct();
-      tr->send( "SELECT 42" );
-      c.pipeline_sync();
-      expect< std::logic_error >( [ & ] { tr->execute( "SELECT 0" ); } );
+      const auto pl = tr->pipeline();
+      pl->send( "SELECT 42" );
+      pl->sync();
+      expect< std::logic_error >( [ & ] { c.execute( "SELECT 0" ); } );
+      expect< std::logic_error >( [ & ] { return c.direct(); } );
+      expect< std::logic_error >( [ & ] { tr->send( "SELECT 0" ); } );
+      expect< std::logic_error >( [ & ] { return tr->get_result(); } );
       check_pending( *tr );
-      TEST_ASSERT( tr->get_result().as< int >() == 41 );
-      TEST_ASSERT( tr->get_result().as< int >() == 42 );
-      tr->consume_pipeline_sync();
+      TEST_ASSERT( pl->get_result().as< int >() == 42 );
+      pl->consume_sync();
       check_pending( *tr );
-      c.exit_pipeline_mode();
+      pl->finish();
       tr->rollback();
       TEST_ASSERT( c.is_idle() );
    }

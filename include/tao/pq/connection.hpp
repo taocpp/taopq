@@ -11,7 +11,6 @@
 #include <exception>
 #include <functional>
 #include <initializer_list>
-#include <list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -118,50 +117,6 @@ namespace tao::pq
       // libpq can retain a non-pipelined query's result mode until the next regular send.
       bool m_streaming_mode = false;
 
-      class pipeline_state final
-      {
-         const bool m_managed;
-         // Even after a flush returns every command result, the group still needs a Sync.
-         bool m_needs_sync = false;
-         std::size_t m_pending = 0;          // Unread commands in the open group.
-         std::list< std::size_t > m_groups;  // Unread commands before each queued Sync.
-
-      public:
-         enum class next_result
-         {
-            none,
-            command,
-            sync_boundary
-         };
-
-         explicit pipeline_state( const bool managed )
-            : m_managed( managed )
-         {}
-
-         [[nodiscard]] auto managed() const noexcept -> bool
-         {
-            return m_managed;
-         }
-
-         [[nodiscard]] auto needs_sync() const noexcept -> bool
-         {
-            return m_needs_sync;
-         }
-
-         [[nodiscard]] auto has_sync() const noexcept -> bool
-         {
-            return !m_groups.empty();
-         }
-
-         [[nodiscard]] auto next() const noexcept -> next_result;
-         void command_sent() noexcept;
-         void command_completed() noexcept;
-         void prepare_sync();
-         void sync_sent() noexcept;
-         void sync_consumed() noexcept;
-      };
-
-      std::unique_ptr< pipeline_state > m_pipeline;
       mutable bool m_dispatching = false;
       bool m_polling = false;
       bool m_nonblocking_read = false;
@@ -350,19 +305,12 @@ namespace tao::pq
          if( m_streaming_mode && !needs_reset ) {
             return "streaming mode requires a regular query before reuse";
          }
-         if( m_pipeline ) {
-            return "pipeline mode is active";
-         }
          const auto state = current_command_state();
          if( !state.allows( pq::transaction_status::idle ) ) {
             return state.description();
          }
          return {};
       }
-
-      void enter_pipeline_mode_impl( bool managed );
-      void exit_pipeline_mode_impl( bool managed );
-      void check_pipeline() const;
 
       void send_params( const internal::statement statement,
                         const int n_params,
@@ -679,11 +627,6 @@ namespace tao::pq
       [[nodiscard]] auto transaction_status() const noexcept -> pq::transaction_status;
 
       [[nodiscard]] auto pipeline_status() const noexcept -> pq::pipeline_status;
-      void enter_pipeline_mode();
-      void exit_pipeline_mode();
-
-      void send_flush_request();
-      void pipeline_sync();
 
       [[nodiscard]] auto is_open() const noexcept -> bool
       {
