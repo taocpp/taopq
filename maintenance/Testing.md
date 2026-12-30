@@ -421,16 +421,18 @@ For tests that need a specific delivery path, use `wait_for_input()` with the sa
 
 ## Testing COPY transfers
 
-Run the [reader](../test/integration/table_reader.cpp), [writer](../test/integration/table_writer.cpp) and [nonblocking COPY](../test/integration/copy_stream.cpp) tests together.
+Run the [reader](../test/integration/table_reader.cpp), [writer](../test/integration/table_writer.cpp), [nonblocking COPY](../test/integration/copy_stream.cpp) and [transport](../test/integration/transport_failure.cpp) tests together.
 
 ```sh
-ctest --preset dev -R '^(table_reader|table_writer|copy_stream)$'
+ctest --preset dev -R \
+   '^(table_reader|table_writer|copy_stream|transport_failure)$'
 ```
 
 - **Recovery.** Insert a sentinel before the savepoint. After a server error, check the failed transaction state, roll back the savepoint and use the parent for another COPY. Verify the persisted rows.
 - **Completion.** Use `COPY FROM ... WHERE` to distinguish the server count from the number of submitted rows. Use a deferred unique constraint to make COPY succeed and the enclosing commit fail. Check the table after the failure.
 - **Pending reads.** Hold an advisory lock on a second connection and send enough data before the lock to deliver complete rows. Advance until pending without assuming a particular socket boundary. Check the reader's state without touching expired views. Release the lock for successful resumption or keep it held through cancellation.
 - **Pending writes.** Overwrite the raw input in place after the writer stalls. Observe a subsequent `put_copy_data` call to prove some input still needed submission, then compare the entire stored value with the original. A pending socket flush alone does not establish that the writer still owns unsent bytes.
+- **Pending end-marker flush.** In `check_copy_end_flush()`, arm `fault::flush_pending` from `put_copy_end.result` only when libpq accepts the marker. Reject any subsequent marker submission in `put_copy_end.before`. For both commit and abort, check write interest, resume on readiness and verify the table contents on the same connection.
 
 Keep `forbid_wait()` active during nonblocking operations. Use the existing bounded readiness helpers, temporary objects and backend-specific lock keys.
 

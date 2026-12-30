@@ -285,7 +285,7 @@ close the connection.
 | Text decoding, malformed tags and overflowing row counts | [`copy_parser`](../test/unit/copy_parser.cpp) (unit) |
 | Typed widths, raw binary data, flush boundaries and row counts | [`table_writer`](../test/integration/table_writer.cpp) |
 | Rejection before parameter conversion | [`table_writer`](../test/integration/table_writer.cpp), [`text_input`](../test/integration/text_input.cpp) |
-| Flush retries and transport failure | [`transport_failure`](../test/integration/transport_failure.cpp) |
+| Flush retries, single end-marker submission across pending commit and abort, and transport failure | [`transport_failure`](../test/integration/transport_failure.cpp) |
 | Borrowed views, pending writes, move and abandonment | [`copy_stream`](../test/integration/copy_stream.cpp) |
 | Cancellation, abort and transaction recovery | [`copy_stream`](../test/integration/copy_stream.cpp) |
 | Nested conversions, NULL and recovery after exceptions | [`table_reader`](../test/integration/table_reader.cpp), [`copy_stream`](../test/integration/copy_stream.cpp) |

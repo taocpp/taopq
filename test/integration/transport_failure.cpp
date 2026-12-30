@@ -223,6 +223,49 @@ namespace
       TEST_ASSERT( c.execute( "SELECT value = repeat($1, 16) FROM copy_flush", block ).as< bool >() );
    }
 
+   void check_copy_end_flush( connection& c, const bool abort )
+   {
+      c.execute( "CREATE TEMP TABLE copy_end_flush (id integer)" );
+      c.set_poll_callback( []( auto, auto ) -> poll::status { TEST_FAILED; } );
+      auto writer = table_writer::start( c.direct(), "COPY copy_end_flush FROM STDIN" );
+      internal::complete_attempt( writer );
+      writer.insert( 42 );
+
+      // Stall the flush only after libpq accepts the marker. Resuming must not send it again.
+      bool sent = false;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection.put_copy_end.before = [ & ]( const auto&, const bool failed ) {
+         TEST_ASSERT( !sent && ( failed == abort ) );
+      };
+      logger->connection.put_copy_end.result = [ & ]( const auto&, const int result ) {
+         if( result == 1 ) {
+            sent = true;
+            inject = fault::flush_pending;
+         }
+      };
+      c.set_log_handler( logger );
+
+      const auto finish = [ & ] {
+         if( abort ) {
+            return writer.try_abort();
+         }
+         const auto count = writer.try_commit();
+         TEST_ASSERT( !count || ( *count == 1 ) );
+         return count.has_value();
+      };
+      TEST_ASSERT( !finish() );
+      TEST_ASSERT( sent && ( inject == fault::none ) );
+      TEST_ASSERT( writer.interest().read && writer.interest().write );
+      const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
+      do {
+         internal::wait_for_interest( writer.interest(), deadline );
+      } while( !finish() );
+      c.reset_log_handler();
+      expect< std::logic_error >( [ & ] { return writer.interest(); } );
+      const auto rows = internal::complete_attempt( c.execute_start( "SELECT id FROM copy_end_flush" ) );
+      TEST_ASSERT( abort ? rows.empty() : ( rows.as< int >() == 42 ) );
+   }
+
    void check_manual( connection_pool& pool, const fault failure )
    {
       auto c = pool.connection();
@@ -502,6 +545,8 @@ namespace
       }
       check_copy_flush( *connection::create( info ), fault::flush_pending );
       check_copy_flush( *connection::create( info ), fault::flush );
+      check_copy_end_flush( *connection::create( info ), false );
+      check_copy_end_flush( *connection::create( info ), true );
       check_manual( *pool, fault::flush );
       check_manual( *pool, fault::input );
       check_disconnect( *pool->connection(), *connection::create( info ) );
