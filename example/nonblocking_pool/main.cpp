@@ -24,14 +24,6 @@ namespace
    using namespace multiplexed;
    using namespace tao::pq;
 
-   struct request
-   {
-      operation watch;
-      int value;
-      std::optional< connection_pool_attempt > checkout;
-      std::optional< query_attempt > query;
-   };
-
    void check_deadline( const pg_usec_time_t deadline )
    {
       if( PQgetCurrentTimeUSec() >= deadline ) {
@@ -39,38 +31,48 @@ namespace
       }
    }
 
-   auto advance( request& slot ) -> bool
+   struct request
    {
-      if( slot.checkout ) {
-         check_deadline( slot.watch.deadline );
-         const auto c = slot.checkout->poll();
-         if( !c ) {
-            slot.watch.wait( slot.checkout->interest() );
+      operation watch;
+      int value;
+      std::optional< connection_pool_attempt > checkout;
+      std::optional< query_attempt > query;
+
+      // Return true when this request has completed successfully.
+      auto poll() -> bool
+      {
+         if( checkout ) {
+            check_deadline( watch.deadline );
+            const auto c = checkout->poll();
+            if( !c ) {
+               watch.wait( checkout->interest() );
+               return false;
+            }
+            checkout.reset();
+
+            // The query attempt keeps the checkout alive when c goes out of scope.
+            check_deadline( watch.deadline );
+            query.emplace( c->execute_start( "SELECT $1::integer * 7", value ) );
+         }
+
+         // Poll immediately, even when checkout just completed.
+         check_deadline( watch.deadline );
+         const auto result = query->poll();
+         if( !result ) {
+            watch.wait( query->interest() );
             return false;
          }
-         slot.checkout.reset();
+         query.reset();
 
-         // The query keeps the checkout alive after c leaves this scope.
-         check_deadline( slot.watch.deadline );
-         slot.query.emplace( c->execute_start( "SELECT $1::integer * 7", slot.value ) );
+         // Completion releases the checkout. The result remains valid.
+         const auto answer = result->as< int >();
+         if( answer != ( value * 7 ) ) {
+            throw std::runtime_error( "unexpected query result" );
+         }
+         std::cout << "Request " << value << " returned " << answer << '\n';
+         return true;
       }
-
-      check_deadline( slot.watch.deadline );
-      const auto result = slot.query->poll();
-      if( !result ) {
-         slot.watch.wait( slot.query->interest() );
-         return false;
-      }
-      slot.query.reset();
-
-      // The completed query has released the connection. The result remains valid.
-      const auto answer = result->as< int >();
-      if( answer != ( slot.value * 7 ) ) {
-         throw std::runtime_error( "unexpected query result" );
-      }
-      std::cout << "Request " << slot.value << " returned " << answer << '\n';
-      return true;
-   }
+   };
 
    void run()
    {
@@ -82,35 +84,39 @@ namespace
       const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
       std::size_t next = 0;
       std::size_t completed = 0;
-      const auto start = [ & ]( request& slot ) {
-         if( next == requests.size() ) {
-            slot.watch.finish();
-            return;
-         }
 
-         check_deadline( deadline );
-         slot.value = requests[ next++ ];
-         slot.checkout.emplace( pool->connection_start() );
+      const auto start_next = [ & ]( request& slot ) {
+         if( next < requests.size() ) {
+            check_deadline( deadline );
+            slot.value = requests[ next++ ];
+            slot.checkout.emplace( pool->connection_start() );
+         }
+         else {
+            slot.watch.finish();
+         }
       };
 
       // This loop is the pool's only borrower. Start both checkouts before waiting.
       for( auto& slot : slots ) {
          slot.watch.deadline = deadline;
-         start( slot );
+         start_next( slot );
       }
 
       while( next_turn( { &slots[ 0 ].watch, &slots[ 1 ].watch } ) ) {
          for( auto& slot : slots ) {
-            if( slot.watch.ready() && advance( slot ) ) {
+            if( slot.watch.ready() && slot.poll() ) {
                ++completed;
-               start( slot );
+               start_next( slot );
             }
          }
       }
 
       check_deadline( deadline );
-      if( ( completed != requests.size() ) || ( pool->borrowed() != 0 ) ) {
-         throw std::runtime_error( "unfinished requests or outstanding checkouts" );
+      if( completed != requests.size() ) {
+         throw std::runtime_error( "not all requests completed" );
+      }
+      if( pool->borrowed() != 0 ) {
+         throw std::runtime_error( "pool still has outstanding checkouts" );
       }
       std::cout << "Completed " << completed << " requests.\n";
    }

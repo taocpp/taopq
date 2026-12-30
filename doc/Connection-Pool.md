@@ -652,9 +652,9 @@ Destroying or overwriting a ready attempt returns its checkout through the usual
 The [nonblocking pool example](../example/nonblocking_pool/main.cpp) runs six independent queries on one thread.
 The application keeps pending requests in an array. It starts two checkouts with `connection_start()`, one per slot, before waiting for either socket.
 
-When a checkout completes, `advance()` submits the query with [`execute_start()`](Event-Loop.md#running-one-statement).
-The query attempt keeps the checkout alive and releases it on completion. The result remains valid.
-As soon as a slot finishes, `run()` assigns it the next request without waiting for the other slot.
+When checkout completes, `request::poll()` submits the query with [`execute_start()`](Event-Loop.md#running-one-statement) and polls it immediately.
+The query attempt keeps the checkout alive until completion. The result remains valid after the connection returns to the pool.
+Once `request::poll()` has verified the result, it returns `true`. The loop calls `start_next()` to refill that slot or retire it if no requests remain.
 
 One ten-second deadline covers the entire batch, including time spent waiting for a slot.
 On expiry or any failure, the example reports the error and abandons outstanding work.
