@@ -680,7 +680,8 @@ The table below guides application decisions. When [replay is safe](Transaction.
 Use `max_attempts` and [`deadline`](Transaction.md#one-deadline-across-attempts) together to bound retries.
 If you use GCC on macOS, check the [nested exception workaround](Installation.md#gcc-on-macos) before calling `std::rethrow_if_nested()`.
 If the deadline prevents an otherwise eligible retry after cleanup, catch `timeout_reached` and use `std::rethrow_if_nested()` to inspect the original `serialization_failure` or `deadlock_detected` and its diagnostics.
-An ordinary timeout can have no nested cause. A failed rollback propagates its own exception. When the last permitted attempt fails and cleanup succeeds, the original SQL error takes precedence.
+An ordinary timeout can have no nested cause. When the last permitted attempt fails and cleanup succeeds, the original SQL error takes precedence.
+If [rollback fails](Transaction.md#final-outcomes), the helper's explicit rollback propagates the cleanup exception. A savepoint destructor preserves the original exception during unwinding.
 A [confirmed or uncertain commit](Transaction.md#committing-a-transaction) keeps its outcome regardless of deadline expiry.
 
 Database rollback cannot undo external effects such as sending an email. Defer those effects until the commit is confirmed or make them safe to repeat.

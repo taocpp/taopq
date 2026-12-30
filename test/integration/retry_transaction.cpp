@@ -308,6 +308,36 @@ namespace
       }
    }
 
+   void check_savepoint_cleanup_failure( const std::string& info )
+   {
+      std::exception_ptr cleanup_error;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->transaction.destructor_rollback_failed = [ & ]( const auto& ) { cleanup_error = std::current_exception(); };
+      const auto c = connection::create( info );
+      c->set_log_handler( logger );
+
+      int attempts = 0;
+      expect< serialization_failure >( [ & ] {
+         c->retry_transaction(
+            [ & ]( const handle& tr ) {
+               ++attempts;
+               const auto child = tr->subtransaction();
+               try {
+                  child->execute( fail );
+               }
+               catch( const serialization_failure& ) {
+                  // Expire only the child's automatic rollback during unwinding.
+                  c->set_deadline( expired );
+                  throw;
+               }
+            },
+            { .on_retry = []( auto, const auto& ) { TEST_FAILED; } } );
+      } );
+      check_count( "attempts", attempts, 1 );
+      TEST_ASSERT( !c->is_open() && cleanup_error );
+      expect< timeout_reached >( [ & ] { std::rethrow_exception( cleanup_error ); } );
+   }
+
    void check_exception_propagation( connection& c )
    {
       // The same server error leaves the parent failed in both cases.
@@ -870,6 +900,7 @@ namespace
       check_options( *c );
       check_failures( *c, *other );
       check_savepoint_recovery( *c );
+      check_savepoint_cleanup_failure( info );
       check_exception_propagation( *c );
       check_conflict( *c, *other );
       check_shift_example( c );

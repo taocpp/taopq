@@ -36,6 +36,12 @@ savepoint rollback the same exception can escape through a healthy parent.
 Check attempt and callback counts **and** query the stored rows. An idle
 connection alone cannot distinguish commit from rollback.
 
+To fail automatic savepoint rollback deterministically, keep the child
+alive while catching `serialization_failure`, set an already expired
+connection deadline and rethrow. Check `timeout_reached` through
+`transaction.destructor_rollback_failed` and the original SQL exception
+at the caller. Expiring the deadline earlier can fail the query itself.
+
 To test exhaustion between attempts, hold the only pool slot from
 `on_retry` until the helper returns or throws. Verify that the callback
 acquired the slot so an exception inside the callback cannot pass for a

@@ -1020,7 +1020,7 @@ If you need to repeat the whole transaction even after savepoint recovery, [mana
 | Failure | Behavior |
 |---|---|
 | Deadline expires after start or the work returns after expiry | Skip any remaining work and commit submission. Attempt rollback under the same deadline. Expired rollback closes the connection and throws `timeout_reached`. |
-| Eligible error during work | Roll back, then retry if attempts remain. A rollback failure closes the connection and propagates the cleanup exception instead. |
+| Eligible error during work | The helper rolls back the managed transaction, then retries if attempts remain. |
 | PostgreSQL rejects the commit with an eligible error | The transaction has ended. Retry if attempts remain. If cleanup closed the connection, only the pool can retry on another checkout. |
 | Eligible failure after successful cleanup, no attempts left | Propagate the original SQL exception even if time has also run out. |
 | Otherwise eligible retry, deadline reached before or during `on_retry` | Throw `timeout_reached` with the SQL error [nested](Error-Handling.md#retry-decisions). Skip the callback if time has already run out. Skip the next attempt in either case. |
@@ -1034,7 +1034,10 @@ If you need to repeat the whole transaction even after savepoint recovery, [mana
 | [Uncertain commit](Error-Handling.md#taopqtransaction_outcome_unknown) | Propagate immediately, even when the nested exception would otherwise qualify. |
 | Other exceptions, including cancellation, timeouts, constraint violations and `commit_rolled_back` | Clean up any remaining transaction and propagate without replay. |
 
-A failed rollback takes precedence over the original failure and stops all retries.
+If rollback fails, the connection closes and retries stop. Which exception reaches the caller depends on who attempted rollback.
+
+* If the helper explicitly rolls back the managed transaction and rollback fails, the cleanup exception replaces the original error.
+* If a synchronous savepoint destructor fails during [automatic rollback](#automatic-rollback), it logs the cleanup failure and preserves the exception already unwinding.
 
 #### Retry callback
 
