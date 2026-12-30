@@ -161,7 +161,7 @@ namespace tao::pq
    void connection::close()
    {
       if( m_dispatching ) {
-         throw std::logic_error( "connection operation during callback" );
+         throw std::logic_error( "cannot close the connection during a callback" );
       }
       invalidate();
    }
@@ -218,24 +218,32 @@ namespace tao::pq
 
    void connection::check_protocol_access() const
    {
-      if( m_exclusive_operation ) {
-         throw std::logic_error( "connection operation in progress" );
+      switch( m_exclusive_operation ) {
+         case exclusive_operation_kind::none:
+            break;
+         case exclusive_operation_kind::transaction:
+            throw std::logic_error( "connection reserved by a nonblocking transaction operation" );
+         case exclusive_operation_kind::prepared_statement:
+            throw std::logic_error( "connection reserved by a nonblocking prepared statement operation" );
+         case exclusive_operation_kind::copy:
+            throw std::logic_error( "connection reserved by a nonblocking COPY transfer" );
       }
       if( m_dispatching ) {
-         throw std::logic_error( "connection operation during callback" );
+         throw std::logic_error( "cannot access the connection protocol during a callback" );
       }
    }
 
-   void connection::begin_exclusive_operation() noexcept
+   void connection::begin_exclusive_operation( const exclusive_operation_kind kind ) noexcept
    {
-      assert( !m_exclusive_operation );
-      m_exclusive_operation = true;
+      assert( m_exclusive_operation == exclusive_operation_kind::none );
+      assert( kind != exclusive_operation_kind::none );
+      m_exclusive_operation = kind;
    }
 
    void connection::end_exclusive_operation() noexcept
    {
-      assert( m_exclusive_operation );
-      m_exclusive_operation = false;
+      assert( m_exclusive_operation != exclusive_operation_kind::none );
+      m_exclusive_operation = exclusive_operation_kind::none;
    }
 
    auto connection::error_message_raw() const noexcept -> const char*

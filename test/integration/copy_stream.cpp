@@ -269,7 +269,7 @@ namespace
       expect< std::logic_error >( [ & ] { return tr->subtransaction(); } );
       expect< std::runtime_error >( [ & ] { return table_reader::start( tr, "SELECT $1::integer", copy_value{} ); } );
       auto reader = table_reader::start( tr, "COPY (SELECT 42) TO STDOUT" );
-      expect< std::logic_error >( [ & ] { c.consume_input(); } );
+      expect_copy_error( "connection reserved by a nonblocking COPY transfer", [ & ] { c.consume_input(); } );
       ready( reader );
       TEST_ASSERT( next( reader ) && reader.row().get< int >( 0 ) == 42 );
       TEST_ASSERT( !next( reader ) );

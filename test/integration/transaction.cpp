@@ -320,7 +320,7 @@ namespace
       expect_logic_error( "current database transaction", [ & ] { std::ignore = c.direct(); } );
       {
          auto start = parent->subtransaction_start();
-         expect_logic_error( "operation in progress", [ & ] { std::ignore = c.direct(); } );
+         expect_logic_error( "nonblocking transaction operation", [ & ] { std::ignore = c.direct(); } );
          expect_logic_error( "current savepoint", [ & ] { parent->rollback(); } );
          tao::pq::internal::complete_attempt( start )->rollback();
       }

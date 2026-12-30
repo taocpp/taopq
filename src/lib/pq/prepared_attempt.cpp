@@ -136,7 +136,7 @@ namespace tao::pq
          explicit prepared_operation( const std::shared_ptr< connection >& c )
             : m_transaction( c->m_current_query ? c->m_current_query->retain_transaction() : nullptr )
          {
-            m_access.acquire( c );
+            m_access.acquire( c, connection::exclusive_operation_kind::prepared_statement );
          }
 
          ~prepared_operation()

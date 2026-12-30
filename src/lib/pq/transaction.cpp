@@ -736,7 +736,7 @@ namespace tao::pq
 
       public:
          explicit transaction_operation( const std::shared_ptr< transaction >& tr ) noexcept
-            : m_access( tr->m_connection ),
+            : m_access( tr->m_connection, connection::exclusive_operation_kind::transaction ),
               m_tr( tr )
          {}
 

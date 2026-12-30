@@ -15,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <typeinfo>
 #include <utility>
 
 #include <libpq-fe.h>
@@ -107,6 +108,18 @@ namespace
       TEST_ASSERT( d.name( 0 ) == "answer" );
    }
 
+   void expect_conflict( const std::string_view message, const auto& operation )
+   {
+      try {
+         (void)operation();
+         TEST_FAILED;
+      }
+      catch( const std::logic_error& e ) {
+         TEST_ASSERT( typeid( e ) == typeid( std::logic_error ) );
+         TEST_ASSERT( e.what() == message );
+      }
+   }
+
    void check_exclusive( connection& c )
    {
       expect< std::invalid_argument >( [ & ] { return c.prepare_start( "bad name", "SELECT 1" ); } );
@@ -125,7 +138,7 @@ namespace
       expect< std::logic_error >( [ & ] { return c.deallocate_start( "p" ); } );
       TEST_ASSERT( tr->get_result().as< int >() == 42 );
       auto child_start = tr->subtransaction_start();
-      expect( [ & ] { return c.prepare_start( "p", "SELECT 1" ); } );
+      expect_conflict( "connection reserved by a nonblocking transaction operation", [ & ] { return c.prepare_start( "p", "SELECT 1" ); } );
       const auto child = complete_attempt( child_start );
       auto attempt = c.prepare_start( "p", "SELECT 42" );
       expect( [ & ] { return c.prepare_start( "q", "SELECT 0" ); } );
@@ -136,7 +149,7 @@ namespace
       expect( [ & ] { child->rollback(); } );
       expect( [ & ] { child->send( "SELECT 1" ); } );
       expect( [ & ] { return child->try_get_result(); } );
-      expect( [ & ] { return c.try_flush(); } );
+      expect_conflict( "connection reserved by a nonblocking prepared statement operation", [ & ] { return c.try_flush(); } );
       expect( [ & ] { c.consume_input(); } );
       expect( [ & ] { return c.is_busy(); } );
       expect( [ & ] { c.enter_pipeline_mode(); } );
@@ -158,8 +171,13 @@ namespace
       constexpr auto id = "statement_with_a_long_literal_name"_prepared;
       const auto* expected = id.name().data();
       const auto logger = std::make_shared< tao::pq::log >();
+      int preparations = 0;
       int descriptions = 0;
       int closes = 0;
+      logger->connection.send_prepare.before = [ & ]( const auto&, const char*, const char* ) {
+         expect_conflict( "cannot access the connection protocol during a callback", [ & ] { return c.try_flush(); } );
+         ++preparations;
+      };
       logger->connection.send_describe_prepared.before = [ & ]( const auto&, const char* sent ) {
          TEST_ASSERT( sent == expected );
          ++descriptions;
@@ -176,7 +194,7 @@ namespace
       TEST_ASSERT( complete_attempt( c.describe_start( id ) ).name( 0 ) == "second" );
       complete_attempt( c.deallocate_start( id ) );
       c.reset_log_handler();
-      TEST_ASSERT( descriptions == 2 && closes == 2 );
+      TEST_ASSERT( preparations == 2 && descriptions == 2 && closes == 2 );
       expect< invalid_sql_statement_name >( [ & ] { (void)c.describe( id ); } );
    }
 
@@ -185,13 +203,17 @@ namespace
       const auto logger = std::make_shared< tao::pq::log >();
       std::string text = "prefix_SELECT";
       const auto* sql = text.c_str() + 7;
+      bool checked = false;
       logger->connection.send_prepare.before = [ & ]( const auto&, const char* name, const char* query ) {
          TEST_ASSERT( std::string_view( name ) == "prefix_SELECT" && std::string_view( query ) == "SELECT" );
-         expect( [ & ] { c.close(); } );
+         // Exclusive access takes precedence over the callback restriction for protocol operations.
+         expect_conflict( "connection reserved by a nonblocking prepared statement operation", [ & ] { return c.try_flush(); } );
+         expect_conflict( "cannot close the connection during a callback", [ & ] { c.close(); } );
+         checked = true;
       };
       c.set_log_handler( logger );
       auto attempt = c.prepare_start( static_cast< std::string&& >( text ), sql );
-      TEST_ASSERT( text == "prefix_SELECT" );
+      TEST_ASSERT( checked && text == "prefix_SELECT" );
       // The SQL points into the name, but neither input is needed while polling.
       text.assign( 1024, 'x' );
       auto id = complete_attempt( attempt );

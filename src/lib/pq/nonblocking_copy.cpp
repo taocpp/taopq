@@ -283,7 +283,7 @@ namespace tao::pq
 
          void activate() noexcept
          {
-            m_access.acquire( m_guard->connection() );
+            m_access.acquire( m_guard->connection(), connection::exclusive_operation_kind::copy );
             m_phase = phase::starting;
          }
 

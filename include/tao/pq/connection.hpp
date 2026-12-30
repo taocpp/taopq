@@ -165,7 +165,14 @@ namespace tao::pq
       bool m_nonblocking_cleanup = false;
       // One nonblocking transaction, prepared statement or COPY operation
       // can reserve the protocol across calls, even while libpq reports idle.
-      bool m_exclusive_operation = false;
+      enum class exclusive_operation_kind : unsigned char
+      {
+         none,
+         transaction,
+         prepared_statement,
+         copy
+      };
+      exclusive_operation_kind m_exclusive_operation = exclusive_operation_kind::none;
       // The command result can precede a late error and the response separator.
       internal::native_result m_partial_result;
       PQnoticeReceiver m_default_receiver = nullptr;
@@ -405,7 +412,7 @@ namespace tao::pq
       auto receive( F read ) const;
       void dispatch_notices( std::span< const pq::notice > notices ) const noexcept;
       void check_protocol_access() const;
-      void begin_exclusive_operation() noexcept;
+      void begin_exclusive_operation( exclusive_operation_kind kind ) noexcept;
       void end_exclusive_operation() noexcept;
       [[nodiscard]] auto is_busy_impl() const -> bool;
       [[nodiscard]] auto try_flush_impl( const PGresult* pending = nullptr ) -> bool;

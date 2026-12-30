@@ -30,9 +30,9 @@ namespace tao::pq::internal
    public:
       exclusive_operation() noexcept = default;
 
-      explicit exclusive_operation( const std::shared_ptr< connection >& c ) noexcept
+      exclusive_operation( const std::shared_ptr< connection >& c, const connection::exclusive_operation_kind kind ) noexcept
       {
-         acquire( c );
+         acquire( c, kind );
       }
 
       ~exclusive_operation()
@@ -48,11 +48,11 @@ namespace tao::pq::internal
       void operator=( const exclusive_operation& ) = delete;
       void operator=( exclusive_operation&& ) = delete;
 
-      void acquire( const std::shared_ptr< connection >& c ) noexcept
+      void acquire( const std::shared_ptr< connection >& c, const connection::exclusive_operation_kind kind ) noexcept
       {
          assert( c && !active() );
          m_connection = c;
-         c->begin_exclusive_operation();
+         c->begin_exclusive_operation( kind );
       }
 
       [[nodiscard]] auto active() const noexcept -> bool
