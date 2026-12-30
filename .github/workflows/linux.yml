@@ -124,7 +124,7 @@ jobs:
       if: matrix.integrations
       run: |
         sudo apt-get update
-        sudo apt-get install -y --no-install-recommends libboost-dev libglib2.0-dev libuv1-dev pkg-config qt6-base-dev
+        sudo apt-get install -y --no-install-recommends libboost-dev libevent-dev libglib2.0-dev libuv1-dev pkg-config qt6-base-dev
 
     - name: Build and run the standalone Boost.Asio example
       if: matrix.integrations
@@ -137,6 +137,11 @@ jobs:
         G_DEBUG: fatal-warnings
       timeout-minutes: 5
       run: .github/scripts/test-framework.sh integration/glib glib_example database
+
+    - name: Build and run the standalone libevent example
+      if: matrix.integrations
+      timeout-minutes: 5
+      run: .github/scripts/test-framework.sh integration/libevent libevent_example database
 
     - name: Build and run the standalone libuv example
       if: matrix.integrations
@@ -159,6 +164,11 @@ jobs:
         G_DEBUG: fatal-warnings
       timeout-minutes: 5
       run: .github/scripts/test-framework.sh test/framework/glib glib_wait standalone
+
+    - name: Test libevent socket waits
+      if: matrix.integrations
+      timeout-minutes: 5
+      run: .github/scripts/test-framework.sh test/framework/libevent libevent_wait standalone
 
     - name: Test libuv socket waits
       if: matrix.integrations

@@ -2,7 +2,7 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
-Choose the example that matches your application's event loop. All four connect to PostgreSQL, bind `19` and `23` to `SELECT $1::integer + $2` and print `42`.
+Choose the example that matches your application's event loop. The examples connect to PostgreSQL, bind `19` and `23` to `SELECT $1::integer + $2` and print `42`.
 Each uses a single ten-second deadline for connection setup and the query.
 Both `connect_start()` and [`execute_start()`](Event-Loop.md#running-one-statement) return an attempt. Poll it immediately, then wait on its current socket interest whenever it needs I/O.
 
@@ -10,6 +10,7 @@ Both `connect_start()` and [`execute_start()`](Event-Loop.md#running-one-stateme
 |---|---|---|---|---|
 | [Boost.Asio](#boostasio) | Coroutines | `io_context` | `stream_descriptor` | `steady_timer` |
 | [GLib](#glib) | Custom event source | `GMainLoop` | Unix descriptor on a `GSource` | Same source's ready time |
+| [libevent](#libevent) | One-shot callbacks | `event_base` | `EV_READ` and `EV_WRITE` | Same event's timeout |
 | [libuv](#libuv) | C callbacks | `uv_loop_t` | `uv_poll_t` | `uv_timer_t` |
 | [Qt](#qt) | Signals and slots | `QCoreApplication` | `QSocketNotifier` | `QTimer` and `QDeadlineTimer` |
 
@@ -17,6 +18,7 @@ Both `connect_start()` and [`execute_start()`](Event-Loop.md#running-one-stateme
 |---|---|---|---|
 | [Boost.Asio `query()`](../integration/boost_asio/main.cpp) | Coroutine frame | `future::get()` returns or rethrows | Scope guard releases the descriptor |
 | [GLib `request::advance()`](../integration/glib/main.cpp) | Source callback data | Read the answer or rethrow after the loop returns | Source removal releases the request |
+| [libevent `request::advance()`](../integration/libevent/main.cpp) | Stack-allocated `request` | `run()` returns or rethrows after dispatch | Each callback frees its one-shot event before polling |
 | [libuv `request::advance()`](../integration/libuv/main.cpp) | `request` object | `run()` returns or rethrows after cleanup | Stop polling, then drain close callbacks |
 | [Qt `Query::advance()`](../integration/qt/query.cpp) | `Query` object | `finished` or `failed` signal | Disable notifiers and reset before signaling |
 
@@ -75,6 +77,29 @@ The caller owns the `outcome` so it can read the answer or rethrow the saved exc
 In an existing application, attach the source to the application's `GMainContext` and deliver completion there instead of quitting the loop.
 Keep any borrowed application state alive until the source is removed. To abandon a pending request, destroy the source on the loop thread before releasing that state.
 
+## libevent
+
+The [libevent project](../integration/libevent/CMakeLists.txt) requires POSIX, libevent 2.1 or newer and pkg-config. It links only the core libevent library.
+
+```sh
+cmake -S integration/libevent -B build/libevent \
+  -DCMAKE_PREFIX_PATH="$HOME/.local"
+cmake --build build/libevent
+cmake -DEXAMPLE="$PWD/build/libevent/libevent_example" -P test/run_example.cmake
+```
+
+[Each wait](../integration/libevent/wait.hpp) registers a [one-shot event](https://libevent.org/libevent-book/Ref4_event.html) for the current socket and directions.
+Without `EV_PERSIST`, libevent stops watching before the callback runs.
+[`request::advance()`](../integration/libevent/main.cpp) frees the event, checks the deadline and polls again.
+If the attempt still needs I/O, it registers a fresh event even if the socket and flags are unchanged.
+
+`event_add()` accepts a relative timeout. Each wait uses the time left until the original steady-clock deadline.
+The callback checks that deadline even on socket readiness because readiness and expiry can coincide.
+
+The example uses a private `event_base`. Once the request stops scheduling waits, `event_base_dispatch()` returns and `run()` can read the answer or rethrow the saved exception.
+In a shared loop, deliver completion from the callback and keep the request at a stable address until completion or abandonment.
+Free the event before releasing either attempt. Only libpq closes the socket.
+
 ## libuv
 
 The [libuv project](../integration/libuv/CMakeLists.txt) requires libuv 1.40 or newer and pkg-config.
@@ -124,7 +149,7 @@ An immediate startup error can emit `failed()` before `start()` returns, so avoi
 
 ## Handling failures
 
-All four programs report errors on standard error and exit unsuccessfully.
+All examples report errors on standard error and exit unsuccessfully.
 For a PostgreSQL error, they include the [SQLSTATE](Error-Handling.md#sqlstate) when available.
 If you keep a connection for reuse, a complete SQL error response leaves the protocol synchronized. Roll back a failed transaction or savepoint before continuing.
 A [transport failure](Error-Handling.md#transport-failures) closes the connection.
