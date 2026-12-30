@@ -31,14 +31,15 @@ It builds integration tests and examples too. To skip building them, see
 ### Full suite
 
 > [!WARNING]
-> Set `TAOPQ_TEST_DATABASE` to a libpq connection string or URI for a dedicated PostgreSQL database. Integration tests create and drop tables.
+> Set `TAOPQ_TEST_CONNECTION_STRING` to a libpq connection string or URI for a dedicated PostgreSQL database. Integration tests create and drop tables.
 
 If the variable is missing, empty or contains only whitespace, integration tests fail before connecting.
+CTest also runs the examples against this database, overriding any standalone `TAOPQ_CONNECTION_STRING`.
 With a local server and a role allowed to create databases, run the following from the repository root. Skip `createdb` if you already have a dedicated test database.
 
 ```sh
 createdb taopq_test
-export TAOPQ_TEST_DATABASE='dbname=taopq_test'
+export TAOPQ_TEST_CONNECTION_STRING='dbname=taopq_test'
 cmake --workflow --preset dev
 ```
 
@@ -66,7 +67,7 @@ Use a connection string in the shell that starts CTest. Replace `taopq_test_db` 
 Keep connection strings out of logs. [Review diagnostics](Error-Handling.md#reporting-errors) before sharing test output.
 
 ```sh
-export TAOPQ_TEST_DATABASE='dbname=taopq_test_db'
+export TAOPQ_TEST_CONNECTION_STRING='dbname=taopq_test_db'
 ctest --preset dev --rerun-failed
 ```
 

@@ -28,7 +28,7 @@ namespace
          TEST_FAILED;
       }
       catch( const std::runtime_error& e ) {
-         TEST_ASSERT( std::string_view( e.what() ).contains( "TAOPQ_TEST_DATABASE" ) );
+         TEST_ASSERT( std::string_view( e.what() ).contains( "TAOPQ_TEST_CONNECTION_STRING" ) );
       }
    }
 
@@ -41,19 +41,20 @@ namespace
       TEST_ASSERT( tao::pq::internal::getenv( "TAOPQ_DOESNOTEXIST", "" ).empty() );
       TEST_ASSERT( tao::pq::internal::getenv( "TAOPQ_DOESNOTEXIST", "DEFAULT VALUE" ) == "DEFAULT VALUE" );
 
-      // These changes are local to the unit test process.
+      // A standalone example setting must never select the test database.
+      set_variable( "TAOPQ_CONNECTION_STRING", "dbname=application" );
 #ifndef _WIN32
-      TEST_ASSERT( unsetenv( "TAOPQ_TEST_DATABASE" ) == 0 );
+      TEST_ASSERT( unsetenv( "TAOPQ_TEST_CONNECTION_STRING" ) == 0 );
       check_missing_database();
 #endif
-      set_variable( "TAOPQ_TEST_DATABASE", "" );  // The Microsoft CRT removes the variable for an empty value.
+      set_variable( "TAOPQ_TEST_CONNECTION_STRING", "" );  // The Microsoft CRT removes the variable for an empty value.
       check_missing_database();
-      set_variable( "TAOPQ_TEST_DATABASE", " \t" );
+      set_variable( "TAOPQ_TEST_CONNECTION_STRING", " \t" );
       check_missing_database();
       const auto* expected = "dbname=taopq_test application_name=getenv";
-      set_variable( "TAOPQ_TEST_DATABASE", expected );
-      TEST_ASSERT( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE" ) == expected );
-      TEST_ASSERT( tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "fallback" ) == expected );
+      set_variable( "TAOPQ_TEST_CONNECTION_STRING", expected );
+      TEST_ASSERT( tao::pq::internal::getenv( "TAOPQ_TEST_CONNECTION_STRING" ) == expected );
+      TEST_ASSERT( tao::pq::internal::getenv( "TAOPQ_TEST_CONNECTION_STRING", "fallback" ) == expected );
       TEST_ASSERT( tao::pq::internal::test_database() == expected );
    }
 

@@ -41,7 +41,8 @@ Use [identifier quoting](Connection.md#quoting-identifiers) for dynamic table or
 
 ## Build and run
 
-The [tutorial program](../example/tutorial/main.cpp) starts with the same query. It reads its connection string from `TAOPQ_TEST_DATABASE` and catches exceptions that would terminate the minimal program.
+The [tutorial program](../example/tutorial/main.cpp) starts with the same query. It catches exceptions that would terminate the minimal program.
+For the commands below, CTest requires `TAOPQ_TEST_CONNECTION_STRING` and overrides any [standalone example setting](../example/README.md#use-the-code-in-your-application).
 
 Check the [build requirements](Requirements.md#at-a-glance).
 Use a dedicated database where your role can create temporary tables. The tutorial leaves no permanent tables.
@@ -51,13 +52,13 @@ Run these commands from the checkout in a POSIX shell. If you already have a sui
 
 ```sh
 createdb taopq_demo
-export TAOPQ_TEST_DATABASE='dbname=taopq_demo'
+export TAOPQ_TEST_CONNECTION_STRING='dbname=taopq_demo'
 ```
 
 In PowerShell, use this assignment in place of `export`.
 
 ```powershell
-$env:TAOPQ_TEST_DATABASE = 'dbname=taopq_demo'
+$env:TAOPQ_TEST_CONNECTION_STRING = 'dbname=taopq_demo'
 ```
 
 With [GCC on macOS](Installation.md#gcc-on-macos), add `-DCMAKE_VISIBILITY_INLINES_HIDDEN=ON` to the first command below. Run all three commands in the same shell.

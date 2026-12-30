@@ -17,8 +17,8 @@
 auto main() -> int
 {
    try {
-      const auto* database = std::getenv( "TAOPQ_TEST_DATABASE" );
-      const auto* info = database ? database : "";
+      const auto* connection_string = std::getenv( "TAOPQ_CONNECTION_STRING" );
+      const auto* info = connection_string ? connection_string : "";
       bool ready = false;
       const auto listener = tao::pq::connection::create( info );
       const auto sender = tao::pq::connection::create( info );

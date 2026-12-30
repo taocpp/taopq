@@ -18,8 +18,8 @@ inline constexpr bool tao::pq::is_aggregate< user > = true;
 auto main() -> int
 {
    try {
-      const auto* database = std::getenv( "TAOPQ_TEST_DATABASE" );
-      const auto conn = tao::pq::connection::create( database ? database : "" );
+      const auto* connection_string = std::getenv( "TAOPQ_CONNECTION_STRING" );
+      const auto conn = tao::pq::connection::create( connection_string ? connection_string : "" );
 
       conn->execute(
          "CREATE TEMP TABLE users (name text PRIMARY KEY, "

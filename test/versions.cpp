@@ -33,8 +33,8 @@ try {
    report_version( "libpq", PQlibVersion(), tao::pq::internal::getenv( "TAOPQ_TEST_LIBPQ_MAJOR", "" ) );
 
    const auto expected_server = tao::pq::internal::getenv( "TAOPQ_TEST_SERVER_MAJOR", "" );
-   const auto database = tao::pq::internal::getenv( "TAOPQ_TEST_DATABASE", "" );
-   if( !database.empty() ) {
+   const auto database = tao::pq::internal::getenv( "TAOPQ_TEST_CONNECTION_STRING", "" );
+   if( database.find_first_not_of( " \t\n\r\f\v" ) != std::string::npos ) {
       const std::unique_ptr< PGconn, decltype( &PQfinish ) > connection( PQconnectdb( database.c_str() ), &PQfinish );
       if( !connection || PQstatus( connection.get() ) != CONNECTION_OK ) {
          std::cerr << "Unable to connect to the PostgreSQL test server\n";
@@ -43,7 +43,7 @@ try {
       report_version( "PostgreSQL server", PQserverVersion( connection.get() ), expected_server );
    }
    else if( !expected_server.empty() ) {
-      throw std::runtime_error( "Set TAOPQ_TEST_DATABASE to check the PostgreSQL server version" );
+      throw std::runtime_error( "Set TAOPQ_TEST_CONNECTION_STRING to check the PostgreSQL server version" );
    }
    return 0;
 }

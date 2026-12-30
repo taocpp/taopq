@@ -26,8 +26,8 @@ namespace
 
    auto connect_three( const pg_usec_time_t deadline )
    {
-      const auto* database = std::getenv( "TAOPQ_TEST_DATABASE" );
-      const auto* info = database ? database : "";
+      const auto* connection_string = std::getenv( "TAOPQ_CONNECTION_STRING" );
+      const auto* info = connection_string ? connection_string : "";
       const auto start = [ & ] {
          check_deadline( deadline );
          return connection::connect_start( info );

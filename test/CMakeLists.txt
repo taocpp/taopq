@@ -45,10 +45,10 @@ endif()
 foreach(case IN ITEMS missing blank)
   add_test(NAME example_database_${case} COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/run_example.cmake")
   set_tests_properties(example_database_${case} PROPERTIES LABELS unit
-    PASS_REGULAR_EXPRESSION "Set TAOPQ_TEST_DATABASE")
+    PASS_REGULAR_EXPRESSION "Set TAOPQ_TEST_CONNECTION_STRING")
 endforeach()
-set_tests_properties(example_database_missing PROPERTIES ENVIRONMENT_MODIFICATION "TAOPQ_TEST_DATABASE=unset:")
-set_tests_properties(example_database_blank PROPERTIES ENVIRONMENT "TAOPQ_TEST_DATABASE= \t ")
+set_tests_properties(example_database_missing PROPERTIES ENVIRONMENT_MODIFICATION "TAOPQ_TEST_CONNECTION_STRING=unset:")
+set_tests_properties(example_database_blank PROPERTIES ENVIRONMENT "TAOPQ_TEST_CONNECTION_STRING= \t ")
 
 taopq_add_tests(unit
   binary

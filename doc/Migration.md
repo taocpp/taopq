@@ -21,6 +21,7 @@ New features include [nonblocking operations](Event-Loop.md), [cancellation](Can
 
 - The [minimum supported versions](Requirements.md#compiler-support) are now Xcode 16.4 for Apple Clang and Clang 18 for upstream Clang.
 - Build with C++23 or newer and CMake 3.25 or newer. Use libpq 17 or newer at build time and runtime.
+- To [run database tests](Development.md#full-suite), rename `TAOPQ_TEST_DATABASE` to `TAOPQ_TEST_CONNECTION_STRING` in your shell and CI configuration. Use a dedicated test database. The old name is ignored.
 - Replace `taopq_BUILD_TESTS` with `BUILD_TESTING` in standalone builds. Use `TAOPQ_BUILD_EXAMPLES` to control examples separately. The [release preset](Installation.md#installing-from-source) disables both.
 - Link [`taocpp::taopq`](Installation.md#using-the-installed-package) in place of `${taopq_LIBRARIES}`. The target supplies the required language level, libpq and the generated [version header](Headers.md#version-macros). Adding just the source include directory is insufficient.
 - taoPQ now always builds a static library, even with `BUILD_SHARED_LIBS=ON`. Rebuild and relink applications when upgrading.

@@ -41,8 +41,8 @@ namespace
 auto main() -> int
 {
    try {
-      const auto* database = std::getenv( "TAOPQ_TEST_DATABASE" );
-      const auto connection = tao::pq::connection::create( database ? database : "" );
+      const auto* connection_string = std::getenv( "TAOPQ_CONNECTION_STRING" );
+      const auto connection = tao::pq::connection::create( connection_string ? connection_string : "" );
       connection->execute(
          "CREATE TEMP TABLE readers (name text, city text)" );
 

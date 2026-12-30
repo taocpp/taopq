@@ -37,9 +37,9 @@ namespace tao::pq::internal
 
    [[nodiscard]] inline auto test_database() -> std::string
    {
-      auto database = internal::getenv( "TAOPQ_TEST_DATABASE", "" );
+      auto database = internal::getenv( "TAOPQ_TEST_CONNECTION_STRING", "" );
       if( database.find_first_not_of( " \t\n\r\f\v" ) == std::string::npos ) {
-         throw std::runtime_error( "Set TAOPQ_TEST_DATABASE to a dedicated PostgreSQL test database. Integration tests create and drop tables." );
+         throw std::runtime_error( "Set TAOPQ_TEST_CONNECTION_STRING to a connection string or URI for a dedicated PostgreSQL test database. Integration tests create and drop tables." );
       }
       return database;
    }

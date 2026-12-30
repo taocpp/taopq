@@ -85,8 +85,8 @@ auto main() -> int
 {
    try {
       const auto deadline = PQgetCurrentTimeUSec() + 30'000'000;
-      const auto* database = std::getenv( "TAOPQ_TEST_DATABASE" );
-      const auto* info = database ? database : "";
+      const auto* connection_string = std::getenv( "TAOPQ_CONNECTION_STRING" );
+      const auto* info = connection_string ? connection_string : "";
       check_deadline( deadline );
       const auto connection = complete( tao::pq::connection::connect_start( info ), deadline );
       check_deadline( deadline );

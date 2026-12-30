@@ -31,8 +31,8 @@
 ## Build and run
 
 Follow the [tutorial setup](../doc/Getting-Started.md#build-and-run) through
-`cmake --preset dev`, including setting `TAOPQ_TEST_DATABASE` to a dedicated
-database. From the checkout root in the same shell, run
+`cmake --preset dev`, including setting `TAOPQ_TEST_CONNECTION_STRING` to a connection
+string or URI for a dedicated database. From the checkout root in the same shell, run
 
 ```sh
 cmake --build --preset dev --target taopq_example_aggregate_readers
@@ -46,9 +46,11 @@ duplicate-key error and recovers.
 
 ## Use the code in your application
 
-The examples use only public APIs. When run directly, they read a
-connection string or URI from `TAOPQ_TEST_DATABASE`. If it is unset or empty,
-libpq uses its defaults. CTest requires a dedicated database.
+When run directly, the examples read a libpq connection string or URI from
+`TAOPQ_CONNECTION_STRING`. If it is unset or empty, libpq uses its defaults.
+Only the example programs read this variable. CTest overrides it with
+`TAOPQ_TEST_CONNECTION_STRING` and requires a dedicated test database.
+
 In your own code, pass your [connection settings](../doc/Connection.md#creating-a-connection)
 directly to taoPQ.
 

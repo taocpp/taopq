@@ -65,9 +65,11 @@ ctest --preset dev --parallel "$(nproc)"
 
 Put each complete example in `example/<name>/main.cpp` and add its directory
 name to [example/CMakeLists.txt](../example/CMakeLists.txt) and the [examples index](../example/README.md).
-Read `TAOPQ_TEST_DATABASE` with `std::getenv` and use an empty connection
+Read `TAOPQ_CONNECTION_STRING` with `std::getenv` and use an empty connection
 string if it is unset. The [CTest launcher](../test/run_example.cmake)
-rejects missing, empty and whitespace-only values before starting the program.
+rejects a missing, empty or whitespace-only `TAOPQ_TEST_CONNECTION_STRING`
+before starting the program. It overrides `TAOPQ_CONNECTION_STRING` with
+the validated value, even when the caller supplied a standalone setting.
 Keep connection strings out of build files and command lines.
 
 For a contiguous excerpt, place `<!-- source: example/tutorial/main.cpp -->`
@@ -96,8 +98,8 @@ With `TAOPQ_BUILD_EXAMPLES=ON` (the default), the integration suite includes
 all [example programs](../example/README.md).
 The notification, event-loop and COPY examples share a [polling helper](../example/attempt.hpp). The [integration test helper](../test/utils/attempt.hpp) checks the `interest()` return type at compile time and validates the descriptor and requested events before waiting.
 
-CTest requires `TAOPQ_TEST_DATABASE` for these examples. Use `-V` to see CTest output.
-When run directly, each example uses `TAOPQ_TEST_DATABASE` if set to a nonempty connection string or URI.
+CTest requires `TAOPQ_TEST_CONNECTION_STRING` for these examples. Use `-V` to see CTest output.
+When run directly, each example uses `TAOPQ_CONNECTION_STRING` if set to a nonempty connection string or URI.
 Otherwise it passes an empty connection string to libpq, which reads its [environment variables](https://www.postgresql.org/docs/17/libpq-envars.html).
 For example, set `PGDATABASE=taopq_test` to select a database by name.
 
@@ -214,7 +216,7 @@ enabling the option. The default is `OFF`.
 ## Testing connection encodings
 
 Use a UTF-8 test database and a UTF-8 client connection. The `connection` test also requests a LATIN1 client to check that direct and pooled connections reject it.
-If `PGCLIENTENCODING` specifies another default, include `client_encoding=UTF8` in `TAOPQ_TEST_DATABASE` so connection creation succeeds.
+If `PGCLIENTENCODING` specifies another default, include `client_encoding=UTF8` in `TAOPQ_TEST_CONNECTION_STRING` so connection creation succeeds.
 
 To exercise rejection of a non-UTF-8 database independently, optionally provide a second connection string.
 
@@ -291,13 +293,13 @@ The `ci` preset enables version reporting by default.
 For other presets, enable it at configure time with `-DTAOPQ_REPORT_VERSIONS=ON`.
 CMake reports its version, generator, C++ compiler and compiler path.
 The build runs a small executable that prints the standard library version and the linked libpq version.
-If `TAOPQ_TEST_DATABASE` is set, it also queries the server version.
+If `TAOPQ_TEST_CONNECTION_STRING` is nonblank, it also queries the server version.
 To repeat the build-time checks, run `cmake --build --preset ci --target report_versions`.
 
 ### PostgreSQL version coverage
 
 CI checks the linked libpq and connected server against `TAOPQ_TEST_LIBPQ_MAJOR` and `TAOPQ_TEST_SERVER_MAJOR`.
-Both checks are optional locally. Set `TAOPQ_TEST_DATABASE` when checking a server.
+Both checks are optional locally. Set `TAOPQ_TEST_CONNECTION_STRING` when checking a server.
 The version requirements apply to major releases so that patch updates are picked up automatically.
 
 | libpq | PostgreSQL server | Jobs |

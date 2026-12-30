@@ -14,6 +14,8 @@ foreach(name IN ITEMS
     add_test(NAME ${name} COMMAND "${CMAKE_COMMAND}"
       "-DEXAMPLE=$<TARGET_FILE:taopq_example_${name}>"
       -P "${PROJECT_SOURCE_DIR}/test/run_example.cmake")
-    set_tests_properties(${name} PROPERTIES LABELS "integration;example" TIMEOUT 180)
+    # The launcher must override an existing standalone setting.
+    set_tests_properties(${name} PROPERTIES LABELS "integration;example" TIMEOUT 180
+      ENVIRONMENT "TAOPQ_CONNECTION_STRING=invalid")
   endif()
 endforeach()
