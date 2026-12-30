@@ -59,6 +59,7 @@ For named fields, check [case and quoting](Result.md#column-names). For a struct
 - **PostgreSQL cannot determine a parameter type (`42P18`).** [Cast the placeholder](Statement.md#parameter-types) where SQL provides no type information.
 - **One statement can fail inside a transaction.** [Create a savepoint first](Getting-Started.md#recover-from-an-expected-error). Catch the expected error and explicitly roll back the child before continuing through its parent.
 - **PostgreSQL says the transaction is aborted (`25P02`).** [Find the original error and roll back](Error-Handling.md#recovering-a-transaction-or-savepoint) before sending more work.
+- **A pipeline command fails.** [Choose a recovery action](Pipeline.md#recovering-from-failures) and [check which groups may have committed](Pipeline.md#later-groups-can-still-execute).
 - **A result conversion fails.** Use `conversion_error::diagnostics` to [find the failing row](Result-Type-Conversion.md#find-the-failing-row) without repeating the query. Check [what you can still inspect](Result-Type-Conversion.md#after-a-conversion-failure).
 - **An operation throws.** [Choose the handler](Error-Handling.md#choosing-an-exception-handler). For a server error, inspect the [SQL diagnostics](Error-Handling.md#structured-diagnostics).
 - **Commit fails or the session closes.** [Determine the transaction outcome](Error-Handling.md#transaction-outcomes). Reconcile an unknown outcome before repeating a write.
@@ -72,7 +73,7 @@ For named fields, check [case and quoting](Result.md#column-names). For a struct
 | Limit the number of rows held at once | [Stream rows or chunks](Transaction.md#streaming-query-results). For control over when to fetch another batch, [use a cursor](Transaction.md#postgresql-cursors). |
 | Stop reading a stream early | [Choose whether to drain, cancel, roll back or close](Transaction.md#stopping-a-stream-early). |
 | Handle a slow consumer | [Pause input and resume when the consumer has capacity](Event-Loop.md#consumer-backpressure). |
-| Reduce waits between SQL commands | [Compare pipeline mode with alternatives](Pipeline.md#choosing-pipeline-mode), then [handle errors and markers](Pipeline.md#consuming-synchronization-markers). |
+| Reduce waits between SQL commands | [Compare pipeline mode with alternatives](Pipeline.md#choosing-pipeline-mode). |
 | Match pipeline results to submitted commands | [Track requests and markers](Pipeline.md#matching-results-to-commands) and [recognize command completion](Pipeline.md#recognizing-command-completion). |
 | Choose which pipeline writes commit together | [Compare synchronization groups and explicit transactions](Pipeline.md#transactions-and-synchronization). |
 | Load or extract a table | Check the [COPY format](Bulk-Transfer.md#copy-format-and-encoding). [Write](Bulk-Transfer.md#writing-rows) or [read](Bulk-Transfer.md#reading-rows), then [finish](Bulk-Transfer.md#finishing-a-transfer). |

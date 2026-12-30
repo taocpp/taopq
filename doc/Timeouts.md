@@ -84,6 +84,7 @@ By default, taoPQ waits indefinitely for socket readiness. [`set_timeout()`](Con
 Both the relative timeout and the absolute deadline persist across operations. Each synchronous operation snapshots them at the start.
 The relative timeout runs from the start of the operation. An earlier [absolute deadline](Connection.md#sharing-a-deadline) shortens the wait.
 `execute()` takes its timeout before submission. With separate `send()` and `get_result()` calls, each `get_result()` starts a fresh timeout, even for successive rows or chunks.
+In a pipeline, each `consume_sync()` also starts a fresh timeout. [Share an absolute deadline](#one-deadline-for-a-request) to limit waits across the batch.
 
 **A zero timeout still uses the synchronous API.** Zero or a negative duration requests an immediate readiness check at each wait.
 Ready sockets can still make progress after the relative timeout elapses. A final polling timeout closes the connection.
@@ -285,7 +286,7 @@ A terminated session requires a new connection and may surface as a `connection_
 
 [Transaction retries](Transaction.md#failure-and-replay-rules) do not automatically replay timeouts or cancellations.
 When an otherwise eligible retry runs out of time after recovery, `timeout_reached` retains the SQL error as a nested exception.
-For [pipelines](Pipeline.md#pipeline-mode), consume skipped results and the synchronization marker. During [COPY writer abort](Bulk-Transfer.md#aborting-copy-and-handling-errors), any `57014` counts as completed cleanup.
+After a pipeline statement timeout on an open connection, [process all outstanding responses](Pipeline.md#cancellation-and-deadlines). During [COPY writer abort](Bulk-Transfer.md#aborting-copy-and-handling-errors), any `57014` counts as completed cleanup.
 
 ## Connection pools
 

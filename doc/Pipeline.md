@@ -5,7 +5,7 @@
 A pipeline lets you submit several SQL commands on one connection without waiting for each response before sending the next command.
 This can improve throughput when network waits account for much of the total time. PostgreSQL still executes the commands in order.
 
-[Choose an approach](#choosing-pipeline-mode) · [Run a small batch](#running-a-small-batch) · [Transaction boundaries](#transactions-and-synchronization) · [Match results](#matching-results-to-commands) · [Operations](#operations) · [Ownership](#pipeline-ownership) · [Synchronization](#consuming-synchronization-markers) · [Flush requests](#pipeline-flush-requests)
+[Choose an approach](#choosing-pipeline-mode) · [Run a small batch](#running-a-small-batch) · [Transaction boundaries](#transactions-and-synchronization) · [Match results](#matching-results-to-commands) · [Recover](#recovering-from-failures) · [Operations](#operations) · [Ownership](#pipeline-ownership) · [Synchronization](#consuming-synchronization-markers) · [Flush requests](#pipeline-flush-requests)
 
 ## Choosing pipeline mode
 
@@ -69,10 +69,7 @@ Each retained result keeps its rows in memory. For larger transfers, use smaller
 If a [slow consumer](Event-Loop.md#consumer-backpressure) falls behind, limit how many groups you submit ahead of it. A sync marker alone does not bound outstanding work.
 While output remains buffered, [service both reads and writes](Event-Loop.md#driving-a-query) so PostgreSQL can send responses while it receives commands.
 
-If you process results as they arrive, a conversion or callback can throw with work still pending.
-To resume ordinary queries, consume all pending results, including [skipped commands and synchronization markers](#consuming-synchronization-markers), then leave pipeline mode.
-If you cannot complete recovery, close the connection.
-For writes, establish the [transaction outcome](Error-Handling.md#transaction-outcomes) before retrying.
+If processing fails with responses pending, [recover the pipeline](#recovering-from-failures) before reusing the connection.
 
 ## Transactions and synchronization
 
@@ -262,14 +259,8 @@ sync   pipeline_sync
 If conversion throws in `pl->get_result().as<int>()`, repeating the expression would try to read the next result.
 Instead, save the result with `const auto r = pl->get_result();`, record its status and then call `r.as<int>()`. You can retry conversion on the same result.
 
-| Failure | Effect on the response sequence |
-|---|---|
-| Parameter conversion before submission | The rejected command has no response. |
-| Statement SQL error with a complete response | Advance past the failed command. |
-| Deferred SQL error at synchronization | Keep the marker pending. |
-| Conversion of a returned result | The result was already delivered. Its status determines whether the command is complete. |
-| Application code processing a row or chunk | The row or chunk was delivered. The terminal response is still due. |
-| [Transport failure](Error-Handling.md#transport-failures) | Stop matching responses. |
+If processing a row or chunk throws, that result has been delivered. The terminal response is still due.
+For SQL errors, distinguish [a failed command from an error at a marker](#recognizing-command-completion).
 
 Do not assume that a failed read always leaves the same result pending. For example, `std::bad_alloc` can occur while constructing a public result after taoPQ has consumed the native response.
 
@@ -286,6 +277,148 @@ Call `try_get_result()` only while you expect a command response or marker.
 A loop such as `while( auto r = pl->try_get_result() )` can run past the last response. Check whether another response is due before each call.
 Even when no response is pending, an open group that has sent commands still [needs a sync](#pipeline-flush-requests) before you can finish the pipeline.
 
+## Recovering from failures
+
+To return to ordinary queries on the same connection, keep the pipeline and any parent transaction alive.
+
+1. Stop submitting application commands. Save the original exception, [SQL diagnostics](Error-Handling.md#structured-diagnostics) and the affected request or group.
+2. Check `is_open()` and [which responses are outstanding](#matching-results-to-commands). If the connection is closed or you have lost track of the responses, [replace the connection](#abandonment-and-reuse).
+3. If commands remain unsynchronized, decide [whether it is safe to send a sync](#partially-submitted-groups).
+4. [Drain all outstanding groups](#draining-a-pipeline), including skipped commands and markers. Record further failures without losing the original one.
+5. Call `finish()` or, for [manual ownership](#pipeline-ownership), `exit_pipeline_mode()`.
+6. [Roll back a failed transaction or savepoint](Error-Handling.md#recovering-a-transaction-or-savepoint), then check [connection reuse](Error-Handling.md#can-i-reuse-the-connection).
+
+To stay in pipeline mode, you can continue after consuming the affected marker if the transaction state permits it. Keep processing any work already queued in order.
+
+### Choosing a recovery action
+
+| What happened | What to do |
+|---|---|
+| Local validation or parameter conversion failed before submission | Exclude the rejected command. Check whether [earlier submissions may commit](#partially-submitted-groups). |
+| Conversion or application processing failed after retrieval | Resume from the [next expected response](#exceptions-and-result-processing). The same command may have more chunks. |
+| PostgreSQL rejected a statement | Save the error. Read skipped results and the group’s marker. |
+| [Deferred SQL error at synchronization](#deferred-errors-at-synchronization) | Record the group failure and read the pending marker. |
+| `pipeline_aborted` | Mark the command as skipped. Look earlier in the group for the cause. |
+| `in_failed_sql_transaction` (`25P02`) | Find the original transaction error, possibly in an earlier group. Drain and exit before rollback. |
+| Premature `consume_sync()` or `finish()` | Correct the order and retry. The rejection leaves pending work intact. |
+| Allocation of a marker failed before submission | The group is still open. Retry `sync()` only if appropriate. |
+| libpq failed to send a sync | taoPQ closed the connection. Check write outcomes before retrying. |
+| Transport failure or uncertain response order | Close the connection if still open and obtain another one. |
+| Cancellation or deadline expiry | [Allow time for cleanup](#cancellation-and-deadlines) or abandon the connection. |
+
+### Later groups can still execute
+
+Suppose B fails on the server in this sequence of ordinary implicit transactions.
+
+```text
+Group 1    A → B → C → sync
+Group 2    D → E     → sync
+Group 3    F         → sync
+```
+
+PostgreSQL rolls back A and skips C. D and E can commit together, and F can commit independently.
+**Later groups may already have committed by the time you observe B’s failure.** Stopping submission cannot retract them. Read through all three markers to learn the outcomes.
+
+Inside an explicit transaction, [the failure persists across synchronization points](#when-a-command-fails). Later commands can fail with `25P02`.
+
+### Partially submitted groups
+
+Suppose you submit A, parameter conversion rejects B locally and you never send C. PostgreSQL did not receive B, so A can still succeed.
+
+| Situation | Decision |
+|---|---|
+| A may commit on its own in an implicit group | Send the missing sync, drain the group and finish. |
+| A must roll back inside an explicit transaction | Synchronize, drain and finish, then roll back the transaction or enclosing savepoint. |
+| A must roll back in an open implicit group | Close the connection without sending a sync. |
+| You already sent the sync for the implicit group | Check the [transaction outcome](#what-confirms-a-commit) before retrying. |
+
+Closing without a sync protects only ordinary transactional changes in the still-open implicit group. It cannot undo earlier commits, [commands that force a commit](#transactions-and-synchronization) or nontransactional effects.
+If the writes must commit together, start an explicit transaction before submitting them and roll it back if submission fails.
+
+### Draining a pipeline
+
+For a fixed batch, use the known response order. This example starts with an [idle connection](Connection.md#creating-a-connection) named `connection` and uses `<tao/pq.hpp>` and `<iostream>`.
+The SQL exception consumes the first response. The second command still has a result, even though PostgreSQL skipped it.
+
+```c++
+const auto pl = connection->pipeline();
+pl->send( "SELECT 1 / 0" );
+pl->send( "SELECT 1" );
+pl->sync();
+
+try {
+   (void)pl->get_result();
+}
+catch( const tao::pq::division_by_zero& e ) {
+   std::cerr << "First command failed. " << e.what() << '\n';
+}
+
+const auto second = pl->get_result();
+if( second.status() ==
+    tao::pq::result_status::pipeline_aborted ) {
+   std::cerr << "Second command skipped\n";
+}
+
+pl->consume_sync();
+pl->finish();
+```
+
+The marker ends this single group, so `finish()` can now succeed. A [deferred error](#deferred-errors-at-synchronization) at the marker would require another read.
+
+For a dynamic queue, start from the next expected response. This pseudocode assumes all required syncs have been submitted and the connection remains usable.
+
+```pseudocode
+while a command or marker is outstanding:
+    read the next response
+    on a complete statement SQL error:
+        record the failure and advance past the command
+    on a deferred SQL error at synchronization:
+        record the group failure and keep the marker pending
+    on a result:
+        update the queue according to the result status
+    on an unrecoverable failure:
+        close the connection and stop
+```
+
+In an event loop, use [`try_get_result()`](#nonblocking-retrieval) for commands and markers. On `std::nullopt`, keep the queue unchanged and [drive socket I/O](Event-Loop.md#driving-a-query).
+Keep selecting any required [streaming modes](#selecting-streaming-modes) while draining, even when discarding the rows.
+
+### Cancellation and deadlines
+
+Cancellation targets whichever command is running on the backend. The intended command may have finished, a later command may be cancelled and subsequent groups can still execute.
+Successful dispatch alone cannot tell you which command was affected. Continue reading responses and [finish dispatch](Cancellation.md#recovering-the-connection) before issuing unrelated work or rolling back. Discard the connection if a late cancellation could still reach it.
+
+| Event | Consequence |
+|---|---|
+| PostgreSQL `statement_timeout` | Handle the statement error, normally `query_canceled`, and process the remaining responses. |
+| Synchronous retrieval times out | taoPQ closes the connection. Check any uncertain writes. |
+| Application deadline expires in an event loop | Choose whether to abandon the connection or [allow a cleanup budget](Event-Loop.md#execution-and-cleanup-deadlines). |
+| Cleanup budget expires | Remove socket watches, close the connection and check write outcomes separately. |
+
+Each blocking `get_result()` or `consume_sync()` starts a fresh relative timeout. Use [one absolute deadline](Timeouts.md#one-deadline-for-a-request) to limit waits across the batch.
+
+### Abandonment and reuse
+
+| Action | Consequence |
+|---|---|
+| Call `finish()` with unread responses or an unsynchronized group | `std::logic_error` leaves the pipeline active. |
+| Release the last owner of a managed pipeline | The destructor tries to exit without sending a sync. If it cannot exit, it closes the connection. |
+| Release a direct transaction in manual pipeline mode | The connection remains in pipeline mode. |
+| Close the connection | All owners lose the session. |
+| Return a checkout with pipeline mode still active | The [pool discards it](Connection-Pool.md#reuse-checks). |
+| Finish a pipeline inside a failed transaction | The transaction still needs rollback. |
+
+`is_open()`, `is_idle()` and `pipeline_status()` each describe only [part of the connection state](Error-Handling.md#what-connection-status-tells-you).
+None confirms that you consumed all responses or that the session is ready for unrelated work.
+
+### Deciding whether to retry
+
+> [!WARNING]
+> **Recovering the connection does not make replaying the pipeline safe.** Retrying the whole pipeline can duplicate writes in earlier or later groups.
+
+Track outcomes per implicit group or explicit transaction. Distinguish skipped commands from failed ones and keep the original diagnostics.
+[Reconcile uncertain writes](Error-Handling.md#transaction-outcomes) before repeating work. Apply the [retry criteria](Error-Handling.md#retry-decisions) to each unit of work.
+
 ## Operations
 
 A managed `pipeline` shares [query operations](Transaction.md#operations-shared-with-pipelines) with transactions.
@@ -299,8 +432,6 @@ It also provides four `void` operations for pipeline control. The manual equival
 | [`finish()`](#finishing-a-pipeline) | `c->exit_pipeline_mode()` | Leave after consuming all results and markers. |
 
 For [nonblocking retrieval](#nonblocking-retrieval), use [`try_get_result()`](Transaction.md#nonblocking-result-retrieval) for both commands and markers and [drive client output](Event-Loop.md#driving-a-query).
-
-See the [pipeline recovery example](Error-Handling.md#recovery-examples) for a failed command followed by a skipped command.
 
 In pipeline mode, `execute()` throws `std::logic_error` before submitting a statement. Use `send()` to queue commands.
 
@@ -333,7 +464,7 @@ Entering or leaving pipeline mode on a closed connection, or a failure of the co
 
 In manual mode the connection owns the queue. Use the current transaction to submit commands and read results.
 If a send or read throws, releasing the direct transaction alone does not exit manual pipeline mode.
-Follow the [recovery rules](#consuming-synchronization-markers) or close the connection. Here is the same successful sequence with manual ownership.
+Follow the [recovery rules](#recovering-from-failures) or close the connection. Here is the same successful sequence with manual ownership.
 
 <!-- source: test/integration/pipeline_mode.cpp -->
 ```c++
@@ -379,7 +510,7 @@ Reading a `result_status::pipeline_sync` result consumes that marker.
 `consume_sync()` and `consume_pipeline_sync()` wait for the next marker only when it is due.
 Calling them outside pipeline mode, with no marker queued, or with an unread command before the marker throws `std::logic_error`.
 The check happens before reading input, polling or applying a deadline. Even with an expired deadline, the rejection leaves the connection and pending results intact.
-Read the outstanding results or send the missing sync before retrying. Normal [deadlines](Connection.md#timeouts) apply to the next valid blocking read.
+Read the outstanding results or [decide whether to send the missing sync](#partially-submitted-groups) before retrying. Normal [deadlines](Connection.md#timeouts) apply to the next valid blocking read.
 
 If allocating a marker fails, `std::bad_alloc` propagates before submission. The group remains open and you can retry the sync.
 If libpq fails while sending the sync, taoPQ closes the connection and throws `tao::pq::connection_error` because it cannot confirm the marker's position.
@@ -470,7 +601,7 @@ With manual pipeline management, use `connection::send_flush_request()`.
 A flush request has no result of its own. It neither commits an implicit transaction nor recovers an aborted pipeline.
 Always send and consume a synchronization point before finishing the group, even after reading the last query result.
 If you call `finish()` or `exit_pipeline_mode()` with commands sent since the last sync, taoPQ throws `std::logic_error` and leaves the pipeline active.
-You can still synchronize, consume pending results and finish. Abandoning an unsynchronized pipeline closes its connection so the next borrower cannot inherit unfinished work.
+Before synchronizing after a failure, check whether [the partial group may commit](#partially-submitted-groups).
 
 Calling either flush-request method outside pipeline mode, on a finished pipeline or during notice or notification delivery throws `std::logic_error`.
 A closed connection or failed native request raises `tao::pq::connection_error`.

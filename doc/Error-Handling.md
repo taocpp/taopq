@@ -360,7 +360,7 @@ PostgreSQL can report a failure after an operation has started or after some row
 | [Implicit pipeline commit](Pipeline.md#deferred-errors-at-synchronization) | `consume_sync()`, `get_result()` or `try_get_result()` after the last statement result. The sync marker still needs to be consumed |
 
 In a pipeline, [a complete statement error consumes one command response](Pipeline.md#recognizing-command-completion). A deferred error at synchronization leaves the marker pending.
-Record the original error and consume skipped commands (`pipeline_aborted`) through the synchronization point.
+Save the original error and [drain all outstanding groups](Pipeline.md#draining-a-pipeline) before leaving pipeline mode.
 
 A pool can return the connection to another borrower before your handler runs. The exception still describes the original failure.
 To keep selected diagnostics beyond the handler, copy them instead of storing a reference. To preserve the exception's dynamic type and all its diagnostics for later rethrow, capture `std::current_exception()` in the handler and use `std::rethrow_exception()`.
@@ -498,15 +498,15 @@ A transaction, pending query or cancellation attempt can keep it alive. An unuse
 | [`query_stream`](Event-Loop.md#streaming-a-query) | Drain with `poll_next()` before attempting rollback or reuse. |
 | [Manual streaming](Transaction.md#stopping-a-stream-early) | Drain the response or roll back the enclosing database transaction or savepoint. A direct transaction requires draining. |
 | Poll callback interrupted manual result retrieval | If still open and the next result has yet to be retrieved, resume with `get_result()` or [`try_get_result()`](Transaction.md#nonblocking-result-retrieval) on the same owner. |
-| [Pipeline](Pipeline.md#when-a-command-fails) SQL error | Consume skipped results and the synchronization marker. Finish the pipeline before rolling back an explicit transaction. |
-| [Pipeline result conversion](Pipeline.md#exceptions-and-result-processing) failed | The result was already delivered. Continue from the next expected response and finish the pipeline. |
+| [Pipeline](Pipeline.md#recovering-from-failures) SQL error | Drain all groups and finish the pipeline before rolling back a failed transaction. |
+| [Pipeline result conversion](Pipeline.md#exceptions-and-result-processing) failed | Resume at the next expected response. Check whether it is [safe to synchronize an open group](Pipeline.md#partially-submitted-groups). |
 | [COPY reader](Bulk-Transfer.md#recovering-from-read-errors) | A field conversion error leaves the current row available. Finish or cancel the reader. |
 | [COPY writer](Bulk-Transfer.md#aborting-copy-and-handling-errors) | Commit a complete transfer or abort it. For [nonblocking COPY](Nonblocking-COPY.md#copy-ownership-and-recovery), drive cleanup to completion. |
 | Notice or automatic notification handler threw | Retrieve the saved exception with `take_notice_exception()` or `take_notification_exception()`. Explicit notification delivery propagates exceptions directly. A handler failure alone says nothing about commit success. |
 
 ### Transaction outcomes
 
-For [pipeline writes](Pipeline.md#what-confirms-a-commit), check each implicit group through its synchronization marker. An explicit transaction needs separate commit confirmation.
+For [pipeline writes](Pipeline.md#what-confirms-a-commit), check each implicit group through its synchronization marker. An explicit transaction needs separate commit confirmation. [Check later groups too](Pipeline.md#deciding-whether-to-retry) before retrying.
 
 For a **top-level database transaction**, including one started under `direct()`, check the [commit outcome](Transaction.md#top-level-commit-outcomes) before deciding whether to retry.
 The same confirmation rules apply to `commit()` and `commit_start()`.
@@ -616,31 +616,6 @@ catch( const interrupted& ) {
    connection->reset_poll_callback();
    std::cout << tr->get_result().as< int >() << '\n';
 }
-```
-
-**Recover a pipeline.** The second command in this group is skipped. A deferred error reported by `consume_sync()` itself requires [another read of the pending marker](Pipeline.md#deferred-errors-at-synchronization).
-
-```c++
-const auto pl = connection->pipeline();
-pl->send( "SELECT 1 / 0" );
-pl->send( "SELECT 1" );
-pl->sync();
-
-try {
-   (void)pl->get_result();
-}
-catch( const tao::pq::division_by_zero& e ) {
-   std::cerr << "First command failed. " << e.what() << '\n';
-}
-
-const auto second = pl->get_result();
-if( second.status() ==
-    tao::pq::result_status::pipeline_aborted ) {
-   std::cerr << "Second command skipped\n";
-}
-
-pl->consume_sync();
-pl->finish();
 ```
 
 **Discard a pool checkout.** Mark it before changing session state that another borrower should never inherit. The pool discards it when the last owner releases it, including during stack unwinding.

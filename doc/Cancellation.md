@@ -87,10 +87,10 @@ If a late cancellation could still reach the backend, discard the connection.
 For a [pooled connection](Error-Handling.md#returning-a-pooled-connection), keep a checkout reference until you have made that decision.
 
 After `query_canceled`, [check that the connection is still open](Error-Handling.md#what-connection-status-tells-you).
+In a pipeline, cancellation can affect whichever command is running. [Process all queued groups](Pipeline.md#cancellation-and-deadlines) before leaving pipeline mode.
 In autocommit you can then continue. In a failed transaction, [roll back the transaction or savepoint](Error-Handling.md#recovering-a-transaction-or-savepoint).
 Keep the transaction handle alive and include rollback in the [cleanup budget](Event-Loop.md#execution-and-cleanup-deadlines).
 
-In a [pipeline](Pipeline.md#pipeline-mode), the request can affect whichever command is running. Consume skipped results and the synchronization marker as usual.
 For an active synchronous COPY transfer, use the reader's [`cancel()`](Bulk-Transfer.md#stopping-a-reader-early) or the writer's [`abort()`](Bulk-Transfer.md#aborting-copy-and-handling-errors) on the owning thread to perform protocol cleanup.
 Both accept SQLSTATE `57014` as completed cleanup, even when a separate cancellation or server timeout caused it. This also applies to nonblocking [`try_abort()`](Nonblocking-COPY.md#writing-without-waiting).
 

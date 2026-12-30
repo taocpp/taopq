@@ -646,6 +646,7 @@ void send( S&& statement, As&&... as );
 </details>
 
 The [statement types, parameter limits and submission failures](#statement-submission) are shared with `execute()`. A successful return means libpq accepted the command. It may still need [flushing](Event-Loop.md#event-loop).
+If a later submission fails locally, [decide whether to synchronize the partial group](Pipeline.md#partially-submitted-groups) before sending a pipeline sync.
 
 #### Waiting for a result
 
@@ -659,7 +660,7 @@ You can reuse the [SQL buffer](Statement.md#statement-types) as soon as `send()`
 
 **Result and errors.** Each successful read returns one owning [result](Result.md#result-status). Both retrieval methods throw `std::logic_error` if no command or marker is pending on an open connection. Reading from a closed connection raises `tao::pq::connection_error`.
 A complete statement error consumes that response and raises the corresponding [SQL exception](Error-Handling.md#sql-errors). An empty query or a missing expected result raises `tao::pq::error`.
-See [statement outcomes](#statement-outcomes) for autocommit and [pipeline recovery](Pipeline.md#consuming-synchronization-markers) for queued work.
+See [statement outcomes](#statement-outcomes) for autocommit and [pipeline recovery](Pipeline.md#recovering-from-failures) for queued work.
 
 **Deadline.** Each call to `get_result()`, `consume_sync()` or `consume_pipeline_sync()` starts a fresh relative timeout and uses the connection's absolute deadline if one is set.
 `send()` and `try_get_result()` leave deadlines to the application. An expired connection deadline on a subsequent blocking retrieval closes the connection with pending work, including between single rows or chunks and before a pipeline synchronization marker.
@@ -756,7 +757,7 @@ You can switch to `get_result()` at any point to finish reading with the usual t
 A failed drain closes the connection.
 
 For [streaming](#streaming-query-results), choose the mode immediately after submission. Process each `single_tuple` or `tuples_chunk` and [read through the final result](#recognizing-completion).
-For [pipelines](Pipeline.md#recognizing-command-completion), use `try_get_result()` for both commands and `pipeline_sync` markers. After an error, keep consuming `pipeline_aborted` results and the next marker.
+For [pipelines](Pipeline.md#recognizing-command-completion), use `try_get_result()` for both commands and `pipeline_sync` markers. After a statement error, [drain all outstanding groups](Pipeline.md#draining-a-pipeline), including `pipeline_aborted` results and markers.
 If an implicit commit fails at synchronization, the marker remains pending. Call `try_get_result()` again.
 
 **COPY requires its own [transfer API](Bulk-Transfer.md).** Encountering a COPY response in `try_get_result()` closes the connection and throws `tao::pq::error`.

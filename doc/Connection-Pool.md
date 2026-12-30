@@ -505,7 +505,7 @@ It discards a connection if any of the following conditions hold.
 
 - libpq reports a transaction status other than idle. This includes an active command, an open or failed transaction, and an unknown status.
 - taoPQ still holds a [provisional result](Transaction.md#nonblocking-result-retrieval), even if libpq reports an idle connection.
-- Pipeline mode is still enabled.
+- [Pipeline mode is still enabled](Pipeline.md#abandonment-and-reuse).
 - The connection retains single-row or chunked mode outside a pipeline and no reset is pending.
 
 **Connection settings and disposal**
