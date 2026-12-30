@@ -85,8 +85,8 @@ taoPQ copies SQL supplied as a [string view](#string-views). It borrows other SQ
 Keep borrowed storage alive and its contents unchanged until the call returns.
 This also applies to code that runs during the call, including pool checkout callbacks, parameter conversions and logging callbacks.
 For example, a callback that captures a borrowed SQL string by reference must leave it untouched.
-When binding parameters, avoid moving from a string that also supplies borrowed SQL or another borrowed argument.
-Parameter binding can consume the string before taoPQ has finished reading the other argument.
+A custom parameter conversion must leave storage borrowed by other arguments intact.
+For example, moving from a string that also supplies the SQL can invalidate the statement before submission.
 
 taoPQ checks the current transaction before converting parameters for submission.
 During conversion, including `to_taopq()`, [protocol operations on the same connection](Callbacks.md#callback-reentrancy) throw `std::logic_error`.
@@ -170,7 +170,7 @@ query( *conn, std::as_const( buffer ) );
 
 Pass a `std::string_view` directly when the text occupies part of a larger buffer.
 For SQL, taoPQ validates and copies exactly the supplied range into NUL-terminated storage for libpq.
-For direct parameter values, taoPQ also copies the range by default. With [explicit text lengths](Parameter-Type-Conversion.md#explicit-text-lengths) enabled, it borrows the range through the call instead.
+For parameter values, taoPQ also copies the range by default. With [explicit text lengths](Parameter-Type-Conversion.md#explicit-text-lengths) enabled, it borrows a top-level view through the call unless you also pass a dynamic parameter list.
 Passing `view.data()` loses the length and requires a valid NUL-terminated string.
 
 ```c++
@@ -396,12 +396,13 @@ const auto rows = connection->execute(
 ```
 
 Submission borrows the lists’ captured values and [combines their parameter arrays](Performance.md#building-dynamic-parameter-lists).
-It captures ordinary arguments as `bind()` would, even when the only list is empty. Adding a list preserves [overload selection for custom traits](Parameter-Type-Conversion.md#argument-access-during-dynamic-binding).
-When binding parameters or submitting a statement, you must keep each input list alive and unchanged until the call returns.
-This includes [pool checkout](Connection-Pool.md#executing-statements), conversion and logging callbacks.
+taoPQ forwards ordinary arguments such as `"M%"` above to their [parameter traits](Parameter-Type-Conversion.md#argument-access-during-dynamic-binding).
+The traits can borrow data through submission with or without a list.
+Keep borrowed data and input lists alive and unchanged until the call returns, including during [pool checkout](Connection-Pool.md#executing-statements), conversion and logging callbacks.
+After `send()` returns, you can reuse or destroy both the lists and the argument buffers before reading the result.
+
+When binding one list into another, keep each input list alive and unchanged through the binding call.
 Binding or submitting a list leaves its bindings available even if you pass it with `std::move`. [Move construction and move assignment](#copying-and-combining-lists) transfer the bindings.
-After `send()` returns, you can reuse or destroy the lists before reading the result.
-Keep ordinary arguments and their referenced data valid until conversion finishes.
 
 **Self-binding.** You can pass the destination itself to `bind()`, `bind_placeholders()` or `reset()`.
 Each occurrence supplies the bindings from the start of the call. For example, `params.reset( params )` preserves the bindings.
@@ -626,16 +627,19 @@ Move construction and move assignment transfer the list and leave the source emp
 
 **Binding lifetime.** Construction, `bind()`, `bind_range()` and `reset()` capture each value at binding time.
 You can change or destroy the original data after binding, even when you pass a string view, a C string or a binary view.
-To send updated values, bind them again.
+For example, you can reuse one buffer in a loop. Each `bind()` saves the current value. Passing the buffer separately to `execute()` sends its latest contents too.
 
 ```c++
-std::string name = "Morgan";
-tao::pq::parameter params( std::string_view{ name } );
-name = "Tom";
-connection->execute( "SELECT $1", params );  // Sends Morgan.
+tao::pq::parameter rows;
+char buffer[] = "row-0";
+for( const char digit : { '1', '2', '3' } ) {
+   buffer[ 4 ] = digit;
+   rows.bind( buffer );
+}
 
-params.reset( name );
-connection->execute( "SELECT $1", params );  // Sends Tom.
+buffer[ 4 ] = 'x';
+// Sends row-1, row-2, row-3 and row-x, in that order.
+connection->execute( "SELECT ARRAY[$1, $2, $3, $4]::text[]", rows, buffer );
 ```
 
 Capturing a view copies its data. You can transfer ownership of a large `std::string` by moving it into the list.

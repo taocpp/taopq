@@ -330,15 +330,18 @@ A one-element tuple forwards `element()` for array serialization. Array elements
 ## Dynamic parameter storage
 
 [Forward ordinary arguments](../doc/Parameter-Type-Conversion.md#argument-access-during-dynamic-binding) into their traits just as in direct submission.
-Adding a list changes how taoPQ stores the encoded values. It must preserve overload selection for the other arguments.
+Adding a list preserves overload selection for the other arguments and disables the [explicit text length optimization](../doc/Parameter-Type-Conversion.md#explicit-text-lengths) for the call.
 
 Each [`parameter`](../include/tao/pq/parameter.hpp) owns its libpq arrays and shares the captured values with copies and combined lists.
 Binding and submission borrow [input lists](../doc/Statement.md#dynamic-parameters), including during checkout and callbacks.
 Only move construction and move assignment consume a list.
 
 When submitting multiple lists or mixing lists with ordinary arguments, taoPQ borrows the lists’ encoded values without copying their shared owners.
-The temporary arrays of types, value pointers, lengths and formats share one buffer with the owner pointers for ordinary arguments.
+The temporary arrays of types, value pointers, lengths and formats share one buffer.
 The [inline storage limit](Test-Coverage.md#allocation-and-binding) counts SQL positions across all arguments, including each column of a composite value. Empty lists contribute no positions.
+
+In [`query_state::bind_and_send()`](../include/tao/pq/internal/query_state.hpp), the comma fold converts and validates each argument from left to right.
+Keep traits construction and the final send in the same full-expression. Otherwise traits or implicit conversion temporaries can expire while the arrays still point into them.
 
 Use the same PostgreSQL position limit for list construction and combined submission. Check the total width before conversion when it is known. Grow the arrays geometrically for incremental binds.
 Roll back an in-place append on any failure, including iterator and placeholder exceptions.
@@ -346,7 +349,7 @@ Save the column count and the owner count separately because one binding can sup
 Build replacements separately for `reset()` and explicit self-binding so every occurrence of the destination supplies the original values.
 Skip formatting for empty appends. At the PostgreSQL limit even a request for zero placeholders starting at position 65,536 would throw.
 
-For borrowed columns, pass the temporary traits object to `parameter_storage::capture_values()` by const reference.
+When binding borrowed columns into a list, pass the temporary traits object to `parameter_storage::capture_values()` by const reference.
 Keep construction, `fill()` and the byte copy in one full-expression. An implicit conversion temporary can expire after `fill()` while the arrays still hold pointers into it.
 The [parameter type test](../test/unit/parameter_type.cpp) checks the lifetime during `value()`. The [parameter test](../test/integration/parameter.cpp) checks the captured bytes after the temporary is destroyed.
 

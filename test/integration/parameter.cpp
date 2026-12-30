@@ -172,8 +172,10 @@ namespace
       const auto check = [ & ]( const auto& statement ) {
          const auto bytes = tao::pq::to_binary_view( "a\0b", 3 );
          std::optional< std::pair< int, int > > middle( std::in_place, 2, 3 );
-         const auto present = c.execute( statement, 1, middle, "four", bytes );
-         TEST_ASSERT( present.template as< row >() == row( 1, 2, 3, "four", "610062" ) );
+         const row expected( 1, 2, 3, "four", "610062" );
+         TEST_ASSERT( c.execute( statement, 1, middle, "four", bytes ).template as< row >() == expected );
+         const tao::pq::parameter prefix( 1 );
+         TEST_ASSERT( c.execute( statement, prefix, middle, "four", bytes ).template as< row >() == expected );
          middle.reset();
          const auto absent = c.execute( statement, 1, middle, "four", bytes );
          TEST_ASSERT( absent.template as< row >() == row( 1, std::nullopt, std::nullopt, "four", "610062" ) );
@@ -247,10 +249,26 @@ namespace
       tao::pq::internal::expect< std::invalid_argument >( [ & ] { (void)params.bind_placeholders( std::move( value ), example::optional_value{ -1 } ); } );
       TEST_ASSERT( value->number == 0 );
       check( { "const T&" } );
+
+      // Mixed submission converts left to right and stops at the first failure.
+      example::optional_value first{ 1 };
+      example::optional_value last{ 2 };
+      tao::pq::internal::expect< std::invalid_argument >( [ & ] { c.execute( "SELECT 1", std::move( first ), params, example::optional_value{ -1 }, std::move( last ) ); } );
+      TEST_ASSERT( ( first.number == 0 ) && ( last.number == 2 ) );
    }
 
    void check_snapshots( tao::pq::connection& c )
    {
+      char buffer[] = "row-0";
+      tao::pq::parameter rows;
+      for( const char digit : { '1', '2', '3' } ) {
+         buffer[ 4 ] = digit;
+         rows.bind( buffer );
+      }
+      buffer[ 4 ] = 'x';
+      const std::vector< std::string > expected{ "row-1", "row-2", "row-3", "row-x" };
+      TEST_ASSERT( c.execute( "SELECT ARRAY[$1, $2, $3, $4]::text[]", rows, buffer ).as< std::vector< std::string > >() == expected );
+
       const auto sql = "SELECT $1::int * 100 + $2::int * 10 + $3::int";
       tao::pq::parameter source( 1 );
       tao::pq::parameter result;
@@ -359,13 +377,20 @@ namespace
       char direct[] = "a\0b";
       char mixed[] = "g\0h";
       const auto id = c.prepare( "mixed_binary", "SELECT encode($1::bytea || $2::bytea || $3::bytea, 'hex')" );
+      bool borrowed = false;
+      const auto log = std::make_shared< tao::pq::log >();
+      log->connection.send_query_prepared.before = [ & ]( const auto&, const char*, const int count, const char* const* values, const int*, const int* ) {
+         borrowed = ( count == 3 ) && ( values[ 1 ] == mixed ) && ( mixed[ 0 ] == 'g' );
+      };
+      c.set_log_handler( log );
       const auto pipeline = c.pipeline();
       pipeline->send( "SELECT encode($1::bytea, 'hex')", binary_proxy{ direct } );
       TEST_ASSERT( direct[ 0 ] == 'X' );
       tao::pq::internal::expect< std::invalid_argument >( [ & ] { pipeline->send( "SELECT $1::int", throwing_parameter{} ); } );
 
-      // A mixed submission captures the proxy before its conversion temporary expires.
+      // The mixed send borrows the proxy's bytes through the libpq call.
       pipeline->send( id, params, binary_proxy{ mixed }, std::move( params ) );
+      TEST_ASSERT( borrowed );
       TEST_ASSERT( ( mixed[ 0 ] == 'X' ) && ( params.size() == 1 ) );
       params.reset();
       pipeline->sync();
@@ -373,6 +398,7 @@ namespace
       TEST_ASSERT( pipeline->get_result().as< std::string >() == "650066670068650066" );
       pipeline->consume_sync();
       pipeline->finish();
+      c.reset_log_handler();
 
       // Nested traits must own the encoding before their constructor returns.
       char nested[] = "g\0h";
@@ -578,19 +604,21 @@ namespace
          const auto sql = "SELECT $1::int, $2::text";
          const auto check_lengths = conn->prepare( "check_lengths", sql );
          const auto tr = conn->transaction();
-         const auto check = [ & ]( const auto& statement ) {
+         const auto check = [ & ]( const auto& statement, const auto& first ) {
             try {
-               tr->execute( statement, 1, custom_binary{} );
+               tr->execute( statement, first, custom_binary{} );
                TEST_FAILED;
             }
             catch( const std::length_error& e ) {
                TEST_ASSERT( std::string_view( e.what() ).contains( "$2 has negative length -1" ) );
             }
          };
-         check( sql );
-         check( check_lengths );
-
          tao::pq::parameter params( 42 );
+         check( sql, 1 );
+         check( check_lengths, 1 );
+         check( sql, params );
+         check( check_lengths, params );
+
          TEST_THROWS( params.bind( 1, custom_binary{} ) );
          TEST_THROWS( params.reset( 2, custom_binary{} ) );
          TEST_ASSERT( params.size() == 1 );

@@ -100,9 +100,10 @@ An empty range sends a zero-length value. A disengaged `std::optional<tao::pq::b
 
 If you construct `parameter_traits<binary_parameter>` directly, pass a `binary_parameter`. The traits reject implicit conversions to the wrapper.
 The wrapper, its copies and its parameter traits borrow the buffer. Keep the storage valid while using them.
-For direct execution, keep the bytes alive and unchanged through the call, including callbacks.
+When passing the wrapper to a statement, keep the bytes alive and unchanged through the call, including callbacks.
+This also applies when you pass a [dynamic list](Statement.md#combining-input-lists) in the same call.
 After `send()` returns, you can reuse or destroy the buffer without waiting for results, even before you call `sync()` on a [pipeline](Pipeline.md).
-Binding to a [dynamic list](Statement.md#dynamic-parameters) copies the raw bytes. This also applies when you pass the wrapper alongside a dynamic list in the same call.
+Binding the wrapper into a list copies the raw bytes. You can reuse the buffer as soon as `bind()` returns.
 Conversion throws `std::length_error` if the byte count exceeds `INT_MAX`.
 
 Use unwrapped byte vectors or spans for array elements and typed COPY fields. The wrapper only supports SQL parameters.

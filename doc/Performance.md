@@ -208,8 +208,9 @@ Converting values, traversing inputs and generating SQL have their own costs.
 Copying a list or calling `reset(other)` takes linear time in the number of source positions, plus the cost of releasing any old bindings.
 Copies share the captured values. Moving a list transfers its arrays in constant time, plus any cleanup of the destination.
 
-Combining [several lists or a mix of lists and ordinary arguments](Statement.md#dynamic-parameters) can allocate temporary storage.
-taoPQ borrows the lists’ encoded values. Capturing ordinary arguments can allocate separately.
+Submitting [several lists or a mix of lists and ordinary arguments](Statement.md#combining-input-lists) can allocate temporary storage for the combined parameter arrays.
+taoPQ borrows the lists’ encoded values and reads ordinary arguments from their traits without creating separate owners.
+Conversions such as encoding an array or copying a `std::string_view` can still allocate.
 
 ## Bulk Transfer
 

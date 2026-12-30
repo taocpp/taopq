@@ -39,15 +39,16 @@ text as binary. Even an empty dynamic list exercises the fallback path when expl
 
 **Allocation boundaries.** Measure up to the send callback, after checkout
 for pooled calls. Combined lists cross from inline storage at 16 positions
-to one buffer allocation at 17. Mixing in an integer adds a capture
-allocation. Empty appends must allocate nothing. Compare sized ranges with
+to one buffer allocation at 17. Mixing in an integer, a string or raw
+binary data must require no extra owners. Empty appends must allocate nothing. Compare sized ranges with
 variadic binding at equal initial capacity to exclude setup costs.
 
 **Rollback and lifetime.** Fail allocation, conversion and iteration during
 binding, then execute the previous bindings. Keep self-binding and aliased
 lists in scope. An oversized pack must fail before invoking a conversion.
-A prepared pipeline send must capture temporary binary data before it expires
-and allow the list to be reset before retrieval. Copies and moves of
+A prepared pipeline send must borrow temporary binary data through the send
+and allow the list to be reset before retrieval. Reuse a single buffer in a
+loop and check that each `bind()` preserves its own value. Copies and moves of
 dynamic lists must preserve captured values after the original inputs and
 source list are destroyed.
 

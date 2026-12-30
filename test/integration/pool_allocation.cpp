@@ -23,6 +23,7 @@
 
 #include <tao/pq/connection_pool.hpp>
 #include <tao/pq/parameter.hpp>
+#include <tao/pq/parameter_traits.hpp>
 #include <tao/pq/parameter_traits_array.hpp>
 #include <tao/pq/parameter_traits_pair.hpp>
 #include <tao/pq/pipeline.hpp>
@@ -362,11 +363,18 @@ namespace
       allocations_before_failure = 0;
       TEST_ASSERT( c.execute( sql, first, second ).as< int >() == 42 );
 
-      // The integer's captured traits still need one allocation.
+      // Ordinary arguments alongside a list need no separate owners.
       const auto tr = c.direct();
-      allocations_before_failure = 1;
+      allocations_before_failure = 0;
       tr->send( sql, first, 2 );
       TEST_ASSERT( tr->get_result().as< int >() == 42 );
+      std::string text( 4096, 'a' );
+      const tao::pq::binary_parameter bytes( text );
+      allocations_before_failure = 0;
+      TEST_ASSERT( tr->execute( "SELECT length($1::text) + octet_length($2::bytea)", empty, text, bytes ).as< int >() == 8192 );
+      allocations_before_failure = 0;
+      TEST_ASSERT( tr->execute( "SELECT length($1::text)", empty, std::move( text ) ).as< int >() == 4096 );
+      TEST_ASSERT( text.size() == 4096 );
       allocations_before_failure = 0;
       TEST_ASSERT( tr->execute( "SELECT 42", empty, empty ).as< int >() == 42 );
       allocations_before_failure = 0;
@@ -391,7 +399,7 @@ namespace
       tr->send( large, prefix, first, second );
       const auto result = tr->get_result().as< std::vector< int > >();
       TEST_ASSERT( ( result.size() == 17 ) && ( result[ 15 ] == 40 ) && ( result.back() == 2 ) );
-      allocations_before_failure = 2;
+      allocations_before_failure = 1;
       TEST_ASSERT( tr->execute( large, prefix, 40, second ).as< std::vector< int > >() == result );
 
       // A single list reuses its own arrays even above the inline submission limit.

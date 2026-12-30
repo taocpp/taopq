@@ -11,6 +11,7 @@
 #include <new>
 #include <optional>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 
 #include <libpq-fe.h>
@@ -43,11 +44,11 @@ namespace tao::pq
       class transaction_operation;
       class prepared_operation;
 
-      [[nodiscard]] constexpr auto submission_bytes( const std::size_t columns, const std::size_t bindings ) noexcept -> std::size_t
+      [[nodiscard]] constexpr auto submission_bytes( const std::size_t columns ) noexcept -> std::size_t
       {
          constexpr auto column_bytes = sizeof( Oid ) + sizeof( const char* ) + 2 * sizeof( int );
-         // The resource aligns each of the four libpq arrays and the owner array.
-         return columns * column_bytes + bindings * sizeof( std::shared_ptr< const void > ) + 5 * alignof( std::max_align_t );
+         // The resource aligns each of the four libpq arrays.
+         return columns * column_bytes + 4 * alignof( std::max_align_t );
       }
 
       class submission_buffer final
@@ -63,14 +64,14 @@ namespace tao::pq
             }
          };
 
-         alignas( std::max_align_t ) std::byte m_local[ submission_bytes( inline_columns, inline_columns ) ];
+         alignas( std::max_align_t ) std::byte m_local[ submission_bytes( inline_columns ) ];
          std::unique_ptr< void, deleter > m_heap;
          std::pmr::monotonic_buffer_resource m_resource;
 
       public:
-         basic_parameter_storage< std::pmr::polymorphic_allocator< std::byte > > storage{ &m_resource };
+         basic_parameter_arrays< std::pmr::polymorphic_allocator< std::byte > > arrays{ &m_resource };
 
-         submission_buffer( std::size_t columns, std::size_t bindings );
+         explicit submission_buffer( std::size_t columns );
       };
 
       class query_state
@@ -161,7 +162,7 @@ namespace tao::pq
          }
 
          template< typename... As >
-            requires internal::direct_parameters< As... > && internal::valid_parameter_count< As... >
+            requires( !internal::has_dynamic_parameter< As... > )
          void bind_and_send( const internal::statement statement, As&&... as )
          {
             // Keep conversion temporaries alive until libpq has read the parameter values.
@@ -169,10 +170,13 @@ namespace tao::pq
          }
 
          template< typename Allocator >
-         void send_arrays( const internal::statement statement, const internal::basic_parameter_storage< Allocator >& arrays )
+         void send_arrays( const internal::statement statement, const internal::basic_parameter_arrays< Allocator >& arrays )
          {
             send_params( statement, static_cast< int >( arrays.size() ), arrays.types.data(), arrays.values.data(), arrays.lengths.data(), arrays.formats.data() );
          }
+
+         template< typename A >
+         using submission_argument = std::conditional_t< parameter_type_dynamic< A >, const parameter&, parameter_traits< std::decay_t< A > > >;
 
          template< typename... As >
             requires( sizeof...( As ) > 1 ) && internal::has_dynamic_parameter< As... >
@@ -187,22 +191,20 @@ namespace tao::pq
                return;
             }
 
-            constexpr auto bindings = ( std::size_t{ 0 } + ... + !parameter_type_dynamic< As > );
-            internal::submission_buffer buffer( columns, bindings );
-            auto& storage = buffer.storage;
-            const auto append = [ & ]< typename A >( A&& a ) {
-               if constexpr( parameter_type_dynamic< A > ) {
-                  // Input lists keep their values alive until submission returns.
-                  if( a.m_storage ) {
-                     storage.append_columns( *a.m_storage );
+            internal::submission_buffer buffer( columns );
+            const auto append = [ & ]< typename T >( const T& t ) {
+               if constexpr( parameter_type_dynamic< T > ) {
+                  if( t.m_storage ) {
+                     buffer.arrays.append_columns( *t.m_storage );
                   }
                }
                else {
-                  storage.append( std::forward< A >( a ) );
+                  buffer.arrays.fill( t, std::make_index_sequence< T::columns >() );
                }
             };
-            ( append( std::forward< As >( as ) ), ... );
-            send_arrays( statement, storage );
+            // Convert left to right. Keep the send in the same full-expression so
+            // both traits and implicit conversion temporaries survive the libpq call.
+            ( append( static_cast< submission_argument< As > >( std::forward< As >( as ) ) ), ..., send_arrays( statement, buffer.arrays ) );
          }
 
          void bind_and_send( const internal::statement statement, const parameter& p )

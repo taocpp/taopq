@@ -145,9 +145,10 @@ const auto m = conn->execute(
 The parameter traits borrow character arrays, C strings and `std::string` objects. Keep them alive and unchanged through the call, including during callbacks.
 The traits copy a `std::string_view` into a zero-terminated string, so a substring needs no trailing zero. This copy can allocate.
 
-Without a [dynamic parameter list](Statement.md#dynamic-parameters), `execute()`, `execute_start()`, `stream_start()` and `send()` borrow even `std::string` rvalues.
-Passing a dynamic list, even an empty one, selects dynamic binding for all parameters.
-Dynamic lists capture values at binding time and keep their own storage.
+`execute()`, `execute_start()`, `stream_start()` and `send()` borrow top-level `std::string` arguments, including rvalues.
+This also applies when you pass a [dynamic parameter list](Statement.md#combining-input-lists) in the same call.
+
+Dynamic lists [capture values at binding time](Statement.md#copying-and-combining-lists) and keep their own storage.
 They copy `std::string` lvalues and can move from non-const `std::string` rvalues passed as top-level arguments.
 The move can happen before validation, even if the call later throws.
 To preserve a string's contents, pass it as an lvalue.
@@ -418,7 +419,7 @@ The function stores the complete array text without collecting the elements in a
 
 The return type is unspecified. Use `auto` to store the copyable, movable result.
 It owns the encoded text, retains no references to the input and preserves the [array OID](#array-parameter-types) or `tao::pq::oid::invalid` for server inference.
-Use it in statements and typed COPY inserts. Its traits borrow the text during conversion. A dynamic parameter list copies the encoded text when binding.
+Use it in statements and typed COPY inserts. Its traits borrow the text through the call. A dynamic parameter list copies the encoded text when binding.
 After moving from an array parameter, assign a new value before using it again.
 
 Do not specialize `parameter_traits` for the return type.
@@ -836,7 +837,7 @@ taoPQ also reserves the traits for [encoded arrays returned by `as_array()`](#ex
 Each specialization must declare or inherit two constants.
 
 * `static constexpr std::size_t columns` gives the expanded width, from 1 to `PQ_QUERY_PARAM_MAX_LIMIT` (65,535) inclusive.
-* `static constexpr bool self_contained` tells dynamic binding whether it can retain the traits object independently of the input.
+* `static constexpr bool self_contained` tells a dynamic parameter list whether it can retain the traits object independently of the input.
 
 `parameter_type_direct` checks the exact types and requires both values to be usable in constant expressions before it checks individual columns.
 References, runtime-initialized constants and values of other types fail the constraint.
@@ -850,14 +851,16 @@ Set `self_contained` to `true` only when both conditions hold.
 * The traits object alone keeps all encoded values valid and unchanged.
 * Destroying the traits object is safe after the input and its resources are gone.
 
-Otherwise, set `self_contained` to `false`. Dynamic binding then copies all encoded columns before releasing your traits object.
+Otherwise, set `self_contained` to `false`. When binding into a list, taoPQ then copies all encoded columns before releasing your traits object.
+During statement submission, ordinary arguments can borrow storage regardless of this flag, even alongside a list.
 
 The `to_taopq()` adapter sets `self_contained` to `true` for `std::string`, which owns the storage its traits borrow.
 For other results, the flag is `true` exactly when `result_t` is trivially destructible and `parameter_traits<result_t>::self_contained` is `true`.
 If you retain an adapter yourself, keep any resources it needs alive until its destruction.
 
 **Implicit conversions.** A conversion can bind a temporary to a reference parameter of the traits constructor.
-For direct bindings with `self_contained == false`, taoPQ keeps that temporary alive while it reads the metadata and copies the encoded bytes.
+For a top-level statement argument, taoPQ keeps that temporary alive until libpq has read the encoded bytes.
+When binding into a list with `self_contained == false`, taoPQ keeps it alive through the metadata reads and the byte copy.
 This includes each directly bound element of [`bind_range()`](Statement.md#binding-a-range).
 
 Suppose `value` has type `T`, which converts to `std::string`, and the traits constructor takes `const std::string&`.

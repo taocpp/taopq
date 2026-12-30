@@ -233,6 +233,7 @@ Lists now grow to the PostgreSQL limit of 65,535 positions. If you relied on the
 **Dynamic lists capture values at binding time.** In beta.3, a bound string could still refer to the caller's storage.
 Changing its characters in place could change the next execution. A list now keeps the original value.
 To send updated values, call `params.reset( name, age )` before the next execution or pass the values directly to `execute()`.
+When [combining a list with ordinary arguments](Statement.md#combining-input-lists), keep any data borrowed by those arguments alive and unchanged through the statement call.
 
 During binding, remove all access to the destination from conversions, range operations and cleanup code.
 Do not rely on `std::logic_error` to detect recursive changes.
@@ -575,6 +576,10 @@ Recursive `try_flush()` calls on the observed connection now throw `std::logic_e
 Follow the [callback lifetime and reentrancy rules](#callback-lifetime-and-reentrancy).
 
 ### Parameter lists and arrays
+
+Earlier development versions captured ordinary arguments passed alongside a list, even an empty one.
+Statement submission now borrows `std::string` and `binary_parameter` data in these calls. Passing `std::move(text)` to `execute()` leaves a top-level `std::string` intact.
+If a later conversion or callback reuses the buffer, [bind the value into a list](Statement.md#copying-and-combining-lists) first.
 
 If you used development versions that allowed callbacks to replace input lists, defer changes until the binding or statement call returns.
 Alternatively, pass a separate [copy of the list](Statement.md#copying-and-combining-lists) and keep that copy unchanged throughout the call.

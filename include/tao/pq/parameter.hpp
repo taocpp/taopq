@@ -91,8 +91,8 @@ namespace tao::pq
          remaining -= width;
       }
 
-      template< typename Allocator >
-      struct basic_parameter_storage
+      template< typename Allocator = std::allocator< std::byte > >
+      struct basic_parameter_arrays
       {
          template< typename T >
          using vector = std::vector< T, typename std::allocator_traits< Allocator >::template rebind_alloc< T > >;
@@ -101,15 +101,12 @@ namespace tao::pq
          vector< const char* > values;
          vector< int > lengths;
          vector< int > formats;
-         // One owner per captured binding, which may supply several libpq columns.
-         vector< std::shared_ptr< const void > > owners;
 
-         explicit basic_parameter_storage( const Allocator& allocator = {} )
+         explicit basic_parameter_arrays( const Allocator& allocator = {} )
             : types( allocator ),
               values( allocator ),
               lengths( allocator ),
-              formats( allocator ),
-              owners( allocator )
+              formats( allocator )
          {}
 
          [[nodiscard]] auto size() const noexcept -> std::size_t
@@ -117,19 +114,51 @@ namespace tao::pq
             return values.size();
          }
 
-         void reserve( const std::size_t columns, const std::size_t bindings )
+         static void grow( auto& array, const std::size_t count )
          {
             // Reserving exactly one more slot on each bind would defeat geometric growth.
-            const auto grow = []( auto& array, const std::size_t count ) {
-               if( count > array.capacity() ) {
-                  array.reserve( std::clamp< std::size_t >( 2 * array.capacity(), count, PQ_QUERY_PARAM_MAX_LIMIT ) );
-               }
-            };
+            if( count > array.capacity() ) {
+               array.reserve( std::clamp< std::size_t >( 2 * array.capacity(), count, PQ_QUERY_PARAM_MAX_LIMIT ) );
+            }
+         }
+
+         void reserve( const std::size_t columns )
+         {
             grow( types, columns );
             grow( values, columns );
             grow( lengths, columns );
             grow( formats, columns );
-            grow( owners, bindings );
+         }
+
+         void append_columns( const basic_parameter_arrays<>& source )
+         {
+            types.insert( types.end(), source.types.begin(), source.types.end() );
+            values.insert( values.end(), source.values.begin(), source.values.end() );
+            lengths.insert( lengths.end(), source.lengths.begin(), source.lengths.end() );
+            formats.insert( formats.end(), source.formats.begin(), source.formats.end() );
+         }
+
+         template< std::size_t... Is >
+         void fill( const auto& t, std::index_sequence< Is... > /*unused*/ )
+         {
+            const auto offset = size();
+            ( types.push_back( std::to_underlying( t.template type< Is >() ) ), ... );
+            ( values.push_back( t.template value< Is >() ), ... );
+            ( lengths.push_back( t.template length< Is >() ), ... );
+            ( formats.push_back( t.template format< Is >() ), ... );
+            internal::validate_parameter_lengths( size(), values.data(), lengths.data(), formats.data(), offset );
+         }
+      };
+
+      struct parameter_storage : basic_parameter_arrays<>
+      {
+         // One owner per captured binding, which may supply several libpq columns.
+         std::vector< std::shared_ptr< const void > > owners;
+
+         void reserve( const std::size_t columns )
+         {
+            basic_parameter_arrays<>::reserve( columns );
+            grow( owners, columns );
          }
 
          void rollback( const std::size_t columns, const std::size_t bindings ) noexcept
@@ -144,31 +173,12 @@ namespace tao::pq
             truncate( owners, bindings );
          }
 
-         void append_columns( const basic_parameter_storage< std::allocator< std::byte > >& source )
-         {
-            types.insert( types.end(), source.types.begin(), source.types.end() );
-            values.insert( values.end(), source.values.begin(), source.values.end() );
-            lengths.insert( lengths.end(), source.lengths.begin(), source.lengths.end() );
-            formats.insert( formats.end(), source.formats.begin(), source.formats.end() );
-         }
-
-         void append( const basic_parameter_storage* source )
+         void append( const parameter_storage* source )
          {
             if( source ) {
                owners.insert( owners.end(), source->owners.begin(), source->owners.end() );
                append_columns( *source );
             }
-         }
-
-         template< std::size_t... Is >
-         void fill( const auto& t, std::index_sequence< Is... > /*unused*/ )
-         {
-            const auto offset = size();
-            ( types.push_back( std::to_underlying( t.template type< Is >() ) ), ... );
-            ( values.push_back( t.template value< Is >() ), ... );
-            ( lengths.push_back( t.template length< Is >() ), ... );
-            ( formats.push_back( t.template format< Is >() ), ... );
-            internal::validate_parameter_lengths( size(), values.data(), lengths.data(), formats.data(), offset );
          }
 
          template< std::size_t... Is >
@@ -219,8 +229,6 @@ namespace tao::pq
          }
       };
 
-      using parameter_storage = basic_parameter_storage< std::allocator< std::byte > >;
-
    }  // namespace internal
 
    class parameter
@@ -253,7 +261,7 @@ namespace tao::pq
          if( !m_storage || self ) {
             // Every occurrence of the destination must read the original bindings.
             auto pending = std::make_unique< internal::parameter_storage >();
-            pending->reserve( columns, columns );
+            pending->reserve( columns );
             pending->append( m_storage.get() );
             fill( *pending );
             m_storage = std::move( pending );
@@ -262,7 +270,7 @@ namespace tao::pq
 
          const auto previous = size();
          const auto bindings = m_storage->owners.size();
-         m_storage->reserve( columns, columns );
+         m_storage->reserve( columns );
          try {
             fill( *m_storage );
          }

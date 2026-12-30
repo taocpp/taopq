@@ -43,7 +43,7 @@ listener->read_and_dispatch_notifications();
 
 During a callback, do not release the last owner of a separate active object on the same connection. If its destructor would have to roll back, exit pipeline mode or finish COPY, taoPQ closes the connection.
 
-Keep [borrowed statement data](Statement.md#statement-types) and [input parameter lists](Statement.md#dynamic-parameters) alive and unchanged, including during callbacks.
+Keep [borrowed statement data](Statement.md#statement-types), [input parameter lists](Statement.md#combining-input-lists) and borrowed argument buffers alive and unchanged, including during callbacks.
 Move, replace or destroy an [attempt](Event-Loop.md#attempt-lifetime) only between calls, after any callbacks have returned.
 Move or replace a [nonblocking COPY handle](Nonblocking-COPY.md#copy-ownership-and-recovery) only between calls, after any callbacks and conversions of [borrowed rows or fields](Bulk-Transfer.md#ownership-and-lifetimes) have returned.
 

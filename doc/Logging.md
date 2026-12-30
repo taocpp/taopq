@@ -266,7 +266,7 @@ After the connection, `send_query.before` and `send_query_prepared.before` recei
 Both `.result` callbacks receive the connection and the `int` returned by `PQsendQueryParams` or `PQsendQueryPrepared`. Zero indicates submission failure. Read the server response separately.
 
 The parameter buffers are valid only during the `.before` callback. Check `values[i]` first. A null pointer represents SQL `NULL` regardless of format.
-You must keep [parameter lists supplied to the statement](Statement.md#dynamic-parameters) alive and unchanged. Resetting a list can invalidate buffers that libpq still needs.
+Keep [input lists and borrowed argument buffers](Statement.md#combining-input-lists) alive and unchanged. Resetting a list or overwriting a string in a `.before` callback can change or invalidate data that libpq still needs.
 
 For a non-null value, `formats[i] == 0` indicates a zero-terminated text string. Ignore `lengths[i]` in this case.
 By default this includes [string parameters](Parameter-Type-Conversion.md#string-parameters) supplied as character arrays, `char*`, `const char*`, `std::string` or `std::string_view`.

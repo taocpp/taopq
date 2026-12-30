@@ -28,11 +28,11 @@
 
 namespace tao::pq::internal
 {
-   submission_buffer::submission_buffer( const std::size_t columns, const std::size_t bindings )
-      : m_heap( ( columns > inline_columns ) ? ::operator new( submission_bytes( columns, bindings ) ) : nullptr ),
-        m_resource( m_heap ? m_heap.get() : m_local, m_heap ? submission_bytes( columns, bindings ) : sizeof( m_local ), std::pmr::new_delete_resource() )
+   submission_buffer::submission_buffer( const std::size_t columns )
+      : m_heap( ( columns > inline_columns ) ? ::operator new( submission_bytes( columns ) ) : nullptr ),
+        m_resource( m_heap ? m_heap.get() : m_local, m_heap ? submission_bytes( columns ) : sizeof( m_local ), std::pmr::new_delete_resource() )
    {
-      storage.reserve( columns, bindings );
+      arrays.reserve( columns );
    }
 
    query_state::query_state( const std::shared_ptr< pq::connection >& connection, pq::transaction& owner ) noexcept
