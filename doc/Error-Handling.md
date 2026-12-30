@@ -480,7 +480,8 @@ The [event-loop example](../example/event_loop/transaction.hpp) handles a [pendi
 
 ### Returning a pooled connection
 
-Keep a checkout reference while deciding whether the session is safe for another borrower. The [pool checks](Connection-Pool.md#reuse-checks) transaction and protocol state, but an idle session can still carry application settings.
+Keep a checkout reference while deciding whether the session is safe for another borrower.
+After rollback, a connection can pass the [pool reuse checks](Connection-Pool.md#reuse-checks) and still carry [session settings from earlier work](Connection-Pool.md#session-state).
 If those settings or a possible late cancellation make reuse unsafe, call [`c->discard_on_return()`](Connection.md#discard-on-return) before releasing the checkout.
 You can return a healthy session after recovering from an ordinary SQL or conversion error.
 

@@ -18,8 +18,8 @@ This prints the database name. The pool opens its first connection on demand and
 By default, checking out a valid idle connection requires no database round trip.
 
 > [!WARNING]
-> The default policy preserves [session state](#session-state). A later borrower can inherit a changed role or search path.
-> Use separate pools for different security contexts. To reset and reinitialize sessions before reuse, configure [`session_reset::discard_all`](#resetting-sessions-on-checkout).
+> The default policy preserves session state. A later borrower can inherit a changed role or search path.
+> Use separate pools for different security contexts. [Choose how to isolate session state](#session-state) before sharing a pool.
 
 [Choose a checkout method](#choosing-a-checkout-method) · [Other pool operations](#other-pool-operations) · [Set limits](#connection-limits)
 
@@ -56,11 +56,14 @@ With `discard_all`, it throws `std::logic_error` even when the pool is empty.
 | [`retry_transaction()`](#retrying-a-transaction) | Retry a replayable transaction with a fresh checkout per attempt |
 | [`add_connection()`](#adding-an-idle-connection) | Open one idle connection, returning `false` if there is no room |
 | [`erase_invalid()`](#cleanup) | Remove unsuitable idle connections |
-| [`statistics()`](#pool-statistics) | Inspect current pool usage |
-| [`snapshot()`](#idle-connection-ages) | Inspect pool usage and idle connection ages |
+| [`empty()`](#pool-statistics) | Check whether the idle list is empty |
+| [`size()`](#pool-statistics) | Count idle connections |
+| [`borrowed()`](#pool-statistics) | Count connections on loan |
+| [`statistics()`](#pool-statistics) | Read all four counters at the same instant |
+| [`snapshot()`](#idle-connection-ages) | Inspect pool counters and idle connection ages |
 
 - **Session policy** · [Options](#pool-options) · [Initialization](#initializing-new-connections) · [Reset](#resetting-sessions-on-checkout) · [Validation](#custom-validation)
-- **Monitoring** · [`empty()`, `size()`, `borrowed()`](#pool-statistics) · [Maintenance notifications](#maintenance-notifications)
+- **Monitoring** · [Pool lifecycle events](#pool-lifecycle-events) · [Maintenance notifications](#maintenance-notifications)
 - **[Checkout defaults](#checkout-settings)** · [`timeout()`](#operation-timeout) · [`poll_callback()`](#customizable-poll-callback) · [`log_handler()`](#pool-wide-logging)
 
 ## Executing Statements
@@ -323,9 +326,26 @@ A borrowed connection remains usable even when the idle pool is full.
 
 ## Session State
 
-The default `preserve` policy keeps PostgreSQL session state between borrowers. To clear it before reuse, enable [session reset](#resetting-sessions-on-checkout). A connection can be idle and still carry changes from its previous user.
-Use [transaction-local timeouts](Timeouts.md#connection-pools) to avoid changing the next borrower's statement and lock limits.
-There is no guarantee that consecutive calls to `connection()` or `execute()` use the same session.
+A connection can pass every [reuse check](#reuse-checks) and still carry changes from its previous borrower.
+For example, a successful `SET search_path` in autocommit leaves the connection idle with the new search path.
+Use [validation](#custom-validation) to decide whether to retain a connection. To control what later borrowers inherit, choose a strategy for each kind of session change.
+
+| Application requirement | Recommended approach |
+|---|---|
+| Run independent statements without persistent session changes | Use the default [`session_reset::preserve`](#resetting-sessions-on-checkout) policy. |
+| Keep several operations on one session | [Borrow once](#borrowing-connections) and keep the connection. |
+| Change settings such as [timeouts](Timeouts.md#connection-pools) temporarily | Use [`SET LOCAL`➚](https://www.postgresql.org/docs/current/sql-set.html) inside a transaction. |
+| Hold an advisory lock for one transaction | Use a [transaction-level advisory lock➚](https://www.postgresql.org/docs/current/explicit-locking.html#ADVISORY-LOCKS). |
+| Install common settings or prepared statements | Configure [`initialize`](#initializing-new-connections). |
+| Clear session state before reuse | Set [`session_reset::discard_all`](#resetting-sessions-on-checkout). |
+| Restore application defaults after clearing session state | [Combine `discard_all` with `initialize`](#resetting-sessions-on-checkout). |
+| Prevent reuse of a particular connection | Call [`discard_on_return()`](#discard-on-return) before making changes. |
+| Serve different security contexts | [Create separate pools](#creating-connection-pools). |
+
+### What later borrowers can inherit
+
+Consecutive calls to `connection()` or `execute()` can use different sessions.
+When the pool reuses a session under `preserve`, the following changes can survive.
 
 | Session state | Effect on later borrowers |
 | --- | --- |
@@ -336,7 +356,6 @@ There is no guarantee that consecutive calls to `connection()` or `execute()` us
 | Session-level advisory locks | Locks remain held until explicitly released or the session ends. |
 | `LISTEN` subscriptions | A new handler can receive notifications for a channel a previous borrower subscribed to. |
 
-Prefer [`SET LOCAL`➚](https://www.postgresql.org/docs/current/sql-set.html) inside a transaction for temporary settings and [transaction-level advisory locks➚](https://www.postgresql.org/docs/current/explicit-locking.html#ADVISORY-LOCKS) for work scoped to a transaction.
 Call `unlisten()` on the same connection before releasing it if a subscription should end with the checkout.
 
 > [!WARNING]
@@ -423,10 +442,19 @@ Set `options.reset` when creating the pool to control what happens before a sess
 The `session_reset` enum in `<tao/pq/session_reset.hpp>` has underlying type `std::uint8_t`.
 Stream insertion and `std::format` produce `preserve`, `discard_all` or `<unknown>` for an unrecognized value.
 
-| `connection_pool_options::reset` | On reuse of a previously borrowed session | Additional round trips |
+| Event | `session_reset::preserve` (default) | `session_reset::discard_all` |
 |---|---|---|
-| `session_reset::preserve` (default) | Keep PostgreSQL session state and skip initialization | None for built-in checkout |
-| `session_reset::discard_all` | Execute `DISCARD ALL`, then run `initialize` again if configured | One for reset, plus any SQL in the initializer |
+| New session | Run `initialize` if configured | Run `initialize` if configured |
+| Return to the idle list | Keep session state | Keep session state until reuse |
+| Next checkout of a previously borrowed session | Keep session state and skip initialization | Run `DISCARD ALL`, then `initialize` if configured |
+| Extra round trips on reuse | None for built-in checkout | One for reset, plus any SQL in the initializer |
+| [`try_borrow_idle()`](#application-managed-creation) | Supported | Throws `std::logic_error` |
+
+**Reset runs on checkout.** Session-level advisory locks, temporary objects and subscriptions can persist while the connection sits idle.
+Release resources explicitly or use [`discard_on_return()`](#discard-on-return) if cleanup cannot wait for the next checkout.
+
+The [initializer](#initializing-new-connections) runs once for each new session and again after each successful reset.
+A session created by `add_connection()` is already initialized when it enters the idle list. Its first checkout skips reset and initialization.
 
 For example, to give each borrower the same prepared statement and remove statements created by previous borrowers, use the following configuration.
 
@@ -442,10 +470,6 @@ options.initialize = []( tao::pq::connection& c ) {
 const auto pool = tao::pq::connection_pool::create(
    connection_info, options );
 ```
-
-A new session is initialized once before first use. This includes sessions created by `add_connection()`, even if they spend time in the idle pool before checkout.
-**Return never runs reset SQL.** Session-level advisory locks, temporary objects and subscriptions can persist while the connection sits idle.
-Release resources explicitly or use [`discard_on_return()`](#discard-on-return) if cleanup cannot wait for the next checkout.
 
 With `discard_all`, `connection()`, `connection_start()` and implicit checkouts such as `pool->execute()` follow these steps when reusing a previously borrowed session.
 
@@ -697,6 +721,25 @@ Calling `connection()`, `connection_start()` or `pool->execute()` can still open
 
 ### Pool statistics
 
+Use `statistics()` for monitoring and diagnostics. It captures all four counters at the same instant.
+You can call it from an initialization, validation or logging callback.
+
+```c++
+const auto stats = pool->statistics();
+std::clog << stats.idle << " idle, "
+          << stats.borrowed << " borrowed, "
+          << stats.creating << " opening, "
+          << stats.processing << " processing, "
+          << stats.total() << " total\n";
+```
+
+`size()` counts idle connections. `empty()` returns `true` when that count is zero.
+An empty pool might still have room to grow, be opening its first connection or have every connection on loan.
+
+> [!IMPORTANT]
+> **Reading statistics reserves no capacity.** Another caller can take the last slot before your next checkout.
+> [Attempt checkout directly](#choosing-a-checkout-method) and handle `pool_exhausted` or an empty result from `try_borrow_idle()`.
+
 ```c++
 [[nodiscard]] auto empty() const noexcept -> bool;
 [[nodiscard]] auto size() const noexcept -> std::size_t;
@@ -722,30 +765,12 @@ struct connection_pool_statistics
 
 </details>
 
-`size()` counts idle connections. `empty()` returns `true` when that count is zero.
-`borrowed()` counts each connection on loan once, even when several owners share it.
-The count includes connections held by ready checkout attempts. It excludes connections being created, validated, reset or returned.
-Both counts use `std::size_t`. All three methods and `statistics()` are `const noexcept`.
-These observations can change between calls in a multithreaded application. Use [`statistics()`](#pool-statistics) when you need several counts from the same instant.
-
-`statistics()` returns a `tao::pq::connection_pool_statistics` value. This independent snapshot captures all counts at the same instant.
-You can call `statistics()` from an initialization, validation or logging callback.
-
-```c++
-const auto stats = pool->statistics();
-std::clog << stats.idle << " idle, "
-          << stats.borrowed << " borrowed, "
-          << stats.creating << " opening, "
-          << stats.processing << " processing, "
-          << stats.total() << " total\n";
-```
-
 Each connection or pending creation occupies exactly one slot in the snapshot.
 
 | Field | What it counts |
 | --- | --- |
 | `idle` | Connections available for checkout, equivalent to `size()` at that instant. |
-| `borrowed` | Connections on loan, equivalent to `borrowed()` at that instant. |
+| `borrowed` | Connections on loan, including those held by ready checkout attempts. `borrowed()` counts each connection once, even with several owners. |
 | `creating` | Reservations for new connections, including establishment, initialization and initial validation. |
 | `processing` | Existing connections removed from the idle list for checkout or cleanup, or being returned by their last owner. This includes reset, reinitialization and discarding these connections. |
 
@@ -756,7 +781,34 @@ Returning a connection moves its slot from `borrowed` to `processing` until the 
 A connection marked for discard still counts toward the total until disposal finishes.
 
 Concurrent checkouts and `add_connection()` calls cannot exceed `max_connections`.
-Reading the counts reserves no capacity. Another caller can take the last slot before your next checkout.
+
+#### Reading the counters
+
+For a pool with `max_connections = 4`, compare these snapshots.
+
+| Situation | `idle` | `borrowed` | `creating` | `processing` | `total()` |
+|---|---:|---:|---:|---:|---:|
+| Newly created pool | 0 | 0 | 0 | 0 | 0 |
+| First connection opening | 0 | 0 | 1 | 0 | 1 |
+| Two connections in use | 0 | 2 | 0 | 0 | 2 |
+| Two in use and two idle | 2 | 2 | 0 | 0 | 4 |
+| All four in use | 0 | 4 | 0 | 0 | 4 |
+| Three in use and one being reset | 0 | 3 | 0 | 1 | 4 |
+| All four returned and retained | 4 | 0 | 0 | 0 | 4 |
+
+With four slots occupied, the pool can still lend a suitable idle connection. With four connections on loan, a new checkout finds no capacity.
+
+#### Diagnosing pool usage
+
+Look for patterns across samples. Use [pool lifecycle events](#pool-lifecycle-events) to investigate individual operations.
+
+| Observation | What to investigate |
+|---|---|
+| `borrowed` stays high | Long operations, unfinished transactions or [retained owners](#ownership-and-return) |
+| `creating` stays high | Connection establishment, initialization or initial validation |
+| `processing` stays high | Reset, validation, cleanup or return callbacks |
+| `idle` stays high | Whether the [idle limit](#connection-limits) fits the workload |
+| Frequent [`pool_exhausted`](Error-Handling.md#pool-exhaustion) | Request concurrency, checkout duration and pool limits |
 
 ### Idle connection ages
 
