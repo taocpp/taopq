@@ -21,34 +21,46 @@ By default, checking out a valid idle connection requires no database round trip
 > The default policy preserves [session state](#session-state). A later borrower can inherit a changed role or search path.
 > Use separate pools for different security contexts. To reset and reinitialize sessions before reuse, configure [`session_reset::discard_all`](#resetting-sessions-on-checkout).
 
-[Run a statement](#executing-statements) · [Keep one session](#borrowing-connections) · [Set limits](#connection-limits) · [Synopsis](#synopsis)
+[Choose a checkout method](#choosing-a-checkout-method) · [Other pool operations](#other-pool-operations) · [Set limits](#connection-limits)
 
-## Synopsis
+## Choosing a checkout method
 
-Here `pool` is a shared pointer to a pool.
+For one independent statement, use [`pool->execute()`](#executing-statements).
+When several operations must share a session, borrow once and keep the connection.
+All four methods try to reuse a suitable idle connection first.
 
-### Using a pool
+| Method | Best for | Can open a session | Socket waits | No capacity |
+|---|---|---|---|---|
+| [`connection()`](#borrowing-connections) | Synchronous work | Yes | Synchronous | Throws `pool_exhausted` |
+| [`connection(deadline)`](#checkout-with-a-deadline) | One deadline for checkout and subsequent synchronous work | Yes | Synchronous, bounded | Throws `pool_exhausted` |
+| [`connection_start()`](#nonblocking-checkout) | Event loops | Yes | Caller-managed | Throws `pool_exhausted` |
+| [`try_borrow()`](#application-managed-creation) | Idle sessions only | No | None | Returns an empty pointer |
 
-| Method | Purpose | Important notes |
-|---|---|---|
-| [`create()`](#creating-connection-pools) | Configure a pool | Opens no connections |
-| [`execute()`](#executing-statements) | Run one statement | Borrows for this call |
-| [`connection()`](#borrowing-connections) | Keep one session | Optional [deadline](#checkout-with-a-deadline) |
-| [`retry_transaction()`](#retrying-a-transaction) | Retry a unit of work | New checkout per attempt |
+> [!IMPORTANT]
+> **Checkout never waits for pool capacity.** A deadline limits work such as opening or resetting a session.
+> If every slot is occupied and no idle connection qualifies, both `connection()` overloads and `connection_start()` throw [`pool_exhausted`](Error-Handling.md#pool-exhaustion) immediately.
+> To retry later, arrange for [maintenance notifications](#maintenance-notifications) to wake your scheduler **before** attempting checkout. Remember any wakeup that arrives between a failed checkout and going to sleep.
 
-If all slots are occupied and no idle session qualifies, ordinary checkout throws [`pool_exhausted`](#connection-limits) immediately.
+With [`session_reset::discard_all`](#resetting-sessions-on-checkout), both `connection()` overloads perform any required reset synchronously.
+With `connection_start()`, your event loop drives the reset. Application callbacks, including initialization, still run synchronously.
 
-### Controlling checkout and capacity
+`try_borrow()` requires the default `session_reset::preserve` policy. It returns an empty pointer when no suitable connection is idle, even if the pool can grow.
+With `discard_all`, it throws `std::logic_error` even when the pool is empty.
 
-| Method | Purpose | Important notes |
-|---|---|---|
-| [`connection_start()`](#nonblocking-checkout) | Drive socket waits | Poll immediately |
-| [`try_borrow()`](#application-managed-creation) | Borrow only if idle | Requires `preserve` |
-| [`add_connection()`](#adding-an-idle-connection) | Open one idle session | `false` if no room |
-| [`erase_invalid()`](#cleanup) | Check idle sessions | Leaves borrowers alone |
+## Other pool operations
+
+| Method | Purpose |
+|---|---|
+| [`create()`](#creating-connection-pools) | Configure a pool without opening connections |
+| [`execute()`](#executing-statements) | Run one independent statement |
+| [`retry_transaction()`](#retrying-a-transaction) | Retry a replayable transaction with a fresh checkout per attempt |
+| [`add_connection()`](#adding-an-idle-connection) | Open one idle connection, returning `false` if there is no room |
+| [`erase_invalid()`](#cleanup) | Remove unsuitable idle connections |
+| [`statistics()`](#pool-statistics) | Inspect current pool usage |
+| [`snapshot()`](#idle-connection-ages) | Inspect pool usage and idle connection ages |
 
 - **Session policy** · [Options](#pool-options) · [Initialization](#initializing-new-connections) · [Reset](#resetting-sessions-on-checkout) · [Validation](#custom-validation)
-- **Monitoring** · [`empty()`, `size()`, `borrowed()`, `statistics()`](#pool-statistics) · [`snapshot()`](#idle-connection-ages) · [Maintenance notifications](#maintenance-notifications)
+- **Monitoring** · [`empty()`, `size()`, `borrowed()`](#pool-statistics) · [Maintenance notifications](#maintenance-notifications)
 - **[Checkout defaults](#checkout-settings)** · [`timeout()`](#operation-timeout) · [`poll_callback()`](#customizable-poll-callback) · [`log_handler()`](#pool-wide-logging)
 
 ## Executing Statements
@@ -85,8 +97,6 @@ The next attempt can use a different session. The usual [validation rules](#cust
 
 </details>
 
-Pass an absolute [checkout deadline](#checkout-with-a-deadline) to bound the wait for this call.
-
 Use `pool->connection()` when several operations must share a session. It returns a `std::shared_ptr<connection>` for exclusive use by the borrower.
 A transaction retains its connection, so you can borrow and start a transaction in one expression.
 
@@ -104,9 +114,6 @@ The [runnable example](../example/pool_checkout/main.cpp) uses a pool with one s
 It sets the time zone to UTC for one transaction, releases the connection at the
 end of the block and checks the original time zone with `pool->execute()`.
 Both values can be UTC.
-
-`connection()` checks idle connections for reuse and opens a new connection if none is suitable.
-Opening a session or resetting one can block. Use [`connection(deadline)`](#checkout-with-a-deadline) to share a time budget, [`connection_start()`](#nonblocking-checkout) to drive socket waits or [`try_borrow()`](#application-managed-creation) to use only an idle connection.
 
 ### Ownership and return
 
@@ -176,7 +183,7 @@ const auto c = pool->connection( deadline );
 ```
 
 The pool copies the absolute limit. It covers idle selection, [establishment](Connection.md#connection-establishment-with-a-deadline), any `DISCARD ALL`, initialization, validation and handoff.
-A valid idle connection under `preserve` still requires no database round trip. A full pool without a reusable connection still throws `pool_exhausted` immediately.
+[Checkout never waits for pool capacity](#choosing-a-checkout-method), even with a deadline.
 
 * Timed establishment uses internal socket waits. It ignores libpq's `connect_timeout`, the pool timeout and the pool polling callback.
 * Reset and synchronous SQL in `initialize` use the usual polling callback and the earlier of the operation timeout and the checkout deadline.
@@ -187,7 +194,6 @@ A valid idle connection under `preserve` still requires no database round trip. 
   If a final callback consumes the remaining time after attachment, checkout throws and releases the healthy connection through the normal return path.
 * A deadline cannot interrupt blocking work in libpq or application callbacks. The pool checks the time again after initialization and before returning.
 
-Use [nonblocking checkout](#nonblocking-checkout) for caller-managed socket waits.
 Code taking the address of the overloaded `connection` member needs a target member function pointer type or a lambda.
 
 ## Thread Safety
@@ -308,10 +314,8 @@ Setting a limit does not open any connections.
 A zero idle limit closes every returned connection. This can be useful when only the concurrency limit matters.
 A zero total limit or an idle limit greater than an explicit total limit causes `create()` to throw `std::invalid_argument`.
 
-`connection()`, `connection_start()` and `execute()` try to reuse an idle connection first, even at the total limit.
-If no suitable idle connection is available and all slots are occupied, `connection()`, `connection_start()` and `execute()` throw [`tao::pq::pool_exhausted`](Error-Handling.md#pool-exhaustion) immediately.
-They never wait for a borrower to release a connection. Opening a connection and running its initializer can still take time.
-For example, with a limit of one, use the transaction's `execute()` while it holds the only connection. Calling `pool->execute()` would require a second checkout.
+A pool at its total limit can still lend a suitable idle connection.
+If none qualifies, `execute()` and [checkout methods that can open a connection](#choosing-a-checkout-method) throw [`tao::pq::pool_exhausted`](Error-Handling.md#pool-exhaustion) immediately.
 
 The pool checks the idle limit when storing a returned connection and when restoring one after cleanup.
 If another return has filled the last idle slot, the pool discards the connection it just checked.
@@ -597,8 +601,7 @@ This application deadline does not set a deadline on the returned connection.
   After each empty result, read the current socket and direction again. Wait for just that direction, then call `poll()` again.
   The slot remains reserved through initialization and validation. Success moves it to `borrowed`.
 - **No capacity.** `connection_start()` throws `tao::pq::pool_exhausted` immediately.
-  The pool keeps no wait queue. To retry later, arrange for [maintenance notifications](#maintenance-notifications) to wake your scheduler **before** attempting checkout.
-  Remember a wakeup that arrives between a failed checkout and the scheduler going to sleep.
+  No attempt is returned. See [how to arrange a retry](#choosing-a-checkout-method).
 
 `connection_start()` captures the [checkout defaults](#checkout-settings) when it starts the attempt.
 Establishment uses neither the polling callback nor the pool timeout. Set your own deadline and abandon the attempt on expiry.
@@ -630,11 +633,11 @@ Use `pool->try_borrow()` to avoid opening a connection on the request path.
 It returns a `std::shared_ptr<connection>`. To replenish the pool separately, call [`add_connection()`](#adding-an-idle-connection).
 
 `try_borrow()` requires `session_reset::preserve`. With `discard_all` it throws `std::logic_error` before inspecting the idle pool, even when the pool is empty or a fresh connection is available.
-Use [`connection_start()`](#nonblocking-checkout) for caller-managed socket waits with reset enabled.
+See [checkout methods that support reset](#choosing-a-checkout-method).
 
 `try_borrow()` skips and discards invalid idle connections, applies the current checkout defaults to a valid connection and returns it.
 If no valid idle connection is available, it returns an empty pointer even when the pool has room to grow.
-It never waits for capacity, initiates a connection, runs the initializer or sends a query.
+It never opens a connection, runs the initializer or sends a query.
 It still takes the pool mutex briefly and can run validation and logging callbacks.
 
 ```c++

@@ -241,7 +241,7 @@ The example gives the whole sequence ten seconds and exits on failure. For indep
 An expired application deadline does not cancel server work automatically.
 
 [Graceful cancellation](#execution-and-cleanup-deadlines) needs a separate registration for the cancellation attempt.
-A [pool checkout](Connection-Pool.md#nonblocking-checkout) can complete on the first poll without any socket registration.
+A [nonblocking pool checkout](Connection-Pool.md#choosing-a-checkout-method) can complete on the first poll without any socket registration.
 
 ## Notifications and deadlines
 

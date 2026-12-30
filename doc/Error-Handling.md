@@ -672,7 +672,8 @@ Database rollback cannot undo external effects such as sending an email. Defer t
 
 When a [bounded connection pool](Connection-Pool.md#connection-limits) has no reusable connection and cannot reserve another slot, `connection()`, [`connection_start()`](Connection-Pool.md#nonblocking-checkout) and `execute()` throw `tao::pq::pool_exhausted`.
 This exception derives directly from `tao::pq::error` and has no SQLSTATE. The pool has not sent the requested statement.
-Release an existing checkout, use a connection you already hold, or, with the default `preserve` policy, use [`try_borrow()`](Connection-Pool.md#application-managed-creation) for an idle-only checkout that returns an empty pointer when none is available.
+Release an existing checkout or use a connection you already hold. If you need to defer the request, [compare checkout methods and arrange a retry](Connection-Pool.md#choosing-a-checkout-method).
+With the default `preserve` policy, [`try_borrow()`](Connection-Pool.md#application-managed-creation) returns an empty pointer when no suitable connection is idle.
 
 ## Connection Errors
 

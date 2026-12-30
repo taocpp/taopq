@@ -173,7 +173,7 @@ Network latency, server scheduling and response size affect which limit you obse
 ## One deadline for a request
 
 A five-second limit on each statement can allow a sequence of statements to run for much longer than five seconds.
-Pass a `steady_clock` deadline to checkout. Here checkout and the transaction share five seconds. Each subsequent transaction operation also has a two-second socket wait limit.
+For [synchronous checkout with a deadline](Connection-Pool.md#choosing-a-checkout-method), pass a `steady_clock` time point. Here checkout and the transaction share five seconds. Each subsequent transaction operation also has a two-second socket wait limit.
 
 Assume `accounts.id` is unique and `balance` is non-null. Check both row counts inside the transaction. If either account is missing, the check throws before commit.
 This example omits application rules for validating the amount and balances. Use the [transaction outcome rules](Error-Handling.md#transaction-outcomes) if commit fails.

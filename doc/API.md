@@ -14,7 +14,7 @@ Look up a public name or header, or [start from a task](How-To.md). Names are in
 | [I/O, cancellation and time limits](#io-cancellation-and-time-limits) | [`poll`](Event-Loop.md#polling-an-attempt), [`set_deadline`](Connection.md#sharing-a-deadline) | [Cancellation](Cancellation.md) |
 | [Messages and diagnostics](#messages-and-diagnostics) | [`notify`](Notifications.md#sending-messages), [`sql_error`](Error-Handling.md#sql-errors) | [SQLSTATE](SQLSTATE.md) |
 
-Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection-Pool.md#synopsis), [transactions](Transaction.md#synopsis), [results](Result.md#synopsis) or [COPY](Bulk-Transfer.md#synopsis).
+Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection-Pool.md#choosing-a-checkout-method), [transactions](Transaction.md#synopsis), [results](Result.md#synopsis) or [COPY](Bulk-Transfer.md#synopsis).
 
 [Headers and versions](#headers-and-versions) · [Reference conventions](#reading-the-reference) · [Enum output](#enum-output)
 
