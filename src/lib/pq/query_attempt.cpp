@@ -9,6 +9,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include <libpq-fe.h>
+
 #include <tao/pq/connection.hpp>
 #include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/transaction.hpp>
@@ -99,6 +101,10 @@ namespace tao::pq
             if( !response ) {
                return std::nullopt;
             }
+         }
+         // Only stream_start() enables chunks. Keep ownership until the terminal response.
+         if( PQresultStatus( response.get() ) == PGRES_TUPLES_CHUNK ) {
+            return result( std::move( response ) );
          }
       }
       catch( ... ) {

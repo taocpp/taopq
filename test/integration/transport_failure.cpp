@@ -27,6 +27,7 @@ namespace
       flush,
       flush_pending,
       input,
+      chunk_mode,
       cancel_create,
       cancel_start,
       pipeline_entry,
@@ -54,6 +55,15 @@ extern "C" auto taopq_test_cancel_start( PGcancelConn* c ) -> int
       return 0;
    }
    return PQcancelStart( c );
+}
+
+extern "C" auto taopq_test_chunk_mode( PGconn* c, int rows ) -> int
+{
+   if( inject == fault::chunk_mode ) {
+      inject = fault::none;
+      return 0;
+   }
+   return PQsetChunkedRowsMode( c, rows );
 }
 
 extern "C" auto taopq_test_enter_pipeline( PGconn* c ) -> int
@@ -139,6 +149,14 @@ namespace
       TEST_ASSERT( internal::complete_attempt( query ).as< int >() == 42 );
 
       check_dispatch_failure( c.make_cancel_handle() );
+
+      // Manual submission leaves the pending response with the caller.
+      auto tr = c.direct();
+      tr->send( "SELECT 42" );
+      inject = fault::chunk_mode;
+      expect< error >( [ & ] { tr->set_chunk_mode( 2 ); } );
+      TEST_ASSERT( tr->get_result().as< int >() == 42 );
+      tr.reset();
 
       inject = fault::pipeline_entry;
       try {
@@ -438,7 +456,18 @@ namespace
       check_confirmed_commit( *pool->connection(), false );
       check_confirmed_commit( *pool->connection(), true );
 
+      check_failure( *pool->connection(), []( connection& c ) {
+         const auto tr = c.direct();
+         inject = fault::chunk_mode;
+         expect< error >( [ & ] { return tr->stream_start( { .rows_per_chunk = 2 }, "SELECT 1" ); } );
+      } );
       for( const auto failure : { fault::flush, fault::input } ) {
+         check_failure( *pool->connection(), [ failure ]( connection& c ) {
+            auto stream = c.stream_start( { .rows_per_chunk = 2 }, "SELECT 1" );
+            inject = failure;
+            expect< connection_error >( [ & ] { return stream.poll_next(); } );
+            expect( [ & ] { return stream.interest(); } );
+         } );
          check_failure( *pool->connection(), [ failure ]( connection& c ) {
             auto query = c.execute_start( "SELECT 1" );
             inject = failure;

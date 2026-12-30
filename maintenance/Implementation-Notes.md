@@ -62,6 +62,11 @@ An active reservation owns a shared connection reference, including any pool che
 | [Transaction control](../src/lib/pq/transaction.cpp) | During construction, including a direct finish that completes locally on its first poll | The transaction and its parents. A successful start transfers the live transaction to the caller. A finish detaches it. |
 | [COPY](../src/lib/pq/nonblocking_copy.cpp) | After successful submission | The COPY guard and its parent. If conversion fails before submission, drop the guard under nonblocking protection without releasing a reservation. |
 
+[`query_stream`](../include/tao/pq/query_stream.hpp) owns a query attempt. Validate `rows_per_chunk` before submission, then enable chunk mode under the reservation before any input is processed.
+If mode selection fails, the attempt closes the connection. The manual mode setter leaves its caller in charge of the pending response.
+Keep the reservation through every `PGRES_TUPLES_CHUNK`, including short chunks. Only release it after consuming the terminal response and separator.
+Expose `poll_next()` so single-result completion helpers cannot mistake a chunk for completion.
+
 Query, transaction and prepared statement attempts own their operation through a `unique_ptr`. The [handle lifetime rules](../doc/Event-Loop.md#attempt-lifetime) allow `poll()` to borrow it through callbacks.
 Define move operations and destructors where the operation type is complete.
 Their polls call `guard_poll()` before entering their error handlers so a rejected recursive call leaves the outer poll intact.

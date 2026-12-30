@@ -19,7 +19,7 @@ connection->deallocate( greet );
 ## Executing by name
 
 Pass the identifier returned by `prepare()` or a [literal such as `"find_user"_prepared`](Statement.md#prepared-statements) to execute a prepared statement by name.
-A plain string passed to `execute()`, `execute_start()` or `send()` means SQL.
+A plain string passed to `execute()`, `execute_start()`, `stream_start()` or `send()` means SQL.
 
 ## Operations
 

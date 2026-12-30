@@ -166,6 +166,9 @@ native call occurs so forwarding functions still reach libpq.
   before forwarding to libpq, so no request can reach the backend. Check
   that the handle is consumed, the blocked query retains its socket
   interest and the connection remains usable after the lock is released.
+- `internal/query_state.cpp` redirects `PQsetChunkedRowsMode`. Fail after
+  submission and verify that `stream_start()` invalidates the session while
+  manual `set_chunk_mode()` leaves the response readable.
 - `pipeline.cpp` redirects `PQenterPipelineMode` and `PQpipelineSync`.
   Failed entry leaves the connection usable. A reported failure after a
   real marker was queued must preserve the diagnostic and close the session.
@@ -226,6 +229,7 @@ settings from initializer overrides and the original pool logger.
 | Transaction commands, savepoints and rollback with unread results | [`transaction`](../test/integration/transaction.cpp), [`transaction_attempt`](../test/integration/transaction_attempt.cpp) |
 | Confirmed commit followed by cleanup failure | [`commit`](../test/integration/commit.cpp), [`transaction_attempt`](../test/integration/transaction_attempt.cpp) |
 | Retry eligibility, fresh snapshots, backoff and pool release | [`retry_transaction`](../test/integration/retry_transaction.cpp) |
+| [Nonblocking streams](../doc/Event-Loop.md#streaming-a-query), chunk boundaries, late errors, cancellation, pool return and abandonment | [`query_stream`](../test/integration/query_stream.cpp), [`multiplexed`](../example/multiplexed/main.cpp) (example) |
 | Nonblocking statement execution, on-demand cancellation, exclusive access, abandonment and checkout release | [`query_attempt`](../test/integration/query_attempt.cpp), [`transport_failure`](../test/integration/transport_failure.cpp) |
 | Preparation, description, deallocation and aliased SQL | [`prepared_attempt`](../test/integration/prepared_attempt.cpp), [`text_input`](../test/integration/text_input.cpp) |
 | Allocation failure before query submission, transaction control or preparation | [`pool_allocation`](../test/integration/pool_allocation.cpp) |

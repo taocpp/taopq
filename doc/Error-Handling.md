@@ -352,7 +352,8 @@ PostgreSQL can report a failure after an operation has started or after some row
 |---|---|
 | Ordinary or prepared statements | `prepare()` for synchronous preparation errors, `execute()` for synchronous execution errors |
 | [Nonblocking prepared statement management](Prepared-Statements.md#nonblocking-prepared-statement-management) | The start method for validation or submission failures, `poll()` for server errors and failures reading the response |
-| [Separate sends, streaming and pipelines](Transaction.md#statement-execution) | `get_result()` or `try_get_result()` for the failing statement, even after earlier rows or chunks arrived |
+| [Nonblocking queries](Event-Loop.md#running-one-statement) | `query.poll()` or [`stream.poll_next()`](Event-Loop.md#streaming-a-query), even after earlier chunks arrived |
+| [Separate sends, manual streaming and pipelines](Transaction.md#statement-execution) | `get_result()` or `try_get_result()` for the failing statement, even after earlier rows or chunks arrived |
 | [COPY](Bulk-Transfer.md) | The reader or writer constructor, a read through the end of the stream, `table_writer::commit()` or a server error other than `57014` surfaced by [`table_writer::abort()`](Bulk-Transfer.md#aborting-copy-and-handling-errors) |
 | [Nonblocking COPY](Nonblocking-COPY.md#nonblocking-copy) | Startup `poll()`, the final read or drain, `try_commit()` or `try_abort()` (except `57014` during abort). A pending step can still fail. |
 | [Deferred constraints](Transaction.md#committing-a-transaction) | `transaction::commit()` for an explicit commit. In autocommit mode, `execute()`, the final `get_result()` or COPY completion can report the failure |
@@ -428,7 +429,8 @@ For [specialized operations](#specialized-operations), finish the protocol steps
 | [Cancellation dispatch](Cancellation.md#cancellation-outcomes) failed | Depends | Resolve the original response. Discard the connection if a late request could affect later work. |
 | [Application deadline](Timeouts.md#deadlines-in-an-event-loop) expired | Depends | Finish recovery within the remaining budget or abandon the work. |
 | Allocation failed (`std::bad_alloc`) while constructing a result | Depends | Check for closure and unfinished work. Verify the outcome of a write before retrying. |
-| Pending `query_attempt` destroyed or overwritten | No | Obtain a new connection. |
+| Native chunk mode selection failed during `stream_start()` | No | The statement was submitted. Check the outcome before retrying. |
+| Pending `query_attempt` or `query_stream` destroyed or overwritten | No | Obtain a new connection. |
 | [Direct transaction](Transaction.md#direct-transactions) abandoned with unread results outside pipeline mode | No | Check whether the command took effect. |
 | Final [synchronous polling timeout](Timeouts.md#client-side-waits) or [incomplete synchronous response](Connection.md#interrupted-synchronous-operations) | No | Obtain a new connection and check the write outcome. |
 | [Transport failure](#transport-failures), explicit closure or unexpected COPY during nonblocking query retrieval | No | Release the closed connection and obtain another one. |
@@ -462,7 +464,7 @@ See the [rollback and savepoint examples](#recovery-examples).
 Keep a [pending attempt](Event-Loop.md#attempt-lifetime) alive and continue polling it. To stop a query and keep the session, [request cancellation](Cancellation.md#graceful-cancellation).
 If dispatch finishes first, keep reading the response. If the query finishes first, finish dispatch before issuing another command, including rollback.
 
-Destroying a pending `query_attempt` closes its connection without waiting or sending a cancellation request. Remove its socket watch first.
+Destroying a pending `query_attempt` or `query_stream` closes its connection without waiting or sending a cancellation request. Remove its socket watch first.
 
 ```c++
 {
@@ -492,7 +494,8 @@ A transaction, pending query or cancellation attempt can keep it alive. An unuse
 
 | Operation | Before reusing the connection |
 |---|---|
-| [Streaming](Transaction.md#stopping-a-stream-early) | Drain the response or roll back the enclosing database transaction or savepoint. A direct transaction requires draining. |
+| [`query_stream`](Event-Loop.md#streaming-a-query) | Drain with `poll_next()` before attempting rollback or reuse. |
+| [Manual streaming](Transaction.md#stopping-a-stream-early) | Drain the response or roll back the enclosing database transaction or savepoint. A direct transaction requires draining. |
 | Poll callback interrupted manual result retrieval | If still open and the next result has yet to be retrieved, resume with `get_result()` or [`try_get_result()`](Transaction.md#nonblocking-result-retrieval) on the same owner. |
 | [Pipeline](Pipeline.md#pipeline-mode) SQL error | Consume skipped results and the synchronization marker. Finish the pipeline before rolling back an explicit transaction. |
 | [COPY reader](Bulk-Transfer.md#recovering-from-read-errors) | A field conversion error leaves the current row available. Finish or cancel the reader. |

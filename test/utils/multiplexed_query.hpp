@@ -2,10 +2,10 @@
 // Distributed under the Boost Software License, Version 1.0.
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
-#ifndef TAOPQ_EXAMPLE_MULTIPLEXED_QUERY_HPP
-#define TAOPQ_EXAMPLE_MULTIPLEXED_QUERY_HPP
+#ifndef SRC_TEST_MULTIPLEXED_QUERY_HPP
+#define SRC_TEST_MULTIPLEXED_QUERY_HPP
 
-#include "../poll.hpp"
+#include "../../example/poll.hpp"
 
 #include <optional>
 #include <utility>

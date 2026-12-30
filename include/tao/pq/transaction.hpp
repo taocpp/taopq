@@ -18,6 +18,7 @@
 #include <tao/pq/isolation_level.hpp>
 #include <tao/pq/parameter.hpp>
 #include <tao/pq/query_attempt.hpp>
+#include <tao/pq/query_stream.hpp>
 #include <tao/pq/result.hpp>
 #include <tao/pq/statement_type.hpp>
 #include <tao/pq/transaction_attempt.hpp>
@@ -173,6 +174,19 @@ namespace tao::pq
          send_impl( nullptr, checked.get(), std::forward< As >( as )... );
          attempt.acquire();
          return attempt;
+      }
+
+      template< statement_type S, typename... As >
+         requires internal::statement_parameters< As... >
+      [[nodiscard]] auto stream_start( const stream_options options, S&& statement, As&&... as ) -> query_stream
+      {
+         if( options.rows_per_chunk <= 0 ) {
+            throw std::invalid_argument( "rows_per_chunk must be positive" );
+         }
+         // The attempt owns the pending response even if mode selection fails.
+         auto attempt = execute_start( std::forward< S >( statement ), std::forward< As >( as )... );
+         set_chunk_mode_impl( options.rows_per_chunk );
+         return query_stream( std::move( attempt ) );
       }
 
       [[nodiscard]] auto subtransaction_start() -> transaction_attempt;

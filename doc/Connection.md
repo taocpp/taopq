@@ -54,6 +54,7 @@ Member calls use `c` for a connection handle.
 |---|---|---|
 | [`execute()`](#executing-statements) | Run one statement | Waits for the result |
 | [`execute_start()`](Event-Loop.md#running-one-statement) | Run one statement without waiting | Poll the query attempt |
+| [`stream_start()`](Event-Loop.md#streaming-a-query) | Stream one statement in chunks | Call `poll_next()` through completion |
 | [`prepare()`](#reusing-a-statement) | Name a statement for reuse | Local to the session |
 | [`direct()`](#creating-a-direct-transaction) | Get a transaction handle | No `BEGIN` |
 | [`transaction()`](#creating-a-database-transaction) | Start a transaction | Commit or roll back as a unit |
@@ -601,7 +602,7 @@ Each blocking result retrieval and each pipeline synchronization marker read sta
 A change from a logger, conversion, notification handler or polling callback is immediately visible through the getters and applies to subsequent operations.
 An expired absolute limit prevents [synchronous submission](Timeouts.md#one-deadline-for-a-request), including after parameter conversion. Expiry with work outstanding can close the connection.
 
-Manual `send()`, [nonblocking result retrieval](Transaction.md#nonblocking-result-retrieval) and nonblocking attempts ignore both settings. For `execute_start()`, [enforce deadlines in your event loop](Timeouts.md#deadlines-in-an-event-loop).
+Manual `send()`, [nonblocking result retrieval](Transaction.md#nonblocking-result-retrieval) and nonblocking attempts ignore both settings. For `execute_start()` and `stream_start()`, [enforce deadlines in your event loop](Timeouts.md#deadlines-in-an-event-loop).
 
 ### When a wait expires
 

@@ -109,6 +109,11 @@ namespace tao::pq::internal
          throw std::invalid_argument( "chunk size must be positive" );
       }
       check_pending_result( false );
+      set_chunk_mode_impl( rows );
+   }
+
+   void query_state::set_chunk_mode_impl( const int rows )
+   {
       const auto set_mode = [ & ] { return PQsetChunkedRowsMode( m_connection->underlying_raw_ptr(), rows ); };
       const auto result = connection_log( *m_connection ).call( &log::connection_t::set_chunk_mode, *m_connection, set_mode, rows );
       if( result == 0 ) {

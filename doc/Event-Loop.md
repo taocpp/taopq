@@ -3,7 +3,8 @@
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
 - [Poll an attempt](#polling-an-attempt) to connect, borrow a connection, [run one statement](#running-one-statement), manage transactions or prepared statements, request cancellation or start COPY. The attempt handles socket I/O.
-- [Drive a query manually](#driving-a-query) for streaming, pipelines or direct control over socket I/O. Use the connection for I/O and the transaction or pipeline to retrieve results.
+- [Stream a query](#streaming-a-query) with `poll_next()` to receive one chunk at a time.
+- [Drive a query manually](#driving-a-query) for native single-row mode, pipelines or direct control over socket I/O. Use the connection for I/O and the transaction or pipeline to retrieve results.
 
 [Register sockets](#readiness-and-event-triggering) · [Framework integrations](Integrations.md) · [Handle concurrent work](#multiple-concurrent-operations) · [Set deadlines](#notifications-and-deadlines) · [Operation reference](#operation-reference)
 
@@ -84,6 +85,68 @@ For COPY, use the [nonblocking transfer handles](Nonblocking-COPY.md). An unexpe
 Destroying or overwriting a pending attempt closes the connection without waiting. A [transport failure](Error-Handling.md#transport-failures) also closes it. If the server already reported a SQL error, its diagnostics take precedence.
 Losing the response does not tell you whether an autocommit write took effect. See [attempt lifetime](#attempt-lifetime) and [cancellation](Cancellation.md#query-cancellation).
 
+## Streaming a query
+
+Use `stream_start()` for a single statement when you want to process rows in chunks and let taoPQ handle socket I/O.
+Pass the [chunk size](Performance.md#choosing-a-chunk-size) separately from the SQL parameters.
+
+```c++
+auto stream = connection->stream_start(
+   { .rows_per_chunk = 128 }, "SELECT generate_series(1, $1)", 100000 );
+```
+
+Call `stream.poll_next()` immediately. The [multiplexed example](../example/multiplexed/main.cpp) shows how to share the loop with another transfer.
+
+| Outcome | Next step |
+|---|---|
+| `std::nullopt` | Watch the current `stream.interest()` and resume on either requested event. |
+| `tuples_chunk` | Process the owning [result](Result.md). Call `poll_next()` again before waiting, even after a short chunk. |
+| Empty `tuples_ok` | The query succeeded, including when there were no rows. |
+| `command_ok` | A command without a row set succeeded. |
+| [SQL exception](Error-Handling.md#sql-errors) | Earlier chunks are provisional. [Recover](Transaction.md#recovering-after-a-processing-failure) before reuse. |
+
+**Only a terminal response establishes the outcome.** A chunk leaves the stream active.
+Yield between chunks for [fairness](#buffered-data-and-fairness) or [pause until the consumer has room](#consumer-backpressure).
+Keep the application deadline active. A stream deliberately omits `poll()` so single-result helpers such as `complete()` cannot stop after the first chunk.
+
+<details class="custom-block details">
+<summary><code>connection-&gt;stream_start(options, statement, args...)</code> or <code>tr-&gt;stream_start(options, statement, args...) → query_stream</code></summary>
+
+```c++
+struct stream_options
+{
+   int rows_per_chunk = 0;
+};
+
+template< statement_type S, typename... As >
+   requires internal::statement_parameters< As... >
+[[nodiscard]] auto stream_start( const stream_options options,
+                                 S&& statement, As&&... as ) -> query_stream;
+
+// query_stream
+[[nodiscard]] auto poll_next() -> std::optional< result >;
+[[nodiscard]] auto interest() const -> socket_interest;
+[[nodiscard]] auto make_cancel_handle() const -> cancel_handle;
+```
+
+Include `<tao/pq.hpp>`. The move-only `query_stream` supports nonthrowing move construction and move assignment.
+A moved-from or finished stream throws `std::logic_error` on all three operations.
+
+</details>
+
+Supply a positive `int`. An omitted or nonpositive `rows_per_chunk` throws `std::invalid_argument` before submission.
+The limit counts rows per result. Even with a limit of one, each data result has status `tuples_chunk`.
+For native `single_tuple` results or pipelines, [drive the query manually](#driving-a-query).
+If libpq rejects chunk mode after submission, taoPQ closes the connection and throws `tao::pq::error`. The statement may already have run.
+
+The [submission, exclusive access and lifetime rules for a single statement](#running-one-statement) apply throughout the stream.
+Each `poll_next()` checks buffered results before reading input and never waits for readiness.
+The stream retains its transaction and any pool checkout through the terminal response. Keep your own transaction or savepoint handle if you need to commit or roll back.
+Follow the [reuse rules after streaming](Transaction.md#reusing-a-connection-after-streaming) for pipeline entry and pool return.
+
+To [stop early](Transaction.md#stopping-a-stream-early), optionally request cancellation with `stream.make_cancel_handle()` between polls.
+Continue polling through the terminal response before starting rollback. Destroying or overwriting an active stream closes the connection without waiting, even after the last data chunk.
+
 ## Driving a query
 
 Use `send()` when you need to choose a streaming mode, queue pipeline commands or control I/O yourself.
@@ -152,7 +215,7 @@ If a callback requests abandonment, record the request and let `poll()` finish. 
 Success and terminal failures consume single-operation attempts.
 Calling `poll()` or `interest()` on a moved-from or consumed attempt throws `std::logic_error`.
 For COPY, successful startup leaves the handle ready for transfer. When a later step needs I/O, use `interest()` and repeat that step.
-Keeping a completed query attempt, prepared statement attempt, transaction attempt or COPY handle alive does not retain a pool checkout. A transaction returned by a successful start still owns its connection.
+Keeping a completed query attempt, query stream, prepared statement attempt, transaction attempt or COPY handle alive does not retain a pool checkout. A transaction returned by a successful start still owns its connection.
 See each operation's documentation for abandonment and recovery, especially [commit outcomes](Transaction.md#ownership-and-recovery).
 
 ## Readiness and event triggering
@@ -204,6 +267,7 @@ One call can process a large amount of data when the socket stays ready or libpq
 | Operation | Work in one call | How to limit the work |
 |---|---|---|
 | `send()` | Convert and submit all parameters | Bound parameter sizes |
+| [`poll_next()`](#streaming-a-query) | Flush, read input and deliver at most one result | Bound rows per chunk and chunks per turn |
 | `try_get_result()` | Process a large result and deliver notifications | [Stream rows or chunks](Transaction.md#streaming-query-results) and limit the number processed per turn |
 | COPY `insert()`, `insert_raw()` and writer `poll()` | Serialize or copy an insertion and send multiple chunks | [Bound row and buffer sizes](Nonblocking-COPY.md#writing-without-waiting) and pause the producer during backpressure |
 | COPY `try_drain()` | Discard all available COPY data | [Discard raw chunks incrementally](Nonblocking-COPY.md#reading-in-batches) |
@@ -242,7 +306,8 @@ PostgreSQL → socket buffers
              bounded queue → consumer
 ```
 
-If you keep calling `consume_input()` while delivery is paused, data can accumulate in libpq.
+The diagram shows manual I/O. A `query_stream` handles both steps in `poll_next()`.
+If you keep reading while delivery is paused, data can accumulate in libpq.
 Suspending reads lets transport flow control slow the sender. Data already buffered still occupies memory.
 
 Bound the queue by the amount of work you can retain. Consider a [byte budget](Performance.md#memory-consumption) alongside an item count when row sizes vary.
@@ -250,7 +315,7 @@ Resuming below a lower threshold can avoid repeatedly pausing and restarting as 
 
 #### Pausing and resuming a stream
 
-This pseudocode assumes one [chunked query](Transaction.md#streaming-query-results) outside pipeline mode, with all outgoing data flushed.
+This pseudocode uses a [`query_stream`](#streaming-a-query) for a `SELECT`.
 The consumer accepts whole chunks. This stream is the only producer for its queue.
 
 Call `advance()` immediately. The application helper `has_room_or_notify(advance)` checks for space for one chunk.
@@ -263,29 +328,22 @@ advance():
         check_deadline()
         if not has_room_or_notify(advance):
             return
-        chunk = tr.try_get_result()
+        chunk = stream.poll_next()
         if chunk is pending:
-            watch_readable_once(read_input)
+            watch_once(stream.interest(), advance)
             return
         if chunk.status() == tuples_ok:
             finish()
             return
         consumer.accept(chunk)
     post(advance)
-
-read_input():
-    check_deadline()
-    if not has_room_or_notify(advance):
-        return
-    connection.consume_input()
-    advance()
 ```
 
 > [!IMPORTANT]
-> **Resume with buffered work.** When capacity returns, post `advance()` so it calls `try_get_result()` before waiting for another socket event. libpq may already hold the next chunk or the final result even when the socket is quiet.
+> **Resume with buffered work.** When capacity returns, post `advance()` so it calls `poll_next()` before waiting for another socket event. libpq may already hold the next chunk or the final result even when the socket is quiet.
 
 Serialize delivery and capacity checks on the event-loop thread. If other producers share the queue, reserve space before taking a chunk and release unused reservations.
-Keep the transaction alive through the final empty `tuples_ok` result. A late server error can still follow delivered rows.
+Keep the stream alive through the final empty `tuples_ok` result. A late server error can still follow delivered rows.
 On completion, failure or abandonment, remove the stream’s watches, timer and capacity notification. Ignore [stale callbacks](#one-shot-adapter), including queued continuations.
 On failure, stop normal delivery and [recover or close the connection](Error-Handling.md#recovering-nonblocking-operations).
 
@@ -327,12 +385,12 @@ Each operation starts ready. Give every ready operation one turn, then rebuild t
 
 | Outcome of one step | Next turn |
 |---|---|
-| An attempt is pending | Copy its current `interest()`, including the descriptor. Resume on either requested event, error or hangup. |
+| An attempt or stream needs I/O | Copy its current `interest()`, including the descriptor. Resume on either requested event, error or hangup. |
 | A manual query needs I/O | Watch for input and, if `try_flush()` returns `false`, also for writable space. Call `consume_input()` on read readiness and retry the flush on write readiness. |
 | The processing budget is exhausted | Keep the operation ready. Check the other sockets with a zero timeout before continuing locally. |
 | Work completes or fails | Remove the registration before releasing the operation and its owners. |
 
-The multiplexed example processes at most one query chunk and 128 COPY rows per turn. Its [query helper](../example/multiplexed/query.hpp) handles individual `SELECT` statements, including streamed results.
+The multiplexed example processes at most one query chunk and 128 COPY rows per turn. After each chunk, `read_chunk()` leaves the stream ready for another turn. It waits only when `poll_next()` returns `std::nullopt`.
 The loop borrows the operation records for one call to `next_turn()`. Each record stores a copy of the requested events and a borrowed descriptor. Keep the corresponding attempt, connection and transaction alive.
 The loop dispatches readiness to the original records before running any application code. It retains no descriptor list across turns, so an old event cannot be delivered to a new owner of the same descriptor.
 
@@ -347,7 +405,7 @@ A [nonblocking pool checkout](Connection-Pool.md#choosing-a-checkout-method) can
 
 For an [idle listening connection](Notifications.md#receiving-a-notification), process any buffered notifications with `dispatch_notifications()` before waiting.
 On read readiness, call `read_and_dispatch_notifications()`, or call `consume_input()` followed by `dispatch_notifications()`.
-These explicit delivery calls propagate handler exceptions. During queries, `try_get_result()` uses [automatic delivery](Notifications.md#asynchronous-notifications) and saves handler failures separately.
+These explicit delivery calls propagate handler exceptions. During queries, `poll_next()` and `try_get_result()` use [automatic delivery](Notifications.md#asynchronous-notifications) and save handler failures separately.
 Callbacks, including logging and notice handlers, run synchronously. Keep them short and avoid blocking I/O.
 
 Use your own timer. A zero [connection timeout](Connection.md#timeouts) can still close the connection on a blocking operation.
@@ -426,7 +484,7 @@ Closing it cannot establish whether a write took effect. For a submitted commit,
 
 ### Start functions
 
-Use the same protocol for every attempt and for COPY startup. The start operation selects the return type of `poll()`.
+Use the same protocol for every attempt and for COPY startup. A query stream uses `poll_next()` because it can deliver multiple results.
 
 | Start | Handle | Ready result |
 |---|---|---|
@@ -435,6 +493,7 @@ Use the same protocol for every attempt and for COPY startup. The start operatio
 | [`transaction_start` or `subtransaction_start`](Transaction.md#nonblocking-control) | `transaction_attempt` | Shared transaction |
 | [`commit_start` or `rollback_start`](Transaction.md#nonblocking-control) | `transaction_finish_attempt` | `true` |
 | [`execute_start`](#running-one-statement) | `query_attempt` | Optional with `result` |
+| [`stream_start`](#streaming-a-query) | `query_stream` | One chunk or terminal result per successful `poll_next()` |
 | [`prepare_start`](Prepared-Statements.md#nonblocking-prepared-statement-management) | `prepare_attempt` | Optional with `prepared` |
 | [`describe_start`](Prepared-Statements.md#nonblocking-prepared-statement-management) | `describe_attempt` | Optional with `result` |
 | [`deallocate_start`](Prepared-Statements.md#nonblocking-prepared-statement-management) | `deallocate_attempt` | `true` |

@@ -2,7 +2,7 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
-To stop a pending [`execute_start()` query](Event-Loop.md#running-one-statement), decide whether you can spend time recovering the connection.
+To stop a pending [`execute_start()` query](Event-Loop.md#running-one-statement) or [query stream](Event-Loop.md#streaming-a-query), decide whether you can spend time recovering the connection.
 
 [Run the cancellation example](../example/README.md#cancellation-and-recovery) to see a single thread cancel a slow query, roll back and reuse the same session.
 
@@ -13,7 +13,7 @@ To stop a pending [`execute_start()` query](Event-Loop.md#running-one-statement)
 | Strategy | What to do | Connection reuse |
 |---|---|---|
 | [Graceful cancellation](#graceful-cancellation) | Request cancellation and keep processing the response. Allow time for cleanup. | Possible after recovery. |
-| Abandonment | Remove the socket watch and destroy the pending query attempt. This closes the connection without waiting or sending a cancellation request. | Obtain a new connection. |
+| Abandonment | Remove the socket watch and destroy the pending query attempt or stream. This closes the connection without waiting or sending a cancellation request. | Obtain a new connection. |
 
 If you lose the response to an autocommit write, either strategy can leave you unsure whether the write took effect.
 Check the outcome before retrying.
@@ -23,17 +23,18 @@ Check the outcome before retrying.
 ### Creating a cancellation handle
 
 ```c++
-// query_attempt
+// query_attempt and query_stream
 [[nodiscard]] auto make_cancel_handle() const -> cancel_handle;
 ```
 
 On the connection's owning thread, call `query.make_cancel_handle()` outside `poll()` while the [query attempt](Event-Loop.md#running-one-statement) is pending.
-This works even if the attempt owns the last reference to a pool checkout.
+For a pending `query_stream` call `stream.make_cancel_handle()` between calls to `poll_next()`.
+This works even if the operation owns the last reference to a pool checkout.
 The query reserves the connection, so `connection->make_cancel_handle()` throws `std::logic_error` during this time.
 
 Creating a handle prepares an independent libpq cancellation object without sending a request.
 The query and its socket interest stay unchanged even if creation fails.
-A moved-from or consumed attempt throws `std::logic_error`. The usual [callback, connection and lifetime rules](#handle-ownership-and-lifetime) apply.
+A moved-from or consumed attempt or stream throws `std::logic_error`. The usual [callback, connection and lifetime rules](#handle-ownership-and-lifetime) apply.
 
 ### Graceful cancellation
 
@@ -47,6 +48,8 @@ auto cancel = query.make_cancel_handle().cancel_start();
 2. Drive each pending attempt on its own socket. After each incomplete poll, register its current `interest()`.
 3. Save each result or exception as it arrives. Either attempt can finish first.
 4. Once both have finished, [recover the connection](#recovering-the-connection) before reusing it.
+
+For a stream, resume `poll_next()` even if the consumer is paused. Discard unwanted chunks and keep polling until the terminal response. A chunk never completes the query.
 
 In the [runnable example](../example/cancellation/main.cpp), `wait_until()` returns `false` if the execution deadline expires while the query is pending.
 `cancel_and_drain()` drives both sockets and saves any SQL exception until dispatch finishes.

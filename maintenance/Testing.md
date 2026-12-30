@@ -74,6 +74,14 @@ Keep connection strings out of build files and command lines.
 
 Use [`attempt.hpp`](../example/attempt.hpp) to complete individual attempts
 and [`poll.hpp`](../example/poll.hpp) to drive several sockets on one thread.
+For [`query_stream`](../doc/Event-Loop.md#streaming-a-query), poll once per
+turn in [`multiplexed`](../example/multiplexed/main.cpp). Keep the stream
+runnable after every chunk and watch the socket only on `std::nullopt`.
+Exercise manual I/O separately in the [multiplexed tests](../test/integration/multiplexed_queries.cpp).
+For cancellation midstream, hold an advisory lock on another connection
+and deliver a full chunk before cancelling. This proves execution started
+without relying on a delay.
+
 The [cancellation example](../example/cancellation/main.cpp) waits directly
 with `PQsocketPoll()` until execution time runs out. Keep that transition
 separate from cleanup expiry, which ends recovery. After changes to the
@@ -81,7 +89,7 @@ shared poller, run
 
 ```sh
 ctest --preset dev -R \
-  '^(multiplexed.*|cancellation|nonblocking_pool|session_reset)$'
+  '^(multiplexed.*|query_stream|cancellation|nonblocking_pool|session_reset)$'
 ```
 
 For examples that require another framework, use a standalone project in

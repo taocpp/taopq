@@ -236,6 +236,7 @@ namespace tao::pq
 
          void set_single_row_mode();
          void set_chunk_mode( const int rows );
+         void set_chunk_mode_impl( int rows );
 
          [[nodiscard]] auto try_get_result() -> std::optional< result >;
          [[nodiscard]] auto get_result() -> result;

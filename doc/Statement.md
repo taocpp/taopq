@@ -64,7 +64,7 @@ concept statement_type
 </details>
 
 The `tao::pq::statement_type` concept is available from `<tao/pq/statement_type.hpp>` and `<tao/pq.hpp>`.
-It constrains the statement argument of `execute()`, `execute_start()`, transaction and pipeline `send()`, and the `table_reader` and `table_writer` constructors.
+It constrains the statement argument of `execute()`, `execute_start()`, `stream_start()`, transaction and pipeline `send()`, and the `table_reader` and `table_writer` constructors.
 
 * Ordinary SQL accepts `std::string`, `std::string_view`, `char*`, `const char*` and fixed-size character arrays, including string literals.
 * [Prepared execution](#prepared-statements) accepts `tao::pq::prepared` and `tao::pq::prepared_literal`.
@@ -92,7 +92,7 @@ taoPQ checks the current transaction before converting parameters for submission
 During conversion, including `to_taopq()`, [protocol operations on the same connection](Callbacks.md#callback-reentrancy) throw `std::logic_error`.
 If conversion throws, taoPQ propagates the exception without sending the statement. Building a standalone parameter list and converting a completed result do not establish this guard.
 
-Temporary statements are safe. You can reuse a buffer as soon as `execute_start()` or `send()` returns, even before pipeline synchronization or result retrieval.
+Temporary statements are safe. You can reuse a buffer as soon as `execute_start()`, `stream_start()` or `send()` returns, even before pipeline synchronization or result retrieval.
 For COPY, the statement is needed only until the reader or writer constructor or [nonblocking `start()`](Nonblocking-COPY.md#nonblocking-copy) returns.
 
 For reuse, keep the SQL string or prepared identifier. Convert other string-like types explicitly. Let the compiler deduce the statement type and parameter types.
@@ -127,7 +127,7 @@ When libpq needs a terminating NUL, taoPQ copies a [string view](#string-views) 
 Temporary strings are safe. Passing an rvalue does not transfer ownership unless the operation explicitly says so.
 For nonblocking operations you can reuse borrowed text as soon as the start method returns, before polling.
 
-The same validation applies to ordinary SQL sent through `execute()`, `execute_start()`, `send()` and COPY.
+The same validation applies to ordinary SQL sent through `execute()`, `execute_start()`, `stream_start()`, `send()` and COPY.
 Invalid input throws `std::invalid_argument` before the operation starts, except that notification handler lookup and reset treat invalid channel names as absent. In particular, `connection_pool::execute()` checks SQL before borrowing a connection.
 
 | Argument | Interpretation |
@@ -200,7 +200,7 @@ tr->execute(
 ```
 
 PostgreSQL treats bound values as data even when they contain quotes or other SQL syntax.
-You can bind values directly with `execute()`, `execute_start()` or `send()` without calling `prepare()`.
+You can bind values directly with `execute()`, `execute_start()`, `stream_start()` or `send()` without calling `prepare()`.
 
 ```c++
 auto find_user( tao::pq::connection& connection,
@@ -251,7 +251,7 @@ If your SQL needs a separate position for each element, use [`bind_range()`](#bi
 
 PostgreSQL accepts up to [65,535 parameters per statement](https://www.postgresql.org/docs/17/limits.html).
 The limit counts SQL parameter positions after expanding multi-column values such as pairs and tuples.
-taoPQ checks the limit in `execute()`, `execute_start()`, `send()` and the COPY constructors and `start()` functions, for both ordinary SQL and prepared identifiers.
+taoPQ checks the limit in `execute()`, `execute_start()`, `stream_start()`, `send()` and the COPY constructors and `start()` functions, for both ordinary SQL and prepared identifiers.
 
 If the fixed arguments alone exceed the limit, the call is rejected during overload resolution.
 Generic code can test this with a dependent `requires` expression or, for COPY constructors, `std::constructible_from`.
@@ -299,7 +299,7 @@ connection->execute( sql, "Morgan", 42 );
 
 ## Dynamic parameters
 
-Use `tao::pq::parameter< Max >` to build a parameter list before calling `execute()`, `execute_start()` or `send()`.
+Use `tao::pq::parameter< Max >` to build a parameter list before calling `execute()`, `execute_start()`, `stream_start()` or `send()`.
 `Max` defaults to 16 and must be between 1 and `PQ_QUERY_PARAM_MAX_LIMIT` (65,535), inclusive.
 
 | Task | Methods | Important notes |
@@ -376,7 +376,7 @@ params.reset();                   // empty() == true
 
 ### Combining input lists
 
-You can pass several lists and ordinary arguments to `execute()`, `execute_start()` or `send()`. Each list contributes its bound positions in order.
+You can pass several lists and ordinary arguments to `execute()`, `execute_start()`, `stream_start()` or `send()`. Each list contributes its bound positions in order.
 
 ```c++
 const tao::pq::parameter<> ages( 18, 30 );
@@ -679,7 +679,7 @@ namespace literals
    -> std::string_view;
 ```
 
-**Plain strings passed to `execute()`, `execute_start()` or `send()` always mean SQL.** Pass a prepared identifier to have PostgreSQL look up the case-sensitive name on the session executing the command.
+**Plain strings passed to `execute()`, `execute_start()`, `stream_start()` or `send()` always mean SQL.** Pass a prepared identifier to have PostgreSQL look up the case-sensitive name on the session executing the command.
 
 When a [pool initializer](Connection-Pool.md#initializing-new-connections) prepares `find_user` on every session, the calling code only needs the name.
 
@@ -692,7 +692,7 @@ const auto name = pool->execute( "find_user"_prepared, 42 )
 
 The `_prepared` literal produces a `tao::pq::prepared_literal`. The compiler [checks the entire name](Prepared-Statements.md#choosing-a-name), including embedded NULs. An invalid literal such as `"bad\0name"_prepared` fails to compile.
 Its `constexpr` member `name() const noexcept` returns a `std::string_view` into the NUL-terminated literal. The view remains valid for the lifetime of the program.
-Passing the literal directly to `execute()`, `execute_start()`, `send()` or the [description and deallocation functions](Prepared-Statements.md#prepared-statements) requires no runtime name validation, copying or allocation.
+Passing the literal directly to `execute()`, `execute_start()`, `stream_start()`, `send()` or the [description and deallocation functions](Prepared-Statements.md#prepared-statements) requires no runtime name validation, copying or allocation.
 
 When you prepare and execute together, keep the identifier returned by `prepare()` to avoid repeating the name.
 Prepare the statement once per session. To replace it, [deallocate the old statement](Prepared-Statements.md#preparing-and-deallocating) before reusing the name.

@@ -28,7 +28,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 |---|---|
 | Open a session | [`connection::create`](Connection.md#opening-a-session) · [`connect_start`](Connection.md#nonblocking-connection-establishment) |
 | Build settings | [`connection_parameters`](Connection.md#structured-connection-parameters) · [`entry`, `add`, `empty`, `size`](Connection.md#building-a-configuration) |
-| Run SQL | [`execute`](Statement.md#execute) · [`execute_start`](Event-Loop.md#running-one-statement) |
+| Run SQL | [`execute`](Statement.md#execute) · [`execute_start`](Event-Loop.md#running-one-statement) · [`stream_start`](Event-Loop.md#streaming-a-query) |
 | Quote identifiers | [`quote_identifier`](Connection.md#quoting-identifiers) |
 | Check age | [`created_at`](Connection.md#connection-age) |
 | End or retire a session | [`close`](Connection.md#closing-a-connection) · [`discard_on_return`](Connection.md#discard-on-return) |
@@ -73,7 +73,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Purpose | Public names |
 |---|---|
 | Choose SQL text or a prepared statement | [`statement_type`](Statement.md#statement-types), [`text_type`](Statement.md#text-arguments) |
-| Run SQL | [`execute`](Statement.md#execute) · [`execute_start`](Event-Loop.md#running-one-statement) · [positional parameters](Statement.md#positional-parameters) |
+| Run SQL | [`execute`](Statement.md#execute) · [`execute_start`](Event-Loop.md#running-one-statement) · [`stream_start`](Event-Loop.md#streaming-a-query) · [positional parameters](Statement.md#positional-parameters) |
 
 ### Preparing statements
 
@@ -106,7 +106,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 |---|---|
 | Start work | [`transaction`](Transaction.md#creating-transactions) · [`direct`](Transaction.md#direct-transactions) |
 | Choose options | [`access_mode`, `isolation_level`](Connection.md#creating-a-database-transaction) |
-| Run SQL | [`execute`](Transaction.md#statement-execution) · [`execute_start`](Event-Loop.md#running-one-statement) |
+| Run SQL | [`execute`](Transaction.md#statement-execution) · [`execute_start`](Event-Loop.md#running-one-statement) · [`stream_start`](Event-Loop.md#streaming-a-query) |
 | Share a transaction or pipeline | [`shared_from_this`, `weak_from_this`](Transaction.md#shared-ownership) |
 | Access the session | [`connection`](Transaction.md#accessing-the-connection) |
 | Create a subtransaction or savepoint | [`subtransaction`](Transaction.md#creating-a-child-transaction) |
@@ -126,14 +126,15 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 
 ### Query and pipeline I/O
 
-`transaction.hpp` · `query_attempt.hpp` · `pipeline.hpp`
+`transaction.hpp` · `query_attempt.hpp` · `query_stream.hpp` · `pipeline.hpp`
 
 | Purpose | Public names |
 |---|---|
 | Submit and read | [`send`, `get_result`](Transaction.md#sending-and-receiving-separately) |
 | Poll one statement | [`execute_start`, `query_attempt`](Event-Loop.md#running-one-statement) |
 | Check buffered input | [`try_get_result`](Transaction.md#nonblocking-result-retrieval) · [Driving a query](Event-Loop.md#driving-a-query) |
-| Stream rows | [`set_single_row_mode`, `set_chunk_mode`](Transaction.md#streaming-query-results) |
+| Stream without blocking | [`stream_start`, `stream_options::rows_per_chunk`, `query_stream::poll_next`, `interest`](Event-Loop.md#streaming-a-query) |
+| Stream rows manually | [`set_single_row_mode`, `set_chunk_mode`](Transaction.md#streaming-query-results) |
 | Manage a pipeline | [`pipeline`](Pipeline.md#pipeline-ownership) · [`finish`](Pipeline.md#finishing-a-pipeline) |
 | Synchronize commands | [`sync`, `consume_sync`](Pipeline.md#consuming-synchronization-markers) |
 | Request buffered results | [`send_flush_request`](Pipeline.md#pipeline-flush-requests) |
@@ -289,6 +290,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 |---|---|
 | Limit waits | [`timeout`, `set_timeout`, `reset_timeout`](Connection.md#timeouts) |
 | Share a deadline | [`deadline`, `set_deadline`, `reset_deadline`](Connection.md#sharing-a-deadline) |
+| Stream a query | [`stream_start`, `stream_options`, `query_stream`](Event-Loop.md#streaming-a-query) |
 | Run a query without blocking | [`execute_start`, `query_attempt`](Event-Loop.md#running-one-statement) |
 | Drive query I/O manually | [`socket`, `try_flush`, `consume_input`](Event-Loop.md#manual-socket-operations) · [`try_get_result`](Transaction.md#nonblocking-result-retrieval) |
 | Poll an attempt | [`socket_interest`, `interest`](Event-Loop.md#socket-interest) · [`poll`](Event-Loop.md#polling-an-attempt) |
@@ -307,12 +309,12 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 
 ### Query cancellation
 
-`query_attempt.hpp` · `cancel_handle.hpp` · `cancel_attempt.hpp`
+`query_attempt.hpp` · `query_stream.hpp` · `cancel_handle.hpp` · `cancel_attempt.hpp`
 
 | Purpose | Public names |
 |---|---|
 | Manage handle lifetime | [`cancel_handle`](Cancellation.md#handle-ownership-and-lifetime) |
-| Prepare cancellation during a query | [`query_attempt::make_cancel_handle`](Cancellation.md#creating-a-cancellation-handle) |
+| Prepare cancellation during a query | [`query_attempt::make_cancel_handle`, `query_stream::make_cancel_handle`](Cancellation.md#creating-a-cancellation-handle) |
 | Prepare cancellation on a connection | [`connection::make_cancel_handle`](Cancellation.md#cancelling-a-blocking-operation) |
 | Dispatch synchronously | [`cancel_handle::cancel`](Cancellation.md#cancelling-a-blocking-operation) |
 | Dispatch without waiting | [`cancel_handle::cancel_start`, `cancel_attempt`](Cancellation.md#nonblocking-cancellation-dispatch) |

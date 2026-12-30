@@ -37,6 +37,7 @@ Choose a [database transaction](#creating-transactions) for work that must commi
 | [`transaction()`](#creating-transactions) | Start on a connection | Waits for the server |
 | [`execute()`](#statement-execution) | Run a statement | Waits for a result |
 | [`execute_start()`](Event-Loop.md#running-one-statement) | Run one statement without waiting | Poll the query attempt |
+| [`stream_start()`](Event-Loop.md#streaming-a-query) | Stream one statement in chunks | Call `poll_next()` through completion |
 | [`subtransaction()`](#child-transactions) | Isolate child work | Finish the child first |
 | [`commit()`](#committing-a-transaction) | Accept changes | A savepoint release is provisional |
 | [`rollback()`](#aborting-a-transaction) | Undo pending changes | Can drain unread results |
@@ -144,14 +145,14 @@ An existing parent then refers to a closed connection. The pool discards the con
 
 ### Statement submission
 
-[`execute()`](Statement.md#execute), [`execute_start()`](Event-Loop.md#running-one-statement) and [`send()`](#sending-and-receiving) accept the same [statement types](Statement.md#statement-types) and [parameters](Statement.md#positional-parameters).
+[`execute()`](Statement.md#execute), [`execute_start()`](Event-Loop.md#running-one-statement), [`stream_start()`](Event-Loop.md#streaming-a-query) and [`send()`](#sending-and-receiving) accept the same [statement types](Statement.md#statement-types) and [parameters](Statement.md#positional-parameters).
 Keep borrowed SQL and parameter storage alive and unchanged through the call.
 The fixed parameter types must support [binding](Statement.md#parameter-types) and fit the [65,535-position limit](Statement.md#parameter-limits). Dynamic parameter lists contribute their actual sizes at runtime.
 
 | Before submission | Exception |
 |---|---|
 | Invalid [statement text](Statement.md#text-arguments) or empty prepared name | `std::invalid_argument` |
-| Pending response outside pipeline mode, or use of `execute()` or `execute_start()` in pipeline mode | `std::logic_error` |
+| Pending response outside pipeline mode, or use of `execute()`, `execute_start()` or `stream_start()` in pipeline mode | `std::logic_error` |
 | Too many positions after counting dynamic lists | `std::length_error` |
 | Parameter conversion fails | The original exception |
 | Deadline prevents `execute()` from submitting | `tao::pq::timeout_reached` |
@@ -290,7 +291,8 @@ On an open connection, pipeline mode, unread results on a direct transaction or 
 
 #### Draining and failure
 
-For a database transaction or savepoint, explicit or automatic rollback can wait until the query completes. It discards any provisional result retained by `try_get_result()` and drains unread rows, chunks and errors without cancelling the query.
+An active [`query_stream`](Event-Loop.md#streaming-a-query) reserves the connection. Finish the stream before requesting rollback.
+For a database transaction or savepoint with a manual `send()` pending, explicit or automatic rollback can wait until the query completes. It discards any provisional result retained by `try_get_result()` and drains unread rows, chunks and errors without cancelling the query.
 One [deadline](Connection.md#timeouts) covers draining and both savepoint commands when applicable.
 
 **Once rollback begins, it finishes the handle even on failure.** If draining or a command fails, taoPQ closes the connection and propagates the original exception. A failed rollback skips release. Any surviving parent now refers to a closed connection.
@@ -742,7 +744,7 @@ Assigning `std::nullopt` clears an engaged optional. Both clearing it and [repla
 An ordinary command result is provisional until the end of its response. For example, a deferred constraint can fail after PostgreSQL reports the affected row count.
 taoPQ retains the native result between calls and reports a late error in place of success. Keep the transaction alive even if [`is_busy()`](Session.md#checking-status) returned false.
 Outside pipeline mode, the response remains pending until taoPQ delivers the result or reports its error.
-Even if libpq has already parsed `ReadyForQuery`, a new `send()`, `execute()` or `execute_start()`, prepared statement management and entering pipeline mode throw `std::logic_error`.
+Even if libpq has already parsed `ReadyForQuery`, a new `send()`, `execute()`, `execute_start()` or `stream_start()`, prepared statement management and entering pipeline mode throw `std::logic_error`.
 Starting a child transaction or COPY, committing and accessing a large object in a database transaction throw `std::logic_error`.
 These checks preserve the pending response. Continue reading it through the same transaction, or roll back the enclosing database transaction or savepoint.
 A [direct transaction](#direct-transactions) must finish reading before either explicit finish operation.
@@ -763,7 +765,8 @@ For a large sequential query, start with chunk mode. [Compare retrieval options]
 
 [Recognize completion](#recognizing-completion) · [Stop early](#stopping-a-stream-early) · [Recover after a failure](#recovering-after-a-processing-failure) · [Reuse the connection](#reusing-a-connection-after-streaming)
 
-Choose a streaming mode immediately after `send()` and before reading input. In a pipeline, [select the mode for each query in turn](Pipeline.md).
+In an event loop, use [`stream_start()`](Event-Loop.md#streaming-a-query) for automatic chunk mode selection and socket I/O.
+For manual retrieval, choose a streaming mode immediately after `send()` and before reading input. In a pipeline, [select the mode for each query in turn](Pipeline.md).
 
 ```c++
 void set_single_row_mode();
@@ -819,7 +822,9 @@ See [PostgreSQL's guide to retrieving results in chunks➚](https://www.postgres
 #### Stopping a stream early
 
 If you break out of the loop early, the response remains pending. PostgreSQL may still be executing the statement.
-The following choices apply to single-row and chunked queries outside pipeline mode. [Pipelines](Pipeline.md#consuming-synchronization-markers) and [COPY](Bulk-Transfer.md#finishing-a-transfer) have their own completion rules.
+For [`query_stream`](Event-Loop.md#streaming-a-query), drain with `poll_next()`, optionally requesting cancellation through `stream.make_cancel_handle()`. Rollback is unavailable until the stream finishes. Abandoning it closes the connection.
+
+The following choices apply to manual single-row and chunked queries outside pipeline mode. [Pipelines](Pipeline.md#consuming-synchronization-markers) and [COPY](Bulk-Transfer.md#finishing-a-transfer) have their own completion rules.
 
 | What you need | What to do |
 |---|---|
@@ -838,7 +843,7 @@ Finish dispatch and resolve the statement outcome before issuing another command
 
 #### Draining outstanding results
 
-Keep the same transaction alive. For a streamed `SELECT` with an outstanding response on `tr`, discard the remaining results without converting their rows.
+For manual retrieval, keep the same transaction alive. For a streamed `SELECT` with an outstanding response on `tr`, discard the remaining results without converting their rows.
 
 ```c++
 while( true ) {
@@ -853,7 +858,7 @@ Draining lets the query run to completion. It can block and a late SQL error can
 In an event loop, use [`try_get_result()` with manual I/O](Event-Loop.md#driving-a-query) and keep the cleanup deadline active.
 Use the final result or terminal error to recognize completion. Neither the row count nor [connection status](Error-Handling.md#what-connection-status-tells-you) establishes it.
 
-| With unread results | [Direct transaction](#direct-transactions) | Database transaction or savepoint |
+| With unread results after `send()` | [Direct transaction](#direct-transactions) | Database transaction or savepoint |
 |---|---|---|
 | Continue reading, drain or request cancellation | Supported | Supported |
 | Commit | Rejected | Rejected |
@@ -869,7 +874,7 @@ In an event loop, drive [`rollback_start()`](#nonblocking-control) to completion
 | Failure | Recovery |
 |---|---|
 | C++ conversion | Inspect the retained result, skip the value or try another conversion. Continue reading or [stop early](#stopping-a-stream-early). |
-| Application processing | Drain, roll back or close the connection. Preserve the original failure if cleanup also fails. |
+| Application processing | Drain, roll back when permitted or close the connection. Preserve the original failure if cleanup also fails. |
 | PostgreSQL statement error | [Check the connection](Error-Handling.md#can-i-reuse-the-connection) and [roll back a failed transaction or savepoint](Error-Handling.md#recovering-a-transaction-or-savepoint). |
 | `query_canceled` from cancellation or a server timeout | Finish any cancellation dispatch and [recover the transaction](Cancellation.md#recovering-the-connection) if needed. |
 | [Transport failure](Error-Handling.md#transport-failures) | Replace a failed connection and [check the outcome before retrying](Error-Handling.md#retry-decisions). |
@@ -1098,7 +1103,7 @@ Order errors, pending results on commit, pipeline mode and local allocation fail
 An accepted finish attempt consumes the transaction on success or failure. When finishing a child successfully, taoPQ reads the entire response before restoring the parent.
 A direct transaction with no pending results finishes locally on the first poll.
 
-**Rollback.** Only advance the finish attempt once rollback starts. It discards provisional results and drains pending responses without cancelling the query.
+**Rollback.** Finish any [`query_stream`](Event-Loop.md#streaming-a-query) first. Only advance the finish attempt once rollback starts. It discards provisional results and drains pending responses without cancelling the query.
 One `poll()` can drain many buffered results. To give other callbacks a turn, consider [processing results in batches](Event-Loop.md#buffered-data-and-fairness) before `rollback_start()`.
 For a savepoint, the attempt sends `RELEASE` only after `ROLLBACK TO` succeeds.
 

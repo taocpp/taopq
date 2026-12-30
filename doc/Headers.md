@@ -31,6 +31,7 @@ Transitive includes can change between releases. Headers under `tao/pq/internal/
 |---|---|
 | Complete API | `<tao/pq.hpp>` |
 | Connections and transactions | `<tao/pq/connection.hpp>`, `<tao/pq/transaction.hpp>` |
+| Nonblocking queries | `<tao/pq/query_attempt.hpp>`, `<tao/pq/query_stream.hpp>` |
 | Results, rows and fields | `<tao/pq/result.hpp>`, `<tao/pq/row.hpp>`, `<tao/pq/field.hpp>` |
 | [Exception types](Error-Handling.md#choosing-an-exception-handler) and their diagnostic members | `<tao/pq/exception.hpp>` |
 | [Conversion](Result-Type-Conversion.md#diagnostic-fields) or [SQL](Error-Handling.md#structured-diagnostics) diagnostic aggregates alone | `<tao/pq/conversion_diagnostics.hpp>` or `<tao/pq/sql_diagnostics.hpp>` |

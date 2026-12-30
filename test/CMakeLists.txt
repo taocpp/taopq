@@ -136,6 +136,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     prepared
     prepared_attempt
     query_attempt
+    query_stream
     recovery
     result
     retry_transaction
@@ -162,12 +163,15 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
   target_sources(taopq_test_transport_failure PRIVATE
     ../src/lib/pq/cancel_handle.cpp
     ../src/lib/pq/connection_io.cpp
+    ../src/lib/pq/internal/query_state.cpp
     ../src/lib/pq/pipeline.cpp
   )
   set_source_files_properties(../src/lib/pq/cancel_handle.cpp PROPERTIES COMPILE_DEFINITIONS
     "PQcancelCreate=taopq_test_cancel_create;PQcancelStart=taopq_test_cancel_start")
   set_source_files_properties(../src/lib/pq/connection_io.cpp PROPERTIES COMPILE_DEFINITIONS
     "PQflush=taopq_test_flush;PQconsumeInput=taopq_test_consume;PQisBusy=taopq_test_busy")
+  set_source_files_properties(../src/lib/pq/internal/query_state.cpp PROPERTIES COMPILE_DEFINITIONS
+    "PQsetChunkedRowsMode=taopq_test_chunk_mode")
   set_source_files_properties(../src/lib/pq/pipeline.cpp PROPERTIES COMPILE_DEFINITIONS
     "PQenterPipelineMode=taopq_test_enter_pipeline;PQpipelineSync=taopq_test_pipeline_sync")
 

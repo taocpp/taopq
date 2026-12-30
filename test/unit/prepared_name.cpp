@@ -32,9 +32,11 @@ namespace
       static_assert( statement_type< S > == Expected );
       static_assert( requires( connection& c, S&& s ) { c.execute( std::forward< S >( s ) ); } == Expected );
       static_assert( requires( connection& c, S&& s ) { c.execute_start( std::forward< S >( s ) ); } == Expected );
+      static_assert( requires( connection& c, S&& s ) { c.stream_start( { .rows_per_chunk = 2 }, std::forward< S >( s ) ); } == Expected );
       static_assert( requires( connection_pool& pool, S&& s ) { pool.execute( std::forward< S >( s ) ); } == Expected );
       static_assert( requires( transaction& tr, S&& s ) { tr.execute( std::forward< S >( s ) ); } == Expected );
       static_assert( requires( transaction& tr, S&& s ) { tr.execute_start( std::forward< S >( s ) ); } == Expected );
+      static_assert( requires( transaction& tr, S&& s ) { tr.stream_start( { .rows_per_chunk = 2 }, std::forward< S >( s ) ); } == Expected );
       static_assert( requires( transaction& tr, S&& s ) { tr.send( std::forward< S >( s ) ); } == Expected );
       static_assert( requires( pipeline& pl, S&& s ) { pl.send( std::forward< S >( s ) ); } == Expected );
       static_assert( std::constructible_from< table_reader, const std::shared_ptr< transaction >&, S > == Expected );

@@ -57,6 +57,9 @@ namespace tao::pq::test
       static_assert( requires( connection& c, const S& s ) {
          { c.execute_start( s, std::declval< As >()... ) } -> std::same_as< query_attempt >;
       } == Expected );
+      static_assert( requires( connection& c, const S& s ) {
+         { c.stream_start( { .rows_per_chunk = 2 }, s, std::declval< As >()... ) } -> std::same_as< query_stream >;
+      } == Expected );
       static_assert( requires( connection_pool& pool, const S& s ) {
          { pool.execute( s, std::declval< As >()... ) } -> std::same_as< result >;
       } == Expected );
@@ -65,6 +68,9 @@ namespace tao::pq::test
       } == Expected );
       static_assert( requires( transaction& tr, const S& s ) {
          { tr.execute_start( s, std::declval< As >()... ) } -> std::same_as< query_attempt >;
+      } == Expected );
+      static_assert( requires( transaction& tr, const S& s ) {
+         { tr.stream_start( { .rows_per_chunk = 2 }, s, std::declval< As >()... ) } -> std::same_as< query_stream >;
       } == Expected );
       static_assert( requires( transaction& tr, const S& s ) { tr.send( s, std::declval< As >()... ); } == Expected );
       static_assert( requires( pipeline& pl, const S& s ) { pl.send( s, std::declval< As >()... ); } == Expected );

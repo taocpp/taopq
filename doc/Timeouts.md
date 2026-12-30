@@ -216,7 +216,7 @@ Blocking retrieval also checks between streamed results, and synchronous COPY ch
 
 ## Deadlines in an event loop
 
-Nonblocking attempts and `try_get_result()` leave timing to the application. Check the deadline before submitting work, around each wait and between batches of buffered results.
+Nonblocking attempts, [`query_stream::poll_next()`](Event-Loop.md#streaming-a-query) and `try_get_result()` leave timing to the application. Check the deadline before submitting work, around each wait and between batches of buffered results.
 A timer cannot interrupt synchronous work such as DNS resolution or a user callback.
 
 ### Choosing an expiry policy

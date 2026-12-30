@@ -28,7 +28,7 @@
 | Schedule six queries on two pooled connections. Start with `run()` | [nonblocking_pool](../example/nonblocking_pool/main.cpp) | [Bounded concurrency](../doc/Connection-Pool.md#scheduling-more-requests-than-connections) |
 | Cancel a slow query, roll back and reuse the session. Start with `run()` | [cancellation](../example/cancellation/main.cpp) | [Graceful cancellation](../doc/Cancellation.md#graceful-cancellation) |
 | Transfer 100,000 rows. See `write_rows()` and `read_rows()` | [nonblocking_copy](../example/nonblocking_copy/main.cpp) | [COPY](../doc/Nonblocking-COPY.md) |
-| Stream a query and read COPY rows concurrently. Start with `run()` | [multiplexed](../example/multiplexed/main.cpp) | [Concurrency](../doc/Event-Loop.md#multiple-concurrent-operations) |
+| Use `stream_start()` and `poll_next()` alongside a COPY reader. Start with `run()` | [multiplexed](../example/multiplexed/main.cpp) | [Concurrency](../doc/Event-Loop.md#multiple-concurrent-operations) |
 
 For an existing event loop, compare the standalone [Boost.Asio](../doc/Integrations.md#boostasio), [GLib](../doc/Integrations.md#glib), [libevent](../doc/Integrations.md#libevent), [libuv](../doc/Integrations.md#libuv) and [Qt](../doc/Integrations.md#qt) projects.
 

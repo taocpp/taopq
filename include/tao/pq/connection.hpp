@@ -50,6 +50,7 @@
 #include <tao/pq/prepared.hpp>
 #include <tao/pq/prepared_attempt.hpp>
 #include <tao/pq/query_attempt.hpp>
+#include <tao/pq/query_stream.hpp>
 #include <tao/pq/result.hpp>
 #include <tao/pq/result_status.hpp>
 #include <tao/pq/statement_type.hpp>
@@ -826,6 +827,13 @@ namespace tao::pq
       [[nodiscard]] auto execute_start( S&& statement, As&&... as ) -> query_attempt
       {
          return direct()->execute_start( std::forward< S >( statement ), std::forward< As >( as )... );
+      }
+
+      template< statement_type S, typename... As >
+         requires internal::statement_parameters< As... >
+      [[nodiscard]] auto stream_start( const stream_options options, S&& statement, As&&... as ) -> query_stream
+      {
+         return direct()->stream_start( options, std::forward< S >( statement ), std::forward< As >( as )... );
       }
 
       template< text_type C >

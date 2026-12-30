@@ -4,7 +4,7 @@
 
 // Stream a query and read COPY rows on two connections from one thread.
 
-#include "query.hpp"
+#include "../poll.hpp"
 
 #include <array>
 #include <cstddef>
@@ -62,6 +62,27 @@ namespace
       return sessions;
    }
 
+   void read_chunk( operation& stream, query_stream& query, int& streamed )
+   {
+      check_deadline( stream.deadline );
+      const auto result = query.poll_next();
+      if( !result ) {
+         stream.wait( query.interest() );
+         return;
+      }
+      if( result->status() == result_status::tuples_ok ) {
+         stream.finish();
+         return;
+      }
+
+      // Stay runnable after a chunk. The next result may already be buffered.
+      for( const auto row : *result ) {
+         if( row.as< int >() != ++streamed ) {
+            throw std::runtime_error( "unexpected streamed row" );
+         }
+      }
+   }
+
    void read_copy_batch( operation& copy, nonblocking_table_reader& reader, bool& started, int& copied )
    {
       if( !started ) {
@@ -97,11 +118,9 @@ namespace
       const auto deadline = PQgetCurrentTimeUSec() + 10'000'000;
       const auto [ query_connection, copy_connection ] = connect_two( deadline );
 
-      const auto tr = query_connection->direct();
       constexpr int row_count = 100000;
       check_deadline( deadline );
-      tr->send( "SELECT generate_series(1, $1)", row_count );
-      tr->set_chunk_mode( 128 );
+      auto query = query_connection->stream_start( { .rows_per_chunk = 128 }, "SELECT generate_series(1, $1)", row_count );
 
       // PostgreSQL does not accept query parameters inside COPY. Use a fixed series.
       check_deadline( deadline );
@@ -115,14 +134,9 @@ namespace
 
       // Give each ready operation one turn, even if the other has buffered data.
       while( next_turn( { &stream, &copy } ) ) {
-         if( const auto result = read_result( stream, *tr ) ) {
-            for( const auto row : *result ) {
-               if( row.as< int >() != ++streamed ) {
-                  throw std::runtime_error( "unexpected streamed row" );
-               }
-            }
+         if( stream.ready() ) {
+            read_chunk( stream, query, streamed );
          }
-
          if( copy.ready() ) {
             read_copy_batch( copy, reader, started, copied );
          }
