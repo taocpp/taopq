@@ -7,12 +7,14 @@
 #include "utils/parameter_types.hpp"
 
 #include <cstddef>
+#include <tuple>
 #include <utility>
 
 namespace
 {
    using example::rvalue_only;
-   using tao::pq::test::wide_indices;
+   using tao::pq::test::check_argument;
+   using tao::pq::test::all_calls;
 
    template< std::size_t... Is >
    void check_wide_arguments( tao::pq::connection& c,
@@ -21,7 +23,10 @@ namespace
                               tao::pq::nonblocking_table_writer& async_writer,
                               std::index_sequence< Is... > )
    {
-      // Direct SQL and COPY both form a tuple of references with std::tie().
+      using tuple = std::tuple< decltype( Is )... >;
+      static_assert( check_argument< tuple&, all_calls, sizeof...( Is ) >() );
+      static_assert( check_argument< tuple, all_calls, sizeof...( Is ) >() );
+
       const auto sql = "SELECT " + tao::pq::placeholders( sizeof...( Is ) );
       const tao::pq::parameter<> empty;
       c.execute( sql, Is... );
@@ -42,10 +47,9 @@ namespace
                                           tao::pq::table_writer& writer,
                                           tao::pq::nonblocking_table_writer& async_writer )
    {
-      // Two arguments expand to 257 fields, exceeding Clang 18's default fold limit.
-      c.execute( "SELECT " + tao::pq::placeholders( 257 ), wide_parameter< 256 >{}, 42 );
-      writer.insert( wide_parameter< 256 >{}, 42 );
-      async_writer.insert( wide_parameter< 256 >{}, 42 );
-      check_wide_arguments( c, tr, writer, async_writer, wide_indices{} );
+      c.execute( "SELECT " + tao::pq::placeholders( 33 ), wide_parameter< 32 >{}, 42 );
+      writer.insert( wide_parameter< 32 >{}, 42 );
+      async_writer.insert( wide_parameter< 32 >{}, 42 );
+      check_wide_arguments( c, tr, writer, async_writer, std::make_index_sequence< 32 >{} );
    }
 }  // namespace

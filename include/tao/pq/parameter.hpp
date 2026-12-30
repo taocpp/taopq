@@ -10,7 +10,6 @@
 #include <concepts>
 #include <cstddef>
 #include <format>
-#include <initializer_list>
 #include <memory>
 #include <ranges>
 #include <stdexcept>
@@ -73,12 +72,11 @@ namespace tao::pq
       template< typename T >
       concept bindable = parameter_type_dynamic< T > || bindable_direct< T >;
 
-      // Constraining a template parameter pack directly would introduce an implicit fold.
       template< typename... As >
-      concept bindable_parameters = all_true( { bindable< As >... } );
+      concept bindable_parameters = ( bindable< As > && ... );
 
       template< typename... As >
-      concept has_dynamic_parameter = !all_true( { !parameter_type_dynamic< As >... } );
+      concept has_dynamic_parameter = ( parameter_type_dynamic< As > || ... );
 
       // Preserve references and array bounds. A proxy such as vector<bool>::reference
       // can supply the declared value type when it has no direct binding.
@@ -195,11 +193,10 @@ namespace tao::pq
          void fill( const auto& t, std::index_sequence< Is... > /*unused*/ )
          {
             const auto offset = size();
-            // List initialization preserves accessor order without hitting Clang's fold nesting limit.
-            static_cast< void >( std::initializer_list< int >{ ( types.push_back( std::to_underlying( t.template type< Is >() ) ), 0 )... } );
-            static_cast< void >( std::initializer_list< int >{ ( values.push_back( t.template value< Is >() ), 0 )... } );
-            static_cast< void >( std::initializer_list< int >{ ( lengths.push_back( t.template length< Is >() ), 0 )... } );
-            static_cast< void >( std::initializer_list< int >{ ( formats.push_back( t.template format< Is >() ), 0 )... } );
+            ( types.push_back( std::to_underlying( t.template type< Is >() ) ), ... );
+            ( values.push_back( t.template value< Is >() ), ... );
+            ( lengths.push_back( t.template length< Is >() ), ... );
+            ( formats.push_back( t.template format< Is >() ), ... );
             internal::validate_parameter_lengths( size(), values.data(), lengths.data(), formats.data(), offset );
          }
 
@@ -332,7 +329,7 @@ namespace tao::pq
                   self = self || m_storage == a.m_storage;
                }
             };
-            static_cast< void >( std::initializer_list< int >{ ( check( as ), 0 )... } );
+            ( check( as ), ... );
             const auto columns = Max - remaining;
             std::string sql;
             // At PostgreSQL's parameter limit, even pq::placeholders( 0, size() + 1 ) would throw.
@@ -340,7 +337,7 @@ namespace tao::pq
                return sql;
             }
             extend( columns, self, [ & ]( internal::parameter_storage& target ) {
-               static_cast< void >( std::initializer_list< int >{ ( target.append( binding_argument( std::forward< As >( as ) ) ), 0 )... } );
+               ( target.append( binding_argument( std::forward< As >( as ) ) ), ... );
                if constexpr( with_placeholders ) {
                   sql = pq::placeholders( columns - previous, previous + 1 );
                }
@@ -431,8 +428,7 @@ namespace tao::pq
          return !m_storage;
       }
 
-      template< typename... As >
-         requires internal::bindable_parameters< As... >
+      template< internal::bindable... As >
       void bind( As&&... as ) noexcept( sizeof...( As ) == 0 )
       {
          (void)append< false >( std::forward< As >( as )... );
@@ -494,15 +490,13 @@ namespace tao::pq
          return bind_placeholders( std::forward< A >( a ) );
       }
 
-      template< typename... As >
-         requires internal::bindable_parameters< As... >
+      template< internal::bindable... As >
       [[nodiscard]] auto bind_placeholders( As&&... as ) noexcept( sizeof...( As ) == 0 ) -> std::string
       {
          return append< true >( std::forward< As >( as )... );
       }
 
-      template< typename... As >
-         requires internal::bindable_parameters< As... >
+      template< internal::bindable... As >
       void reset( As&&... as ) noexcept( sizeof...( As ) == 0 )
       {
          if constexpr( sizeof...( As ) == 0 ) {

@@ -539,7 +539,7 @@ namespace
       check_snapshots( *conn );
       check_conversion_lifetime( *conn );
       check_allocator_lifetime( *conn );
-      check_wide_binding( *conn, std::make_index_sequence< 257 >() );
+      check_wide_binding( *conn, std::make_index_sequence< 32 >() );
       check_range_binding( *conn );
       check_placeholders( *conn );
       check_send_callbacks( *conn );

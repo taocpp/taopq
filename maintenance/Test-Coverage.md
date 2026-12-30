@@ -52,8 +52,8 @@ source list are destroyed.
 
 **Mixed widths.** Check capacity before conversion and preserve argument
 order on retry. Both COPY writers must accept the next row after a failed
-conversion. See [wide parameter tests](Implementation-Notes.md#building-wide-parameter-tests)
-for compiler limits and the 257-column cases.
+conversion. The [parameter limit tests](../test/unit/parameter_type_limits.cpp)
+check the SQL limit using declared widths without expanding every column.
 
 ## Result conversions
 

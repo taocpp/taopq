@@ -6,7 +6,6 @@
 #define TAO_PQ_INTERNAL_COPY_WRITER_BUFFER_HPP
 
 #include <cstddef>
-#include <initializer_list>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -22,25 +21,24 @@ namespace tao::pq::internal
    template< typename Traits, std::size_t... Is >
    consteval auto has_copy_columns( std::index_sequence< Is... > ) -> bool
    {
-      return all_true( { has_copy_to< Traits, Is >... } );
+      return ( has_copy_to< Traits, Is > && ... );
    }
 
    template< typename T >
    concept copy_parameter = parameter_type_direct< T > && has_copy_columns< parameter_traits< std::decay_t< T > > >( std::make_index_sequence< parameter_traits< std::decay_t< T > >::columns >() );
 
    template< typename... As >
-   concept copy_parameters = ( sizeof...( As ) >= 1 ) && all_true( { copy_parameter< As >... } );
+   concept copy_parameters = ( sizeof...( As ) >= 1 ) && ( copy_parameter< As > && ... );
 
    template< typename... As >
-   inline constexpr std::size_t copy_columns = column_count( { parameter_traits< std::decay_t< As > >::columns... } );
+   inline constexpr std::size_t copy_columns = ( parameter_traits< std::decay_t< As > >::columns + ... );
 
    template< std::size_t... Os, std::size_t... Is >
    void insert_indexed( std::string& buffer, std::index_sequence< Os... > /*unused*/, std::index_sequence< Is... > /*unused*/, const auto&... ts )
    {
       buffer.clear();
       const auto tuple = std::tie( ts... );
-      // List initialization preserves column order without hitting Clang's fold nesting limit.
-      static_cast< void >( std::initializer_list< int >{ ( std::get< Os >( tuple ).template copy_to< Is >( buffer ), buffer += '\t', 0 )... } );
+      ( ( std::get< Os >( tuple ).template copy_to< Is >( buffer ), buffer += '\t' ), ... );
       buffer.back() = '\n';
    }
 

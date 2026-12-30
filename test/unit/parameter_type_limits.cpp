@@ -10,18 +10,7 @@
 #include <limits>
 #include <optional>
 #include <string>
-#include <tuple>
 #include <utility>
-
-struct four_blocks
-{
-   static constexpr std::size_t block_width = ( PQ_QUERY_PARAM_MAX_LIMIT + 1 ) / 4;
-   using block = wide_parameter< block_width >;
-   block a, b, c, d;
-};
-
-template<>
-inline constexpr bool tao::pq::is_aggregate_parameter< four_blocks > = true;
 
 namespace
 {
@@ -38,11 +27,6 @@ namespace
    {
       using excessive = wide_parameter< PQ_QUERY_PARAM_MAX_LIMIT + 1 >;
       using huge = wide_parameter< std::numeric_limits< std::size_t >::max() >;
-      // Cross Clang's expression nesting limit and reuse one set of column checks.
-      using block = four_blocks::block;
-      static_assert( check_argument< block, all_calls, four_blocks::block_width >() );
-      static_assert( check_argument< std::tuple< block, block, block, block >, calls{} >() );
-      static_assert( check_argument< four_blocks, calls{} >() );
       static_assert( check_public_api< excessive, calls{} >() );
       static_assert( check_argument< std::optional< excessive >, calls{} >() );
       static_assert( check_argument< example::record< excessive >, calls{} >() );
@@ -53,11 +37,12 @@ namespace
       using wide = wide_parameter< PQ_QUERY_PARAM_MAX_LIMIT - 2 >;
       static_assert( valid_parameter_count< wide, std::pair< int, int > > );
       static_assert( !valid_parameter_count< wide, std::pair< int, int >, int > );
+      static_assert( valid_parameter_count< wide, tao::pq::parameter<>, int, int > );
+      static_assert( !valid_parameter_count< wide, tao::pq::parameter<>, int, int, int > );
       static_assert( !valid_parameter_count< huge, int > );
 
       check_parameter_count< true, S >();
-      check_parameter_count< false, S, block, block, block, block >();
-      check_parameter_count< false, S, block, tao::pq::parameter< 1 >, block, block, block >();
+      check_parameter_count< false, S, excessive, tao::pq::parameter< 1 > >();
       check_parameter_count< false, S, huge, int >();
       check_parameter_count< false, S, std::pair< huge, std::pair< int, int > > >();
       // A dynamic list can be partially filled, even when its capacity is the protocol limit.

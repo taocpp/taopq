@@ -6,7 +6,6 @@
 #define TAO_PQ_INTERNAL_QUERY_STATE_HPP
 
 #include <cstddef>
-#include <initializer_list>
 #include <memory>
 #include <memory_resource>
 #include <new>
@@ -182,14 +181,14 @@ namespace tao::pq
          {
             // Check the whole pack before converting or moving any argument.
             std::size_t remaining = PQ_QUERY_PARAM_MAX_LIMIT;
-            static_cast< void >( std::initializer_list< int >{ ( internal::count_parameter( as, remaining ), 0 )... } );
+            ( internal::count_parameter( as, remaining ), ... );
             const auto columns = PQ_QUERY_PARAM_MAX_LIMIT - remaining;
             if( columns == 0 ) {
                bind_and_send( statement );
                return;
             }
 
-            constexpr auto bindings = internal::column_count( { !parameter_type_dynamic< As >... } );
+            constexpr auto bindings = ( std::size_t{ 0 } + ... + !parameter_type_dynamic< As > );
             internal::submission_buffer buffer( columns, bindings );
             auto& storage = buffer.storage;
             const auto append = [ & ]< typename A >( A&& a ) {
@@ -203,7 +202,7 @@ namespace tao::pq
                   storage.append( std::forward< A >( a ) );
                }
             };
-            static_cast< void >( std::initializer_list< int >{ ( append( std::forward< As >( as ) ), 0 )... } );
+            ( append( std::forward< As >( as ) ), ... );
             send_arrays( statement, storage );
          }
 

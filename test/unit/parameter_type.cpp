@@ -10,6 +10,7 @@ static_assert( tao::pq::parameter_traits< tao::pq::oid >::type< 0 >() == tao::pq
 static_assert( tao::pq::parameter_traits< Oid >::type< 0 >() == tao::pq::oid::invalid );
 
 #include "parameter_type.hpp"
+#include "utils/expect.hpp"
 #include "utils/macros.hpp"
 #include "utils/parameter_traits.hpp"
 #include "utils/parameter_types.hpp"
@@ -45,7 +46,6 @@ using tao::pq::test::calls;
 using tao::pq::test::check_argument;
 using tao::pq::test::check_parameter_adapter;
 using tao::pq::test::check_public_api;
-using tao::pq::test::check_wide_binding;
 using tao::pq::test::direct_calls;
 using tao::pq::test::sql_only_calls;
 
@@ -508,7 +508,7 @@ namespace
       const tao::pq::parameter<> params( optional_value{ 1 }, pair );
       tr.execute( sql, params, const_input{} );
       pool.execute( sql, const_input{}, params );
-      tr.send( prepared, params, wide_parameter< 257 >{} );
+      tr.send( prepared, params, wide_parameter< 32 >{} );
    }
 }  // namespace
 
@@ -624,6 +624,22 @@ namespace
       catch( const std::length_error& e ) {
          TEST_ASSERT( std::string_view( e.what() ).contains( detail ) );
       }
+   }
+
+   void check_wide_binding()
+   {
+      constexpr std::size_t width = 32;
+      using wide = wide_parameter< width >;
+      tao::pq::parameter< 2 * width > params;
+      params.bind( wide{} );
+      TEST_ASSERT( params.size() == width );
+
+      const std::array< wide, 2 > values{};
+      tao::pq::internal::expect< std::length_error >( [ & ] { params.bind_range( values ); } );
+      TEST_ASSERT( params.size() == width );
+      params.reset();
+      params.bind_range( values );
+      TEST_ASSERT( params.size() == params.capacity() );
    }
 
    void check_range_binding()

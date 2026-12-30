@@ -84,7 +84,7 @@ namespace tao::pq::internal
       // Some standard libraries declare tuple's move constructor even for immovable elements.
       composite_parameter_traits( const composite_parameter_traits& ) = default;
       composite_parameter_traits( composite_parameter_traits&& )
-         requires( all_true( { std::is_move_constructible_v< traits< Ts > >... } ) )
+         requires( std::is_move_constructible_v< traits< Ts > > && ... )
       = default;
       auto operator=( const composite_parameter_traits& ) -> composite_parameter_traits& = default;
       auto operator=( composite_parameter_traits&& ) -> composite_parameter_traits& = default;
@@ -110,8 +110,8 @@ namespace tao::pq::internal
          : m_traits( make( std::forward< V >( v ) ) )
       {}
 
-      static constexpr std::size_t columns = column_count( { traits< Ts >::columns... } );
-      static constexpr bool self_contained = all_true( { traits< Ts >::self_contained... } );
+      static constexpr std::size_t columns = ( traits< Ts >::columns + ... );
+      static constexpr bool self_contained = ( traits< Ts >::self_contained && ... );
 
       template< std::size_t I >
          requires has_static_type< part_traits< I >, inner< I > >

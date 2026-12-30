@@ -513,8 +513,7 @@ Missing support excludes the call at compile time. See [COPY and query parameter
 A width mismatch throws `std::invalid_argument`. During binary COPY, any typed insert throws `std::logic_error`.
 Both checks precede parameter conversion and serialization. They send no data and leave the writer usable.
 
-For very wide rows, compiler and standard library limits can affect how many arguments you can pass to `insert()` on either writer.
-Each call must supply the entire row.
+Each `insert()` call must supply the entire row. Compiler and standard library limits apply to both arguments and expanded columns.
 
 ### Buffering and flushes
 

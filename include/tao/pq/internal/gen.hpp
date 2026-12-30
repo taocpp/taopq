@@ -7,22 +7,10 @@
 
 #include <array>
 #include <cstddef>
-#include <initializer_list>
 #include <utility>
 
 namespace tao::pq::internal
 {
-   // Clang 18 rejects the dependent call in query_state with consteval.
-   // All callers already require a constant expression.
-   [[nodiscard]] constexpr auto column_count( const std::initializer_list< std::size_t > widths ) noexcept -> std::size_t
-   {
-      std::size_t count = 0;
-      for( const auto width : widths ) {
-         count += width;
-      }
-      return count;
-   }
-
    template< typename, std::size_t... Ns >
    struct parameter_indices;
 
@@ -53,7 +41,7 @@ namespace tao::pq::internal
    };
 
    template< std::size_t... Ns >
-   using gen = parameter_indices< std::make_index_sequence< column_count( { Ns... } ) >, Ns... >;
+   using gen = parameter_indices< std::make_index_sequence< ( std::size_t{ 0 } + ... + Ns ) >, Ns... >;
 
 }  // namespace tao::pq::internal
 

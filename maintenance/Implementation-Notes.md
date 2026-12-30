@@ -5,7 +5,7 @@
 - **Connections** · [Source files](#connection-implementation) · [Protocol access](#protocol-access-and-command-eligibility) · [Nonblocking operations](#exclusive-nonblocking-operations) · [Pool checkout](#connection-pool-checkout)
 - **Results** · [Retrieval and ownership](#result-retrieval-and-ownership) · [Pipeline accounting](#pipeline-accounting) · [Views](#row-and-field-views) · [Diagnostics](#result-conversion-diagnostics) · [Containers](#collecting-rows-into-containers)
 - **Parameters** · [Expansion](#fixed-width-parameter-expansion) · [Adapter lifetimes](#adapter-lifetimes) · [Owned text](#single-column-parameters-that-own-their-text) · [Aggregates](#aggregate-member-counting) · [Pairs and tuples](#pair-and-tuple-parameters) · [Dynamic storage](#dynamic-parameter-storage)
-- **Build constraints** · [Application conversions](#keeping-application-conversions-out-of-library-code) · [Compiler limits](#compiler-nesting-limits) · [Wide tests](#building-wide-parameter-tests)
+- **Build constraints** · [Application conversions](#keeping-application-conversions-out-of-library-code)
 
 ## Connection implementation
 
@@ -226,14 +226,6 @@ COPY consumes the remaining rows and requires self-contained elements because ea
 [`internal::gen`](../include/tao/pq/internal/gen.hpp) maps each output column to an argument and a column within that argument.
 For example, a scalar, a two-column pair and another scalar produce argument indices `0, 1, 1, 2` and column indices `0, 0, 1, 0`.
 
-### Compiler nesting limits
-
-Clang counts each operand of a fold expression against its expression nesting limit.
-This affects a single trait with many columns, a tuple with many elements and a call with many separate arguments.
-Constraining a template parameter pack directly introduces an implicit fold, so check the pack with a named concept and expand the individual checks into a Boolean initializer list.
-Use `internal::column_count()` to sum fixed widths and list initialization to sequence calls that must run in order.
-Keep the overflow-safe SQL limit check separate from the sum.
-
 ### Adapter lifetimes
 
 `std::tie()` borrows the temporary traits objects by reference. An owning tuple would require copying or moving traits that can be immovable.
@@ -262,27 +254,6 @@ The [array adapter](../include/tao/pq/parameter_traits_array.hpp) uses a named c
 Keep the array and COPY checks local to the operations that use them. Constrain forwarding members too, since checking a call does not generally instantiate its body.
 The [shared conformance checks](../test/utils/parameter_traits.hpp) verify that single-column wrappers preserve array and COPY support independently.
 See [binding and serialization tests](Test-Coverage.md#allocation-and-binding) for the corresponding lifetime and rollback checks.
-
-### Building wide parameter tests
-
-The [parameter type test](../test/unit/parameter_type.cpp) instantiates both SQL and both COPY paths with immovable traits.
-The `taopq_test_parameter_type` target compiles four expensive cases separately so the build log identifies slow compilations by filename.
-They share [fixtures and constraints](../test/unit/parameter_type.hpp) and run under one CTest entry, `parameter_type`.
-
-- The [protocol limit test](../test/unit/parameter_type_limits.cpp) checks argument counts at and beyond PostgreSQL's parameter limit.
-- The [wide tuple test](../test/unit/parameter_type_tuple.cpp) checks SQL, dynamic binding and COPY constraints for lvalues and rvalues.
-- The [argument pack test](../test/unit/parameter_type_arguments.cpp) passes scalars to direct SQL and both COPY writers, and adds a dynamic list in a second SQL call. It also expands two arguments into 257 columns on every toolchain.
-- The [wide binding test](../test/unit/parameter_type_binding.cpp) binds a 257-column value and checks capacity failure and reuse with `bind_range()`.
-
-With MSVC's `cl.exe`, Ninja compiles the wide tuple and argument pack one at a time to limit peak memory use.
-CMake versions before 4.2 can assign a compile pool only to a whole target, so they serialize all sources in `taopq_test_parameter_type` on this configuration.
-Other targets can still build in parallel.
-
-The tuple and the separate argument pack normally contain 257 elements each. Both use 256 for Clang 18–20 with libstdc++.
-Direct SQL and COPY binding call `std::tie()`, so separate arguments also instantiate a tuple of that width.
-With libstdc++ 13–16, the affected combinations exceed Clang's default nesting limit in a fold expression when instantiating the 257-element `std::tuple` alone.
-Clang 21 raised the default limit from 256 to 2048. To reproduce the old limit on newer Clang versions, compile with `-fbracket-depth=256`.
-Remove the workaround once the minimum supported Clang version reaches 21.
 
 ### Single-column parameters that own their text
 
