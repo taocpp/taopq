@@ -27,6 +27,20 @@ cmake --build --preset dev --target taopq_test_copy_parser
 ctest --preset dev -R '^copy_parser$'
 ```
 
+## Testing transaction retries
+
+In [`retry_transaction`](../test/integration/retry_transaction.cpp), vary
+the state of the managed transaction while keeping the SQL error fixed.
+Raise `40001` on the server so the transaction actually fails. After a
+savepoint rollback the same exception can escape through a healthy parent.
+Check attempt and callback counts **and** query the stored rows. An idle
+connection alone cannot distinguish commit from rollback.
+
+To test exhaustion between attempts, hold the only pool slot from
+`on_retry` until the helper returns or throws. Verify that the callback
+acquired the slot so an exception inside the callback cannot pass for a
+failed checkout on the next attempt.
+
 ## Pipeline recovery
 
 Use temporary tables and check the stored rows after recovery. In

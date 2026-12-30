@@ -238,8 +238,9 @@ settings from initializer overrides and the original pool logger.
 | Behavior | Tests |
 |---|---|
 | Transaction commands, savepoints and rollback with unread results | [`transaction`](../test/integration/transaction.cpp), [`transaction_attempt`](../test/integration/transaction_attempt.cpp) |
+| Nonblocking child recovery, parent rollback and restart on the same connection | [`transaction_attempt`](../test/integration/transaction_attempt.cpp) |
 | Confirmed commit followed by cleanup failure | [`commit`](../test/integration/commit.cpp), [`transaction_attempt`](../test/integration/transaction_attempt.cpp) |
-| Retry eligibility, fresh snapshots, backoff and pool release | [`retry_transaction`](../test/integration/retry_transaction.cpp) |
+| [Retry eligibility](Testing.md#testing-transaction-retries), savepoint recovery, fresh snapshots and pool capacity during backoff | [`retry_transaction`](../test/integration/retry_transaction.cpp) |
 | [Nonblocking streams](../doc/Event-Loop.md#streaming-a-query), chunk boundaries, recovery after conversion and SQL errors, cancellation, pool return and abandonment | [`query_stream`](../test/integration/query_stream.cpp), [`multiplexed`](../example/multiplexed/main.cpp) (example) |
 | Nonblocking statement execution, on-demand cancellation, exclusive access, abandonment and checkout release | [`query_attempt`](../test/integration/query_attempt.cpp), [`transport_failure`](../test/integration/transport_failure.cpp) |
 | Preparation, description, deallocation and aliased SQL | [`prepared_attempt`](../test/integration/prepared_attempt.cpp), [`text_input`](../test/integration/text_input.cpp) |

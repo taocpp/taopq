@@ -18,6 +18,7 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include <libpq-fe.h>
 
@@ -227,6 +228,115 @@ namespace
       parent->rollback();
    }
 
+   void check_savepoint_recovery( connection& c )
+   {
+      c.execute( "CREATE TEMP TABLE retry_rows (id integer)" );
+      constexpr auto rows = "SELECT id FROM retry_rows ORDER BY id";
+
+      // Both paths restore a healthy parent before the error reaches the helper.
+      // The escaping exception still rolls back the parent's earlier insert.
+      for( const bool explicit_rollback : { false, true } ) {
+         check_once< serialization_failure >( c, [ explicit_rollback ]( const handle& tr ) {
+            tr->execute( "INSERT INTO retry_rows VALUES (1)" );
+            const auto child = tr->subtransaction();
+            child->execute( "INSERT INTO retry_rows VALUES (2)" );
+            try {
+               child->execute( fail );
+            }
+            catch( const serialization_failure& ) {
+               if( explicit_rollback ) {
+                  child->rollback();
+               }
+               throw;
+            }
+         } );
+         TEST_ASSERT( c.execute( rows ).empty() );
+      }
+
+      int attempts = 0;
+      c.retry_transaction(
+         [ & ]( const handle& tr ) {
+            ++attempts;
+            tr->execute( "INSERT INTO retry_rows VALUES (1)" );
+            const auto child = tr->subtransaction();
+            child->execute( "INSERT INTO retry_rows VALUES (2)" );
+            expect< serialization_failure >( [ & ] { child->execute( fail ); } );
+            child->rollback();
+            tr->execute( "INSERT INTO retry_rows VALUES (3)" );
+         },
+         { .on_retry = []( auto, const auto& ) { TEST_FAILED; } } );
+      check_count( "attempts", attempts, 1 );
+      TEST_ASSERT( c.is_idle() );
+      TEST_ASSERT( c.execute( rows ).vector< int >() == std::vector< int >{ 1, 3 } );
+
+      // A new error on the parent after recovery can still cause replay.
+      c.execute( "TRUNCATE retry_rows" );
+      attempts = 0;
+      int retries = 0;
+      c.retry_transaction(
+         [ & ]( const handle& tr ) {
+            tr->execute( "INSERT INTO retry_rows VALUES ($1)", ++attempts );
+            if( attempts == 1 ) {
+               const auto child = tr->subtransaction();
+               expect< serialization_failure >( [ & ] { child->execute( fail ); } );
+               child->rollback();
+               tr->execute( fail );
+            }
+         },
+         { .on_retry = [ & ]( auto, const auto& ) { ++retries; } } );
+      check_count( "attempts", attempts, 2 );
+      check_count( "retries", retries, 1 );
+      TEST_ASSERT( c.execute( rows ).as< int >() == 2 );
+   }
+
+   void check_escaped_failure( connection& c )
+   {
+      // The same server error leaves the parent failed in both cases.
+      int attempts = 0;
+      int retries = 0;
+      const auto work = [ & ]( const handle& tr, const bool translate ) {
+         if( ++attempts == 1 ) {
+            try {
+               tr->execute( fail );
+            }
+            catch( const serialization_failure& ) {
+               if( translate ) {
+                  throw std::runtime_error( "translated conflict" );
+               }
+               throw;
+            }
+         }
+      };
+      c.retry_transaction( [ & ]( const handle& tr ) { work( tr, false ); },
+                           { .on_retry = [ & ]( auto, const auto& ) { ++retries; } } );
+      check_count( "attempts", attempts, 2 );
+      check_count( "retries", retries, 1 );
+
+      attempts = retries = 0;
+      try {
+         c.retry_transaction( [ & ]( const handle& tr ) { work( tr, true ); },
+                              { .on_retry = [ & ]( auto, const auto& ) { ++retries; } } );
+         TEST_FAILED;
+      }
+      catch( const std::runtime_error& e ) {
+         TEST_ASSERT( std::string_view( e.what() ) == "translated conflict" );
+      }
+      check_count( "attempts", attempts, 1 );
+      check_count( "retries", retries, 0 );
+      TEST_ASSERT( c.is_idle() );
+
+      // Keeping an extra owner prevents replay even when the parent is failed.
+      c.execute( "CREATE TEMP TABLE retained_rows (id integer)" );
+      handle retained;
+      check_once< serialization_failure >( c, [ & ]( const handle& tr ) {
+         retained = tr;
+         tr->execute( "INSERT INTO retained_rows VALUES (1)" );
+         tr->execute( fail );
+      } );
+      TEST_ASSERT( retained && !retained->connection() );
+      TEST_ASSERT( c.execute( "SELECT id FROM retained_rows" ).empty() );
+   }
+
    void check_conflict( connection& c, connection& other )
    {
       // The competitor commits between the snapshot read and the first update.
@@ -327,6 +437,57 @@ namespace
          } } );
       check_count( "attempts", attempts, 2 );
       TEST_ASSERT( weak.expired() && checkout.expired() );
+   }
+
+   void check_pool_exhaustion_on_retry( const std::string& info )
+   {
+      const auto pool = connection_pool::create( info, { .max_connections = 1 } );
+      std::shared_ptr< connection > checkout;
+      int attempts = 0;
+      int retries = 0;
+      expect< pool_exhausted >( [ & ] {
+         pool->retry_transaction(
+            [ & ]( const handle& tr ) {
+               ++attempts;
+               tr->execute( fail );
+            },
+            { .on_retry = [ & ]( auto, const auto& ) {
+               ++retries;
+               // Occupy the only slot until the next checkout fails.
+               checkout = pool->connection();
+            } } );
+      } );
+      check_count( "attempts", attempts, 1 );
+      check_count( "retries", retries, 1 );
+      TEST_ASSERT( checkout && ( pool->borrowed() == 1 ) );
+      checkout.reset();
+      TEST_ASSERT( pool->execute( "SELECT 42" ).as< int >() == 42 );
+   }
+
+   void check_borrowed_retry( const std::string& info )
+   {
+      const auto pool = connection_pool::create( info, { .max_connections = 1 } );
+      const auto c = pool->connection();
+      c->execute( "CREATE TEMP TABLE borrowed_rows (id integer)" );
+      int attempts = 0;
+      int retries = 0;
+      c->retry_transaction(
+         [ & ]( const handle& tr ) {
+            // The session keeps the table, but rollback removes the first row.
+            TEST_ASSERT( tr->execute( "SELECT id FROM borrowed_rows" ).empty() );
+            tr->execute( "INSERT INTO borrowed_rows VALUES ($1)", ++attempts );
+            if( attempts == 1 ) {
+               tr->execute( fail );
+            }
+         },
+         { .on_retry = [ & ]( auto, const auto& ) {
+            ++retries;
+            TEST_ASSERT( pool->borrowed() == 1 );
+            expect< pool_exhausted >( [ & ] { return pool->connection(); } );
+         } } );
+      check_count( "attempts", attempts, 2 );
+      check_count( "retries", retries, 1 );
+      TEST_ASSERT( c->execute( "SELECT id FROM borrowed_rows" ).as< int >() == 2 );
    }
 
    void reject_commit( const handle& tr )
@@ -704,9 +865,13 @@ namespace
       const auto other = connection::create( info );
       check_options( *c );
       check_failures( *c, *other );
+      check_savepoint_recovery( *c );
+      check_escaped_failure( *c );
       check_conflict( *c, *other );
       check_shift_example( c );
       check_pool( info );
+      check_pool_exhaustion_on_retry( info );
+      check_borrowed_retry( info );
       check_commit( info );
       check_interruption( info );
       check_deadline_options( *c );
