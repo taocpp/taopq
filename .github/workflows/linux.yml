@@ -156,6 +156,16 @@ jobs:
         timeout 30s cmake -DEXAMPLE="$PWD/build/qt/qt_example" \
           -P test/run_example.cmake
 
+    - name: Test Qt query reuse from completion slots
+      if: matrix.integrations
+      timeout-minutes: 5
+      run: |
+        cmake -S test/framework/qt -B build/framework-qt \
+          -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/taopq"
+        cmake --build build/framework-qt
+        timeout 45s cmake -DEXAMPLE="$PWD/build/framework-qt/qt_reuse" \
+          -P test/run_example.cmake
+
   minimum-cmake:
     runs-on: ubuntu-24.04
     env:

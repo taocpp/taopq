@@ -101,6 +101,24 @@ loop exits, that only libpq closes its socket and that callback state
 outlives pending callbacks. Keep application policies such as retries out
 of examples unless they are the subject of the example.
 
+When a documented behavior needs more than a successful example run to
+verify, put a focused test in `test/framework/<name>/`. Build the example's
+actual sources with a separate test driver. Keep the example independently
+buildable and run both projects in separate steps of the same CI job.
+
+The [Qt reuse test](../test/framework/qt/reuse.cpp) restarts one `Query`
+directly from both completion slots. Queued delivery would hide a reset
+that happens after signal emission. To run it locally, use the same
+installation prefix and dedicated test database as the
+[Qt example](../doc/Integrations.md#qt).
+
+```sh
+cmake -S test/framework/qt -B build/framework-qt \
+  -DCMAKE_PREFIX_PATH="$HOME/.local"
+cmake --build build/framework-qt
+cmake -DEXAMPLE="$PWD/build/framework-qt/qt_reuse" -P test/run_example.cmake
+```
+
 For a contiguous excerpt, place `<!-- source: example/tutorial/main.cpp -->`
 immediately above the `c++` fence, substituting the actual source path.
 Use the same convention for excerpts from regression tests under `test/`.
