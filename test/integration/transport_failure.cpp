@@ -116,15 +116,8 @@ namespace
    using namespace tao::pq;
    using internal::expect;
 
-   void check_native_failures( connection& c )
+   void check_dispatch_failure( cancel_handle handle )
    {
-      auto query = c.execute_start( "SELECT 42" );
-      inject = fault::cancel_create;
-      expect< error >( [ & ] { return query.make_cancel_handle(); } );
-      TEST_ASSERT( inject == fault::none );
-      TEST_ASSERT( internal::complete_attempt( query ).as< int >() == 42 );
-
-      auto handle = c.make_cancel_handle();
       inject = fault::cancel_start;
       try {
          (void)handle.cancel_start();
@@ -135,6 +128,17 @@ namespace
       }
       TEST_ASSERT( inject == fault::none );
       expect< std::logic_error >( [ & ] { handle.cancel(); } );
+   }
+
+   void check_native_failures( connection& c )
+   {
+      auto query = c.execute_start( "SELECT 42" );
+      inject = fault::cancel_create;
+      expect< error >( [ & ] { return query.make_cancel_handle(); } );
+      TEST_ASSERT( inject == fault::none );
+      TEST_ASSERT( internal::complete_attempt( query ).as< int >() == 42 );
+
+      check_dispatch_failure( c.make_cancel_handle() );
 
       inject = fault::pipeline_entry;
       try {
@@ -330,9 +334,17 @@ namespace
       TEST_ASSERT( !query.poll() );
       TEST_ASSERT( query.interest().read && query.interest().write );
       TEST_ASSERT( !query.poll() );
-      TEST_ASSERT( query.interest().read && !query.interest().write );
+      const auto before = query.interest();
+      TEST_ASSERT( before.read && !before.write );
+
+      // The injected failure occurs before libpq can send a cancellation.
+      check_dispatch_failure( query.make_cancel_handle() );
+      const auto after = query.interest();
+      TEST_ASSERT( ( after.socket == before.socket ) && after.read && !after.write );
+      TEST_ASSERT( c.is_open() && !query.poll() );
       blocker->rollback();
       TEST_ASSERT( internal::complete_attempt( query ).as< int >() == 42 );
+      TEST_ASSERT( internal::complete_attempt( c.execute_start( "SELECT 7" ) ).as< int >() == 7 );
    }
 
    void check_failure( connection& c, const auto& operation )

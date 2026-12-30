@@ -84,10 +84,25 @@ custom converters. For platform differences, see [floating-point checks](Testing
 **Cancellation.** For `cancel_handle`, use a second session with the same role and
 `track_activities = on`. Wait for `PgSleep` in `pg_stat_activity` before
 dispatch so cancellation reaches the intended query.
+
 For `query_attempt`, observe the advisory lock wait in `pg_locks` before
-dispatch. Check reuse both in autocommit and after nonblocking rollback
-of a failed transaction. The runnable example allows the query to win the
-race. Verify the backend PID and final result in either case.
+dispatch. Leave the synchronous deadline expired and forbid synchronous
+polling. Check reuse in autocommit, after nonblocking rollback and through
+the parent after rolling back a savepoint. Separately, use `SET LOCAL
+statement_timeout` with `pg_sleep` to exercise SQLSTATE `57014` without
+client dispatch. Check recovery without asserting elapsed time.
+
+**Checkout lifetime.** Use a one-slot pool and release the caller's
+connection reference. Control completion order by advancing one attempt
+at a time. While either attempt is pending, verify that another checkout
+raises `pool_exhausted`. When the query finishes first, accept either
+success or `query_canceled`. Check the backend PID and a fresh result
+after both attempts finish. If the query is abandoned instead, verify
+that the connection closes immediately and the pool recovers capacity
+only when the cancellation attempt releases it.
+
+The runnable example drives both sockets together. Allow the query to
+win the race and verify the backend PID and final result in either case.
 
 **Ownership.** A rollback attempted from a send logger must leave the insert
 in its original transaction. When the last parent reference belongs to a
@@ -147,8 +162,10 @@ native call occurs so forwarding functions still reach libpq.
   separator and fail a read after a real result. Check that the original
   diagnostic and confirmed commit outcome survive.
 - `cancel_handle.cpp` redirects `PQcancelCreate` and `PQcancelStart`.
-  Failed handle creation leaves the pending query usable. Failed dispatch
-  consumes the handle and leaves the original connection usable.
+  Failed handle creation leaves the pending query usable. Fail dispatch
+  before forwarding to libpq, so no request can reach the backend. Check
+  that the handle is consumed, the blocked query retains its socket
+  interest and the connection remains usable after the lock is released.
 - `pipeline.cpp` redirects `PQenterPipelineMode` and `PQpipelineSync`.
   Failed entry leaves the connection usable. A reported failure after a
   real marker was queued must preserve the diagnostic and close the session.
