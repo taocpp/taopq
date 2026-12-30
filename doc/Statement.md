@@ -321,8 +321,8 @@ A single parameter list selects a [copy or move constructor](#copying-and-combin
 ```c++
 explicit parameter() noexcept = default;
 template< typename... As >
-   requires( sizeof...( As ) > 0
-             && ( sizeof...( As ) != 1
+   requires( ( sizeof...( As ) > 0 )
+             && ( ( sizeof...( As ) != 1 )
                   || !internal::has_dynamic_parameter< As... > )
              && internal::bindable_parameters< As... > )
 explicit parameter( As&&... as );

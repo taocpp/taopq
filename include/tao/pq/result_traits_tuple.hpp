@@ -47,7 +47,7 @@ private:
 };
 
 template< tao::pq::internal::storable_result_element... Ts >
-   requires( sizeof...( Ts ) >= 2 || ( tao::pq::result_type_composite< std::remove_cv_t< Ts > > || ... ) ) && ( tao::pq::internal::composite_result_size< Ts... > > 0 )
+   requires( ( sizeof...( Ts ) >= 2 ) || ( tao::pq::result_type_composite< std::remove_cv_t< Ts > > || ... ) ) && ( tao::pq::internal::composite_result_size< Ts... > > 0 )
 struct tao::pq::result_traits< std::tuple< Ts... > >
 {
    static constexpr std::size_t size = internal::composite_result_size< Ts... >;

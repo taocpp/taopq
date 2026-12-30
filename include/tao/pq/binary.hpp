@@ -20,7 +20,7 @@ namespace tao::pq
    namespace internal
    {
       template< typename T >
-      concept binary_element = std::is_object_v< T > && !std::is_volatile_v< T > && sizeof( T ) == 1;
+      concept binary_element = std::is_object_v< T > && !std::is_volatile_v< T > && ( sizeof( T ) == 1 );
 
       template< typename R >
       concept binary_range = std::ranges::contiguous_range< R > && std::ranges::sized_range< R > && binary_element< std::remove_reference_t< std::ranges::range_reference_t< R > > >;

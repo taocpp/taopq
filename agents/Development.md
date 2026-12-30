@@ -195,7 +195,7 @@
 ### Parentheses
 
 In C++ code, including tests, examples and documentation, use parentheses
-to show how conditions are grouped. These rules exclude template constraints.
+to show how conditions are grouped.
 
 - Parenthesize comparisons used as operands of `&&` or `||`.
 - Parenthesize binary arithmetic, shift and bitwise expressions used as
@@ -204,6 +204,9 @@ to show how conditions are grouped. These rules exclude template constraints.
 - Leave simple Boolean operands, calls and unary negations unwrapped.
   Avoid redundant parentheses around a whole condition or within a chain
   of the same logical operator.
+- Apply the same rules to template constraints. Treat concept checks,
+  Boolean type traits, requires-expressions and fold expressions as
+  individual Boolean operands. Preserve parentheses required by C++ syntax.
 - If grouping still leaves a condition hard to read, name its parts.
 
 ```cpp

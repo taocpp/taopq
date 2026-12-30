@@ -380,7 +380,7 @@ namespace tao::pq
 
       // A forwarding reference would beat the copy constructor for a mutable parameter list.
       template< typename... As >
-         requires( sizeof...( As ) > 0 && ( sizeof...( As ) != 1 || !internal::has_dynamic_parameter< As... > ) && internal::bindable_parameters< As... > )
+         requires( ( sizeof...( As ) > 0 ) && ( ( sizeof...( As ) != 1 ) || !internal::has_dynamic_parameter< As... > ) && internal::bindable_parameters< As... > )
       explicit parameter( As&&... as )
       {
          bind( std::forward< As >( as )... );

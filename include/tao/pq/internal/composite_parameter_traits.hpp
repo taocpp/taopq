@@ -154,7 +154,7 @@ namespace tao::pq::internal
       }
 
       template< std::size_t I >
-         requires( sizeof...( Ts ) == 1 && has_element< part_traits< I >, inner< I > > )
+         requires( ( sizeof...( Ts ) == 1 ) && has_element< part_traits< I >, inner< I > > )
       void element( std::string& data ) const
       {
          part< I >().template element< inner< I > >( data );

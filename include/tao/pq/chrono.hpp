@@ -63,7 +63,7 @@ namespace tao::pq::internal
 
    // Keep the conversion ratio to microseconds representable in std::intmax_t.
    template< typename D >
-   concept chrono_duration = integer_type< typename D::rep > && ( D::period::num <= std::numeric_limits< std::intmax_t >::max() / 1000000 );
+   concept chrono_duration = integer_type< typename D::rep > && ( D::period::num <= ( std::numeric_limits< std::intmax_t >::max() / 1000000 ) );
 
    template< typename T >
    struct chrono_traits;
@@ -105,7 +105,7 @@ namespace tao::pq::internal
 
    // hh_mm_ss uses a decimal precision and can truncate non-decimal ticks.
    template< chrono_duration Duration >
-      requires( 1000000000 % Duration::period::den == 0 )
+      requires( ( 1000000000 % Duration::period::den ) == 0 )
    struct chrono_traits< std::chrono::hh_mm_ss< Duration > >
    {
       using value_type = std::chrono::hh_mm_ss< Duration >;
