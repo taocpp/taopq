@@ -165,7 +165,7 @@ The next read or drain invalidates them even if it returns pending. Destroying o
 Parsing modifies raw bytes in place. Copy any bytes you need before parsing.
 
 To stop reading early, call `try_drain()` until it returns true. It discards remaining rows and checks the final response. Once draining starts, continue with `try_drain()`.
-To stop the server too, obtain a [cancellation handle](Cancellation.md#nonblocking-query-cancellation) **before** starting COPY.
+To stop the server too, obtain a [cancellation handle](Cancellation.md#nonblocking-cancellation-dispatch) **before** starting COPY.
 Drive `cancel_start()` on its own socket while continuing the drain on the original connection.
 Draining raises `query_canceled` if cancellation takes effect and can succeed if COPY finishes first. Settle both operations before reusing the connection.
 

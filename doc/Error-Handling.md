@@ -451,7 +451,7 @@ The recovery tables assume an ordinary SQL error with a complete response and su
 | Failure | State and next step |
 |---|---|
 | [Pipeline](Pipeline.md#pipeline-mode) SQL error | Consume skipped results and the synchronization marker. Finish the pipeline before rolling back an explicit transaction. |
-| [Query cancellation](Cancellation.md#query-cancellation) | Keep reading the original response even if cancellation dispatch failed. Handle `query_canceled` like any other SQL error. |
+| [Query cancellation](Cancellation.md#cancellation-outcomes) | Keep reading the original response even if dispatch failed. Check whether a late request could affect later work before [reusing the connection](Cancellation.md#recovering-the-connection). |
 | [COPY read error](Bulk-Transfer.md#recovering-from-read-errors) | A field conversion leaves the current row available. Finish or cancel an active reader before using the transaction again. |
 | Notice or automatic notification handler throws | Retrieve the saved exception with `take_notice_exception()` or `take_notification_exception()`. Explicit notification delivery propagates exceptions directly. A handler failure alone says nothing about commit success. |
 

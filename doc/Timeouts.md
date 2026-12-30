@@ -232,7 +232,7 @@ The [event-loop example](../example/event_loop/main.cpp) does this for one reque
 Nonblocking attempts and `try_get_result()` leave timing to the application. Check the deadline before submitting work, around each wait and between batches of buffered results.
 Allow time for cleanup if you need to reuse the connection. A timer cannot interrupt synchronous work such as DNS resolution or a user callback.
 
-* If cleanup time remains, request [nonblocking cancellation](Cancellation.md#nonblocking-query-cancellation). Drive both the cancellation attempt and the original response to completion. The command can finish before cancellation reaches it. Roll back a failed transaction before reuse.
+* For [graceful cancellation](Cancellation.md#graceful-cancellation), reserve a [cleanup budget](Event-Loop.md#execution-and-cleanup-deadlines) for dispatch, the original response and any rollback.
 * At a hard deadline, remove socket registrations and [close the connection](Connection.md#closing-a-connection). If a commit attempt is pending, [poll it once more](Transaction.md#ownership-and-recovery) to obtain the confirmed or uncertain outcome.
 
 See [event-loop deadlines](Event-Loop.md#notifications-and-deadlines) for the distinction between stopping submission, ending a wait and abandoning work.

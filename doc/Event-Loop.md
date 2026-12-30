@@ -240,8 +240,7 @@ Check the earliest active deadline on every turn, even during continuous progres
 The example gives the whole sequence ten seconds and exits on failure. For independent operations, give each its own deadline and handle expiry or failure for the affected operation. Remove its watch, then [recover or close its connection](Error-Handling.md) and continue servicing the others.
 An expired application deadline does not cancel server work automatically.
 
-[Nonblocking cancellation](Cancellation.md#query-cancellation) needs a separate registration for the cancellation attempt. Keep driving the original query as well.
-Either can finish first. Settle both before reusing the connection and roll back a failed transaction.
+[Graceful cancellation](#execution-and-cleanup-deadlines) needs a separate registration for the cancellation attempt.
 A [pool checkout](Connection-Pool.md#nonblocking-checkout) can complete on the first poll without any socket registration.
 
 ## Notifications and deadlines
@@ -272,8 +271,52 @@ const auto tr = complete(
 Check the deadline during [buffered processing](#buffered-data-and-fairness) too. A series of immediately successful calls can run without a single socket wait.
 These checks are cooperative. They cannot interrupt a libpq call, conversion or callback already executing.
 
-For graceful cancellation, drive a [nonblocking cancellation attempt](Cancellation.md#nonblocking-query-cancellation) on its own socket while continuing to read the original response.
-For a hard deadline, [close the connection](Connection.md#closing-a-connection). Closing it cannot establish whether a write took effect.
+### Execution and cleanup deadlines
+
+To allow [graceful cancellation](Cancellation.md#graceful-cancellation), reserve time for dispatch, the original response and any rollback.
+For example, give a query five seconds to run and two more seconds for the entire cleanup.
+
+```c++
+using namespace std::chrono_literals;
+
+const auto execution_deadline = std::chrono::steady_clock::now() + 5s;
+const auto cleanup_deadline = execution_deadline + 2s;
+```
+
+Arm the execution timer at submission and switch to the cleanup timer when cancellation begins, even if neither socket is ready. At the execution deadline, stop submitting ordinary work and start cancellation if the query is still pending.
+Keep the original cleanup deadline throughout recovery. If both deadlines coincide, skip cancellation and abandon the pending query immediately, as the [framework examples](Integrations.md) do.
+
+This pseudocode assumes a pending `query_attempt`. Serialize its callbacks with the timer and cancellation callbacks.
+To advance an attempt, remove its previous watch, poll once and register its new `interest()` if still pending.
+Save terminal results and exceptions separately for each attempt.
+
+```text
+on user cancellation or execution deadline:
+    if query is pending and cancellation has not started:
+        switch to the cleanup timer
+        try to start dispatch with query.make_cancel_handle().cancel_start()
+        if started, advance cancellation immediately
+        otherwise save the creation or dispatch error
+
+on socket readiness:
+    advance the attempt that owns this watch
+
+once the query and any cancellation attempt have finished:
+    if reuse is unsafe, discard the connection
+    else if rollback is needed, start it and advance it immediately
+    wait for any pending rollback through readiness callbacks
+    deliver the saved query outcome and report any cleanup failure
+
+on cleanup deadline with unfinished work:
+    remove watches and timers
+    close the connection and abandon unfinished attempts
+    report any known query outcome and the cleanup timeout
+```
+
+Check the cleanup deadline before advancing or starting work, including rollback. Give it priority when readiness and expiry coincide.
+On normal completion, remove the timers and any remaining watches before delivering the outcome.
+If the query connection fails, rollback fails or a late cancellation could affect later work, [discard the connection](Cancellation.md#recovering-the-connection).
+Closing it cannot establish whether a write took effect. For a submitted commit, follow the [commit recovery rules](Transaction.md#ownership-and-recovery).
 
 ## Operation reference
 
@@ -293,7 +336,7 @@ Use the same protocol for every attempt and for COPY startup. The start operatio
 | [`prepare_start`](Prepared-Statements.md#nonblocking-prepared-statement-management) | `prepare_attempt` | Optional with `prepared` |
 | [`describe_start`](Prepared-Statements.md#nonblocking-prepared-statement-management) | `describe_attempt` | Optional with `result` |
 | [`deallocate_start`](Prepared-Statements.md#nonblocking-prepared-statement-management) | `deallocate_attempt` | `true` |
-| [`cancel_start`](Cancellation.md#nonblocking-query-cancellation) | `cancel_attempt` | `true` for dispatch |
+| [`cancel_start`](Cancellation.md#nonblocking-cancellation-dispatch) | `cancel_attempt` | `true` for dispatch |
 | [`table_reader::start`](Nonblocking-COPY.md#starting-a-transfer) | `nonblocking_table_reader` | `true` for startup |
 | [`table_writer::start`](Nonblocking-COPY.md#starting-a-transfer) | `nonblocking_table_writer` | `true` for startup |
 
@@ -319,7 +362,7 @@ namespace tao::pq
 
 | Operation | Requested events |
 | --- | --- |
-| [Connection](Connection.md#nonblocking-connection-establishment), [pool checkout](Connection-Pool.md#nonblocking-checkout), [cancellation](Cancellation.md#nonblocking-query-cancellation) | Write initially, then read or write for establishment and cancellation. An idle checkout completes immediately unless [reset](Connection-Pool.md#resetting-sessions-on-checkout) is required. Reset requests read, plus write while output needs flushing. |
+| [Connection](Connection.md#nonblocking-connection-establishment), [pool checkout](Connection-Pool.md#nonblocking-checkout), [cancellation](Cancellation.md#nonblocking-cancellation-dispatch) | Write initially, then read or write for establishment and cancellation. An idle checkout completes immediately unless [reset](Connection-Pool.md#resetting-sessions-on-checkout) is required. Reset requests read, plus write while output needs flushing. |
 | [Query](#running-one-statement), [transaction control](Transaction.md#nonblocking-transaction-control), [prepared statements](Prepared-Statements.md#nonblocking-prepared-statement-management), [COPY](Nonblocking-COPY.md#nonblocking-copy) | Read, plus write while output needs flushing. |
 
 ### Manual socket operations

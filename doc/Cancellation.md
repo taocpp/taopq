@@ -2,36 +2,95 @@
 
 [Manual](TOC.md) · [By task](How-To.md) · [By API](API.md)
 
-Create a `tao::pq::cancel_handle` on the connection's owning thread. This prepares an independent libpq cancellation object without sending a request.
+To stop a pending [`execute_start()` query](Event-Loop.md#running-one-statement), decide whether you can spend time recovering the connection.
 
-- For a pending [`execute_start()` query](#cancelling-a-pending-query), call `query.make_cancel_handle()` when cancellation is requested.
-- For a blocking operation, call `connection->make_cancel_handle()` before starting. With manual I/O you can also create the handle between `send()` and `get_result()`.
+[Pending query](#cancelling-a-pending-query) · [Blocking operation](#cancelling-a-blocking-operation) · [Nonblocking dispatch](#nonblocking-cancellation-dispatch) · [Handle lifetime](#handle-ownership-and-lifetime)
 
-[Blocking dispatch](#dispatching-a-request) · [Handle lifetime](#handle-ownership) · [Event loop](#nonblocking-query-cancellation)
+## Choosing a cancellation strategy
+
+| Strategy | What to do | Connection reuse |
+|---|---|---|
+| [Graceful cancellation](#graceful-cancellation) | Request cancellation and keep processing the response. Allow time for cleanup. | Possible after recovery. |
+| Abandonment | Remove the socket watch and destroy the pending query attempt. This closes the connection without waiting or sending a cancellation request. | Obtain a new connection. |
+
+If you lose the response to an autocommit write, either strategy can leave you unsure whether the write took effect.
+Check the outcome before retrying.
 
 ## Cancelling a pending query
+
+### Creating a cancellation handle
 
 ```c++
 // query_attempt
 [[nodiscard]] auto make_cancel_handle() const -> cancel_handle;
 ```
 
-While a [query attempt](Event-Loop.md#running-one-statement) is pending, create the handle outside `poll()`, even if the attempt owns the last reference to a pool checkout.
+On the connection's owning thread, call `query.make_cancel_handle()` outside `poll()` while the [query attempt](Event-Loop.md#running-one-statement) is pending.
+This works even if the attempt owns the last reference to a pool checkout.
 The query reserves the connection, so `connection->make_cancel_handle()` throws `std::logic_error` during this time.
 
+Creating a handle prepares an independent libpq cancellation object without sending a request.
+The query and its socket interest stay unchanged even if creation fails.
+A moved-from or consumed attempt throws `std::logic_error`. The usual [callback, connection and lifetime rules](#handle-ownership-and-lifetime) apply.
+
+### Graceful cancellation
+
+When a user asks to stop the query or the execution deadline expires, start dispatch if the query is still pending.
+
 ```c++
-// On cancellation, while query is still pending:
 auto cancel = query.make_cancel_handle().cancel_start();
 ```
 
-[Poll the cancellation attempt](#nonblocking-query-cancellation) on its own socket and keep polling the query.
-PostgreSQL targets the command running on the backend. A handle created through a query can still affect a later command if dispatched late.
-Retire unused handles and settle both operations before starting unrelated work or returning the checkout.
+1. [Poll the cancellation attempt](#nonblocking-cancellation-dispatch) immediately. Keep the original query's watch active.
+2. Drive each pending attempt on its own socket. After each incomplete poll, register its current `interest()`.
+3. Save each result or exception as it arrives. Either attempt can finish first.
+4. Once both have finished, [recover the connection](#recovering-the-connection) before reusing it.
 
-Creating a handle leaves the query and its socket interest unchanged, even if creation fails.
-A moved-from or consumed attempt throws `std::logic_error`. The usual [callback, connection and handle lifetime rules](#handle-ownership) apply.
+See [execution and cleanup deadlines](Event-Loop.md#execution-and-cleanup-deadlines) for event-loop pseudocode and a time limit on recovery.
 
-## Dispatching a request
+### Cancellation outcomes
+
+> [!IMPORTANT]
+> **Successful dispatch only confirms that libpq sent the request.** Read the original response to learn what happened to the command.
+
+| Query | Cancellation dispatch | Next step |
+|---|---|---|
+| Pending | Pending | Keep polling both attempts as their sockets become ready. |
+| Pending | Succeeded or failed | Keep polling the query or abandon it at the cleanup deadline. |
+| Result or SQL error | Pending | Save the outcome and finish dispatch before issuing another command. |
+| Success | Succeeded | Use the result. The command finished before cancellation took effect. |
+| `query_canceled` | Succeeded | Recover any failed transaction or savepoint. |
+| Other SQL error | Succeeded | Handle the [SQL error](Error-Handling.md#sql-errors) as usual. |
+| Result or SQL error | Failed or abandoned | Preserve the query outcome. Discard the connection if a late request could affect later work. |
+| Transport failure on the query connection | Any | Remove the watches, release both attempts and obtain a new connection. |
+
+If handle creation fails, no request was sent. If dispatch fails or you abandon it, the request may already have reached PostgreSQL.
+PostgreSQL targets the command running on the backend, even when you created the handle through a particular query.
+Retire unused handles before starting unrelated work.
+
+When PostgreSQL reports cancellation, `query.poll()` throws `tao::pq::query_canceled`.
+SQLSTATE `57014` can also come from a server-side [`statement_timeout`](Timeouts.md#errors-and-recovery).
+
+### Recovering the connection
+
+After `query_canceled`, check that the connection is still open and that you have processed the complete response.
+A [transport failure](Error-Handling.md#transport-failures) can close the connection even when a SQL exception takes precedence.
+
+| Context | Before continuing |
+|---|---|
+| Autocommit | Reuse the open connection once dispatch and the query have both finished safely. |
+| Explicit transaction | Call [`tr->rollback_start()`](Transaction.md#nonblocking-control) once and poll the returned attempt to completion. |
+| Savepoint | Complete `child->rollback_start()` before resuming the parent transaction. |
+| Pool checkout | Keep your own checkout reference through recovery. If reuse is unsafe, [mark it for discard](Connection.md#discard-on-return) before releasing it. |
+
+Retain the transaction or savepoint handle until rollback finishes. If the query releases the last owner of a transaction that needs rollback, taoPQ [closes the connection](Transaction.md#transaction-destruction).
+If rollback fails or runs out of time, close the connection.
+
+In a [pipeline](Pipeline.md#pipeline-mode), the request can affect whichever command is running. Consume skipped results and the synchronization marker as usual.
+For an active synchronous COPY transfer, use the reader's [`cancel()`](Bulk-Transfer.md#stopping-a-reader-early) or the writer's [`abort()`](Bulk-Transfer.md#aborting-copy-and-handling-errors) on the owning thread to perform protocol cleanup.
+Both accept SQLSTATE `57014` as completed cleanup, even when a separate cancellation or server timeout caused it. This also applies to nonblocking [`try_abort()`](Nonblocking-COPY.md#writing-without-waiting).
+
+## Cancelling a blocking operation
 
 ```c++
 // connection
@@ -43,7 +102,8 @@ A moved-from or consumed attempt throws `std::logic_error`. The usual [callback,
 void cancel();
 ```
 
-The database thread uses `connection->make_cancel_handle()` to create a move-only handle. Pass it to a controller through a `std::promise< tao::pq::cancel_handle >` named `ready`.
+Create the handle on the connection's owning thread before a blocking call. With manual I/O you can also create it between `send()` and `get_result()`.
+Pass it to a controller through a `std::promise< tao::pq::cancel_handle >` named `ready`.
 Check [diagnostics for sensitive data](Error-Handling.md#reporting-errors) before sharing error output.
 
 ```c++
@@ -57,7 +117,7 @@ catch( const tao::pq::query_canceled& e ) {
 }
 ```
 
-The controller obtains the handle through the corresponding future. Choose either blocking dispatch or [nonblocking dispatch](#nonblocking-query-cancellation). For blocking dispatch, call `cancel()` once during the query.
+The controller obtains the handle through the corresponding future. Choose either blocking dispatch or [nonblocking dispatch](#nonblocking-cancellation-dispatch). For blocking dispatch, call `cancel()` once during the query.
 
 > [!WARNING]
 > **Coordinate the request with the query's lifetime.** Receiving the handle does not mean the query has started.
@@ -70,40 +130,13 @@ auto handle = future.get();
 handle.cancel();
 ```
 
+A successful return from `cancel()` confirms dispatch. The database thread must still process the original response, even if dispatch threw.
+When PostgreSQL reports cancellation, `execute()`, `get_result()` or `try_get_result()` throws `tao::pq::query_canceled`.
+Follow the [recovery rules](#recovering-the-connection) before continuing.
+
 The [integration test](../test/integration/cancel_handle.cpp) shows how a second connection can observe a running query.
 
-## Handle ownership
-
-<details class="custom-block details">
-<summary>Copy, move and destruction of cancel_handle</summary>
-
-```c++
-cancel_handle( const cancel_handle& ) = delete;
-cancel_handle( cancel_handle&& ) noexcept = default;
-auto operator=( const cancel_handle& ) -> cancel_handle& = delete;
-auto operator=( cancel_handle&& ) noexcept
-   -> cancel_handle& = default;
-~cancel_handle() = default;
-```
-
-</details>
-
-* The handle is move-only. Moving transfers ownership. Destroying an unused handle or overwriting it by move assignment releases its resources without sending a request.
-* Both `cancel()` and `cancel_start()` consume the handle even if dispatch fails. Calling either on a moved-from, consumed or expired handle throws `std::logic_error`.
-* The handle holds a weak reference to its original connection or [pool checkout](Connection-Pool.md#ownership-and-return). Dispatch temporarily keeps that owner alive. Use only one thread at a time for each handle. The original connection still requires exclusive access by its owning thread.
-* Creating a handle on a closed connection throws `tao::pq::connection_error`. Creation during a [callback on that connection](Callbacks.md#callback-reentrancy) throws `std::logic_error`. Native creation or dispatch failures throw `tao::pq::error` on the calling thread.
-* `cancel()` blocks while [libpq sends the request](https://www.postgresql.org/docs/17/libpq-cancel.html). It uses the original connection's encryption requirements and runs independently of taoPQ's [operation timeout](Connection.md#timeouts), polling callback and cancellation logger.
-
-A successful return from `cancel()` means libpq dispatched the request. The database thread must still process the original result, even if dispatch threw.
-A command that already finished can succeed normally. When PostgreSQL reports cancellation, `query_attempt::poll()`, `execute()`, `get_result()` or `try_get_result()` throws `tao::pq::query_canceled`.
-Other causes, such as a server-side [`statement_timeout`](Timeouts.md#errors-and-recovery), can produce the same SQLSTATE.
-
-In an explicit transaction, roll back the failed transaction or its current savepoint before continuing.
-In a [pipeline](Pipeline.md#pipeline-mode), the request can affect whichever command is running. Consume skipped results and the synchronization marker as usual.
-For an active synchronous COPY transfer, use the reader's [`cancel()`](Bulk-Transfer.md#stopping-a-reader-early) or the writer's [`abort()`](Bulk-Transfer.md#aborting-copy-and-handling-errors) on the owning thread to perform protocol cleanup.
-Both accept SQLSTATE `57014` as completed cleanup, even when a separate cancellation or server timeout caused it. This also applies to nonblocking [`try_abort()`](Nonblocking-COPY.md#writing-without-waiting).
-
-## Nonblocking query cancellation
+## Nonblocking cancellation dispatch
 
 ```c++
 // cancel_handle
@@ -135,27 +168,35 @@ After each incomplete poll, retrieve a fresh `interest()`. The descriptor can ch
 Apply the [readiness and rearming rules](Event-Loop.md#readiness-and-event-triggering) independently to the cancellation socket and the original connection.
 The descriptor is borrowed. Never close it yourself, and remove any event registration before polling or abandoning the attempt.
 
-This example takes ownership of a handle. The [example helpers](../example/attempt.hpp) check a five-second dispatch deadline before submission, before each poll and around each blocking socket wait.
-In an event loop, use readiness and timer callbacks.
+A return value of `true` confirms dispatch. Keep processing the [original query outcome](#cancellation-outcomes) even if dispatch fails.
 
-```c++
-void request_cancel( tao::pq::cancel_handle handle )
-{
-   const auto deadline = PQgetCurrentTimeUSec() + 5'000'000;
-   check_deadline( deadline );
-   complete( handle.cancel_start(), deadline );
-}
-```
-
-**A `true` result confirms dispatch only.** Always process the original query result on the database thread.
-Abandoning an attempt or encountering an error cannot retract a request that has already reached the server.
-Coordinate any further use of that backend with the original query's completion.
-
-* The move-only attempt keeps the original connection or pool checkout alive while dispatch is pending. A successful or throwing `poll()` consumes the attempt and releases that reference immediately.
+* The move-only attempt keeps the original connection or pool checkout alive while dispatch is pending. A `poll()` that returns `true` or throws consumes the attempt and releases that reference immediately.
 * Moving transfers ownership. Destruction or move assignment over a pending attempt abandons it, closes the cancellation socket and releases the checkout reference.
 * Calling `poll()` or `interest()` on a moved-from or consumed attempt throws `std::logic_error`. Native failures during startup, socket lookup or polling throw `tao::pq::error`.
 * You can transfer the attempt to another thread. Serialize access to it. Dispatch uses the original encryption requirements and runs independently of the connection's logger, polling callback and operation timeout.
 * [libpq ignores `connect_timeout` during cancellation polling➚](https://www.postgresql.org/docs/17/libpq-cancel.html). The caller manages the deadline.
+
+## Handle ownership and lifetime
+
+<details class="custom-block details">
+<summary>Copy, move and destruction of cancel_handle</summary>
+
+```c++
+cancel_handle( const cancel_handle& ) = delete;
+cancel_handle( cancel_handle&& ) noexcept = default;
+auto operator=( const cancel_handle& ) -> cancel_handle& = delete;
+auto operator=( cancel_handle&& ) noexcept
+   -> cancel_handle& = default;
+~cancel_handle() = default;
+```
+
+</details>
+
+* The handle is move-only. Moving transfers ownership. Destroying an unused handle or overwriting it by move assignment releases its resources without sending a request.
+* Both `cancel()` and `cancel_start()` consume the handle even if dispatch fails. Calling either on a moved-from, consumed or expired handle throws `std::logic_error`.
+* The handle holds a weak reference to its original connection or [pool checkout](Connection-Pool.md#ownership-and-return). Dispatch temporarily keeps that owner alive. Use only one thread at a time for each handle. The original connection still requires exclusive access by its owning thread.
+* Creating a handle on a closed connection throws `tao::pq::connection_error`. Creation during a [callback on that connection](Callbacks.md#callback-reentrancy) throws `std::logic_error`. Native creation or dispatch failures throw `tao::pq::error` on the calling thread.
+* `cancel()` blocks while [libpq sends the request](https://www.postgresql.org/docs/17/libpq-cancel.html). It uses the original connection's encryption requirements and runs independently of taoPQ's [operation timeout](Connection.md#timeouts), polling callback and cancellation logger.
 
 ---
 

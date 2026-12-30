@@ -311,10 +311,11 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 
 | Purpose | Public names |
 |---|---|
-| Prepare cancellation during a query | [`query_attempt::make_cancel_handle`](Cancellation.md#cancelling-a-pending-query) |
-| Prepare cancellation on a connection | [`connection::make_cancel_handle`](Cancellation.md#dispatching-a-request) |
-| Dispatch synchronously | [`cancel_handle::cancel`](Cancellation.md#dispatching-a-request) |
-| Dispatch without waiting | [`cancel_start`, `cancel_attempt`](Cancellation.md#nonblocking-query-cancellation) |
+| Manage handle lifetime | [`cancel_handle`](Cancellation.md#handle-ownership-and-lifetime) |
+| Prepare cancellation during a query | [`query_attempt::make_cancel_handle`](Cancellation.md#creating-a-cancellation-handle) |
+| Prepare cancellation on a connection | [`connection::make_cancel_handle`](Cancellation.md#cancelling-a-blocking-operation) |
+| Dispatch synchronously | [`cancel_handle::cancel`](Cancellation.md#cancelling-a-blocking-operation) |
+| Dispatch without waiting | [`cancel_handle::cancel_start`, `cancel_attempt`](Cancellation.md#nonblocking-cancellation-dispatch) |
 
 <a id="messages-diagnostics-and-versions"></a>
 
