@@ -6,7 +6,7 @@ Run commands from the repository root. Start with [Build and test](../doc/Develo
 For integration tests, configure a [dedicated database](../doc/Development.md#full-suite). Tests create and drop tables.
 
 - **Build** · [Options](#build-options) · [Presets and sanitizers](#other-targets-and-presets) · [Public headers](#testing-public-headers) · [Installation](#test-an-installation)
-- **Tests** · [Adding a test](#adding-a-test) · [Pipeline recovery](#pipeline-recovery) · [Examples](#examples-and-excerpts) · [Floating point](#floating-point-conversion-contract) · [Text lengths](#testing-explicit-text-lengths) · [Encodings](#testing-connection-encodings) · [Callbacks](#testing-callback-reentrancy) · [COPY](#testing-the-text-copy-parser) · [SQLSTATE](#sqlstate-coverage)
+- **Tests** · [Adding a test](#adding-a-test) · [Pipeline recovery](#pipeline-recovery) · [Examples](#examples-and-excerpts) · [Floating point](#floating-point-conversion-contract) · [Text lengths](#testing-explicit-text-lengths) · [Encodings](#testing-connection-encodings) · [Callbacks](#testing-callback-reentrancy) · [COPY](#testing-copy-transfers) · [SQLSTATE](#sqlstate-coverage)
 - **CI** · [Static analysis](#static-analysis) · [Toolchain versions](#checking-toolchain-versions) · [PostgreSQL versions](#postgresql-version-coverage) · [Explicit text lengths](#explicit-text-lengths-in-ci)
 - **Investigations** · [clang-cl retry failures](#investigating-clang-cl-retry-failures) · [Nested exceptions on macOS](#investigating-nested-exceptions-on-macos)
 
@@ -418,6 +418,21 @@ To check that a listener has stopped receiving messages, send a final message fr
 As in `check_channel_delivery()`, wait for delivery and check the entire sequence. This avoids relying on a delay to infer that a notification was absent.
 
 For tests that need a specific delivery path, use `wait_for_input()` with the same five-second deadline across retries. Readability alone does not guarantee a complete notification.
+
+## Testing COPY transfers
+
+Run the [reader](../test/integration/table_reader.cpp), [writer](../test/integration/table_writer.cpp) and [nonblocking COPY](../test/integration/copy_stream.cpp) tests together.
+
+```sh
+ctest --preset dev -R '^(table_reader|table_writer|copy_stream)$'
+```
+
+- **Recovery.** Insert a sentinel before the savepoint. After a server error, check the failed transaction state, roll back the savepoint and use the parent for another COPY. Verify the persisted rows.
+- **Completion.** Use `COPY FROM ... WHERE` to distinguish the server count from the number of submitted rows. Use a deferred unique constraint to make COPY succeed and the enclosing commit fail. Check the table after the failure.
+- **Pending reads.** Hold an advisory lock on a second connection and send enough data before the lock to deliver complete rows. Advance until pending without assuming a particular socket boundary. Check the reader's state without touching expired views. Release the lock for successful resumption or keep it held through cancellation.
+- **Pending writes.** Overwrite the raw input in place after the writer stalls. Observe a subsequent `put_copy_data` call to prove some input still needed submission, then compare the entire stored value with the original. A pending socket flush alone does not establish that the writer still owns unsent bytes.
+
+Keep `forbid_wait()` active during nonblocking operations. Use the existing bounded readiness helpers, temporary objects and backend-specific lock keys.
 
 ## Testing the text COPY parser
 

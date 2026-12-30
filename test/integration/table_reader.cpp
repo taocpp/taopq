@@ -333,6 +333,24 @@ namespace
       TEST_ASSERT( connection.execute( "SELECT 42" ).as< int >() == 42 );
    }
 
+   void check_drain_savepoint( tao::pq::connection& connection )
+   {
+      connection.execute( "CREATE TEMP TABLE reader_recovery (id integer)" );
+      const auto tr = connection.transaction();
+      tr->execute( "INSERT INTO reader_recovery VALUES (42)" );
+      const auto child = tr->subtransaction();
+      tao::pq::table_reader reader( child, "COPY (SELECT 10 / i FROM generate_series(2, 0, -1) i) TO STDOUT" );
+      TEST_ASSERT( reader.get_row() );
+      expect_exception< tao::pq::division_by_zero >( [ & ] { reader.drain(); } );
+      TEST_ASSERT( connection.transaction_status() == tao::pq::transaction_status::error );
+      child->rollback();
+
+      tao::pq::table_reader check( tr, "COPY reader_recovery TO STDOUT" );
+      TEST_ASSERT( check.get_row() && ( check.row().as< int >() == 42 ) );
+      TEST_ASSERT( !check.get_row() );
+      tr->commit();
+   }
+
    void check_drain_writes( tao::pq::connection& connection )
    {
       constexpr auto count_rows = "SELECT count(*) FROM drained";
@@ -675,6 +693,7 @@ namespace
       check_cleanup_callbacks( *connection );
       check_drain( *connection );
       check_drain_errors( *connection );
+      check_drain_savepoint( *connection );
       check_drain_writes( *connection );
       check_unexpected_response( *connection );
       check_poll_reentry( *connection );

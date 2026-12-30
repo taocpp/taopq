@@ -289,7 +289,9 @@ close the connection.
 | Borrowed views, pending writes, move and abandonment | [`copy_stream`](../test/integration/copy_stream.cpp) |
 | Cancellation, abort and transaction recovery | [`copy_stream`](../test/integration/copy_stream.cpp) |
 | Nested conversions, NULL and recovery after exceptions | [`table_reader`](../test/integration/table_reader.cpp), [`copy_stream`](../test/integration/copy_stream.cpp) |
-| Explicit drain, late errors, transaction effects and expiry | [`table_reader`](../test/integration/table_reader.cpp), [`deadline`](../test/integration/deadline.cpp) |
+| Savepoint recovery and reuse of the parent | [`table_reader`](../test/integration/table_reader.cpp), [`table_writer`](../test/integration/table_writer.cpp), [`copy_stream`](../test/integration/copy_stream.cpp) |
+| Filtered counts and deferred failure at transaction commit | [`table_writer`](../test/integration/table_writer.cpp), [`copy_stream`](../test/integration/copy_stream.cpp) |
+| Explicit drain, late errors, data-modifying readers and expiry | [`table_reader`](../test/integration/table_reader.cpp), [`copy_stream`](../test/integration/copy_stream.cpp), [`deadline`](../test/integration/deadline.cpp) |
 | Reentry, final command tags and automatic cleanup | [`table_reader`](../test/integration/table_reader.cpp), [`table_writer`](../test/integration/table_writer.cpp), [`log`](../test/integration/log.cpp) |
 
 **Startup.** Use the [conversion probe](../test/utils/parameter_types.hpp)
@@ -297,18 +299,21 @@ to distinguish early rejection from conversion failure. A failed conversion
 during startup must restore the current savepoint for both readers and
 writers, synchronous and nonblocking.
 
-**Cancellation.** Test both a trigger raising SQLSTATE `57014` and cancellation
+**Cancellation.** Both writer APIs must propagate a trigger's `57014` as
+`query_canceled` during commit and accept it during abort. Also test cancellation
 of a blocked insert. Observe the advisory lock wait in `pg_locks` before
 dispatch and its disappearance before abort. Keep the blocking session’s
 lock held throughout. Check rollback and connection reuse.
 
-**Backpressure.** Force a pending flush between raw writes. A split escape
+**Backpressure.** Check [pending reads and raw input ownership](Testing.md#testing-copy-transfers).
+Move a pending drain before cancellation and separately resume one to successful completion.
+Force a pending flush between raw writes. A split escape
 sequence must survive the boundary and retrying a blocked flush must
 preserve the row. A transport failure makes the writer unusable.
 
 **Completion.** A successful `DELETE` substituted for the final COPY response
-must be rejected on the final read, drain and cancellation. Only destructor cleanup should log the suppressed error. Check connection
-reuse after abort, cancellation and late errors. See [parser invariants](Testing.md#testing-the-text-copy-parser)
+must be rejected on the final read, drain and cancellation. Only destructor
+cleanup should log the suppressed error. Check connection reuse after abort, cancellation and late errors. See [parser invariants](Testing.md#testing-the-text-copy-parser)
 for buffer lifetimes and partial writes on failure.
 
 ---

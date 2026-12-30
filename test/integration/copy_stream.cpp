@@ -8,6 +8,7 @@
 #include "utils/macros.hpp"
 #include "utils/run.hpp"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -532,6 +533,82 @@ namespace
       TEST_ASSERT( c.is_idle() );
    }
 
+   void check_savepoint_recovery( connection& c )
+   {
+      c.execute( "CREATE TEMP TABLE nb_recovery (id integer)" );
+      forbid_wait( c );
+      const auto tr = complete_attempt( c.transaction_start() );
+      complete_attempt( tr->execute_start( "INSERT INTO nb_recovery VALUES (42)" ) );
+
+      const auto input = complete_attempt( tr->subtransaction_start() );
+      auto failed = table_writer::start( input, "COPY nb_recovery FROM STDIN" );
+      ready( failed );
+      failed.insert_raw( "1\ninvalid\n" );
+      expect< invalid_text_representation >( [ & ] { commit( failed ); } );
+      inactive( failed );
+      TEST_ASSERT( c.transaction_status() == transaction_status::error );
+      TEST_ASSERT( complete_attempt( input->rollback_start() ) );
+      TEST_ASSERT( complete_attempt( tr->execute_start( "SELECT id FROM nb_recovery" ) ).as< int >() == 42 );
+
+      const auto output = complete_attempt( tr->subtransaction_start() );
+      auto reader = table_reader::start( output, "COPY (SELECT 10 / i FROM generate_series(2, 0, -1) i) TO STDOUT" );
+      ready( reader );
+      TEST_ASSERT( next( reader ) );
+      expect< division_by_zero >( [ & ] { drain( reader ); } );
+      inactive( reader );
+      TEST_ASSERT( c.transaction_status() == transaction_status::error );
+      TEST_ASSERT( complete_attempt( output->rollback_start() ) );
+
+      // Reuse the parent and check the server's count even when every input row is filtered out.
+      constexpr auto sql = "COPY nb_recovery FROM STDIN WHERE id > 0";
+      auto writer = table_writer::start( tr, sql );
+      ready( writer );
+      writer.insert_raw( "-1\n0\n1\n" );
+      TEST_ASSERT( commit( writer ) == 1 );
+      auto filtered = table_writer::start( tr, sql );
+      ready( filtered );
+      filtered.insert( 0 );
+      TEST_ASSERT( commit( filtered ) == 0 );
+      TEST_ASSERT( complete_attempt( tr->commit_start() ) );
+      TEST_ASSERT( complete_attempt( c.execute_start( "SELECT array_agg(id ORDER BY id) FROM nb_recovery" ) ).as< std::string >() == "{1,42}" );
+   }
+
+   void check_deferred_constraint( connection& c )
+   {
+      c.execute( "CREATE TEMP TABLE nb_unique (id integer UNIQUE DEFERRABLE INITIALLY DEFERRED)" );
+      forbid_wait( c );
+      const auto tr = complete_attempt( c.transaction_start() );
+      auto writer = table_writer::start( tr, "COPY nb_unique FROM STDIN" );
+      ready( writer );
+      writer.insert_raw( "1\n1\n" );
+      TEST_ASSERT( commit( writer ) == 2 );
+      inactive( writer );
+      expect< unique_violation >( [ & ] { complete_attempt( tr->commit_start() ); } );
+      TEST_ASSERT( complete_attempt( c.execute_start( "SELECT * FROM nb_unique" ) ).empty() );
+   }
+
+   void check_drain_writes( connection& c )
+   {
+      c.execute( "CREATE TEMP TABLE nb_drained (id integer)" );
+      forbid_wait( c );
+      constexpr auto count_rows = "SELECT count(*) FROM nb_drained";
+      auto direct = table_reader::start( c.direct(), "COPY (INSERT INTO nb_drained VALUES (1), (2) RETURNING id) TO STDOUT" );
+      ready( direct );
+      TEST_ASSERT( next( direct ) );
+      drain( direct );
+      inactive( direct );
+      TEST_ASSERT( complete_attempt( c.execute_start( count_rows ) ).as< int >() == 2 );
+
+      const auto tr = complete_attempt( c.transaction_start() );
+      auto reader = table_reader::start( tr, "COPY (INSERT INTO nb_drained VALUES (3), (4) RETURNING id) TO STDOUT" );
+      ready( reader );
+      drain( reader );
+      inactive( reader );
+      TEST_ASSERT( complete_attempt( tr->execute_start( count_rows ) ).as< int >() == 4 );
+      TEST_ASSERT( complete_attempt( tr->rollback_start() ) );
+      TEST_ASSERT( complete_attempt( c.execute_start( count_rows ) ).as< int >() == 2 );
+   }
+
    void check_parent_release( connection& c )
    {
       auto tr = c.transaction();
@@ -620,7 +697,14 @@ namespace
       }
    };
 
-   void check_backpressure( connection& c, connection& other, const bool abort )
+   enum class pending_write
+   {
+      typed_commit,
+      raw_commit,
+      raw_abort
+   };
+
+   void check_backpressure( connection& c, connection& other, const pending_write action )
    {
       c.execute( "CREATE TEMP TABLE nb_slow (value text)" );
       c.execute( "CREATE FUNCTION pg_temp.slow_write() RETURNS trigger LANGUAGE plpgsql AS $$ "
@@ -633,7 +717,32 @@ namespace
       ready( writer );
       writer.insert( "first" );
       ready( writer );
+      if( action == pending_write::raw_commit ) {
+         std::string expected;
+         for( char ch = 'a'; ch <= 'h'; ++ch ) {
+            expected.append( 1024 * 1024, ch );
+         }
+         auto bytes = expected + '\n';
+         writer.insert_raw( bytes );
+         TEST_ASSERT( !writer.poll() && writer.interest().write );
+
+         // Keep the storage alive but overwrite it before the remaining chunks reach libpq.
+         std::ranges::fill( bytes, 'x' );
+         bool resumed = false;
+         const auto logger = std::make_shared< tao::pq::log >();
+         logger->connection.put_copy_data.before = [ & ]( const auto&, std::size_t ) { resumed = true; };
+         c.set_log_handler( logger );
+         blocker->rollback();
+         TEST_ASSERT( commit( writer ) == 2 );
+         c.reset_log_handler();
+         TEST_ASSERT( resumed );
+         const auto check = complete_attempt( c.execute_start( "SELECT value FROM nb_slow WHERE value <> 'first'" ) );
+         TEST_ASSERT( check.as< std::string_view >() == expected );
+         return;
+      }
+
       int calls = 0;
+      const bool abort = ( action == pending_write::raw_abort );
       if( abort ) {
          std::string bytes( 8 * 1024 * 1024, 'a' );
          bytes += '\n';
@@ -712,10 +821,11 @@ namespace
       enum class scenario
       {
          trigger,
+         commit,
          cancellation,
          automatic_abort
       };
-      for( const auto test : { scenario::trigger, scenario::cancellation, scenario::automatic_abort } ) {
+      for( const auto test : { scenario::trigger, scenario::commit, scenario::cancellation, scenario::automatic_abort } ) {
          if( nonblocking && ( test == scenario::automatic_abort ) ) {
             continue;
          }
@@ -746,7 +856,12 @@ namespace
             if( dispatch ) {
                cancel_blocked_writer( c, *blocker, handle, true );
             }
-            abort_copy( writer );
+            if( test == scenario::commit ) {
+               expect< query_canceled >( [ & ] { commit( writer ); } );
+            }
+            else {
+               abort_copy( writer );
+            }
             inactive( writer );
          }
          else {
@@ -755,7 +870,10 @@ namespace
             if( dispatch ) {
                cancel_blocked_writer( c, *blocker, handle, false );
             }
-            if( test != scenario::automatic_abort ) {
+            if( test == scenario::commit ) {
+               expect< query_canceled >( [ & ] { std::ignore = writer.commit(); } );
+            }
+            else if( test != scenario::automatic_abort ) {
                writer.abort();
             }
          }
@@ -774,25 +892,88 @@ namespace
       blocker->rollback();
    }
 
-   void check_cancellation( connection& c, connection& other )
+   enum class pending_read
+   {
+      typed,
+      raw,
+      drain,
+      cancel
+   };
+
+   void check_pending_read( connection& c, connection& other, const pending_read action )
    {
       const auto blocker = other.transaction();
       blocker->execute( "SELECT pg_advisory_xact_lock(17424,$1::integer)", c.backend_pid() );
       const auto tr = c.transaction();
       auto handle = c.make_cancel_handle();
       forbid_wait( c );
-      auto reader = table_reader::start( tr, "COPY (SELECT generate_series(1,5000) UNION ALL SELECT 0 FROM pg_advisory_xact_lock(17424,pg_backend_pid())) TO STDOUT" );
+      // Send enough rows to fill the server's output buffer, then hold back the final row.
+      auto reader = table_reader::start( tr, "COPY (SELECT i, repeat('x', 1024) FROM generate_series(1,32) i "
+                                             "UNION ALL SELECT 0, '' FROM pg_advisory_xact_lock(17424,pg_backend_pid())) TO STDOUT" );
       ready( reader );
-      TEST_ASSERT( next( reader ) );
-      TEST_ASSERT( !reader.try_drain() );
-      expect_copy_error( "continue with try_drain()", [ & ] { return reader.poll(); } );
-      expect_copy_error( "COPY reader is draining, continue with try_drain()", [ & ] { return reader.try_get_row(); } );
-      TEST_ASSERT( reader.interest().read && !reader.interest().write );
-      TEST_ASSERT( internal::complete_attempt( handle.cancel_start() ) );
-      expect< query_canceled >( [ & ] { drain( reader ); } );
-      TEST_ASSERT( c.transaction_status() == transaction_status::error );
-      TEST_ASSERT( complete_attempt( tr->rollback_start() ) && c.is_idle() );
+      TEST_ASSERT( next( reader ) && ( reader.row().get< int >( 0 ) == 1 ) );
+      int rows = 1;
+      if( action == pending_read::typed ) {
+         while( true ) {
+            const auto status = reader.try_get_row();
+            if( status == copy_read_status::pending ) {
+               break;
+            }
+            TEST_ASSERT( ( status == copy_read_status::row ) && ( reader.row().get< int >( 0 ) == ++rows ) );
+         }
+      }
+      else if( action == pending_read::raw ) {
+         while( const auto data = reader.try_get_raw_data() ) {
+            TEST_ASSERT( !data->empty() && reader.parse_row() );
+            TEST_ASSERT( reader.row().get< int >( 0 ) == ++rows );
+         }
+      }
+      else {
+         TEST_ASSERT( !reader.try_drain() );
+      }
+
+      // Even a pending operation invalidates the previous row. Inspect only the reader.
+      TEST_ASSERT( !reader.has_row() && reader.fields().empty() );
+      expect( [ & ] { return reader.row(); } );
+      TEST_ASSERT( !reader.parse_row() );
+      const auto interest = reader.interest();
+      TEST_ASSERT( interest.read && !interest.write );
+
+      if( action == pending_read::cancel ) {
+         auto moved = std::move( reader );
+         inactive( reader );
+         TEST_ASSERT( ( moved.interest().socket == interest.socket ) && moved.interest().read && !moved.interest().write );
+         expect_copy_error( "continue with try_drain()", [ & ] { return moved.poll(); } );
+         expect_copy_error( "COPY reader is draining, continue with try_drain()", [ & ] { return moved.try_get_row(); } );
+         TEST_ASSERT( complete_attempt( handle.cancel_start() ) );
+         expect< query_canceled >( [ & ] { drain( moved ); } );
+         inactive( moved );
+         TEST_ASSERT( c.transaction_status() == transaction_status::error );
+         TEST_ASSERT( complete_attempt( tr->rollback_start() ) && c.is_idle() );
+         blocker->rollback();
+         return;
+      }
+
       blocker->rollback();
+      if( action == pending_read::drain ) {
+         drain( reader );
+      }
+      else {
+         if( action == pending_read::raw ) {
+            TEST_ASSERT( !raw( reader ).empty() && reader.parse_row() );
+         }
+         else {
+            TEST_ASSERT( next( reader ) );
+         }
+         while( reader.row().get< int >( 0 ) != 0 ) {
+            TEST_ASSERT( reader.row().get< int >( 0 ) == ++rows );
+            TEST_ASSERT( next( reader ) );
+         }
+         TEST_ASSERT( ( rows == 32 ) && !next( reader ) );
+      }
+      inactive( reader );
+      TEST_ASSERT( complete_attempt( tr->execute_start( "SELECT 42" ) ).as< int >() == 42 );
+      TEST_ASSERT( complete_attempt( tr->commit_start() ) && c.is_idle() );
    }
 
    void check_delayed_finish( connection& c, connection& other, const bool disconnect )
@@ -943,19 +1124,26 @@ namespace
       check_bounded_writes( *connection::create( info ) );
       check_binary( *connection::create( info ) );
       check_errors( *connection::create( info ) );
+      check_savepoint_recovery( *connection::create( info ) );
+      check_deferred_constraint( *connection::create( info ) );
+      check_drain_writes( *connection::create( info ) );
       check_parent_release( *connection::create( info ) );
       check_abandon( *connection_pool::create( info ) );
       check_callbacks( *connection::create( info ) );
       check_conversion_callbacks( *connection::create( info ) );
       check_command_tag( *connection::create( info ) );
       const auto other = connection::create( info );
-      check_cancellation( *connection::create( info ), *other );
+      for( const auto action : { pending_write::typed_commit, pending_write::raw_commit, pending_write::raw_abort } ) {
+         check_backpressure( *connection::create( info ), *other, action );
+      }
+      for( const auto action : { pending_read::typed, pending_read::raw, pending_read::drain, pending_read::cancel } ) {
+         check_pending_read( *connection::create( info ), *other, action );
+      }
       for( const bool flag : { false, true } ) {
          check_incremental_discard( *connection::create( info ), flag );
          check_closed( *connection::create( info ), flag );
          check_direction( *connection::create( info ), flag );
          check_writer_cancellation( *connection::create( info ), *other, flag );
-         check_backpressure( *connection::create( info ), *other, flag );
          check_delayed_finish( *connection::create( info ), *other, flag );
       }
    }

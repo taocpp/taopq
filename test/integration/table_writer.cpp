@@ -373,6 +373,45 @@ namespace
       TEST_ASSERT( c.execute( "SELECT value FROM writer_raw" ).as< std::string >() == "okxy" );
    }
 
+   void test_savepoint_recovery( tao::pq::connection& c )
+   {
+      c.execute( "CREATE TEMP TABLE writer_recovery (id integer)" );
+      const auto tr = c.transaction();
+      tr->execute( "INSERT INTO writer_recovery VALUES (42)" );
+      const auto child = tr->subtransaction();
+      tao::pq::table_writer failed( child, "COPY writer_recovery FROM STDIN" );
+      failed.insert_raw( "1\ninvalid\n" );
+      expect_exception< tao::pq::invalid_text_representation >( [ & ] { std::ignore = failed.commit(); } );
+      TEST_ASSERT( c.transaction_status() == tao::pq::transaction_status::error );
+      child->rollback();
+      TEST_ASSERT( tr->execute( "SELECT id FROM writer_recovery" ).as< int >() == 42 );
+
+      // PostgreSQL reports only the rows that passed the COPY filter.
+      constexpr auto sql = "COPY writer_recovery FROM STDIN WHERE id > 0";
+      tao::pq::table_writer writer( tr, sql );
+      writer.insert( -1 );
+      writer.insert( 0 );
+      writer.insert( 1 );
+      TEST_ASSERT( writer.commit() == 1 );
+      tao::pq::table_writer filtered( tr, sql );
+      filtered.insert( 0 );
+      TEST_ASSERT( filtered.commit() == 0 );
+      tr->commit();
+      TEST_ASSERT( c.execute( "SELECT array_agg(id ORDER BY id) FROM writer_recovery" ).as< std::string >() == "{1,42}" );
+   }
+
+   void test_deferred_constraint( tao::pq::connection& c )
+   {
+      c.execute( "CREATE TEMP TABLE writer_deferred (id integer UNIQUE DEFERRABLE INITIALLY DEFERRED)" );
+      const auto tr = c.transaction();
+      tao::pq::table_writer writer( tr, "COPY writer_deferred FROM STDIN" );
+      writer.insert( 1 );
+      writer.insert( 1 );
+      TEST_ASSERT( writer.commit() == 2 );
+      expect_exception< tao::pq::unique_violation >( [ & ] { tr->commit(); } );
+      TEST_ASSERT( c.execute( "SELECT * FROM writer_deferred" ).empty() );
+   }
+
    void test_abort( tao::pq::connection& c )
    {
       c.execute( "CREATE TEMP TABLE writer_abort (value integer)" );
@@ -467,6 +506,8 @@ namespace
       test_copy_start( *connection );
       test_copy_columns( *connection );
       test_raw_input( *connection );
+      test_savepoint_recovery( *connection );
+      test_deferred_constraint( *connection );
       test_abort( *connection );
       test_binary_copy( *connection );
       test_unexpected_response( *connection );
