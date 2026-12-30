@@ -5,7 +5,7 @@
 A pipeline lets you submit several SQL commands on one connection without waiting for each response before sending the next command.
 This can improve throughput when network waits account for much of the total time. PostgreSQL still executes the commands in order.
 
-[Choose an approach](#choosing-pipeline-mode) · [Run a small batch](#running-a-small-batch) · [Transaction boundaries](#transactions-and-synchronization) · [Match results](#matching-results-to-commands) · [Recover](#recovering-from-failures) · [Operations](#operations) · [Ownership](#pipeline-ownership) · [Synchronization](#consuming-synchronization-markers) · [Flush requests](#pipeline-flush-requests)
+[Choose an approach](#choosing-pipeline-mode) · [Run a small batch](#running-a-small-batch) · [Transaction boundaries](#transactions-and-synchronization) · [Match results](#matching-results-to-commands) · [Bound work](#bounding-outstanding-work) · [Recover](#recovering-from-failures) · [Operations](#operations) · [Ownership](#pipeline-ownership) · [Synchronization](#consuming-synchronization-markers) · [Flush requests](#pipeline-flush-requests)
 
 ## Choosing pipeline mode
 
@@ -39,7 +39,7 @@ Expect less benefit when SQL execution or data transfer dominates. You can [stre
 > [!IMPORTANT]
 > - Match [command results](#matching-results-to-commands) to requests in submission order.
 > - Choose [synchronization points](#transactions-and-synchronization) deliberately. They affect implicit transaction boundaries and error recovery.
-> - [Limit outstanding work](Event-Loop.md#consumer-backpressure) when submitting large batches.
+> - [Limit outstanding work](#bounding-outstanding-work) when submitting large batches.
 > - Read every result and synchronization marker before [leaving pipeline mode](#finishing-a-pipeline).
 
 ## Running a small batch
@@ -65,9 +65,7 @@ const auto first = first_result.as< int >();
 const auto second = second_result.as< int >();
 ```
 
-Each retained result keeps its rows in memory. For larger transfers, use smaller groups where [transaction boundaries](#transactions-and-synchronization) permit.
-If a [slow consumer](Event-Loop.md#consumer-backpressure) falls behind, limit how many groups you submit ahead of it. A sync marker alone does not bound outstanding work.
-While output remains buffered, [service both reads and writes](Event-Loop.md#driving-a-query) so PostgreSQL can send responses while it receives commands.
+Each retained result keeps its rows in memory. For larger batches, [bound outstanding work](#bounding-outstanding-work) and [service both reads and writes](#backpressure-in-an-event-loop) while output is pending.
 
 If processing fails with responses pending, [recover the pipeline](#recovering-from-failures) before reusing the connection.
 
@@ -276,6 +274,110 @@ Call `try_get_result()` only while you expect a command response or marker.
 
 A loop such as `while( auto r = pl->try_get_result() )` can run past the last response. Check whether another response is due before each call.
 Even when no response is pending, an open group that has sent commands still [needs a sync](#pipeline-flush-requests) before you can finish the pipeline.
+
+## Bounding outstanding work
+
+**Stop submitting new SQL commands when you reach a limit.** Keep processing responses and resume submission only when both the pipeline and the downstream consumer have room.
+taoPQ tracks pending commands and markers. Your application decides how far ahead to submit. Calling `sync()` alone places no limit on outstanding work.
+
+### Choosing a submission strategy
+
+Start with **one bounded group at a time**. You still avoid waiting for each command before sending the next. Add overlap if measurements show that waiting between groups limits throughput.
+
+| Strategy | When to submit more |
+|---|---|
+| One group at a time | Read all responses through the group's marker before starting the next group. |
+| Several bounded groups | Keep a limited number of groups outstanding. Replenish them as you consume markers. |
+| Sliding command window | For continuous work or a long group, replace completed commands up to a fixed limit. Track synchronization points separately. |
+
+Suppose you allow two groups of three commands each. On the success path, with room in the consumer queue, the sequence could look like this.
+
+```text
+Action                            Outstanding groups
+Submit    A B C sync   D E F sync          2
+Consume   A B C sync                       1
+Submit    G H I sync                       2
+Consume   D E F sync                       1
+```
+
+After submitting F and its marker, consume the first marker before submitting G.
+If the consumer is full, wait longer. If a command fails, [decide how to recover](#recovering-from-failures) before submitting more work.
+
+### What to limit
+
+| Resource | Application limit |
+|---|---|
+| Pending commands | Successfully submitted commands still awaiting a terminal response |
+| Outstanding groups | Groups started but not yet consumed through their markers |
+| Client output | SQL and parameter bytes submitted between attempts to make I/O progress |
+| Incoming results | Result sizes and [rows per chunk](Performance.md#choosing-a-chunk-size) for streamed queries |
+| Application memory | [Bytes retained](Performance.md#memory-consumption) in results, converted objects and downstream queues |
+| Outstanding writes | Work whose [transaction outcome](#what-confirms-a-commit) remains unconfirmed |
+
+A few large JSON results can occupy more memory than thousands of integers. A command limit alone cannot guarantee a memory ceiling.
+
+### When capacity returns
+
+Count a command once `send()` succeeds. Use the [completion rules](#recognizing-command-completion) to update the count.
+
+| Event | What becomes available |
+|---|---|
+| `try_flush()` returns `true` | Client output has drained. All pending commands still count. |
+| `single_tuple` or `tuples_chunk` | The command still occupies its slot. You can release the rows after processing them. |
+| Terminal result, complete statement SQL error or `pipeline_aborted` | One command slot |
+| Consumed synchronization marker | One group slot |
+| Consumer releases the last reference to a result | The memory held by that result |
+
+You can finish reading every response and still have a full consumer queue. Check both limits before submitting more.
+A free slot after an error does not mean it is safe to continue.
+
+### Preserving transaction boundaries
+
+Choose [which writes must commit together](#transactions-and-synchronization) before splitting a batch.
+
+| Requirement | Approach |
+|---|---|
+| Smaller implicit transactions are acceptable | Submit smaller synchronized groups. |
+| All writes must commit together | Start an explicit transaction, process bounded synchronized groups inside it and finish the pipeline before committing. |
+| The current implicit group must stay open | Request intermediate results with [`send_flush_request()`](#pipeline-flush-requests). |
+
+For example, to keep one implicit group open while limiting pending commands to three, read the first three responses before sending D.
+
+```text
+Submit    A B C   send_flush_request()
+Consume   A B C
+Submit    D E F   sync()
+Consume   D E F   sync marker
+```
+
+Before waiting for results at the command limit, queue the planned sync or request intermediate results. Otherwise PostgreSQL may still be buffering the responses.
+The flush request itself may remain in the client output buffer. It has no response of its own, does not commit the group and cannot recover an aborted pipeline.
+Limiting pending commands within a transaction does not limit its duration or release its locks.
+
+### Backpressure in an event loop
+
+**While client output is pending, service both reads and writes.** Waiting only for writable space can deadlock if PostgreSQL is waiting for you to read its responses.
+
+| Situation | Action |
+|---|---|
+| Submission limit reached | Stop submitting and continue processing responses as capacity permits. |
+| Consumer full, output pending | Stop submitting. Keep [driving socket I/O](Event-Loop.md#driving-a-query) in both directions. |
+| Consumer full, output flushed | [Pause input](Event-Loop.md#consumer-backpressure) until the consumer has room. |
+| Consumer ready again | Try the next expected response from buffered input before waiting for socket readiness. |
+| Turn budget exhausted | [Post a continuation](Event-Loop.md#buffered-data-and-fairness) for a later turn. |
+| Failure requires recovery | Stop normal submission and follow the [recovery procedure](#recovering-from-failures). |
+
+Reading to make progress on writes can accumulate data in libpq even when the application queue is bounded.
+Allow for that buffering when choosing submission limits.
+
+### Tuning the limits
+
+Vary **commands per group** and **groups outstanding** separately under a representative workload.
+Measure throughput, time to the first result, end-to-end latency, peak memory and consumer queue occupancy. Check how much work remains to drain after a failure.
+
+Larger implicit groups can lengthen transactions. More groups in flight can let more work commit before you observe an error.
+Either change can increase buffering and leave more commands waiting behind an expensive query.
+Increase a limit only while throughput improves enough to justify the extra memory, latency and recovery work.
 
 ## Recovering from failures
 

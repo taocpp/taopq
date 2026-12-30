@@ -225,6 +225,8 @@ PostgreSQL executes the commands in order on one connection. If a command fails,
 
 Decide [which changes must commit together](Pipeline.md#transactions-and-synchronization) before tuning how often you call `sync()`. Outside an explicit transaction, changing that frequency can change transaction boundaries as well as performance.
 
+Tune [commands per group and groups outstanding](Pipeline.md#tuning-the-limits) separately. You can overlap more groups without changing which commands commit together.
+
 Compare ordinary and pipelined execution with representative data and network conditions. Measure total time, throughput, peak memory and how soon individual results become available.
 If one SQL statement can process the whole set, include it in the comparison. For inserts, consider a [multi-row `INSERT`](Statement.md#inserting-several-rows) or [COPY](#bulk-transfer).
 See [Choosing pipeline mode](Pipeline.md#choosing-pipeline-mode) for alternatives and trade-offs.

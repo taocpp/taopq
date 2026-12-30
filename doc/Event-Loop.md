@@ -368,7 +368,7 @@ During graceful cancellation, resume reading and [drain unwanted chunks](Transac
 | Operation | How to keep making progress |
 |---|---|
 | Query with pending output | Keep watching for both reading and writing until [flushing completes](#driving-a-query). |
-| [Pipeline](Pipeline.md#pipeline-mode) | Limit commands in flight and keep processing responses while sending. |
+| [Pipeline](Pipeline.md#backpressure-in-an-event-loop) | [Limit outstanding work](Pipeline.md#bounding-outstanding-work) and service both reads and writes while output is pending. |
 | [COPY reader](Nonblocking-COPY.md#reading-in-batches) | Pause between reads and resume from buffered data. |
 | [COPY writer](Nonblocking-COPY.md#writing-without-waiting) | Pause the producer until `writer.poll()` returns true. libpq may still buffer data. |
 | [Ordinary query attempt](#running-one-statement) | Limit concurrent queries and result sizes. Each attempt delivers a complete result. |
