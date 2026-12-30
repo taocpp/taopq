@@ -30,7 +30,7 @@ The [notices test](../test/integration/notices.cpp) checks receiver restoration 
 
 The [caller keeps objects alive during calls](../doc/Callbacks.md#lifetime-during-calls), so a member function can borrow `this` across callbacks.
 The connection borrows a pointer to the current transaction, pipeline or COPY guard. Each child retains its parent until it restores the previous owner.
-For transaction-level operations, `check_current_transaction()` checks this ordering before calling `check_protocol_access()`.
+For operations on a transaction or pipeline, `check_query_access()` checks this ordering before calling `check_protocol_access()`.
 For a new root handle, `check_root()` checks protocol access first. Both ordering checks use `current_owner_description()` only for an ownership conflict.
 This distinction matters during a nonblocking savepoint start. The parent reports the current savepoint, while a new root reports the operation in progress.
 `check_protocol_access()` rejects competing operations during a callback or an exclusive nonblocking operation. The operation itself uses the internal I/O functions to make progress.

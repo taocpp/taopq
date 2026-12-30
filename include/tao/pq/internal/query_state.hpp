@@ -103,7 +103,7 @@ namespace tao::pq
          void operator=( query_state&& ) = delete;
 
          [[nodiscard]] auto retain_transaction() const -> std::shared_ptr< pq::transaction >;
-         void check_current_transaction() const;
+         void check_query_access() const;
          [[nodiscard]] auto operation_deadline() const -> internal::deadline;
          [[nodiscard]] auto get_execute_result( internal::deadline end ) -> result;
 
@@ -122,7 +122,6 @@ namespace tao::pq
             }
          }
 
-         void check_order() const;
          void check_pending_result( bool allow_sync ) const;
 
          // Consume a saved or initial result. Only an incomplete nonblocking read returns an empty owner.
@@ -227,7 +226,7 @@ namespace tao::pq
          void send( S&& statement, As&&... as )
          {
             const internal::checked_statement checked( statement );
-            check_current_transaction();
+            check_query_access();
             send_impl( nullptr, checked.get(), std::forward< As >( as )... );
          }
 

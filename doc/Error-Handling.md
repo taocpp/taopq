@@ -432,7 +432,8 @@ For [specialized operations](#specialized-operations), finish the protocol steps
 | Allocation failed (`std::bad_alloc`) while constructing a result | Depends | Check for closure and unfinished work. Verify the outcome of a write before retrying. |
 | Native chunk mode selection failed during `stream_start()` | No | The statement was submitted. Check the outcome before retrying. |
 | Pending `query_attempt` or `query_stream` destroyed or overwritten | No | Obtain a new connection. |
-| [Direct transaction](Transaction.md#direct-transactions) abandoned with unread results outside pipeline mode | No | Check whether the command took effect. |
+| [Direct transaction](Transaction.md#direct-transactions) abandoned with unread results | No | Check whether the command took effect. |
+| Last owner of a [pipeline](Pipeline.md#abandonment-and-reuse) released with unread responses or an unsynchronized group | No | Check [which groups may have committed](Pipeline.md#what-confirms-a-commit) before retrying. |
 | Final [synchronous polling timeout](Timeouts.md#client-side-waits) or [incomplete synchronous response](Connection.md#interrupted-synchronous-operations) | No | Obtain a new connection and check the write outcome. |
 | [Transport failure](#transport-failures), explicit closure or unexpected COPY during nonblocking query retrieval | No | Release the closed connection and obtain another one. |
 | Transaction rollback or savepoint release failed after dispatch | No | Release the [finished handle](Transaction.md#rollback-outcomes) and obtain a new connection. |

@@ -57,7 +57,7 @@ namespace tao::pq
 
    auto transaction::pipeline() -> std::shared_ptr< pq::pipeline >
    {
-      check_current_transaction();
+      check_query_access();
       return std::make_shared< pq::pipeline >( pq::pipeline::private_key(), shared_from_this() );
    }
 
@@ -88,9 +88,8 @@ namespace tao::pq
 
    pipeline::~pipeline()
    {
-      const internal::nonblocking_guard cleanup( m_connection );
       try {
-         finish_impl();
+         finish();
       }
       catch( ... ) {
          // Never send a sync implicitly. Queued work may have side effects.
@@ -102,7 +101,7 @@ namespace tao::pq
 
    void pipeline::check_active() const
    {
-      check_current_transaction();
+      check_query_access();
       if( !m_connection->is_open() ) {
          throw pq::connection_error( "pipeline operation on a closed connection" );
       }
@@ -163,29 +162,25 @@ namespace tao::pq
 
    void pipeline::finish()
    {
-      const internal::nonblocking_guard cleanup( m_connection );
-      finish_impl();
-   }
-
-   void pipeline::finish_impl()
-   {
-      if( m_previous ) {
-         check_active();
-         if( m_needs_sync ) {
-            throw std::logic_error( "cannot exit pipeline mode before synchronization" );
-         }
-         if( !m_groups.empty() ) {
-            throw std::logic_error( "cannot exit pipeline mode with pending results" );
-         }
-         auto& c = *m_connection;
-         const auto result = internal::connection_log( c ).call( &events::exit_pipeline_mode, c, [ & ] { return PQexitPipelineMode( c.m_pgconn.get() ); } );
-         if( result == 0 ) {
-            throw pq::connection_error( internal::libpq_error_message( "PQexitPipelineMode()", c.error_message_raw() ) );
-         }
-         c.m_current_query = m_previous.get();
-         m_previous.reset();
-         m_connection.reset();
+      if( !m_previous ) {
+         return;
       }
+      const internal::nonblocking_guard cleanup( m_connection );
+      check_active();
+      if( m_needs_sync ) {
+         throw std::logic_error( "cannot exit pipeline mode before synchronization" );
+      }
+      if( !m_groups.empty() ) {
+         throw std::logic_error( "cannot exit pipeline mode with pending results" );
+      }
+      auto& c = *m_connection;
+      const auto result = internal::connection_log( c ).call( &events::exit_pipeline_mode, c, [ & ] { return PQexitPipelineMode( c.m_pgconn.get() ); } );
+      if( result == 0 ) {
+         throw pq::connection_error( internal::libpq_error_message( "PQexitPipelineMode()", c.error_message_raw() ) );
+      }
+      c.m_current_query = m_previous.get();
+      m_previous.reset();
+      m_connection.reset();
    }
 
 }  // namespace tao::pq

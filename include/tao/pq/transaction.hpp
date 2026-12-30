@@ -159,7 +159,7 @@ namespace tao::pq
       [[nodiscard]] auto execute_start( S&& statement, As&&... as ) -> query_attempt
       {
          const internal::checked_statement checked( statement );
-         check_current_transaction();
+         check_query_access();
          // Allocate before submission so a pending response always has an owner.
          query_attempt attempt( shared_from_this() );
          send_impl( nullptr, checked.get(), std::forward< As >( as )... );

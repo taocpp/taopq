@@ -151,12 +151,18 @@ Continue polling through the terminal response before starting rollback. Destroy
 ## Driving a query
 
 Use `send()` when you need to choose a streaming mode, queue pipeline commands or control I/O yourself.
+Keep the same handle for submission and retrieval across callbacks. For an explicit transaction, [poll its start attempt](Transaction.md#nonblocking-control) first and retain the transaction until commit or rollback.
 
-1. For autocommit, call `auto tr = connection->direct();` and keep `tr` alive until the response is complete. For an explicit transaction, [poll its start attempt](Transaction.md#nonblocking-control) first.
-2. Check the submission deadline and call `tr->send(...)` once. Advance immediately, before waiting for a socket event.
-3. Call [`connection->try_flush()`](#manual-socket-operations). A return value of `false` means output remains buffered. Try [`tr->try_get_result()`](Transaction.md#nonblocking-result-retrieval) even if no socket event has fired.
+| Query | Handle | Submit | Read |
+|---|---|---|---|
+| One statement | `tr` from `connection->direct()` for autocommit or the current transaction | `tr->send(...)` | `tr->try_get_result()` |
+| [Pipeline](Pipeline.md#pipeline-ownership) | `pl` from `connection->pipeline()` or `tr->pipeline()` | `pl->send(...)` | `pl->try_get_result()` |
+
+1. Check the submission deadline before each `send()`. In a pipeline, call `pl->sync()` at each [group boundary](Pipeline.md#transactions-and-synchronization). For intermediate results within a group, use [`pl->send_flush_request()`](Pipeline.md#pipeline-flush-requests).
+2. If you want to stream the next query, [select its streaming mode](Transaction.md#streaming-query-results) before reading input. Call [`connection->try_flush()`](#manual-socket-operations) without waiting for a socket event. A return value of `false` means output remains buffered.
+3. If you expect a response, call [`try_get_result()`](Transaction.md#nonblocking-result-retrieval) on the same handle you used for `send()`, even if no socket event has fired.
 4. While driving the query, watch for reading whenever more input is needed. While output remains, watch for both reading and writing. When readable, call `consume_input()` before advancing again. When writable, advance again to retry the flush.
-5. Process each result. Stop when you have consumed the full response or all [expected pipeline commands and markers](Pipeline.md#nonblocking-retrieval). If you expect more results, try the buffered input again before waiting.
+5. Process each result. If you expect more results, try the buffered input again before waiting. For a pipeline, consume all [expected commands and markers](Pipeline.md#nonblocking-retrieval) and call `pl->finish()` before using the parent transaction again.
 
 For an ordinary single-result query, call `advance()` with `readable = false` initially and on write-only events.
 On read readiness, hangup or socket error, pass `readable = true` so `consume_input()` can read any remaining data or report a failure.

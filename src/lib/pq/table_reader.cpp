@@ -48,7 +48,7 @@ namespace tao::pq
       if( !m_transaction ) {
          return;
       }
-      m_transaction->check_current_transaction();
+      m_transaction->check_query_access();
       const auto guard = std::move( m_transaction );
       clear_buffer();
       drain_impl( *guard->m_connection );
@@ -58,7 +58,7 @@ namespace tao::pq
    {
       const internal::recursion_guard operation( m_busy, "recursive COPY reader operation" );
       if( m_transaction ) {
-         m_transaction->check_current_transaction();
+         m_transaction->check_query_access();
       }
       if( const auto guard = std::move( m_transaction ) ) {
          clear_buffer();
@@ -128,7 +128,7 @@ namespace tao::pq
          clear_buffer();
          return {};
       }
-      m_transaction->check_current_transaction();
+      m_transaction->check_query_access();
       invalidate_row();
       const auto& c = m_transaction->m_connection;
       const auto end = c->operation_deadline();

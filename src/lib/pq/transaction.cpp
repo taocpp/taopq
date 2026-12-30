@@ -165,7 +165,7 @@ namespace tao::pq
 
    auto transaction::make_child( std::string& statement ) -> std::shared_ptr< transaction >
    {
-      check_current_transaction();
+      check_query_access();
       auto parent = shared_from_this();
       if( m_kind == kind::direct ) {
          check_start( *m_connection, transaction_status::idle );
@@ -186,7 +186,7 @@ namespace tao::pq
       if( !parent ) {
          throw std::invalid_argument( "missing transaction" );
       }
-      parent->check_current_transaction();
+      parent->check_query_access();
       const auto& c = parent->m_connection;
       if( !c->is_open() ) {
          throw pq::connection_error( "connection closed before starting COPY" );
@@ -403,7 +403,7 @@ namespace tao::pq
    void transaction::send_control( const char* statement, const internal::deadline end, const bool commit )
    {
       try {
-         check_current_transaction();
+         check_query_access();
          send_impl( &end, { statement } );
       }
       catch( const timeout_reached& ) {
@@ -472,7 +472,7 @@ namespace tao::pq
 
    void transaction::check_finish() const
    {
-      check_current_transaction();
+      check_query_access();
       if( m_kind == kind::copy_guard ) {
          throw std::logic_error( "cannot finish a COPY guard" );
       }

@@ -48,7 +48,6 @@ namespace tao::pq
       void command_sent() noexcept;
       void command_completed() noexcept;
       void check_active() const;
-      void finish_impl();
 
       // pass-key idiom
       class private_key final

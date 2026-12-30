@@ -51,7 +51,7 @@ namespace tao::pq::internal
       return m_transaction->shared_from_this();
    }
 
-   void query_state::check_order() const
+   void query_state::check_query_access() const
    {
       if( !m_connection ) {
          throw std::logic_error( m_transaction ? "transaction is already finished" : "pipeline is already finished" );
@@ -59,11 +59,6 @@ namespace tao::pq::internal
       if( this != m_connection->m_current_query ) {
          throw std::logic_error( std::format( "finish the current {} before using its parent transaction", m_connection->current_owner_description() ) );
       }
-   }
-
-   void query_state::check_current_transaction() const
-   {
-      check_order();
       m_connection->check_protocol_access();
    }
 
@@ -101,7 +96,7 @@ namespace tao::pq::internal
 
    void query_state::set_single_row_mode()
    {
-      check_current_transaction();
+      check_query_access();
       check_pending_result( false );
       const auto set_mode = [ & ] { return PQsetSingleRowMode( m_connection->underlying_raw_ptr() ); };
       const auto result = connection_log( *m_connection ).call( &log::connection_t::set_single_row_mode, *m_connection, set_mode );
@@ -121,7 +116,7 @@ namespace tao::pq::internal
 
    void query_state::set_chunk_mode( const stream_options options )
    {
-      check_current_transaction();
+      check_query_access();
       const auto rows = checked_rows_per_chunk( options );
       check_pending_result( false );
       set_chunk_mode_impl( rows );
@@ -139,7 +134,7 @@ namespace tao::pq::internal
 
    auto query_state::get_result() -> result
    {
-      check_current_transaction();
+      check_query_access();
       check_pending_result( true );
       const auto end = m_connection->operation_deadline();
       m_connection->check_deadline( end );
@@ -148,7 +143,7 @@ namespace tao::pq::internal
 
    auto query_state::try_get_result() -> std::optional< result >
    {
-      check_current_transaction();
+      check_query_access();
       const recursion_guard guard( m_connection->m_nonblocking_read, "recursive nonblocking read" );
       check_pending_result( true );
       if( auto result = read_query_result( std::move( m_connection->m_partial_result ), nullptr ) ) {
@@ -165,7 +160,7 @@ namespace tao::pq::internal
 
    auto query_state::operation_deadline() const -> deadline
    {
-      check_current_transaction();
+      check_query_access();
       return m_connection->operation_deadline();
    }
 

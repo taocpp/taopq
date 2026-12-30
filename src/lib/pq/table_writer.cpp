@@ -36,7 +36,7 @@ namespace tao::pq
    {
       const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
       if( m_transaction ) {
-         m_transaction->check_current_transaction();
+         m_transaction->check_query_access();
          abort_copy( m_transaction->m_connection->operation_deadline() );
       }
    }
@@ -87,7 +87,7 @@ namespace tao::pq
       if( !m_transaction ) {
          throw std::logic_error( "COPY writer already finished" );
       }
-      m_transaction->check_current_transaction();
+      m_transaction->check_query_access();
    }
 
    auto table_writer::insert_deadline( const std::optional< std::size_t > columns ) const -> internal::deadline

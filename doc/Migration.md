@@ -124,10 +124,13 @@ If you have a current transaction or savepoint `tr`, open the pipeline on it. Ot
 |---|---|
 | `c->enter_pipeline_mode()` | `const auto pl = tr->pipeline();` or `const auto pl = c->pipeline();` |
 | `tr->send(...)`, `tr->get_result()` | `pl->send(...)`, `pl->get_result()` |
+| `tr->set_single_row_mode()` | `pl->set_single_row_mode()` |
+| `tr->set_chunk_mode( rows )` | `pl->set_chunk_mode( { .rows_per_chunk = rows } )` |
 | `c->pipeline_sync()` | `pl->sync()` |
 | `tr->consume_pipeline_sync()` | `pl->consume_sync()` |
 | `c->exit_pipeline_mode()` | `pl->finish()` |
 
+[Select the streaming mode](Pipeline.md#selecting-streaming-modes) separately for each query you want to stream.
 Pass `pl` to callbacks that continue the batch. Opening another pipeline throws while the first is active.
 Releasing the last owner with unread responses or an unsynchronized group [closes the connection](Pipeline.md#abandonment-and-reuse).
 If you opened the pipeline on an explicit transaction, retain `tr` and use it to commit or roll back after `pl->finish()`.

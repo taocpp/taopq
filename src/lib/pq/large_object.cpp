@@ -98,7 +98,7 @@ namespace tao::pq
       if( !tr ) {
          throw std::invalid_argument( "missing transaction" );
       }
-      tr->check_current_transaction();
+      tr->check_query_access();
       if( tr->m_kind == transaction::kind::direct ) {
          throw std::logic_error( "large objects require a database transaction" );
       }
