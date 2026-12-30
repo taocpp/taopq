@@ -55,7 +55,7 @@ namespace tao::pq
       }
       const auto status = PQcancelPoll( m_cancel.get() );
       if( ( status == PGRES_POLLING_READING ) || ( status == PGRES_POLLING_WRITING ) ) {
-         m_write = status == PGRES_POLLING_WRITING;
+         m_write = ( status == PGRES_POLLING_WRITING );
          return false;
       }
       // Consume the attempt even on failure, keeping the handle alive for PQcancelErrorMessage().

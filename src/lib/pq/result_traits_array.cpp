@@ -44,7 +44,7 @@ namespace tao::pq::internal
 
    auto parse_array_element( const char*& value, const char delimiter ) -> array_element
    {
-      const bool quoted = *value == '"';
+      const bool quoted = ( *value == '"' );
       if( quoted ) {
          ++value;
       }

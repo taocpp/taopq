@@ -185,7 +185,7 @@ namespace
    {
       auto c = pool.connection();
       const auto pid = c->backend_pid();
-      const bool write = failure == fault::flush;
+      const bool write = ( failure == fault::flush );
       std::string events;
       const auto logger = std::make_shared< tao::pq::log >();
       auto& io = write ? logger->connection.flush : logger->connection.consume_input;

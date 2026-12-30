@@ -80,7 +80,7 @@ namespace
 
    void check_wait( const scenario test )
    {
-      const bool timeout = test == scenario::timeout;
+      const bool timeout = ( test == scenario::timeout );
       int sockets[ 2 ];
       TEST_ASSERT( socketpair( AF_UNIX, SOCK_STREAM, 0, sockets ) == 0 );
       const auto [ socket, peer ] = sockets;

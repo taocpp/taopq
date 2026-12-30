@@ -198,6 +198,9 @@ In C++ code, including tests, examples and documentation, use parentheses
 to show how conditions are grouped.
 
 - Parenthesize comparisons used as operands of `&&` or `||`.
+- Parenthesize a comparison when it is the entire right-hand side of
+  `=` in an assignment or variable initialization. Leave direct and list
+  initialization alone.
 - Parenthesize binary arithmetic, shift and bitwise expressions used as
   operands of comparisons. Keep ordinary precedence within the calculation.
 - Parenthesize groups joined by `&&` when they are operands of `||`.
@@ -210,6 +213,9 @@ to show how conditions are grouped.
 - If grouping still leaves a condition hard to read, name its parts.
 
 ```cpp
+const bool timeout = ( test == scenario::timeout );
+ready = ( status != pending );
+
 if( ( ( a + b ) < limit ) && ready ) {
    // ...
 }

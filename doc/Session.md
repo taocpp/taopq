@@ -80,8 +80,7 @@ You can inspect a connection while a result is pending. The usual requirement fo
 ```c++
 const auto pid = connection->backend_pid();
 const auto database = connection->database();
-const bool supports_merge =
-   connection->server_version() >= 150000;
+const bool supports_merge = ( connection->server_version() >= 150000 );
 
 const auto zone = connection->parameter_status( "TimeZone" );
 if( zone ) {

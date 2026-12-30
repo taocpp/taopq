@@ -99,7 +99,7 @@ namespace tao::pq::internal
       if( result == 0 ) {
          throw pq::error( "unable to switch to single row mode" );
       }
-      m_connection->m_streaming_mode = m_connection->pipeline_status() == pq::pipeline_status::off;
+      m_connection->m_streaming_mode = ( m_connection->pipeline_status() == pq::pipeline_status::off );
    }
 
    void query_state::set_chunk_mode( const int rows )
@@ -114,7 +114,7 @@ namespace tao::pq::internal
       if( result == 0 ) {
          throw pq::error( "unable to switch to chunk mode" );
       }
-      m_connection->m_streaming_mode = m_connection->pipeline_status() == pq::pipeline_status::off;
+      m_connection->m_streaming_mode = ( m_connection->pipeline_status() == pq::pipeline_status::off );
    }
 
    auto query_state::get_result() -> result

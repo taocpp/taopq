@@ -58,8 +58,8 @@ namespace tao::pq::test
    consteval auto check_result() -> bool
    {
       constexpr bool text = ( Kind == conversion::direct ) || ( Kind == conversion::nullable_direct );
-      constexpr bool copy = Kind != conversion::query_only;
-      constexpr bool owns = Storage == lifetime::self_contained;
+      constexpr bool copy = ( Kind != conversion::query_only );
+      constexpr bool owns = ( Storage == lifetime::self_contained );
       static_assert( result_type< T > );
       static_assert( result_type_direct< T > == text );
       static_assert( result_type_composite< T > == !text );

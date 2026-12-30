@@ -79,7 +79,7 @@ namespace tao::pq
    {
       const auto result = m_transaction->m_connection->start_copy( result_status::copy_in, end );
       m_columns = PQnfields( result.get() );
-      m_binary = PQbinaryTuples( result.get() ) != 0;
+      m_binary = ( PQbinaryTuples( result.get() ) != 0 );
    }
 
    void table_writer::check_active() const

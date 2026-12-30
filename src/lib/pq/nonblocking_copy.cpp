@@ -191,7 +191,7 @@ namespace tao::pq
                throw pq::error( m_reader ? "COPY reader requires COPY TO STDOUT" : "COPY writer requires COPY FROM STDIN" );
             }
             row.m_columns = PQnfields( result.get() );
-            row.m_binary = PQbinaryTuples( result.get() ) != 0;
+            row.m_binary = ( PQbinaryTuples( result.get() ) != 0 );
             if( m_reader && !row.m_binary ) {
                row.m_fields = std::make_unique_for_overwrite< const char*[] >( row.m_columns );
             }
@@ -206,7 +206,7 @@ namespace tao::pq
                return std::nullopt;
             }
             const auto result = std::move( m_result );
-            const bool aborting = m_phase == phase::aborting;
+            const bool aborting = ( m_phase == phase::aborting );
             // The response is complete. Release before throwing so abandon() skips invalidation.
             release();
             if( aborting ) {

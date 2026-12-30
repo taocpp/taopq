@@ -719,7 +719,7 @@ namespace
          if( nonblocking && ( test == scenario::automatic_abort ) ) {
             continue;
          }
-         const bool dispatch = test == scenario::cancellation;
+         const bool dispatch = ( test == scenario::cancellation );
          bool observed = false;
          const auto tr = c.transaction();
          auto handle = c.make_cancel_handle();

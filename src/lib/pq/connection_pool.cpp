@@ -293,7 +293,7 @@ namespace tao::pq
       }
       internal::log_dispatch( log_handler(), &log::connection_pool ).invoke( &log::connection_pool_t::release, *this, *up );
       prepare_for_idle( *up );
-      const bool needs_reset = m_options.reset == session_reset::discard_all;
+      const bool needs_reset = ( m_options.reset == session_reset::discard_all );
       if( validation_error( *up, needs_reset ).empty() ) {
          // A fresh control block keeps weak pointers from a previous checkout expired.
          // Keep ownership if allocating the list node or control block fails.

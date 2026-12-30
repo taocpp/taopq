@@ -286,7 +286,7 @@ namespace tao::pq
 
       // PQnotifies can parse buffered input. Drain notifications while the current
       // result is ready, before PQgetResult can advance to the next pipeline command.
-      const bool pipelined = pipeline_status() != pq::pipeline_status::off;
+      const bool pipelined = ( pipeline_status() != pq::pipeline_status::off );
       if( pipelined ) {
          dispatch_notifications_impl( notification_delivery::automatic );
       }
