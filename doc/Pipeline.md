@@ -568,11 +568,13 @@ For [nonblocking retrieval](#nonblocking-retrieval), use [`try_get_result()`](Tr
 [[nodiscard]] auto pipeline() -> std::shared_ptr< pq::pipeline >;
 ```
 
-Use `connection->pipeline()` when no transaction owns the connection. It creates a [direct transaction](Transaction.md#direct-transactions) for the pipeline.
-If you already have a current transaction or savepoint, use [`tr->pipeline()`](Transaction.md#opening-a-pipeline).
+| Open with | When to use it | Where to resume after `finish()` |
+|---|---|---|
+| `connection->pipeline()` | No handle owns command access. | On the connection |
+| [`tr->pipeline()`](Transaction.md#opening-a-pipeline) | A direct transaction, database transaction or savepoint is current. | On `tr` |
 
-The pipeline keeps its parent alive and takes exclusive command access until it finishes.
-Opening another pipeline or using the parent to send commands or read results throws `std::logic_error`.
+The pipeline keeps the connection and any parent transaction alive and has exclusive command access until it finishes.
+Opening another pipeline, submitting statements through the connection or using the parent transaction to send commands or read results throws `std::logic_error`.
 You can still drive [socket I/O](Event-Loop.md#driving-a-query) through the connection.
 This also applies while [recovering from a failed command](#recovering-from-failures).
 
@@ -581,7 +583,7 @@ To continue in another callback, keep the pipeline with your [record of outstand
 [Releasing the last owner](#abandonment-and-reuse) with unfinished work closes the connection.
 
 Opening a pipeline with [pending results or retained streaming mode](#opening-a-pipeline-after-streaming) throws `std::logic_error`.
-A closed connection or failed libpq call during entry raises `tao::pq::connection_error`. Failed entry leaves the previous owner in place.
+A closed connection or failed libpq call during entry raises `tao::pq::connection_error`. Failed entry leaves command ownership unchanged.
 
 ## Consuming synchronization markers
 
@@ -612,7 +614,7 @@ An unexpected result status raises `tao::pq::error`. Both `sync()` and `consume_
 void finish();
 ```
 
-Call `finish()` to exit pipeline mode and restore the parent transaction. Once it succeeds, further calls to `finish()` have no effect.
+Call `finish()` to exit pipeline mode and release command access. Once it succeeds, further calls to `finish()` have no effect.
 If results or markers are pending or the last group still needs a sync, `finish()` throws `std::logic_error` and leaves the pipeline active.
 [Drain the pipeline](#draining-a-pipeline) before retrying. A closed connection or failed libpq call during exit raises `tao::pq::connection_error`.
 

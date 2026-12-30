@@ -30,6 +30,7 @@ namespace
       log->connection.timeout = fail;
 
       const auto tr = c.direct();
+      expect( [ & ] { return c.pipeline(); } );
       tr->send( "SELECT 42" );
       c.set_log_handler( log );
       c.set_deadline( std::chrono::steady_clock::now() );
@@ -455,11 +456,22 @@ namespace
       expect( [ & ] { pl->sync(); } );
       expect( [ & ] { pl->consume_sync(); } );
       next->consume_sync();
+      expect( [ & ] { return c.direct(); } );
+      next->finish();
+      next->finish();
+      TEST_ASSERT( !next->connection() );
+      TEST_ASSERT( c.execute( "SELECT 42" ).as< int >() == 42 );
    }
 
    void check_pool_reuse( const std::string& connection_string )
    {
       const auto pool = tao::pq::connection_pool::create( connection_string );
+      {
+         const auto pl = pool->connection()->pipeline();
+         TEST_ASSERT( pool->borrowed() == 1 );
+         pl->finish();
+         TEST_ASSERT( ( pool->borrowed() == 0 ) && ( pool->size() == 1 ) );
+      }
       {
          const auto c = pool->connection();
          const auto pl = c->pipeline();

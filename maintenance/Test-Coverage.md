@@ -124,7 +124,7 @@ must leave the command successful and report the failure through
 | [Explicit transaction failure, savepoint recovery and flush without commit](Testing.md#pipeline-recovery) | [`pipeline_mode`](../test/integration/pipeline_mode.cpp) |
 | Partial submission and conversion failures with pending responses | [`pipeline_mode`](../test/integration/pipeline_mode.cpp) |
 | Late streaming error, skipped command and successful next group | [`pipeline_mode`](../test/integration/pipeline_mode.cpp), [`nonblocking`](../test/integration/nonblocking.cpp) |
-| Marker allocation and result ownership after a separator | [`pool_allocation`](../test/integration/pool_allocation.cpp) |
+| Pipeline creation with and without a parent, marker allocation and result ownership after a separator | [`pool_allocation`](../test/integration/pool_allocation.cpp) |
 | Descriptor reuse, hangup and deadline expiry without a server | [`multiplexed_poll`](../test/unit/multiplexed_poll.cpp) (unit) |
 | Concurrent queries, cancellation and COPY backpressure | [`multiplexed_queries`](../test/integration/multiplexed_queries.cpp), [`multiplexed`](../example/multiplexed/main.cpp) (example) |
 
@@ -133,7 +133,9 @@ advisory lock held by another session. This separates the result from its
 terminator without sleeps. Parsing the terminator with `is_busy()` or
 rejecting a competing command must preserve the saved result.
 
-**Pipeline accounting.** A drained row or chunk stream still blocks pipeline
+**Pipeline accounting.** Opening a pipeline on a connection must fit the
+allocation budget measured when opening one on an existing transaction.
+A drained row or chunk stream still blocks pipeline
 entry until a regular query clears the mode. Failed marker allocation must
 send no sync. Failed result allocation after the separator must leave the
 next command and Sync readable.

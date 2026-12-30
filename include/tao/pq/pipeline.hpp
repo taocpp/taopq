@@ -34,6 +34,7 @@ namespace tao::pq
       std::size_t m_pending = 0;          // Unread commands in the open group.
       std::list< std::size_t > m_groups;  // Unread commands before each queued Sync.
 
+      friend class connection;
       friend class transaction;
       friend class internal::query_state;
 
@@ -53,11 +54,12 @@ namespace tao::pq
       class private_key final
       {
          private_key() = default;
+         friend class connection;
          friend class transaction;
       };
 
    public:
-      pipeline( const private_key /*unused*/, std::shared_ptr< transaction > parent );
+      pipeline( const private_key /*unused*/, const std::shared_ptr< pq::connection >& conn, std::shared_ptr< transaction > parent );
       ~pipeline();
 
       pipeline( const pipeline& ) = delete;

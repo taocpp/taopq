@@ -356,7 +356,7 @@ Keep the parent handle if you plan to continue through it. The table assumes suc
 | Operation | What it holds | When access returns |
 |---|---|---|
 | [Child transaction](#child-transactions) | Parent transaction | After child commit or rollback |
-| [Pipeline](Pipeline.md#pipeline-ownership) | Parent and command access | After `finish()` or successful exit during destruction |
+| [Pipeline](Pipeline.md#pipeline-ownership) | Connection, any parent transaction and command access | After `finish()` or successful exit during destruction |
 | [Synchronous COPY](Bulk-Transfer.md#transfer-lifecycle) | Transaction guard | After transfer completion or cleanup |
 | [Nonblocking COPY](Nonblocking-COPY.md#copy-ownership-and-recovery) | Transaction guard and exclusive protocol access | After transfer completion |
 | [`execute_start()`](Event-Loop.md#running-one-statement) | Transaction and exclusive protocol access | When the query attempt finishes |
@@ -421,7 +421,7 @@ auto query = connection->transaction()->execute_start( "SELECT 42" );
 In the second case, even successful query completion closes the connection because the unfinished transaction would require rollback.
 The same last-owner rule applies during nonblocking stream, transaction, prepared statement and COPY cleanup, including during exception unwinding.
 Even a successful [`pipeline->finish()`](Pipeline.md#finishing-a-pipeline) can release the last owner of an open database transaction and close the connection.
-A pipeline created with `connection->pipeline()` has a direct parent that needs no rollback.
+A pipeline created with `connection->pipeline()` has no parent transaction to roll back.
 
 ## Using savepoints
 

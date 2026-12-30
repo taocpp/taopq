@@ -458,7 +458,17 @@ namespace
 
    void check_pipeline_allocation( tao::pq::connection& c )
    {
+      // Opening on the connection needs no extra allocation for a transaction.
+      const auto direct = c.direct();
+      allocations_before_failure = 100;
+      const auto nested = direct->pipeline();
+      const auto budget = 100 - std::exchange( allocations_before_failure, -1 );
+      nested->finish();
+      direct->commit();
+
+      allocations_before_failure = budget;
       const auto pl = c.pipeline();
+      allocations_before_failure = -1;
       pl->send( "SELECT 1" );
       pl->sync();
       pl->send( "SELECT 2" );

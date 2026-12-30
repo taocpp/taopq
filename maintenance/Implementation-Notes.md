@@ -47,7 +47,7 @@ On rejection, use the same snapshot's `description()` to report the state. Keep 
 | Start COPY | In a valid database transaction or idle with a direct handle, outside pipeline mode. A direct handle can also use a manual `BEGIN`. |
 | Manage prepared statements | Outside pipeline mode with no pending response. PostgreSQL handles commands in an aborted transaction. |
 | Submit an asynchronous query | No pending response outside pipeline mode. Pipelines allow additional submissions. |
-| Enter a new pipeline | Current transaction with no pending response or retained streaming mode. |
+| Enter a new pipeline | No current owner or entry through the current transaction. No pending response or retained streaming mode. |
 | Reuse a pooled connection | Effectively idle with pipeline mode off. A retained streaming mode is allowed only while a reset is pending. The pool applies its [other reuse checks](../doc/Connection-Pool.md#reuse-checks) separately. |
 
 ### Exclusive nonblocking operations
@@ -111,6 +111,9 @@ The constructor consumes a nonempty native owner. The last shared owner calls `P
 The [result test](../test/integration/result.cpp) uses libpq events to check native identity and destruction on success and SQL failure.
 
 ### Pipeline accounting
+
+`connection::pipeline()` creates a root handle directly, avoiding a separate transaction allocation. Only `transaction::pipeline()` supplies a parent.
+An active pipeline can therefore have an empty `m_previous`. Use `m_connection` to distinguish an active pipeline from a finished one.
 
 A transaction tracks one pending response after `send()`. A [pipeline](../src/lib/pq/pipeline.cpp) owns its queue because only that handle can submit commands and consume responses until it finishes.
 The pipeline counts unread commands in the open group and in each group closed by a queued Sync.

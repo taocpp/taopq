@@ -52,17 +52,18 @@ namespace tao::pq
 
    auto connection::pipeline() -> std::shared_ptr< pq::pipeline >
    {
-      return direct()->pipeline();
+      pq::transaction::check_root( *this );
+      return std::make_shared< pq::pipeline >( pq::pipeline::private_key(), shared_from_this(), nullptr );
    }
 
    auto transaction::pipeline() -> std::shared_ptr< pq::pipeline >
    {
       check_query_access();
-      return std::make_shared< pq::pipeline >( pq::pipeline::private_key(), shared_from_this() );
+      return std::make_shared< pq::pipeline >( pq::pipeline::private_key(), m_connection, shared_from_this() );
    }
 
-   pipeline::pipeline( const pipeline::private_key /*unused*/, std::shared_ptr< transaction > parent )
-      : internal::query_state( parent->m_connection, *this ),
+   pipeline::pipeline( const pipeline::private_key /*unused*/, const std::shared_ptr< pq::connection >& conn, std::shared_ptr< transaction > parent )
+      : internal::query_state( conn, *this ),
         m_previous( std::move( parent ) )
    {
       auto& c = *m_connection;
@@ -162,7 +163,7 @@ namespace tao::pq
 
    void pipeline::finish()
    {
-      if( !m_previous ) {
+      if( !m_connection ) {
          return;
       }
       const internal::nonblocking_guard cleanup( m_connection );
