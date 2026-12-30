@@ -24,7 +24,7 @@
 
 | Task | Source | Manual |
 |---|---|---|
-| Run a transaction under one deadline. Start with `query()` | [event_loop](../example/event_loop/main.cpp) | [Event loop](../doc/Event-Loop.md#driving-a-query) |
+| Run a transaction under one deadline. Start with `run_query()` | [event_loop](../example/event_loop/main.cpp) | [Query attempts](../doc/Event-Loop.md#running-one-statement) |
 | Transfer 100,000 rows. See `write_rows()` and `read_rows()` | [nonblocking_copy](../example/nonblocking_copy/main.cpp) | [COPY](../doc/Nonblocking-COPY.md) |
 | Stream a query and read COPY rows concurrently. Start with `run()` | [multiplexed](../example/multiplexed/main.cpp) | [Concurrency](../doc/Event-Loop.md#multiple-concurrent-operations) |
 

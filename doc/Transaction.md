@@ -931,24 +931,31 @@ Follow the [common polling protocol](Event-Loop.md#polling-an-attempt). Use `int
 Use [level-triggered readiness or recheck current readiness](Event-Loop.md#readiness-and-event-triggering) when rearming.
 Unlike connection establishment and cancellation, a transaction attempt can need both directions at once.
 
-```c++
-check_deadline( deadline );
-const auto tr = complete(
-   c->transaction_start( tao::pq::access_mode::read_only ),
-   deadline );
+The [event-loop example](../example/event_loop/main.cpp) uses the [same wait helper](../example/attempt.hpp) for transaction startup and [query execution](Event-Loop.md#running-one-statement).
+Its [transaction helpers](../example/event_loop/transaction.hpp) preserve the commit outcome and handle rollback on failure.
 
-try {
-   // Use send() and try_get_result() here.
-   commit( *tr, deadline );
-}
-catch( ... ) {
-   rollback_after_error( *tr, deadline );
-   throw;
+<!-- source: example/event_loop/main.cpp -->
+```c++
+auto run_query( tao::pq::connection& c, const pg_usec_time_t deadline ) -> int
+{
+   check_deadline( deadline );
+   const auto tr = complete( c.transaction_start(), deadline );
+
+   try {
+      check_deadline( deadline );
+      auto query = tr->execute_start( "SELECT $1::integer + $2", 19, 23 );
+      const auto answer = complete( query, deadline ).as< int >();
+      commit( *tr, deadline );
+      return answer;
+   }
+   catch( ... ) {
+      rollback_after_error( *tr, deadline );
+      throw;
+   }
 }
 ```
 
-The [complete example](../example/event_loop/main.cpp) uses the [shared wait helper](../example/attempt.hpp) and [transaction helpers](../example/event_loop/transaction.hpp) to handle failures and deadlines.
-The attempt sends the command as soon as possible. It flushes output, consumes input and processes buffered results internally.
+A transaction attempt sends the command as soon as possible. It flushes output, consumes input and processes buffered results internally.
 It never waits for socket readiness, uses the connection timeout or invokes the polling callback. Logging, notice and notification callbacks still run synchronously.
 The event loop owns the deadline. Remove registrations before releasing the attempt or closing the connection.
 

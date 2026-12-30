@@ -15,36 +15,15 @@
 
 namespace
 {
-   auto query( tao::pq::transaction& tr, const pg_usec_time_t deadline ) -> int
-   {
-      auto& c = *tr.connection();
-      check_deadline( deadline );
-      tr.send( "SELECT $1::integer + $2", 19, 23 );
-
-      while( true ) {
-         check_deadline( deadline );
-         const bool write = !c.try_flush();
-
-         // Check libpq's buffered input before waiting, including on the first turn.
-         if( auto result = tr.try_get_result() ) {
-            return result->as< int >();
-         }
-
-         // Resume on either event. A persistent edge alone can miss unread data.
-         wait_for_socket( { c.socket(), true, write }, deadline );
-
-         // PQsocketPoll does not identify which direction was ready.
-         // consume_input() is safe even if only writing was possible.
-         c.consume_input();
-      }
-   }
-
    auto run_query( tao::pq::connection& c, const pg_usec_time_t deadline ) -> int
    {
       check_deadline( deadline );
       const auto tr = complete( c.transaction_start(), deadline );
+
       try {
-         const auto answer = query( *tr, deadline );
+         check_deadline( deadline );
+         auto query = tr->execute_start( "SELECT $1::integer + $2", 19, 23 );
+         const auto answer = complete( query, deadline ).as< int >();
          commit( *tr, deadline );
          return answer;
       }

@@ -4,7 +4,7 @@
 
 Use `table_reader::start()` and `table_writer::start()` for an [event loop](Event-Loop.md#event-loop).
 They return move-only `nonblocking_table_reader` and `nonblocking_table_writer` handles. Each handle owns its transfer exclusively.
-The [runnable example](../example/nonblocking_copy/main.cpp) creates a temporary table and writes and reads 100,000 rows under one deadline.
+The [runnable example](../example/nonblocking_copy/main.cpp) uses [`execute_start()`](Event-Loop.md#running-one-statement) to create a temporary table, then writes and reads 100,000 rows with COPY under the same deadline.
 
 [Start a transfer](#starting-a-transfer) · [Read rows](#reading-without-waiting) · [Write rows](#writing-without-waiting) · [Recovery](#copy-ownership-and-recovery)
 

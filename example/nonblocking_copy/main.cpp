@@ -20,24 +20,6 @@ namespace
 {
    constexpr int row_count = 100'000;
 
-   void create_table( tao::pq::transaction& tr, const pg_usec_time_t deadline )
-   {
-      check_deadline( deadline );
-      tr.send( "CREATE TEMP TABLE samples (id integer, label text)" );
-
-      auto& c = *tr.connection();
-      while( true ) {
-         check_deadline( deadline );
-         const bool write = !c.try_flush();
-         if( tr.try_get_result() ) {
-            return;
-         }
-
-         wait_for_socket( { c.socket(), true, write }, deadline );
-         c.consume_input();
-      }
-   }
-
    auto write_rows( const std::shared_ptr< tao::pq::transaction >& tr, const pg_usec_time_t deadline ) -> std::size_t
    {
       check_deadline( deadline );
@@ -99,9 +81,9 @@ auto main() -> int
       check_deadline( deadline );
       const auto connection = complete( tao::pq::connection::connect_start( info ), deadline );
 
-      check_deadline( deadline );
       const auto tr = connection->direct();
-      create_table( *tr, deadline );
+      check_deadline( deadline );
+      complete( tr->execute_start( "CREATE TEMP TABLE samples (id integer, label text)" ), deadline );
 
       const auto written = write_rows( tr, deadline );
       const auto read = read_rows( tr, deadline );
