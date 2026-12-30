@@ -150,7 +150,7 @@ namespace
          TEST_ASSERT( count == 2 );
          TEST_ASSERT( ( types[ 0 ] == 0 ) && ( types[ 1 ] == 0 ) );
          TEST_ASSERT( values[ 0 ] && values[ 1 ] );
-         const auto expected = queries == 2 ? payload : std::string_view{};
+         const auto expected = ( queries == 2 ) ? payload : std::string_view{};
          if constexpr( TAOPQ_USE_EXPLICIT_TEXT_LENGTHS ) {
             TEST_ASSERT( ( formats[ 0 ] == 0x10000 ) && ( formats[ 1 ] == 0x10000 ) );
             TEST_ASSERT( lengths[ 0 ] == static_cast< int >( channel.size() ) );

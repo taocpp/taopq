@@ -17,7 +17,7 @@ auto main( int argc, char* argv[] ) -> int
 
    QObject::connect( &query, &Query::finished, &app, []( const int answer ) {
       std::cout << answer << '\n';
-      QCoreApplication::exit( answer == 42 ? EXIT_SUCCESS : EXIT_FAILURE );
+      QCoreApplication::exit( ( answer == 42 ) ? EXIT_SUCCESS : EXIT_FAILURE );
    } );
    QObject::connect( &query, &Query::failed, &app, []( const QString& message ) {
       std::cerr << message.toStdString() << '\n';

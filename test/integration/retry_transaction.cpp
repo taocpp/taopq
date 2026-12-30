@@ -109,7 +109,7 @@ namespace
               check_count( "attempts", attempts, attempt );
               check_count( "retries", retries, attempt );
               TEST_ASSERT( c.is_idle() );
-              TEST_ASSERT( e.sqlstate == ( attempt == 1 ? "40001" : "40P01" ) );
+              TEST_ASSERT( e.sqlstate == ( ( attempt == 1 ) ? "40001" : "40P01" ) );
            } } );
       check_count( "work counter", *value, 3 );
       check_count( "attempts", attempts, 3 );
@@ -477,7 +477,7 @@ namespace
       TEST_ASSERT( c.is_idle() && ( c.deadline() == original ) );
 
       for( const auto requested : { original - 30min, time_point::max() } ) {
-         const auto limit = requested < original ? requested : original;
+         const auto limit = ( requested < original ) ? requested : original;
          int calls = 0;
          transaction_retry_options options{
             .on_retry = [ & ]( auto, const auto& ) {

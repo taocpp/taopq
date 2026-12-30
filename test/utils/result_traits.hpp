@@ -121,7 +121,7 @@ namespace tao::pq::test
    consteval auto check_with_optional() -> bool
    {
       using wrapped = std::optional< T >;
-      constexpr auto kind = Kind == conversion::direct ? conversion::nullable_direct : Kind;
+      constexpr auto kind = ( Kind == conversion::direct ) ? conversion::nullable_direct : Kind;
       static_assert( check_result< T, Kind, Storage, Columns >() );
       static_assert( check_result< wrapped, kind, Storage, Columns >() );
       static_assert( check_vector< T >() );

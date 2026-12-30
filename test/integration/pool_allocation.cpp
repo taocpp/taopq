@@ -577,7 +577,7 @@ extern "C" auto wrap_new( const std::size_t size ) -> void*
 auto operator new( const std::size_t size ) -> void*
 {
    check_allocation();
-   if( auto* p = std::malloc( size == 0 ? 1 : size ) ) {
+   if( auto* p = std::malloc( ( size == 0 ) ? 1 : size ) ) {
       return p;
    }
    throw std::bad_alloc();

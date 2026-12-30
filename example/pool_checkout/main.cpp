@@ -33,7 +33,7 @@ auto main() -> int
 
       const auto restored = pool->execute( "SHOW TimeZone" ).as< std::string >();
       std::cout << "After commit: " << restored << '\n';
-      return restored == original ? EXIT_SUCCESS : EXIT_FAILURE;
+      return ( restored == original ) ? EXIT_SUCCESS : EXIT_FAILURE;
    }
    catch( const std::exception& e ) {
       std::cerr << e.what() << '\n';

@@ -140,7 +140,7 @@ namespace tao::pq
       }
       const auto state = c.current_command_state();
       if( !state.allows( expected ) ) {
-         const auto operation = expected == transaction_status::idle ? "start a transaction" : "create a savepoint";
+         const auto operation = ( expected == transaction_status::idle ) ? "start a transaction" : "create a savepoint";
          throw std::logic_error( std::format( "cannot {} because {}", operation, state.description() ) );
       }
    }

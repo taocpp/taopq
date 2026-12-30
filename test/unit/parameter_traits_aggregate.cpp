@@ -144,7 +144,7 @@ struct tao::pq::parameter_traits< example::bit >
    template< std::size_t I >
    [[nodiscard]] auto value() const noexcept -> const char*
    {
-      return bit == example::bit::on ? "TRUE" : "FALSE";
+      return ( bit == example::bit::on ) ? "TRUE" : "FALSE";
    }
 };
 

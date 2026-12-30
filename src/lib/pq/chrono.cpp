@@ -143,13 +143,13 @@ namespace tao::pq::internal
             throw std::invalid_argument( "invalid or out-of-range date" );
          }
          const int y = static_cast< int >( date.year() );
-         return std::format( "{:04}-{:02}-{:02}", y <= 0 ? 1 - y : y, static_cast< unsigned >( date.month() ), static_cast< unsigned >( date.day() ) );
+         return std::format( "{:04}-{:02}-{:02}", ( y <= 0 ) ? 1 - y : y, static_cast< unsigned >( date.month() ), static_cast< unsigned >( date.day() ) );
       }
    }  // namespace
 
    auto format_date( const std::chrono::year_month_day date ) -> std::string
    {
-      return date_text( date ) + ( date.year() <= std::chrono::year( 0 ) ? " BC" : "" );
+      return date_text( date ) + ( ( date.year() <= std::chrono::year( 0 ) ) ? " BC" : "" );
    }
 
    auto parse_date( std::string_view text ) -> std::chrono::year_month_day
@@ -189,7 +189,7 @@ namespace tao::pq::internal
          throw std::invalid_argument( "timestamp outside supported calendar range" );
       }
       const year_month_day date( day_point );
-      return date_text( date ) + ' ' + format_time( since_epoch - day_point.time_since_epoch() ) + ( utc ? "+00" : "" ) + ( date.year() <= std::chrono::year( 0 ) ? " BC" : "" );
+      return date_text( date ) + ' ' + format_time( since_epoch - day_point.time_since_epoch() ) + ( utc ? "+00" : "" ) + ( ( date.year() <= std::chrono::year( 0 ) ) ? " BC" : "" );
    }
 
    auto parse_timestamp( std::string_view text, const bool utc ) -> std::chrono::microseconds
@@ -217,7 +217,7 @@ namespace tao::pq::internal
       if( !std::in_range< std::int32_t >( count ) ) {
          throw std::invalid_argument( "interval outside PostgreSQL calendar range" );
       }
-      return std::format( "{} {}", count, unit == interval_unit::months ? "months" : "days" );
+      return std::format( "{} {}", count, ( unit == interval_unit::months ) ? "months" : "days" );
    }
 
    namespace

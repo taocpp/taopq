@@ -636,19 +636,19 @@ namespace
          };
          log->connection.poll.result = [ & ]( const auto&, int, const auto status ) {
             TEST_ASSERT( log.use_count() == 2 );
-            TEST_ASSERT( status == ( ++results == 1 ? tao::pq::poll::status::again : tao::pq::poll::status::timeout ) );
+            TEST_ASSERT( status == ( ( ++results == 1 ) ? tao::pq::poll::status::again : tao::pq::poll::status::timeout ) );
          };
          conn->set_log_handler( log );
          conn->set_poll_callback( [ & ]( int, bool, int ms ) {
             if( timeout ) {
                TEST_ASSERT( ms >= 0 );
-               TEST_ASSERT( budget <= 10 ? ms == 0 : ms <= ( budget - 10 ) );
+               TEST_ASSERT( ( budget <= 10 ) ? ms == 0 : ms <= ( budget - 10 ) );
             }
             else {
                TEST_ASSERT( ( budget == -1 ) && ( ms == -1 ) );
             }
             budget = ms;
-            return ++attempts == 1 ? tao::pq::poll::status::again : tao::pq::poll::status::timeout;
+            return ( ++attempts == 1 ) ? tao::pq::poll::status::again : tao::pq::poll::status::timeout;
          } );
          try {
             conn->execute( "SELECT 1" );

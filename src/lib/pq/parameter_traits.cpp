@@ -71,7 +71,7 @@ namespace tao::pq::internal
       };
 
       if( !std::isfinite( value ) ) {
-         return store( std::isnan( value ) ? "NAN" : ( value < 0 ? "-INF" : "INF" ) );
+         return store( std::isnan( value ) ? "NAN" : ( ( value < 0 ) ? "-INF" : "INF" ) );
       }
 
       constexpr auto precision = std::numeric_limits< T >::max_digits10;

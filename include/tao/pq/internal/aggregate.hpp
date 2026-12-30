@@ -190,7 +190,7 @@ namespace tao::pq::internal
       }
       else if constexpr( direct_aggregate_args< T, n > ) {
          // The same count works without brace elision. Avoid scanning every reference.
-         return n <= 99 ? n : 0;
+         return ( n <= 99 ) ? n : 0;
       }
       else {
          return count_aggregate_members< T, n >();

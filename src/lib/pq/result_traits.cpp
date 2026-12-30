@@ -79,7 +79,7 @@ namespace tao::pq::internal
             --limit;
          }
       }
-      return std::format( "cannot convert {}{} to {}: {}", diagnostic_text( input.substr( 0, limit ) ), input.size() > limit ? "..." : "", target, reason );
+      return std::format( "cannot convert {}{} to {}: {}", diagnostic_text( input.substr( 0, limit ) ), ( input.size() > limit ) ? "..." : "", target, reason );
    }
 
    auto number_message( const std::string_view target, const std::string_view input, const std::errc error ) -> std::string
@@ -87,7 +87,7 @@ namespace tao::pq::internal
       if( error == std::errc::result_out_of_range ) {
          return value_message( target, "number out of range", input );
       }
-      return value_message( target, error == std::errc() ? "trailing characters" : "invalid number", input );
+      return value_message( target, ( error == std::errc() ) ? "trailing characters" : "invalid number", input );
    }
 
 }  // namespace tao::pq::internal

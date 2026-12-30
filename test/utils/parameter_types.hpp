@@ -291,13 +291,13 @@ struct tao::pq::parameter_traits< example::mixed > final
    template< std::size_t I >
    auto value() const noexcept( I == 0 ) -> const char*
    {
-      return I == 0 ? input.bytes.data() : "\0\0\0\x2a";
+      return ( I == 0 ) ? input.bytes.data() : "\0\0\0\x2a";
    }
 
    template< std::size_t I >
    static constexpr auto length() noexcept( I == 1 ) -> int
    {
-      return I == 0 ? 3 : 4;
+      return ( I == 0 ) ? 3 : 4;
    }
 
    template< std::size_t I >

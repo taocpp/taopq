@@ -183,7 +183,7 @@ namespace
             TEST_FAILED;
          }
          catch( const sql_error& e ) {
-            TEST_ASSERT( typeid( e ) == ( state == "40001" ? typeid( serialization_failure ) : typeid( sql_error ) ) );
+            TEST_ASSERT( typeid( e ) == ( ( state == "40001" ) ? typeid( serialization_failure ) : typeid( sql_error ) ) );
             TEST_ASSERT( e.sqlstate == state );
             TEST_ASSERT( e.diagnostics.detail == state );
          }
@@ -253,7 +253,7 @@ namespace
          std::rethrow_exception( failure );
       }
       catch( const std::runtime_error& e ) {
-         TEST_ASSERT( std::string( e.what() ).contains( fault == cleanup_fault::extra_result ? "unexpected result status" : "connection not idle" ) );
+         TEST_ASSERT( std::string( e.what() ).contains( ( fault == cleanup_fault::extra_result ) ? "unexpected result status" : "connection not idle" ) );
       }
       TEST_ASSERT( !conn->is_open() );
       TEST_ASSERT( !tr->connection() );

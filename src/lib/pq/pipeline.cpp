@@ -25,9 +25,9 @@ namespace tao::pq
    auto connection::pipeline_state::next() const noexcept -> next_result
    {
       if( m_groups.empty() ) {
-         return m_pending != 0 ? next_result::command : next_result::none;
+         return ( m_pending != 0 ) ? next_result::command : next_result::none;
       }
-      return m_groups.front() != 0 ? next_result::command : next_result::sync_boundary;
+      return ( m_groups.front() != 0 ) ? next_result::command : next_result::sync_boundary;
    }
 
    void connection::pipeline_state::command_sent() noexcept

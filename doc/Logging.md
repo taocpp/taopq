@@ -292,7 +292,7 @@ log->connection.send_query.before = [](
          std::clog << "NULL\n";
       }
       else {
-         std::clog << ( formats[ i ] == 1
+         std::clog << ( ( formats[ i ] == 1 )
                            ? "binary\n"
                            : "text\n" );
       }

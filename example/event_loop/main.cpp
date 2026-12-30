@@ -67,7 +67,7 @@ auto main() -> int
 
       const auto answer = run_query( *connection, deadline );
       std::cout << answer << '\n';
-      return answer == 42 ? EXIT_SUCCESS : EXIT_FAILURE;
+      return ( answer == 42 ) ? EXIT_SUCCESS : EXIT_FAILURE;
    }
    catch( const tao::pq::transaction_outcome_unknown& e ) {
       std::cerr << e.what() << "\nCheck whether the transaction committed before retrying.\n";

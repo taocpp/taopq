@@ -456,8 +456,8 @@ namespace
          TEST_ASSERT( row[ 1 ].template as< example::field_value >().value == 42 );
          TEST_ASSERT( std::get< 0 >( row[ 1 ].template as< std::tuple< example::field_value > >() ).value == 42 );
          TEST_ASSERT( row[ 1 ].template as< example::wrapped_field< example::field_value > >().value == 42 );
-         TEST_ASSERT( data->second == ( first == 2 ? std::nullopt : std::optional( 7 ) ) );
-         TEST_ASSERT( sum->value == ( first == 2 ? 42 : 49 ) );
+         TEST_ASSERT( data->second == ( ( first == 2 ) ? std::nullopt : std::optional( 7 ) ) );
+         TEST_ASSERT( sum->value == ( ( first == 2 ) ? 42 : 49 ) );
          TEST_ASSERT( row.template get< example::row_sum >( 1 ).value == sum->value );
          const auto [ entry, tail ] = row.template tuple< example::entry< example::row_sum >, int >();
          TEST_ASSERT( ( entry.id == first ) && ( entry.name.value == sum->value ) && ( tail == last ) );

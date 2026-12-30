@@ -513,10 +513,10 @@ namespace tao::pq
             reset->query.reset();
             m_owner->log_discard( *reset->candidate );
             reset->candidate->invalidate();
-            event = reason == termination::failed ? &events::reset_failed : &events::reset_abandoned;
+            event = ( reason == termination::failed ) ? &events::reset_failed : &events::reset_abandoned;
          }
          else if( std::holds_alternative< creating >( m_progress ) ) {
-            event = reason == termination::failed ? &events::create_failed : &events::create_abandoned;
+            event = ( reason == termination::failed ) ? &events::create_failed : &events::create_abandoned;
          }
          else {
             return;

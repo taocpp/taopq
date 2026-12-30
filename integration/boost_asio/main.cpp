@@ -61,7 +61,7 @@ auto main() -> int
 
       const auto answer = result.get();
       std::cout << answer << '\n';
-      return answer == 42 ? EXIT_SUCCESS : EXIT_FAILURE;
+      return ( answer == 42 ) ? EXIT_SUCCESS : EXIT_FAILURE;
    }
    catch( const std::exception& e ) {
       std::cerr << e.what() << '\n';

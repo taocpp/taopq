@@ -340,7 +340,7 @@ namespace
       };
       c.set_log_handler( logger );
       c.set_poll_callback( [ poll = c.poll_callback() ]( int fd, bool write, int timeout ) {
-         return inject == fault::separator ? poll::status::readable : poll( fd, write, timeout );
+         return ( inject == fault::separator ) ? poll::status::readable : poll( fd, write, timeout );
       } );
       try {
          operation( c );
