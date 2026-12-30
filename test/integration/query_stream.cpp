@@ -9,6 +9,7 @@
 #include "utils/run.hpp"
 
 #include <chrono>
+#include <cstddef>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -31,7 +32,7 @@ namespace
    static_assert( internal::valid_attempt< query_stream > );
    static_assert( !pollable< query_stream > );
 
-   constexpr stream_options options{ .rows_per_chunk = 2 };
+   constexpr stream_options two_rows{ .rows_per_chunk = 2 };
 
    auto next( query_stream& stream ) -> result
    {
@@ -44,18 +45,26 @@ namespace
       }
    }
 
-   void inactive( query_stream& stream )
+   auto next_chunk( query_stream& stream, const std::size_t rows ) -> result
+   {
+      auto chunk = next( stream );
+      TEST_ASSERT( chunk.status() == result_status::tuples_chunk );
+      TEST_ASSERT( chunk.size() == rows );
+      return chunk;
+   }
+
+   void expect_inactive( query_stream& stream )
    {
       expect( [ & ] { return stream.poll_next(); } );
       expect( [ & ] { return stream.interest(); } );
       expect( [ & ] { return stream.make_cancel_handle(); } );
    }
 
-   void finish( query_stream& stream )
+   void expect_end( query_stream& stream )
    {
       const auto r = next( stream );
       TEST_ASSERT( ( r.status() == result_status::tuples_ok ) && r.empty() );
-      inactive( stream );
+      expect_inactive( stream );
    }
 
    void check_submission( connection& c )
@@ -64,22 +73,23 @@ namespace
       for( const int rows : { -1, 0 } ) {
          expect< std::invalid_argument >( [ & ] { return c.stream_start( { .rows_per_chunk = rows }, "INSERT INTO items VALUES (1)" ); } );
       }
-      expect< std::invalid_argument >( [ & ] { return c.stream_start( options, "SELECT $1", std::string( "a\0b", 3 ) ); } );
-      auto empty = c.stream_start( options, "SELECT * FROM items" );
-      finish( empty );
-      auto command = c.stream_start( options, "INSERT INTO items VALUES (42)" );
+      expect< std::invalid_argument >( [ & ] { return c.stream_start( two_rows, "SELECT $1", std::string( "a\0b", 3 ) ); } );
+      auto empty = c.stream_start( two_rows, "SELECT * FROM items" );
+      expect_end( empty );
+      auto command = c.stream_start( two_rows, "INSERT INTO items VALUES (42)" );
       TEST_ASSERT( next( command ).status() == result_status::command_ok );
-      inactive( command );
+      expect_inactive( command );
 
       const auto tr = c.direct();
       expect( [ & ] { c.enter_pipeline_mode(); } );
-      tr->execute( "SELECT 1" );
-      c.enter_pipeline_mode();
-      expect( [ & ] { return tr->stream_start( options, "SELECT 1" ); } );
-      c.exit_pipeline_mode();
-      tr->send( "SELECT 42" );
-      expect( [ & ] { return tr->stream_start( options, "SELECT 1" ); } );
+
+      tr->send( "SELECT id FROM items" );
+      expect( [ & ] { return tr->stream_start( two_rows, "SELECT 1" ); } );
       TEST_ASSERT( tr->get_result().as< int >() == 42 );
+
+      c.enter_pipeline_mode();
+      expect( [ & ] { return tr->stream_start( two_rows, "SELECT 1" ); } );
+      c.exit_pipeline_mode();
    }
 
    void check_chunks( connection& c )
@@ -87,39 +97,36 @@ namespace
       const auto id = c.prepare( "series", "SELECT generate_series(1, $1::integer)" );
       c.set_timeout( std::chrono::milliseconds::zero() );
       c.set_poll_callback( []( int, bool, int ) -> poll::status { TEST_FAILED; } );
-      auto stream = c.stream_start( options, id, parameter( 3 ) );
-      const auto first = next( stream );
-      TEST_ASSERT( ( first.status() == result_status::tuples_chunk ) && ( first.size() == 2 ) );
+      auto stream = c.stream_start( two_rows, id, parameter( 3 ) );
+      const auto first = next_chunk( stream, 2 );
       auto moved = std::move( stream );
-      inactive( stream );
-      const auto last = next( moved );
-      TEST_ASSERT( ( last.status() == result_status::tuples_chunk ) && ( last.as< int >() == 3 ) );
-      finish( moved );
+      expect_inactive( stream );
+      TEST_ASSERT( next_chunk( moved, 1 ).as< int >() == 3 );
+      expect_end( moved );
       TEST_ASSERT( ( first[ 0 ].as< int >() == 1 ) && ( first[ 1 ].as< int >() == 2 ) );
 
       auto single = c.stream_start( { .rows_per_chunk = 1 }, "SELECT generate_series(1, 2)" );
       for( int i = 1; i <= 2; ++i ) {
-         const auto r = next( single );
-         TEST_ASSERT( ( r.status() == result_status::tuples_chunk ) && ( r.as< int >() == i ) );
+         TEST_ASSERT( next_chunk( single, 1 ).as< int >() == i );
       }
-      finish( single );
+      expect_end( single );
       TEST_ASSERT( complete_attempt( c.execute_start( "SELECT 42" ) ).as< int >() == 42 );
    }
 
    void check_recovery( connection& c )
    {
       constexpr auto sql = "SELECT 12 / i FROM generate_series(3, 0, -1) i";
-      const auto fail = []( query_stream stream ) {
-         TEST_ASSERT( next( stream ).size() == 2 );
+      const auto expect_late_error = []( query_stream stream ) {
+         next_chunk( stream, 2 );
          expect< division_by_zero >( [ & ] { return next( stream ); } );
-         inactive( stream );
+         expect_inactive( stream );
       };
-      fail( c.stream_start( options, sql ) );
+      expect_late_error( c.stream_start( two_rows, sql ) );
       TEST_ASSERT( c.is_idle() );
 
       const auto parent = complete_attempt( c.transaction_start() );
       const auto child = complete_attempt( parent->subtransaction_start() );
-      fail( child->stream_start( options, sql ) );
+      expect_late_error( child->stream_start( two_rows, sql ) );
       TEST_ASSERT( c.transaction_status() == transaction_status::error );
       TEST_ASSERT( complete_attempt( child->rollback_start() ) );
       TEST_ASSERT( complete_attempt( parent->execute_start( "SELECT 42" ) ).as< int >() == 42 );
@@ -131,10 +138,13 @@ namespace
       const auto blocker = other.transaction();
       blocker->execute( "SELECT pg_advisory_xact_lock(17424, $1::integer)", c.backend_pid() );
       const auto tr = c.transaction();
-      // Force the server to flush a full chunk before blocking the next row.
-      auto stream = tr->stream_start( options, "SELECT repeat('x', 65536) FROM generate_series(1, 3) "
-                                               "UNION ALL SELECT 'last' FROM pg_advisory_xact_lock(17424, pg_backend_pid())" );
-      TEST_ASSERT( next( stream ).size() == 2 );
+
+      // Three large rows force the server to flush the first two-row chunk.
+      // The third row cannot complete another chunk while the fourth waits
+      // for the advisory lock.
+      auto stream = tr->stream_start( two_rows, "SELECT repeat('x', 65536) FROM generate_series(1, 3) "
+                                                "UNION ALL SELECT 'last' FROM pg_advisory_xact_lock(17424, pg_backend_pid())" );
+      next_chunk( stream, 2 );
       TEST_ASSERT( !stream.poll_next() );
       TEST_ASSERT( stream.interest().read && !stream.interest().write );
       expect( [ & ] { return tr->rollback_start(); } );
@@ -144,7 +154,7 @@ namespace
       expect( [ & ] { c.consume_input(); } );
       TEST_ASSERT( complete_attempt( stream.make_cancel_handle().cancel_start() ) );
       expect< query_canceled >( [ & ] { return next( stream ); } );
-      inactive( stream );
+      expect_inactive( stream );
       TEST_ASSERT( complete_attempt( tr->rollback_start() ) );
       TEST_ASSERT( c.execute( "SELECT 42" ).as< int >() == 42 );
    }
@@ -152,10 +162,10 @@ namespace
    void check_pool( const std::string& info, const session_reset reset )
    {
       const auto pool = connection_pool::create( info, { .max_connections = 1, .reset = reset } );
-      auto stream = pool->connection()->stream_start( options, "SELECT pg_backend_pid()" );
-      const auto chunk = next( stream );
+      auto stream = pool->connection()->stream_start( two_rows, "SELECT pg_backend_pid()" );
+      const auto chunk = next_chunk( stream, 1 );
       TEST_ASSERT( ( pool->borrowed() == 1 ) && pool->empty() );
-      finish( stream );
+      expect_end( stream );
       TEST_ASSERT( pool->borrowed() == 0 );
       if( reset == session_reset::preserve ) {
          TEST_ASSERT( pool->empty() );
@@ -168,12 +178,20 @@ namespace
    void check_abandonment( connection& c, connection& other )
    {
       {
-         auto stream = c.stream_start( options, "SELECT 42" );
-         TEST_ASSERT( next( stream ).as< int >() == 42 );
-         stream = other.stream_start( options, "SELECT 1" );
+         auto stream = c.stream_start( two_rows, "SELECT 42" );
+         TEST_ASSERT( next_chunk( stream, 1 ).as< int >() == 42 );
+         stream = other.stream_start( two_rows, "SELECT 1" );
          TEST_ASSERT( !c.is_open() );
       }
       TEST_ASSERT( !other.is_open() );
+   }
+
+   void check_copy( connection& c )
+   {
+      auto copy = c.stream_start( two_rows, "COPY (SELECT 1) TO STDOUT" );
+      expect< error >( [ & ] { return next( copy ); } );
+      TEST_ASSERT( !c.is_open() );
+      expect_inactive( copy );
    }
 
    void run()
@@ -186,10 +204,7 @@ namespace
       check_pool( info, session_reset::preserve );
       check_pool( info, session_reset::discard_all );
       check_abandonment( *connection::create( info ), *connection::create( info ) );
-      const auto c = connection::create( info );
-      auto copy = c->stream_start( options, "COPY (SELECT 1) TO STDOUT" );
-      expect< error >( [ & ] { return next( copy ); } );
-      TEST_ASSERT( !c->is_open() );
+      check_copy( *connection::create( info ) );
    }
 }  // namespace
 
