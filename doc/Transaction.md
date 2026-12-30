@@ -821,6 +821,7 @@ If you need a replayable transaction, check what each attempt reads, changes and
 | Captures and input | The same callable runs again. Reset mutable state and make consumed input available again. |
 | External effects | Defer actions such as sending email until the helper returns or make them safe to repeat. |
 | Other connections | Rollback cannot undo writes on another connection. |
+| Pooled sessions | [Choose where to retry](Connection-Pool.md#retrying-a-transaction) if the work depends on session state. |
 | PostgreSQL sequences | Allow for gaps. Sequence increments survive rollback. |
 | Results | Prefer [owning values](#callable-and-result-lifetime) that remain valid after the attempt ends. |
 
@@ -890,7 +891,7 @@ Pass `transaction_retry_options` as the second argument or omit it to use all de
 
 `connection::retry_transaction()` keeps the same connection alive throughout the call. The [usual start conditions](#start-failures) apply. It never reconnects.
 [`connection_pool::retry_transaction()`](Connection-Pool.md#retrying-a-transaction) keeps the pool alive, borrows a connection for each attempt and releases its checkout before calling `on_retry`.
-A later attempt can use another session. Avoid relying on temporary tables, session settings or prepared statements unless you arrange for them on every checkout.
+A later attempt can use another session. Check [which prerequisites to establish on each attempt](Connection-Pool.md#session-state-across-attempts).
 
 <a id="one-deadline-across-attempts"></a>
 

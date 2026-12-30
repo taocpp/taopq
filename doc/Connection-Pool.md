@@ -27,6 +27,7 @@ By default, checking out a valid idle connection requires no database round trip
 
 For one independent statement, use [`pool->execute()`](#executing-statements).
 When several operations must share a session, borrow once and keep the connection.
+For [transaction retries](#retrying-a-transaction), decide whether you need that same session across attempts.
 All four methods try to reuse a suitable idle connection first.
 
 | Method | Best for | Can open a session | Socket waits | No capacity |
@@ -79,11 +80,113 @@ Keep [borrowed SQL text](Statement.md#statement-types), [prepared statement iden
 A prepared name resolves on whichever session the pool lends for that call. Use [initialization](#initializing-new-connections) to provide the same definition on every session, or borrow a single connection for both preparation and execution.
 A missing name raises `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`). This `execute()` call never retries on a different session.
 
-### Retrying a transaction
+## Retrying a transaction
 
-For a replayable unit of work, [`pool->retry_transaction(f, options = {})`](Transaction.md#retrying-transactions) borrows a connection for each attempt and releases it before the retry callback.
-With a [retry deadline](Transaction.md#one-deadline-across-attempts), every attempt passes the same time point to [checkout](#checkout-with-a-deadline). Time spent in the retry callback counts even while no connection is borrowed.
-The next attempt can use a different session. The usual [validation rules](#custom-validation) apply. If checkout throws, `retry_transaction()` propagates the exception without retrying.
+Use `pool->retry_transaction(f, options = {})` for [replayable work](Transaction.md#replay-safety) that can run on any suitable session.
+If the work depends on a particular session, [borrow once](#borrowing-connections) and call `conn->retry_transaction()` on that connection.
+
+| Behavior | Retry through the pool | Retry on a borrowed connection |
+|---|---|---|
+| Checkout | Once per attempt | Once before calling the helper |
+| PostgreSQL session | Can change between attempts | Same throughout the call |
+| Reset and initialization | Normal rules on each checkout | Initial checkout only |
+| Pool capacity during backoff | Checkout released for others | Slot stays occupied |
+| [Replacement after closure](#when-can-a-retry-use-another-connection) | Possible after an eligible commit rejection | Never |
+
+Both calls below use the same [`leave_shift` callable](Transaction.md#replay-safety) and serializable isolation. Choose one.
+
+**Allow a different session on each attempt.** This is sufficient for `leave_shift` when every session can access the same `on_call` table.
+
+```c++
+const bool removed = pool->retry_transaction(
+   leave_shift,
+   { .isolation = tao::pq::isolation_level::serializable } );
+```
+
+**Keep one session.** Use this form when you need to set up session state on `conn` before the first attempt.
+
+```c++
+const auto conn = pool->connection();
+
+const bool removed = conn->retry_transaction(
+   leave_shift,
+   { .isolation = tao::pq::isolation_level::serializable } );
+```
+
+### Checkout and backoff
+
+For each attempt, `pool->retry_transaction()` follows these steps.
+
+1. Borrow a connection under the usual [checkout](#choosing-a-checkout-method) and [validation](#custom-validation) rules.
+2. Start a new top-level transaction, run the work and try to commit if it returns normally.
+3. After an [eligible failure](Transaction.md#failure-and-replay-rules), finish cleanup and release the checkout before backoff.
+4. If another attempt is allowed and time remains, call [`on_retry`](Transaction.md#retry-callback) if configured.
+5. Check the deadline again before borrowing for the next attempt.
+
+The next checkout can return the same session, another idle session or a newly opened one. The pool reserves neither a session nor a slot during backoff.
+With a one-connection pool, another borrower can take the only slot during `on_retry`. The next checkout can then throw [`pool_exhausted`](Error-Handling.md#pool-exhaustion) before the work runs again. Checkout never waits for capacity.
+
+With `conn->retry_transaction()`, the caller holds the checkout throughout backoff. In a one-connection pool, a second checkout from `on_retry` would itself throw `pool_exhausted`.
+With either overload, release [copies of the transaction and connection pointers](Transaction.md#callable-and-result-lifetime) acquired inside the work before it ends.
+
+### Session state across attempts
+
+Keeping one session preserves access to objects established before the retry loop. Rollback still undoes transactional changes made during a failed attempt.
+
+| What the work requires | How to provide it |
+|---|---|
+| Isolation or access mode | Specify it in the [retry options](Transaction.md#options-and-ownership) instead of relying on session defaults. |
+| Transaction-local settings | Run `SET LOCAL` inside the callable on every attempt. |
+| Common prepared statements | [Prepare them during initialization](#initializing-new-connections) and keep their definitions intact. |
+| An existing temporary table | Retry on the connection that owns it. |
+| Temporary data created during an attempt | Recreate any data lost to rollback on the next attempt. |
+| Session-specific settings | Borrow once or establish the required settings consistently on every session. |
+| Transaction-level advisory locks | Acquire them again on each attempt. |
+| Session-level advisory locks | Keep the owning connection and release the locks explicitly before returning it. |
+
+[Session reset](#resetting-sessions-on-checkout) controls what borrowers inherit. Only holding the checkout guarantees continuity.
+The pool runs [`initialize`](#initializing-new-connections), if configured, on new sessions and after successful resets, outside the managed transaction. Any work it commits survives a failed attempt.
+
+* With `preserve`, a reused session skips initialization and can carry changes from another borrower.
+* With `discard_all`, the pool clears a previously borrowed session and runs initialization again on checkout, even if the same session returns for the next attempt. The first checkout of a session added by `add_connection()` skips both steps.
+
+### One deadline for checkout and retries
+
+For a replayable callable `work`, pass a single [retry deadline](Transaction.md#retry-deadline) to the pool. Every checkout uses the same absolute time point. Opening, resetting and initializing a session all consume that budget.
+
+```c++
+using namespace std::chrono_literals;
+
+const auto deadline = std::chrono::steady_clock::now() + 5s;
+pool->retry_transaction( work, { .deadline = deadline } );
+```
+
+When borrowing once, pass the same time point to both calls. The [checkout deadline](#checkout-with-a-deadline) covers acquisition and subsequent connection operations. The retry helper also checks its deadline around backoff.
+
+```c++
+using namespace std::chrono_literals;
+
+const auto deadline = std::chrono::steady_clock::now() + 5s;
+const auto conn = pool->connection( deadline );
+
+conn->retry_transaction( work, { .deadline = deadline } );
+```
+
+Time spent in `on_retry` counts in both cases. Checks are cooperative and cannot interrupt application callbacks or blocking libpq calls. The [relative operation timeout](Timeouts.md#connection-pools) still applies independently.
+
+### When can a retry use another connection?
+
+A new checkout is possible only under the [automatic replay rules](Transaction.md#failure-and-replay-rules), within the attempt and deadline limits.
+
+| Failure | Can the pool try another checkout? |
+|---|---|
+| Eligible error during work followed by successful rollback | Yes. The original session may also be reused. |
+| Eligible rejection of `COMMIT` followed by connection closure during cleanup | Yes. PostgreSQL confirmed rejection, so the pool can replace the closed connection. |
+| Rollback failure or connection loss during ordinary work | No. |
+| [Uncertain commit](Error-Handling.md#transaction-outcomes) | No. Reconcile the outcome before replay. |
+| Checkout, initialization or transaction start failure | No, even for a serialization failure or deadlock. |
+
+A failed checkout propagates immediately, even after `on_retry` has run. The connection overload never reconnects.
 
 ## Borrowing Connections
 

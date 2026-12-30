@@ -320,6 +320,7 @@ A later borrower can [inherit a session-level change](Connection-Pool.md#what-la
 Borrow once and use a database transaction for related work. An idle session timeout can close a pooled connection while no borrower is using it.
 
 The relative timeout applies to individual operations. To cover the whole checkout, use [`pool->connection(deadline)`](Connection-Pool.md#checkout-with-a-deadline).
+For transaction retries, [share one deadline across checkout, attempts and backoff](Connection-Pool.md#one-deadline-for-checkout-and-retries).
 
 ---
 
