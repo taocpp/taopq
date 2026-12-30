@@ -3,7 +3,6 @@
 // (See accompanying file LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
 
 #include <array>
-#include <cstddef>
 #include <cstdlib>
 #include <exception>
 #include <iostream>
@@ -24,38 +23,42 @@ namespace
       pl.sync();
    }
 
+   void read_insert( tao::pq::pipeline& pl, const int id )
+   {
+      if( pl.get_result().status() != tao::pq::result_status::command_ok ) {
+         throw std::runtime_error( "Expected a successful insert" );
+      }
+      std::cout << "Executed " << id << '\n';
+   }
+
    void read_group( tao::pq::pipeline& pl, const group& ids )
    {
-      using tao::pq::result_status;
-
-      bool failed = false;
-      for( std::size_t i = 0; i < ids.size(); ++i ) {
-         const int id = ids[ i ];
-         const bool duplicate = ( i > 0 ) && ( id == ids[ i - 1 ] );
-         try {
-            const auto status = pl.get_result().status();
-            if( failed ) {
-               // Skipped commands still have a response before the marker.
-               if( status != result_status::pipeline_aborted ) {
-                  throw std::runtime_error( "Expected a skipped insert" );
-               }
-               std::cout << "Skipped " << id << '\n';
-            }
-            else {
-               if( duplicate || ( status != result_status::command_ok ) ) {
-                  throw std::runtime_error( "Unexpected insert outcome" );
-               }
-               std::cout << "Executed " << id << '\n';
-            }
-         }
-         catch( const tao::pq::unique_violation& e ) {
-            if( !duplicate || failed ) {
-               throw;
-            }
-            std::cout << "Duplicate " << id << " (SQLSTATE " << e.sqlstate << ")\n";
-            failed = true;
-         }
+      for( const int id : ids ) {
+         read_insert( pl, id );
       }
+      pl.consume_sync();
+   }
+
+   void read_failed_group( tao::pq::pipeline& pl, const group& ids )
+   {
+      const auto& [ first, duplicate, skipped ] = ids;
+
+      read_insert( pl, first );
+
+      try {
+         (void)pl.get_result();
+         throw std::runtime_error( "Expected a duplicate key" );
+      }
+      catch( const tao::pq::unique_violation& e ) {
+         std::cout << "Duplicate " << duplicate << " (SQLSTATE " << e.sqlstate << ")\n";
+      }
+
+      // Skipped commands still have a response before the marker.
+      if( pl.get_result().status() != tao::pq::result_status::pipeline_aborted ) {
+         throw std::runtime_error( "Expected a skipped insert" );
+      }
+      std::cout << "Skipped " << skipped << '\n';
+
       pl.consume_sync();
    }
 }  // namespace
@@ -80,7 +83,7 @@ auto main() -> int
       send_group( *pl, third );
 
       // The third group is already queued when we discover the duplicate.
-      read_group( *pl, second );
+      read_failed_group( *pl, second );
       read_group( *pl, third );
       pl->finish();
 

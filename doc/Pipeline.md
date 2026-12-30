@@ -296,7 +296,7 @@ The [pipeline example](../example/pipeline/main.cpp) inserts three groups of IDs
 [Build and run it](../example/README.md#pipeline-recovery) to see which inserts survive a duplicate in the middle group.
 
 `send_group()` sends one parameterized `INSERT` per ID and calls `sync()`.
-`read_group()` reads one response per ID in submission order, then calls `consume_sync()`.
+For a successful group, `read_group()` calls `read_insert()` to check each `command_ok` response in submission order, then calls `consume_sync()`.
 
 <!-- source: example/pipeline/main.cpp -->
 ```c++
@@ -309,7 +309,7 @@ read_group( *pl, first );
 send_group( *pl, third );
 
 // The third group is already queued when we discover the duplicate.
-read_group( *pl, second );
+read_failed_group( *pl, second );
 read_group( *pl, third );
 pl->finish();
 ```
@@ -322,7 +322,8 @@ Consuming the first marker makes room for the third group. The example prints re
 | `second` | `4, 4, 5` | The first insert executes. The duplicate rolls it back and PostgreSQL skips `5`. |
 | `third` | `6, 7, 8` | All three inserts commit in the next implicit transaction. |
 
-`read_group()` catches the expected `unique_violation`, reads the `pipeline_aborted` response for `5` and consumes the marker.
+`read_failed_group()` checks that the first insert of `4` succeeds and catches the expected `unique_violation` on the second.
+It then reads the `pipeline_aborted` response for `5` and consumes the marker.
 The third group is already outstanding, so the example reads it too. After `finish()`, an ordinary `SELECT` on the same connection verifies the committed IDs.
 Unexpected errors end the program without attempting reuse.
 
