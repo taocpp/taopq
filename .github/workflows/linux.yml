@@ -156,6 +156,24 @@ jobs:
         timeout 30s cmake -DEXAMPLE="$PWD/build/qt/qt_example" \
           -P test/run_example.cmake
 
+    - name: Test Boost.Asio socket waits
+      if: matrix.integrations
+      timeout-minutes: 5
+      run: |
+        cmake -S test/framework/boost_asio -B build/framework-boost_asio \
+          -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/taopq"
+        cmake --build build/framework-boost_asio
+        timeout 30s build/framework-boost_asio/boost_asio_wait
+
+    - name: Test libuv socket waits
+      if: matrix.integrations
+      timeout-minutes: 5
+      run: |
+        cmake -S test/framework/libuv -B build/framework-libuv \
+          -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/taopq"
+        cmake --build build/framework-libuv
+        timeout 30s build/framework-libuv/libuv_wait
+
     - name: Test Qt query reuse from completion slots
       if: matrix.integrations
       timeout-minutes: 5

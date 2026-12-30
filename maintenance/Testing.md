@@ -106,6 +106,29 @@ verify, put a focused test in `test/framework/<name>/`. Build the example's
 actual sources with a separate test driver. Keep the example independently
 buildable and run both projects in separate steps of the same CI job.
 
+The [Boost.Asio](../test/framework/boost_asio/wait.cpp) and
+[libuv](../test/framework/libuv/wait.cpp) tests use POSIX socket pairs.
+Run them directly without PostgreSQL. From the checkout root, use the
+installation prefix and dependencies for the
+[framework examples](../doc/Integrations.md#build-and-run).
+
+```sh
+for name in boost_asio libuv; do
+  dir="build/framework-$name"
+  cmake -S "test/framework/$name" -B "$dir" \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$HOME/.local"
+  cmake --build "$dir"
+  "$dir/${name}_wait"
+done
+```
+
+Keep the peer silent to exercise deadline expiry. Request both directions
+when only writing is possible, then leave a byte unread across successive
+read waits to check rearming. Verify the borrowed socket still works after
+cleanup. The Asio test also checks peer hangup. The libuv test requires
+the loop to close cleanly after both readiness and expiry. Bound each CI
+run externally so a lost callback fails the job.
+
 The [Qt reuse test](../test/framework/qt/reuse.cpp) restarts one `Query`
 directly from both completion slots. Queued delivery would hide a reset
 that happens after signal emission. To run it locally, use the same
