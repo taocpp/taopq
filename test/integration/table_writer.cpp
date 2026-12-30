@@ -32,9 +32,9 @@ namespace
    static_assert( can_insert< int, const std::string&, std::optional< double > > );
    static_assert( can_insert< std::tuple< int, std::string > > );
    static_assert( !can_insert<> );
-   static_assert( !can_insert< tao::pq::parameter<> > );
-   static_assert( !can_insert< tao::pq::parameter< 2 >& > );
-   static_assert( !can_insert< int, const tao::pq::parameter< 2 >&, int > );
+   static_assert( !can_insert< tao::pq::parameter > );
+   static_assert( !can_insert< tao::pq::parameter& > );
+   static_assert( !can_insert< int, const tao::pq::parameter&, int > );
 
    template< typename T >
    concept can_insert_raw = requires( tao::pq::table_writer& writer, T&& data ) {

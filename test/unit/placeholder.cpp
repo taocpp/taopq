@@ -27,7 +27,7 @@ namespace
    using namespace tao::pq;
 
    template< typename T >
-   concept single = requires( parameter<>& p, T&& value ) {
+   concept single = requires( parameter& p, T&& value ) {
       { p.bind_placeholder( std::forward< T >( value ) ) } -> std::same_as< std::string >;
    };
 
@@ -37,9 +37,9 @@ namespace
    static_assert( !single< std::pair< int, int > > );
    static_assert( !single< std::tuple< int, int > > );
    static_assert( !single< std::optional< std::pair< int, int > > > );
-   static_assert( !single< parameter< 1 > > );
-   static_assert( noexcept( std::declval< parameter<>& >().bind_placeholders() ) );
-   static_assert( !noexcept( std::declval< parameter<>& >().bind_placeholders( parameter<>{} ) ) );
+   static_assert( !single< parameter > );
+   static_assert( noexcept( std::declval< parameter& >().bind_placeholders() ) );
+   static_assert( !noexcept( std::declval< parameter& >().bind_placeholders( parameter{} ) ) );
 
    template< typename Exception >
    void reject( const auto& operation, const std::string_view detail = {} )
@@ -87,8 +87,8 @@ namespace
 
    void check_bindings()
    {
-      parameter< 10 > p;
-      const parameter<> empty;
+      parameter p;
+      const parameter empty;
       TEST_ASSERT( p.placeholders().empty() );
       TEST_ASSERT( p.bind_placeholders().empty() );
       TEST_ASSERT( p.bind_placeholders( empty ).empty() );
@@ -98,14 +98,11 @@ namespace
       TEST_ASSERT( scalar == "$2" );
       const auto group = p.bind_placeholders( std::pair( 3, 4 ), empty, std::tuple( 5, 6 ), std::optional< int >(), std::optional< int >( 8 ) );
       TEST_ASSERT( group == "$3, $4, $5, $6, $7, $8" );
-      TEST_ASSERT( p.bind_placeholders( parameter<>( 9 ), 10 ) == "$9, $10" );
+      TEST_ASSERT( p.bind_placeholders( parameter( 9 ), 10 ) == "$9, $10" );
       TEST_ASSERT( p.bind_placeholders( empty ).empty() );
       TEST_ASSERT( p.placeholders() == placeholders( 10 ) );
-      reject< std::length_error >( [ & ] { return p.bind_placeholder( 11 ); } );
-      TEST_ASSERT( p.size() == 10 );
       p.reset( 1, 2 );
       TEST_ASSERT( p.bind_placeholders( p, p ) == "$3, $4, $5, $6" );
-      reject< std::length_error >( [ & ] { return p.bind_placeholders( p ); } );
       TEST_ASSERT( p.size() == 6 );
       p.reset();
       TEST_ASSERT( p.bind_placeholder( "new" ) == "$1" );

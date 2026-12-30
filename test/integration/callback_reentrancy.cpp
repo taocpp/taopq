@@ -166,7 +166,7 @@ namespace
          rejected( [ & ] { c.consume_input(); } );
       } };
       TEST_ASSERT( tr->execute( "SELECT $1::int", value ).as< int >() == 42 );
-      const parameter< 1 > params( 1 );
+      const parameter params( 1 );
       tr->send( "SELECT $1::int + $2::int", params, value );
       TEST_ASSERT( tr->get_result().as< int >() == 43 );
       rejected( [ & ] { tr->send( "SELECT $1::int", parameter_callback{ [ & ] { tr->commit(); } } ); } );

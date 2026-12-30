@@ -331,13 +331,13 @@ A one-element tuple forwards `element()` for array serialization. Array elements
 
 Each [`parameter`](../include/tao/pq/parameter.hpp) owns its libpq arrays and shares the captured values with copies and combined lists.
 Binding and submission borrow [input lists](../doc/Statement.md#dynamic-parameters), including during checkout and callbacks.
-Only move construction and move assignment consume a list. Check capacity before moving from a larger list so failure preserves both lists.
+Only move construction and move assignment consume a list.
 
 When submitting multiple lists or mixing lists with ordinary arguments, taoPQ borrows the lists’ encoded values without copying their shared owners.
 The temporary arrays of types, value pointers, lengths and formats share one buffer with the owner pointers for ordinary arguments.
 The [inline storage limit](Test-Coverage.md#allocation-and-binding) counts SQL positions across all arguments, including each column of a composite value. Empty lists contribute no positions.
 
-Check the total width before conversion when it is known. Grow the arrays geometrically for incremental binds.
+Use the same PostgreSQL position limit for list construction and combined submission. Check the total width before conversion when it is known. Grow the arrays geometrically for incremental binds.
 Roll back an in-place append on any failure, including iterator and placeholder exceptions.
 Save the column count and the owner count separately because one binding can supply several columns.
 Build replacements separately for `reset()` and explicit self-binding so every occurrence of the destination supplies the original values.

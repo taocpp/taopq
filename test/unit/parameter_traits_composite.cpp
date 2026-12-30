@@ -58,8 +58,8 @@ namespace
    using tao::pq::parameter_traits;
 
    static_assert( check_argument< std::tuple<>, calls{} >() );
-   static_assert( !tao::pq::parameter_type< std::pair< int, tao::pq::parameter<> > > );
-   static_assert( !tao::pq::parameter_type< std::tuple< tao::pq::parameter<> > > );
+   static_assert( !tao::pq::parameter_type< std::pair< int, tao::pq::parameter > > );
+   static_assert( !tao::pq::parameter_type< std::tuple< tao::pq::parameter > > );
 
    static_assert( check_parameter_adapter< std::pair< converted< std::string >, int > >() );
    static_assert( check_parameter_adapter< std::pair< int, example::record< oid > > >() );

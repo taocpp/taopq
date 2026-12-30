@@ -35,12 +35,12 @@ namespace
    {
       using text = converted< std::string >;
 
-      pq::parameter< 3 > snapshot;
+      pq::parameter snapshot;
       {
          const converted< text > first{ text{ "short" } };
          const record< std::string > second{ "aggregate" };
          const auto last = std::optional{ text{ std::string( 4096, 'z' ) } };
-         pq::parameter< 3 > source( first, second );
+         pq::parameter source( first, second );
          source.bind( last );
          snapshot = source;
       }
@@ -60,8 +60,8 @@ namespace
          TEST_ASSERT( rows[ 0 ].is_null( 2 ) && rows[ 0 ].is_null( 3 ) );
       };
 
-      pq::parameter< 4 > params;
-      pq::parameter< 4 > nested;
+      pq::parameter params;
+      pq::parameter nested;
       {
          input value( std::in_place );
          check( c.execute( sql, value, input{} ) );
@@ -82,14 +82,14 @@ namespace
       check_composite_snapshots( *c );
       const auto sql = "SELECT $1::int + $2::int + $3::int + $4::int";
       TEST_ASSERT( c->execute( sql, sql_only{ 1 }, with_array{ 2 }, with_copy{ 3 }, both{ 4 } ).as< int >() == 10 );
-      const pq::parameter<> params( sql_only{ 1 }, with_array{ 2 }, with_copy{ 3 }, both{ 4 } );
+      const pq::parameter params( sql_only{ 1 }, with_array{ 2 }, with_copy{ 3 }, both{ 4 } );
       TEST_ASSERT( c->execute( sql, params ).as< int >() == 10 );
       TEST_ASSERT( c->execute( "SELECT $1::int + $2::int", incomplete_copy{ 1, { 2 } } ).as< int >() == 3 );
 
       using chained = converted< converted< both > >;
       const chained number{ converted< both >{ both{ 42 } } };
       TEST_ASSERT( c->execute( "SELECT $1::int", number ).as< int >() == 42 );
-      const pq::parameter<> bound( number );
+      const pq::parameter bound( number );
       TEST_ASSERT( c->execute( "SELECT $1::int", bound ).as< int >() == 42 );
 
       using integers = std::vector< std::optional< int > >;

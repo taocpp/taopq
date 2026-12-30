@@ -175,7 +175,7 @@ namespace tao::pq
          }
 
          template< typename... As >
-            requires internal::has_dynamic_parameter< As... >
+            requires( sizeof...( As ) > 1 ) && internal::has_dynamic_parameter< As... >
          void bind_and_send( const internal::statement statement, As&&... as )
          {
             // Check the whole pack before converting or moving any argument.
@@ -205,8 +205,7 @@ namespace tao::pq
             send_arrays( statement, storage );
          }
 
-         template< parameter_type_dynamic A >
-         void bind_and_send( const internal::statement statement, A&& p )
+         void bind_and_send( const internal::statement statement, const parameter& p )
          {
             if( const auto& storage = p.m_storage ) {
                send_arrays( statement, *storage );

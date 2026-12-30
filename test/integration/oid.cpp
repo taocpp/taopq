@@ -67,7 +67,7 @@ namespace
       TEST_ASSERT( r.pair< oid, oid >() == std::pair{ info.id, info.array_id } );
       TEST_ASSERT( r.iter< oid, oid >().front() == std::tuple{ info.id, info.array_id } );
 
-      tao::pq::parameter< 2 > params;
+      tao::pq::parameter params;
       params.bind( unnamed, maximum );
       const auto dynamic = c.execute( "SELECT $1, $2", params );
       TEST_ASSERT( ( dynamic.type( 0 ) == oid::oid ) && ( dynamic.type( 1 ) == oid::oid ) );

@@ -187,7 +187,7 @@ namespace
       const row before( 1, "before", 3, 4, "610062" );
       TEST_ASSERT( c.execute( sql, input ).as< row >() == before );
 
-      const tao::pq::parameter< 5 > snapshot( input );
+      const tao::pq::parameter snapshot( input );
       std::get< 0 >( input ).second = "a\tb\nc\\";
       std::get< 1 >( input ).reset();
       const row after( 1, "a\tb\nc\\", std::nullopt, std::nullopt, "610062" );
@@ -204,7 +204,7 @@ namespace
    void check_binding_access( tao::pq::connection& c )
    {
       using signatures = std::vector< std::string >;
-      tao::pq::parameter<> params;
+      tao::pq::parameter params;
       const auto check = [ & ]( const signatures& expected ) {
          TEST_ASSERT( c.execute( "SELECT ARRAY[" + params.placeholders() + "]::text[]", params ).as< signatures >() == expected );
       };
@@ -237,31 +237,26 @@ namespace
    void check_snapshots( tao::pq::connection& c )
    {
       const auto sql = "SELECT $1::int * 100 + $2::int * 10 + $3::int";
-      tao::pq::parameter< 2 > source( 1 );
-      tao::pq::parameter< 3 > result;
+      tao::pq::parameter source( 1 );
+      tao::pq::parameter result;
       result.bind( source, 2, std::move( source ) );
       TEST_ASSERT( source.size() == 1 );
       source.reset( 3 );
       TEST_ASSERT( c.execute( sql, result ).as< int >() == 121 );
       result.reset( 2, source, source );
       source.reset( 4 );
-      try {
-         source.reset( std::move( result ) );
-         TEST_FAILED;
-      }
-      catch( const std::length_error& ) {
-         TEST_ASSERT( c.execute( sql, result ).as< int >() == 233 );
-      }
       TEST_ASSERT( c.execute( sql, source, 2, std::as_const( source ) ).as< int >() == 424 );
 
-      const tao::pq::parameter<> empty;
+      source.reset( std::move( result ) );
+      TEST_ASSERT( c.execute( sql, source ).as< int >() == 233 );
+      const tao::pq::parameter empty;
       result.bind( empty );
       TEST_ASSERT( result.bind_placeholders( empty, empty ).empty() );
       TEST_ASSERT( c.execute( sql, result ).as< int >() == 233 );
       result.reset( empty );
       TEST_ASSERT( result.empty() );
 
-      tao::pq::parameter< 4 > list( 1 );
+      tao::pq::parameter list( 1 );
       const auto copy = list;
       list.bind( 2, std::as_const( list ), std::move( list ) );
       TEST_ASSERT( c.execute( "SELECT ARRAY[$1, $2, $3, $4]::int[] = ARRAY[1, 2, 1, 1]", list ).as< bool >() );
@@ -304,10 +299,10 @@ namespace
          }
       };
 
-      tao::pq::parameter<> copy;
+      tao::pq::parameter copy;
       {
          const message input;
-         tao::pq::parameter<> params( input );
+         tao::pq::parameter params( input );
          // Check before destroying the resource so a retained vector fails deterministically.
          TEST_ASSERT( input.resource.allocations > 0 );
          TEST_ASSERT( input.resource.deallocations == input.resource.allocations );
@@ -325,7 +320,7 @@ namespace
    {
       char first[] = "a\0b";
       char second[] = "c\0d";
-      tao::pq::parameter<> params;
+      tao::pq::parameter params;
       params.bind( binary_proxy{ first } );
       params.bind_range( std::array{ binary_proxy{ second }, binary_proxy{ nullptr } } );
       TEST_ASSERT( ( first[ 0 ] == 'X' ) && ( second[ 0 ] == 'X' ) );
@@ -369,15 +364,7 @@ namespace
    template< std::size_t... Is >
    void check_wide_binding( tao::pq::connection& c, std::index_sequence< Is... > )
    {
-      tao::pq::parameter< sizeof...( Is ) + 1 > params( -1 );
-      try {
-         // Even the first conversion must wait until the entire pack fits.
-         params.bind( throwing_parameter{}, Is... );
-         TEST_FAILED;
-      }
-      catch( const std::length_error& ) {
-      }
-      TEST_ASSERT( params.size() == 1 );
+      tao::pq::parameter params( -1 );
       const auto sql = "SELECT ARRAY[$1, " + params.bind_placeholders( Is... ) + "]::int[]";
       const std::vector< int > expected{ -1, static_cast< int >( Is )... };
       TEST_ASSERT( c.execute( sql, params ).template as< std::vector< int > >() == expected );
@@ -386,7 +373,7 @@ namespace
    void check_range_binding( tao::pq::connection& c )
    {
       namespace pq = tao::pq;
-      pq::parameter<> params( 10 );
+      pq::parameter params( 10 );
       const auto original = params;
       params.bind_range( std::vector< record >{ { "Alice", 21 }, { "Bob", 32 } } );
       TEST_ASSERT( params.placeholders() == "$1, $2, $3, $4, $5" );
@@ -435,7 +422,7 @@ namespace
    void check_placeholders( tao::pq::connection& c )
    {
       namespace pq = tao::pq;
-      pq::parameter<> params;
+      pq::parameter params;
       const auto name = params.bind_placeholder( std::string( "O'Reilly" ) );
       const auto age = params.bind_placeholder( 42 );
       const auto sql = "SELECT " + name + "::text || ' ' || " + age + "::text || ' ' || " + name;
@@ -465,7 +452,7 @@ namespace
       TEST_ASSERT( params.bind_placeholders( present, absent ) == "$1, $2, $3, $4" );
       TEST_ASSERT( c.execute( "SELECT ARRAY[" + params.placeholders() + "]::int[] = ARRAY[1,2,NULL,NULL]", params ).as< bool >() );
 
-      pq::parameter< 2 > source( 1 );
+      pq::parameter source( 1 );
       params.reset();
       TEST_ASSERT( params.bind_placeholders( source, 2, source ) == "$1, $2, $3" );
       TEST_ASSERT( c.execute( "SELECT ARRAY[" + params.placeholders() + "]::int[] = ARRAY[1,2,1]", params ).as< bool >() );
@@ -487,8 +474,8 @@ namespace
       const auto sql = "SELECT $1::text";
       const auto id = c.prepare( "parameter_snapshot", sql );
       const std::string original( 4096, 'a' );
-      tao::pq::parameter<> params( original );
-      tao::pq::parameter<> saved;
+      tao::pq::parameter params( original );
+      tao::pq::parameter saved;
       const auto log = std::make_shared< tao::pq::log >();
       log->connection.send_query.before = [ & ]( const auto&... ) { saved = params; };
       c.set_log_handler( log );
@@ -514,7 +501,7 @@ namespace
    void check_pool_parameters( const std::string& info )
    {
       namespace pq = tao::pq;
-      pq::parameter< 2 > params( 4 );
+      pq::parameter params( 4 );
       const auto pool = pq::connection_pool::create( info, { .initialize = [ & ]( auto& ) { TEST_ASSERT( params.size() == 1 ); }, .max_connections = 1 } );
       const auto log = std::make_shared< pq::log >();
       log->connection_pool.borrow = [ & ]( const auto&, const auto& ) { TEST_ASSERT( params.size() == 1 ); };
@@ -553,14 +540,14 @@ namespace
       check_pool_parameters( connection_string );
 
       {
-         const auto params = std::make_unique< tao::pq::parameter< PQ_QUERY_PARAM_MAX_LIMIT > >( 41 );
-         TEST_ASSERT( conn->execute( "SELECT $1::int + $2::int", *params, 1 ).as< int >() == 42 );
-         while( params->size() <= ( params->capacity() / 2 ) ) {
-            params->bind( *params );
+         tao::pq::parameter params( 41 );
+         TEST_ASSERT( conn->execute( "SELECT $1::int + $2::int", params, 1 ).as< int >() == 42 );
+         while( params.size() <= ( params.max_size() / 2 ) ) {
+            params.bind( params );
          }
-         tao::pq::internal::expect< std::length_error >( [ & ] { conn->execute( "SELECT 1", *params, *params ); } );
+         tao::pq::internal::expect< std::length_error >( [ & ] { conn->execute( "SELECT 1", params, params ); } );
          // The complete count must be checked before the first conversion.
-         tao::pq::internal::expect< std::length_error >( [ & ] { conn->execute( "SELECT 1", throwing_parameter{}, *params, *params ); } );
+         tao::pq::internal::expect< std::length_error >( [ & ] { conn->execute( "SELECT 1", throwing_parameter{}, params, params ); } );
       }
 
       {
@@ -583,7 +570,7 @@ namespace
          check( sql );
          check( check_lengths );
 
-         tao::pq::parameter< 3 > params( 42 );
+         tao::pq::parameter params( 42 );
          TEST_THROWS( params.bind( 1, custom_binary{} ) );
          TEST_THROWS( params.reset( 2, custom_binary{} ) );
          TEST_ASSERT( params.size() == 1 );
@@ -592,7 +579,7 @@ namespace
       }
 
       {
-         tao::pq::parameter< 5 > params( std::string( "a" ) );
+         tao::pq::parameter params( std::string( "a" ) );
          params.bind( params );
          params.reset( params );
          auto& alias = params;
@@ -637,11 +624,11 @@ namespace
       }
 
       {
-         tao::pq::parameter< 6 > copy;
+         tao::pq::parameter copy;
          {
             record user{ std::string( 4096, 'a' ), 42 };
             auto bytes = tao::pq::to_binary( std::string( "a\0b", 3 ) );
-            tao::pq::parameter< 6 > source;
+            tao::pq::parameter source;
             source.bind( user, bytes, tao::pq::to_binary_view( bytes ) );
             source.bind( std::pair( std::optional< std::string_view >( user.name ), std::optional< std::string >() ) );
             user.name.assign( 4096, 'b' );
@@ -680,7 +667,7 @@ namespace
          TEST_THROWS( tr->execute( checked_text, view ) );
          TEST_THROWS( tr->execute( "SELECT $1::text[]", std::vector< std::string >{ input } ) );
 
-         tao::pq::parameter< 2 > params( "original" );
+         tao::pq::parameter params( "original" );
          TEST_THROWS( params.bind( input ) );
          TEST_THROWS( params.reset( "replacement", view ) );
          TEST_ASSERT( tr->execute( sql, params ).as< std::string >() == "original" );
@@ -738,8 +725,8 @@ namespace
       }
 
       {
-         tao::pq::parameter< 2 > source( 4, 2 );
-         tao::pq::parameter< 4 > combined;
+         tao::pq::parameter source( 4, 2 );
+         tao::pq::parameter combined;
          combined.bind( source, std::as_const( source ) );
          TEST_ASSERT( conn->execute( "SELECT $1::text || $2 || $3 || $4", combined ).as< int >() == 4242 );
          combined.reset();
@@ -747,10 +734,10 @@ namespace
       }
 
       {
-         tao::pq::parameter< 4 > combined;
+         tao::pq::parameter combined;
          {
-            tao::pq::parameter< 8 > source( std::pair( std::string( 4096, 'a' ), 42 ) );
-            const tao::pq::parameter< 2 > copy( source );
+            tao::pq::parameter source( std::pair( std::string( 4096, 'a' ), 42 ) );
+            const tao::pq::parameter copy( source );
             source.reset( 0 );
             combined.bind( copy, tao::pq::parameter( tao::pq::to_binary( std::string( "a\0b", 3 ) ), tao::pq::null ) );
          }
@@ -767,14 +754,11 @@ namespace
       }
 
       {
-         tao::pq::parameter< 8 > source( 4, 2 );
-         tao::pq::parameter< 2 > copy;
+         tao::pq::parameter source( 4, 2 );
+         tao::pq::parameter copy;
          copy = source;
          source.reset();
-         tao::pq::parameter< 4 > larger( std::move( copy ) );
-         tao::pq::parameter< 2 > smaller;
-         smaller = std::move( larger );
-         TEST_ASSERT( conn->execute( "SELECT $1::int * 10 + $2::int", smaller ).as< int >() == 42 );
+         TEST_ASSERT( conn->execute( "SELECT $1::int * 10 + $2::int", copy ).as< int >() == 42 );
       }
 
       conn->execute( "DROP TABLE IF EXISTS tao_parameter_test" );
@@ -795,18 +779,18 @@ namespace
          }
 
          {
-            tao::pq::parameter< 2 > p;
+            tao::pq::parameter p;
             std::string s = "Alice";
             p.bind( s );
             p.bind( std::move( s ) );
             p.reset( std::string( "Jerry" ), 42 + 7 );
             p.bind();
-            const tao::pq::parameter<> p2( p );
+            const tao::pq::parameter p2( p );
             tr->execute( insert_user, p2 );
          }
 
          {
-            tao::pq::parameter< 1 > p;
+            tao::pq::parameter p;
             std::string s = "Alice";
             p.bind( std::move( s ) );
             tr->execute( insert_user, p, 44 );
@@ -820,20 +804,6 @@ namespace
       for( const auto row : users ) {
          std::cout << row[ "name" ].as< std::string >() << " is "
                    << row[ "age" ].as< unsigned >() << " years old.\n";
-      }
-
-      {
-         tao::pq::parameter< 1 > p;
-         p.bind( 1 );
-         TEST_THROWS( p.bind( 2 ) );
-      }
-
-      {
-         tao::pq::parameter< 1 > p;
-         tao::pq::parameter< 1 > p2;
-         p.bind( 1 );
-         p2.bind( 1 );
-         TEST_THROWS( p.bind( p2 ) );
       }
    }
 

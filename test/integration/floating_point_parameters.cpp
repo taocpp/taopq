@@ -37,13 +37,13 @@ namespace
 
       TEST_ASSERT( c.execute( "SELECT $1::float8[]", values ).as< std::vector< double > >() == values );
 
-      const tao::pq::parameter< 2 > params( 1.5F, -2.5L );
+      const tao::pq::parameter params( 1.5F, -2.5L );
       TEST_ASSERT( c.execute( "SELECT $1::real = 1.5 AND $2::numeric = -2.5", params ).as< bool >() );
 
       // Keep PostgreSQL from rounding extended precision to float8.
       const auto precise = std::nextafter( 1.0L, 2.0L );
       TEST_ASSERT( c.execute( "SELECT $1::text", precise ).as< long double >() == precise );
-      const tao::pq::parameter< 3 > dynamic( std::nextafter( 1.0F, 2.0F ), -0.0, precise );
+      const tao::pq::parameter dynamic( std::nextafter( 1.0F, 2.0F ), -0.0, precise );
       const auto result = c.execute( "SELECT $1::text, $2::text, $3::text", dynamic );
       TEST_ASSERT( result[ 0 ][ 0 ].as< float >() == std::nextafter( 1.0F, 2.0F ) );
       const auto zero = result[ 0 ][ 1 ].as< double >();

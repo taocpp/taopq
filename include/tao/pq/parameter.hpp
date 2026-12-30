@@ -27,27 +27,18 @@
 
 namespace tao::pq
 {
-   class transaction;
-
-   template< std::size_t Max = 16 >
    class parameter;
 
    namespace internal
    {
       class query_state;
 
-      template< typename >
-      inline constexpr bool is_parameter = false;
-
-      template< std::size_t Max >
-      inline constexpr bool is_parameter< parameter< Max > > = true;
-
       template< typename A >
       inline constexpr std::size_t fixed_parameter_size = parameter_traits< A >::columns;
 
       // Dynamic lists are checked at binding time.
-      template< std::size_t Max >
-      inline constexpr std::size_t fixed_parameter_size< parameter< Max > > = 0;
+      template<>
+      inline constexpr std::size_t fixed_parameter_size< parameter > = 0;
 
       template< typename... As >
       inline constexpr bool valid_parameter_count = fits_parameter_limit( { fixed_parameter_size< std::decay_t< As > >... } );
@@ -55,7 +46,7 @@ namespace tao::pq
    }  // namespace internal
 
    template< typename T >
-   concept parameter_type_dynamic = internal::is_parameter< std::remove_cvref_t< T > > && !std::is_volatile_v< std::remove_reference_t< T > >;
+   concept parameter_type_dynamic = std::same_as< std::remove_cvref_t< T >, parameter > && !std::is_volatile_v< std::remove_reference_t< T > >;
 
    template< typename T >
    concept parameter_type = parameter_type_direct< T > || parameter_type_dynamic< T >;
@@ -100,7 +91,7 @@ namespace tao::pq
       inline void check_parameter_size( const std::size_t width, const std::size_t remaining )
       {
          if( width > remaining ) {
-            throw std::length_error( std::format( "parameter capacity exceeded (positions required by next binding: {}, remaining: {})", width, remaining ) );
+            throw std::length_error( std::format( "PostgreSQL parameter limit exceeded (positions required by next binding: {}, remaining: {})", width, remaining ) );
          }
       }
 
@@ -144,12 +135,12 @@ namespace tao::pq
             return values.size();
          }
 
-         void reserve( const std::size_t columns, const std::size_t bindings, const std::size_t limit )
+         void reserve( const std::size_t columns, const std::size_t bindings )
          {
             // Reserving exactly one more slot on each bind would defeat geometric growth.
-            const auto grow = [ limit ]( auto& array, const std::size_t count ) {
+            const auto grow = []( auto& array, const std::size_t count ) {
                if( count > array.capacity() ) {
-                  array.reserve( std::clamp( 2 * array.capacity(), count, limit ) );
+                  array.reserve( std::clamp< std::size_t >( 2 * array.capacity(), count, PQ_QUERY_PARAM_MAX_LIMIT ) );
                }
             };
             grow( types, columns );
@@ -157,11 +148,6 @@ namespace tao::pq
             grow( lengths, columns );
             grow( formats, columns );
             grow( owners, bindings );
-         }
-
-         void reserve( const std::size_t columns, const std::size_t limit )
-         {
-            reserve( columns, columns, limit );
          }
 
          void rollback( const std::size_t columns, const std::size_t bindings ) noexcept
@@ -260,16 +246,9 @@ namespace tao::pq
 
    }  // namespace internal
 
-   template< std::size_t Max >
    class parameter
    {
-      static_assert( Max > 0, "parameter<Max> requires a positive capacity" );
-      static_assert( Max <= PQ_QUERY_PARAM_MAX_LIMIT, "parameter<Max> exceeds PostgreSQL's limit of 65535 positions" );
-
    private:
-      template< std::size_t >
-      friend class parameter;
-
       friend class internal::query_state;
 
       using storage = std::unique_ptr< internal::parameter_storage >;
@@ -297,7 +276,7 @@ namespace tao::pq
          if( !m_storage || self ) {
             // Every occurrence of the destination must read the original bindings.
             auto pending = std::make_unique< internal::parameter_storage >();
-            pending->reserve( columns, Max );
+            pending->reserve( columns, columns );
             pending->append( m_storage.get() );
             fill( *pending );
             m_storage = std::move( pending );
@@ -306,7 +285,7 @@ namespace tao::pq
 
          const auto previous = size();
          const auto bindings = m_storage->owners.size();
-         m_storage->reserve( columns, Max );
+         m_storage->reserve( columns, columns );
          try {
             fill( *m_storage );
          }
@@ -324,7 +303,7 @@ namespace tao::pq
          }
          else {
             const auto previous = size();
-            auto remaining = Max - previous;
+            auto remaining = max_size() - previous;
             bool self = false;
             const auto check = [ & ]< typename A >( A& a ) {
                internal::count_parameter( a, remaining );
@@ -333,7 +312,7 @@ namespace tao::pq
                }
             };
             ( check( as ), ... );
-            const auto columns = Max - remaining;
+            const auto columns = max_size() - remaining;
             std::string sql;
             // At PostgreSQL's parameter limit, even an empty range starting at the next position would throw.
             if( columns == previous ) {
@@ -346,14 +325,6 @@ namespace tao::pq
                }
             } );
             return sql;
-         }
-      }
-
-      template< std::size_t N >
-      static void check_capacity( const parameter< N >& source ) noexcept( N <= Max )
-      {
-         if constexpr( N > Max ) {
-            internal::check_parameter_size( source.size(), Max );
          }
       }
 
@@ -386,44 +357,14 @@ namespace tao::pq
          bind( std::forward< As >( as )... );
       }
 
-      template< std::size_t N >
-      explicit parameter( const parameter< N >& p )
-      {
-         check_capacity( p );
-         m_storage = copy( p.m_storage.get() );
-      }
-
-      template< std::size_t N >
-      explicit parameter( parameter< N >&& p )
-      {
-         check_capacity( p );
-         m_storage = std::move( p.m_storage );
-      }
-
-      template< std::size_t N >
-      auto operator=( const parameter< N >& p ) -> parameter&
-      {
-         check_capacity( p );
-         m_storage = copy( p.m_storage.get() );
-         return *this;
-      }
-
-      template< std::size_t N >
-      auto operator=( parameter< N >&& p ) -> parameter&
-      {
-         check_capacity( p );
-         m_storage = std::move( p.m_storage );
-         return *this;
-      }
-
       [[nodiscard]] auto size() const noexcept -> std::size_t
       {
          return m_storage ? m_storage->size() : 0;
       }
 
-      [[nodiscard]] static constexpr auto capacity() noexcept -> std::size_t
+      [[nodiscard]] static constexpr auto max_size() noexcept -> std::size_t
       {
-         return Max;
+         return PQ_QUERY_PARAM_MAX_LIMIT;
       }
 
       [[nodiscard]] auto empty() const noexcept -> bool
@@ -450,8 +391,8 @@ namespace tao::pq
             // Compare before narrowing or multiplying a potentially wider count.
             using count_type = std::common_type_t< std::ranges::range_size_t< R >, std::size_t >;
             const auto count = static_cast< count_type >( std::ranges::size( range ) );
-            if( count > ( ( Max - size() ) / columns ) ) {
-               throw std::length_error( std::format( "bind_range() exceeds parameter capacity (positions per element: {}, remaining: {})", columns, Max - size() ) );
+            if( count > ( ( max_size() - size() ) / columns ) ) {
+               throw std::length_error( std::format( "bind_range() exceeds the PostgreSQL parameter limit (positions per element: {}, remaining: {})", columns, max_size() - size() ) );
             }
             reserve += static_cast< std::size_t >( count ) * columns;
          }
@@ -462,14 +403,14 @@ namespace tao::pq
             return;
          }
          if constexpr( !std::ranges::sized_range< R > ) {
-            internal::check_parameter_size( columns, Max - size() );
+            internal::check_parameter_size( columns, max_size() - size() );
             reserve += columns;
          }
 
          extend( reserve, false, [ & ]( internal::parameter_storage& target ) {
             do {
                if constexpr( !std::ranges::sized_range< R > ) {
-                  internal::check_parameter_size( columns, Max - target.size() );
+                  internal::check_parameter_size( columns, max_size() - target.size() );
                }
                if constexpr( direct ) {
                   target.append( *it );

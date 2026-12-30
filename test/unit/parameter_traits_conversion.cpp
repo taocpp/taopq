@@ -167,7 +167,7 @@ namespace
       static_assert( !parameter_type< Adapter< unsupported > > );
       static_assert( !parameter_type< Adapter< std::tuple< int, unsupported > > > );
       static_assert( !parameter_type< Adapter< example::rvalue_only > > );
-      static_assert( !parameter_type< Adapter< tao::pq::parameter<> > > );
+      static_assert( !parameter_type< Adapter< tao::pq::parameter > > );
       using invalid = Adapter< const example::immovable& >;
       static_assert( !requires( const invalid& input ) { tao::pq::to_taopq( input ); } );
       static_assert( check_argument< invalid, calls{} >() );
@@ -319,7 +319,7 @@ namespace
       static_assert( noexcept( tao::pq::to_taopq( original ) ) );
       static_assert( !noexcept( tao::pq::to_taopq( ref ) ) );
       static_assert( !noexcept( parameter_traits< Reference< throwing_copy > >( ref ) ) );
-      tao::pq::parameter< 2 > params( 1 );
+      tao::pq::parameter params( 1 );
       try {
          params.bind( ref );
          TEST_FAILED;

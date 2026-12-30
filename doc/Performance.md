@@ -194,8 +194,7 @@ The compiler validates the name. Even in a loop, `execute()` and `send()` use th
 
 ### Allocation and complexity
 
-The capacity of a [dynamic parameter list](Statement.md#dynamic-parameters) limits the number of SQL positions.
-It does not determine the size of the C++ object. An empty list needs no heap allocation.
+An empty [dynamic parameter list](Statement.md#dynamic-parameters) needs no heap allocation. Its arrays grow as you bind values.
 
 Appending one position with `bind()` or `bind_placeholder()` takes amortized constant time for the parameter arrays.
 Growing the arrays can take linear time in the number of positions already bound. The captured values stay in place.

@@ -47,7 +47,7 @@ namespace tao::pq::test
       }
       static_assert( parameter_type_direct< T > == Expected.direct );
       static_assert( parameter_type< T > == Expected.direct );
-      static_assert( requires( parameter<>& p ) { p.bind( std::declval< T >() ); } == Expected.bind );
+      static_assert( requires( parameter& p ) { p.bind( std::declval< T >() ); } == Expected.bind );
       static_assert( requires( table_writer& w ) { w.insert( std::declval< T >() ); } == Expected.copy );
       static_assert( requires( nonblocking_table_writer& w ) { w.insert( std::declval< T >() ); } == Expected.copy );
       return true;

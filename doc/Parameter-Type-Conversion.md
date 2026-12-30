@@ -226,7 +226,7 @@ std::optional< names > value( names{ "Ada" } );
 // Either throws std::invalid_argument if passed
 // std::as_const( value ) instead.
 connection->execute( "SELECT $1::text[]", value );
-tao::pq::parameter<> params( value );
+tao::pq::parameter params( value );
 ```
 
 Passing an array through a pointer loses its bound. Use forwarding references in your own wrappers to preserve the bound and mutability.
@@ -440,7 +440,7 @@ const std::optional< encoded > missing;
   A string literal includes its terminating NUL, so `as_array( "abc" )` throws `std::invalid_argument`.
   A range of `std::byte` has no scalar element conversion. Pass a byte vector directly for `bytea` or a range of binary values for `bytea[]`.
 
-**Consumption and failure.** In `params.bind( tao::pq::as_array( range ) )`, conversion runs before `bind()` checks capacity.
+**Consumption and failure.** In `params.bind( tao::pq::as_array( range ) )`, conversion runs before `bind()` checks the [parameter count](Statement.md#parameter-limits).
 Range operations can block or have side effects. Iteration, conversion and allocation exceptions propagate.
 If the encoded array exceeds the [parameter length limit](#parameter-lengths), conversion throws `std::length_error`.
 No partial value is returned. Input consumption and other side effects are not undone.
@@ -617,7 +617,7 @@ concept parameter_type_direct
 
 template< typename T >
 concept parameter_type_dynamic
-   = internal::is_parameter< std::remove_cvref_t< T > >
+   = std::same_as< std::remove_cvref_t< T >, parameter >
      && !std::is_volatile_v< std::remove_reference_t< T > >;
 
 template< typename T >
@@ -804,7 +804,7 @@ Aggregate members declared `mutable` remain mutable. Mutable character buffers r
 Suppose `x` is a mutable object of copyable type `T` and `parameter_traits<T>` has constructors taking `T&` and `const T&`.
 
 ```c++
-tao::pq::parameter<> params;
+tao::pq::parameter params;
 params.bind( x );                // const T& to x
 params.bind( std::tuple{ x } );  // const T& to the copy
 params.bind( std::tie( x ) );    // T& to x
@@ -928,7 +928,7 @@ static_assert(
    copy_insertable< tao::pq::table_writer, int, double > );
 static_assert( !copy_insertable<
    tao::pq::nonblocking_table_writer,
-   tao::pq::parameter<> > );
+   tao::pq::parameter > );
 ```
 
 ### Testing parameter traits
@@ -993,7 +993,7 @@ Read it back as a string so a matching error in a custom result conversion canno
 
 ```c++
 label name{ "Ada" };
-tao::pq::parameter<> params;
+tao::pq::parameter params;
 params.bind( name );
 
 name.text.front() = 'E';

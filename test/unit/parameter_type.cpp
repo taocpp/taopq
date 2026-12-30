@@ -192,10 +192,10 @@ static_assert( check_argument< const std::tuple< mutable_only& >&, all_calls >()
 static_assert( check_argument< std::tuple< const mutable_only& >, calls{} >() );
 static_assert( check_argument< rvalue_only&, calls{} >() );
 static_assert( check_public_api< rvalue_only, direct_calls >() );
-static_assert( !tao::pq::parameter_type< volatile tao::pq::parameter<>& > );
+static_assert( !tao::pq::parameter_type< volatile tao::pq::parameter& > );
 
 template< typename R >
-concept range_argument = requires( tao::pq::parameter<>& p, R&& r ) {
+concept range_argument = requires( tao::pq::parameter& p, R&& r ) {
    { p.bind_range( std::forward< R >( r ) ) } -> std::same_as< void >;
 };
 
@@ -209,29 +209,25 @@ static_assert( !range_argument< int > );
 static_assert( !range_argument< std::span< runtime_columns > > );
 static_assert( !range_argument< std::span< runtime_ownership > > );
 static_assert( !range_argument< std::vector< rvalue_only > > );
-static_assert( !range_argument< std::vector< tao::pq::parameter<> > > );
+static_assert( !range_argument< std::vector< tao::pq::parameter > > );
 static_assert( !range_argument< volatile std::string ( & )[ 2 ] > );
 
-static_assert( tao::pq::parameter< PQ_QUERY_PARAM_MAX_LIMIT >::capacity() == PQ_QUERY_PARAM_MAX_LIMIT );
-static_assert( tao::pq::parameter<>::capacity() == 16 );
-static_assert( tao::pq::parameter< 3 >::capacity() == 3 );
-static_assert( noexcept( std::declval< const tao::pq::parameter<>& >().size() ) );
-static_assert( noexcept( std::declval< const tao::pq::parameter<>& >().empty() ) );
-static_assert( noexcept( std::declval< tao::pq::parameter<>& >().bind() ) );
-static_assert( !noexcept( std::declval< tao::pq::parameter<>& >().bind( tao::pq::parameter<>{} ) ) );
-static_assert( std::is_nothrow_default_constructible_v< tao::pq::parameter<> > );
-static_assert( std::is_nothrow_destructible_v< tao::pq::parameter<> > );
-static_assert( std::copyable< tao::pq::parameter<> > );
-static_assert( !std::is_nothrow_copy_constructible_v< tao::pq::parameter<> > );
-static_assert( !std::is_nothrow_copy_assignable_v< tao::pq::parameter<> > );
-static_assert( std::is_nothrow_move_constructible_v< tao::pq::parameter<> > );
-static_assert( std::is_nothrow_move_assignable_v< tao::pq::parameter<> > );
-static_assert( !std::is_nothrow_constructible_v< tao::pq::parameter< 1 >, tao::pq::parameter< 2 >&& > );
-static_assert( !std::is_nothrow_assignable_v< tao::pq::parameter< 1 >&, tao::pq::parameter< 2 >&& > );
-static_assert( !std::convertible_to< tao::pq::parameter< 2 >, tao::pq::parameter< 1 > > );
-static_assert( !std::is_nothrow_constructible_v< tao::pq::parameter<>, int > );
-static_assert( noexcept( std::declval< tao::pq::parameter<>& >().reset() ) );
-static_assert( !noexcept( std::declval< tao::pq::parameter<>& >().reset( 42 ) ) );
+static_assert( tao::pq::parameter::max_size() == PQ_QUERY_PARAM_MAX_LIMIT );
+static_assert( noexcept( tao::pq::parameter::max_size() ) );
+static_assert( noexcept( std::declval< const tao::pq::parameter& >().size() ) );
+static_assert( noexcept( std::declval< const tao::pq::parameter& >().empty() ) );
+static_assert( noexcept( std::declval< tao::pq::parameter& >().bind() ) );
+static_assert( !noexcept( std::declval< tao::pq::parameter& >().bind( tao::pq::parameter{} ) ) );
+static_assert( std::is_nothrow_default_constructible_v< tao::pq::parameter > );
+static_assert( std::is_nothrow_destructible_v< tao::pq::parameter > );
+static_assert( std::copyable< tao::pq::parameter > );
+static_assert( !std::is_nothrow_copy_constructible_v< tao::pq::parameter > );
+static_assert( !std::is_nothrow_copy_assignable_v< tao::pq::parameter > );
+static_assert( std::is_nothrow_move_constructible_v< tao::pq::parameter > );
+static_assert( std::is_nothrow_move_assignable_v< tao::pq::parameter > );
+static_assert( !std::is_nothrow_constructible_v< tao::pq::parameter, int > );
+static_assert( noexcept( std::declval< tao::pq::parameter& >().reset() ) );
+static_assert( !noexcept( std::declval< tao::pq::parameter& >().reset( 42 ) ) );
 
 static_assert( !tao::pq::parameter_type< void > );
 
@@ -294,7 +290,7 @@ static_assert( !tao::pq::parameter_type< std::tuple< int, std::optional< example
 static_assert( !tao::pq::parameter_type< std::vector< std::vector< example::user2 > > > );
 static_assert( !tao::pq::parameter_type< std::pair< int, wide_parameter< 0 > > > );
 static_assert( !tao::pq::parameter_type< std::tuple< wide_parameter< 0 > > > );
-static_assert( !tao::pq::parameter_type< std::optional< tao::pq::parameter<> > > );
+static_assert( !tao::pq::parameter_type< std::optional< tao::pq::parameter > > );
 static_assert( !tao::pq::parameter_type< example::invalid_aggregate > );
 
 namespace
@@ -505,7 +501,7 @@ namespace
       async_writer.insert( optional_value{ 1 }, pair, rvalue{ std::in_place } );
 
       // Mixing in a list must bind even a temporary through a const reference.
-      const tao::pq::parameter<> params( optional_value{ 1 }, pair );
+      const tao::pq::parameter params( optional_value{ 1 }, pair );
       tr.execute( sql, params, const_input{} );
       pool.execute( sql, const_input{}, params );
       tr.send( prepared, params, wide_parameter< 32 >{} );
@@ -586,7 +582,7 @@ namespace
       check( absent::type< 2 >, "type" );
       check( absent::format< 2 >, "format" );
       const tracked_parameter original{ std::make_shared< int >( 42 ) };
-      tao::pq::parameter<> list( original );
+      tao::pq::parameter list( original );
       check( [ & ] { list.bind( std::optional< nested >{} ); }, "type" );
       TEST_ASSERT( ( list.size() == 1 ) && ( original.value.use_count() == 2 ) );
       check( [ & ] { list.reset( std::optional< nested >{} ); }, "type" );
@@ -630,38 +626,27 @@ namespace
    {
       constexpr std::size_t width = 32;
       using wide = wide_parameter< width >;
-      tao::pq::parameter< 2 * width > params;
+      tao::pq::parameter params;
       params.bind( wide{} );
       TEST_ASSERT( params.size() == width );
 
       const std::array< wide, 2 > values{};
-      tao::pq::internal::expect< std::length_error >( [ & ] { params.bind_range( values ); } );
-      TEST_ASSERT( params.size() == width );
-      params.reset();
       params.bind_range( values );
-      TEST_ASSERT( params.size() == params.capacity() );
+      TEST_ASSERT( params.size() == ( 3 * width ) );
    }
 
    void check_range_binding()
    {
-      tao::pq::parameter< 5 > params( 1 );
+      tao::pq::parameter params;
+      constexpr auto prefix = tao::pq::parameter::max_size() - 4;
+      params.bind_range( std::views::iota( std::size_t{ 0 }, prefix ) );
       int conversions = 0;
       auto pairs = std::views::iota( 0, 3 ) | std::views::transform( [ & ]( const int i ) {
                       ++conversions;
                       return std::pair( i, i );
                    } );
       expect_length_error( [ & ] { params.bind_range( pairs ); }, "positions per element: 2, remaining: 4" );
-      TEST_ASSERT( ( params.size() == 1 ) && ( conversions == 0 ) );
-      params.bind_range( pairs | std::views::take( 2 ) );
-      TEST_ASSERT( ( params.size() == 5 ) && ( conversions == 2 ) );
-      params.bind_range( std::views::empty< int > );
-      TEST_ASSERT( params.size() == 5 );
-
-      // Multiplying the range size by the element width would overflow.
-      const auto huge = std::views::iota( std::size_t{ 0 }, std::numeric_limits< std::size_t >::max() / 4 + 1 ) | std::views::transform( []( auto ) { return std::tuple( 1, 2, 3, 4 ); } );
-      params.reset();
-      expect_length_error( [ & ] { params.bind_range( huge ); }, "positions per element: 4, remaining: 5" );
-      TEST_ASSERT( params.empty() );
+      TEST_ASSERT( ( params.size() == prefix ) && ( conversions == 0 ) );
 
       // An input iterator may consume the excess item while advancing.
       std::istringstream input( "2 3 4 5 6 7" );
@@ -670,14 +655,25 @@ namespace
                        return i;
                     } );
       static_assert( !std::ranges::forward_range< decltype( stream ) > );
-      params.bind( 1 );
-      conversions = 0;
       expect_length_error( [ & ] { params.bind_range( stream ); }, "remaining: 0" );
-      TEST_ASSERT( ( params.size() == 1 ) && ( conversions == 4 ) );
+      TEST_ASSERT( ( params.size() == prefix ) && ( conversions == 4 ) );
       int next = 0;
       input >> next;
       TEST_ASSERT( next == 7 );
 
+      conversions = 0;
+      params.bind_range( pairs | std::views::take( 2 ) );
+      TEST_ASSERT( ( params.size() == params.max_size() ) && ( conversions == 2 ) );
+      params.bind_range( std::views::empty< int > );
+      TEST_ASSERT( params.size() == params.max_size() );
+
+      // Multiplying the range size by the element width would overflow.
+      const auto huge = std::views::iota( std::size_t{ 0 }, std::numeric_limits< std::size_t >::max() / 4 + 1 ) | std::views::transform( []( auto ) { return std::tuple( 1, 2, 3, 4 ); } );
+      params.reset();
+      expect_length_error( [ & ] { params.bind_range( huge ); }, "positions per element: 4, remaining: 65535" );
+      TEST_ASSERT( params.empty() );
+
+      params.bind( 1 );
       auto filtered = std::views::iota( 0, 3 ) | std::views::filter( []( const int i ) { return i != 1; } );
       params.bind_range( filtered );
       TEST_ASSERT( params.size() == 3 );
@@ -699,7 +695,7 @@ namespace
 
 auto main() -> int
 {
-   const tao::pq::parameter<> captured( const_input{}, conversion_proxy{ 42 } );
+   const tao::pq::parameter captured( const_input{}, conversion_proxy{ 42 } );
    TEST_ASSERT( captured.size() == 2 );
 
    {
@@ -717,14 +713,14 @@ auto main() -> int
    {
       // A multi-column binding has only one owner. Roll back both counts independently.
       const tracked_parameter tracked{ std::make_shared< int >( 42 ) };
-      tao::pq::parameter< 5 > list( std::pair( 1, 2 ) );
+      tao::pq::parameter list( std::pair( 1, 2 ) );
       TEST_THROWS( list.bind( tracked, std::optional< throwing_metadata >{} ) );
       TEST_ASSERT( ( list.size() == 2 ) && ( tracked.value.use_count() == 1 ) );
       list.bind( tracked, list );
       TEST_ASSERT( ( list.size() == 5 ) && ( tracked.value.use_count() == 2 ) );
    }
    {
-      tao::pq::parameter< 2 > list;
+      tao::pq::parameter list;
       bool released = false;
       int value = 42;
       list.bind( tracked_parameter{ std::shared_ptr< int >( &value, [ & ]( int* ) {
@@ -734,18 +730,25 @@ auto main() -> int
       TEST_ASSERT( released );
    }
    {
-      tao::pq::parameter< PQ_QUERY_PARAM_MAX_LIMIT > list( 42 );
-      while( list.size() < list.capacity() ) {
+      tao::pq::parameter list( 42 );
+      while( list.size() < ( list.max_size() / 2 ) ) {
          list.bind( list, 1 );
       }
-      const tao::pq::parameter<> empty;
+      list.bind( list );
+      expect_length_error( [ & ] { list.bind( std::pair( 1, 2 ) ); }, "positions required by next binding: 2, remaining: 1" );
+      // Check the whole pack before converting the first argument.
+      expect_length_error( [ & ] { list.bind( throwing_parameter{}, 4 ); }, "remaining: 0" );
+      TEST_ASSERT( list.bind_placeholder( 1 ) == "$65535" );
+      const tao::pq::parameter empty;
       list.bind( empty, empty );
       TEST_ASSERT( list.bind_placeholders( empty ).empty() );
-      TEST_ASSERT( list.size() == list.capacity() );
-      TEST_THROWS( list.bind( 1 ) );
-      tao::pq::parameter< 1 > small( 1 );
-      TEST_THROWS( ( small = std::move( list ) ) );
-      TEST_ASSERT( ( list.size() == list.capacity() ) && ( small.size() == 1 ) );
+      TEST_ASSERT( list.size() == list.max_size() );
+      expect_length_error( [ & ] { (void)list.bind_placeholder( 1 ); }, "remaining: 0" );
+      expect_length_error( [ & ] { (void)list.bind_placeholders( list ); }, "remaining: 0" );
+      expect_length_error( [ & ] { list.reset( list, 0 ); }, "remaining: 0" );
+      expect_length_error( [ & ] { (void)tao::pq::parameter( list, 1 ); }, "remaining: 0" );
+      TEST_ASSERT( list.size() == list.max_size() );
+      const tao::pq::parameter small( 1 );
       list.reset( small, small );
       TEST_ASSERT( list.size() == 2 );
    }
@@ -796,21 +799,13 @@ auto main() -> int
 
    const tracked_parameter p{ std::make_shared< int >( 42 ) };
    {
-      tao::pq::parameter< 4 > params;
+      tao::pq::parameter params;
       TEST_ASSERT( params.empty() );
       TEST_ASSERT( params.size() == 0 );
       params.bind( p, std::pair( 1, 2 ) );
       TEST_ASSERT( !params.empty() );
       TEST_ASSERT( params.size() == 3 );
       params.bind();
-      try {
-         params.bind( throwing_parameter{}, 4 );
-         TEST_FAILED;
-      }
-      catch( const std::length_error& ) {
-         // Capacity is checked before any conversion.
-      }
-      TEST_ASSERT( params.size() == 3 );
       TEST_THROWS( params.bind( invalid_length{} ) );
       TEST_ASSERT( params.size() == 3 );
       const parameter_traits< throwing_parameter > converted( throwing_parameter{ .fail = false } );
@@ -823,20 +818,14 @@ auto main() -> int
       TEST_ASSERT( params.size() == 1 );
       TEST_ASSERT( p.value.use_count() == 2 );
       params.bind( params, params, 3 );
-      TEST_ASSERT( params.size() == params.capacity() );
-      TEST_THROWS( params.bind( params ) );
-      TEST_THROWS( params.reset( params, 0 ) );
       TEST_ASSERT( params.size() == 4 );
       params.reset();
       TEST_ASSERT( params.empty() );
    }
    TEST_ASSERT( p.value.use_count() == 1 );
 
-   TEST_THROWS( tao::pq::parameter< 1 >( p, 2 ) );
-   TEST_ASSERT( p.value.use_count() == 1 );
-
    {
-      tao::pq::parameter< 2 > params( p, p );
+      tao::pq::parameter params( p, p );
       TEST_ASSERT( p.value.use_count() == 3 );
       params.reset( p );
       TEST_ASSERT( p.value.use_count() == 2 );
@@ -847,16 +836,16 @@ auto main() -> int
    }
    TEST_ASSERT( p.value.use_count() == 1 );
    {
-      tao::pq::parameter< 2 > combined;
+      tao::pq::parameter combined;
       {
-         tao::pq::parameter< 4 > source( p );
+         tao::pq::parameter source( p );
          auto copy = source;
          source.reset();
          TEST_ASSERT( p.value.use_count() == 2 );
          combined.bind( copy, std::as_const( copy ) );
       }
       TEST_ASSERT( p.value.use_count() == 2 );
-      tao::pq::parameter< 2 > assigned( p );
+      tao::pq::parameter assigned( p );
       assigned = combined;
       TEST_ASSERT( p.value.use_count() == 2 );
       combined.reset();
@@ -872,15 +861,5 @@ auto main() -> int
       assigned.reset();
       TEST_ASSERT( p.value.use_count() == 1 );
    }
-   {
-      const tao::pq::parameter< 4 > source( p, 2 );
-      tao::pq::parameter< 1 > small;
-      TEST_THROWS( tao::pq::parameter< 1 >( source ) );
-      TEST_THROWS( ( small = source ) );
-      TEST_THROWS( small.bind( source ) );
-      expect_length_error( [ & ] { small.bind( std::pair( 1, 2 ) ); }, "positions required by next binding: 2, remaining: 1" );
-      TEST_ASSERT( small.empty() );
-   }
-   TEST_ASSERT( p.value.use_count() == 1 );
    return 0;
 }

@@ -258,7 +258,7 @@ If the fixed arguments alone exceed the limit, the call is rejected during overl
 Generic code can test this with a dependent `requires` expression or, for COPY constructors, `std::constructible_from`.
 For example, a pair of scalars fits alongside 65,533 fixed positions. Adding one more scalar exceeds the limit.
 
-Dynamic lists contribute their actual bound positions at runtime. Unused capacity does not count.
+Dynamic lists contribute their actual bound positions at runtime. Empty lists contribute no positions.
 If the combined count exceeds the limit, taoPQ throws `std::length_error` before sending the statement.
 
 Compiler and standard library limits also apply to the number of C++ arguments and the columns they expand to.
@@ -308,24 +308,24 @@ connection->execute( sql, "Morgan", 42 );
 
 ## Dynamic parameters
 
-Use `tao::pq::parameter< Max >` to build a parameter list before calling `execute()`, `execute_start()`, `stream_start()` or `send()`.
-`Max` defaults to 16 and must be between 1 and `PQ_QUERY_PARAM_MAX_LIMIT` (65,535), inclusive.
+Use `tao::pq::parameter` to build a parameter list before calling `execute()`, `execute_start()`, `stream_start()` or `send()`.
+The list grows as you bind values, up to the [per-statement limit](#parameter-limits).
 
 | Task | Methods | Important notes |
 |---|---|---|
-| Create or copy a list | [Constructors](#constructing-a-list) · [Copy and move](#copying-and-combining-lists) | Choose a capacity |
-| Inspect a list | [`capacity()`, `size()`, `empty()`](#inspecting-a-parameter-list) | Count SQL positions |
+| Create or copy a list | [Constructors](#constructing-a-list) · [Copy and move](#copying-and-combining-lists) | Copies share captured values |
+| Inspect a list | [`max_size()`, `size()`, `empty()`](#inspecting-a-parameter-list) | Count SQL positions |
 | Add or replace values | [`bind()`, `reset()`](#appending-and-replacing-values) | `reset()` clears the list |
 | Expand a range | [`bind_range()`](#binding-a-range) | One element at a time |
 | Build SQL as you bind | [`bind_placeholder()`, `bind_placeholders()`](#binding-and-generating-placeholders) | Return placeholder text |
 
 ### Constructing a list
 
-`parameter<> params;` starts empty. Pass one or more bindable values to populate it using the [binding rules](#appending-and-replacing-values).
+`parameter params;` starts empty. Pass one or more bindable values to populate it using the [binding rules](#appending-and-replacing-values).
 A single parameter list selects a [copy or move constructor](#copying-and-combining-lists). If construction fails, no list is returned. Conversions may already have consumed arguments.
 
 <details class="custom-block details">
-<summary><code>parameter&lt;Max&gt;(args...) → parameter&lt;Max&gt;</code></summary>
+<summary><code>parameter(args...) → parameter</code></summary>
 
 ```c++
 explicit parameter() noexcept = default;
@@ -343,12 +343,12 @@ explicit parameter( As&&... as );
 
 ```c++
 [[nodiscard]] auto size() const noexcept -> std::size_t;
-[[nodiscard]] static constexpr auto capacity() noexcept
+[[nodiscard]] static constexpr auto max_size() noexcept
    -> std::size_t;
 [[nodiscard]] auto empty() const noexcept -> bool;
 ```
 
-The static `capacity()` method returns `Max` at compile time. Both `capacity()` and `size()` return `std::size_t`.
+`parameter::max_size()` returns the PostgreSQL limit of 65,535 SQL positions (`PQ_QUERY_PARAM_MAX_LIMIT`).
 `size()` counts the SQL parameter positions currently bound, including NULLs. A pair of scalar values takes two positions.
 `empty()` returns `true` when no positions are bound. All three methods are `noexcept`.
 
@@ -368,15 +368,15 @@ void reset( As&&... as ) noexcept( sizeof...( As ) == 0 );
 
 </details>
 
-Both calls are `noexcept` with no arguments. With arguments, capacity checks or conversions can throw.
+Both calls are `noexcept` with no arguments. With arguments, size checks or conversions can throw.
 
-`bind(args...)` appends values in order. Both `bind()` and `reset()` return `void`. Appending only empty lists leaves the bindings unchanged, even at full capacity.
+`bind(args...)` appends values in order. Both `bind()` and `reset()` return `void`. Appending only empty lists leaves the bindings unchanged, even at the limit.
 Use [`bind_range()`](#binding-a-range) to append each element of a range in one operation.
 `reset(args...)` replaces the current bindings. It clears the destination when called without arguments or with only empty lists.
 The [argument access rules](Parameter-Type-Conversion.md#argument-access-during-dynamic-binding) explain which traits constructor taoPQ selects for values and references.
 
 ```c++
-tao::pq::parameter< 4 > params;
+tao::pq::parameter params;
 params.bind( std::pair( 1, 2 ) );  // size() == 2
 params.bind( params );            // 1, 2, 1, 2
 params.reset( 42 );               // size() == 1
@@ -388,8 +388,8 @@ params.reset();                   // empty() == true
 You can pass several lists and ordinary arguments to `execute()`, `execute_start()`, `stream_start()` or `send()`. Each list contributes its bound positions in order.
 
 ```c++
-const tao::pq::parameter<> ages( 18, 30 );
-const tao::pq::parameter<> page( 10, 0 );
+const tao::pq::parameter ages( 18, 30 );
+const tao::pq::parameter page( 10, 0 );
 
 const auto rows = connection->execute(
    "SELECT name FROM users WHERE age BETWEEN $1 AND $2 "
@@ -413,12 +413,12 @@ Each occurrence supplies the bindings from the start of the call. For example, `
 > This applies during conversion, range traversal and cleanup, including destruction of old bindings.
 > You may still pass the destination itself as an explicit binding argument as described above.
 
-**Exception safety.** Except for [unsized ranges](#binding-a-range), taoPQ checks capacity before converting arguments and throws `std::length_error` if the complete list would exceed `Max`.
-For example, binding a pair of scalars to a `parameter< 1 >` compiles and throws `std::length_error` at runtime.
+**Exception safety.** If the resulting list would exceed `max_size()`, taoPQ throws `std::length_error`.
+Except for [unsized ranges](#binding-a-range), taoPQ checks the total before converting any argument.
 If allocation, conversion or validation fails, `bind()`, `bind_range()` and `reset()` leave the destination unchanged and immediately reusable.
 An ordinary argument passed with `std::move` might already have been moved from. Side effects of user code on other objects persist.
 
-Default construction, same-capacity move construction and move assignment, and calls to `bind()`, `bind_placeholders()` and `reset()` without arguments are `noexcept`.
+Default construction, move construction and move assignment, and calls to `bind()`, `bind_placeholders()` and `reset()` without arguments are `noexcept`.
 Self-assignment and zero-argument `bind()` and `bind_placeholders()` do nothing.
 
 ### Binding a range
@@ -437,11 +437,11 @@ Use `params.bind_range(range)` to bind each element of an input range separately
 Each position needs a [direct binding](Parameter-Type-Conversion.md#checking-parameter-support). Proxy elements can also convert to a bindable value type as described below.
 
 `bind_range()` appends the elements in iteration order. Each element expands exactly as a separate argument to `bind()`, with the same [argument access rules](Parameter-Type-Conversion.md#argument-access-during-dynamic-binding).
-For example, a pair of integers contributes two positions. A SQL NULL occupies a position. An empty range leaves the list unchanged even at capacity.
+For example, a pair of integers contributes two positions. A SQL NULL occupies a position. An empty range leaves the list unchanged even at the limit.
 
 ```c++
 const std::array ids{ 10, 20 };
-tao::pq::parameter<> params;
+tao::pq::parameter params;
 params.bind( ids );        // $1 is one PostgreSQL array.
 params.bind_range( ids );  // $2 is 10 and $3 is 20.
 
@@ -471,17 +471,17 @@ tao::pq::table_reader reader(
    "COPY (SELECT id, name FROM people ORDER BY id) "
    "TO STDOUT" );
 
-tao::pq::parameter< 4 > params;
+tao::pq::parameter params;
 params.bind_range( reader.iter< int, std::string_view >() );
 
 const auto rows = connection->execute(
    "VALUES ($1, $2), ($3, $4)", params );
 ```
 
-**Capacity and failure.** The limit counts SQL positions, including any previous bindings.
+**Size limit and failure.** Previous bindings count toward `max_size()`.
 
 * For a sized range, taoPQ checks the whole batch before converting any element.
-* For an unsized range, taoPQ checks capacity before dereferencing each iterator. Finding or advancing to the first excess element can already consume input or run a predicate.
+* For an unsized range, taoPQ checks that the next element fits before dereferencing the iterator. Finding or advancing to the first excess element can already consume input or run a predicate.
 
 Exceeding the limit throws `std::length_error`. Exceptions from iteration and conversion propagate.
 On failure the destination retains its previous bindings. Input consumption, moves and other side effects are not undone.
@@ -490,7 +490,7 @@ On failure the destination retains its previous bindings. Input consumption, mov
 Even an empty view supplies one position. Conversion traverses the view before `bind()` starts.
 
 ```c++
-tao::pq::parameter< 1 > params;
+tao::pq::parameter params;
 params.bind(
    tao::pq::as_array( std::views::iota( 10, 13 ) ) );
 
@@ -524,7 +524,7 @@ Here `pattern` has type `std::optional<std::string>` and `min_age` has type `std
 The pattern uses PostgreSQL's `ILIKE` syntax. For example, `"Ad%"` matches names or email addresses starting with `Ad`, ignoring case.
 
 ```c++
-tao::pq::parameter<> params;
+tao::pq::parameter params;
 std::string sql = "SELECT name FROM users WHERE TRUE";
 
 if( pattern ) {
@@ -552,7 +552,7 @@ Use `bind_placeholders(args...)` for a group of arguments, multi-column values o
 It returns only the newly appended positions, separated by a comma and space. Calling `placeholders()` on the list returns all its positions without changing it.
 
 ```c++
-tao::pq::parameter<> params( 7 );
+tao::pq::parameter params( 7 );
 const auto row = params.bind_placeholders(
    std::pair( "Alice", 21 ) );  // "$2, $3"
 const auto all = params.placeholders();  // "$1, $2, $3"
@@ -563,7 +563,7 @@ The methods number from the beginning of the list. Include any preceding fixed v
 Sequence separate binding calls in separate statements when order matters. C++ can evaluate operands of a concatenation in either order.
 
 `bind_placeholder()` and `bind_placeholders()` capture values like `bind()`, with the same [ownership and reentrancy rules](#dynamic-parameters).
-Capacity, conversion, validation or formatting failures leave the destination unchanged. Ordinary arguments passed with `std::move` might already have been consumed.
+Size, conversion, validation or formatting failures leave the destination unchanged. Ordinary arguments passed with `std::move` might already have been consumed.
 Once the method returns, the binding is complete. A subsequent failure while appending SQL to your own string cannot undo it.
 All three methods return owning `std::string` values. They survive changes to the list and its destruction. If you replace or reorder the bindings, check that the SQL still refers to the intended values.
 
@@ -574,7 +574,7 @@ A sized range lets taoPQ reserve space for all positions up front.
 Generate one parenthesized group per row. This example starts with an empty list and skips the statement for an empty range.
 
 ```c++
-tao::pq::parameter< 1024 > params;
+tao::pq::parameter params;
 params.bind_range( users );
 
 std::string sql = "INSERT INTO users (name, age) VALUES ";
@@ -590,13 +590,13 @@ if( !params.empty() ) {
 }
 ```
 
-Here the list holds at most 512 two-column rows. For larger transfers, [compare multi-row inserts with COPY](Bulk-Transfer.md#writing-data).
+With two positions per row and no other parameters, one statement can insert up to `tao::pq::parameter::max_size() / 2` rows (32,767). For larger transfers, [compare multi-row inserts with COPY](Bulk-Transfer.md#writing-data).
 If you need separate statements, [pipeline mode](Pipeline.md#choosing-pipeline-mode) can reduce waits between submissions.
 
 ### Copying and combining lists
 
 <details class="custom-block details">
-<summary>Copy, move and destruction of parameter</summary>
+<summary>Copy, move and destruction of parameter
 
 ```c++
 parameter( const parameter& p );
@@ -604,24 +604,16 @@ parameter( parameter&& ) noexcept = default;
 ~parameter() = default;
 auto operator=( const parameter& p ) -> parameter&;
 auto operator=( parameter&& ) noexcept -> parameter& = default;
-template< std::size_t N >
-explicit parameter( const parameter< N >& p );
-template< std::size_t N >
-explicit parameter( parameter< N >&& p );
-template< std::size_t N >
-auto operator=( const parameter< N >& p ) -> parameter&;
-template< std::size_t N >
-auto operator=( parameter< N >&& p ) -> parameter&;
 ```
 
 </details>
 
 ```c++
-tao::pq::parameter< 4 > user( std::string( "Morgan" ), 42 );
+tao::pq::parameter user( std::string( "Morgan" ), 42 );
 auto copy = user;
 user.reset();
 
-tao::pq::parameter< 4 > combined( copy, true );
+tao::pq::parameter combined( copy, true );
 copy.reset();
 connection->execute(
    "INSERT INTO users (name, age, active) "
@@ -634,10 +626,6 @@ Each list owns its [parameter arrays](Performance.md#building-dynamic-parameter-
 Copy construction, copy assignment and `reset(other)` can allocate and throw. If copying fails, the source and any existing destination remain unchanged.
 You can append to, reset or destroy the original list without invalidating the other lists.
 Move construction and move assignment transfer the list and leave the source empty and reusable.
-
-You can also construct or assign a list from one with a different capacity.
-Construction across capacities requires explicit initialization. In the example above, `tao::pq::parameter< 3 > smaller( combined );` works because only the three bound positions need to fit.
-If they do not fit, construction or assignment throws `std::length_error` and leaves both the source and any existing destination unchanged.
 
 **Binding lifetime.** Construction, `bind()`, `bind_range()` and `reset()` capture each value at binding time.
 You can change or destroy the original data after binding, even when you pass a string view, a C string or a binary view.

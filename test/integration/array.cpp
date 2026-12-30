@@ -82,7 +82,7 @@ namespace
 
       using matrix = std::vector< batch >;
       const matrix nested{ values, values };
-      const pq::parameter<> bound( nested );
+      const pq::parameter bound( nested );
       const auto result = c.execute( "SELECT $1, array_ndims($1)", bound );
       TEST_ASSERT( result.type( 0 ) == pq::oid::bytea_array );
       TEST_ASSERT( result[ 0 ].get< matrix >( 0 ) == nested );
@@ -107,7 +107,7 @@ namespace
       const auto empty = pq::as_array( std::views::empty< id > );
       const auto nulls = pq::as_array( std::array< std::optional< id >, 2 >{} );
       const std::optional< decltype( pq::as_array( std::views::empty< id > ) ) > missing;
-      const pq::parameter< 3 > bound( std::tie( empty, nulls ), missing );
+      const pq::parameter bound( std::tie( empty, nulls ), missing );
       const auto typed = c.execute( "SELECT $1, $2, $3", bound );
       TEST_ASSERT( ( typed.type( 0 ) == id::oid_array ) && ( typed.type( 1 ) == id::oid_array ) && ( typed.type( 2 ) == id::oid_array ) );
       TEST_ASSERT( typed[ 0 ].get< std::vector< id > >( 0 ).empty() );
@@ -125,7 +125,7 @@ namespace
       TEST_ASSERT( writer.commit() == 1 );
       TEST_ASSERT( c.execute( "SELECT names FROM range_arrays" ).as< std::vector< std::string > >() == expected );
 
-      pq::parameter< 1 > captured;
+      pq::parameter captured;
       captured.bind( pq::as_array( std::vector< pq::binary >{ pq::to_binary( "a\0b", 3 ) } ) );
       const auto bytes = c.execute( "SELECT $1", captured );
       TEST_ASSERT( bytes.type( 0 ) == id::bytea_array );
@@ -154,7 +154,7 @@ namespace
          TEST_ASSERT( connection->execute( sql, buffers ).as< std::vector< std::string > >() == expected );
          TEST_ASSERT( connection->execute( sql, tao::pq::as_array( buffers ) ).as< std::vector< std::string > >() == expected );
          TEST_ASSERT( connection->execute( sql, std::span{ buffers } ).as< std::vector< std::string > >() == expected );
-         const tao::pq::parameter<> bound( buffers );
+         const tao::pq::parameter bound( buffers );
          TEST_ASSERT( connection->execute( sql, bound ).as< std::vector< std::string > >() == expected );
 
          // A const buffer must have exactly one NUL at the end. A mutable one still needs a terminator.

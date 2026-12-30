@@ -52,7 +52,7 @@ namespace
 
    static_assert( accepted< void( const handle& ) > );
    static_assert( accepted< result( const handle& ) > );
-   static_assert( accepted< parameter<>( const handle& ) > );
+   static_assert( accepted< parameter( const handle& ) > );
    static_assert( accepted< std::unique_ptr< int >( handle ) > );
    static_assert( !accepted< void() > );
    static_assert( !accepted< void( handle& ) > );
@@ -117,7 +117,7 @@ namespace
       check_count( "retries", retries, 2 );
 
       const auto params = c.retry_transaction( []( const handle& tr ) {
-         return parameter<>( tr->execute( "SELECT 42" ).as< int >() );
+         return parameter( tr->execute( "SELECT 42" ).as< int >() );
       } );
       TEST_ASSERT( c.execute( "SELECT $1::int", params ).as< int >() == 42 );
 

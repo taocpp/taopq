@@ -20,7 +20,7 @@ After [building](../doc/Development.md#unit-tests), run a selection with
 
 | Behavior | Tests |
 |---|---|
-| Range capacity, single-pass traversal and rollback | [`parameter_type`](../test/unit/parameter_type.cpp) (unit), [`parameter`](../test/integration/parameter.cpp) |
+| Range size limits, single-pass traversal and rollback | [`parameter_type`](../test/unit/parameter_type.cpp) (unit), [`parameter`](../test/integration/parameter.cpp) |
 | Binary length errors and parameter positions in direct and dynamic bindings | [`parameter_type`](../test/unit/parameter_type.cpp) (unit), [`parameter`](../test/integration/parameter.cpp) |
 | Prepared name diagnostics and compile-time literal validation | [`prepared_name`](../test/unit/prepared_name.cpp) (unit) |
 | Allocation failures and reuse | [`pool_allocation`](../test/integration/pool_allocation.cpp) |
@@ -50,7 +50,7 @@ and allow the list to be reset before retrieval. Copies and moves of
 dynamic lists must preserve captured values after the original inputs and
 source list are destroyed.
 
-**Mixed widths.** Check capacity before conversion and preserve argument
+**Mixed widths.** Check the SQL position limit before conversion and preserve argument
 order on retry. Both COPY writers must accept the next row after a failed
 conversion. The [parameter limit tests](../test/unit/parameter_type_limits.cpp)
 check the SQL limit using declared widths without expanding every column.

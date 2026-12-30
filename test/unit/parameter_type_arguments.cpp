@@ -29,13 +29,13 @@ namespace
       static_assert( check_argument< tuple, all_calls, sizeof...( Is ) >() );
 
       const auto sql = "SELECT " + tao::pq::placeholders( sizeof...( Is ) );
-      const tao::pq::parameter<> empty;
+      const tao::pq::parameter empty;
       c.execute( sql, Is... );
       tr.send( sql, Is..., empty );
       writer.insert( Is... );
       async_writer.insert( Is... );
 
-      static_assert( !requires( tao::pq::parameter< sizeof...( Is ) + 1 >& p ) { p.bind( Is..., missing_value{} ); } );
+      static_assert( !requires( tao::pq::parameter& p ) { p.bind( Is..., missing_value{} ); } );
       static_assert( !requires { c.execute( sql, Is..., missing_value{} ); } );
       static_assert( !requires { tr.send( sql, Is..., rvalue_only{}, empty ); } );
       const example::number< false, false > sql_only{ 1 };
@@ -48,7 +48,7 @@ namespace
                                           tao::pq::table_writer& writer,
                                           tao::pq::nonblocking_table_writer& async_writer )
    {
-      using list = tao::pq::parameter<>&;
+      using list = tao::pq::parameter&;
       check_statement_parameters< true, tao::pq::prepared, int, rvalue_only, int >();
       check_statement_parameters< false, tao::pq::prepared, int, missing_value, int >();
       check_statement_parameters< true, tao::pq::prepared, example::const_input, list, example::const_input >();

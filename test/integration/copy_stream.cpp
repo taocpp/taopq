@@ -99,7 +99,7 @@ namespace
    concept can_insert = requires( nonblocking_table_writer& w, Ts&&... args ) { w.insert( std::forward< Ts >( args )... ); };
 
    static_assert( can_insert< int, std::string > );
-   static_assert( !can_insert<> && !can_insert< parameter<> > );
+   static_assert( !can_insert<> && !can_insert< parameter > );
    static_assert( std::is_same_v< decltype( std::declval< nonblocking_table_reader& >().try_get_raw_data() ), std::optional< std::string_view > > );
 
    void wait_ready( const auto& op, const pg_usec_time_t deadline )

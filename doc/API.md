@@ -92,7 +92,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 
 | Purpose | Public names |
 |---|---|
-| Build a dynamic parameter list | [`parameter<Max = 16>`](Statement.md#constructing-a-list) · [`capacity`, `empty`, `size`](Statement.md#inspecting-a-parameter-list) · [`bind`, `reset`](Statement.md#appending-and-replacing-values) |
+| Build a dynamic parameter list | [`parameter`](Statement.md#constructing-a-list) · [`max_size`, `empty`, `size`](Statement.md#inspecting-a-parameter-list) · [`bind`, `reset`](Statement.md#appending-and-replacing-values) |
 | Bind a range | [`bind_range`](Statement.md#binding-a-range) |
 | Generate placeholders | [`placeholder(position)`, `placeholders(count)`, `placeholders(placeholder_range)`](Statement.md#generating-placeholders) |
 | Bind values and generate placeholders | [`bind_placeholder`, `bind_placeholders`, `placeholders`](Statement.md#binding-and-generating-placeholders) |

@@ -88,12 +88,12 @@ namespace tao::pq::test
       static_assert( check_argument< T, Expected, Columns >() );
       check_statement_parameters< Expected.direct, std::string, T >();
       // A dynamic list anywhere in the pack changes how all arguments are bound.
-      check_statement_parameters< Expected.bind, std::string, parameter<>&, T >();
-      check_statement_parameters< Expected.bind, std::string, T, parameter<>& >();
-      static_assert( std::constructible_from< parameter<>, T > == Expected.bind );
-      static_assert( requires( parameter<>& p ) { p.reset( std::declval< T >() ); } == Expected.bind );
-      static_assert( requires( parameter<>& p ) { p.bind_placeholders( std::declval< T >() ); } == Expected.bind );
-      static_assert( requires( parameter<>& p ) { p.bind_placeholder( std::declval< T >() ); } == ( Expected.bind && ( Columns == 1 ) ) );
+      check_statement_parameters< Expected.bind, std::string, parameter&, T >();
+      check_statement_parameters< Expected.bind, std::string, T, parameter& >();
+      static_assert( std::constructible_from< parameter, T > == Expected.bind );
+      static_assert( requires( parameter& p ) { p.reset( std::declval< T >() ); } == Expected.bind );
+      static_assert( requires( parameter& p ) { p.bind_placeholders( std::declval< T >() ); } == Expected.bind );
+      static_assert( requires( parameter& p ) { p.bind_placeholder( std::declval< T >() ); } == ( Expected.bind && ( Columns == 1 ) ) );
       return true;
    }
 }  // namespace tao::pq::test

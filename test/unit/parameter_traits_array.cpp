@@ -132,7 +132,7 @@ namespace
    static_assert( !array_argument< int > );
    static_assert( !array_argument< tao::pq::binary > );
    static_assert( !array_argument< tao::pq::binary_view > );
-   static_assert( !array_argument< std::vector< tao::pq::parameter<> > > );
+   static_assert( !array_argument< std::vector< tao::pq::parameter > > );
    static_assert( !array_argument< std::vector< std::pair< int, int > > > );
    static_assert( check_argument< std::vector< example::rvalue_only >, calls{} >() );
    static_assert( !array_argument< std::vector< example::rvalue_only > > );
@@ -188,7 +188,7 @@ namespace
 
       const tuple_array tuples;
       check_array_encoding( tuples, "{1,2}" );
-      tao::pq::parameter<> params;
+      tao::pq::parameter params;
       params.bind( tuples );
       TEST_ASSERT( params.size() == 1 );
    }

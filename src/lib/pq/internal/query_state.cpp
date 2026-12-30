@@ -32,7 +32,7 @@ namespace tao::pq::internal
       : m_heap( ( columns > inline_columns ) ? ::operator new( submission_bytes( columns, bindings ) ) : nullptr ),
         m_resource( m_heap ? m_heap.get() : m_local, m_heap ? submission_bytes( columns, bindings ) : sizeof( m_local ), std::pmr::new_delete_resource() )
    {
-      storage.reserve( columns, bindings, PQ_QUERY_PARAM_MAX_LIMIT );
+      storage.reserve( columns, bindings );
    }
 
    query_state::query_state( const std::shared_ptr< pq::connection >& connection, pq::transaction& owner ) noexcept

@@ -37,16 +37,16 @@ namespace
       using wide = wide_parameter< PQ_QUERY_PARAM_MAX_LIMIT - 2 >;
       static_assert( valid_parameter_count< wide, std::pair< int, int > > );
       static_assert( !valid_parameter_count< wide, std::pair< int, int >, int > );
-      static_assert( valid_parameter_count< wide, tao::pq::parameter<>, int, int > );
-      static_assert( !valid_parameter_count< wide, tao::pq::parameter<>, int, int, int > );
+      static_assert( valid_parameter_count< wide, tao::pq::parameter, int, int > );
+      static_assert( !valid_parameter_count< wide, tao::pq::parameter, int, int, int > );
       static_assert( !valid_parameter_count< huge, int > );
 
       check_parameter_count< true, S >();
-      check_parameter_count< false, S, excessive, tao::pq::parameter< 1 > >();
+      check_parameter_count< false, S, excessive, tao::pq::parameter >();
       check_parameter_count< false, S, huge, int >();
       check_parameter_count< false, S, std::pair< huge, std::pair< int, int > > >();
-      // A dynamic list can be partially filled, even when its capacity is the protocol limit.
-      check_parameter_count< true, S, tao::pq::parameter< PQ_QUERY_PARAM_MAX_LIMIT >, int >();
+      // Only the actual list size counts at runtime.
+      check_parameter_count< true, S, tao::pq::parameter, int >();
       return true;
    }
 

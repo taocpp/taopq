@@ -174,7 +174,7 @@ namespace
    static_assert( check_scalar_serialization< record< std::tuple< const example::sql_only& > >, false, false >() );
    static_assert( check_argument< record< example::sql_only >, calls{} >() );
    static_assert( check_argument< record< example::rvalue_only >, calls{} >() );
-   static_assert( check_argument< record< tao::pq::parameter<> >, calls{} >() );
+   static_assert( check_argument< record< tao::pq::parameter >, calls{} >() );
    static_assert( check_single_component< record, example::throwing_metadata >() );
    static_assert( check_parameter_adapter< entry< int&, int& > >() );
    static_assert( parameter_type< entry< const std::string&, int& > > );

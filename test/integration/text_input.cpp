@@ -267,7 +267,7 @@ namespace
       check_invalid( [ & ] { conn.execute( sql, Text{ std::as_const( buffer ) } ); } );
       check_invalid( [ & ] { conn.execute( sql, Text{ unterminated } ); } );
 
-      parameter< 2 > params( Text{ buffer } );
+      parameter params( Text{ buffer } );
       buffer[ 0 ] = 'x';
       check_invalid( [ & ] { params.bind( Text{ incomplete } ); } );
       check_invalid( [ & ] { params.reset( Text{ "bad\0text" } ); } );
@@ -312,7 +312,7 @@ namespace
       char empty[ 8 ] = {};
       TEST_ASSERT( tr->execute( sql, empty ).as< std::string >().empty() );
 
-      parameter< 3 > params( buffer );
+      parameter params( buffer );
       check_invalid( [ & ] { params.bind( incomplete ); } );
       check_invalid( [ & ] { params.reset( buffer, "abc\0secret" ); } );
       check_invalid( [ & ] { params.bind( std::tie( unterminated ) ); } );
@@ -358,7 +358,7 @@ namespace
       check_invalid( [ & ] { tr->execute( sql, 1, std::as_const( opt ) ); } );
       check_invalid( [ & ] { tr->execute( sql, std::as_const( row ) ); } );
 
-      parameter< 4 > params( 1 );
+      parameter params( 1 );
       TEST_ASSERT( tr->execute( sql, params, tuple ).as< bool >() );
       params.bind( std::optional< buffers >( names ) );
       check_invalid( [ & ] { params.bind( std::as_const( pair ) ); } );
@@ -392,7 +392,7 @@ namespace
       TEST_ASSERT( tr->execute( sql, row ).as< bool >() );
       check_invalid( [ & ] { tr->execute( sql, std::as_const( row ) ); } );
 
-      parameter< 2 > params( row );
+      parameter params( row );
       row.label[ 0 ] = 'z';
       check_invalid( [ & ] { params.reset( std::as_const( row ) ); } );
       TEST_ASSERT( tr->execute( sql, params ).as< bool >() );
@@ -492,7 +492,7 @@ namespace
       conn.set_log_handler( logger );
 
       char sql[ 64 ] = "SELECT $1::integer + $2::integer";
-      const parameter< 1 > params( 40 );
+      const parameter params( 40 );
       pl->send( sql, params, 1 );
       sql[ 0 ] = '\0';  // The buffer can be reused before sync or result retrieval.
       pl->send( prepared( "add_one" ), 41 );
@@ -637,7 +637,7 @@ namespace
       check( sql );
       check( statement );
       explicit_lengths = false;
-      check( sql, parameter< 1 >{} );
+      check( sql, parameter{} );
       conn.reset_log_handler();
       TEST_ASSERT( calls == 3 );
    }

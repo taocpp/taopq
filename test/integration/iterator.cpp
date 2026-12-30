@@ -352,7 +352,7 @@ namespace
       }
       {
          pq::table_reader reader( c.direct(), users );
-         pq::parameter< 4 > params;
+         pq::parameter params;
          params.bind_range( reader.iter< int, std::string_view >() );
          TEST_ASSERT( c.execute( "SELECT $1::int = 1 AND $2::text = 'Ada' AND $3::int = 2 AND $4::text = 'Grace'", params ).as< bool >() );
       }

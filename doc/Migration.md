@@ -8,7 +8,7 @@ This guide covers upgrading from **`v1.0.0-beta.3`** (reported as `0.9.0` in the
 If you followed development between releases, also check [intermediate revisions](#intermediate-development-revisions).
 
 > [!WARNING]
-> **Rebuild taoPQ and all dependent code with matching headers.** Public layouts have changed, including `connection`, `transaction`, `pipeline`, `parameter<>` and `table_writer`.
+> **Rebuild taoPQ and all dependent code with matching headers.** Public layouts have changed, including `connection`, `transaction`, `pipeline`, `parameter` and `table_writer`.
 
 1. [Check build requirements](#build-changes) and relink your application.
 2. [Review code that still compiles](#changes-to-check-even-if-your-code-compiles). Test these paths before deploying.
@@ -38,7 +38,7 @@ New features include [nonblocking operations](Event-Loop.md), [cancellation](Can
 | [Factory calls with `{}`](#factories-and-borrowed-arguments) | An empty argument can select an expired connection deadline. |
 | [Views into `error_message()`](#saving-connection-errors) | Keep the returned string alive. A view into the temporary dangles. |
 | [Saved `tr->connection()` references](#retaining-a-connection) | A retained owner can keep a pool checkout occupied. |
-| [Reused parameter lists](#dynamic-parameter-lists) | Bind again after changing the original values. |
+| [Dynamic parameter lists](#dynamic-parameter-lists) | Enforce any smaller batch limit yourself. Bind again after changing the original values. |
 | [Custom parameter conversions](#custom-parameter-traits) | Check that no exception can escape parameter cleanup. |
 | [Default-constructed views](#empty-values-and-sql-null) | Empty text and bytes are distinct from SQL NULL. |
 | [String parameters](#string-parameters-and-type-inference) | Check inferred types and overloaded SQL functions. |
@@ -227,8 +227,11 @@ Manual `send()` and `sync()` leave timing to the caller. Check the budget before
 
 ### Dynamic parameter lists
 
+Replace `tao::pq::parameter<>` and `tao::pq::parameter< Max >` with [`tao::pq::parameter`](Statement.md#dynamic-parameters).
+Lists now grow to the PostgreSQL limit of 65,535 positions. If you relied on the default of 16 or a custom limit, enforce it in your code before binding.
+
 **Dynamic lists capture values at binding time.** In beta.3, a bound string could still refer to the caller's storage.
-Changing its characters in place could change the next execution. A [`parameter<>` list](Statement.md#dynamic-parameters) now keeps the original value.
+Changing its characters in place could change the next execution. A list now keeps the original value.
 To send updated values, call `params.reset( name, age )` before the next execution or pass the values directly to `execute()`.
 
 During binding, remove all access to the destination from conversions, range operations and cleanup code.
@@ -293,7 +296,7 @@ Call inherited non-static accessors such as `traits.value<0>()` directly. A poin
 
 The `to_taopq()` adapter still exposes its conversion result as `result_t`. It no longer derives from `parameter_traits<result_t>`. Code that upcasts to that base or uses additional inherited members must change.
 For helpers that read encoded columns, accept the adapter itself by const reference and use the [column operations](Parameter-Type-Conversion.md#taopqparameter_traits-t-).
-For reusable SQL bindings, bind the original values to a [`tao::pq::parameter<>` list](Statement.md#copying-and-combining-lists). You can copy or move the list and destroy the original values after binding.
+For reusable SQL bindings, bind the original values to a [`tao::pq::parameter` list](Statement.md#copying-and-combining-lists). You can copy or move the list and destroy the original values after binding.
 
 <a name="trait-and-buffer-changes"></a>
 
@@ -569,6 +572,8 @@ Follow the [callback lifetime and reentrancy rules](#callback-lifetime-and-reent
 
 If you used development versions that allowed callbacks to replace input lists, defer changes until the binding or statement call returns.
 Alternatively, pass a separate [copy of the list](Statement.md#copying-and-combining-lists) and keep that copy unchanged throughout the call.
+
+Replace `params.capacity()` with [`tao::pq::parameter::max_size()`](Statement.md#inspecting-a-parameter-list) for the PostgreSQL limit. Use `params.size()` for the number of bound positions.
 
 If you relied on constant-time, nonthrowing copies of `parameter<>`, review exception specifications and copies in loops.
 Copying a list or calling `reset(other)` copies the parameter arrays and can allocate. Pass a const reference to borrow a list, or move it to transfer ownership.

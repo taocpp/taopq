@@ -958,7 +958,7 @@ void insert( As&&... as );
 
 </details>
 
-Use `writer.insert(values...)` to write one row from one or more values. It returns `void`. Dynamic `tao::pq::parameter< Max >` objects are unsupported.
+Use `writer.insert(values...)` to write one row from one or more values. It returns `void`. You cannot pass a [dynamic parameter list](Statement.md#dynamic-parameters) to `insert()`.
 
 Both writers require each argument to satisfy [`parameter_type_direct`](Parameter-Type-Conversion.md#checking-parameter-support) and support [COPY serialization](Parameter-Type-Conversion.md#array-and-copy-serialization) for every column.
 Missing support excludes the call at compile time. See [COPY and query parameters](#copy-and-query-parameters) for the distinction between row data and statement arguments.

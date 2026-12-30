@@ -246,7 +246,7 @@ namespace
       const auto id = conn.prepare( "parse_bytea", sql );
       const tao::pq::binary_view view = bytes;
       const tao::pq::parameter params( view );
-      tao::pq::parameter<> raw;
+      tao::pq::parameter raw;
       {
          auto source = bytes;
          raw.bind( binary_parameter( source ) );

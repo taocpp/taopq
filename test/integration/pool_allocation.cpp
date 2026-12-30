@@ -208,8 +208,8 @@ namespace
    void check_parameter_allocation( tao::pq::connection& c )
    {
       // Empty appends and self-assignment must not allocate.
-      tao::pq::parameter<> original( 42 );
-      const tao::pq::parameter<> empty;
+      tao::pq::parameter original( 42 );
+      const tao::pq::parameter empty;
       auto filtered = std::views::iota( 0, 1 ) | std::views::filter( []( int ) { return false; } );
       allocations_before_failure = 0;
       original.bind( empty );
@@ -223,13 +223,14 @@ namespace
 
       // Reusing a bound value isolates array growth from conversion allocations.
       // Five doubling vectors need about 11 allocations each. Leave room for allocator differences.
-      tao::pq::parameter< 1024 > many;
+      constexpr std::size_t bindings_to_append = 1024;
+      tao::pq::parameter many;
       allocations_before_failure = 100;
-      for( std::size_t i = 0; i < many.capacity(); ++i ) {
+      for( std::size_t i = 0; i < bindings_to_append; ++i ) {
          many.bind( original );
       }
       allocations_before_failure = -1;
-      TEST_ASSERT( many.size() == many.capacity() );
+      TEST_ASSERT( many.size() == bindings_to_append );
 
       const auto check_copy = [ & ]( auto& destination, const auto& assign ) {
          for( int i = 0;; ++i ) {
@@ -247,16 +248,16 @@ namespace
          }
          TEST_ASSERT( c.execute( "SELECT $1::int", original ).as< int >() == 42 );
       };
-      tao::pq::parameter<> assigned( 7 );
+      tao::pq::parameter assigned( 7 );
       check_copy( assigned, [ & ] { assigned = original; } );
-      tao::pq::parameter< 1 > replacement( 7 );
+      tao::pq::parameter replacement( 7 );
       check_copy( replacement, [ & ] { replacement.reset( std::move( original ) ); } );
 
       const auto check_append = [ & ]( const auto& append ) {
          for( int i = 0;; ++i ) {
             // A failed append can retain capacity. Give each attempt and the reference
             // bind the same fresh storage, without depending on how a copy reserves space.
-            tao::pq::parameter<> params( 42 );
+            tao::pq::parameter params( 42 );
             allocations_before_failure = i;
             try {
                append( params );
@@ -273,7 +274,7 @@ namespace
       };
 
       // A sized range should allocate no more than one equivalent variadic bind.
-      tao::pq::parameter<> reference( 42 );
+      tao::pq::parameter reference( 42 );
       allocations_before_failure = 100;
       reference.bind( 1, 2, 3, 4 );
       const auto budget = 100 - allocations_before_failure;
@@ -292,7 +293,7 @@ namespace
       TEST_ASSERT( c.execute( "SELECT ARRAY[" + rows.placeholders() + "]::int[]", rows ).as< std::vector< int > >() == std::vector{ 42, 1, 2, 3, 4, 5, 6, 7, 8 } );
 
       // Exceed the short string buffer so failures also cover placeholder formatting.
-      const tao::pq::parameter<> more( 2, 3, 4, 5, 6, 7, 8, 9 );
+      const tao::pq::parameter more( 2, 3, 4, 5, 6, 7, 8, 9 );
       for( const bool self : { false, true } ) {
          std::string sql;
          const auto [ bound, count ] = check_append( [ & ]( auto& params ) {
@@ -306,7 +307,7 @@ namespace
       const std::string text( 4096, 'x' );
       // Conversion is eager. Fail each allocation, then bind the completed
       // value and check that both elements survive destruction of the source.
-      tao::pq::parameter< 1 > array;
+      tao::pq::parameter array;
       for( int i = 0;; ++i ) {
          const std::array values{ std::string_view( text ), std::string_view( text ) };
          allocations_before_failure = i;
@@ -324,7 +325,7 @@ namespace
 
       for( const bool replace : { false, true } ) {
          for( int i = 0;; ++i ) {
-            tao::pq::parameter< 3 > params( 42 );
+            tao::pq::parameter params( 42 );
             allocations_before_failure = i;
             try {
                if( replace ) {
@@ -353,9 +354,9 @@ namespace
       log->connection.send_query.before = []( const auto&... ) { allocations_before_failure = -1; };
       c.set_log_handler( log );
 
-      const tao::pq::parameter<> first( 40 );
-      const tao::pq::parameter<> second( 2 );
-      const tao::pq::parameter<> empty;
+      const tao::pq::parameter first( 40 );
+      const tao::pq::parameter second( 2 );
+      const tao::pq::parameter empty;
       const auto sql = "SELECT $1::int + $2::int";
 
       allocations_before_failure = 0;
@@ -372,7 +373,7 @@ namespace
       TEST_ASSERT( tr->execute( "SELECT $1::int", first ).as< int >() == 40 );
 
       // Exercise the last inline position and the first heap-backed one.
-      tao::pq::parameter< 16 > prefix;
+      tao::pq::parameter prefix;
       prefix.bind_range( std::views::iota( 1, 16 ) );
       const auto query = []( const std::size_t n ) {
          return "SELECT ARRAY[" + tao::pq::placeholders( n ) + "]::int[]";
@@ -392,6 +393,11 @@ namespace
       TEST_ASSERT( ( result.size() == 17 ) && ( result[ 15 ] == 40 ) && ( result.back() == 2 ) );
       allocations_before_failure = 2;
       TEST_ASSERT( tr->execute( large, prefix, 40, second ).as< std::vector< int > >() == result );
+
+      // A single list reuses its own arrays even above the inline submission limit.
+      prefix.bind( first, second );
+      allocations_before_failure = 0;
+      TEST_ASSERT( tr->execute( large, prefix ).as< std::vector< int > >() == result );
       c.reset_log_handler();
    }
 
