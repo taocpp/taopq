@@ -629,7 +629,10 @@ Both metadata members are optional.
 * `static constexpr std::size_t size` gives the number of columns consumed by the conversion. It must be positive and defaults to one.
 * `static constexpr bool self_contained` declares whether the returned value is independent of the input. It defaults to `false` (borrowed).
 
-The result concepts check the exact types and require constant expressions, including for explicit metadata overrides.
+Use `tao::pq::result_traits_size<T>` only to query the column count. Applications must not specialize it for any type.
+For a custom row conversion, declare the width in `result_traits<T>::size`. A separate override can cause an enclosing conversion to read the wrong columns.
+
+The result concepts check the exact types and require constant expressions, including for explicit ownership overrides.
 An invalid member rejects both direct and row conversions. Only an omitted member receives its default.
 For example, `static constexpr auto size = 2;` deduces `int`. Use `static constexpr std::size_t size = 2;` instead.
 

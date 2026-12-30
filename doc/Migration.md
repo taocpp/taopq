@@ -320,6 +320,10 @@ Replace `as< std::list< std::string_view > >()` with `as< std::list< std::string
 
 ### Custom result conversions
 
+Remove any specializations of [`tao::pq::result_traits_size<T>`](Result-Type-Conversion.md#taopqresult_traits-t-), even if they still compile.
+For a custom row conversion that consumes `N` columns, declare `static constexpr std::size_t size = N;` inside `result_traits<T>`.
+For generated conversions, use the width taoPQ computes from the components.
+
 For tuples, aggregates and `from_taopq()` conversions, replace `result_traits<T>::from(row, offsets)` with `row.as<T>()` when the columns are in conversion order and the row has the expected width.
 For custom column order, [read the columns individually](Result.md#row-data-conversion) with `get<T>()`.
 
