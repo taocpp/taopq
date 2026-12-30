@@ -177,7 +177,7 @@ namespace
       }
       c.set_notice_handler( []( const notice& ) { throw 7; } );
       try {
-         c.execute( "DO $$ BEGIN RAISE WARNING 'before'; PERFORM 1/0; END $$" );
+         c.execute( "DO $$ BEGIN RAISE WARNING 'Good news, everyone!'; PERFORM 1/0; END $$" );
          TEST_FAILED;
       }
       catch( const division_by_zero& ) {
