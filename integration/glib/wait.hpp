@@ -20,7 +20,8 @@ namespace
 
    auto make_source( GSourceFunc callback, gpointer data, GDestroyNotify destroy ) noexcept -> GSource*
    {
-      // GLib checks both the registered descriptor and the absolute ready time.
+      // Only dispatch is needed. GLib checks the descriptor and ready time,
+      // and the destroy notifier releases the callback data.
       static GSourceFuncs functions{ nullptr, nullptr, dispatch, nullptr, nullptr, nullptr };
       auto* source = g_source_new( &functions, sizeof( GSource ) );
       g_source_set_callback( source, callback, data, destroy );

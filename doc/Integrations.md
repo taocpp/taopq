@@ -61,11 +61,14 @@ cmake -DEXAMPLE="$PWD/build/glib/glib_example" -P test/run_example.cmake
 ```
 
 [One custom source](../integration/glib/wait.hpp) handles both socket readiness and the deadline.
-An initial [ready time](https://docs.gtk.org/glib/method.Source.set_ready_time.html) of zero dispatches the first poll immediately.
+An initial [ready time](https://docs.gtk.org/glib/method.Source.set_ready_time.html) of zero lets GLib call [`request::advance()`](../integration/glib/main.cpp) without waiting for I/O.
+When the connection is ready, `advance()` submits the statement once, checking the deadline before and after `execute_start()`.
+It polls the query immediately so a ready result needs no further dispatch.
+
 When an attempt needs I/O, `watch()` registers the [borrowed descriptor](https://docs.gtk.org/glib/method.Source.add_unix_fd.html) and sets the ready time to the original monotonic deadline.
 On each dispatch, `resume()` removes the old watch and checks the deadline before polling again.
 
-In [main.cpp](../integration/glib/main.cpp), the source owns a C++ `request` through its callback data.
+The source owns the `request` through its callback data.
 Returning `G_SOURCE_REMOVE` releases that state through the destroy notifier.
 The caller owns the `outcome` so it can read the answer or rethrow the saved exception after the loop returns.
 

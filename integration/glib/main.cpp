@@ -20,7 +20,7 @@ namespace
    {
       GMainLoop* loop;
       int answer = 0;
-      std::exception_ptr error;
+      std::exception_ptr error{};
    };
 
    struct request
@@ -28,36 +28,38 @@ namespace
       outcome& result;
       socket_wait wait;
       tao::pq::connection_attempt connection;
-      std::optional< tao::pq::query_attempt > query;
+      std::optional< tao::pq::query_attempt > query{};
 
-      static auto advance( gpointer data ) noexcept -> gboolean
+      auto advance() noexcept -> gboolean
       {
-         auto& self = *static_cast< request* >( data );
          try {
-            self.wait.resume();
-            if( !self.query ) {
-               const auto c = self.connection.poll();
+            wait.resume();
+
+            // Finish connecting and submit the statement once.
+            if( !query ) {
+               const auto c = connection.poll();
                if( !c ) {
-                  return self.wait.watch( self.connection.interest() );
+                  return wait.watch( connection.interest() );
                }
 
-               self.wait.check_deadline();
-               self.query.emplace( c->execute_start( "SELECT $1::integer + $2", 19, 23 ) );
+               wait.check_deadline();
+               query.emplace( c->execute_start( "SELECT $1::integer + $2", 19, 23 ) );
+               wait.check_deadline();
             }
 
-            self.wait.check_deadline();
-            const auto response = self.query->poll();
+            // Poll immediately after submission, then resume on socket readiness.
+            const auto response = query->poll();
             if( !response ) {
-               return self.wait.watch( self.query->interest() );
+               return wait.watch( query->interest() );
             }
-            self.result.answer = response->as< int >();
+            result.answer = response->as< int >();
          }
          catch( ... ) {
             // Rethrow in C++ after the loop returns.
-            self.result.error = std::current_exception();
+            result.error = std::current_exception();
          }
 
-         g_main_loop_quit( self.result.loop );
+         g_main_loop_quit( result.loop );
          return G_SOURCE_REMOVE;
       }
    };
@@ -65,10 +67,13 @@ namespace
    void start_query( outcome& result, const char* info )
    {
       const auto deadline = g_get_monotonic_time() + 10 * G_TIME_SPAN_SECOND;
-      auto* op = new request{ result, { deadline }, tao::pq::connection::connect_start( info ), {} };
+      auto* op = new request{ result, { deadline }, tao::pq::connection::connect_start( info ) };
 
       // The source owns the C++ state until completion or source destruction.
-      auto* source = make_source( request::advance, op, []( gpointer data ) { delete static_cast< request* >( data ); } );
+      auto* source = make_source(
+         []( gpointer data ) noexcept { return static_cast< request* >( data )->advance(); },
+         op,
+         []( gpointer data ) noexcept { delete static_cast< request* >( data ); } );
       g_source_attach( source, g_main_loop_get_context( result.loop ) );
       g_source_unref( source );
    }
@@ -79,7 +84,7 @@ auto main() -> int
    try {
       const auto* info = std::getenv( "TAOPQ_CONNECTION_STRING" );
       const std::unique_ptr< GMainLoop, decltype( &g_main_loop_unref ) > loop( g_main_loop_new( nullptr, FALSE ), g_main_loop_unref );
-      outcome result{ loop.get(), 0, {} };
+      outcome result{ loop.get() };
       start_query( result, info ? info : "" );
       g_main_loop_run( loop.get() );
 
