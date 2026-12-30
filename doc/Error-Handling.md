@@ -177,7 +177,7 @@ Exhaustion of the connection's savepoint identifiers also throws `tao::pq::error
 The [explicit result assertions](Result.md#explicit-result-assertions) throw the same exception when the returned row count, column count or affected row count differs from the expected count.
 If the statement reports no affected row count, `expect_rows_affected()` throws `std::logic_error` just like `rows_affected()`.
 `result_error` also reports malformed [text COPY rows](Bulk-Transfer.md#reading-rows), including invalid escape sequences and unexpected field counts.
-An unexpected command tag or invalid row count on [COPY completion](Bulk-Transfer.md#finishing-a-transfer) raises `result_error` in `table_writer::commit()`, the final read or `table_reader::cancel()` when COPY completed before cancellation.
+An unexpected command tag or invalid row count on [COPY completion](Bulk-Transfer.md#checking-the-final-response) raises `result_error` in `table_writer::commit()`, the final read or `table_reader::cancel()` when COPY completed before cancellation.
 
 `tao::pq::conversion_error` derives from `result_error` and covers failures to convert individual values, including array elements and COPY fields.
 Use its [`diagnostics` member](Result-Type-Conversion.md#diagnostic-fields) to [find the failing row](Result-Type-Conversion.md#find-the-failing-row).
@@ -354,9 +354,9 @@ PostgreSQL can report a failure after an operation has started or after some row
 | [Nonblocking prepared statement management](Prepared-Statements.md#nonblocking-prepared-statement-management) | The start method for validation or submission failures, `poll()` for server errors and failures reading the response |
 | [Nonblocking queries](Event-Loop.md#running-one-statement) | `query.poll()` or [`stream.poll_next()`](Event-Loop.md#streaming-a-query), even after earlier chunks arrived |
 | [Separate sends, manual streaming and pipelines](Transaction.md#statement-execution) | `get_result()` or `try_get_result()` for the failing statement, even after earlier rows or chunks arrived |
-| [COPY](Bulk-Transfer.md) | The reader or writer constructor, a read through the end of the stream, `table_writer::commit()` or a server error other than `57014` surfaced by [`table_writer::abort()`](Bulk-Transfer.md#aborting-copy-and-handling-errors) |
+| [COPY](Bulk-Transfer.md#transfer-lifecycle) | The reader or writer constructor, a read through the end of the stream, `table_writer::commit()` or a server error other than `57014` surfaced by [`table_writer::abort()`](Bulk-Transfer.md#aborting-copy-and-handling-errors) |
 | [Nonblocking COPY](Nonblocking-COPY.md#nonblocking-copy) | Startup `poll()`, the final read or drain, `try_commit()` or `try_abort()` (except `57014` during abort). A pending step can still fail. |
-| [Deferred constraints](Transaction.md#committing-a-transaction) | `transaction::commit()` for an explicit commit. In autocommit mode, `execute()`, the final `get_result()` or COPY completion can report the failure |
+| [Deferred constraints](Transaction.md#committing-a-transaction) | `transaction::commit()` for an explicit commit. In autocommit mode, `execute()`, the final `get_result()` or [COPY completion](Bulk-Transfer.md#checking-the-final-response) can report the failure |
 | [Implicit pipeline commit](Pipeline.md#deferred-errors-at-synchronization) | `consume_sync()`, `get_result()` or `try_get_result()` after the last statement result. The sync marker still needs to be consumed |
 
 In a pipeline, [a complete statement error consumes one command response](Pipeline.md#recognizing-command-completion). A deferred error at synchronization leaves the marker pending.

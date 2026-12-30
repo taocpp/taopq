@@ -211,7 +211,7 @@ Keep another owner of the parent if you need it afterward. Otherwise its [destru
 | Condition | Recovery |
 |---|---|
 | Transaction already finished | Start a new transaction if needed. |
-| Another object is [current](#transaction-ordering) | Finish the innermost child, pipeline or COPY transfer before using its parent. |
+| Another object is [current](#transaction-ordering) | Finish the innermost child, pipeline or [COPY transfer](Bulk-Transfer.md#completing-the-transaction) before using its parent. |
 | [Protocol access unavailable](Callbacks.md#callback-reentrancy) | Finish the active operation or callback first. |
 | Transaction [managed by the retry helper](#finishing-the-work) | Let the helper finish it. |
 | Pipeline mode active or results pending on an open connection | Finish reading and exit pipeline mode if active. |
@@ -828,7 +828,7 @@ See [PostgreSQL's guide to retrieving results in chunks➚](https://www.postgres
 If you break out of the loop early, the response remains pending. PostgreSQL may still be executing the statement.
 For [`query_stream`](Event-Loop.md#streaming-a-query), drain with `poll_next()`, optionally requesting cancellation through `stream.make_cancel_handle()`. Rollback is unavailable until the stream finishes. Abandoning it closes the connection.
 
-The following choices apply to manual single-row and chunked queries outside pipeline mode. [Pipelines](Pipeline.md#consuming-synchronization-markers) and [COPY](Bulk-Transfer.md#finishing-a-transfer) have their own completion rules.
+The following choices apply to manual single-row and chunked queries outside pipeline mode. [Pipelines](Pipeline.md#consuming-synchronization-markers) and [COPY](Bulk-Transfer.md#transfer-lifecycle) have their own completion rules.
 
 | What you need | What to do |
 |---|---|

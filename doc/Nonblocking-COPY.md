@@ -12,16 +12,29 @@ The [runnable example](../example/nonblocking_copy/main.cpp) uses [`execute_star
 
 Here `tr` is a transaction handle and `args...` stands for zero or more query parameters.
 
-Start with the [COPY preconditions](Bulk-Transfer.md#starting-a-transfer) and [format rules](Bulk-Transfer.md#copy-format-and-encoding).
+See the [transfer lifecycle](Bulk-Transfer.md#transfer-lifecycle) for completion and transaction boundaries. Check the [COPY preconditions](Bulk-Transfer.md#starting-a-transfer) and [format rules](Bulk-Transfer.md#copy-format-and-encoding).
 `table_reader::start(tr, statement, args...)` returns `nonblocking_table_reader`. `table_writer::start` takes the same arguments and returns `nonblocking_table_writer`.
-Call `poll()` immediately. While pending, use `interest() const → socket_interest`. After startup, `columns() const` returns `std::size_t`.
+Call `poll()` immediately for startup. When a step is pending, use `interest() const → socket_interest`, wait for the requested readiness and resume with the method below.
+After progress, try the next step before waiting again. After startup, `columns() const` returns `std::size_t`.
+
+| Step | Resume with |
+|---|---|
+| Reader or writer startup | `poll()` |
+| Typed read | `try_get_row()` |
+| Raw read | `try_get_raw_data()` |
+| Drain | `try_drain()` |
+| Insertion | `poll()` before inserting again. Never repeat the insertion. |
+| Commit | `try_commit()` |
+| Abort | `try_abort()` |
+
+Use `poll()` only for startup and writer progress. Once draining, committing or aborting, repeat only that operation until it finishes.
 
 ### Reading
 
-| Reader method | Pending | Completion |
+| Reader method | Pending | Progress or completion |
 |---|---|---|
-| [`try_get_row()`](#reading-without-waiting) | `copy_read_status::pending` | `row` or `done` |
-| [`try_get_raw_data() &`](#reading-without-waiting) | Disengaged `std::optional<std::string_view>` | Borrowed chunk, empty at end |
+| [`try_get_row()`](#reading-without-waiting) | `copy_read_status::pending` | `row` delivers a row. `done` confirms completion. |
+| [`try_get_raw_data() &`](#reading-without-waiting) | `std::nullopt` | A nonempty view borrows a chunk. An engaged optional with an empty view confirms completion. |
 | [`try_drain()`](#reading-without-waiting) | `false` | `true` after discarding all remaining data and checking the response |
 
 For local reader access use `parse_row() → bool`, `has_row() const noexcept → bool`, `row() & → table_row` and `fields() const& noexcept → std::span<const char* const>`.
@@ -29,10 +42,10 @@ The [borrowed field rules](Bulk-Transfer.md#accessing-copy-fields-directly) appl
 
 ### Writing
 
-| Writer method | Pending | Completion |
+| Writer method | Pending | Progress or completion |
 |---|---|---|
-| [`insert(values...)`, `insert_raw(text or binary_view)`](#writing-without-waiting) | Never repeat an insertion | `void`. Poll before inserting again. |
-| [`try_commit()`](#writing-without-waiting) | Disengaged `std::optional<std::size_t>` | Engaged row count, including zero |
+| [`insert(values...)`, `insert_raw(text or binary_view)`](#writing-without-waiting) | `poll()` returns `false` | Insertion returns `void`. `poll()` returning `true` permits another insertion. |
+| [`try_commit()`](#writing-without-waiting) | `std::nullopt` | An engaged optional confirms success, even when the row count is zero. |
 | [`try_abort()`](#writing-without-waiting) | `false` | `true` after accepted abort |
 
 ## Starting a transfer
@@ -145,16 +158,10 @@ while( true ) {
 }
 ```
 
-| `try_get_row()` | `try_get_raw_data()` | Meaning |
-| --- | --- | --- |
-| `copy_read_status::pending` | `std::nullopt` | Wait for readiness and repeat the read. |
-| `copy_read_status::row` | Nonempty `std::string_view` | A parsed row or raw chunk is available. |
-| `copy_read_status::done` | Engaged optional containing an empty view | The final response was consumed and the COPY count validated. |
-
 `try_get_row()` returns the `copy_read_status` enum defined in `<tao/pq/copy_read_status.hpp>`. Its underlying type is `std::uint8_t`.
 Stream insertion and `std::format` produce `pending`, `row`, `done` or `<unknown>` for an unrecognized value.
 
-The last row can precede completion. Continue reading until the terminal result to observe late errors.
+Continue through [reader completion](Bulk-Transfer.md#recognizing-reader-completion) to observe [late errors](Bulk-Transfer.md#checking-the-final-response).
 Use `row()`, `fields()`, `has_row()` and `parse_row()` as with the [synchronous reader](Bulk-Transfer.md#reading-the-next-row).
 Raw reads support CSV and binary COPY. For binary COPY, `try_get_row()` and parsing a buffered chunk with `parse_row()` throw `std::logic_error` without consuming data. Typed reads require the [default text format](Bulk-Transfer.md#copy-format-and-encoding).
 Malformed text discards the affected row. A field conversion failure leaves the row available.
@@ -269,7 +276,7 @@ Call `poll()` until it returns true before submitting another insertion. Inserti
 Pause the producer while an insertion is pending. If several insertions complete immediately, yield after a batch and post a continuation to submit the next buffer.
 Readiness means the writer can accept the next insertion. Small writes may remain buffered in libpq and PostgreSQL can still reject the data.
 
-* `try_commit()` resumes any pending insertion, queues the end marker once, flushes output and checks the complete response. An empty optional means pending. An engaged optional contains the validated row count, including zero for an empty transfer. Commit any enclosing transaction separately.
+* `try_commit()` resumes any pending insertion, queues the end marker once, flushes output and checks the complete response. It returns the validated row count on success. [Commit any enclosing transaction separately](Bulk-Transfer.md#completing-the-transaction).
 * `try_abort()` discards unsent application data, requests failure and returns false while pending. It returns true after consuming a `57014` response, even if an independent cancellation reached PostgreSQL first. The same [abort rules](Bulk-Transfer.md#aborting-copy-and-handling-errors) apply to other errors and unexpected success. Roll back an enclosing transaction or savepoint after abort.
 
 Once either finish operation begins, repeat only that operation until completion. Switching between commit and abort or inserting more data throws `std::logic_error`.

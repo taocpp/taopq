@@ -5,7 +5,7 @@
 Use PostgreSQL COPY to [write rows](#writing-rows) or [read rows](#reading-rows) in bulk.
 These calls can block. For event loops, use [Nonblocking COPY](Nonblocking-COPY.md).
 
-[Choose a strategy](#choosing-a-bulk-transfer-strategy) · [Write rows](#writing-rows) · [Read rows](#reading-rows) · [Start](#starting-a-transfer) · [Finish](#finishing-a-transfer) · [Synopsis](#synopsis)
+[Choose a strategy](#choosing-a-bulk-transfer-strategy) · [Transfer lifecycle](#transfer-lifecycle) · [Write rows](#writing-rows) · [Read rows](#reading-rows) · [Start](#starting-a-transfer) · [Finish](#finishing-a-transfer) · [Synopsis](#synopsis)
 
 ## Choosing a bulk transfer strategy
 
@@ -77,6 +77,90 @@ Both APIs transfer data incrementally. Choose who handles socket waits.
 | Several transfers on one thread | Separate connections with [multiplexed polling](../example/multiplexed/main.cpp) |
 
 Nonblocking COPY still converts data on the calling thread. It does not guarantee lower memory use or higher throughput. [Compare strategies with your workload](Performance.md#bulk-transfer).
+
+## Transfer lifecycle
+
+COPY reserves the connection until the transfer finishes. Keep the enclosing transaction alive. On completion, the reader or writer releases its transaction guard even if the handle remains in scope.
+
+| Milestone | What you know |
+|---|---|
+| You supplied or received the last row | PostgreSQL can still report an error. |
+| COPY completed successfully | taoPQ consumed and validated the [final response](#checking-the-final-response). |
+| The database transaction committed | You can no longer roll back the changes. In autocommit mode successful COPY completion includes this step. |
+
+The synchronous constructors wait for the startup response. Nonblocking `start()` submits the command. Call `poll()` until it returns `true` before transferring data.
+
+| Operation | Synchronous | [Nonblocking](Nonblocking-COPY.md#operations) |
+|---|---|---|
+| [Start reading](#starting-a-transfer) | `table_reader(...)` | `table_reader::start()` then `poll()` |
+| [Read a typed row](#reading-the-next-row) | `get_row()` | `try_get_row()` |
+| [Read raw data](#accessing-copy-fields-directly) | `get_raw_data()` | `try_get_raw_data()` |
+| Discard remaining data | Read through the end | [`try_drain()`](Nonblocking-COPY.md#reading-without-waiting) |
+| [Request cancellation](#stopping-a-reader-early) | `cancel()` | [Cancellation handle and drain](Nonblocking-COPY.md#reading-without-waiting) |
+| [Start writing](#starting-a-transfer) | `table_writer(...)` | `table_writer::start()` then `poll()` |
+| [Submit a row](#writing-rows) | `insert()` | `insert()` then `poll()` |
+| [Submit encoded data](#writing-raw-data) | `insert_raw()` | `insert_raw()` then `poll()` |
+| [Finish writing](#checking-the-final-response) | `commit()` | `try_commit()` |
+| [Abort writing](#aborting-copy-and-handling-errors) | `abort()` | `try_abort()` |
+
+### Recognizing reader completion
+
+```text
+Start COPY TO STDOUT → Receive startup response
+    → Read zero or more rows → Check final response → COPY complete
+```
+
+**Read through the end even if you know the expected row count.** The last row can precede a server error. An empty transfer also requires a final read. Use these signals on an active reader, before cancellation or cleanup.
+
+| Reading API | Successful completion |
+|---|---|
+| [Iteration](#typed-copy-iteration) | The reader's iterator reaches its end. |
+| `get_row()` | Returns `false`. |
+| `get_raw_data()` | Returns an empty view. |
+| `try_get_row()` | Returns `copy_read_status::done`. |
+| `try_get_raw_data()` | Returns an engaged optional containing an empty view. |
+| `try_drain()` | Returns `true`. |
+
+### Recognizing writer completion
+
+```text
+Start COPY FROM STDIN → Receive startup response
+    → Submit zero or more insertions → Send COPY end marker
+    → Check final response → COPY complete
+```
+
+| Observation | Meaning |
+|---|---|
+| Synchronous `insert()` or `insert_raw()` returns | The writer submitted the data to libpq. |
+| Nonblocking `insert()` or `insert_raw()` returns | The writer accepted the data and may still hold unsent bytes. |
+| Writer `poll()` returns `true` | You can submit another insertion. PostgreSQL can still reject the data. |
+| `commit()` returns or `try_commit()` returns an engaged optional | COPY succeeded. The returned count comes from PostgreSQL. Zero is valid. |
+
+Submit each nonblocking insertion once. [Poll before the next insertion](Nonblocking-COPY.md#writing-without-waiting). If it was the last one, `try_commit()` can finish sending it.
+
+### Completing the transaction
+
+In the [writing example](#writing-rows), `writer.commit()` finishes COPY and `tr->commit()` commits the database transaction.
+The same transaction rules apply when a reader exports the results of a data-modifying query.
+
+| Context | After successful COPY |
+|---|---|
+| [Direct transaction](Transaction.md#direct-transactions) in autocommit mode | The implicit transaction has committed. |
+| Explicit database transaction, including one [started manually](Transaction.md#manual-transaction-handling) | Commit or roll back separately. Deferred constraints can still fail at commit. |
+| [Savepoint](Transaction.md#releasing-a-savepoint) | Release or roll back the savepoint, then finish the enclosing transaction. |
+
+### Leaving a transfer unfinished
+
+Breaking out of a loop does not finish COPY. A live reader keeps the connection reserved until you [finish or cancel](#stopping-a-reader-early) the transfer or destroy the reader.
+
+| Unfinished transfer | Destructor behavior |
+|---|---|
+| Synchronous reader | Attempts to drain the remaining data and can block. |
+| Synchronous writer | Attempts to [abort COPY](#aborting-copy-and-handling-errors) and can block. |
+| Nonblocking reader or writer | [Closes the connection](Nonblocking-COPY.md#copy-ownership-and-recovery) without waiting. |
+
+> [!WARNING]
+> Finish the transfer explicitly when its outcome matters. Destructors cannot propagate cleanup errors to the caller.
 
 ## Writing Rows
 
@@ -514,8 +598,7 @@ The initial response does not distinguish CSV or custom text options from the de
 
 ## Finishing a transfer
 
-The reader or writer holds a guard that keeps the supplied transaction and its connection alive for the duration of COPY.
-Finish the transfer before issuing other statements on that connection. Reading through the end releases the guard even if the reader remains in scope.
+Before issuing another statement, check [reader completion](#recognizing-reader-completion) or [writer completion](#recognizing-writer-completion).
 
 ### Stopping a reader early
 
@@ -548,14 +631,23 @@ Likewise, `writer.commit()` uses one deadline to send the end marker and receive
 auto commit() -> std::size_t;
 ```
 
-On successful completion, both the reader and `writer.commit()` require PostgreSQL's `COPY count` command tag.
-The count must be an unsigned decimal integer that fits in `std::size_t`. `writer.commit()` returns that count as `std::size_t`. The reader validates it without comparing it to the number of rows the application read.
-An unrelated tag or an invalid count throws `tao::pq::result_error` on the read that reaches the end of the stream or on `commit()`.
+Both blocking and nonblocking transfers can fail after all expected rows have passed through the application.
+
+```text
+Reader    Read rows 1, 2, 3     → Final read   → SQL error
+Writer    Insert rows 1, 2, 3   → Commit COPY  → SQL error
+```
+
+A database rollback cannot undo external effects of processing earlier rows. For writes, [check the outcome](Error-Handling.md#transaction-outcomes) before reporting success or retrying.
+
+Successful completion requires PostgreSQL's `COPY count` command tag.
+The count must be an unsigned decimal integer that fits in `std::size_t`. `commit()` and a completed `try_commit()` return that count. The reader validates it without comparing it to the number of rows the application read.
+An unrelated tag or an invalid count throws `tao::pq::result_error` on the final read, drain or writer commit.
 The same check applies to `reader.cancel()` if PostgreSQL completed COPY successfully before cancellation took effect.
 Validation takes place after consuming the complete response, so a tag error alone leaves the connection usable.
 
 In autocommit mode, a deferred constraint can fail after PostgreSQL reports the COPY count.
-The final read or `writer.commit()` then throws the [SQLSTATE exception](Error-Handling.md#sqlstate) with the server's diagnostics.
+The final read, drain or writer commit then throws the [SQLSTATE exception](Error-Handling.md#sqlstate) with the server's diagnostics.
 The transfer is finished and the connection can be reused after the complete error response. In an explicit transaction, deferred checks can instead fail at [transaction commit](Transaction.md#committing-a-transaction).
 
 If taoPQ cannot consume the final COPY response, it closes the connection.
