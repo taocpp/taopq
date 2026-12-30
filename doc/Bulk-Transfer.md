@@ -765,7 +765,8 @@ For example, given a transaction `tr`, keep the first value and check completion
 
 <!-- source: test/integration/table_reader.cpp -->
 ```c++
-tao::pq::table_reader reader( tr, "COPY (VALUES (1), (2)) TO STDOUT" );
+constexpr auto statement = "COPY (VALUES (1), (2)) TO STDOUT";
+tao::pq::table_reader reader( tr, statement );
 std::optional< int > first;
 if( reader.get_row() ) {
    first = reader.row().as< int >();
