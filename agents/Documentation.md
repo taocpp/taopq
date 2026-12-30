@@ -6,6 +6,9 @@
 
 - Give the shortest complete answer. Preserve distinctions that affect
   correct use, safety and recovery. Keep related information together.
+- Document failure conditions, consequences and recovery. Omit diagnostic
+  wording and incidental implementation details unless callers need them
+  to use the API correctly.
 - Give each guarantee one authoritative location. Keep summaries easy to
   check against it. Repeat essential advice where it prevents mistakes
   or saves a trip to another section.

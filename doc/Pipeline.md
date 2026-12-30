@@ -134,7 +134,6 @@ Read the outstanding results or send the missing sync before retrying. Normal [d
 taoPQ tracks one command count per outstanding marker and one for the open group.
 If allocating a marker fails, `std::bad_alloc` propagates before submission. The group remains open and you can retry the sync.
 If libpq fails while sending the sync, taoPQ closes the connection and throws `tao::pq::connection_error` because it cannot confirm the marker's position.
-The exception retains any diagnostic from `PQpipelineSync()` after the connection closes.
 
 If a statement fails, its `get_result()` call throws. Later commands skipped before the next synchronization point return `result_status::pipeline_aborted`. Consume those results and the synchronization result as well. Call `finish()` only after consuming all queued results and synchronization points. For a pipeline opened within an explicit transaction, finish the pipeline before committing or rolling back the transaction. See [PostgreSQL's pipeline documentation➚](https://www.postgresql.org/docs/14/libpq-pipeline-mode.html).
 

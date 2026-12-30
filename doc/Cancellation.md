@@ -68,7 +68,7 @@ auto operator=( cancel_handle&& ) noexcept
 * The handle is move-only. Moving transfers ownership. Destroying an unused handle or overwriting it by move assignment releases its resources without sending a request.
 * Both `cancel()` and `cancel_start()` consume the handle even if dispatch fails. Calling either on a moved-from, consumed or expired handle throws `std::logic_error`.
 * The handle holds a weak reference to its original connection or [pool checkout](Connection-Pool.md#callback-ownership). Dispatch temporarily keeps that owner alive. Use only one thread at a time for each handle. The original connection still requires exclusive access by its owning thread.
-* Creating a handle on a closed connection throws `tao::pq::connection_error`. Creation during notice or notification delivery on that connection throws `std::logic_error`. Native creation or dispatch failures throw `tao::pq::error` on the calling thread. If libpq allocated a cancellation connection, the message identifies the failed libpq call and includes any diagnostic from that connection.
+* Creating a handle on a closed connection throws `tao::pq::connection_error`. Creation during notice or notification delivery on that connection throws `std::logic_error`. Native creation or dispatch failures throw `tao::pq::error` on the calling thread.
 * `cancel()` blocks while [libpq sends the request](https://www.postgresql.org/docs/17/libpq-cancel.html). It uses the original connection's encryption requirements and runs independently of taoPQ's [operation timeout](Connection.md#timeouts), polling callback and cancellation logger.
 
 A successful return from `cancel()` means libpq dispatched the request. The database thread must still process the original result, even if dispatch threw.

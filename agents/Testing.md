@@ -6,6 +6,9 @@
 
 - Review the diff against the request and starting state. Account for
   pre-existing edits, omissions and unintended changes.
+- For each documentation change, identify what readers need to know or
+  do differently. Omit changes that offer no practical benefit. A
+  documentation check can conclude that no edits are needed.
 - Update affected documentation, examples and comments in the same change.
   Run the [documentation checks](../doc/Development.md#checking-documentation).
 - Report relevant checks, results and limitations. Explain material gaps
