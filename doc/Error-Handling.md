@@ -34,7 +34,7 @@ Choose a more specific handler when your application can respond to that failure
 | libpq reports a failed flush or input read without a retained server error | [`tao::pq::connection_error`](#transport-failures) |
 | PostgreSQL reports SQLSTATE class `08` | `tao::pq::connection_exception` |
 | The default polling function reports a network failure | `tao::pq::network_error` |
-| A wait or absolute deadline expires outside commit | [`tao::pq::timeout_reached`](Timeouts.md#errors-and-recovery) |
+| A synchronous taoPQ wait or deadline expires outside commit | [`tao::pq::timeout_reached`](Timeouts.md#errors-and-recovery) |
 | A bounded pool has no available capacity | [`tao::pq::pool_exhausted`](#pool-exhaustion) |
 
 ### SQL and cancellation
@@ -372,7 +372,8 @@ The mapping for `72000` (`snapshot_too_old`) remains available for older servers
 Look up a class, condition or exception name in the [SQLSTATE index](SQLSTATE.md).
 
 `transaction_timeout` and `idle_session_timeout` represent SQLSTATEs reported by PostgreSQL.
-A client polling timeout normally throws `timeout_reached`. During top-level commit, [confirmation determines the outcome](#transaction-outcomes). See [timeout exceptions and recovery](Timeouts.md#errors-and-recovery) for the corresponding SQLSTATEs and commit rules.
+A synchronous client polling timeout normally throws `timeout_reached`. During top-level commit, [confirmation determines the outcome](#transaction-outcomes).
+[Application timers](Timeouts.md#client-and-application-deadlines) leave expiry handling to the caller. For server timeouts, see [SQLSTATEs and recovery](Timeouts.md#postgresql-timeouts).
 
 ### Class of Error
 

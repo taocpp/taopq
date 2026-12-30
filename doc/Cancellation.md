@@ -52,7 +52,7 @@ In the [runnable example](../example/cancellation/main.cpp), `wait_until()` retu
 `cancel_and_drain()` drives both sockets and saves any SQL exception until dispatch finishes.
 `run()` includes rollback in the five-second cleanup budget. If dispatch, draining or rollback fails, it gives up the connection.
 After rollback, `verify_reuse()` checks that a new query returns `42` on the same PostgreSQL backend.
-See [execution and cleanup deadlines](Event-Loop.md#execution-and-cleanup-deadlines) to adapt this policy to your event loop.
+See how to [budget time for recovery](Timeouts.md#execution-and-cleanup-deadlines) and [coordinate the timers and sockets](Event-Loop.md#execution-and-cleanup-deadlines).
 
 ### Cancellation outcomes
 

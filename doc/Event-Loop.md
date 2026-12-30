@@ -274,20 +274,19 @@ These checks are cooperative. They cannot interrupt a libpq call, conversion or 
 ### Execution and cleanup deadlines
 
 To allow [graceful cancellation](Cancellation.md#graceful-cancellation), reserve time for dispatch, the original response and any rollback.
-For example, give a query five seconds to run and two more seconds for the entire cleanup.
+The [cancellation example](../example/cancellation/main.cpp) gives the query one second to run and reserves five more seconds for cleanup. Here are the [same deadlines](Timeouts.md#execution-and-cleanup-deadlines) expressed with a steady clock.
 
 ```c++
 using namespace std::chrono_literals;
 
-const auto execution_deadline = std::chrono::steady_clock::now() + 5s;
-const auto cleanup_deadline = execution_deadline + 2s;
+const auto execution_deadline = std::chrono::steady_clock::now() + 1s;
+const auto cleanup_deadline = execution_deadline + 5s;
 ```
 
 Arm the execution timer at submission and switch to the cleanup timer when cancellation begins, even if neither socket is ready. At the execution deadline, stop submitting ordinary work and start cancellation if the query is still pending.
 Keep the original cleanup deadline throughout recovery. If both deadlines coincide, skip cancellation and abandon the pending query immediately, as the [framework examples](Integrations.md) do.
 
-The [cancellation example](../example/cancellation/main.cpp) uses `PQsocketPoll()` for the execution deadline and [`next_turn()`](../example/poll.hpp) for the two sockets during cleanup.
-Its one-second execution budget and five-second cleanup budget use absolute deadlines in libpq microseconds.
+The runnable example uses absolute deadlines in libpq microseconds with `PQsocketPoll()` during execution and [`next_turn()`](../example/poll.hpp) for the two sockets during cleanup.
 
 This pseudocode assumes a pending `query_attempt`. Serialize its callbacks with the timer and cancellation callbacks.
 To advance an attempt, remove its previous watch, poll once and register its new `interest()` if still pending.

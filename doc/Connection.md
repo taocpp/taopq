@@ -601,7 +601,7 @@ Each blocking result retrieval and each pipeline synchronization marker read sta
 A change from a logger, conversion, notification handler or polling callback is immediately visible through the getters and applies to subsequent operations.
 An expired absolute limit prevents [synchronous submission](Timeouts.md#one-deadline-for-a-request), including after parameter conversion. Expiry with work outstanding can close the connection.
 
-Manual `send()`, [nonblocking result retrieval](Transaction.md#nonblocking-result-retrieval) and nonblocking attempts ignore both settings.
+Manual `send()`, [nonblocking result retrieval](Transaction.md#nonblocking-result-retrieval) and nonblocking attempts ignore both settings. For `execute_start()`, [enforce deadlines in your event loop](Timeouts.md#deadlines-in-an-event-loop).
 
 ### When a wait expires
 
