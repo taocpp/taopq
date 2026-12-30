@@ -45,7 +45,7 @@ If a write fails, see [aborting COPY and handling errors](#aborting-copy-and-han
 ## Reading Rows
 
 On the same connection, use `tao::pq::table_reader` to read the two rows back.
-Each successful `reader.get_row()` decodes one text row and returns `true`. Keep reading until it returns `false` to [finish the transfer](#finishing-a-transfer).
+[`reader.iter<Ts...>()`](#typed-copy-iteration) converts each row in COPY column order. Let the loop run to the end to [finish the transfer](#finishing-a-transfer).
 
 <!-- source: example/bulk_transfer/main.cpp -->
 ```c++
@@ -54,8 +54,8 @@ tao::pq::table_reader reader(
    connection->direct(),
    "COPY users (name, age) TO STDOUT" );
 
-while( reader.get_row() ) {
-   const auto [ name, age ] = reader.row().pair< std::string, int >();
+for( const auto [ name, age ] :
+     reader.iter< std::string, int >() ) {
    ++rows_read;
    std::cout << name << ' ' << age << '\n';
 }
@@ -64,7 +64,7 @@ while( reader.get_row() ) {
 The loop prints `Morgan 42` and `Tom 41` in either order. Here `std::string` owns the name.
 If you borrow text instead, finish using it before the next read, cancellation or reader destruction.
 
-To convert rows as you iterate, use [`iter<Ts...>()`](#typed-copy-iteration).
+For explicit control over each read, use [`get_row()`](#reading-the-next-row).
 To keep all remaining rows, [collect them in a container](#collecting-rows). For binary COPY, [read raw chunks](#reading-binary-copy-data).
 
 If the reader detects a malformed row, such as an invalid escape or an unexpected column count, `get_row()` throws [`tao::pq::result_error`](Error-Handling.md#result-errors).
@@ -737,6 +737,16 @@ for( const auto row :
 `get_row()` can block. It advances the stream and returns `true` for a decoded text row or `false` after the final response.
 `has_row()` checks the current buffer without advancing. `row()` borrows the current row and throws `std::logic_error` if there is none. Finish using the row before advancing, cancelling or destroying the reader.
 See [reader state after an exception](#reader-state-after-an-exception) before resuming a failed read.
+
+For the [two-column reader](#reading-rows), you can replace the typed loop with this one.
+
+```c++
+while( reader.get_row() ) {
+   const auto [ name, age ] = reader.row().pair< std::string, int >();
+   ++rows_read;
+   std::cout << name << ' ' << age << '\n';
+}
+```
 
 ### Row access and bounds
 

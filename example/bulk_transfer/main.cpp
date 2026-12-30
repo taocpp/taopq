@@ -7,7 +7,7 @@
 #include <exception>
 #include <iostream>
 #include <string>
-#include <utility>
+#include <tuple>
 
 #include <tao/pq.hpp>
 
@@ -35,8 +35,8 @@ auto main() -> int
          connection->direct(),
          "COPY users (name, age) TO STDOUT" );
 
-      while( reader.get_row() ) {
-         const auto [ name, age ] = reader.row().pair< std::string, int >();
+      for( const auto [ name, age ] :
+           reader.iter< std::string, int >() ) {
          ++rows_read;
          std::cout << name << ' ' << age << '\n';
       }

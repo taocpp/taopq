@@ -7,7 +7,6 @@
 #include <cstdlib>
 #include <exception>
 #include <iostream>
-#include <stdexcept>
 
 #include <tao/pq.hpp>
 
@@ -18,9 +17,8 @@ auto main() -> int
       const auto connection = tao::pq::connection::create( connection_string ? connection_string : "" );
       const auto tr = connection->direct();
       constexpr int row_count = 100000;
-      constexpr int chunk_size = 256;
       tr->send( "SELECT generate_series(1, $1)", row_count );
-      tr->set_chunk_mode( chunk_size );
+      tr->set_chunk_mode( 256 );
 
       std::size_t count = 0;
       std::int64_t sum = 0;
@@ -30,11 +28,8 @@ auto main() -> int
          if( chunk.status() == tao::pq::result_status::tuples_ok ) {
             break;
          }
-         if( chunk.size() > chunk_size ) {
-            throw std::runtime_error( "unexpected chunk size" );
-         }
-         for( const auto& row : chunk ) {
-            sum += row.as< int >();
+         for( const int value : chunk.iter< int >() ) {
+            sum += value;
          }
          count += chunk.size();
       }

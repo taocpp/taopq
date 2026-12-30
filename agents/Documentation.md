@@ -171,6 +171,8 @@ reading the whole page.
   infrastructure out of the source. Keep introductory programs in one file.
   Identify any additional files needed for more complex examples.
   Enforce the dedicated test database in the test launcher.
+- Use ordinary `try` and `catch` blocks inside example functions. Avoid
+  function-try-blocks, including on `main()`.
 - Give each program a clear learning objective. Keep the relevant taoPQ
   operations easy to find. Move supporting code and test-specific checks
   out of the main flow where practical.

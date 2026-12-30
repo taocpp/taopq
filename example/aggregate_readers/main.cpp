@@ -4,7 +4,6 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 #include <tao/pq.hpp>
 
@@ -16,27 +15,6 @@ struct reader
 
 template<>
 inline constexpr bool tao::pq::is_aggregate< reader > = true;
-
-namespace
-{
-   void check_readers( const std::vector< reader >& readers )
-   {
-      // RETURNING does not guarantee row order.
-      bool found_ada = false;
-      bool found_grace = false;
-      for( const auto& r : readers ) {
-         if( r.name == "Ada" && r.city == "London" ) {
-            found_ada = true;
-         }
-         if( r.name == "Grace" && !r.city ) {
-            found_grace = true;
-         }
-      }
-      if( readers.size() != 2 || !found_ada || !found_grace ) {
-         throw std::runtime_error( "Unexpected readers returned by INSERT." );
-      }
-   }
-}  // namespace
 
 auto main() -> int
 {
@@ -54,10 +32,17 @@ auto main() -> int
          reader{ "Grace", std::nullopt } );
       const auto readers = rows.vector< reader >();
 
+      // RETURNING does not guarantee row order.
+      bool found_ada = false;
+      bool found_grace = false;
       for( const auto& r : readers ) {
+         found_ada |= r.name == "Ada" && r.city == "London";
+         found_grace |= r.name == "Grace" && !r.city;
          std::cout << r.name << " - " << r.city.value_or( "unknown" ) << '\n';
       }
-      check_readers( readers );
+      if( readers.size() != 2 || !found_ada || !found_grace ) {
+         throw std::runtime_error( "Unexpected readers returned by INSERT." );
+      }
       return EXIT_SUCCESS;
    }
    catch( const std::exception& e ) {
