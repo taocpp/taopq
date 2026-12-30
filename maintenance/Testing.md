@@ -90,10 +90,21 @@ query and deadline so readers can compare how each event loop handles them.
 
 Use the marked [Linux matrix entry](../.github/workflows/linux.yml) to
 install framework dependencies after taoPQ has been built, tested and
-installed. Give each consumer its own build directory and CI step. Run it
-against that installation through the same guarded launcher with a timeout.
-Run these checks on library changes too, since an integration can break
-without changes to its own source.
+installed. Run these checks on library changes too, since an integration
+can break without changes to its own source.
+
+Give each project its own five-minute CI step. From the checkout root,
+call the [framework CI script](../.github/scripts/test-framework.sh) with
+`SOURCE_DIR EXECUTABLE MODE [TIMEOUT]`. It builds each project in Release
+mode under `build/<source-dir>` against the installation in
+`$RUNNER_TEMP/taopq`. Pass the project's executable name explicitly.
+
+- Use `database` for all examples and the Qt reuse test. This mode runs
+  the executable through the [guarded launcher](../test/run_example.cmake).
+- Use `standalone` only for tests that need no database, such as the
+  Boost.Asio and libuv socket tests.
+
+The execution timeout defaults to 30 seconds. Allow `45s` for Qt reuse.
 
 Exercise failure paths that affect the integration, including connection
 failure, deadline expiry and cleanup of outstanding waits. Check that the
@@ -104,7 +115,7 @@ of examples unless they are the subject of the example.
 When a documented behavior needs more than a successful example run to
 verify, put a focused test in `test/framework/<name>/`. Build the example's
 actual sources with a separate test driver. Keep the example independently
-buildable and run both projects in separate steps of the same CI job.
+buildable.
 
 The [Boost.Asio](../test/framework/boost_asio/wait.cpp) and
 [libuv](../test/framework/libuv/wait.cpp) tests use POSIX socket pairs.
@@ -126,8 +137,7 @@ Keep the peer silent to exercise deadline expiry. Request both directions
 when only writing is possible, then leave a byte unread across successive
 read waits to check rearming. Verify the borrowed socket still works after
 cleanup. The Asio test also checks peer hangup. The libuv test requires
-the loop to close cleanly after both readiness and expiry. Bound each CI
-run externally so a lost callback fails the job.
+the loop to close cleanly after both readiness and expiry.
 
 The [Qt reuse test](../test/framework/qt/reuse.cpp) restarts one `Query`
 directly from both completion slots. Queued delivery would hide a reset
