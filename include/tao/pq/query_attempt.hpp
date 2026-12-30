@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 
+#include <tao/pq/cancel_handle.hpp>
 #include <tao/pq/result.hpp>
 #include <tao/pq/socket_interest.hpp>
 
@@ -33,6 +34,7 @@ namespace tao::pq
       auto operator=( query_attempt&& ) noexcept -> query_attempt&;
       ~query_attempt();
 
+      [[nodiscard]] auto make_cancel_handle() const -> cancel_handle;
       [[nodiscard]] auto interest() const -> socket_interest;
       [[nodiscard]] auto poll() -> std::optional< result >;
    };

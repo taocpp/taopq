@@ -307,11 +307,13 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 
 ### Query cancellation
 
-`cancel_handle.hpp` · `cancel_attempt.hpp`
+`query_attempt.hpp` · `cancel_handle.hpp` · `cancel_attempt.hpp`
 
 | Purpose | Public names |
 |---|---|
-| Request cancellation | [`make_cancel_handle`, `cancel_handle::cancel`](Cancellation.md#dispatching-a-request) |
+| Prepare cancellation during a query | [`query_attempt::make_cancel_handle`](Cancellation.md#cancelling-a-pending-query) |
+| Prepare cancellation on a connection | [`connection::make_cancel_handle`](Cancellation.md#dispatching-a-request) |
+| Dispatch synchronously | [`cancel_handle::cancel`](Cancellation.md#dispatching-a-request) |
 | Dispatch without waiting | [`cancel_start`, `cancel_attempt`](Cancellation.md#nonblocking-query-cancellation) |
 
 <a id="messages-diagnostics-and-versions"></a>

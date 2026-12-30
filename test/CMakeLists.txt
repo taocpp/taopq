@@ -165,7 +165,7 @@ if(TAOPQ_BUILD_INTEGRATION_TESTS)
     ../src/lib/pq/pipeline.cpp
   )
   set_source_files_properties(../src/lib/pq/cancel_handle.cpp PROPERTIES COMPILE_DEFINITIONS
-    "PQcancelStart=taopq_test_cancel_start")
+    "PQcancelCreate=taopq_test_cancel_create;PQcancelStart=taopq_test_cancel_start")
   set_source_files_properties(../src/lib/pq/connection_io.cpp PROPERTIES COMPILE_DEFINITIONS
     "PQflush=taopq_test_flush;PQconsumeInput=taopq_test_consume;PQisBusy=taopq_test_busy")
   set_source_files_properties(../src/lib/pq/pipeline.cpp PROPERTIES COMPILE_DEFINITIONS

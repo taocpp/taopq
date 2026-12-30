@@ -56,6 +56,7 @@ auto operator=( const query_attempt& ) -> query_attempt& = delete;
 auto operator=( query_attempt&& ) noexcept -> query_attempt&;
 ~query_attempt();
 
+[[nodiscard]] auto make_cancel_handle() const -> cancel_handle;
 [[nodiscard]] auto poll() -> std::optional< result >;
 [[nodiscard]] auto interest() const -> socket_interest;
 ```
@@ -75,6 +76,8 @@ Starting in pipeline mode, with a pending response or on the wrong transaction t
 
 `poll()` flushes output, checks buffered results and reads available input. It never waits for readiness or uses the connection's timeout or polling callback.
 Competing protocol calls such as `try_flush()`, `consume_input()` and `try_get_result()` throw `std::logic_error`. A recursive poll throws `std::logic_error` and leaves the outer poll in control.
+To request cancellation while the query is pending, use [`query.make_cancel_handle()`](Cancellation.md#cancelling-a-pending-query) between polls. Keep driving the query even if cancellation dispatch fails.
+
 For COPY, use the [nonblocking transfer handles](Nonblocking-COPY.md). An unexpected COPY response closes the connection and throws `tao::pq::error`.
 
 Destroying or overwriting a pending attempt closes the connection without waiting. A [transport failure](Error-Handling.md#transport-failures) also closes it. If the server already reported a SQL error, its diagnostics take precedence.

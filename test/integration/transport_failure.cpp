@@ -27,6 +27,7 @@ namespace
       flush,
       flush_pending,
       input,
+      cancel_create,
       cancel_start,
       pipeline_entry,
       pipeline_sync,
@@ -36,6 +37,15 @@ namespace
    fault inject = fault::none;
    std::string sync_diagnostic;
 }  // namespace
+
+extern "C" auto taopq_test_cancel_create( PGconn* c ) -> PGcancelConn*
+{
+   if( inject == fault::cancel_create ) {
+      inject = fault::none;
+      return nullptr;
+   }
+   return PQcancelCreate( c );
+}
 
 extern "C" auto taopq_test_cancel_start( PGcancelConn* c ) -> int
 {
@@ -108,6 +118,12 @@ namespace
 
    void check_native_failures( connection& c )
    {
+      auto query = c.execute_start( "SELECT 42" );
+      inject = fault::cancel_create;
+      expect< error >( [ & ] { return query.make_cancel_handle(); } );
+      TEST_ASSERT( inject == fault::none );
+      TEST_ASSERT( internal::complete_attempt( query ).as< int >() == 42 );
+
       auto handle = c.make_cancel_handle();
       inject = fault::cancel_start;
       try {

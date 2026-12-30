@@ -70,6 +70,11 @@ namespace tao::pq
       return *m_operation;
    }
 
+   auto query_attempt::make_cancel_handle() const -> cancel_handle
+   {
+      return active().access.get().make_cancel_handle_impl();
+   }
+
    auto query_attempt::interest() const -> socket_interest
    {
       const auto& op = active();

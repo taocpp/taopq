@@ -417,6 +417,7 @@ namespace tao::pq
       void check_protocol_access() const;
       void begin_exclusive_operation( exclusive_operation_kind kind ) noexcept;
       void end_exclusive_operation() noexcept;
+      [[nodiscard]] auto make_cancel_handle_impl() -> cancel_handle;
       [[nodiscard]] auto is_busy_impl() const -> bool;
       [[nodiscard]] auto try_flush_impl( const PGresult* pending = nullptr ) -> bool;
       void consume_input_impl( const PGresult* pending = nullptr );

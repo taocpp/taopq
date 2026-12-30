@@ -31,6 +31,7 @@ namespace
    {
       expect( [ & ] { return attempt.poll(); } );
       expect( [ & ] { return attempt.interest(); } );
+      expect( [ & ] { return attempt.make_cancel_handle(); } );
    }
 
    void forbid_wait( connection& c )
@@ -67,6 +68,10 @@ namespace
       TEST_ASSERT( !query.poll() );
       const auto interest = query.interest();
       TEST_ASSERT( ( interest.socket == c.socket() ) && interest.read && !interest.write );
+      expect( [ & ] { return c.make_cancel_handle(); } );
+      (void)std::as_const( query ).make_cancel_handle();
+      const auto after = query.interest();
+      TEST_ASSERT( ( after.socket == interest.socket ) && ( after.read == interest.read ) && ( after.write == interest.write ) );
       expect( [ & ] { return c.try_flush(); } );
       expect( [ & ] { c.consume_input(); } );
       expect( [ & ] { tr->send( "SELECT 2" ); } );
@@ -80,6 +85,7 @@ namespace
       const auto logger = std::make_shared< tao::pq::log >();
       logger->connection.is_busy.before = [ & ]( const auto& ) {
          expect( [ & ] { return moved.poll(); } );
+         expect( [ & ] { return moved.make_cancel_handle(); } );
          checked = true;
       };
       c.set_log_handler( logger );
@@ -88,6 +94,30 @@ namespace
       c.reset_log_handler();
       TEST_ASSERT( checked );
       inactive( moved );
+   }
+
+   void check_cancellation( connection& c, connection& other )
+   {
+      const auto blocker = other.transaction();
+      const auto pid = c.backend_pid();
+      blocker->execute( "SELECT pg_advisory_xact_lock(17423, $1::integer)", pid );
+      forbid_wait( c );
+      auto query = c.execute_start( "SELECT pg_advisory_xact_lock(17423, pg_backend_pid())" );
+      TEST_ASSERT( !query.poll() );
+      TEST_ASSERT( !query.interest().write );
+
+      // A pending poll alone does not mean the backend has started the query.
+      const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 10 );
+      while( !blocker->execute( "SELECT EXISTS (SELECT FROM pg_locks WHERE pid=$1 AND locktype='advisory' AND NOT granted)", pid ).as< bool >() ) {
+         if( std::chrono::steady_clock::now() >= deadline ) {
+            TEST_FAILED;
+         }
+      }
+      TEST_ASSERT( complete_attempt( query.make_cancel_handle().cancel_start() ) );
+      expect< query_canceled >( [ & ] { return complete_attempt( query ); } );
+      inactive( query );
+      TEST_ASSERT( c.is_idle() );
+      TEST_ASSERT( complete_attempt( c.execute_start( "SELECT 42" ) ).as< int >() == 42 );
    }
 
    void check_recovery( connection& c )
@@ -123,9 +153,11 @@ namespace
    {
       auto query = pool.connection()->execute_start( "SELECT 42" );
       TEST_ASSERT( pool.borrowed() == 1 );
+      auto handle = query.make_cancel_handle();
       const auto answer = complete_attempt( query );
       TEST_ASSERT( ( pool.borrowed() == 0 ) && ( pool.size() == 1 ) );
       TEST_ASSERT( answer.as< int >() == 42 );
+      expect( [ & ] { return handle.cancel_start(); } );
       auto failed = pool.connection()->execute_start( "SELECT 1/0" );
       expect< division_by_zero >( [ & ] { return complete_attempt( failed ); } );
       TEST_ASSERT( ( pool.borrowed() == 0 ) && ( pool.size() == 1 ) );
@@ -161,6 +193,7 @@ namespace
    {
       auto query = c.execute_start( "SELECT 1" );
       c.close();
+      expect< connection_error >( [ & ] { return query.make_cancel_handle(); } );
       expect< connection_error >( [ & ] { return query.poll(); } );
       inactive( query );
    }
@@ -170,6 +203,7 @@ namespace
       const auto info = internal::test_database();
       check_submission( *connection::create( info ) );
       check_pending( *connection::create( info ), *connection::create( info ) );
+      check_cancellation( *connection::create( info ), *connection::create( info ) );
       check_recovery( *connection::create( info ) );
       check_lifetime( *connection_pool::create( info ) );
       check_last_owner( *connection::create( info ) );

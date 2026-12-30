@@ -71,6 +71,14 @@ namespace tao::pq
    auto connection::make_cancel_handle() -> cancel_handle
    {
       check_protocol_access();
+      return make_cancel_handle_impl();
+   }
+
+   auto connection::make_cancel_handle_impl() -> cancel_handle
+   {
+      if( m_dispatching ) {
+         throw std::logic_error( "cannot create a cancellation handle during a callback" );
+      }
       if( !is_open() ) {
          throw connection_error( "cannot create a cancellation handle on a closed connection" );
       }

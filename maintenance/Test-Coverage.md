@@ -141,8 +141,9 @@ native call occurs so forwarding functions still reach libpq.
   Force pending output independently of socket buffer size, or delay the
   separator and fail a read after a real result. Check that the original
   diagnostic and confirmed commit outcome survive.
-- `cancel_handle.cpp` redirects `PQcancelStart`. Failed dispatch consumes
-  the handle and leaves the original connection usable.
+- `cancel_handle.cpp` redirects `PQcancelCreate` and `PQcancelStart`.
+  Failed handle creation leaves the pending query usable. Failed dispatch
+  consumes the handle and leaves the original connection usable.
 - `pipeline.cpp` redirects `PQenterPipelineMode` and `PQpipelineSync`.
   Failed entry leaves the connection usable. A reported failure after a
   real marker was queued must preserve the diagnostic and close the session.
@@ -187,7 +188,7 @@ settings from initializer overrides and the original pool logger.
 | Transaction commands, savepoints and rollback with unread results | [`transaction`](../test/integration/transaction.cpp), [`transaction_attempt`](../test/integration/transaction_attempt.cpp) |
 | Confirmed commit followed by cleanup failure | [`commit`](../test/integration/commit.cpp), [`transaction_attempt`](../test/integration/transaction_attempt.cpp) |
 | Retry eligibility, fresh snapshots, backoff and pool release | [`retry_transaction`](../test/integration/retry_transaction.cpp) |
-| Nonblocking statement execution, exclusive access, abandonment and checkout release | [`query_attempt`](../test/integration/query_attempt.cpp), [`transport_failure`](../test/integration/transport_failure.cpp) |
+| Nonblocking statement execution, on-demand cancellation, exclusive access, abandonment and checkout release | [`query_attempt`](../test/integration/query_attempt.cpp), [`transport_failure`](../test/integration/transport_failure.cpp) |
 | Preparation, description, deallocation and aliased SQL | [`prepared_attempt`](../test/integration/prepared_attempt.cpp), [`text_input`](../test/integration/text_input.cpp) |
 | Allocation failure before query submission, transaction control or preparation | [`pool_allocation`](../test/integration/pool_allocation.cpp) |
 | Cursor lifetime, savepoint rollback and nonblocking commands | [`cursor`](../test/integration/cursor.cpp), [`nonblocking`](../test/integration/nonblocking.cpp) |
