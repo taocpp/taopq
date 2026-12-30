@@ -303,9 +303,8 @@ A [COPY reader](Nonblocking-COPY.md#reading-in-batches) has different lifetime r
 Keep the [deadline timer](#notifications-and-deadlines) active throughout a pause. The stream still occupies its connection, and a database transaction can retain locks and a snapshot.
 PostgreSQL can continue working, and you may only observe a server error when you resume reading.
 
-On expiry, follow your [cancellation or abandonment policy](#execution-and-cleanup-deadlines).
-For graceful [manual cancellation](Cancellation.md#cancelling-a-blocking-operation), resume reading and discard unwanted chunks even if the consumer is still full. Finish dispatch and drain the response within the cleanup budget before considering reuse.
-If you need to request batches on demand, consider a [cursor](Transaction.md#postgresql-cursors).
+If the consumer stops permanently, [choose how to end the stream](Transaction.md#stopping-a-stream-early). On expiry, follow your [cancellation or abandonment policy](#execution-and-cleanup-deadlines).
+During graceful cancellation, resume reading and [drain unwanted chunks](Transaction.md#draining-outstanding-results) within the cleanup budget even if the consumer is still full.
 
 | Operation | How to keep making progress |
 |---|---|

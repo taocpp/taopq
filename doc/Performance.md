@@ -25,7 +25,7 @@ Start with `execute()` for an ordinary query. For larger results, decide [how ma
 | An ordinary query result in an event loop | [`execute_start()`](Event-Loop.md#running-one-statement) | The complete result when the attempt finishes |
 | A large sequential scan | `send()` and [`set_chunk_mode(n)`](Transaction.md#streaming-query-results) | Up to `n` rows per result |
 | Individual rows as they arrive | `send()` and [`set_single_row_mode()`](Transaction.md#streaming-query-results) | One row per result |
-| Batches on demand or the option to stop early | [PostgreSQL cursor](Transaction.md#postgresql-cursors) | One result per `FETCH` |
+| Batches on demand or the option to [stop early](Transaction.md#stopping-a-stream-early) | [PostgreSQL cursor](Transaction.md#postgresql-cursors) | One result per `FETCH` |
 | Bulk data transfer | [COPY](Bulk-Transfer.md) | A stream of rows or raw data |
 | At most a known number of rows | SQL [`LIMIT`➚](https://www.postgresql.org/docs/current/queries-limit.html) | Only the requested subset |
 

@@ -157,7 +157,7 @@ Keep an explicit database transaction alive until after `finish()`. With `connec
 
 ## Opening a pipeline after streaming
 
-After using single-row or chunked mode **outside a pipeline**, finish a regular query on the same connection before opening a pipeline.
+After using single-row or chunked mode **outside a pipeline**, [finish the stream](Transaction.md#stopping-a-stream-early) and complete a regular query on the same connection before opening a pipeline.
 Even after you read the entire stream, libpq can carry the streaming mode into the first pipelined query and split its result into several parts.
 taoPQ enforces this rule on all supported libpq versions, including when a streamed query ends with an error.
 

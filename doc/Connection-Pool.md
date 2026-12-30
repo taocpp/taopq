@@ -513,7 +513,7 @@ It discards a connection if any of the following conditions hold.
 - libpq is in blocking mode. The pool checks `PQisnonblocking()` and discards the connection without attempting to restore the mode.
 - libpq reports a `client_encoding` other than `UTF8` or cannot report it. The pool discards the connection without attempting to restore the encoding.
 
-Even a fully drained stream can leave libpq in a mode that [prevents pipeline entry](Pipeline.md#opening-a-pipeline-after-streaming).
+Even a [fully drained stream](Transaction.md#reusing-a-connection-after-streaming) can leave libpq in a mode that [prevents pipeline entry](Pipeline.md#opening-a-pipeline-after-streaming).
 With `preserve`, finish a regular query on the same connection before returning it to make it eligible for reuse.
 With [`discard_all`](#resetting-sessions-on-checkout), the pool can keep an otherwise valid connection after the borrower drains the stream.
 Sending the scheduled `DISCARD ALL` clears the mode before initialization and handoff. No extra query is needed.

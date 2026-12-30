@@ -142,7 +142,7 @@ For built-in conversion failures, the available fields and recovery steps depend
 | Input | Field information | What you can still inspect |
 |---|---|---|
 | [Query result](Result.md#row-data-conversion) | Row, column and column name | A retained result still contains the original rows. You can try another conversion. |
-| [Streamed result](Transaction.md#streaming-query-results) | Row within this chunk, column and column name. In single-row mode the row is always `0`. | Inspect the retained result. Finish the pending response before reusing the connection. |
+| [Streamed result](Transaction.md#streaming-query-results) | Row within this chunk, column and column name. In single-row mode the row is always `0`. | Inspect the retained result. [Continue or recover the stream](Transaction.md#recovering-after-a-processing-failure) before reusing the connection. |
 | [Text COPY](Bulk-Transfer.md#recovering-from-read-errors) | Column number only | Inspect `reader.row()` before the next read, drain or cancellation. Follow the [blocking](Bulk-Transfer.md#finishing-a-transfer) or [nonblocking](Nonblocking-COPY.md#reading-without-waiting) reader's completion rules. |
 | Direct call to `result_traits<T>::from(text)` | All three optional members are empty | Inspect the original input if you kept it. |
 

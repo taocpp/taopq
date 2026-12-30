@@ -103,7 +103,11 @@ Both accept SQLSTATE `57014` as completed cleanup, even when a separate cancella
 void cancel();
 ```
 
-Create the handle on the connection's owning thread before a blocking call. With manual I/O you can also create it between `send()` and `get_result()`.
+With manual I/O, you can create a handle after `send()` and before `get_result()`.
+For a [streamed query](Transaction.md#stopping-a-stream-early), you can also create it between reads while the response is pending.
+Continue reading after dispatch, even if you have stopped processing rows.
+
+In this example, create the handle on the connection's owning thread before a blocking call.
 Pass it to a controller through a `std::promise< tao::pq::cancel_handle >` named `ready`.
 Check [diagnostics for sensitive data](Error-Handling.md#reporting-errors) before sharing error output.
 
