@@ -15,6 +15,17 @@
 
 namespace
 {
+   // A successful query may never rearm a watch on the same socket or
+   // time out. Exercise both paths and check that every handle closes.
+   enum class scenario
+   {
+      readiness,
+      timeout
+   };
+
+   // After the first write-ready callback, rearm on the same unread byte.
+   constexpr int read_waits = 3;
+
    struct probe
    {
       socket_wait wait;
@@ -29,15 +40,15 @@ namespace
          TEST_ASSERT( status == 0 );
          self.wait.stop_watching();
 
-         if( ++self.callbacks == 1 ) {
+         ++self.callbacks;
+         if( self.callbacks == 1 ) {
             // Only writing is possible on the initial combined watch.
             TEST_ASSERT( ( events & UV_WRITABLE ) != 0 );
             TEST_ASSERT( write( self.peer, "x", 1 ) == 1 );
          }
          else {
-            // The same unread byte must trigger each new read watch.
             TEST_ASSERT( ( events & UV_READABLE ) != 0 );
-            if( self.callbacks == 4 ) {
+            if( self.callbacks == ( 1 + read_waits ) ) {
                self.wait.finish();
                return;
             }
@@ -67,8 +78,9 @@ namespace
       }
    };
 
-   void check_wait( const bool timeout )
+   void check_wait( const scenario test )
    {
+      const bool timeout = test == scenario::timeout;
       int sockets[ 2 ];
       TEST_ASSERT( socketpair( AF_UNIX, SOCK_STREAM, 0, sockets ) == 0 );
       const auto [ socket, peer ] = sockets;
@@ -83,7 +95,7 @@ namespace
       TEST_ASSERT( uv_run( &loop, UV_RUN_DEFAULT ) == 0 );
       check_uv( "uv_loop_close", uv_loop_close( &loop ) );
       TEST_ASSERT( op.expired == timeout );
-      TEST_ASSERT( op.callbacks == ( timeout ? 0 : 4 ) );
+      TEST_ASSERT( op.callbacks == ( timeout ? 0 : ( 1 + read_waits ) ) );
 
       // After either exit the borrowed socket must still work.
       TEST_ASSERT( fcntl( socket, F_GETFD ) != -1 );
@@ -98,8 +110,8 @@ namespace
 
    void run()
    {
-      check_wait( false );
-      check_wait( true );
+      check_wait( scenario::readiness );
+      check_wait( scenario::timeout );
    }
 }  // namespace
 

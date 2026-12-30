@@ -12,6 +12,8 @@
 
 namespace
 {
+   // The example quits after one query. Reuse the same Query from both
+   // completion slots to check that it resets before emitting either signal.
    void run()
    {
       const auto info = tao::pq::internal::test_database();
@@ -19,6 +21,7 @@ namespace
       int successes = 0;
       bool saw_failure = false;
 
+      // Complete twice, fail with invalid settings, then recover with a final success.
       const auto finished = [ & ]( const int answer ) {
          TEST_ASSERT( answer == 42 );
          ++successes;
