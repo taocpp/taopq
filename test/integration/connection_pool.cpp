@@ -20,6 +20,7 @@
 #include <thread>
 #include <tuple>
 #include <type_traits>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -221,6 +222,18 @@ namespace
       TEST_ASSERT( added->execute( lookup, 5 ).as< int >() == 45 );
    }
 
+   void check_pool_error( const auto& operation, const std::string_view message )
+   {
+      try {
+         std::ignore = operation();
+         TEST_FAILED;
+      }
+      catch( const tao::pq::error& e ) {
+         TEST_ASSERT( typeid( e ) == typeid( tao::pq::error ) );
+         TEST_ASSERT( e.what() == message );
+      }
+   }
+
    void check_initialization_failures( const std::string& info )
    {
       using namespace tao::pq::literals;
@@ -272,23 +285,18 @@ namespace
       TEST_ASSERT( events == std::vector< std::string >{ "discard", "failed" } );
       TEST_ASSERT( pool->statistics().total() == 0 );
       events.clear();
-      TEST_THROWS( pool->connection() );
+      check_pool_error( [ & ] { return pool->connection(); }, "pool validation failed after initialization: a database transaction is already active" );
       TEST_ASSERT( candidate.expired() );
       TEST_ASSERT( events == std::vector< std::string >{ "discard", "failed" } );
       events.clear();
-      TEST_THROWS( pool->connection() );
+      check_pool_error( [ & ] { return pool->connection(); }, "connection has another owner after initialization" );
       TEST_ASSERT( retained );
       retained.reset();
       TEST_ASSERT( candidate.expired() );
       TEST_ASSERT( events == std::vector< std::string >{ "discard", "failed" } );
       TEST_ASSERT( pool->statistics().total() == 0 );
       events.clear();
-      try {
-         std::ignore = pool->add_connection();
-         TEST_FAILED;
-      }
-      catch( const tao::pq::error& ) {
-      }
+      check_pool_error( [ & ] { return pool->add_connection(); }, "pool validation failed after initialization: connection marked for discard" );
       TEST_ASSERT( candidate.expired() );
       TEST_ASSERT( events == std::vector< std::string >{ "discard", "failed" } );
       TEST_ASSERT( pool->statistics().total() == 0 );
@@ -314,14 +322,9 @@ namespace
          return true;
       };
       const auto pool = tao::pq::connection_pool::create( info, options );
-      try {
-         std::ignore = pool->add_connection();
-         TEST_FAILED;
-      }
-      catch( const tao::pq::error& ) {
-         TEST_ASSERT( validations == 0 );
-         TEST_ASSERT( pool->statistics().total() == 0 );
-      }
+      check_pool_error( [ & ] { return pool->add_connection(); }, "pool validation failed after initialization: client encoding must be UTF8" );
+      TEST_ASSERT( validations == 0 );
+      TEST_ASSERT( pool->statistics().total() == 0 );
 
       change_encoding = false;
       pool->execute( "SET client_encoding TO 'LATIN1'" );
@@ -348,13 +351,8 @@ namespace
          return true;
       };
       const auto pool = pool_type::create( info, options );
-      try {
-         std::ignore = pool->add_connection();
-         TEST_FAILED;
-      }
-      catch( const tao::pq::error& ) {
-         TEST_ASSERT( pool->statistics().total() == 0 );
-      }
+      check_pool_error( [ & ] { return pool->add_connection(); }, "pool validation failed after initialization: libpq nonblocking mode is disabled" );
+      TEST_ASSERT( pool->statistics().total() == 0 );
 
       disable = false;
       auto c = pool->connection();
@@ -455,12 +453,7 @@ namespace
       log->connection_pool.release = [ & ]( const auto&, const auto& ) { events.emplace_back( "release" ); };
       log->connection_pool.borrow = [ & ]( const auto&, const auto& ) { events.emplace_back( "borrow" ); };
       pool->set_log_handler( log );
-      try {
-         std::ignore = pool->connection();
-         TEST_FAILED;
-      }
-      catch( const tao::pq::error& ) {
-      }
+      check_pool_error( [ & ] { return pool->connection(); }, "pool validation failed after initialization: validation callback rejected the connection" );
       TEST_ASSERT( events == std::vector< std::string >{ "discard", "failed" } );
       TEST_ASSERT( pool->borrowed() == 0 );
       TEST_ASSERT( pool->empty() );
@@ -480,7 +473,7 @@ namespace
       TEST_ASSERT( events == std::vector< std::string >{ "borrow", "release", "exception", "discard" } );
       TEST_ASSERT( pool->empty() );
       events.clear();
-      TEST_THROWS( pool->connection() );
+      check_pool_error( [ & ] { return pool->connection(); }, "pool validation failed after initialization: validation callback threw an exception" );
       TEST_ASSERT( events == std::vector< std::string >{ "exception", "discard", "failed" } );
       TEST_ASSERT( pool->borrowed() == 0 );
       pool->reset_log_handler();

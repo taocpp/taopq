@@ -28,14 +28,16 @@ namespace
    using internal::complete_attempt;
 
    template< typename Exception >
-   void reject( const auto& operation )
+   void reject( const auto& operation, const std::string_view message = {} )
    {
       try {
          (void)operation();
          TEST_FAILED;
       }
-      catch( const Exception& ) {
-         return;
+      catch( const Exception& e ) {
+         if( !message.empty() ) {
+            TEST_ASSERT( e.what() == message );
+         }
       }
    }
 
@@ -221,9 +223,11 @@ namespace
          blocking,
          encoding,
          streaming,
+         reset_owner,
+         reset_discard,
          reject_sql
       };
-      for( const auto mode : { failure::initialization, failure::validation, failure::retained, failure::blocking, failure::encoding, failure::streaming, failure::reject_sql } ) {
+      for( const auto mode : { failure::initialization, failure::validation, failure::retained, failure::blocking, failure::encoding, failure::streaming, failure::reset_owner, failure::reset_discard, failure::reject_sql } ) {
          int calls = 0;
          std::shared_ptr< connection > retained;
          connection_pool_options options;
@@ -259,6 +263,14 @@ namespace
          logger->connection_pool.reset.before = [ & ]( const auto& p, const connection& c ) {
             TEST_ASSERT( p.statistics().processing == 1 );
             events += 'R';
+            if( mode == failure::reset_owner || mode == failure::reset_discard ) {
+               // Inject failures after idle validation. Ownership must be checked first.
+               auto& candidate = const_cast< connection& >( c );
+               candidate.discard_on_return();
+               if( mode == failure::reset_owner ) {
+                  retained = candidate.shared_from_this();
+               }
+            }
             if( mode == failure::reject_sql ) {
                // Introduce a transaction after the reuse check to force PostgreSQL to reject DISCARD ALL.
                auto* raw = const_cast< PGconn* >( c.underlying_raw_ptr() );
@@ -279,6 +291,17 @@ namespace
          }
          else if( mode == failure::reject_sql ) {
             reject< active_sql_transaction >( checkout );
+         }
+         else if( mode == failure::reset_owner ) {
+            reject< error >( checkout, "connection has another owner after DISCARD ALL" );
+            TEST_ASSERT( calls == 1 );
+         }
+         else if( mode == failure::reset_discard ) {
+            reject< error >( checkout, "pool validation failed after DISCARD ALL: connection marked for discard" );
+            TEST_ASSERT( calls == 1 );
+         }
+         else if( mode == failure::streaming ) {
+            reject< error >( checkout, "pool validation failed after initialization: streaming mode requires a regular query before reuse" );
          }
          else {
             reject< error >( checkout );

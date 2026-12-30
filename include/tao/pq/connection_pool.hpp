@@ -14,6 +14,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -101,8 +102,8 @@ namespace tao::pq
       [[nodiscard]] auto statistics_unlocked() const noexcept -> connection_pool_statistics;
       [[nodiscard]] auto idle_space_unlocked() const noexcept -> bool;
       [[nodiscard]] auto capacity_available_unlocked() const noexcept -> bool;
-      [[nodiscard]] static auto reusable( const pq::connection& c, bool needs_reset = false ) noexcept -> bool;
-      [[nodiscard]] auto is_valid( const pq::connection& c, bool needs_reset = false ) const noexcept -> bool;
+      [[nodiscard]] static auto reuse_error( const pq::connection& c, bool needs_reset = false ) noexcept -> std::string_view;
+      [[nodiscard]] auto validation_error( const pq::connection& c, bool needs_reset = false ) const noexcept -> std::string_view;
       void notify_change() const noexcept;
       void log_discard( const pq::connection& c ) const noexcept;
       void return_connection( std::unique_ptr< pq::connection > up ) noexcept;

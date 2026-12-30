@@ -6,6 +6,7 @@
 
 #include <cassert>
 #include <chrono>
+#include <format>
 #include <functional>
 #include <initializer_list>
 #include <list>
@@ -172,30 +173,39 @@ namespace tao::pq
       return !m_options.max_connections || statistics_unlocked().total() < *m_options.max_connections;
    }
 
-   auto connection_pool::reusable( const pq::connection& c, const bool needs_reset ) noexcept -> bool
+   auto connection_pool::reuse_error( const pq::connection& c, const bool needs_reset ) noexcept -> std::string_view
    {
-      if( c.m_discard_on_return || !c.protocol_reusable( needs_reset ) ) {
-         return false;
+      if( c.m_discard_on_return ) {
+         return "connection marked for discard";
+      }
+      if( const auto reason = c.protocol_rejection_reason( needs_reset ); !reason.empty() ) {
+         return reason;
       }
       if( PQisnonblocking( c.underlying_raw_ptr() ) != 1 ) {
-         return false;
+         return "libpq nonblocking mode is disabled";
       }
       const auto* encoding = PQparameterStatus( c.underlying_raw_ptr(), "client_encoding" );
-      return encoding && std::string_view( encoding ) == "UTF8";
+      if( !encoding || std::string_view( encoding ) != "UTF8" ) {
+         return "client encoding must be UTF8";
+      }
+      return {};
    }
 
-   auto connection_pool::is_valid( const pq::connection& c, const bool needs_reset ) const noexcept -> bool
+   auto connection_pool::validation_error( const pq::connection& c, const bool needs_reset ) const noexcept -> std::string_view
    {
-      if( !reusable( c, needs_reset ) ) {
-         return false;
+      if( const auto reason = reuse_error( c, needs_reset ); !reason.empty() ) {
+         return reason;
       }
       try {
-         return !m_options.validate || m_options.validate( c );
+         if( m_options.validate && !m_options.validate( c ) ) {
+            return "validation callback rejected the connection";
+         }
       }
       catch( ... ) {
          internal::log_dispatch( log_handler(), &log::connection_pool ).invoke( &log::connection_pool_t::validation_failed, *this, c );
-         return false;
+         return "validation callback threw an exception";
       }
+      return {};
    }
 
    void connection_pool::reset_handlers_and_diagnostics( pq::connection& c ) noexcept
@@ -284,7 +294,7 @@ namespace tao::pq
       internal::log_dispatch( log_handler(), &log::connection_pool ).invoke( &log::connection_pool_t::release, *this, *up );
       prepare_for_idle( *up );
       const bool needs_reset = m_options.reset == session_reset::discard_all;
-      if( is_valid( *up, needs_reset ) ) {
+      if( validation_error( *up, needs_reset ).empty() ) {
          // A fresh control block keeps weak pointers from a previous checkout expired.
          // Keep ownership if allocating the list node or control block fails.
          std::unique_ptr< pq::connection, deleter > item( up.release() );
@@ -327,8 +337,11 @@ namespace tao::pq
          m_options.initialize( *c );
          check_checkout_deadline( c->m_deadline_limit );
       }
-      if( c.use_count() != 1 || !is_valid( *c ) ) {
-         throw pq::error( "initialized connection failed pool validation" );
+      if( c.use_count() != 1 ) {
+         throw pq::error( "connection has another owner after initialization" );
+      }
+      if( const auto reason = validation_error( *c ); !reason.empty() ) {
+         throw pq::error( std::format( "pool validation failed after initialization: {}", reason ) );
       }
       check_checkout_deadline( c->m_deadline_limit );
    }
@@ -434,7 +447,7 @@ namespace tao::pq
                return;
             }
             const bool needs_reset = deleter::get( c ).needs_reset;
-            if( m_owner->is_valid( *c, needs_reset ) ) {
+            if( m_owner->validation_error( *c, needs_reset ).empty() ) {
                notification.changed = false;
                if( needs_reset ) {
                   begin_reset( std::move( c ) );
@@ -468,8 +481,11 @@ namespace tao::pq
          if( response.status() != result_status::command_ok || response.command_tag() != "DISCARD ALL" ) {
             throw result_error( "unexpected DISCARD ALL response" );
          }
-         if( reset.candidate.use_count() != 1 || !reusable( *reset.candidate ) ) {
-            throw pq::error( "invalid connection after DISCARD ALL" );
+         if( reset.candidate.use_count() != 1 ) {
+            throw pq::error( "connection has another owner after DISCARD ALL" );
+         }
+         if( const auto reason = reuse_error( *reset.candidate ); !reason.empty() ) {
+            throw pq::error( std::format( "pool validation failed after DISCARD ALL: {}", reason ) );
          }
          m_owner->initialize_session( reset.candidate );
          attach( reset.candidate );
@@ -787,7 +803,7 @@ namespace tao::pq
             item.splice( item.end(), m_idle, m_idle.begin() );
             slot.reserve( m_processing );
          }
-         if( is_valid( *item.front(), deleter::get( item.front() ).needs_reset ) ) {
+         if( validation_error( *item.front(), deleter::get( item.front() ).needs_reset ).empty() ) {
             const std::lock_guard lock( m_mutex );
             // Another return can fill the idle slot during validation.
             if( idle_space_unlocked() ) {
