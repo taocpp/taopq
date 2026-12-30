@@ -66,6 +66,9 @@ cmake -DEXAMPLE="$PWD/build/boost_asio/boost_asio" -P test/run_example.cmake
 ```
 
 Expect `42`. To run the executable directly, set `TAOPQ_CONNECTION_STRING`.
+Start with `query()` in [main.cpp](../integration/boost_asio/main.cpp).
+Keep [wait.hpp](../integration/boost_asio/wait.hpp) alongside it for socket
+readiness and deadline handling.
 
 ## Use the code in your application
 

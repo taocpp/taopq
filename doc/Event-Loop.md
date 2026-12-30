@@ -138,11 +138,14 @@ Queued callbacks can outlive a registration. Use a weak reference to the operati
 
 ### Boost.Asio
 
-The [standalone POSIX example](../integration/boost_asio/main.cpp) connects and runs a parameterized query in a coroutine on one `io_context` thread.
+The standalone POSIX example connects and runs a parameterized query in a coroutine on one `io_context` thread.
 [Build and run it](../example/README.md#framework-integrations) with an installed copy of taoPQ.
 
-Start with `query()`. It polls the connection attempt immediately and checks for a buffered result before waiting.
-`wait_for_socket()` registers the current descriptor for each requested direction and starts a timer for the same absolute deadline on every turn.
+Start with `query()` in [main.cpp](../integration/boost_asio/main.cpp). It polls the connection attempt immediately and checks for a buffered result before waiting.
+In `main()`, `co_spawn()` returns a future. Run the event loop before calling `get()` so the coroutine can finish on the same thread.
+
+The [wait helpers](../integration/boost_asio/wait.hpp) share one absolute deadline across connection setup and the query.
+Each call to `wait_for_socket()` registers the current descriptor for each requested direction and starts a timer for the remaining time. Both the descriptor and the requested events can change after a poll.
 Asio's `wait_for_one()` cancels the remaining waits as soon as one completes. The coroutine checks the first completion for errors and checks the deadline even when the socket was ready.
 
 The Asio descriptor normally closes its socket on destruction. A scope guard calls `release()` on every exit so libpq keeps ownership.
