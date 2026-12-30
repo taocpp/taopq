@@ -14,6 +14,19 @@
 - Report relevant checks, results and limitations. Explain material gaps
   and distinguish new failures or findings from the baseline.
 
+## What to test
+
+- Identify the behavior under test and ask what change to the library or
+  runnable example would make the test fail. Exercise that code directly.
+  A test helper can set up conditions or observe results, but it should
+  never supply the behavior the test claims to verify.
+- When removing code, remove tests that covered only that code. Keep
+  independent coverage of behavior that remains. Avoid copying a deleted
+  helper into the test suite just to keep its tests passing.
+- Test infrastructure safeguards directly when their failure has real
+  consequences. For example, verify that a missing or blank test connection
+  string cannot cause tests to use an application database.
+
 ## Checks by risk
 
 Choose checks that could expose the failure modes of the change. Use
