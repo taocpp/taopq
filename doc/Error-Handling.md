@@ -702,11 +702,6 @@ catch( const tao::pq::transaction_outcome_unknown& e ) {
 Local checks such as transaction ordering and pending results still throw `std::logic_error` before dispatch.
 If the connection is already closed before taoPQ attempts the commit, it throws `tao::pq::connection_error`.
 
-## Related pages
-
-- <a name="migrating-result-handlers"></a>[Migrating result handlers](Migration.md#migrating-result-handlers)
-- <a name="migrating-connection-error-handlers"></a>[Migrating connection error handlers](Migration.md#migrating-connection-error-handlers)
-
 ---
 
 This document is part of [taoPQ](https://github.com/taocpp/taopq).

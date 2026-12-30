@@ -666,7 +666,7 @@ With `execute()`, an interrupted wait closes the connection even before the firs
 
 ### Opening a pipeline
 
-Call `tr->pipeline()` to queue commands without waiting between submissions.
+Call [`tr->pipeline()`](Pipeline.md) to queue commands without waiting between submissions.
 
 ```c++
 [[nodiscard]] auto pipeline() -> std::shared_ptr< pq::pipeline >;
@@ -1038,20 +1038,6 @@ Reserve the `TAOPQ_` prefix for taoPQ's own savepoints. A manual savepoint with 
 
 If you manage the session yourself, use `execute()` on the same connection for [`BEGIN`](https://www.postgresql.org/docs/current/sql-begin.html), [`COMMIT`](https://www.postgresql.org/docs/current/sql-commit.html) and [`ROLLBACK`](https://www.postgresql.org/docs/current/sql-rollback.html).
 For nested work, use [`SAVEPOINT`](https://www.postgresql.org/docs/current/sql-savepoint.html), [`RELEASE SAVEPOINT`](https://www.postgresql.org/docs/current/sql-release-savepoint.html) and [`ROLLBACK TO SAVEPOINT`](https://www.postgresql.org/docs/current/sql-rollback-to.html).
-
-## Related pages
-
-**Pipelines**
-
-- <a name="pipeline-mode"></a>[Pipeline Mode](Pipeline.md#pipeline-mode)
-- <a name="pipeline-ownership"></a>[Pipeline ownership](Pipeline.md#pipeline-ownership)
-- <a name="consuming-synchronization-markers"></a>[Consuming synchronization markers](Pipeline.md#consuming-synchronization-markers)
-- <a name="opening-a-pipeline-after-streaming"></a>[Opening a pipeline after streaming](Pipeline.md#opening-a-pipeline-after-streaming)
-- <a name="pipeline-flush-requests"></a>[Pipeline flush requests](Pipeline.md#pipeline-flush-requests)
-
-**Migration**
-
-- [Migrating result and synchronization timeouts](Migration.md#migrating-calls-that-passed-a-start-time)
 
 ---
 

@@ -347,6 +347,7 @@ Check the optimized assembly to confirm that the compiler actually inlined the r
 
 ## Investigating nested exceptions on macOS
 
+With Homebrew GCC 16.2 on arm64 macOS, the dynamic loader can select Apple's libc++ implementation of `std::nested_exception` while libstdc++ handles the original exception.
 The [macOS workflow](../.github/workflows/macos.yml) runs GCC in Debug mode because inlining can mask a conflict between libstdc++ and libc++.
 The [nested exception test](../test/unit/nested_exception.cpp) checks for a stored cause before rethrowing it. Run it without a database with `ctest --preset dev -R '^nested_exception$'`.
 

@@ -92,17 +92,15 @@ using callback = status( const int socket,
                          const int timeout_ms );
 ```
 
-`poll::callback` is `poll::status(int socket, bool wait_for_write, int timeout_ms)`. Wait for input and, when requested, writable space.
-Return `poll::status::readable` for input or `poll::status::writable` for output. Use `timeout` for an expired wait and `again` for an interruption. The descriptor is borrowed. Never close it.
+Wait for input and, when requested, writable space.
+Return `poll::status::readable` for input or `poll::status::writable` for output. Return `poll::status::timeout` when the wait expires and `poll::status::again` to retry an interrupted poll. The descriptor is borrowed. Never close it.
 
 The default implementation uses `poll()` or `WSAPoll()`, depending on your system.
-This callback can be customized to support other I/O frameworks, e.g. Boost.Asio.
 
 The callback receives `-1` for unlimited waiting and `0` for a nonblocking check.
 taoPQ rounds positive remaining durations up to whole milliseconds and caps each polling interval at `INT_MAX` milliseconds.
 If a capped interval returns `poll::status::timeout` while time remains, taoPQ polls again. Each attempt produces its own `poll.before` and `poll.result` events.
 Otherwise, returning `poll::status::timeout` ends the wait, including when a custom callback reports a timeout during an unlimited wait.
-Return `poll::status::again` to retry an interrupted poll.
 If the callback returns an unknown `poll::status`, taoPQ throws `std::invalid_argument` and skips the `poll.result` log event.
 The same recovery rules apply as when the callback throws. For example, after an interrupted `get_result()` on a manually sent query, you can reset the callback and call `get_result()` again on the same transaction.
 
@@ -120,13 +118,7 @@ void set_poll_callback( std::function< poll::callback > poll_cb );
 void reset_poll_callback();
 ```
 
-An empty `std::function` restores the built-in poller. These calls are equivalent, including on a connection borrowed from a pool with a custom default.
-
-```c++
-connection->reset_poll_callback();
-connection->set_poll_callback( {} );
-connection->set_poll_callback( nullptr );
-```
+Calling `reset_poll_callback()` or passing `{}`, `nullptr` or an empty `std::function` to `set_poll_callback()` restores the built-in poller, even on a connection borrowed from a pool with a custom default.
 
 The connection stores the supplied function by value and calls the same object on each poll, preserving mutable state.
 While taoPQ is calling it, any attempt to replace or reset it on that connection throws `std::logic_error` without changing the registration. This includes passing an empty callback.

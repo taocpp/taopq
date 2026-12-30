@@ -237,10 +237,6 @@ Allow time for cleanup if you need to reuse the connection. A timer cannot inter
 
 See [event-loop deadlines](Event-Loop.md#notifications-and-deadlines) for the distinction between stopping submission, ending a wait and abandoning work.
 
-## Related pages
-
-- <a name="migrating-calls-that-passed-a-start-time"></a>[Migrating result and synchronization timeouts](Migration.md#migrating-calls-that-passed-a-start-time)
-
 ---
 
 This document is part of [taoPQ](https://github.com/taocpp/taopq).

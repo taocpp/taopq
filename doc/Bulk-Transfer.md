@@ -1045,21 +1045,6 @@ Calling `parse_row()` on a buffered binary chunk throws the same exception and l
 With no buffered data, `parse_row()` still returns `false`. You can continue reading raw bytes after a rejected typed operation.
 `has_row()` remains false and `fields()` stays empty because both describe decoded fields.
 
-## Related pages
-
-### Migration
-
-- <a name="migrating-earlier-copy-reader-code"></a>[Migrating COPY readers](Migration.md#migrating-earlier-copy-reader-code)
-- [Migrating container conversions](Migration.md#migrating-container-conversions)
-
-### Event loops
-
-- <a name="nonblocking-copy"></a>[Nonblocking COPY](Nonblocking-COPY.md#nonblocking-copy)
-- <a name="reading-without-waiting"></a>[Reading without waiting](Nonblocking-COPY.md#reading-without-waiting)
-- <a name="reading-in-batches"></a>[Reading in batches](Nonblocking-COPY.md#reading-in-batches)
-- <a name="writing-without-waiting"></a>[Writing without waiting](Nonblocking-COPY.md#writing-without-waiting)
-- <a name="copy-ownership-and-recovery"></a>[COPY ownership and recovery](Nonblocking-COPY.md#copy-ownership-and-recovery)
-
 ---
 
 This document is part of [taoPQ](https://github.com/taocpp/taopq).

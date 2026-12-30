@@ -23,7 +23,7 @@ std::cout << result.as< std::string >() << '\n';
 ```
 
 `create()` opens a connection and returns a shared owner. `execute()` waits for a result.
-PostgreSQL receives the SQL and the value for [`$1`](Statement.md#positional-parameters) separately. The SQL operator `||` joins the greeting and the name.
+PostgreSQL receives the SQL and the value for [`$1`](Statement.md#positional-parameters) separately.
 `as<std::string>()` requires one row and one column. The returned string owns its contents and can outlive the result.
 
 You can replace `"Ada"` with a variable, even if the name contains an apostrophe.
@@ -139,7 +139,7 @@ for( const auto& row : rows ) {
 
 `name` is a `std::string_view` borrowing from `rows`. Keep the result alive and unchanged while using it.
 `city` owns a string when the column has a value. An empty optional means SQL NULL.
-`ORDER BY name` puts Ada first. Rolling back the savepoint preserved her original city, `London`.
+Rolling back the savepoint preserved Ada’s original city, `London`.
 Grace’s city is SQL NULL, so `value_or("unknown")` supplies the displayed value.
 
 ## Ignoring a duplicate
@@ -162,9 +162,6 @@ It returns one when PostgreSQL inserts a row and zero when it skips a duplicate.
 
 - [Execute a prepared statement by name](Statement.md#prepared-statements) with `"add_reader"_prepared` if another part of your application prepared it on the same session.
 - [Look up a reader by name](Result-Type-Conversion.md#composing-optional-results) on this connection before the program exits. Distinguish a missing reader from an unknown city.
-- [Choose a task](How-To.md) or [look up a type or operation](API.md).
-- <a name="choosing-headers"></a>[Choose individual headers](Headers.md#choosing-headers) or <a name="customizing-taopq"></a>[add a conversion](Headers.md#customizing-taopq).
-- <a name="advanced-topics"></a>Check [ownership and failure rules](Concepts.md) before introducing pooling, callbacks or nonblocking work.
 
 ---
 

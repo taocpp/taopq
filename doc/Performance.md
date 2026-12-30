@@ -30,21 +30,12 @@ When a statement is executed repeatedly with different parameters, [prepared sta
 * The server can reuse parse analysis. PostgreSQL can reuse a generic plan or plan an execution using its parameter values. See [PostgreSQL's `PREPARE` documentation➚](https://www.postgresql.org/docs/current/sql-prepare.html).
 * Each execution sends the prepared statement name and parameter values, so the SQL text only needs to be sent when preparing the statement.
 
-```c++
-const auto insert_user = conn->prepare(
-   "insert_user",
-   "INSERT INTO users (name, age) VALUES ($1, $2)" );
-
-conn->execute( insert_user, "Morgan", 42 );
-conn->execute( insert_user, "Tom", 41 );
-```
-
-Each `execute()` still waits for a response and commits independently here.
+Each `execute()` still waits for a response. In autocommit mode, each successful write commits independently.
 Use a [transaction](Transaction.md#creating-transactions) when the writes must succeed together.
 For a batch, consider a [multi-row insert](Statement.md#inserting-several-rows) or [COPY](#bulk-transfer).
 For independent commands, [pipeline mode](#pipeline-mode) can reduce waits.
 
-If a [pool initializer](Connection-Pool.md#initializing-new-connections) prepares the statement, you can use `"insert_user"_prepared` at the call site.
+If a [pool initializer](Connection-Pool.md#initializing-new-connections) prepares a statement named `insert_user`, you can pass [`"insert_user"_prepared`](Statement.md#prepared-statements) at the call site.
 The compiler validates the name. Even in a loop, `execute()` and `send()` use the literal directly without copying or allocating storage for the name.
 
 ## Building Dynamic Parameter Lists

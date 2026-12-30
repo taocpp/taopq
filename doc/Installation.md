@@ -262,8 +262,8 @@ Cross-compilation skips `pg_config` entirely. Use your toolchain's search paths 
 
 ### GCC on macOS
 
-With Homebrew GCC 16.2 on arm64 macOS, the dynamic loader can select Apple's libc++ implementation of `std::nested_exception` while libstdc++ handles the original exception.
-The nested cause can be lost and `std::rethrow_if_nested()` can terminate the process. Optimization can mask the problem.
+On arm64 macOS with Homebrew GCC 16.2 and libstdc++, nested exceptions can lose their cause and `std::rethrow_if_nested()` can terminate the process.
+Optimization can mask the problem.
 
 Use Apple Clang with libc++ or enable hidden inline symbols for **both taoPQ and the application** when using GCC.
 If you compare addresses of inline functions across shared libraries, review [GCC's visibility rules](https://gcc.gnu.org/onlinedocs/gcc/C_002b_002b-Dialect-Options.html#index-fvisibility-inlines-hidden) first.

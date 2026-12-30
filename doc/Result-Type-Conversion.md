@@ -791,7 +791,7 @@ If a custom conversion needs operations available only on ordinary rows, restric
 ### Testing result traits
 
 Include `<tao/pq.hpp>` and your conversion header in your tests.
-The examples throw `std::runtime_error` (from `<stdexcept>`) on failure. You can use your test framework's assertions instead.
+The examples throw `std::runtime_error` (from `<stdexcept>`) on failure.
 
 Check both the conversion itself and the types you build from it.
 For example, [`label`](#taopqresult_traits-t-) and [`user_id`](#direct-and-row-conversions) each consume one column.

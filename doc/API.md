@@ -364,7 +364,7 @@ Use `<tao/pq.hpp>` for all built-in conversions. For an [individual header](Head
 
 ## Reading the reference
 
-The index groups public names by purpose. Follow a name for call forms, overloads and requirements. `→` identifies a return type. `args...` means zero or more arguments unless a narrower constraint is stated.
+`→` identifies a return type. `args...` means zero or more arguments unless a narrower constraint is stated.
 Expand a call summary for the exact declarations. Names in `internal::` describe implementation details. Use the public requirements alongside each declaration to check your arguments.
 For overload selection see [text arguments](Statement.md#text-arguments), [parameter constraints](Parameter-Type-Conversion.md#checking-parameter-support) and [result constraints](Result-Type-Conversion.md#checking-conversion-support).
 A shared owner, an active operation and a valid borrow have [different lifetimes](Concepts.md).

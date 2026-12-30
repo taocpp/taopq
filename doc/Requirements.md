@@ -14,7 +14,7 @@
 | [Language](#language-requirements) | C++23 or newer with exceptions and RTTI |
 | [Building from source](Installation.md#installing-from-source) | CMake 3.25 or newer |
 | PostgreSQL client | libpq 17 or newer at build time and runtime |
-| [Server](#database-requirements) | PostgreSQL with protocol version 3 |
+| [Server](#database-requirements) | PostgreSQL with [protocol version 3➚](https://www.postgresql.org/docs/current/protocol.html) |
 | [Text encoding](#text-encoding) | UTF-8 for both client and database |
 
 You can use an older PostgreSQL server, even for
@@ -39,7 +39,6 @@ Applications can choose their own [compiler warning options](Development.md#comp
 
 ## Database requirements
 
-Use [protocol version 3➚](https://www.postgresql.org/docs/current/protocol.html).
 All builds support single-row mode, pipelines and chunked results.
 
 The optional [explicit text lengths](Installation.md#explicit-text-lengths) optimization additionally depends on undocumented behavior in the loaded libpq. The minimum version alone cannot guarantee support.

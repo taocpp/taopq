@@ -41,19 +41,8 @@ If a wait fails after submission, [check the outcome](#interrupted-synchronous-o
 
 A connection has one current transaction at a time. See [transaction ordering](Transaction.md#transaction-ordering) for nested work and [thread safety](#thread-safety) for exclusive use.
 
-Use `transaction()` to commit several statements together. This example requires permission to create temporary tables.
-It creates a temporary table and stores two names in the same transaction.
-
-```c++
-const auto tr = connection->transaction();
-tr->execute( "CREATE TEMP TABLE readers (name text)" );
-tr->execute(
-   "INSERT INTO readers (name) VALUES ($1), ($2)",
-   "Ada", "Grace" );
-tr->commit();
-```
-
-After a successful commit, both rows are visible on this session. If `commit()` throws, [check the transaction outcome](Error-Handling.md#transaction-outcomes) before retrying.
+Use [`transaction()`](Transaction.md#creating-transactions) to commit several statements together. Execute them through the returned transaction handle.
+If `commit()` throws, [check the transaction outcome](Error-Handling.md#transaction-outcomes) before retrying.
 
 ## Synopsis
 
@@ -641,56 +630,6 @@ For a wait you can resume after a polling callback throws, use [separate submiss
 
 A fully consumed SQL error or a subsequent result conversion failure does not by itself close the connection.
 An SQL error in a database transaction can still require a rollback.
-
-## Related pages
-
-### Statements and session state
-
-**<a name="prepared-statements"></a>[Prepared Statements](Prepared-Statements.md#prepared-statements)**
-
-- <a name="describing-prepared-statements"></a>[Describing Prepared Statements](Prepared-Statements.md#describing-prepared-statements) · <a name="nonblocking-prepared-statement-management"></a>[Nonblocking Prepared Statement Management](Prepared-Statements.md#nonblocking-prepared-statement-management)
-- <a name="manually-prepared-statements"></a>[Manually Prepared Statements](Prepared-Statements.md#manually-prepared-statements)
-
-**[Session state and native access](Session.md)**
-
-- <a name="checking-status"></a>[Checking Status](Session.md#checking-status) · <a name="connection-and-server-metadata"></a>[Connection and Server Metadata](Session.md#connection-and-server-metadata) · <a name="ssl-and-tls-attributes"></a>[SSL and TLS Attributes](Session.md#ssl-and-tls-attributes)
-- <a name="underlying-connection-pointer"></a>[Underlying Connection Pointer](Session.md#underlying-connection-pointer) · <a name="native-protocol-tracing"></a>[Native protocol tracing](Session.md#native-protocol-tracing)
-- <a name="error-messages"></a>[Error Messages](Session.md#error-messages) · <a name="error-verbosity-and-context"></a>[Error verbosity and context](Session.md#error-verbosity-and-context)
-
-### Cancellation and event loops
-
-**<a name="query-cancellation"></a>[Query Cancellation](Cancellation.md#query-cancellation)**
-
-- <a name="nonblocking-query-cancellation"></a>[Nonblocking query cancellation](Cancellation.md#nonblocking-query-cancellation)
-
-**<a name="event-loop"></a>[Event Loop](Event-Loop.md#event-loop)**
-
-- <a name="polling-an-attempt"></a>[Polling an attempt](Event-Loop.md#polling-an-attempt) · <a name="readiness-and-event-triggering"></a>[Readiness and event triggering](Event-Loop.md#readiness-and-event-triggering)
-- <a name="one-shot-adapter"></a>[One-shot adapter](Event-Loop.md#one-shot-adapter) · <a name="buffered-data-and-fairness"></a>[Buffered data and fairness](Event-Loop.md#buffered-data-and-fairness) · <a name="multiple-concurrent-operations"></a>[Multiple concurrent operations](Event-Loop.md#multiple-concurrent-operations)
-- <a name="driving-a-query"></a>[Driving a query](Event-Loop.md#driving-a-query) · <a name="notifications-and-deadlines"></a>[Notifications and deadlines](Event-Loop.md#notifications-and-deadlines)
-
-### Notifications and callbacks
-
-**[Notices and notifications](Notifications.md)**
-
-- <a name="server-notices-and-warnings"></a>[Server Notices and Warnings](Notifications.md#server-notices-and-warnings) · <a name="notification-framework"></a>[Notification Framework](Notifications.md#notification-framework) · <a name="channel-names"></a>[Channel names](Notifications.md#channel-names)
-- <a name="sending-messages"></a>[Sending Messages](Notifications.md#sending-messages) · <a name="receiving-messages"></a>[Receiving Messages](Notifications.md#receiving-messages) · <a name="handling-messages"></a>[Handling Messages](Notifications.md#handling-messages) · <a name="per-channel-handlers"></a>[Per Channel Handlers](Notifications.md#per-channel-handlers)
-- <a name="notification-delivery-order"></a>[Notification delivery order](Notifications.md#notification-delivery-order) · <a name="using-a-connection-during-notification-delivery"></a>[Using a connection during notification delivery](Notifications.md#using-a-connection-during-notification-delivery)
-- <a name="asynchronous-notifications"></a>[Asynchronous Notifications](Notifications.md#asynchronous-notifications) · <a name="ownership-of-saved-notification-exceptions"></a>[Ownership of saved notification exceptions](Notifications.md#ownership-of-saved-notification-exceptions)
-
-**[Callbacks and reentrancy](Callbacks.md)**
-
-- <a name="callback-getter-ownership"></a>[Callback getter ownership](Callbacks.md#callback-getter-ownership) · <a name="callback-reentrancy"></a>[Callback reentrancy](Callbacks.md#callback-reentrancy)
-- [Lifetime during calls](Callbacks.md#lifetime-during-calls) · <a name="customizable-poll-callback"></a>[Customizable `poll()`-callback](Callbacks.md#customizable-poll-callback)
-
-### Logging and diagnostics
-
-**<a name="logging"></a>[Logging](Logging.md#logging)**
-
-- <a name="avoiding-ownership-cycles"></a>[Avoiding ownership cycles](Logging.md#avoiding-ownership-cycles) · <a name="incomplete-callback-pairs"></a>[Incomplete callback pairs](Logging.md#incomplete-callback-pairs)
-- <a name="connection-events"></a>[Connection Events](Logging.md#connection-events) · <a name="logging-query-parameters"></a>[Logging Query Parameters](Logging.md#logging-query-parameters)
-- <a name="server-notice-logging"></a>[Server Notice Logging](Logging.md#server-notice-logging) · <a name="received-notifications"></a>[Received Notifications](Logging.md#received-notifications) · <a name="copy-events"></a>[COPY Events](Logging.md#copy-events)
-- <a name="failure-and-cleanup-events"></a>[Failure and Cleanup Events](Logging.md#failure-and-cleanup-events)
 
 ---
 

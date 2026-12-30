@@ -234,7 +234,6 @@ If PostgreSQL supplies no affected row count, as for `CREATE TABLE`, `expect_row
 If the [affected row count](#non-query-results) cannot be converted to `std::size_t`, `expect_rows_affected()` throws `tao::pq::conversion_error` before comparing it.
 An `UPDATE` that matches no rows reports zero, so `expect_rows_affected( 0 )` succeeds.
 
-
 **Exception safety.** The checks inspect only the current result. They perform no database I/O and leave the result, connection and transaction unchanged, even on failure.
 
 ```c++
@@ -1316,6 +1315,15 @@ The same C++ type also represents table and [large object](Large-Object.md) iden
 `oid::invalid` is zero. `oid::oid` identifies PostgreSQL's SQL type `oid`.
 You can [bind an identifier](Parameter-Type-Conversion.md#object-identifier-parameters) and [read it back](Result-Type-Conversion.md#object-identifier-results) directly, including identifiers without a named constant.
 
+```c++
+const auto rows = connection->execute(
+   "SELECT $1::int[]", std::vector{ 1, 2, 3 } );
+
+if( rows.type( 0 ) == tao::pq::oid::int4_array ) {
+   const auto values = rows.as< std::vector< int > >();
+}
+```
+
 ### Formatting an OID
 
 The [enum formatting helper](API.md#enum-output) in `tao::pq` returns the underlying libpq `Oid` by value.
@@ -1328,27 +1336,6 @@ The [enum formatting helper](API.md#enum-output) in `tao::pq` returns the underl
 Stream insertion, `std::format` and `std::format_to` format an OID as an unsigned integer, with decimal output by default.
 An OID alone cannot tell you whether it identifies a type, a table or a large object. Formatting preserves the numeric value in every case and performs no catalog lookup.
 Include `<tao/pq/oid.hpp>` or `<tao/pq.hpp>` to use standard integer format specifications and stream manipulators.
-
-```c++
-using tao::pq::oid;
-const auto ids = std::format(
-   "{}, {}, {}",
-   oid::invalid, oid::int4, static_cast< oid >( 123456 ) );
-// "0, 23, 123456"
-
-const auto padded =
-   std::format( "{:06}", oid::int4 );  // "000023"
-std::cout << std::hex << std::showbase << oid::int4;  // 0x17
-```
-
-```c++
-const auto rows = connection->execute(
-   "SELECT $1::int[]", std::vector{ 1, 2, 3 } );
-
-if( rows.type( 0 ) == tao::pq::oid::int4_array ) {
-   const auto values = rows.as< std::vector< int > >();
-}
-```
 
 ### Built-in type names
 
@@ -1444,10 +1431,6 @@ Likewise, `builtin_element_type()` returns `oid::invalid` for any non-array type
 Both functions return `oid::invalid` for `oid::invalid` and any OID outside the listed pairs.
 For extension or user-defined types, consult [`pg_catalog.pg_type`](https://www.postgresql.org/docs/current/catalog-pg-type.html) on the server.
 taoPQ uses `builtin_array_type()` to [type array parameters](Parameter-Type-Conversion.md#array-parameter-types) when the scalar traits supply a known compile-time OID.
-
-## Related pages
-
-- <a name="migrating-container-conversions"></a>[Migrating container conversions](Migration.md#migrating-container-conversions)
 
 ---
 

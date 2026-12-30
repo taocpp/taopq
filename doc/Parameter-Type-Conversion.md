@@ -926,7 +926,7 @@ static_assert( !copy_insertable<
 ### Testing parameter traits
 
 Include `<tao/pq.hpp>` and your conversion header in your tests.
-The examples throw `std::runtime_error` (from `<stdexcept>`) on failure. You can use your test framework's assertions instead.
+The examples throw `std::runtime_error` (from `<stdexcept>`) on failure.
 
 This specialization gives [`label`](Result-Type-Conversion.md#taopqresult_traits-t-) the encoding and borrowing rules of [`std::string`](#string-parameters).
 

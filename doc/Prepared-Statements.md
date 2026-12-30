@@ -18,15 +18,8 @@ connection->deallocate( greet );
 
 ## Executing by name
 
-Both `"find_user"_prepared` and the identifier returned by `prepare( "find_user", sql )` select [prepared execution](Statement.md#prepared-statements) by name.
+Pass the identifier returned by `prepare()` or a [literal such as `"find_user"_prepared`](Statement.md#prepared-statements) to execute a prepared statement by name.
 A plain string passed to `execute()` or `send()` means SQL.
-
-```c++
-using namespace tao::pq::literals;
-
-// Session setup prepared find_user with one parameter.
-connection->execute( "find_user"_prepared, 42 );
-```
 
 ## Operations
 

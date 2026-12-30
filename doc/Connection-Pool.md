@@ -1037,10 +1037,6 @@ Release and discard each use the pool's current logger. A failed initialization 
 
 Destroying the pool does not emit discard events for idle connections. Connections that outlive the pool no longer report lifecycle events.
 
-## Related pages
-
-- <a name="migrating-derived-pools"></a>[Migrating derived pools](Migration.md#migrating-derived-pools)
-
 ---
 
 This document is part of [taoPQ](https://github.com/taocpp/taopq).
