@@ -9,6 +9,7 @@
 #include <array>
 #include <concepts>
 #include <cstddef>
+#include <format>
 #include <initializer_list>
 #include <memory>
 #include <ranges>
@@ -98,7 +99,7 @@ namespace tao::pq
       inline void check_parameter_size( const std::size_t width, const std::size_t remaining )
       {
          if( width > remaining ) {
-            throw std::length_error( "too many parameters!" );
+            throw std::length_error( std::format( "parameter capacity exceeded (positions required by next binding: {}, remaining: {})", width, remaining ) );
          }
       }
 
@@ -199,7 +200,7 @@ namespace tao::pq
             static_cast< void >( std::initializer_list< int >{ ( values.push_back( t.template value< Is >() ), 0 )... } );
             static_cast< void >( std::initializer_list< int >{ ( lengths.push_back( t.template length< Is >() ), 0 )... } );
             static_cast< void >( std::initializer_list< int >{ ( formats.push_back( t.template format< Is >() ), 0 )... } );
-            internal::validate_parameter_lengths( sizeof...( Is ), values.data() + offset, lengths.data() + offset, formats.data() + offset );
+            internal::validate_parameter_lengths( size(), values.data(), lengths.data(), formats.data(), offset );
          }
 
          template< std::size_t... Is >
@@ -262,7 +263,8 @@ namespace tao::pq
    template< std::size_t Max >
    class parameter
    {
-      static_assert( Max > 0 && Max <= PQ_QUERY_PARAM_MAX_LIMIT, "invalid PostgreSQL parameter capacity" );
+      static_assert( Max > 0, "parameter<Max> requires a positive capacity" );
+      static_assert( Max <= PQ_QUERY_PARAM_MAX_LIMIT, "parameter<Max> exceeds PostgreSQL's limit of 65535 positions" );
 
    private:
       template< std::size_t >
@@ -450,7 +452,7 @@ namespace tao::pq
             using count_type = std::common_type_t< std::ranges::range_size_t< R >, std::size_t >;
             const auto count = static_cast< count_type >( std::ranges::size( range ) );
             if( count > ( Max - size() ) / columns ) {
-               throw std::length_error( "too many parameters!" );
+               throw std::length_error( std::format( "bind_range() exceeds parameter capacity (positions per element: {}, remaining: {})", columns, Max - size() ) );
             }
             reserve += static_cast< std::size_t >( count ) * columns;
          }

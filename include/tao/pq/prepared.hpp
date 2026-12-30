@@ -19,9 +19,17 @@ namespace tao::pq
 {
    namespace internal
    {
-      [[nodiscard]] constexpr auto is_prepared_name( const std::string_view name ) noexcept -> bool
+      constexpr void check_prepared_name( const std::string_view name )
       {
-         return !name.empty() && ( ( name.front() < '0' ) || ( name.front() > '9' ) ) && ( name.find_first_not_of( "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" ) == std::string_view::npos );
+         if( name.empty() ) {
+            throw std::invalid_argument( "empty prepared statement name" );
+         }
+         if( name.front() >= '0' && name.front() <= '9' ) {
+            throw std::invalid_argument( "prepared statement name must not start with a digit" );
+         }
+         if( name.find_first_not_of( "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" ) != std::string_view::npos ) {
+            throw std::invalid_argument( "prepared statement name may contain only ASCII letters, digits and underscores" );
+         }
       }
    }  // namespace internal
 
@@ -55,9 +63,10 @@ namespace tao::pq
       consteval auto operator""_prepared( const char* name, const std::size_t size ) -> prepared_literal
       {
          const std::string_view value( name, size );
+         internal::check_prepared_name( value );
          // An explicit call to the literal operator must also supply a terminated name.
-         if( !internal::is_prepared_name( value ) || ( name[ size ] != '\0' ) ) {
-            throw std::invalid_argument( "invalid prepared statement name" );
+         if( name[ size ] != '\0' ) {
+            throw std::invalid_argument( "prepared statement name must be NUL-terminated" );
          }
          return prepared_literal( value );
       }

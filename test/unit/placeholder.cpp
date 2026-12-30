@@ -14,6 +14,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 
@@ -41,14 +42,14 @@ namespace
    static_assert( !noexcept( std::declval< parameter<>& >().bind_placeholders( parameter<>{} ) ) );
 
    template< typename Exception >
-   void reject( const auto& operation )
+   void reject( const auto& operation, const std::string_view detail = {} )
    {
       try {
          (void)operation();
          TEST_FAILED;
       }
-      catch( const Exception& ) {
-         return;
+      catch( const Exception& e ) {
+         TEST_ASSERT( std::string_view( e.what() ).contains( detail ) );
       }
    }
 
@@ -71,7 +72,7 @@ namespace
       reject< std::invalid_argument >( [] { return placeholders( 0, 0 ); } );
       reject< std::length_error >( [] { return placeholder( limit + 1 ); } );
       reject< std::length_error >( [] { return placeholders( limit + 1 ); } );
-      reject< std::length_error >( [] { return placeholders( 2, limit ); } );
+      reject< std::length_error >( [] { return placeholders( 2, limit ); }, "limit 65535 (first: 65535, count: 2)" );
       reject< std::length_error >( [] { return placeholders( largest, 2 ); } );
       reject< std::length_error >( [] { return placeholders( 0, largest ); } );
    }

@@ -895,6 +895,7 @@ Text format requires a zero-terminated string.
 Binary format requires a nonnegative byte count and copies exactly that many bytes, including embedded zeros.
 Check that the byte count fits in an `int` before converting it in custom traits.
 For a non-null binary-format parameter, taoPQ rejects a negative `length<I>()` with `std::length_error`.
+The reported position counts from `$1` in the statement or parameter list, including earlier bindings and each column of a composite value.
 The length is ignored for SQL NULL and zero-terminated text format.
 
 If your specialization uses libpq binary format, supply the exact binary representation expected by the prepared statement's parameter type.

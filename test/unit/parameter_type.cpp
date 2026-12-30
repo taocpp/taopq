@@ -615,13 +615,14 @@ namespace
       check( [ & ] { return parameter_traits< array >( values ); }, "element" );
    }
 
-   void expect_capacity_error( const auto& operation )
+   void expect_length_error( const auto& operation, const std::string_view detail )
    {
       try {
          operation();
          TEST_FAILED;
       }
-      catch( const std::length_error& ) {
+      catch( const std::length_error& e ) {
+         TEST_ASSERT( std::string_view( e.what() ).contains( detail ) );
       }
    }
 
@@ -633,7 +634,7 @@ namespace
                       ++conversions;
                       return std::pair( i, i );
                    } );
-      expect_capacity_error( [ & ] { params.bind_range( pairs ); } );
+      expect_length_error( [ & ] { params.bind_range( pairs ); }, "positions per element: 2, remaining: 4" );
       TEST_ASSERT( params.size() == 1 && conversions == 0 );
       params.bind_range( pairs | std::views::take( 2 ) );
       TEST_ASSERT( params.size() == 5 && conversions == 2 );
@@ -643,7 +644,7 @@ namespace
       // Multiplying the range size by the element width would overflow.
       const auto huge = std::views::iota( std::size_t{ 0 }, std::numeric_limits< std::size_t >::max() / 4 + 1 ) | std::views::transform( []( auto ) { return std::tuple( 1, 2, 3, 4 ); } );
       params.reset();
-      expect_capacity_error( [ & ] { params.bind_range( huge ); } );
+      expect_length_error( [ & ] { params.bind_range( huge ); }, "positions per element: 4, remaining: 5" );
       TEST_ASSERT( params.empty() );
 
       // An input iterator may consume the excess item while advancing.
@@ -655,7 +656,7 @@ namespace
       static_assert( !std::ranges::forward_range< decltype( stream ) > );
       params.bind( 1 );
       conversions = 0;
-      expect_capacity_error( [ & ] { params.bind_range( stream ); } );
+      expect_length_error( [ & ] { params.bind_range( stream ); }, "remaining: 0" );
       TEST_ASSERT( params.size() == 1 && conversions == 4 );
       int next = 0;
       input >> next;
@@ -748,20 +749,10 @@ auto main() -> int
       static_assert( checked_bytea_length( 0 ) == 2 );
       static_assert( checked_bytea_length( max_bytes ) == max_length - 1 );
       for( const auto size : { max_bytes + 1, std::numeric_limits< std::size_t >::max() } ) {
-         try {
-            std::ignore = checked_bytea_length( size );
-            TEST_FAILED;
-         }
-         catch( const std::length_error& ) {
-         }
+         expect_length_error( [ & ] { std::ignore = checked_bytea_length( size ); }, std::to_string( size ) + " bytes exceeds the limit of " + std::to_string( max_bytes ) );
       }
       for( const auto size : { max_length + 1, std::numeric_limits< std::size_t >::max() } ) {
-         try {
-            std::ignore = checked_parameter_length( size );
-            TEST_FAILED;
-         }
-         catch( const std::length_error& ) {
-         }
+         expect_length_error( [ & ] { std::ignore = checked_parameter_length( size ); }, std::to_string( size ) + " bytes exceeds the limit of " + std::to_string( max_length ) );
       }
    }
 
@@ -812,7 +803,7 @@ auto main() -> int
       TEST_ASSERT( params.size() == 3 );
       TEST_ASSERT( p.value.use_count() == 2 );
       params.reset( p );
-      TEST_THROWS( params.bind( p, invalid_length{} ) );
+      expect_length_error( [ & ] { params.bind( p, invalid_length{} ); }, "$3 has negative length -1" );
       TEST_ASSERT( params.size() == 1 );
       TEST_ASSERT( p.value.use_count() == 2 );
       params.bind( params, params, 3 );
@@ -871,7 +862,7 @@ auto main() -> int
       TEST_THROWS( tao::pq::parameter< 1 >( source ) );
       TEST_THROWS( ( small = source ) );
       TEST_THROWS( small.bind( source ) );
-      expect_capacity_error( [ & ] { small.bind( std::pair( 1, 2 ) ); } );
+      expect_length_error( [ & ] { small.bind( std::pair( 1, 2 ) ); }, "positions required by next binding: 2, remaining: 1" );
       TEST_ASSERT( small.empty() );
    }
    TEST_ASSERT( p.value.use_count() == 1 );

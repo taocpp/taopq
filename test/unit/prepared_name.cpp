@@ -105,7 +105,7 @@ namespace
    static_assert( check_statement_type< const char ( & )[], false >() );
    static_assert( check_statement_type< tao::pq::internal::statement, false >() );
 
-   void check_invalid( const auto& make_name, const std::string_view expected = "invalid prepared statement name" )
+   void check_invalid( const auto& make_name, const std::string_view expected = "prepared statement name may contain only ASCII letters, digits and underscores" )
    {
       try {
          std::ignore = make_name();
@@ -137,10 +137,10 @@ auto main() -> int
    const prepared from_view( std::string_view( name ).substr( 0, 6 ) );
    name.clear();
    TEST_ASSERT( from_view.name() == "lookup" );
-   check_invalid( [] { return prepared( std::string_view{} ); } );
+   check_invalid( [] { return prepared( std::string_view{} ); }, "empty prepared statement name" );
    check_invalid( [] { return prepared( std::string_view( "bad\0name", 8 ) ); } );
-   check_invalid( [] { return prepared( "" ); } );
-   check_invalid( [] { return prepared( leading_digit ); } );
+   check_invalid( [] { return prepared( "" ); }, "empty prepared statement name" );
+   check_invalid( [] { return prepared( leading_digit ); }, "prepared statement name must not start with a digit" );
    check_invalid( [] { return prepared( space ); } );
    check_invalid( [] { return prepared( "bad\0name" ); }, "embedded NUL in text" );
    check_invalid( [] { return prepared( std::string( "bad\0name", 8 ) ); } );

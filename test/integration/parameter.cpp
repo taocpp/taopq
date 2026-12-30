@@ -569,7 +569,8 @@ namespace
                tr->execute( statement, 1, custom_binary{} );
                TEST_FAILED;
             }
-            catch( const std::length_error& ) {
+            catch( const std::length_error& e ) {
+               TEST_ASSERT( std::string_view( e.what() ).contains( "$2 has negative length -1" ) );
             }
          };
          check( sql );

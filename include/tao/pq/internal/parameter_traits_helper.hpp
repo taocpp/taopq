@@ -8,6 +8,7 @@
 #include <cassert>
 #include <charconv>
 #include <cstddef>
+#include <format>
 #include <iterator>
 #include <limits>
 #include <stdexcept>
@@ -24,24 +25,25 @@ namespace tao::pq::internal
    [[nodiscard]] constexpr auto checked_parameter_length( const std::size_t size ) -> int
    {
       if( !std::in_range< int >( size ) ) {
-         throw std::length_error( "parameter length exceeds integer range" );
+         throw std::length_error( std::format( "parameter size of {} bytes exceeds the limit of {} bytes", size, std::numeric_limits< int >::max() ) );
       }
       return static_cast< int >( size );
    }
 
    [[nodiscard]] constexpr auto checked_bytea_length( const std::size_t size ) -> std::size_t
    {
-      if( size > ( std::numeric_limits< int >::max() - 2 ) / 2 ) {
-         throw std::length_error( "encoded bytea parameter exceeds integer range" );
+      constexpr auto limit = ( std::numeric_limits< int >::max() - 2 ) / 2;
+      if( size > limit ) {
+         throw std::length_error( std::format( "bytea input of {} bytes exceeds the limit of {} bytes for hexadecimal encoding", size, limit ) );
       }
       return 2 + 2 * size;
    }
 
-   inline void validate_parameter_lengths( const std::size_t count, const char* const values[], const int lengths[], const int formats[] )
+   inline void validate_parameter_lengths( const std::size_t count, const char* const values[], const int lengths[], const int formats[], const std::size_t offset = 0 )
    {
-      for( std::size_t i = 0; i < count; ++i ) {
+      for( std::size_t i = offset; i < count; ++i ) {
          if( lengths[ i ] < 0 && formats[ i ] != 0 && values[ i ] != nullptr ) {
-            throw std::length_error( "negative binary parameter length" );
+            throw std::length_error( std::format( "binary parameter ${} has negative length {}", i + 1, lengths[ i ] ) );
          }
       }
    }

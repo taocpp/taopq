@@ -135,7 +135,7 @@ namespace tao::pq
       template< typename T >
       inline constexpr char checked_array_delimiter = [] {
          constexpr char d = pq::array_delimiter< T >;
-         static_assert( is_valid_array_delimiter( d ), "expected a non-reserved ASCII array delimiter" );
+         static_assert( is_valid_array_delimiter( d ), "array_delimiter must be nonzero ASCII excluding braces, double quote, backslash and the letters N, U, L" );
          return d;
       }();
 

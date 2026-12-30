@@ -27,9 +27,7 @@ namespace tao::pq
 
    void prepared::check_name( const std::string_view name )
    {
-      if( !internal::is_prepared_name( name ) ) {
-         throw std::invalid_argument( "invalid prepared statement name" );
-      }
+      internal::check_prepared_name( name );
    }
 
    void connection::check_prepared_command( const char* name ) const

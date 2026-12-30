@@ -21,6 +21,8 @@ After [building](../doc/Development.md#unit-tests), run a selection with
 | Behavior | Tests |
 |---|---|
 | Range capacity, single-pass traversal and rollback | [`parameter_type`](../test/unit/parameter_type.cpp) (unit), [`parameter`](../test/integration/parameter.cpp) |
+| Binary length errors and parameter positions in direct and dynamic bindings | [`parameter_type`](../test/unit/parameter_type.cpp) (unit), [`parameter`](../test/integration/parameter.cpp) |
+| Prepared name diagnostics and compile-time literal validation | [`prepared_name`](../test/unit/prepared_name.cpp) (unit) |
 | Allocation failures and reuse | [`pool_allocation`](../test/integration/pool_allocation.cpp) |
 | Placeholder numbering, limits and repeated positions | [`placeholder`](../test/unit/placeholder.cpp) (unit), [`parameter`](../test/integration/parameter.cpp) |
 | Text lengths, embedded zeros and prepared execution | [`parameter_traits`](../test/unit/parameter_traits.cpp) (unit), [`text_input`](../test/integration/text_input.cpp) |
