@@ -656,7 +656,7 @@ void finish();
 If results or markers are pending, `finish()` or manual `exit_pipeline_mode()` throws `std::logic_error` and leaves the pipeline active. Consume the remaining results and synchronization points, then retry. Once `finish()` succeeds, further calls to it have no effect.
 
 The pipeline destructor attempts to exit pipeline mode without sending a synchronization point. If it cannot exit, it closes the connection.
-Keep an explicit database transaction alive until after `finish()`. With `connection->transaction()->pipeline()`, the pipeline owns the only reference to its parent, so finishing or destroying it [closes the connection](Transaction.md#transaction-destruction) to avoid waiting for rollback.
+Keep an explicit database transaction alive until after `finish()`. With `connection->transaction()->pipeline()`, the pipeline owns the only reference to its parent, so finishing or destroying it [closes the connection](Transaction.md#mixing-synchronous-and-nonblocking-operations) to avoid waiting for rollback.
 
 ## Opening a pipeline after streaming
 

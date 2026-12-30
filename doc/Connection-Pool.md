@@ -137,7 +137,7 @@ void operator=( connection_pool&& ) = delete;
 </details>
 
 Copies of the shared pointer share a single checkout. [Serialize access](Connection.md#thread-safety) to that connection.
-Saving the result of [`tr->connection()`](Transaction.md#accessing-the-connection) or `pipeline->connection()` retains the checkout even after commit, rollback or pipeline completion.
+A finished transaction or pipeline releases its reference to the checkout. [Saving the connection pointer](Transaction.md#pool-checkouts) from `tr->connection()` or `pipeline->connection()` keeps the checkout alive.
 
 An [active COPY transfer](Bulk-Transfer.md#ownership-and-lifetimes) retains the checkout through its transaction. Borrowed row and field views do not extend the checkout.
 During [COPY recovery](Bulk-Transfer.md#connection-reuse-and-retry-decisions), keep your own checkout reference until cleanup, any cancellation dispatch and required rollback have finished.

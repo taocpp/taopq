@@ -299,7 +299,7 @@ Using a moved-from or consumed attempt throws `std::logic_error`.
 * A fully consumed server error raises the usual [SQLSTATE exception](Error-Handling.md). The connection remains usable, subject to rollback of an aborted transaction. Describing a missing statement fails and deallocating a missing statement succeeds.
 * A communication failure, missing result or malformed response closes the connection.
 * Destroying or overwriting an unfinished attempt between calls abandons it immediately. Abandonment closes the connection without waiting, even if the server may have completed the command.
-* If completion releases the last owner of a database transaction or savepoint, taoPQ closes the connection to avoid a blocking automatic rollback. Keep the transaction alive and [finish it explicitly](Transaction.md#nonblocking-transaction-control).
+* If completion releases the [last owner of a database transaction or savepoint](Transaction.md#mixing-synchronous-and-nonblocking-operations), taoPQ closes the connection to avoid a blocking automatic rollback. Keep the transaction alive and [finish it explicitly](Transaction.md#nonblocking-transaction-control).
 
 ## Manually Prepared Statements
 

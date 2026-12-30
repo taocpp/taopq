@@ -21,7 +21,7 @@ std::cout << zone.as< std::string >() << '\n';
 This prints `UTC`. The local setting expires when the [database transaction](https://www.postgresql.org/docs/current/tutorial-transactions.html) ends.
 Use [`rollback()`](#aborting-a-transaction) to discard uncommitted changes.
 
-[Choose a transaction type](#choosing-a-transaction-type) · [Start a transaction](#creating-transactions) · [Use a savepoint](#child-transactions) · [Retry a transaction](#retrying-transactions) · [Synopsis](#synopsis)
+[Choose a transaction type](#choosing-a-transaction-type) · [Start a transaction](#creating-transactions) · [Ownership](#ownership-and-lifetimes) · [Use a savepoint](#child-transactions) · [Retry a transaction](#retrying-transactions) · [Synopsis](#synopsis)
 
 ## Choosing a transaction type
 
@@ -199,6 +199,230 @@ If any step fails, taoPQ closes the connection and propagates the original excep
 A server rejection raises the corresponding SQL exception. A missing response, unexpected response or unexpected transaction state raises `tao::pq::error`.
 An existing parent then refers to a closed connection. The pool discards the connection on return.
 
+## Ownership and lifetimes
+
+**Keep your own handle to each transaction you intend to use again.** Finish the innermost child and any outstanding operation before sending another command through its parent.
+
+| Question | What to check |
+|---|---|
+| What keeps the C++ object alive? | [Shared owners](#shared-ownership), including children and active operations. |
+| Has the handle finished? | [`tr->connection()`](#accessing-the-connection) returns an empty pointer after completion. |
+| Can I send a command? | Check [which handle is current](#transaction-ordering), [who controls the protocol](#ownership-during-other-operations) and whether results are pending. |
+| Is the connection open? | Check [`is_open()`](Session.md#checking-status). |
+| What state does PostgreSQL report? | Check [`transaction_status()`](Session.md#checking-status). |
+| When does a pool checkout end? | When the [last owner of the connection](#pool-checkouts) releases it. |
+
+### Transaction ordering
+
+When a transaction owns the connection, issue ordinary statements through the current handle. Each unfinished child keeps its parent alive and temporarily takes its place.
+
+```text
+connection
+    └── parent transaction
+            └── child savepoint
+                    └── nested savepoint  ← current
+```
+
+Finish children from the inside out. For example, with one savepoint, use the child until it finishes, then resume through the parent.
+
+```c++
+const auto parent = connection->transaction();
+const auto child = parent->subtransaction();
+
+child->execute( "SELECT 1" );
+child->commit();
+
+parent->execute( "SELECT 2" );
+parent->commit();
+```
+
+An out-of-order call throws `std::logic_error` and leaves the ordering unchanged.
+Finishing a child restores its parent as current and releases the child's references to the parent and connection.
+If finishing the child closed the connection, the restored parent refers to that closed connection.
+See [commit](#committing-a-transaction) and [rollback](#aborting-a-transaction) for which failures finish the handle.
+
+### Shared ownership
+
+Copying a `std::shared_ptr` gives you another owner of the same transaction. Releasing one copy or leaving its scope triggers destruction only if it was the last owner.
+
+```c++
+auto tr = connection->transaction();
+auto copy = tr;
+tr.reset();
+
+copy->execute( "SELECT 42" );
+copy->commit();
+```
+
+Explicit completion takes effect immediately for every copy.
+
+```c++
+const auto tr = connection->transaction();
+const auto copy = tr;
+tr->commit();
+
+// Both tr->connection() and copy->connection() are now empty.
+```
+
+Both `transaction` and `pipeline` retain their connection while active. The objects themselves are final, noncopyable and nonmovable.
+[Serialize access to the connection](Connection.md#thread-safety) even when each thread has its own pointer.
+
+If you have a reference to a handle of type `T` (`transaction` or `pipeline`), use `shared_from_this()` to obtain a `std::shared_ptr<T>` or `weak_from_this()` for a `std::weak_ptr<T>`.
+On a const object, both pointers refer to `const T`. A weak pointer does not extend the handle’s lifetime.
+
+<details class="custom-block details">
+<summary>Copy, move and destruction of <code>transaction</code> and <code>pipeline</code></summary>
+
+```c++
+// transaction
+~transaction();
+transaction( const transaction& ) = delete;
+transaction( transaction&& ) = delete;
+void operator=( const transaction& ) = delete;
+void operator=( transaction&& ) = delete;
+```
+
+```c++
+// pipeline
+~pipeline();
+pipeline( const pipeline& ) = delete;
+pipeline( pipeline&& ) = delete;
+void operator=( const pipeline& ) = delete;
+void operator=( pipeline&& ) = delete;
+```
+
+</details>
+
+taoPQ controls construction and transaction ordering. To add behavior, wrap a factory-provided handle or pass a reference to a helper function.
+
+### Accessing the connection
+
+```c++
+[[nodiscard]] auto connection() const noexcept
+   -> std::shared_ptr< pq::connection >;
+```
+
+On an active transaction or pipeline, this copies the shared pointer to its connection. After the handle finishes, it returns an empty pointer.
+
+| Transaction handle | `tr->connection()` | Can `tr` issue a new statement? |
+|---|---|---|
+| Current and ready | Nonempty | Yes |
+| Parent with an active child | Nonempty | No, finish the child first. |
+| Reserved by a nonblocking operation | Nonempty | No, complete the operation first. |
+| Unfinished with a closed connection | Nonempty | No, obtain another connection. |
+| Finished | Empty | No, the handle has ended. |
+
+Saving the pointer keeps the connection object alive independently of the transaction. It cannot prevent closure or bypass transaction ordering.
+For example, use the saved connection after a successful commit if it is still open.
+
+```c++
+const auto tr = connection->transaction();
+const auto saved = tr->connection();
+tr->commit();
+
+// tr->connection() is empty. saved retains the connection.
+if( saved->is_open() ) {
+   saved->execute( "SELECT 1" );
+}
+```
+
+[`is_idle()`](Session.md#checking-status) means `transaction_status()` reports `idle`. A direct handle can still own an idle connection, and taoPQ can still hold a result for delivery.
+Finish outstanding work before submitting another command.
+
+#### Pool checkouts
+
+A transaction retains its [pool checkout](Connection-Pool.md#ownership-and-return) even when the caller uses a temporary connection pointer.
+
+```c++
+const auto tr = pool->connection()->transaction();
+tr->execute( "SELECT 42" );
+tr->commit();
+```
+
+The finished `tr` alone no longer occupies a slot. Saving another connection pointer extends the checkout.
+
+```c++
+const auto tr = pool->connection()->transaction();
+const auto saved = tr->connection();
+tr->commit();
+
+// saved still holds the checkout.
+```
+
+### Ownership during other operations
+
+Keep the parent handle if you plan to continue through it. The table assumes successful completion on an open connection.
+
+| Operation | What it holds | When access returns |
+|---|---|---|
+| [Child transaction](#child-transactions) | Parent transaction | After child commit or rollback |
+| [Managed pipeline](Pipeline.md#pipeline-ownership) | Parent and command access | After `finish()` or successful exit during destruction |
+| [Synchronous COPY](Bulk-Transfer.md#transfer-lifecycle) | Transaction guard | After transfer completion or cleanup |
+| [Nonblocking COPY](Nonblocking-COPY.md#copy-ownership-and-recovery) | Transaction guard and exclusive protocol access | After transfer completion |
+| [`execute_start()`](Event-Loop.md#running-one-statement) | Transaction and exclusive protocol access | When the query attempt finishes |
+| [`stream_start()`](Event-Loop.md#streaming-a-query) | Transaction and exclusive protocol access | When the stream finishes |
+| [Nonblocking prepared statement management](Prepared-Statements.md#nonblocking-prepared-statement-management) | Connection, any current transaction and exclusive protocol access | When the attempt finishes |
+| [Transaction start or finish attempt](#nonblocking-control) | Transaction hierarchy and exclusive protocol access | On completion, through the new handle or the restored parent, if any |
+| [Manual `send()`](#sending-and-receiving) | Pending results on the current owner | After consuming the response or [applicable rollback](#draining-and-failure) |
+
+A completed attempt can release its references while still in scope. Outside pipeline mode, **retain the owner** from `send()` through the complete response. [Manual pipeline mode](Pipeline.md#pipeline-ownership) has its own queue.
+Abandoning an operation can close the connection. After a failure, [check the transaction state](Error-Handling.md#recovering-a-transaction-or-savepoint) even when protocol access has returned.
+
+### Transaction destruction
+
+When the last owner releases an unfinished handle, the following rules normally apply, including during exception unwinding.
+Explicitly finish the transaction to observe cleanup errors.
+
+| Unfinished handle | Destructor behavior |
+|---|---|
+| [Direct](#direct-transactions) without pending results | Releases its claim on the connection without SQL. |
+| Direct with unread ordinary results | Closes the connection. In [manual pipeline mode](Pipeline.md#pipeline-ownership), the connection owns the queue. |
+| Database transaction started with `transaction()` or `direct->subtransaction()` | Attempts rollback. |
+| Savepoint created with `subtransaction()` | Attempts rollback to the savepoint and release. |
+| Database transaction started with `transaction_start()` or `direct->subtransaction_start()` | Closes the connection without waiting. |
+| Savepoint created with `subtransaction_start()` | Closes the shared connection without waiting. The parent cannot continue. |
+
+[Automatic rollback](#automatic-rollback) can block while draining pending results and waiting for server responses.
+If rollback fails, taoPQ closes the connection, reports [`transaction.destructor_rollback_failed`](Logging.md#failure-and-cleanup-events) and preserves any exception being unwound.
+When destruction skips a required rollback to avoid waiting, taoPQ closes the connection without draining or sending rollback SQL and reports [`transaction.abandoned`](Logging.md#failure-and-cleanup-events).
+Logging callbacks still run synchronously. A pool discards a closed connection on return.
+Destroying a finished handle requires no transaction cleanup.
+
+### Mixing synchronous and nonblocking operations
+
+Each transaction or savepoint has its own [destruction policy](#transaction-destruction), set when you create it. Later queries, including manual `send()`, leave that policy unchanged.
+You can explicitly finish either kind with `commit()`, `rollback()`, `commit_start()` or `rollback_start()`.
+
+| Created with | Later query, completed while you retain the handle | If you then release the last owner without finishing |
+|---|---|---|
+| `transaction()` | `execute()` | Attempts automatic rollback |
+| `transaction()` | `execute_start()` | Attempts automatic rollback |
+| `transaction_start()` | `execute()` | Closes the connection |
+| `transaction_start()` | `execute_start()` | Closes the connection |
+
+For example, a synchronous savepoint inside a nonblocking transaction still attempts automatic rollback.
+
+> [!WARNING]
+> If a nonblocking operation releases the last owner of a transaction or savepoint that needs rollback, taoPQ closes the connection to avoid waiting, even for a synchronously created parent.
+
+These two snippets illustrate ownership at query submission. Both use a blocking transaction start. In an event loop, normally [drive `transaction_start()`](#driving-an-attempt) first.
+
+```c++
+// Keep tr to commit or roll back after polling query to completion.
+const auto tr = connection->transaction();
+auto query = tr->execute_start( "SELECT 42" );
+```
+
+```c++
+// The query now holds the only reference to the transaction.
+auto query = connection->transaction()->execute_start( "SELECT 42" );
+```
+
+In the second case, even successful query completion closes the connection because the unfinished transaction would require rollback.
+The same last-owner rule applies during nonblocking stream, transaction, prepared statement and COPY cleanup, including during exception unwinding.
+Even a successful [`pipeline->finish()`](Pipeline.md#finishing-a-pipeline) can release the last owner of an open database transaction and close the connection.
+A pipeline created with `connection->pipeline()` has a direct parent that needs no rollback.
+
 ## Statement Execution
 
 [`tr->execute(statement, args...)`](Statement.md#execute) runs one statement in the current transaction or savepoint and waits for an owning [result](Result.md).
@@ -261,8 +485,7 @@ void commit();
 | [Savepoint](#releasing-a-savepoint) | Sends `RELEASE SAVEPOINT` and waits for confirmation. The parent can still roll back the changes. |
 
 Keep the transaction [alive throughout the call](Callbacks.md#lifetime-during-calls).
-When it finishes, `connection()` returns an empty pointer. Finishing a child restores its parent as [current](#transaction-ordering) and releases the child's reference to it.
-Keep another owner of the parent if you need it afterward. Otherwise its [destructor](#transaction-destruction) can run during `commit()`.
+Keep your own reference to the [parent transaction](#transaction-ordering). Otherwise its [destructor](#transaction-destruction) can run during `commit()`.
 
 #### Before submission
 
@@ -367,104 +590,6 @@ One [deadline](Connection.md#timeouts) covers draining and both savepoint comman
 [Cleanup depends on how the transaction was created](#transaction-destruction).
 If automatic rollback fails or cannot start, taoPQ closes the connection, reports [`transaction.destructor_rollback_failed`](Logging.md#logging) and preserves any exception being unwound.
 For example, releasing the last owner of a savepoint during [notification delivery](Notifications.md#using-a-connection-during-notification-delivery) can prevent rollback. Closing the connection keeps the parent from committing that child's changes.
-
-## Transaction Ordering
-
-Only the current owner can issue commands. Finish the innermost child before using its parent again.
-An out-of-order call throws `std::logic_error` and leaves the current owner and its parents unchanged.
-
-An unfinished child keeps its parent alive. When the child finishes, taoPQ restores the parent as current, then releases the child's references to the parent and connection.
-A finished handle's [`connection()`](#accessing-the-connection) returns an empty pointer. If finishing the child closed the connection, the restored parent refers to that closed connection.
-
-See [commit](#committing-a-transaction) and [rollback](#aborting-a-transaction) for which failures finish the handle.
-
-### Shared ownership
-
-Copy a `std::shared_ptr` to share a handle. Both `transaction` and `pipeline` retain their connection while active.
-Both classes are final. Neither can be copied or moved.
-
-If you have a reference to a handle of type `T` (`transaction` or `pipeline`), use `shared_from_this()` to obtain a `std::shared_ptr<T>` or `weak_from_this()` for a `std::weak_ptr<T>`.
-On a const object, both pointers refer to `const T`. A weak pointer does not extend the handle’s lifetime.
-Keeping a handle alive does not restore [command access](#transaction-ordering) after it finishes.
-
-<details class="custom-block details">
-<summary>Copy, move and destruction of <code>transaction</code> and <code>pipeline</code></summary>
-
-```c++
-// transaction
-~transaction();
-transaction( const transaction& ) = delete;
-transaction( transaction&& ) = delete;
-void operator=( const transaction& ) = delete;
-void operator=( transaction&& ) = delete;
-```
-
-```c++
-// pipeline
-~pipeline();
-pipeline( const pipeline& ) = delete;
-pipeline( pipeline&& ) = delete;
-void operator=( const pipeline& ) = delete;
-void operator=( pipeline&& ) = delete;
-```
-
-</details>
-
-taoPQ controls construction and transaction ordering. To add behavior, wrap a factory-provided handle or pass a reference to a helper function.
-
-### Transaction destruction
-
-When the last owner releases an unfinished database transaction or savepoint, its creation method determines the cleanup, including during exception unwinding.
-
-| Created with | Destructor behavior |
-| --- | --- |
-| `transaction()` or `subtransaction()` | Attempts [automatic rollback](#aborting-a-transaction), which can wait for pending results and server responses. |
-| `transaction_start()` or `subtransaction_start()` | Closes the connection without draining results, sending rollback SQL or waiting for socket readiness. The pool discards the connection on return. |
-
-Each child follows its own creation method. Abandoning a nonblocking savepoint closes the entire session, so even a synchronously created parent can no longer continue.
-A synchronous savepoint inside a nonblocking transaction still attempts automatic rollback.
-
-**Keep the parent alive while finishing a child or pipeline.** If a nonblocking operation releases the last owner of an unfinished database transaction or savepoint that needs rollback, taoPQ closes the connection without waiting, even for a synchronously created transaction.
-This applies to pipeline cleanup and nonblocking query, transaction, prepared statement and COPY operations, including during exception unwinding.
-For example, if a pipeline is the last owner of an open database transaction, a successful `pipeline->finish()` releases that transaction and closes the connection.
-A pipeline created with `connection->pipeline()` has a direct transaction as its parent. That parent needs no rollback.
-
-Using `send()` leaves the transaction's normal destruction policy unchanged. For example, this transaction still rolls back on scope exit.
-
-```cpp
-{
-   const auto tr = connection->transaction();
-   tr->send( "SELECT $1", 42 );
-   const auto value = tr->get_result().as< int >();
-   // Use value here.
-}
-```
-
-You can explicitly finish either kind with `commit()`, `rollback()`, `commit_start()` or `rollback_start()`. Using synchronous queries on a transaction created with `transaction_start()` leaves its destruction policy unchanged.
-Closing the connection reports [`transaction.abandoned`](Logging.md#failure-and-cleanup-events) when the destructor skips rollback to avoid waiting. Logging callbacks still run synchronously.
-
-## Accessing the Connection
-
-```c++
-[[nodiscard]] auto connection() const noexcept
-   -> std::shared_ptr< pq::connection >;
-```
-
-On a transaction or pipeline, this copies the shared pointer to its connection.
-
-For example, you can retain the connection to run another statement after commit.
-
-```c++
-const auto tr = connection->transaction();
-const auto saved = tr->connection();
-tr->commit();
-
-// tr->connection() is empty. saved retains the connection.
-saved->execute( "SELECT 1" );
-```
-
-After the transaction ends or the pipeline finishes, subsequent calls return an empty pointer.
-A saved pointer keeps the connection object alive independently of the transaction. It neither extends the transaction nor prevents connection closure. Check `is_open()` for connection status.
 
 ## Direct Transactions
 
@@ -1184,7 +1309,7 @@ Destroying or overwriting an unfinished attempt between calls abandons it immedi
 Abandonment closes the connection without waiting for a response, cancelling the query or issuing rollback.
 An abandoned top-level commit logs `commit_outcome_unknown` before confirmation or `commit_cleanup_failed` after confirmation. Destruction cannot return an outcome.
 After a successful nonblocking start, **abandoning the transaction closes the connection**. To keep the session, explicitly finish the transaction before releasing it.
-See [transaction destruction](#transaction-destruction) for the rules when mixing synchronous and nonblocking operations.
+See [mixing synchronous and nonblocking operations](#mixing-synchronous-and-nonblocking-operations).
 Keep a parent alive while finishing its child. If finishing the child releases the last owner of a database transaction, taoPQ closes the connection to avoid blocking in the parent's destructor.
 
 ## Manual Transaction Handling

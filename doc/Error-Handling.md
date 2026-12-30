@@ -453,7 +453,7 @@ For [specialized operations](#specialized-operations), finish the protocol steps
 ### Recovering a transaction or savepoint
 
 In autocommit, an ordinary SQL error needs no rollback once you have consumed the complete response.
-In a failed transaction, call `tr->rollback()`. If the statement failed inside a savepoint, call `child->rollback()` to continue through the parent.
+Inside a failed transaction, roll back the [current handle](Transaction.md#transaction-ordering). Call `tr->rollback()` for a top-level transaction or `child->rollback()` to return to the parent after a savepoint error.
 For [nonblocking control](Transaction.md#nonblocking-control), call `rollback_start()` on the same owner and poll the returned attempt to completion.
 
 **If you see `in_failed_sql_transaction` (`25P02`), look for the first error.**

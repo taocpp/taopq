@@ -200,7 +200,7 @@ For an error inside a savepoint, drive `child->rollback_start()` to completion b
 > The socket is borrowed. Never close it yourself. Remove registrations before closing or releasing the connection.
 
 Keep an owning reference to each transaction until you explicitly finish it. A pipeline or COPY operation can temporarily keep its parent alive.
-If a nonblocking operation releases the last owner of a transaction that needs rollback, taoPQ [closes the connection](Transaction.md#transaction-destruction) and reports `transaction.abandoned` instead of waiting for rollback.
+If completion releases the [last owner of a transaction that needs rollback](Transaction.md#mixing-synchronous-and-nonblocking-operations), taoPQ closes the connection and reports `transaction.abandoned`.
 Keep the objects in use [alive throughout each call](Callbacks.md#lifetime-during-calls). Callbacks and parameter conversions run synchronously on the calling thread. Blocking work in either can stall the event loop.
 
 Synchronous pool checkout, synchronous transaction and prepared statement methods, synchronous COPY and automatic rollback of synchronously created transactions can still wait.

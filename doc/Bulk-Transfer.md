@@ -80,7 +80,7 @@ Nonblocking COPY still converts data on the calling thread. It does not guarante
 
 ## Transfer lifecycle
 
-COPY reserves the connection until the transfer finishes. Keep the enclosing transaction alive. On completion, the reader or writer releases its transaction guard even if the handle remains in scope.
+COPY reserves the connection until the transfer finishes. [Keep your own handle](Transaction.md#ownership-during-other-operations) to the enclosing transaction. On completion, the reader or writer releases its transaction guard even if the handle remains in scope.
 
 | Milestone | What you know |
 |---|---|

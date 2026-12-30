@@ -475,7 +475,7 @@ void operator=( connection&& ) = delete;
 </details>
 
 The connection is final, noncopyable and nonmovable. Copy its `std::shared_ptr` to share ownership.
-Keep the connection alive [throughout each call](Callbacks.md#lifetime-during-calls), including callbacks. An active transaction retains its connection.
+Keep the connection alive [throughout each call](Callbacks.md#lifetime-during-calls), including callbacks. An [active transaction](Transaction.md#ownership-and-lifetimes) retains its connection. A saved connection pointer cannot bypass the current transaction.
 Releasing the last owner closes a standalone connection or [returns a checkout](Connection-Pool.md#ownership-and-return).
 
 ### Connection age

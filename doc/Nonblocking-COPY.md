@@ -433,8 +433,7 @@ The conversion borrows the row buffer. Violations can invalidate its input witho
 The handle retains exclusive access to the connection, including any pool checkout, until completion.
 Competing commands, manual socket I/O and pipeline operations throw `std::logic_error`.
 Calling a transfer operation recursively from another transfer operation also throws `std::logic_error`.
-As with other [nonblocking operations](Transaction.md#ownership-and-recovery), keep an explicit transaction alive and finish it separately to avoid [destructor cleanup](Transaction.md#transaction-destruction).
-If transfer completion releases its last owner, taoPQ closes the connection to avoid a blocking rollback.
+Keep an explicit transaction alive and finish it separately. If transfer completion releases its [last owner](Transaction.md#mixing-synchronous-and-nonblocking-operations), taoPQ closes the connection to avoid a blocking rollback.
 After completion, [check the transaction before reuse](Bulk-Transfer.md#connection-reuse-and-retry-decisions). Polling, reading, writing or finishing again throws `std::logic_error`.
 
 * Invalid transaction order, pipeline mode and parameter conversion errors before submission leave existing work alone.

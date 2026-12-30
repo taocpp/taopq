@@ -51,13 +51,14 @@ For named fields, check [case and quoting](Result.md#column-names). For a struct
 1. [Choose a pool limit](Connection-Pool.md#connection-limits) and [decide how to isolate session state](Connection-Pool.md#session-state). The default preserves session state between borrowers.
 2. [Choose a checkout method](Connection-Pool.md#choosing-a-checkout-method) and [borrow once](Connection-Pool.md#borrowing-connections) for work sharing a transaction, temporary table, notification subscription or statement prepared on that session. To execute a statement by name across checkouts, [prepare it on every session](Connection-Pool.md#initializing-new-connections).
 3. [Finish pending work](Error-Handling.md#returning-a-pooled-connection). To prevent reuse of that session, [mark it for discard](Connection-Pool.md#discard-on-return).
-4. [Release all owners](Connection-Pool.md#ownership-and-return), including saved connection pointers. For pool exhaustion see [capacity recovery](Error-Handling.md#pool-exhaustion).
+4. [Release all owners](Connection-Pool.md#ownership-and-return), including [saved connection pointers](Transaction.md#pool-checkouts). For pool exhaustion see [capacity recovery](Error-Handling.md#pool-exhaustion).
 
 ## Recover from failure
 
 - **A COPY transfer fails.** [Check what can be retried](Bulk-Transfer.md#stopping-early-and-recovering-from-failures) and [decide whether to reuse the connection](Bulk-Transfer.md#connection-reuse-and-retry-decisions).
 - **Can I reuse a connection after an error?** Follow the [recovery checklist](Error-Handling.md#can-i-reuse-the-connection) or [look up the failure](Error-Handling.md#connection-reuse-after-failure).
 - **PostgreSQL cannot determine a parameter type (`42P18`).** [Cast the placeholder](Statement.md#parameter-types) where SQL provides no type information.
+- **A parent transaction cannot send a command.** [Check which handle is current](Transaction.md#transaction-ordering) and [finish outstanding operations](Transaction.md#ownership-during-other-operations).
 - **One statement can fail inside a transaction.** [Create a savepoint first](Getting-Started.md#recover-from-an-expected-error). Catch the expected error and explicitly roll back the child before continuing through its parent.
 - **PostgreSQL says the transaction is aborted (`25P02`).** [Find the original error and roll back](Error-Handling.md#recovering-a-transaction-or-savepoint) before sending more work.
 - **A pipeline command fails.** [Choose a recovery action](Pipeline.md#recovering-from-failures) and [check which groups may have committed](Pipeline.md#later-groups-can-still-execute).

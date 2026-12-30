@@ -107,7 +107,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | [Choose a transaction type](Transaction.md#choosing-a-transaction-type) | [`transaction`](Transaction.md#creating-transactions) · [`direct`](Transaction.md#direct-transactions) |
 | Choose options | [`access_mode`, `isolation_level`](Connection.md#creating-a-database-transaction) |
 | Run SQL | [`execute`](Transaction.md#statement-execution) · [`execute_start`](Event-Loop.md#running-one-statement) · [`stream_start`](Event-Loop.md#streaming-a-query) |
-| Share a transaction or pipeline | [`shared_from_this`, `weak_from_this`](Transaction.md#shared-ownership) |
+| [Share a transaction or pipeline](Transaction.md#ownership-and-lifetimes) | [`shared_from_this`, `weak_from_this`](Transaction.md#shared-ownership) |
 | Access the session | [`connection`](Transaction.md#accessing-the-connection) |
 | Create a subtransaction or savepoint | [`subtransaction`](Transaction.md#creating-a-child-transaction) |
 | Finish work | [`commit`](Transaction.md#committing-a-transaction) · [`rollback`](Transaction.md#aborting-a-transaction) · [destruction](Transaction.md#transaction-destruction) |
