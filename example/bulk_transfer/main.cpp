@@ -44,7 +44,7 @@ auto main() -> int
          std::cout << name << ' ' << age << '\n';
       }
 
-      return ( rows_written == 2 ) && ( rows_read == rows_written ) ? EXIT_SUCCESS : EXIT_FAILURE;
+      return ( ( rows_written == 2 ) && ( rows_read == rows_written ) ) ? EXIT_SUCCESS : EXIT_FAILURE;
    }
    catch( const std::exception& e ) {
       std::cerr << e.what() << '\n';

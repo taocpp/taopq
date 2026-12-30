@@ -858,7 +858,7 @@ namespace tao::pq
 
       void set_deadline( const std::chrono::steady_clock::time_point deadline ) noexcept
       {
-         m_deadline = m_deadline_limit && ( deadline > *m_deadline_limit ) ? *m_deadline_limit : deadline;
+         m_deadline = ( m_deadline_limit && ( deadline > *m_deadline_limit ) ) ? *m_deadline_limit : deadline;
       }
 
       void reset_deadline() noexcept

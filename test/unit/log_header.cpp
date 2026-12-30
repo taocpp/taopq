@@ -78,5 +78,5 @@ auto main() -> int
 {
    tao::pq::log logger;
    logger.connection.flush.before = []( const tao::pq::connection& ) {};
-   return logger.connection.flush.before && !logger.connection.flush.result ? 0 : 1;
+   return ( logger.connection.flush.before && !logger.connection.flush.result ) ? 0 : 1;
 }

@@ -58,7 +58,7 @@ namespace tao::pq::internal
          if( ( end == input ) || ( ( errno != 0 ) && ( errno != ERANGE ) ) ) {
             return { end, std::errc::invalid_argument };
          }
-         return { end, ( errno == ERANGE ) && !rounded ? std::errc::result_out_of_range : std::errc() };
+         return { end, ( ( errno == ERANGE ) && !rounded ) ? std::errc::result_out_of_range : std::errc() };
       }
 #endif
 

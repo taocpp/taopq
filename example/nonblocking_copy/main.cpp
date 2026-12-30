@@ -107,7 +107,7 @@ auto main() -> int
       const auto read = read_rows( tr, deadline );
 
       std::cout << written << " rows written, " << read << " rows read\n";
-      return ( written == row_count ) && ( written == read ) ? EXIT_SUCCESS : EXIT_FAILURE;
+      return ( ( written == row_count ) && ( written == read ) ) ? EXIT_SUCCESS : EXIT_FAILURE;
    }
    catch( const std::exception& e ) {
       std::cerr << e.what() << '\n';

@@ -235,7 +235,7 @@ namespace
       c->set_deadline( std::chrono::steady_clock::now() + 1min );
       c->set_poll_callback( [ &, poller = c->poll_callback() ]( int socket, bool write, int ms ) {
          TEST_ASSERT( ( ms > 0 ) && ( ms <= 60000 ) );
-         return confirmed && !injected ? poller( socket, write, ms ) : poll::status::timeout;
+         return ( confirmed && !injected ) ? poller( socket, write, ms ) : poll::status::timeout;
       } );
       if( confirmed ) {
          tr->commit();

@@ -40,7 +40,7 @@ namespace tao::pq::internal
 {
    auto libpq_error_message( const std::string_view operation, const char* message ) -> std::string
    {
-      return std::format( "{} failed: {}", operation, message && *message ? message : "no diagnostic available" );
+      return std::format( "{} failed: {}", operation, ( message && *message ) ? message : "no diagnostic available" );
    }
 
    auto is_valid_sqlstate( const std::string_view state ) noexcept -> bool
