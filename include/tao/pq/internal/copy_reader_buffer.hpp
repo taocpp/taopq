@@ -24,15 +24,10 @@ namespace tao::pq::internal
       // Callbacks can run after libpq replaces the buffer but before we know its size.
       bool m_busy = true;
 
-      void invalidate_row() noexcept
+      void clear_buffer() noexcept
       {
          m_has_row = false;
          m_buffer_size = 0;
-      }
-
-      void clear_buffer() noexcept
-      {
-         invalidate_row();
          m_buffer.reset();
       }
 

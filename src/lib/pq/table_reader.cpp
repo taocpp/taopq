@@ -125,11 +125,10 @@ namespace tao::pq
    auto table_reader::read_data() -> std::string_view
    {
       if( !m_transaction ) {
-         clear_buffer();
          return {};
       }
       m_transaction->check_query_access();
-      invalidate_row();
+      clear_buffer();
       const auto& c = m_transaction->m_connection;
       const auto end = c->operation_deadline();
       m_buffer_size = c->get_copy_data( m_buffer, end );

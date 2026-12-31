@@ -470,6 +470,8 @@ namespace
       expect_exception< std::invalid_argument >( [ & ] { std::ignore = slice.slice( max, 0 ); } );
       expect_exception< std::out_of_range >( [ & ] { std::ignore = slice.slice( 1, max ); } );
       expect_exception< std::logic_error >( [ & ] { std::ignore = row.at( 0 ); } );
+      expect_exception< std::logic_error >( [ & ] { std::ignore = row.fields(); } );
+      expect_exception< std::logic_error >( [ & ] { std::ignore = slice.fields(); } );
       expect_exception< std::logic_error >( [ & ] { std::ignore = slice.slice( 0, 1 ); } );
       expect_exception< std::logic_error >( [ & ] { std::ignore = field.get(); } );
       expect_exception< std::logic_error >( [ & ] { std::ignore = field.size(); } );

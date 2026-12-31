@@ -279,7 +279,7 @@ Use [self-contained values](Result-Type-Conversion.md#self-contained-and-borrowe
 | Operation | Effect on current data |
 |---|---|
 | Inspect or copy a row, slice or field, or advance a field iterator | Preserves the data without extending its lifetime. |
-| Read another row or raw chunk, including through reader iteration | Previous views expire, even on a nonblocking read that returns pending. |
+| Start reading another row or raw chunk, including through reader iteration | Previous views expire even if the read fails or returns pending. |
 | Start draining or call the synchronous reader’s `cancel()` | Discards the current data. |
 | Destroy or overwrite the owning reader | Views into that transfer expire. |
 | Move a nonblocking reader between calls | Views into the transferred buffer remain valid through the new owner. |
@@ -1229,7 +1229,8 @@ To add behavior, store a copy of the view as a member. Copying the view borrows 
 `reader.row()` requires a successfully parsed row. It throws `std::logic_error` before the first row, between a raw read and parsing, after a parsing failure, during binary COPY and after cancellation or completion.
 Dereferencing a reader iterator without a current row, including the end iterator, also throws `std::logic_error`.
 
-While the reader is alive and has no parsed row, reading a value through a previously obtained row or field also throws `std::logic_error`.
+While the reader is alive and has no parsed row, reading a value through a previous row or field also throws `std::logic_error`.
+The same applies to `fields()` on a previous row or slice.
 Once another row has been parsed, the reader cannot distinguish old views from current ones. Always obtain fresh views after advancing.
 
 Column indices start at zero and are relative to the current row or slice. Use `at()` for checked field access. `operator[]` constructs a field view without checking the index.
