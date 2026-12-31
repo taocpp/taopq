@@ -439,6 +439,9 @@ For a temporary, `connection->execute( sql ).iter< user >()` keeps the result al
 SQL array elements must be [self-contained](Result-Type-Conversion.md#array-result-containers). The parser's element text is temporary even when the result remains alive.
 Replace `as< std::list< std::string_view > >()` with `as< std::list< std::string > >()` and update generic code that checks `result_type`.
 
+The built-in array conversion now marks `result_traits<C>::from(text)` as `[[nodiscard]]`.
+If you call it only to validate array text, cast the result to `void` to discard it explicitly.
+
 ### Custom result conversions
 
 Remove any specializations of [`tao::pq::result_traits_size<T>`](Result-Type-Conversion.md#taopqresult_traits-t-), even if they still compile.

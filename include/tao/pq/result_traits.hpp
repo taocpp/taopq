@@ -105,6 +105,21 @@ namespace tao::pq
          }
       };
 
+      template< typename T >
+      struct integer_result
+         : builtin_result< T >
+      {
+         static constexpr bool self_contained = true;
+
+      private:
+         friend struct result_parser;
+
+         [[nodiscard]] static constexpr auto parse( const char* value ) -> T
+         {
+            return internal::from_chars< T >( value );
+         }
+      };
+
       // clang-format off
       template< typename T >
       concept valid_result_metadata =
@@ -194,153 +209,53 @@ namespace tao::pq
    // Explicit specializations prevent applications from replacing these scalar conversions.
    template<>
    struct result_traits< signed char >
-      : internal::builtin_result< signed char >
-   {
-      static constexpr bool self_contained = true;
-
-   private:
-      friend struct internal::result_parser;
-
-      [[nodiscard]] static constexpr auto parse( const char* value ) -> signed char
-      {
-         return internal::from_chars< signed char >( value );
-      }
-   };
+      : internal::integer_result< signed char >
+   {};
 
    template<>
    struct result_traits< unsigned char >
-      : internal::builtin_result< unsigned char >
-   {
-      static constexpr bool self_contained = true;
-
-   private:
-      friend struct internal::result_parser;
-
-      [[nodiscard]] static constexpr auto parse( const char* value ) -> unsigned char
-      {
-         return internal::from_chars< unsigned char >( value );
-      }
-   };
+      : internal::integer_result< unsigned char >
+   {};
 
    template<>
    struct result_traits< short >
-      : internal::builtin_result< short >
-   {
-      static constexpr bool self_contained = true;
-
-   private:
-      friend struct internal::result_parser;
-
-      [[nodiscard]] static constexpr auto parse( const char* value ) -> short
-      {
-         return internal::from_chars< short >( value );
-      }
-   };
+      : internal::integer_result< short >
+   {};
 
    template<>
    struct result_traits< unsigned short >
-      : internal::builtin_result< unsigned short >
-   {
-      static constexpr bool self_contained = true;
-
-   private:
-      friend struct internal::result_parser;
-
-      [[nodiscard]] static constexpr auto parse( const char* value ) -> unsigned short
-      {
-         return internal::from_chars< unsigned short >( value );
-      }
-   };
+      : internal::integer_result< unsigned short >
+   {};
 
    template<>
    struct result_traits< int >
-      : internal::builtin_result< int >
-   {
-      static constexpr bool self_contained = true;
-
-   private:
-      friend struct internal::result_parser;
-
-      [[nodiscard]] static constexpr auto parse( const char* value ) -> int
-      {
-         return internal::from_chars< int >( value );
-      }
-   };
+      : internal::integer_result< int >
+   {};
 
    template<>
    struct result_traits< unsigned int >
-      : internal::builtin_result< unsigned int >
-   {
-      static constexpr bool self_contained = true;
-
-   private:
-      friend struct internal::result_parser;
-
-      [[nodiscard]] static constexpr auto parse( const char* value ) -> unsigned int
-      {
-         return internal::from_chars< unsigned int >( value );
-      }
-   };
+      : internal::integer_result< unsigned int >
+   {};
 
    template<>
    struct result_traits< long >
-      : internal::builtin_result< long >
-   {
-      static constexpr bool self_contained = true;
-
-   private:
-      friend struct internal::result_parser;
-
-      [[nodiscard]] static constexpr auto parse( const char* value ) -> long
-      {
-         return internal::from_chars< long >( value );
-      }
-   };
+      : internal::integer_result< long >
+   {};
 
    template<>
    struct result_traits< unsigned long >
-      : internal::builtin_result< unsigned long >
-   {
-      static constexpr bool self_contained = true;
-
-   private:
-      friend struct internal::result_parser;
-
-      [[nodiscard]] static constexpr auto parse( const char* value ) -> unsigned long
-      {
-         return internal::from_chars< unsigned long >( value );
-      }
-   };
+      : internal::integer_result< unsigned long >
+   {};
 
    template<>
    struct result_traits< long long >
-      : internal::builtin_result< long long >
-   {
-      static constexpr bool self_contained = true;
-
-   private:
-      friend struct internal::result_parser;
-
-      [[nodiscard]] static constexpr auto parse( const char* value ) -> long long
-      {
-         return internal::from_chars< long long >( value );
-      }
-   };
+      : internal::integer_result< long long >
+   {};
 
    template<>
    struct result_traits< unsigned long long >
-      : internal::builtin_result< unsigned long long >
-   {
-      static constexpr bool self_contained = true;
-
-   private:
-      friend struct internal::result_parser;
-
-      [[nodiscard]] static constexpr auto parse( const char* value ) -> unsigned long long
-      {
-         return internal::from_chars< unsigned long long >( value );
-      }
-   };
+      : internal::integer_result< unsigned long long >
+   {};
 
    template<>
    struct result_traits< oid >

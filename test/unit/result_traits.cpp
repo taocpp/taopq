@@ -79,6 +79,7 @@ namespace
    void check_integer()
    {
       static_assert( check_result< T, direct, self_contained >() );
+      static_assert( result_traits< T >::from( "42" ) == 42 );
       using limits = std::numeric_limits< T >;
       const auto low = std::to_string( limits::min() );
       const auto high = std::to_string( limits::max() );
@@ -193,6 +194,7 @@ namespace
       // Input positions are independent of PostgreSQL lower bounds and duplicate removal.
       TEST_ASSERT( failure< std::set< int > >( "[5:7]={1,1,NULL}", { 2 } ).ends_with( "unexpected NULL value" ) );
       TEST_ASSERT( failure< std::vector< std::tuple< int > > >( "{1,x}", { 1 } ).ends_with( "invalid number" ) );
+      TEST_ASSERT( failure< std::vector< std::vector< unsigned > > >( "{{1,2},{-1,4}}", { 1, 0 } ).ends_with( "unexpected minus sign" ) );
       TEST_ASSERT( failure< std::vector< int > >( "{1,}", { 1 } ).ends_with( "missing array element" ) );
 
       TEST_ASSERT( failure< std::vector< std::chrono::seconds > >( "{00:00:00,00:00:00.1}", { 1 } ).ends_with( "inexact chrono conversion" ) );

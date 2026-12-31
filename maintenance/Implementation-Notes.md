@@ -165,6 +165,7 @@ Instantiating the same traits in the library can make the program ill-formed wit
 [`notify()`](../src/lib/pq/connection_notifications.cpp) binds an internal text type through the normal execution path.
 
 Keep [reserved scalar conversions](../doc/Headers.md#reserved-scalar-conversions) explicit. A constrained partial specialization would let an application replace the conversion for an individual type.
+The ten integer result specializations share `internal::integer_result<T>` for parsing and ownership.
 The [compile-only test](../test/trait_instantiation.cpp) redeclares the specializations and checks that the types still support direct conversion.
 With only a partial specialization, the declaration would leave the corresponding traits incomplete.
 

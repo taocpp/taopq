@@ -161,11 +161,6 @@ namespace tao::pq
    {
       static constexpr bool self_contained = true;
 
-      static auto from( const char* value ) -> T
-      {
-         return internal::builtin_result< T >::from( value );
-      }
-
    private:
       friend struct internal::result_parser;
 
