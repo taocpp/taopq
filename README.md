@@ -121,5 +121,5 @@ taoPQ is part of [The Art of C++](https://taocpp.github.io/).
 
 ## License
 
-Copyright (c) 2016-2026 Daniel Frey and Dr. Colin Hirsch<br>
+Copyright (c) 2016-2027 Daniel Frey and Dr. Colin Hirsch<br>
 Distributed under the [Boost Software License, Version 1.0](LICENSE_1_0.txt).

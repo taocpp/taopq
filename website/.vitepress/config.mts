@@ -88,7 +88,7 @@ export default defineConfig({
     },
     footer: {
       message: 'Distributed under the <a href="' + repo + '/blob/main/LICENSE_1_0.txt">Boost Software License 1.0</a>',
-      copyright: 'Copyright © 2016–2026 Daniel Frey and Dr. Colin Hirsch'
+      copyright: 'Copyright © 2016–2027 Daniel Frey and Dr. Colin Hirsch'
     }
   }
 })
