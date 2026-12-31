@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <tao/pq.hpp>
 
@@ -28,6 +29,16 @@ namespace
       }
       TEST_FAILED;
    }
+
+   struct logging_failure
+   {
+      std::function< void() > cleanup;
+
+      ~logging_failure()
+      {
+         cleanup();
+      }
+   };
 
    void check_submission( connection& c )
    {
@@ -48,15 +59,21 @@ namespace
             rejected( [ & ] { return large_object::create( tr ); } );
             rejected( [ & ] { const table_reader reader( tr, "COPY (SELECT 1) TO STDOUT" ); } );
             rejected( [ & ] { const table_writer writer( tr, "COPY callback_test FROM STDIN" ); } );
-            observed = true;
-            tr->rollback();  // Logging suppresses this failure.
+            throw logging_failure{ [ & ] {
+               rejected( [ & ] { tr->rollback(); } );
+               observed = true;
+            } };
          }
       };
       c.set_log_handler( logger );
       tr->execute( "INSERT INTO callback_test VALUES (1)" );
+      TEST_ASSERT( observed );
+      observed = false;
+      tr->execute( "INSERT INTO callback_test VALUES ($1)", 2 );
       c.reset_log_handler();
       TEST_ASSERT( observed );
-      TEST_ASSERT( tr->execute( "SELECT * FROM callback_test" ).as< int >() == 1 );
+      const auto rows = tr->execute( "SELECT id FROM callback_test ORDER BY id" );
+      TEST_ASSERT( rows.as_container< std::vector< int > >() == std::vector< int >{ 1, 2 } );
       tr->rollback();
       TEST_ASSERT( c.execute( "SELECT * FROM callback_test" ).empty() );
    }
@@ -246,6 +263,23 @@ namespace
       TEST_ASSERT( c.execute( "SELECT 42" ).as< int >() == 42 );
    }
 
+   void check_pool_logging( connection_pool& pool )
+   {
+      bool observed = false;
+      const auto logger = std::make_shared< tao::pq::log >();
+      logger->connection_pool.borrow = [ & ]( const auto&, const connection& c ) {
+         throw logging_failure{ [ & ] {
+            rejected( [ & ] { return c.is_busy(); } );
+            observed = true;
+         } };
+      };
+      pool.set_log_handler( logger );
+      const auto c = pool.connection();
+      pool.reset_log_handler();
+      TEST_ASSERT( observed );
+      TEST_ASSERT( c->execute( "SELECT 42" ).as< int >() == 42 );
+   }
+
    void check_unrelated_cleanup( connection_pool& pool )
    {
       {
@@ -311,6 +345,7 @@ namespace
       check_pipeline( *c );
       check_child_lifetime( *c );
       const auto pool = connection_pool::create( info );
+      check_pool_logging( *pool );
       check_unrelated_cleanup( *pool );
       check_pipeline_cleanup( *pool );
    }

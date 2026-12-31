@@ -22,23 +22,26 @@ namespace tao::pq::internal
       if( !callback ) {
          return;
       }
-      try {
-         if constexpr( std::same_as< O, connection > ) {
-            const callback_guard guard( object );
+      // Keep the guard active while destroying a discarded exception.
+      const auto invoke = [ & ]() noexcept {
+         try {
             callback( object, std::forward< As >( args )... );
          }
-         else if constexpr( std::same_as< C, log::connection_pool_t::connection_event_t > ) {
-            // Pool lifecycle events can also expose an individual connection.
-            const callback_guard guard( args... );
-            callback( object, std::forward< As >( args )... );
+         catch( ... ) {
+            // A logging failure must not change the outcome of an operation.
          }
-         else {
-            callback( object, std::forward< As >( args )... );
-         }
+      };
+      if constexpr( std::same_as< O, connection > ) {
+         const callback_guard guard( object );
+         invoke();
       }
-      catch( ... ) {
-         // A logging failure must not change the outcome of an operation.
-         return;
+      else if constexpr( std::same_as< C, log::connection_pool_t::connection_event_t > ) {
+         // Pool lifecycle events can also expose an individual connection.
+         const callback_guard guard( args... );
+         invoke();
+      }
+      else {
+         invoke();
       }
    }
 
