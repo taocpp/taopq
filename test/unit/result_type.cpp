@@ -850,15 +850,12 @@ static_assert( !tao::pq::result_type< std::pair< int, example::runtime_size > > 
 static_assert( check_rejected_result< std::optional< example::immovable > >() );
 static_assert( check_rejected_result< std::tuple< example::immovable > >() );
 static_assert( check_rejected_result< std::pair< int, example::immovable > >() );
-static_assert( !std::is_convertible_v< const tao::pq::row&, example::mixed > );
 static_assert( !tao::pq::result_type< example::invalid_conversion > );
 static_assert( !tao::pq::result_type< example::record< std::tuple< int&& > > > );
 static_assert( !tao::pq::result_type< example::record< example::mixed > > );
 static_assert( !tao::pq::result_type< std::tuple< int, std::optional< example::mixed > > > );
 static_assert( !tao::pq::result_type< std::pair< int, std::tuple< const int& > > > );
 static_assert( !tao::pq::result_type< std::vector< example::mixed > > );
-
-static_assert( std::is_convertible_v< const tao::pq::row&, example::record< const int > > );
 
 using single = example::record< int >;
 using nested = std::tuple< std::pair< single, int > >;
@@ -995,7 +992,7 @@ consteval auto check_result_lifetime() -> bool
    static_assert( requires { std::declval< R >().template tuple< int, std::optional< std::string_view > >(); } == lvalue );
    static_assert( requires { std::declval< R >().template pair< const int, std::string_view >(); } == lvalue );
    static_assert( requires { std::declval< R >().template tuple< const std::string_view >(); } == lvalue );
-   static_assert( requires { std::declval< R >().template iter< const int, std::string >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template iter< const int, std::string >(); } == std::ranges::viewable_range< R > );
    static_assert( requires { std::declval< R >().template as_container< std::vector< std::string_view > >(); } == lvalue );
    static_assert( requires { std::declval< R >().template vector< std::string_view >(); } == lvalue );
    static_assert( requires { std::declval< R >().template as_container< std::list< std::string_view > >(); } == lvalue );

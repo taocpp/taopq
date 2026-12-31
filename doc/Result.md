@@ -28,7 +28,7 @@ Choose by the number of rows you expect. Use [`result_traits`](Result-Type-Conve
 | [`as<T>()`](#expected-rows-and-columns) | One | `T` |
 | [`pair<T, U>()`, `tuple<Ts...>()`](#pairs-and-tuples) | One | `std::pair` or `std::tuple` |
 | [`optional<T>()`](#expected-rows-and-columns) | Zero or one | `std::optional<T>` |
-| [`iter<Ts...>()`](#typed-iteration) | Any | Lazy view of a named result |
+| [`iter<Ts...>()`](#typed-iteration) | Any | Lazy view that borrows or owns the result |
 | [`vector<T>()`, `map<K, V>()`, `as_container<C>()`](#container-conversions) | Any | New container, possibly holding borrows |
 
 ### Inspecting a result
@@ -297,7 +297,7 @@ Construction from another result, assignment and `std::swap` are non-throwing. A
 Use `std::optional< tao::pq::result >` when you have no result yet. A result has no default constructor or equality comparison.
 
 **Assignment invalidates views into the destination.** Swapping two results invalidates views into both. Self-copy and self-move assignment leave the result and its views unchanged.
-These rules cover rows, slices, fields, iterators, typed ranges, borrowed values such as `std::string_view` and `const char*`, and pointers returned by `underlying_raw_ptr()`.
+These rules cover rows, slices, fields, iterators, [typed views that borrow the result](#typed-iteration), borrowed values such as `std::string_view` and `const char*`, and pointers returned by `underlying_raw_ptr()`.
 Keep the result unchanged throughout iteration and conversion, including inside callbacks and custom traits that can access it through another reference.
 
 To keep using the old data, copy the result **before** borrowing from it and take views from the retained copy.
@@ -364,7 +364,7 @@ const bool matches =
 //       [ 0 ][ 0 ].view();
 ```
 
-Saving a row, field, slice or view does not extend the result's lifetime. To use one later, give the result a name.
+Saving a row, field, slice or string view does not extend the result's lifetime. To use one later, give the result a name.
 
 ```c++
 const auto rows = connection->execute(
@@ -376,9 +376,10 @@ const auto names = rows.vector< std::string_view >();
 The compiler rejects direct conversions such as `connection->execute( sql ).as< std::string_view >()`.
 The same restriction covers borrowed elements in optionals, pairs, tuples, aggregates and containers, including map keys and values.
 Once you select a row or field, its conversion methods cannot tell whether the result was a temporary.
-Calling `get()`, `underlying_raw_ptr()`, `iter<T>()` or any iterator accessor directly on a result requires an lvalue.
+Calling `get()`, `underlying_raw_ptr()` or any iterator accessor directly on a result requires an lvalue.
 The same restrictions apply to `std::move( rows )`.
 
+For [typed iteration](#typed-iteration), `connection->execute( sql ).iter<T>()` returns a view that keeps the result alive.
 A range-based loop keeps the result alive through the loop. Copy any data you want to keep afterwards.
 
 ```c++
@@ -769,15 +770,8 @@ template< internal::result_element... Ts >
 The [element and wrapper constraints](#pairs-and-tuples) also apply here. The built-in tuple conversion requires at least one element.
 A value that cannot be copied or moved can still work with `as<T>()` even when it cannot be stored in a wrapper.
 
-A [registered aggregate](Aggregate-Support.md#direct-result-conversion) that satisfies `result_type` also supports implicit conversion from a row.
-
-```c++
-template< typename T >
-   requires( is_aggregate_result< T > && result_type< T > )
-[[nodiscard]] operator T() const;
-```
-
-All three forms use `as<T>()` for the target type, including its width check, exceptions and borrowing rules.
+Both helpers use `as<T>()` for the target type, including its width check, exceptions and borrowing rules.
+For a [registered aggregate](Aggregate-Support.md#reading-an-aggregate), use `row.as<T>()` directly.
 
 ## Container conversions
 
@@ -947,7 +941,7 @@ Choose a range according to what you want to traverse and how long you need the 
 |---|---|---|
 | `result` | Rows in any order | Keep the result alive and unchanged. |
 | `row` or a slice | Fields in any order | Keep the result alive and unchanged. Field iterators can outlive the row or slice. |
-| [`result::iter<T...>()`](#typed-iteration) | Any order, lazy conversion | Keep the result alive and unchanged. Iterators also need the typed view. |
+| [`result::iter<T...>()`](#typed-iteration) | Any order, lazy conversion | Iterators need the typed view. If the view borrows a result, keep that result alive and unchanged too. |
 | [`table_reader`](Bulk-Transfer.md#range-adaptors-and-copy-consumption) | Single pass over COPY rows | Keep the reader alive. Starting or advancing iteration can block and invalidates the previous row. |
 | [`table_reader::iter<T...>()`](Bulk-Transfer.md#typed-copy-iteration) | Single pass, lazy conversion | Keep the reader and typed view alive for iterators. Finish using [borrowed values](Bulk-Transfer.md#keeping-data-across-reads) before the next read. |
 | [`table_row`](Bulk-Transfer.md#what-invalidates-borrowed-data) or a slice | Current COPY fields in any order | Finish using fields, iterators and borrowed values before the next read, cancellation or reader destruction. |
@@ -1091,6 +1085,9 @@ To receive rows before the whole query result arrives, [choose an incremental re
 template< result_type T >
 [[nodiscard]] auto iter() const&;
 
+template< result_type T >
+[[nodiscard]] auto iter() &&;
+
 template<
    internal::result_element T,
    internal::result_element U,
@@ -1098,17 +1095,31 @@ template<
    requires result_type< std::tuple< T, U, Ts... > >
 [[nodiscard]] auto iter() const&;
 
+template<
+   internal::result_element T,
+   internal::result_element U,
+   internal::result_element... Ts >
+   requires result_type< std::tuple< T, U, Ts... > >
+[[nodiscard]] auto iter() &&;
+
 template< typename T, typename... Ts >
 auto iter() const&& = delete;
 ```
 
 </details>
 
-Both overloads return a sized, common, random-access `std::ranges::transform_view` that supports const iteration.
-For one type, `T` must satisfy `result_type`. The multi-type overload has the same [element and tuple requirements](#pairs-and-tuples) as `tuple<Ts...>()`.
+All overloads return a sized, common, random-access `std::ranges::transform_view` that supports const iteration.
+For one type, `T` must satisfy `result_type`. The multi-type overloads have the same [element and tuple requirements](#pairs-and-tuples) as `tuple<Ts...>()`.
 
-**Lifetime.** Keep the named result alive and unchanged for the view and any values that borrow its storage.
-[Keep the view alive](#keeping-iterators-valid) while using its iterators. Calling `iter()` on an rvalue result is rejected even for `int`.
+**Ownership.** The result expression determines what the view keeps alive.
+
+| Call | View |
+|---|---|
+| `rows.iter<T>()` | Copyable. Borrows the lvalue result, which must stay alive and unchanged. |
+| `connection->execute( sql ).iter<T>()` or `std::move( rows ).iter<T>()` | Move-only. Owns a result without copying the rows. Requires a non-const rvalue. |
+
+[Keep the view alive and unchanged](#keeping-iterators-valid) while using its iterators or any values that borrow from a result it owns.
+For example, saving just the string view from `connection->execute( sql ).iter< std::string_view >().front()` leaves it dangling.
 
 | Operation | Work | Possible failure |
 |---|---|---|
@@ -1125,10 +1136,9 @@ Use `iter<int>()` for integers or `iter<std::tuple<const int>>()` for one-elemen
 For a blocking COPY stream, [`table_reader::iter()`](Bulk-Transfer.md#typed-copy-iteration) uses the same syntax. Starting or advancing that view reads from the stream and can block.
 
 ```c++
-const auto rows = connection->execute(
-   "SELECT id, name, age FROM users ORDER BY id" );
-const auto users = rows.iter<
-   int, std::string_view, std::optional< int > >();
+const auto users = connection->execute(
+   "SELECT id, name, age FROM users ORDER BY id" )
+   .iter< int, std::string_view, std::optional< int > >();
 
 for( const auto [ id, name, age ] : users ) {
    // Use id, name and age here.
@@ -1170,6 +1180,8 @@ for( const int id : latest ) {
    process_id( id );
 }
 ```
+
+If `ids` owns its result, pipe the temporary view directly into the adaptors or declare `ids` without `const` and use `std::move( ids ) | std::views::reverse | std::views::take( 10 )`.
 
 #### Keeping iterators valid
 

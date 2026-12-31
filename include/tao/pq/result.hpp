@@ -61,6 +61,14 @@ namespace tao::pq
       void check_column( std::size_t column ) const;
       [[nodiscard]] auto index_impl( const char* in_name ) const -> std::size_t;
 
+      template< typename T, typename R >
+      [[nodiscard]] static auto iter_impl( R&& rows )
+      {
+         internal::check_columns< T >( rows.m_columns, "result" );
+         // Deducing the lambda's return type would strip references and top-level cv-qualifiers.
+         return std::views::transform( std::forward< R >( rows ), []( const row& r ) -> T { return r.get< T >( 0 ); } );
+      }
+
       // Consumes a nonempty native result after protocol accounting is complete.
       explicit result( internal::native_result pgresult );
 
@@ -185,9 +193,13 @@ namespace tao::pq
       template< result_type T >
       [[nodiscard]] auto iter() const&
       {
-         internal::check_columns< T >( m_columns, "result" );
-         // Deducing the lambda's return type would strip references and top-level cv-qualifiers.
-         return std::views::transform( *this, []( const row& r ) -> T { return r.get< T >( 0 ); } );
+         return iter_impl< T >( *this );
+      }
+
+      template< result_type T >
+      [[nodiscard]] auto iter() &&
+      {
+         return iter_impl< T >( std::move( *this ) );
       }
 
       template< internal::result_element T, internal::result_element U, internal::result_element... Ts >
@@ -195,6 +207,13 @@ namespace tao::pq
       [[nodiscard]] auto iter() const&
       {
          return iter< std::tuple< T, U, Ts... > >();
+      }
+
+      template< internal::result_element T, internal::result_element U, internal::result_element... Ts >
+         requires result_type< std::tuple< T, U, Ts... > >
+      [[nodiscard]] auto iter() &&
+      {
+         return std::move( *this ).iter< std::tuple< T, U, Ts... > >();
       }
 
       template< typename T, typename... Ts >

@@ -40,7 +40,7 @@ auto main() -> int
          "SELECT name, age, planet FROM users ORDER BY name" );
       rows.expect_rows( 2 );
 
-      for( const user u : rows ) {
+      for( const auto u : rows.iter< user >() ) {
          std::cout << u.name << " from " << u.planet << " was "
                    << u.age << " years old.\n";
       }

@@ -34,6 +34,7 @@ When combining operations, ask what keeps each object alive, what invalidates it
 | [Prepared identifier](Statement.md#prepared-statements) | A statement name | Execution needs a matching statement on the selected session. Reset or deallocation can remove it. |
 | [Dynamic parameter list](Statement.md#copying-and-combining-lists) | A snapshot of encoded arguments | Rebinding changes that list. Copies keep the old bindings. Follow the [custom trait rules](Parameter-Type-Conversion.md#return-values-and-lifetimes) for retained references. |
 | [Query result](Result.md#copying-moving-and-assigning-results) | Shared result data independent of the connection | A row, field, slice or iterator still refers to the particular C++ result that produced it. Keep that object unchanged. |
+| [Typed query view](Result.md#typed-iteration) | Owns a result from an rvalue or borrows an lvalue | Keep the view alive for iterators and any borrowed result alive and unchanged. |
 | [COPY row, field or buffer](Bulk-Transfer.md#accessing-copy-fields-directly) | No independent owner | Finish reading before the reader advances, replaces the buffer, finishes or dies. |
 | [Callback snapshot](Callbacks.md#callback-getter-ownership) | The registered callable when the getter returns a shared pointer | Referenced captures need their own lifetime through the last invocation. A polling function reference borrows the registration. |
 

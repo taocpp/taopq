@@ -292,13 +292,15 @@ namespace
    static_assert( check_result< example::score, nullable_direct, self_contained >() );
    static_assert( check_result< example::bound_score, nullable_direct, self_contained >() );
 
-   static_assert( std::convertible_to< tao::pq::table_row, example::user > );
+   static_assert( check_result< example::user, composite, self_contained, 3 >() );
+   static_assert( check_result< example::entry< std::string_view >, composite, borrowed, 2 >() );
+   static_assert( check_result< example::entry< example::named_value >, query_only, self_contained, 2 >() );
+   static_assert( check_as< const tao::pq::table_row&, example::entry< const std::string& >, false >() );
+
+   static_assert( !std::convertible_to< tao::pq::row, example::user > );
+   static_assert( !std::convertible_to< tao::pq::table_row, example::user > );
    static_assert( !std::convertible_to< tao::pq::table_field, example::user_id > );
-   static_assert( std::convertible_to< tao::pq::table_row, example::entry< std::string_view > > );
-   static_assert( !std::convertible_to< tao::pq::table_row, example::entry< const std::string& > > );
    static_assert( !std::convertible_to< tao::pq::table_row, example::row_value > );
-   static_assert( std::convertible_to< tao::pq::row, example::entry< example::named_value > > );
-   static_assert( !std::convertible_to< tao::pq::table_row, example::entry< example::named_value > > );
 
    using details = std::pair< example::user_id, std::optional< int > >;
    using optional_details = std::optional< details >;
@@ -550,16 +552,15 @@ namespace
 
          tao::pq::table_reader reader( connection->direct(), "COPY (SELECT 42, 'Aurora') TO STDOUT" );
          TEST_ASSERT( reader.get_row() );
-         const example::entry< std::string_view > borrowed = reader.row();
+         const auto borrowed = reader.row().as< example::entry< std::string_view > >();
          TEST_ASSERT( ( borrowed.id == id ) && ( borrowed.name == name ) );
          TEST_ASSERT( borrowed.name.data() == reader.row().get( 1 ) );
          try {
-            const example::user wrong_size = reader.row();
-            (void)wrong_size;
+            (void)reader.row().as< example::user >();
             TEST_FAILED;
          }
          catch( const tao::pq::result_error& ) {
-            const example::user_id first = reader.row().slice( 0, 1 );
+            const auto first = reader.row().slice( 0, 1 ).as< example::user_id >();
             TEST_ASSERT( first.value == id );
          }
          TEST_ASSERT( !reader.get_row() );
@@ -577,7 +578,7 @@ namespace
          TEST_EXECUTE( connection->execute( "INSERT INTO tao_aggregate_test VALUES ( $1, $2, $3 )", u ) );
       }
 
-      for( const example::user u : connection->execute( "SELECT name, age, planet FROM tao_aggregate_test" ) ) {
+      for( const auto u : connection->execute( "SELECT name, age, planet FROM tao_aggregate_test" ).iter< example::user >() ) {
          TEST_ASSERT( u.name == "R. Giskard Reventlov" );
          TEST_ASSERT( u.age == 42 );
          TEST_ASSERT( u.planet == "Aurora" );
@@ -585,7 +586,7 @@ namespace
 
       tao::pq::table_reader reader( connection->direct(), "COPY tao_aggregate_test TO STDOUT" );
       std::vector< example::user > users;
-      for( const example::user u : reader ) {
+      for( const auto u : reader.iter< example::user >() ) {
          users.push_back( u );
       }
       TEST_ASSERT( users.size() == 1 );

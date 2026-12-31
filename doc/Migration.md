@@ -407,9 +407,19 @@ Replace `object.write({ptr}, size)` with `object.write(ptr, size)`. If a wrapper
 
 ### Borrowing from results
 
-Keep a [named result](Result.md#temporary-results-and-borrowing) when borrowing text or obtaining iterators.
+Keep a [named result](Result.md#temporary-results-and-borrowing) when borrowing text or obtaining iterators directly from it.
 For example, replace `connection->execute( sql ).get( 0, 0 )` with `const auto rows = connection->execute( sql );` followed by `rows.get( 0, 0 )`.
 For a single owned value, use `connection->execute( sql ).as< std::string >()`.
+
+### Reading registered aggregates
+
+Query rows no longer convert implicitly to [registered aggregates](Aggregate-Support.md#reading-an-aggregate).
+Replace `const user u = rows[ 0 ];` with `const auto u = rows[ 0 ].as< user >();`.
+Pass `row.as< user >()` to functions that expect a `user`.
+
+Replace `for( const user u : rows )` with `for( const auto u : rows.iter< user >() )`.
+[Typed iteration](Result.md#typed-iteration) checks the column count even for an empty result.
+For a temporary, `connection->execute( sql ).iter< user >()` keeps the result alive for the lifetime of the view.
 
 ### Array results
 
@@ -661,6 +671,8 @@ Copying a list or calling `reset(other)` copies the parameter arrays and can all
 If a PostgreSQL type uses one of these delimiters, use a custom conversion for the entire array or select individual elements.
 
 ### Typed iteration and result traits
+
+If you used implicit aggregate conversion from a COPY row, use `reader.row().as< user >()` for the current row or `reader.iter< user >()` for [blocking COPY iteration](Bulk-Transfer.md#typed-copy-iteration).
 
 Remove specializations of [`result_traits_self_contained<T>`](Result-Type-Conversion.md#ownership-of-custom-conversions), even if they still compile.
 Move each override to a public `static constexpr bool` alongside the conversion, preserving its value.

@@ -171,6 +171,7 @@ namespace
    }
 
    static_assert( check_iteration_elements< const pq::result& >() );
+   static_assert( check_iteration_elements< pq::result >() );
    static_assert( check_iteration_elements< pq::table_reader& >() );
 
    static_assert( can_iterate< pq::result&, int > );
@@ -178,18 +179,27 @@ namespace
    static_assert( !can_iterate< pq::result& > );
    static_assert( !can_iterate< pq::result&, example::unsupported > );
    static_assert( !can_iterate< pq::result&, int, example::unsupported > );
-   static_assert( !can_iterate< pq::result, int > );
+   static_assert( can_iterate< pq::result, int > );
    static_assert( !can_iterate< const pq::result, std::string_view > );
-   static_assert( !can_iterate< pq::result, int, std::string > );
+   static_assert( can_iterate< pq::result, int, std::string > );
    static_assert( !can_iterate< const pq::result, int, std::string_view > );
 
-   using typed_view = decltype( std::declval< const pq::result& >().iter< int, std::string_view >() );
-   static_assert( std::ranges::view< typed_view > );
-   static_assert( std::ranges::random_access_range< const typed_view > );
-   static_assert( std::ranges::sized_range< const typed_view > );
-   static_assert( std::ranges::common_range< const typed_view > );
-   static_assert( !std::ranges::borrowed_range< typed_view > );
-   static_assert( std::same_as< std::ranges::range_reference_t< const typed_view >, std::tuple< int, std::string_view > > );
+   template< typename R >
+   consteval auto check_typed_view() -> bool
+   {
+      using view = decltype( std::declval< R >().template iter< int, std::string_view >() );
+      static_assert( std::ranges::view< view > );
+      static_assert( std::copyable< view > == std::is_lvalue_reference_v< R > );
+      static_assert( std::ranges::random_access_range< const view > );
+      static_assert( std::ranges::sized_range< const view > );
+      static_assert( std::ranges::common_range< const view > );
+      static_assert( !std::ranges::borrowed_range< view > );
+      static_assert( std::same_as< std::ranges::range_reference_t< const view >, std::tuple< int, std::string_view > > );
+      return true;
+   }
+
+   static_assert( check_typed_view< const pq::result& >() );
+   static_assert( check_typed_view< pq::result >() );
 
    static_assert( !can_iterate< pq::table_reader& > );
    static_assert( !can_iterate< pq::table_reader&, example::unsupported > );
@@ -252,6 +262,22 @@ namespace
       TEST_ASSERT( ( values[ 2 ] == 3 ) && ( ( values.end() - values.begin() ) == 5 ) );
       auto even = values | std::views::reverse | std::views::filter( []( const int n ) { return ( n % 2 ) == 0; } );
       TEST_ASSERT( std::ranges::equal( even, std::array{ 4, 2 } ) );
+   }
+
+   void check_owning_views( pq::connection& c )
+   {
+      expect< pq::result_error >( [ & ] { return c.execute( "SELECT 1 WHERE FALSE" ).iter< int, int >(); } );
+
+      const auto users = c.execute( "VALUES (1, 'Ada'), (2, 'Grace') ORDER BY 1" ).iter< int, std::string_view >();
+      const auto [ id, name ] = users.back();
+      TEST_ASSERT( ( id == 2 ) && ( name == "Grace" ) );
+      TEST_ASSERT( std::get< 1 >( users.front() ) == "Ada" );
+
+      auto rows = c.execute( "SELECT 'Ada'" );
+      const auto names = std::move( rows ).iter< std::string_view >();
+      TEST_ASSERT( names.front().data() == rows.get( 0, 0 ) );
+      rows = c.execute( "SELECT 'Grace'" );
+      TEST_ASSERT( names.front() == "Ada" );
    }
 
    void check_reference_identity( pq::connection& c )
@@ -481,6 +507,7 @@ namespace
    {
       const auto c = pq::connection::create( pq::internal::test_database() );
       check_typed_views( *c );
+      check_owning_views( *c );
       check_reference_identity( *c );
       check_lazy_conversion( *c );
       check_typed_copy( *c );

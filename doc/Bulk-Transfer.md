@@ -1251,10 +1251,6 @@ template< result_type_composite T >
 [[nodiscard]] auto get( const std::size_t column ) const -> T;
 template< internal::result_type_for< table_row > T >
 [[nodiscard]] auto as() const -> T;
-template< typename T >
-   requires( is_aggregate_result< T >
-             && internal::result_type_for< T, table_row > )
-[[nodiscard]] operator T() const;
 ```
 
 </details>
@@ -1306,7 +1302,7 @@ Choose a [conversion that supports `table_row`](Result-Type-Conversion.md#checki
 | `pair<T, U>()` | Entire row or slice | `std::pair<T, U>` |
 | `tuple<Ts...>()` | Entire row or slice | `std::tuple<Ts...>` |
 
-A `table_row` converts implicitly to a [registered aggregate](Aggregate-Support.md#direct-result-conversion) when all members support COPY input. Use `as<T>()` for explicit conversion.
+Use `as<T>()` for a [registered aggregate](Aggregate-Support.md#reading-an-aggregate) when all members support COPY input.
 See [SQL NULL and field text](#sql-null-and-field-text) for optional conversions.
 
 ### SQL NULL and field text

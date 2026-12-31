@@ -65,6 +65,7 @@ check the SQL limit using declared widths without expanding every column.
 | Field positions, source locations and diagnostic lifetime | [`result`](../test/integration/result.cpp) |
 | Stored text lengths through slices and nested conversions | [`result`](../test/integration/result.cpp) |
 | Width overflow and competing row overloads | [`result_type`](../test/unit/result_type.cpp) (unit), [`aggregate`](../test/integration/aggregate.cpp) |
+| Typed views borrowing lvalues and retaining temporary results | [`iterator`](../test/integration/iterator.cpp) |
 | Subnormal rounding, locale and PostgreSQL round trips | [`floating_point`](../test/unit/floating_point.cpp) (unit), [`floating_point_parameters`](../test/integration/floating_point_parameters.cpp) |
 | Allocation-free integer conversion with long column names | [`pool_allocation`](../test/integration/pool_allocation.cpp) |
 

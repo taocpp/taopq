@@ -172,7 +172,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Inspect a field | [`field`, `name`, `index`, `size`](Result.md#fields) |
 | Read a field | [`view`, `get`](Result.md#fields) |
 | Convert a field | [`as`, `optional`](Result.md#field-data-conversion) |
-| Convert a row | [`as`, `get`](Result.md#row-data-conversion) · [`optional`](Result.md#optional-values-in-a-row) · [`pair`, `tuple`, aggregate conversion](Result.md#pairs-tuples-and-aggregates) |
+| Convert a row | [`as`, `get`](Result.md#row-data-conversion) · [`optional`](Result.md#optional-values-in-a-row) · [`pair`, `tuple`](Result.md#composite-values) · [Aggregates](Aggregate-Support.md#reading-an-aggregate) |
 | Check for SQL NULL | [`is_null` and comparisons with `null`](Result.md#fields) |
 
 <a id="custom-conversions"></a>

@@ -15,7 +15,6 @@
 
 #include <tao/pq/internal/check_columns.hpp>
 #include <tao/pq/internal/view_iterator.hpp>
-#include <tao/pq/is_aggregate.hpp>
 #include <tao/pq/null.hpp>
 #include <tao/pq/oid.hpp>
 #include <tao/pq/result_traits.hpp>
@@ -159,13 +158,6 @@ namespace tao::pq
       {
          internal::check_columns< T >( m_columns, "row/slice" );
          return get< T >( 0 );
-      }
-
-      template< typename T >
-         requires( is_aggregate_result< T > && result_type< T > )
-      [[nodiscard]] operator T() const
-      {
-         return as< T >();
       }
 
       template< internal::optional_result_for< row > T >

@@ -22,7 +22,7 @@ template<>
 inline constexpr bool tao::pq::is_aggregate< user > = true;
 ```
 
-This registers both conversion directions. See [requirements](#requirements), [one-way registration](#registration) and [reading a row](#direct-result-conversion).
+This registers both conversion directions. See [requirements](#requirements), [one-way registration](#registration) and [reading a row](#reading-an-aggregate).
 
 ## Requirements
 
@@ -87,7 +87,7 @@ inline constexpr bool
 ```
 
 Registering this type for both directions with `is_aggregate` would still leave `tao::pq::result_type< user_input >` false.
-For results, store the name as a `std::string` to own it or a `std::string_view` to borrow it from a named result.
+For results, store the name as a `std::string` to own it or a `std::string_view` to borrow it from the result.
 
 ## Character buffers
 
@@ -116,33 +116,38 @@ conn->execute( "SELECT $1, $2", row );
 Passing this row as const throws `std::invalid_argument` because the buffer has unused capacity after the first NUL.
 For result conversion, use a supported type such as `std::string`. taoPQ does not write query or COPY results into built-in character arrays.
 
-## Direct Result Conversion
+<a id="direct-result-conversion"></a>
 
-A registered aggregate can be initialized directly from a `tao::pq::row` or a `tao::pq::table_row` when every member supports conversion from that row type.
-For example, given a registered `user` with members for name, age and planet, both loops convert one row at a time.
+## Reading an aggregate
+
+Use [`row.as< user >()`](Result.md#row-data-conversion) for a single query row or [`reader.row().as< user >()`](Bulk-Transfer.md#converting-rows-and-slices) for the current row of either COPY reader.
+Every member must support conversion from that row type. For example, a conversion that uses query column names is unavailable for COPY.
+
+Use [`iter< user >()`](Result.md#typed-iteration) to convert rows on demand. The query view below owns the result.
 
 ```c++
-const auto result = conn->execute(
-   "SELECT name, age, planet FROM users" );
+const auto users = conn->execute(
+   "SELECT name, age, planet FROM users" ).iter< user >();
 
-for( const user u : result ) {
-   process( u );
-}
-
-tao::pq::table_reader reader(
-   conn->direct(),
-   "COPY (SELECT name, age, planet FROM users) TO STDOUT" );
-
-for( const user u : reader ) {
+for( const auto u : users ) {
    process( u );
 }
 ```
 
-The conversion calls `row.as<T>()`, including its column-count and SQL NULL checks. A conversion that uses query column names can work on a query result but is unavailable for COPY.
-The same rules apply to rows from a nonblocking COPY reader. Implicit conversion can affect overload resolution. Use `row.as<T>()` to select a specific type.
+For [typed COPY iteration](Bulk-Transfer.md#typed-copy-iteration), keep the blocking reader alive throughout the loop.
 
-A converted aggregate owns its value members. Members such as `std::string_view` still borrow the underlying storage.
-For query rows, keep the result alive and unchanged. For COPY, use borrowed members before advancing the reader, canceling the transfer or destroying the reader. Choose `std::string` to retain text.
+```c++
+tao::pq::table_reader reader(
+   conn->direct(),
+   "COPY (SELECT name, age, planet FROM users) TO STDOUT" );
+
+for( const auto u : reader.iter< user >() ) {
+   process( u );
+}
+```
+
+Members such as `std::string_view` borrow the underlying storage.
+For query rows, keep the result or owning view alive and unchanged. For COPY, use borrowed members before advancing the reader, canceling the transfer or destroying the reader. Choose `std::string` to retain text.
 
 ## Example
 
@@ -174,7 +179,7 @@ const auto rows = conn->execute(
    "SELECT name, age, planet FROM users ORDER BY name" );
 rows.expect_rows( 2 );
 
-for( const user u : rows ) {
+for( const auto u : rows.iter< user >() ) {
    std::cout << u.name << " from " << u.planet << " was "
              << u.age << " years old.\n";
 }

@@ -272,7 +272,7 @@ For [COPY fields](Bulk-Transfer.md#sql-null-and-field-text), both conversions sc
 
 Conversions called directly on [temporary results](Result.md#temporary-results-and-borrowing) require self-contained values. For container methods such as `vector()` and `map()`, this applies to the container's `value_type`.
 You can also select a row or field with `operator[]` or `at()`. Conversions through that row or field can borrow data, so use any borrowed value before the full expression ends.
-[Typed iteration](Result.md#typed-iteration) always requires a named result because the view borrows it for later conversions, even when each converted value is self-contained.
+[Typed iteration](Result.md#typed-iteration) on a non-const temporary returns a view that owns the result. Keep that view alive while using values that borrow from it.
 
 ```c++
 const auto rows = connection->execute(
