@@ -49,8 +49,12 @@
 - Preserve type and size information needed to select conversions, check
   bounds or avoid extra work. Allow composition without needless conversions,
   intermediate storage or synchronization.
-- Constrain templates to intended inputs. Require only operations they use.
-  Check which overloads remain viable when a constraint fails. Define
+- Constrain templates for taoPQ's requirements and the operations they
+  invoke. Leave callers responsible for satisfying the requirements of
+  their own types and external libraries. Avoid reproducing those
+  requirements in taoPQ unless doing so prevents a significant,
+  demonstrated problem.
+- Check which overloads remain viable when a constraint fails. Define
   customization precedence. Keep implementation details private.
 
 ### Diagnostics
@@ -70,9 +74,10 @@
   visible through overload resolution and template substitution. For
   example, an invalid ownership declaration should lead callers to that
   member instead of suggesting a missing conversion function.
-- Preserve the ability to probe supported operations in generic code.
-  Avoid hard errors from `static_assert` where a constraint must evaluate
-  to `false`.
+- Preserve the ability to probe taoPQ's supported operations in generic
+  code. Avoid hard errors from `static_assert` where a constraint must
+  evaluate to `false`. Accept the usual limitations of C++ constraints,
+  including requirements enforced only inside function bodies.
 - Compare actual compiler output for representative public calls, including
   calls through wrappers. Check whether the relevant cause is visible
   with default diagnostic settings.
