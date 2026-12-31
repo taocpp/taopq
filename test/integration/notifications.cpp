@@ -298,10 +298,10 @@ namespace
    {
       c.listen( "taopq_replace" );
       std::vector< std::string > events;
-      c.set_notification_handler( [ & ]( const auto& ) {
-         c.set_notification_handler( [ & ]( const auto& ) { events.emplace_back( "new global" ); } );
-         c.set_notification_handler( "taopq_replace", [ & ]( const auto& ) {
-            c.set_notification_handler( "taopq_replace", [ & ]( const auto& ) { events.emplace_back( "new channel" ); } );
+      c.set_notification_handler( [ & ]( const tao::pq::notification& ) {
+         c.set_notification_handler( [ & ]( const tao::pq::notification& ) { events.emplace_back( "new global" ); } );
+         c.set_notification_handler( "taopq_replace", [ & ]( const tao::pq::notification& ) {
+            c.set_notification_handler( "taopq_replace", [ & ]( const tao::pq::notification& ) { events.emplace_back( "new channel" ); } );
             events.emplace_back( "old channel" );
          } );
          events.emplace_back( "old global" );
@@ -907,9 +907,9 @@ namespace
          c.reset_notification_handler();
          throw 1;
       } );
-      c.set_notification_handler( channel, [ & ]( const auto& n ) {
+      c.set_notification_handler( channel, [ & ]( const tao::pq::notification& n ) {
          events.emplace_back( n.payload() );
-         c.set_notification_handler( channel, [ & ]( const auto& next ) { events.emplace_back( next.payload() ); } );
+         c.set_notification_handler( channel, [ & ]( const tao::pq::notification& next ) { events.emplace_back( next.payload() ); } );
          throw 2;
       } );
       const auto tr = sender.transaction();

@@ -97,12 +97,12 @@ namespace tao::pq
       m_transaction->check_query_access();
    }
 
-   void internal::check_copy_insert( const bool binary, const std::size_t expected, const std::optional< std::size_t > columns )
+   void internal::check_copy_insert( const bool is_binary, const std::size_t expected, const std::optional< std::size_t > columns )
    {
       if( !columns ) {
          return;
       }
-      if( binary ) {
+      if( is_binary ) {
          throw std::logic_error( "cannot insert typed rows into binary COPY, use insert_raw()" );
       }
       if( *columns != expected ) {

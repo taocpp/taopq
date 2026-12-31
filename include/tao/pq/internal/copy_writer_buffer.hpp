@@ -74,7 +74,7 @@ namespace tao::pq::internal
       internal::insert_indexed( buffer, typename gen::outer_sequence(), typename gen::inner_sequence(), parameter_traits< std::decay_t< As > >( std::forward< As >( as ) )... );
    }
 
-   void check_copy_insert( bool binary, std::size_t expected, std::optional< std::size_t > columns );
+   void check_copy_insert( bool is_binary, std::size_t expected, std::optional< std::size_t > columns );
    void check_copy_abort( const PGresult* result );
 
 }  // namespace tao::pq::internal
