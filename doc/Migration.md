@@ -64,7 +64,8 @@ The empty braces now select a [connection deadline](Connection.md#connection-est
 For a custom [polling callback](Callbacks.md#customizable-poll-callback), call `connection->set_poll_callback( poll_cb )` after creation or `pool->set_poll_callback( poll_cb )` before checkout.
 To manage socket waits during connection establishment, use [`connect_start()`](Connection.md#nonblocking-connection-establishment).
 
-Keep [prepared names and SQL](Prepared-Statements.md), [filenames](Large-Object.md#importing-a-large-object) and [notification arguments](Notifications.md#channel-names) alive and unchanged through the call, including callbacks.
+Keep borrowed SQL, `prepared` identifiers, [filenames](Large-Object.md#importing-a-large-object) and [notification arguments](Notifications.md#channel-names) alive and unchanged through the call, including callbacks.
+[Prepared statement management](Prepared-Statements.md#operations) copies text names before callbacks run. If the same buffer also supplies borrowed SQL, keep it unchanged for the call.
 
 <a name="prepared-execution-and-retained-owners"></a>
 

@@ -24,8 +24,15 @@ namespace tao::pq::internal
       if constexpr( text_type< T > ) {
          return prepared( input ).name();
       }
+      else if constexpr( std::same_as< std::remove_cvref_t< T >, prepared > ) {
+         // An empty moved-from name must never select libpq's unnamed statement.
+         if( input.name().empty() ) {
+            throw std::invalid_argument( "empty prepared statement name" );
+         }
+         return borrowed_text{ input.name().c_str() };
+      }
       else {
-         // Both identifiers guarantee a trailing NUL, including the literal's string view.
+         // The literal operator guarantees a trailing NUL beyond the view.
          return borrowed_text{ input.name().data() };
       }
    }
@@ -46,12 +53,6 @@ namespace tao::pq::internal
 
       [[nodiscard]] static auto check( S& source )
       {
-         if constexpr( std::same_as< std::remove_cvref_t< S >, prepared > ) {
-            // An empty moved-from name must never select libpq's unnamed statement.
-            if( source.name().empty() ) {
-               throw std::invalid_argument( "empty prepared statement name" );
-            }
-         }
          if constexpr( is_prepared ) {
             return checked_prepared_name( source );
          }

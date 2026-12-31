@@ -51,7 +51,8 @@ Names are case-sensitive. Start with an ASCII letter or underscore, then use onl
 Preparing an existing name again, even with the same SQL, raises `tao::pq::duplicate_prepared_statement` (SQLSTATE `42P05`).
 Reuse the identifier or deallocate the old statement before preparing a replacement.
 
-The [`_prepared` literal](Statement.md#prepared-statements) checks these rules at compile time. The `prepared` constructor, `prepare()`, `describe()` and `deallocate()` check text arguments at runtime before sending any command.
+The [`_prepared` literal](Statement.md#prepared-statements) checks these rules at compile time. The `prepared` constructor checks text names at runtime.
+All [management operations](#operations) throw `std::invalid_argument` before checking connection state if the text name is invalid or a move left the supplied `prepared` identifier empty.
 For example, `deallocate( "lookup\0suffix" )` throws `std::invalid_argument` and leaves `lookup` available.
 As with other [text arguments](Statement.md#text-arguments), a raw pointer supplies only the text up to its first NUL.
 
@@ -97,7 +98,6 @@ An embedded NUL within the range is invalid. Types that only convert implicitly 
 
 `describe()`, `deallocate()` and their [nonblocking start methods](#nonblocking-prepared-statement-management) borrow a `prepared` identifier for the call. Keep it alive and unchanged until the method returns, including during logging callbacks.
 When given text instead, all four methods validate and copy the name. None consumes its argument, even when passed an rvalue.
-Passing a moved-from identifier with an empty name throws `std::invalid_argument`.
 As with `prepare()`, copying a text name can throw an allocation exception before the pipeline mode check.
 
 `deallocate()` sends a PostgreSQL [Close message➚](https://www.postgresql.org/docs/current/protocol-flow.html#PROTOCOL-FLOW-EXT-QUERY) using `PQsendClosePrepared` and waits for completion.

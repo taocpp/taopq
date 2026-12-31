@@ -441,7 +441,13 @@ namespace
       const auto moved = static_cast< prepared&& >( source );
       // A moved-from string is valid but need not be empty.
       if( source.name().empty() ) {
+         check_invalid( [ & ] { conn.execute( source ); } );
          reject( source );
+
+         // Name validation precedes protocol access and leaves the pending query intact.
+         auto pending = conn.execute_start( moved );
+         reject( source );
+         TEST_ASSERT( internal::complete_attempt( pending ).as< int >() == 42 );
       }
 
       conn.reset_log_handler();

@@ -368,7 +368,7 @@ namespace tao::pq
          deallocate
       };
 
-      void check_prepared_command( const char* name ) const;
+      void check_prepared_command() const;
       void send_prepared_command( prepared_command command, const char* name, const char* statement, const internal::deadline* end = nullptr );
       [[nodiscard]] auto start_prepared_command( prepared_command command, const char* name, const char* statement = nullptr ) -> std::unique_ptr< internal::prepared_operation >;
       auto execute_prepared_command( prepared_command command, const char* name, const char* statement = nullptr ) -> internal::native_result;

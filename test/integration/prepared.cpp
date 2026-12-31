@@ -186,7 +186,7 @@ namespace
       check_missing( [ & ] { conn.execute( target ); } );
       TEST_ASSERT( conn.execute( other ).as< int >() == 2 );
 
-      // Exercise both overloads with rvalues. Neither may consume its argument.
+      // Deallocation must leave both text and identifiers intact, even as rvalues.
       conn.deallocate( static_cast< std::string&& >( name ) );
       TEST_ASSERT( name == other.name() );
       check_missing( [ & ] { conn.execute( other ); } );

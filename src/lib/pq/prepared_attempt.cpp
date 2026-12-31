@@ -32,12 +32,9 @@ namespace tao::pq
       internal::check_prepared_name( name );
    }
 
-   void connection::check_prepared_command( const char* name ) const
+   void connection::check_prepared_command() const
    {
       check_protocol_access();
-      if( *name == '\0' ) {
-         throw std::invalid_argument( "empty prepared statement name" );
-      }
       if( !is_open() ) {
          throw pq::connection_error( "connection closed before prepared statement command" );
       }
@@ -83,7 +80,7 @@ namespace tao::pq
 
    auto connection::execute_prepared_command( const prepared_command command, const char* name, const char* statement ) -> internal::native_result
    {
-      check_prepared_command( name );
+      check_prepared_command();
       const auto end = operation_deadline();
       send_prepared_command( command, name, statement, &end );
       auto result = complete_response( require_first_result( end, "missing prepared statement response" ), end );
@@ -201,7 +198,7 @@ namespace tao::pq
 
    auto connection::start_prepared_command( const prepared_command command, const char* name, const char* statement ) -> std::unique_ptr< internal::prepared_operation >
    {
-      check_prepared_command( name );
+      check_prepared_command();
       auto op = std::make_unique< internal::prepared_operation >( shared_from_this() );
       send_prepared_command( command, name, statement );
       return op;
