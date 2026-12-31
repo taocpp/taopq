@@ -52,6 +52,10 @@ Use the same status for the decision and its diagnostic. Recheck after a callbac
 | Enter a new pipeline | No pending response or retained streaming mode. |
 | Reuse a pooled connection | Effectively idle with pipeline mode off. A retained streaming mode is allowed only while a reset is pending. The pool applies its [other reuse checks](../doc/Connection-Pool.md#reuse-checks) separately. |
 
+Both blocking and nonblocking COPY entry points validate the statement before acquiring the transaction guard.
+For `std::string_view`, the temporary [`checked_statement`](../include/tao/pq/internal/statement.hpp) owns the NUL-terminated SQL.
+Pass `checked_statement( statement ).get()` directly to the constructor that submits the command. The returned `internal::statement` borrows that storage only until the end of the full-expression.
+
 ### Exclusive nonblocking operations
 
 After checking eligibility, an operation reserves the protocol through [`internal::exclusive_operation`](../src/lib/pq/internal/exclusive_operation.hpp).
@@ -62,7 +66,7 @@ An active reservation owns a shared connection reference, including any pool che
 | [Query](../src/lib/pq/query_attempt.cpp) | Allocate before binding, reserve after successful submission | The direct transaction, explicit transaction or savepoint |
 | [Prepared statement](../src/lib/pq/prepared_attempt.cpp) | During construction, before submission | The current transaction or savepoint, if any |
 | [Transaction control](../src/lib/pq/transaction.cpp) | During construction, including a direct finish that completes locally on its first poll | The transaction and its parents. A successful start transfers the live transaction to the caller. A finish detaches it. |
-| [COPY](../src/lib/pq/nonblocking_copy.cpp) | After successful submission | The COPY guard and its parent. If submission fails, drop the guard under nonblocking protection without releasing a reservation. |
+| [COPY](../src/lib/pq/nonblocking_copy.cpp) | After successful submission | The COPY guard and its parent. |
 
 [`query_stream`](../include/tao/pq/query_stream.hpp) owns a query attempt. Validate `rows_per_chunk` before submission, then enable chunk mode under the reservation before any input is processed.
 If mode selection fails, the attempt closes the connection. The manual mode setter leaves its caller in charge of the pending response.
@@ -73,6 +77,10 @@ Query, transaction and prepared statement attempts own their operation through a
 Define move operations and destructors where the operation type is complete.
 Their polls call `guard_poll()` before entering their error handlers so a rejected recursive call leaves the outer poll intact.
 The guard retains the connection until it has restored the recursion flag.
+
+`copy_operation::start()` constructs the operation before sending the command.
+If submission fails, the destructor drops the guard under nonblocking protection even though there is no reservation to release.
+The [transport failure test](../test/integration/transport_failure.cpp) drops the last external transaction owner during submission to check that cleanup never waits for rollback.
 
 Each nonblocking COPY handle owns its operation through a `unique_ptr`. Moving the handle between calls leaves the operation at the same address, so borrowed rows and the writer's view of unsent bytes remain valid.
 The caller keeps the handle alive and in place during calls and borrowed conversions. The busy flag guards transfer I/O.

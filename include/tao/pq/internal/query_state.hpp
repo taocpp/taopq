@@ -41,6 +41,7 @@ namespace tao::pq
 
    namespace internal
    {
+      class copy_operation;
       class transaction_operation;
       class prepared_operation;
 
@@ -90,6 +91,7 @@ namespace tao::pq
          friend class pq::table_reader;
          friend class pq::table_writer;
          friend class pq::transaction;
+         friend class copy_operation;
          friend class transaction_operation;
          friend class prepared_operation;
 

@@ -34,6 +34,7 @@ namespace tao::pq
       friend class connection;
       friend class pipeline;
       friend class query_attempt;
+      friend class internal::copy_operation;
       friend class internal::query_state;
       friend class internal::transaction_operation;
       friend class connection_pool;

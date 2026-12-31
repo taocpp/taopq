@@ -87,7 +87,7 @@ The [runnable example](../example/nonblocking_copy/main.cpp) checks its [absolut
 > On expiry, destroying an unfinished transfer closes the connection without a cleanup grace period. In a direct transaction, losing the connection after sending the COPY end marker but before receiving confirmation can leave the write outcome unknown. Check the database before retrying.
 
 Pass the current transaction and [SQL text or a prepared identifier](Statement.md#statement-types). The same [COPY parameter restrictions](Bulk-Transfer.md#copy-and-query-parameters) apply as for the blocking constructors.
-`start()` retains the transaction and submits the command immediately. Keep the statement text or prepared identifier valid and unchanged until `start()` returns, including during logging callbacks.
+`start()` retains the transaction and submits the command immediately. You can release [borrowed statement inputs](Bulk-Transfer.md#transfer-handles-and-input-buffers) as soon as `start()` returns, before the first `poll()`.
 
 Call `poll()` immediately to read the initial server response. Once it returns true, `columns()` reports the number of columns and the transfer can begin. Calling `columns()` during startup throws `std::logic_error` without interrupting startup.
 Whenever a step is pending, follow the [common polling protocol](Event-Loop.md#polling-an-attempt). Use `interest()` to watch for reading and, when requested, writing. Repeat the same step on either event.

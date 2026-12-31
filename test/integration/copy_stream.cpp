@@ -302,6 +302,25 @@ namespace
       }
    }
 
+   void check_statement_views( connection& c )
+   {
+      c.execute( "CREATE TEMP TABLE copy_views (id integer)" );
+      forbid_wait( c );
+      const auto tr = c.direct();
+      std::string sql = "COPY copy_views FROM STDIN";
+      auto writer = table_writer::start( tr, std::string_view( sql ) );
+      sql = "COPY copy_views TO STDOUT!";
+      ready( writer );
+      writer.insert( 42 );
+      TEST_ASSERT( commit( writer ) == 1 );
+
+      auto reader = table_reader::start( tr, std::string_view( sql.data(), sql.size() - 1 ) );
+      sql.clear();
+      ready( reader );
+      TEST_ASSERT( next( reader ) && ( reader.row().as< int >() == 42 ) );
+      TEST_ASSERT( !next( reader ) );
+   }
+
    void check_roundtrip( connection& c )
    {
       c.execute( "CREATE TEMP TABLE nb_data (id integer, value text)" );
@@ -1116,6 +1135,7 @@ namespace
       check_manual_transaction( *connection::create( info ) );
       check_null_access( *connection::create( info ) );
       check_expansion( *connection::create( info ) );
+      check_statement_views( *connection::create( info ) );
       check_roundtrip( *connection::create( info ) );
       check_bounded_writes( *connection::create( info ) );
       check_binary( *connection::create( info ) );

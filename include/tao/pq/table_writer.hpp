@@ -36,37 +36,24 @@ namespace tao::pq
       bool m_binary = false;
       bool m_busy = false;
 
-      void check_result( internal::deadline end );
       void abort_copy( internal::deadline end );
       void abort_noexcept( internal::deadline end ) noexcept;
       void check_active() const;
       [[nodiscard]] auto insert_deadline( std::optional< std::size_t > columns = std::nullopt ) const -> internal::deadline;
       void write_data( std::string_view data, internal::deadline end );
 
-      template< statement_type S >
-      table_writer( const std::shared_ptr< transaction >& transaction, const internal::checked_statement< S >& checked )
-         : m_transaction( pq::transaction::acquire_guard( transaction ) )
-      {
-         const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
-         const auto end = m_transaction->operation_deadline();
-         m_transaction->send_impl( &end, checked.get() );
-         check_result( end );
-      }
+      table_writer( const std::shared_ptr< transaction >& parent, internal::statement statement );
 
    public:
       template< statement_type S >
       table_writer( const std::shared_ptr< transaction >& transaction, S&& statement )
-         : table_writer( transaction, internal::checked_statement( statement ) )
+         : table_writer( transaction, internal::checked_statement( statement ).get() )
       {}
 
       template< statement_type S >
       [[nodiscard]] static auto start( const std::shared_ptr< transaction >& parent, S&& statement ) -> nonblocking_table_writer
       {
-         const internal::checked_statement checked( statement );
-         nonblocking_table_writer transfer( pq::transaction::acquire_guard( parent ) );
-         transfer.guard().send_impl( nullptr, checked.get() );
-         transfer.activate();
-         return transfer;
+         return nonblocking_table_writer( parent, internal::checked_statement( statement ).get() );
       }
 
       ~table_writer();

@@ -20,10 +20,23 @@
 #include <tao/pq/internal/copy_parser.hpp>
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
+#include <tao/pq/internal/statement.hpp>
 #include <tao/pq/result_status.hpp>
+#include <tao/pq/transaction.hpp>
 
 namespace tao::pq
 {
+   table_writer::table_writer( const std::shared_ptr< transaction >& parent, const internal::statement statement )
+      : m_transaction( transaction::acquire_guard( parent ) )
+   {
+      const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
+      const auto end = m_transaction->operation_deadline();
+      m_transaction->send_impl( &end, statement );
+      const auto result = m_transaction->m_connection->start_copy( result_status::copy_in, end );
+      m_columns = PQnfields( result.get() );
+      m_binary = ( PQbinaryTuples( result.get() ) != 0 );
+   }
+
    table_writer::~table_writer()
    {
       m_busy = true;
@@ -73,13 +86,6 @@ namespace tao::pq
          const auto& c = *guard->m_connection;
          internal::log_dispatch( c, &log::table_writer ).cleanup( c, &log::table_writer_t::destructor_cleanup_failed, *this );
       }
-   }
-
-   void table_writer::check_result( const internal::deadline end )
-   {
-      const auto result = m_transaction->m_connection->start_copy( result_status::copy_in, end );
-      m_columns = PQnfields( result.get() );
-      m_binary = ( PQbinaryTuples( result.get() ) != 0 );
    }
 
    void table_writer::check_active() const

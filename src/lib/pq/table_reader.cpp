@@ -18,10 +18,36 @@
 #include <tao/pq/internal/copy_reader_buffer.hpp>
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
+#include <tao/pq/internal/statement.hpp>
 #include <tao/pq/result_status.hpp>
+#include <tao/pq/transaction.hpp>
 
 namespace tao::pq
 {
+   table_reader::table_reader( const std::shared_ptr< transaction >& parent, const internal::statement statement )
+      : m_transaction( transaction::acquire_guard( parent ) )
+   {
+      const auto end = m_transaction->operation_deadline();
+      m_transaction->send_impl( &end, statement );
+      const auto& c = m_transaction->m_connection;
+      {
+         const auto result = c->start_copy( result_status::copy_out, end );
+         m_columns = PQnfields( result.get() );
+         m_binary = ( PQbinaryTuples( result.get() ) != 0 );
+      }
+      if( !m_binary ) {
+         try {
+            m_fields = std::make_unique_for_overwrite< const char*[] >( m_columns );
+         }
+         catch( ... ) {
+            // COPY has started, but the reader destructor cannot run yet.
+            c->invalidate();
+            throw;
+         }
+      }
+      m_busy = false;
+   }
+
    table_reader::~table_reader()
    {
       m_busy = true;
@@ -71,25 +97,6 @@ namespace tao::pq
             // Accept query_canceled regardless of what caused it.
             return;
          }
-      }
-   }
-
-   void table_reader::check_result( const internal::deadline end )
-   {
-      const auto& c = m_transaction->m_connection;
-      const auto result = c->start_copy( result_status::copy_out, end );
-      m_columns = PQnfields( result.get() );
-      m_binary = ( PQbinaryTuples( result.get() ) != 0 );
-      if( m_binary ) {
-         return;
-      }
-      try {
-         m_fields = std::make_unique_for_overwrite< const char*[] >( m_columns );
-      }
-      catch( ... ) {
-         // COPY has started, but the reader destructor cannot run yet.
-         c->invalidate();
-         throw;
       }
    }
 

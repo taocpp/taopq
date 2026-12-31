@@ -29,7 +29,8 @@ namespace tao::pq
    namespace internal
    {
       class copy_operation;
-   }
+      struct statement;
+   }  // namespace internal
 
    class nonblocking_table_reader final
    {
@@ -37,9 +38,7 @@ namespace tao::pq
 
       std::unique_ptr< internal::copy_operation > m_operation;
 
-      explicit nonblocking_table_reader( const std::shared_ptr< transaction >& guard );
-      [[nodiscard]] auto guard() const noexcept -> transaction&;
-      void activate() noexcept;
+      nonblocking_table_reader( const std::shared_ptr< transaction >& parent, internal::statement statement );
 
    public:
       nonblocking_table_reader( const nonblocking_table_reader& ) = delete;
@@ -68,9 +67,7 @@ namespace tao::pq
 
       std::unique_ptr< internal::copy_operation > m_operation;
 
-      explicit nonblocking_table_writer( const std::shared_ptr< transaction >& guard );
-      [[nodiscard]] auto guard() const noexcept -> transaction&;
-      void activate() noexcept;
+      nonblocking_table_writer( const std::shared_ptr< transaction >& parent, internal::statement statement );
 
       auto begin_insert( std::size_t columns ) -> std::pair< connection&, std::string& >;
       void submit();

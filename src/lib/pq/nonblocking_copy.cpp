@@ -6,6 +6,7 @@
 
 #include <cassert>
 #include <format>
+#include <memory>
 #include <stdexcept>
 #include <utility>
 
@@ -18,6 +19,8 @@
 #include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/internal/nonblocking_guard.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
+#include <tao/pq/internal/statement.hpp>
+#include <tao/pq/transaction.hpp>
 
 #include "internal/exclusive_operation.hpp"
 
@@ -36,7 +39,6 @@ namespace tao::pq
       {
          enum class phase
          {
-            initial,
             starting,
             ready,
             reading_end,
@@ -48,7 +50,7 @@ namespace tao::pq
          std::shared_ptr< transaction > m_guard;
          exclusive_operation m_access;
          const bool m_reader;
-         phase m_phase = phase::initial;
+         phase m_phase = phase::starting;
          bool m_write = true;
          bool m_draining = false;
          bool m_end_sent = false;
@@ -90,7 +92,6 @@ namespace tao::pq
          [[noreturn]] void throw_phase_error() const
          {
             switch( m_phase ) {
-               case phase::initial:
                case phase::starting:
                   throw std::logic_error( "COPY startup incomplete, call poll() until it returns true" );
                case phase::ready:
@@ -265,8 +266,8 @@ namespace tao::pq
          copy_reader_buffer row;
          std::string output;
 
-         copy_operation( const std::shared_ptr< transaction >& guard, const bool reader ) noexcept
-            : m_guard( guard ),
+         copy_operation( std::shared_ptr< transaction > guard, const bool reader ) noexcept
+            : m_guard( std::move( guard ) ),
               m_reader( reader )
          {
             row.m_busy = false;
@@ -283,15 +284,13 @@ namespace tao::pq
          void operator=( const copy_operation& ) = delete;
          void operator=( copy_operation&& ) = delete;
 
-         auto guard() const noexcept -> transaction&
+         [[nodiscard]] static auto start( const std::shared_ptr< transaction >& parent, const statement sql, const bool reader ) -> std::unique_ptr< copy_operation >
          {
-            return *m_guard;
-         }
-
-         void activate() noexcept
-         {
-            m_access.acquire( m_guard->connection(), connection::exclusive_operation_kind::copy );
-            m_phase = phase::starting;
+            // Construct the owner before sending so a failed submission gets nonblocking cleanup.
+            auto op = std::make_unique< copy_operation >( transaction::acquire_guard( parent ), reader );
+            op->m_guard->send_impl( nullptr, sql );
+            op->m_access.acquire( op->m_guard->connection(), connection::exclusive_operation_kind::copy );
+            return op;
          }
 
          static auto get( const std::unique_ptr< copy_operation >& op ) -> copy_operation&
@@ -435,8 +434,8 @@ namespace tao::pq
       };
    }  // namespace internal
 
-   nonblocking_table_reader::nonblocking_table_reader( const std::shared_ptr< transaction >& guard )
-      : m_operation( std::make_unique< internal::copy_operation >( guard, true ) )
+   nonblocking_table_reader::nonblocking_table_reader( const std::shared_ptr< transaction >& parent, const internal::statement statement )
+      : m_operation( internal::copy_operation::start( parent, statement, true ) )
    {}
 
    nonblocking_table_reader::nonblocking_table_reader( nonblocking_table_reader&& ) noexcept = default;
@@ -444,16 +443,6 @@ namespace tao::pq
    auto nonblocking_table_reader::operator=( nonblocking_table_reader&& ) noexcept -> nonblocking_table_reader& = default;
 
    nonblocking_table_reader::~nonblocking_table_reader() = default;
-
-   auto nonblocking_table_reader::guard() const noexcept -> transaction&
-   {
-      return m_operation->guard();
-   }
-
-   void nonblocking_table_reader::activate() noexcept
-   {
-      m_operation->activate();
-   }
 
    auto nonblocking_table_reader::interest() const -> socket_interest
    {
@@ -470,8 +459,8 @@ namespace tao::pq
       return internal::copy_operation::get( m_operation ).poll();
    }
 
-   nonblocking_table_writer::nonblocking_table_writer( const std::shared_ptr< transaction >& guard )
-      : m_operation( std::make_unique< internal::copy_operation >( guard, false ) )
+   nonblocking_table_writer::nonblocking_table_writer( const std::shared_ptr< transaction >& parent, const internal::statement statement )
+      : m_operation( internal::copy_operation::start( parent, statement, false ) )
    {}
 
    nonblocking_table_writer::nonblocking_table_writer( nonblocking_table_writer&& ) noexcept = default;
@@ -479,16 +468,6 @@ namespace tao::pq
    auto nonblocking_table_writer::operator=( nonblocking_table_writer&& ) noexcept -> nonblocking_table_writer& = default;
 
    nonblocking_table_writer::~nonblocking_table_writer() = default;
-
-   auto nonblocking_table_writer::guard() const noexcept -> transaction&
-   {
-      return m_operation->guard();
-   }
-
-   void nonblocking_table_writer::activate() noexcept
-   {
-      m_operation->activate();
-   }
 
    auto nonblocking_table_writer::interest() const -> socket_interest
    {

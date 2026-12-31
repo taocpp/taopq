@@ -11,8 +11,6 @@
 #include <stdexcept>
 #include <string_view>
 
-#include <libpq-fe.h>
-
 #include <tao/pq/internal/check_columns.hpp>
 #include <tao/pq/internal/copy_reader_buffer.hpp>
 #include <tao/pq/internal/recursion_guard.hpp>
@@ -23,45 +21,34 @@
 #include <tao/pq/result_traits.hpp>
 #include <tao/pq/statement_type.hpp>
 #include <tao/pq/table_row.hpp>
-#include <tao/pq/transaction.hpp>
 
 namespace tao::pq
 {
+   class connection;
+   class transaction;
+
    class table_reader final : private internal::copy_reader_buffer
    {
    private:
       std::shared_ptr< transaction > m_transaction;
 
       static void drain_impl( connection& c );
-      void check_result( internal::deadline end );
       void check_text_format() const;
       [[nodiscard]] auto get_row_impl() -> bool;
       [[nodiscard]] auto read_data() -> std::string_view;
 
-      template< statement_type S >
-      table_reader( const std::shared_ptr< transaction >& transaction, const internal::checked_statement< S >& checked )
-         : m_transaction( pq::transaction::acquire_guard( transaction ) )
-      {
-         const auto end = m_transaction->operation_deadline();
-         m_transaction->send_impl( &end, checked.get() );
-         check_result( end );
-         m_busy = false;
-      }
+      table_reader( const std::shared_ptr< transaction >& parent, internal::statement statement );
 
    public:
       template< statement_type S >
       table_reader( const std::shared_ptr< transaction >& transaction, S&& statement )
-         : table_reader( transaction, internal::checked_statement( statement ) )
+         : table_reader( transaction, internal::checked_statement( statement ).get() )
       {}
 
       template< statement_type S >
       [[nodiscard]] static auto start( const std::shared_ptr< transaction >& parent, S&& statement ) -> nonblocking_table_reader
       {
-         const internal::checked_statement checked( statement );
-         nonblocking_table_reader transfer( pq::transaction::acquire_guard( parent ) );
-         transfer.guard().send_impl( nullptr, checked.get() );
-         transfer.activate();
-         return transfer;
+         return nonblocking_table_reader( parent, internal::checked_statement( statement ).get() );
       }
 
       ~table_reader();
