@@ -8,7 +8,6 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <ios>
 #include <memory>
 #include <ranges>
@@ -113,8 +112,8 @@ namespace tao::pq
       void write( T&& data )
       {
          if constexpr( text_type< T > && std::is_pointer_v< std::decay_t< T > > ) {
-            const auto* text = internal::checked_c_str( data );
-            write( text, std::strlen( text ) );
+            const auto text = internal::checked_text_view( data );
+            write( text.data(), text.size() );
          }
          else {
             write( std::ranges::data( data ), std::ranges::size( data ) );

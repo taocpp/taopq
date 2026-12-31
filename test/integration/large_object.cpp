@@ -845,7 +845,8 @@ namespace
 
          TEST_ASSERT( lo.seek( 0, std::ios_base::beg ) == 0 );
          TEST_ASSERT( lo.read< tao::pq::binary >( 0 ).empty() );
-         TEST_ASSERT( lo.read< tao::pq::binary >( data.size() + 1 ) == tao::pq::to_binary( data ) );
+         static_assert( std::same_as< decltype( lo.read( 1 ) ), tao::pq::binary > );
+         TEST_ASSERT( lo.read( data.size() + 1 ) == tao::pq::to_binary( data ) );
          TEST_ASSERT( lo.read< tao::pq::binary >( 1 ).empty() );
 
          TEST_ASSERT( lo.seek( 2047, std::ios_base::beg ) == 2047 );
