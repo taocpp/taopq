@@ -8,15 +8,21 @@ identify the revision, scope, assumptions, decisions and deferred work.
 In comprehensive reviews, ask “What would we build today?” Identify
 assumptions we can now drop and requirements a simpler design must meet.
 
+- Assess whether proposed behavior solves the motivating problem before
+  checking its implementation. Consider a narrower change or no change.
 - Derive expected behavior from the contracts before checking call sites,
   implementation and tests. Look for counterexamples under documented
   usage, especially where tests share assumptions with the implementation.
   Compare related paths to distinguish shared defects from intentional
   differences.
-- Review [diagnostics](Development.md#diagnostics) for common mistakes and
-  significant failures. Can callers locate the cause and decide how to
-  correct or recover from it? Flag misleading or lost context even when
-  the operation still fails as expected.
+- In change reviews, distinguish existing defects from problems the change
+  introduces or worsens. When in doubt, compare with the baseline under
+  equivalent conditions.
+- For coverage gaps, describe a plausible regression the tests would miss
+  and how to expose it.
+- Check whether [diagnostics](Development.md#diagnostics) help callers
+  locate the cause and correct or recover from it. Flag misleading or
+  lost context.
 - Weigh unnecessary safeguards as carefully as missing ones. Ask what
   would break without each check, which valid uses it excludes and what
   correct callers pay. Consider whether a simpler contract would suffice.

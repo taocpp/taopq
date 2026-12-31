@@ -12,14 +12,15 @@
   Run the [documentation checks](../doc/Development.md#checking-documentation).
 - Verify that checks exercised the intended behavior and configuration.
   Report checks and results. Explain material gaps, including skipped cases.
-  Distinguish new failures or findings from the baseline.
+  Check whether failures and warnings predate the change. Flag uncertainty.
 
 ## What to test
 
 - Identify the behavior under test and ask what change to the library or
   runnable example would make the test fail. Exercise that code directly.
-  A test helper can set up conditions or observe results, but it should
-  never supply the behavior the test claims to verify.
+- Keep key inputs, setup and assertions together. Share routine setup,
+  but allow repetition when a helper would obscure the scenario. Never
+  let a helper supply the behavior under test.
 - Test shared behavior where it is implemented. At other layers, focus
   on integration and what can fail independently.
 - If an example could hide an unnecessary restriction, test another
@@ -37,7 +38,8 @@ that could expose the failure modes of the change. See
 [Build and test](../doc/Development.md#build-and-test) for local setup and
 [specialized testing](../maintenance/Testing.md) for targeted checks.
 Where practical, run affected tests locally and the full suite for shared
-or wide-ranging changes.
+or wide-ranging changes. Reuse results that still cover the final change
+and configuration. Rerun checks invalidated by later edits or new evidence.
 
 - **Code** — Check formatting and warnings. Test new behavior, both sides
   of changed boundaries and failure paths. Add regression tests for fixes
@@ -49,8 +51,9 @@ or wide-ranging changes.
 - **[Diagnostics](Development.md#diagnostics)** — For common mistakes and
   significant failures, inspect what callers see. When changing constraints
   or error handling, compare diagnostics before and after the change.
-  Test essential information where practical. Avoid assertions tied to
-  exact compiler wording.
+  Test essential information where practical. Where disclosure is a risk,
+  verify that diagnostics omit values meant to stay private. Avoid assertions
+  tied to exact compiler wording.
 - **Database behavior** — Use PostgreSQL integration tests.
 - **Headers and templates** — Compile changed public headers independently.
   Test static guarantees at compile time. Pair rejected inputs with nearby

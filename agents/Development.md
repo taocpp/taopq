@@ -85,9 +85,9 @@
 
 **Runtime**
 
-- Include useful context when available and safe, such as a column index,
-  parameter position or expected and actual sizes. Keep sensitive data
-  out of diagnostics and avoid guessing at causes.
+- Include useful context such as a column index, parameter position or
+  expected and actual sizes. Avoid unnecessary disclosure of input data.
+  Do not guess at causes.
 - Preserve the original failure when translating errors. Capture context
   before it is lost and avoid repeating the same message at each layer.
   Distinguish failures that require different recovery actions.
@@ -119,6 +119,9 @@
 - Minimize independently mutable state. Prefer one authoritative source
   per fact and derive values where practical. Make invalid states hard to
   represent. Limit transitions and make responsibility for each clear.
+- For closed enums, prefer exhaustive switches so compilers can flag
+  missing cases when values are added. Handle unknown values from
+  external interfaces.
 - Provide at least the basic exception guarantee. Preserve invariants and
   resource safety through failure, cancellation, abandonment and destruction.
   Specify which objects and arguments each guarantee covers.
@@ -131,6 +134,9 @@
 - Distinguish confirmed, rejected and uncertain outcomes. Define error
   precedence, subsequent usability and recovery. Preserve confirmed outcomes
   and original diagnostics if cleanup fails.
+- Avoid silently substituting a default value or a different operation
+  after failure. Fallbacks must preserve the contract, including observable
+  effects and failure guarantees.
 - Account for conversions, allocation, cleanup and user code in `noexcept`
   decisions. Never let exceptions escape destructors, resource deleters or
   cleanup during unwinding. Offer explicit cleanup when failure must be visible.
@@ -177,11 +183,11 @@
 
 - Follow [project formatting](../doc/Development.md#formatting). Prefer standard
   C++ and minimal dependencies.
-- Use brief comments to explain non-obvious constraints and invariants.
-  If correct code looks like a mistake, explain what the apparent fix
-  would break. Explain current behavior and rationale without narrating
-  implementation history. Correct or remove stale comments. Omit obvious
-  restatements.
+- Use brief comments to explain non-obvious constraints and invariants
+  where they are enforced. Explain caller-specific reasons at the call site.
+  If correct code looks like a mistake, explain what the apparent fix would
+  break. Omit obvious restatements and implementation history. Correct or
+  remove stale comments.
 - Prefer ordinary functions and concrete types when equally expressive.
   Keep type-independent logic outside templates where practical. Consider
   readability, diagnostics, debugging, compile times and code size.

@@ -32,7 +32,7 @@
   covers the same tasks, supported setups and failure cases. Keep distinct
   prerequisites, alternatives and recovery steps.
 - Describe current behavior and its rationale. Avoid narrating implementation
-  history.Keep comparisons with earlier taoPQ versions in the
+  history. Keep comparisons with earlier taoPQ versions in the
   [migration guide](../doc/Migration.md).
 - Document the conclusions of experiments where they affect usage or
   maintenance. Leave discarded designs and one-off measurements in Git
