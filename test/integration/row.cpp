@@ -149,9 +149,9 @@ namespace
       TEST_ASSERT( numbers[ 0 ][ 0 ].optional< int >() == 42 );
 
       const auto pairs = connection->execute( "SELECT 1, 2" );
-      TEST_ASSERT( pairs[ 0 ].pair< int, int >() == std::pair< int, int >( 1, 2 ) );
+      TEST_ASSERT( pairs[ 0 ].as< std::pair< int, int > >() == std::pair< int, int >( 1, 2 ) );
       const auto tuples = connection->execute( "SELECT 1, 2, 3, 4" );
-      TEST_ASSERT( tuples[ 0 ].tuple< int, int, int, int >() == std::tuple< int, int, int, int >( 1, 2, 3, 4 ) );
+      TEST_ASSERT( tuples[ 0 ].as< std::tuple< int, int, int, int > >() == std::tuple< int, int, int, int >( 1, 2, 3, 4 ) );
 
       TEST_THROWS( numbers[ 0 ].as< bool >() );
 

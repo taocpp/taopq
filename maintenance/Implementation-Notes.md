@@ -194,10 +194,9 @@ Check the component types before using [`internal::composite_result_size`](../in
 Each component consumes at least one column, so zero signals an empty or overflowing total. A representable total also guarantees that every column offset fits.
 The [result type test](../test/unit/result_type.cpp) uses custom widths near `SIZE_MAX` to check that overflow cannot make a composite eligible for single-field conversion.
 
-For `pair()`, `tuple()` and multi-argument `iter()`, check `internal::result_element` before checking the complete pair or tuple for the source row.
-This accepts const value elements and rejects invalid arguments such as `void` before instantiating the standard library wrapper.
-Keep the element constraints on the deleted rvalue overloads of `pair()` and `tuple()` in sync so borrowed values still require a named result.
-Single-type iteration converts directly to `T`, which can be immovable.
+[`internal::typed_rows<T>()`](../include/tao/pq/internal/typed_rows.hpp) checks the width once, even for an empty range, then uses `get<T>(0)` on each dereference.
+Forward the range to `std::views::transform` so the view owns temporary results and borrows lvalue results and COPY readers.
+The conversion returns `T` directly, including references and immovable values.
 
 ### Result conversion diagnostics
 

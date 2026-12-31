@@ -1334,7 +1334,7 @@ while( true ) {
    }
 
    for( const auto [ id, name ] :
-        batch.iter< int, std::string >() ) {
+        batch.iter< std::tuple< int, std::string > >() ) {
       process_user( id, name );
    }
    // Run other statements on tr before the next FETCH.

@@ -144,7 +144,7 @@ namespace
       TEST_ASSERT( writer.commit() == 1 );
       table_reader reader( tr, "COPY chrono_copy TO STDOUT" );
       TEST_ASSERT( reader.get_row() );
-      const auto [ d, t, l, i, span ] = reader.row().tuple< year_month_day, clock_time, local, instant, days >();
+      const auto [ d, t, l, i, span ] = reader.row().as< std::tuple< year_month_day, clock_time, local, instant, days > >();
       TEST_ASSERT( ( d == date ) && ( t.to_duration() == 24h ) && ( l == local( -1us ) ) && ( i == instant( 42us ) ) && ( span == days( 3 ) ) );
       TEST_ASSERT( !reader.get_row() );
       tr->commit();

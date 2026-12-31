@@ -260,7 +260,7 @@ struct tao::pq::result_traits< example::row_sum >
       requires( std::same_as< Row, row > || std::same_as< Row, table_row > )
    static auto from( const Row& input ) -> example::row_sum
    {
-      const auto [ first, second ] = input.template pair< int, std::optional< int > >();
+      const auto [ first, second ] = input.template as< std::pair< int, std::optional< int > > >();
       return { first + second.value_or( 0 ) };
    }
 
@@ -459,12 +459,12 @@ namespace
          TEST_ASSERT( data->second == ( ( first == 2 ) ? std::nullopt : std::optional( 7 ) ) );
          TEST_ASSERT( sum->value == ( ( first == 2 ) ? 42 : 49 ) );
          TEST_ASSERT( row.template get< example::row_sum >( 1 ).value == sum->value );
-         const auto [ entry, tail ] = row.template tuple< example::entry< example::row_sum >, int >();
+         const auto [ entry, tail ] = row.template as< std::tuple< example::entry< example::row_sum >, int > >();
          TEST_ASSERT( ( entry.id == first ) && ( entry.name.value == sum->value ) && ( tail == last ) );
          TEST_ASSERT( row[ 1 ].template as< example::account >().id == 42 );
          TEST_ASSERT( row[ 1 ].template as< example::row_value >().value == 42 );
          TEST_ASSERT( std::get< 0 >( row[ 1 ].template as< std::tuple< example::user_id > >() ).value == 42 );
-         const auto [ wrapped ] = row.slice( 1, 2 ).template tuple< details >();
+         const auto [ wrapped ] = row.slice( 1, 2 ).template as< std::tuple< details > >();
          TEST_ASSERT( ( wrapped.first.value == 42 ) && ( wrapped.second == data->second ) );
       }
    }
@@ -476,7 +476,7 @@ namespace
       for( const auto row : result ) {
          check_row( row );
       }
-      const auto values = result.iter< int, optional_details, int >();
+      const auto values = result.iter< record >();
       TEST_ASSERT( values.size() == 3 );
       TEST_ASSERT( !std::get< 1 >( values[ 0 ] ) );
       TEST_ASSERT( std::get< 1 >( values[ 1 ] ) == details{ { 42 }, std::nullopt } );
@@ -508,7 +508,7 @@ namespace
       TEST_ASSERT( ( tuples.size() == fields.size() ) && ( std::get< 0 >( tuples[ 0 ] ).value == fields[ 0 ].value ) );
 
       const auto pair = connection.execute( "SELECT $1::int, $2::int", std::tuple< details >{ details{ { 42 }, 7 } } );
-      TEST_ASSERT( std::get< 0 >( pair.tuple< details >() ).first.value == 42 );
+      TEST_ASSERT( std::get< 0 >( pair.as< std::tuple< details > >() ).first.value == 42 );
       TEST_ASSERT( connection.execute( "SELECT $1::int", std::tuple{ 42 } ).as< example::account >().id == 42 );
       try {
          std::ignore = connection.execute( "SELECT NULL::int, 7" ).as< optional_details >();

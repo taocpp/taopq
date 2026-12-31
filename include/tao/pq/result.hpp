@@ -11,7 +11,6 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -27,7 +26,6 @@
 #include <tao/pq/result_traits.hpp>
 #include <tao/pq/result_traits_optional.hpp>
 #include <tao/pq/result_traits_pair.hpp>
-#include <tao/pq/result_traits_tuple.hpp>
 #include <tao/pq/row.hpp>
 #include <tao/pq/text_type.hpp>
 
@@ -194,21 +192,7 @@ namespace tao::pq
          return internal::typed_rows< T >( std::move( *this ), "result" );
       }
 
-      template< internal::result_element T, internal::result_element U, internal::result_element... Ts >
-         requires result_type< std::tuple< T, U, Ts... > >
-      [[nodiscard]] auto iter() const&
-      {
-         return iter< std::tuple< T, U, Ts... > >();
-      }
-
-      template< internal::result_element T, internal::result_element U, internal::result_element... Ts >
-         requires result_type< std::tuple< T, U, Ts... > >
-      [[nodiscard]] auto iter() &&
-      {
-         return std::move( *this ).iter< std::tuple< T, U, Ts... > >();
-      }
-
-      template< typename T, typename... Ts >
+      template< result_type T >
       auto iter() const&& = delete;
 
       [[nodiscard]] auto is_null( const std::size_t row, const std::size_t column ) const -> bool;
@@ -262,28 +246,6 @@ namespace tao::pq
       template< result_type T >
          requires( !self_contained_result_type< T > )
       auto optional() const&& = delete;
-
-      template< internal::result_element T, internal::result_element U >
-         requires result_type< std::pair< T, U > >
-      [[nodiscard]] auto pair() const&
-      {
-         return as< std::pair< T, U > >();
-      }
-
-      template< internal::result_element T, internal::result_element U >
-         requires( !self_contained_result_type< std::pair< T, U > > )
-      auto pair() const&& = delete;
-
-      template< internal::result_element... Ts >
-         requires result_type< std::tuple< Ts... > >
-      [[nodiscard]] auto tuple() const&
-      {
-         return as< std::tuple< Ts... > >();
-      }
-
-      template< internal::result_element... Ts >
-         requires( !self_contained_result_type< std::tuple< Ts... > > )
-      auto tuple() const&& = delete;
 
       template< typename T >
          requires internal::result_container< T, row >

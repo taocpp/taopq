@@ -64,14 +64,14 @@ namespace
       const auto info = c.execute( prepared, oid::int4 ).as< example::type_info >();
       TEST_ASSERT( ( info.id == oid::int4 ) && ( info.array_id == oid::int4_array ) );
       const auto r = c.execute( "SELECT $1, $2", info );
-      TEST_ASSERT( r.pair< oid, oid >() == std::pair{ info.id, info.array_id } );
-      TEST_ASSERT( r.iter< oid, oid >().front() == std::tuple{ info.id, info.array_id } );
+      TEST_ASSERT( r.as< std::pair< oid, oid > >() == std::pair{ info.id, info.array_id } );
+      TEST_ASSERT( r.iter< std::tuple< oid, oid > >().front() == std::tuple{ info.id, info.array_id } );
 
       tao::pq::parameter params;
       params.bind( unnamed, maximum );
       const auto dynamic = c.execute( "SELECT $1, $2", params );
       TEST_ASSERT( ( dynamic.type( 0 ) == oid::oid ) && ( dynamic.type( 1 ) == oid::oid ) );
-      TEST_ASSERT( dynamic.tuple< oid, oid >() == std::tuple{ unnamed, maximum } );
+      TEST_ASSERT( dynamic.as< std::tuple< oid, oid > >() == std::tuple{ unnamed, maximum } );
 
       using ids = std::vector< std::optional< oid > >;
       const ids values{ oid::invalid, std::nullopt, oid::uuid, unnamed, maximum };

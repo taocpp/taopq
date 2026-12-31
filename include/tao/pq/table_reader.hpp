@@ -11,7 +11,6 @@
 #include <memory>
 #include <stdexcept>
 #include <string_view>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -26,7 +25,7 @@
 #include <tao/pq/nonblocking_copy.hpp>
 #include <tao/pq/parameter.hpp>
 #include <tao/pq/result_traits.hpp>
-#include <tao/pq/result_traits_tuple.hpp>
+#include <tao/pq/result_traits_pair.hpp>
 #include <tao/pq/statement_type.hpp>
 #include <tao/pq/table_row.hpp>
 #include <tao/pq/transaction.hpp>
@@ -179,13 +178,6 @@ namespace tao::pq
       {
          check_text_format();
          return internal::typed_rows< T >( *this, "table_reader" );
-      }
-
-      template< internal::result_element T, internal::result_element U, internal::result_element... Ts >
-         requires internal::result_type_for< std::tuple< T, U, Ts... >, table_row >
-      [[nodiscard]] auto iter() &
-      {
-         return iter< std::tuple< T, U, Ts... > >();
       }
 
       template< typename T >

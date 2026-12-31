@@ -411,6 +411,18 @@ Keep a [named result](Result.md#temporary-results-and-borrowing) when borrowing 
 For example, replace `connection->execute( sql ).get( 0, 0 )` with `const auto rows = connection->execute( sql );` followed by `rows.get( 0, 0 )`.
 For a single owned value, use `connection->execute( sql ).as< std::string >()`.
 
+### Reading pairs and tuples
+
+Pass the complete [pair or tuple type](Result.md#pairs-and-tuples) to `as<T>()` on a result, query row or COPY row.
+
+| Before | Now |
+|---|---|
+| `row.pair<T, U>()` | `row.as<std::pair<T, U>>()` |
+| `row.tuple<Ts...>()` | `row.as<std::tuple<Ts...>>()` |
+
+If you use [individual headers](Headers.md#choosing-headers), include `<tao/pq/result_traits_pair.hpp>` or `<tao/pq/result_traits_tuple.hpp>` for the conversion.
+In generic code, check element types before forming a pair or tuple. An invalid element such as `void` can cause a compilation error even inside a `requires` expression.
+
 ### Reading registered aggregates
 
 Query rows no longer convert implicitly to [registered aggregates](Aggregate-Support.md#reading-an-aggregate).
@@ -671,6 +683,9 @@ Copying a list or calling `reset(other)` copies the parameter arrays and can all
 If a PostgreSQL type uses one of these delimiters, use a custom conversion for the entire array or select individual elements.
 
 ### Typed iteration and result traits
+
+For query results and blocking COPY readers, replace `iter<T, U, ...>()` with [`iter<std::tuple<T, U, ...>>()`](Result.md#typed-iteration).
+If you forward a parameter pack, preserve the single-type case. `iter<T>()` yields `T` and `iter<std::tuple<T>>()` yields a one-element tuple.
 
 If you used implicit aggregate conversion from a COPY row, use `reader.row().as< user >()` for the current row or `reader.iter< user >()` for [blocking COPY iteration](Bulk-Transfer.md#typed-copy-iteration).
 

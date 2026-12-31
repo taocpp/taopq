@@ -10,12 +10,12 @@
 #include <functional>
 #include <map>
 #include <optional>
-#include <tuple>
 #include <unordered_set>
 #include <utility>
 #include <vector>
 
 static_assert( requires( tao::pq::table_reader& reader ) {
+   reader.iter< int >();
    { reader.row().optional< int >() } -> std::same_as< std::optional< int > >;
    { reader.row().as< std::vector< int > >() } -> std::same_as< std::vector< int > >;
    { reader.vector< std::pair< int, int > >() } -> std::same_as< std::vector< std::pair< int, int > > >;

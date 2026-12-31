@@ -792,7 +792,6 @@ consteval auto check_rejected_result() -> bool
    static_assert( !requires( const tao::pq::result& r ) { std::move( r ).as< T >(); } );
    static_assert( !requires( const tao::pq::result& r ) { r.optional< T >(); } );
    static_assert( !requires( const tao::pq::result& r ) { r.iter< T >(); } );
-   static_assert( !requires( const tao::pq::result& r ) { r.iter< int, T >(); } );
    static_assert( !requires( const tao::pq::result& r ) { r.vector< T >(); } );
    static_assert( !requires( const tao::pq::result& r ) { std::move( r ).vector< T >(); } );
    static_assert( !requires( const tao::pq::result& r ) { std::move( r ).as_container< std::vector< T > >(); } );
@@ -901,6 +900,7 @@ namespace
    static_assert( check_rejected_result< example::overflowing_binding >() );
 
    static_assert( check_result< std::pair< const int, std::string >, composite, self_contained, 2 >() );
+   static_assert( check_result< std::pair< int, volatile int >, composite, self_contained, 2 >() );
    static_assert( check_result< std::pair< std::string_view, std::pair< int, int > >, composite, borrowed, 3 >() );
 
    // A singleton tuple preserves its element's conversion, even for a one-column row.
@@ -988,11 +988,9 @@ consteval auto check_result_lifetime() -> bool
    static_assert( requires { std::declval< R >().template as< example::user_view >(); } == lvalue );
    static_assert( requires { std::declval< R >().template as< borrowed_single >(); } == lvalue );
    static_assert( requires { std::declval< R >().template optional< std::string_view >(); } == lvalue );
-   static_assert( requires { std::declval< R >().template pair< int, const char* >(); } == lvalue );
-   static_assert( requires { std::declval< R >().template tuple< int, std::optional< std::string_view > >(); } == lvalue );
-   static_assert( requires { std::declval< R >().template pair< const int, std::string_view >(); } == lvalue );
-   static_assert( requires { std::declval< R >().template tuple< const std::string_view >(); } == lvalue );
-   static_assert( requires { std::declval< R >().template iter< const int, std::string >(); } == std::ranges::viewable_range< R > );
+   static_assert( requires { std::declval< R >().template as< std::pair< const int, std::string_view > >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template as< std::tuple< const std::string_view > >(); } == lvalue );
+   static_assert( requires { std::declval< R >().template iter< std::tuple< const int, std::string > >(); } == std::ranges::viewable_range< R > );
    static_assert( requires { std::declval< R >().template as_container< std::vector< std::string_view > >(); } == lvalue );
    static_assert( requires { std::declval< R >().template vector< std::string_view >(); } == lvalue );
    static_assert( requires { std::declval< R >().template as_container< std::list< std::string_view > >(); } == lvalue );
@@ -1011,10 +1009,8 @@ consteval auto check_result_lifetime() -> bool
       std::declval< R >().template as< std::string >();
       std::declval< R >().template as< example::length >();
       std::declval< R >().template optional< int >();
-      std::declval< R >().template pair< int, std::string >();
-      std::declval< R >().template tuple< std::optional< int >, std::string >();
-      std::declval< R >().template pair< const int, std::string >();
-      std::declval< R >().template tuple< const int >();
+      std::declval< R >().template as< std::pair< const int, std::string > >();
+      std::declval< R >().template as< std::tuple< const int > >();
       std::declval< R >().template as_container< std::vector< example::user > >();
       std::declval< R >().template as_container< std::unordered_map< int, std::string > >();
       std::declval< R >().template vector< std::string >();
@@ -1051,8 +1047,7 @@ consteval auto check_reader_lifetime() -> bool
    static_assert( requires { std::declval< R >().begin(); } == ( lvalue && writable ) );
    static_assert( requires { std::declval< R >().cbegin(); } == ( lvalue && writable ) );
    static_assert( requires { std::declval< R >().template iter< int >(); } == ( lvalue && writable ) );
-   static_assert( requires { std::declval< R >().template iter< int, std::string_view >(); } == ( lvalue && writable ) );
-   static_assert( requires { std::declval< R >().template iter< const int, std::string_view >(); } == ( lvalue && writable ) );
+   static_assert( requires { std::declval< R >().template iter< std::tuple< const int, std::string_view > >(); } == ( lvalue && writable ) );
    static_assert( requires { std::declval< R >().columns(); } );
    static_assert( requires { std::declval< R >().has_row(); } );
    static_assert( requires { std::declval< R >().end(); } == writable );
@@ -1085,13 +1080,7 @@ consteval auto check_query_only() -> bool
    static_assert( !requires( const table_field& f ) { f.optional< T >(); } );
    static_assert( !requires( const table_row& r ) { r.optional< T >(); } );
    static_assert( !requires( const table_row& r ) { r.optional< T >( 0 ); } );
-   static_assert( !requires( const table_row& r ) { r.pair< int, T >(); } );
-   static_assert( !requires( const table_row& r ) { r.tuple< T >(); } );
-   static_assert( !requires( const table_row& r ) { r.pair< const int, T >(); } );
-   static_assert( !requires( const table_row& r ) { r.tuple< const T >(); } );
    static_assert( !requires( table_reader& reader ) { reader.iter< T >(); } );
-   static_assert( !requires( table_reader& reader ) { reader.iter< int, T >(); } );
-   static_assert( !requires( table_reader& reader ) { reader.iter< const int, T >(); } );
    static_assert( !can_copy_map< int, T > );
    return true;
 }
@@ -1103,32 +1092,6 @@ static_assert( check_query_only< std::tuple< example::query_only >, 1 >() );
 static_assert( check_query_only< example::record< std::tuple< int, example::query_only > >, 2 >() );
 static_assert( check_query_only< example::query_argument, 2 >() );
 static_assert( check_query_only< example::query_binding, 1 >() );
-
-template< typename R >
-consteval auto check_convenience() -> bool
-{
-   static_assert( requires( const R& r ) {
-      { r.template pair< const int, std::string >() } -> std::same_as< std::pair< const int, std::string > >;
-      { r.template pair< int, volatile int >() } -> std::same_as< std::pair< int, volatile int > >;
-      { r.template tuple< const int >() } -> std::same_as< std::tuple< const int > >;
-      { r.template tuple< int, const std::string >() } -> std::same_as< std::tuple< int, const std::string > >;
-   } );
-   static_assert( !requires( const R& r ) { r.template pair< void, int >(); } );
-   static_assert( !requires( const R& r ) { r.template tuple< int, void >(); } );
-   static_assert( !requires( const R& r ) { r.template pair< const int&, int >(); } );
-   static_assert( !requires( const R& r ) { r.template tuple< int&& >(); } );
-   using value = example::immovable;
-   static_assert( requires( const R& r ) { r.template as< value >(); } );
-   static_assert( !requires( const R& r ) { r.template optional< value >(); } );
-   static_assert( !requires( const R& r ) { r.template pair< value, int >(); } );
-   static_assert( !requires( const R& r ) { r.template tuple< value >(); } );
-   static_assert( !requires( const R& r ) { r.template tuple<>(); } );
-   return true;
-}
-
-static_assert( check_convenience< tao::pq::result >() );
-static_assert( check_convenience< tao::pq::row >() );
-static_assert( check_convenience< tao::pq::table_row >() );
 
 // Row and field helpers use the registered optional conversion. A result
 // must be able to construct the optional from the converted value itself.
@@ -1147,6 +1110,7 @@ consteval auto check_custom_optional() -> bool
    return true;
 }
 
+static_assert( check_custom_optional< example::immovable, false >() );
 static_assert( check_custom_optional< example::nullable_immovable, true >() );
 static_assert( check_custom_optional< example::immovable&, false >() );
 static_assert( check_custom_optional< example::immovable&&, false >() );
@@ -1185,20 +1149,6 @@ static_assert( check_iteration_type< example::immovable& >() );
 static_assert( check_iteration_type< const example::immovable& >() );
 static_assert( check_iteration_type< example::immovable&& >() );
 
-template< typename T >
-consteval auto check_immovable() -> bool
-{
-   using namespace tao::pq;
-   static_assert( !requires( const result& r ) { r.iter< int, T >(); } );
-   static_assert( !requires( table_reader& reader ) { reader.iter< int, T >(); } );
-   static_assert( !requires( const field& f ) { f.optional< T >(); } );
-   static_assert( !requires( const table_field& f ) { f.optional< T >(); } );
-   static_assert( !requires( const row& r ) { r.optional< T >( 0 ); } );
-   static_assert( !requires( const table_row& r ) { r.optional< T >( 0 ); } );
-   return true;
-}
-
-static_assert( check_immovable< example::immovable >() );
 static_assert( !tao::pq::result_type< std::vector< example::immovable > > );
 static_assert( !tao::pq::result_type< std::list< example::immovable > > );
 static_assert( !tao::pq::result_type< std::set< example::immovable > > );

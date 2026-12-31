@@ -319,7 +319,7 @@ namespace
       const auto rows = c.execute( "SELECT * FROM copy_widths ORDER BY id" );
       TEST_ASSERT( rows.size() == 2 );
       for( std::size_t i = 0; i < rows.size(); ++i ) {
-         const auto [ id, value, missing, tail ] = rows[ i ].tuple< std::size_t, std::string, std::optional< int >, int >();
+         const auto [ id, value, missing, tail ] = rows[ i ].as< std::tuple< std::size_t, std::string, std::optional< int >, int > >();
          TEST_ASSERT( ( id == ( i + 1 ) ) && ( value == "a\tb\nc\\" ) && !missing && ( tail == 42 ) );
       }
    }

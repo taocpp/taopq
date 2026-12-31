@@ -128,7 +128,7 @@ namespace
          using nested_type = std::pair< std::tuple< int, int, int >, std::pair< int, int > >;
          const nested_type nested{ { 1, 2, 3 }, { 4, 5 } };
          const auto result = connection->execute( "SELECT $1::int, $2::int, $3::int, $4::int, $5::int, $6::int", nested, 6 );
-         TEST_ASSERT( result.tuple< nested_type, int >() == std::tuple( nested, 6 ) );
+         TEST_ASSERT( result.as< std::tuple< nested_type, int > >() == std::tuple( nested, 6 ) );
       }
 
       connection->execute( "DROP TABLE IF EXISTS tao_traits_test" );
@@ -147,25 +147,25 @@ namespace
 
       for( const auto row : result ) {
          {
-            const auto v = row.tuple< int, int, int, int >();
+            const auto v = row.as< std::tuple< int, int, int, int > >();
             TEST_ASSERT( std::get< 1 >( v ) == ( std::get< 0 >( v ) + 1 ) );
             TEST_ASSERT( std::get< 2 >( v ) == ( std::get< 1 >( v ) + 1 ) );
             TEST_ASSERT( std::get< 3 >( v ) == ( std::get< 2 >( v ) + 1 ) );
          }
          {
-            const auto v = row.tuple< std::tuple< int, int >, std::tuple< int, int > >();
+            const auto v = row.as< std::tuple< std::tuple< int, int >, std::tuple< int, int > > >();
             TEST_ASSERT( std::get< 1 >( std::get< 0 >( v ) ) == ( std::get< 0 >( std::get< 0 >( v ) ) + 1 ) );
             TEST_ASSERT( std::get< 0 >( std::get< 1 >( v ) ) == ( std::get< 1 >( std::get< 0 >( v ) ) + 1 ) );
             TEST_ASSERT( std::get< 1 >( std::get< 1 >( v ) ) == ( std::get< 0 >( std::get< 1 >( v ) ) + 1 ) );
          }
          {
-            const auto v = row.tuple< int, std::tuple< int, int >, int >();
+            const auto v = row.as< std::tuple< int, std::tuple< int, int >, int > >();
             TEST_ASSERT( std::get< 0 >( std::get< 1 >( v ) ) == ( std::get< 0 >( v ) + 1 ) );
             TEST_ASSERT( std::get< 1 >( std::get< 1 >( v ) ) == ( std::get< 0 >( std::get< 1 >( v ) ) + 1 ) );
             TEST_ASSERT( std::get< 2 >( v ) == ( std::get< 1 >( std::get< 1 >( v ) ) + 1 ) );
          }
          {
-            const auto [ a, b, c, d ] = row.tuple< int, int, int, int >();
+            const auto [ a, b, c, d ] = row.as< std::tuple< int, int, int, int > >();
             TEST_ASSERT( b == ( a + 1 ) );
             TEST_ASSERT( c == ( b + 1 ) );
             TEST_ASSERT( d == ( c + 1 ) );

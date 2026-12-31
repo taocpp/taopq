@@ -202,7 +202,7 @@ If a write fails, [check whether the writer remains usable](#recovering-a-writer
 ## Reading Rows
 
 On the same connection, use `tao::pq::table_reader` to read the two rows back.
-[`reader.iter<Ts...>()`](#typed-copy-iteration) converts each row in COPY column order. Let the loop run to the end to [finish the transfer](#finishing-a-transfer).
+[`reader.iter<T>()`](#typed-copy-iteration) converts each row in COPY column order. Let the loop run to the end to [finish the transfer](#finishing-a-transfer).
 
 <!-- source: example/bulk_transfer/main.cpp -->
 ```c++
@@ -212,7 +212,7 @@ tao::pq::table_reader reader(
    "COPY users (name, age) TO STDOUT" );
 
 for( const auto [ name, age ] :
-     reader.iter< std::string, int >() ) {
+     reader.iter< std::tuple< std::string, int > >() ) {
    ++rows_read;
    std::cout << name << ' ' << age << '\n';
 }
@@ -584,26 +584,14 @@ Finish using each view from `reader.iter< std::string_view >()` or `row.as< std:
 
 ### Typed COPY iteration
 
-<details class="custom-block details">
-<summary><code>reader.iter&lt;T&gt;() → input view of T</code></summary>
-
 ```c++
 template< internal::result_type_for< table_row > T >
 [[nodiscard]] auto iter() &;
-template< internal::result_element T,
-          internal::result_element U,
-          internal::result_element... Ts >
-   requires internal::result_type_for< std::tuple< T, U, Ts... >,
-                                       table_row >
-[[nodiscard]] auto iter() &;
 ```
 
-</details>
-
 Use `reader.iter<T>()` on a named, non-const blocking reader to convert each row on demand.
-As with [`result::iter()`](Result.md#typed-iteration), `iter<T, U, ...>()` is shorthand for `iter<std::tuple<T, U, ...>>()`.
-For example, `reader.iter< const int, std::string_view >()` preserves the const integer and borrows the text from the current COPY row.
-The complete type must support [`table_row::as<T>()`](Result-Type-Conversion.md#checking-conversion-support). A single type can consume several columns.
+As with [query results](Result.md#typed-iteration), choose one type for the entire row.
+It must support [`table_row::as<T>()`](Result-Type-Conversion.md#checking-conversion-support).
 
 You need permission to create temporary tables. Run this setup once on the same connection as the following examples.
 
@@ -618,9 +606,7 @@ connection->execute(
    1, "Ada", 2, "Grace" );
 ```
 
-Read the two columns in the order expected by `iter()`.
-
-The `std::string_view` below borrows the current row. Finish using it inside the loop.
+List the columns in tuple order. The `std::string_view` below borrows the current row. Finish using it inside the loop.
 
 ```c++
 tao::pq::table_reader reader(
@@ -628,7 +614,7 @@ tao::pq::table_reader reader(
    "COPY people (id, name) TO STDOUT" );
 
 for( const auto [ id, name ] :
-     reader.iter< int, std::string_view >() ) {
+     reader.iter< std::tuple< int, std::string_view > >() ) {
    std::cout << id << ' ' << name << '\n';
 }
 ```
@@ -1193,7 +1179,8 @@ For the [two-column reader](#reading-rows), you can replace the typed loop with 
 
 ```c++
 while( reader.get_row() ) {
-   const auto [ name, age ] = reader.row().pair< std::string, int >();
+   const auto [ name, age ] =
+      reader.row().as< std::pair< std::string, int > >();
    ++rows_read;
    std::cout << name << ' ' << age << '\n';
 }
@@ -1267,30 +1254,6 @@ template< internal::optional_result_for< table_row > T >
 
 </details>
 
-<details class="custom-block details">
-<summary><code>row.pair&lt;T, U&gt;() → std::pair&lt;T, U&gt;</code></summary>
-
-```c++
-template< internal::result_element T, internal::result_element U >
-   requires internal::result_type_for< std::pair< T, U >,
-                                       table_row >
-[[nodiscard]] auto pair() const;
-```
-
-</details>
-
-<details class="custom-block details">
-<summary><code>row.tuple&lt;Ts...&gt;() → std::tuple&lt;Ts...&gt;</code></summary>
-
-```c++
-template< internal::result_element... Ts >
-   requires internal::result_type_for< std::tuple< Ts... >,
-                                       table_row >
-[[nodiscard]] auto tuple() const;
-```
-
-</details>
-
 Choose a [conversion that supports `table_row`](Result-Type-Conversion.md#checking-conversion-support). A query-only conversion does not suffice.
 
 | Call | Columns converted | Result |
@@ -1299,10 +1262,8 @@ Choose a [conversion that supports `table_row`](Result-Type-Conversion.md#checki
 | `optional<T>(j)` | Starting at index `j` | `std::optional<T>` |
 | `as<T>()` | Entire row or slice | `T` |
 | `optional<T>()` | Entire row or slice | `std::optional<T>` |
-| `pair<T, U>()` | Entire row or slice | `std::pair<T, U>` |
-| `tuple<Ts...>()` | Entire row or slice | `std::tuple<Ts...>` |
 
-Use `as<T>()` for a [registered aggregate](Aggregate-Support.md#reading-an-aggregate) when all members support COPY input.
+Use `as<T>()` with a [pair or tuple](Result.md#pairs-and-tuples) or a [registered aggregate](Aggregate-Support.md#reading-an-aggregate) when all members support COPY input.
 See [SQL NULL and field text](#sql-null-and-field-text) for optional conversions.
 
 ### SQL NULL and field text

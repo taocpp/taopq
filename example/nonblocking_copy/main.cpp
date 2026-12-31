@@ -11,6 +11,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include <libpq-fe.h>
 
@@ -51,6 +52,7 @@ namespace
       complete( reader, deadline );
 
       // Keep reading through the final server response, even after the last row.
+      using sample = std::pair< std::size_t, std::string >;
       std::size_t count = 0;
       while( true ) {
          check_deadline( deadline );
@@ -63,7 +65,7 @@ namespace
             return count;
          }
 
-         const auto [ id, label ] = reader.row().pair< std::size_t, std::string >();
+         const auto [ id, label ] = reader.row().as< sample >();
          ++count;
          if( ( id != count ) || ( label != ( "sample " + std::to_string( id ) ) ) ) {
             throw std::runtime_error( "unexpected sample" );

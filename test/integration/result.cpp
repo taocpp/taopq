@@ -518,7 +518,7 @@ namespace
       const auto field = row.at( 0 );
       const auto text = field.view();
       const auto it = source.begin();
-      const auto typed = source.iter< std::string_view, int >();
+      const auto typed = source.iter< std::tuple< std::string_view, int > >();
       const auto check_source = [ & ] {
          TEST_ASSERT( source.underlying_raw_ptr() == native );
          TEST_ASSERT( ( source.size() == 2 ) && ( source.columns() == 2 ) );
@@ -641,13 +641,13 @@ namespace
       TEST_ASSERT( !connection->execute( "SELECT 64 WHERE FALSE" ).optional< int >() );
       TEST_ASSERT( !connection->execute( "SELECT NULL" ).as< std::optional< int > >() );
 
-      TEST_ASSERT( connection->execute( "SELECT 42" ).tuple< int >() == std::tuple< int >( 42 ) );
-      TEST_ASSERT( connection->execute( "SELECT 42" ).tuple< std::optional< int > >() == std::tuple< std::optional< int > >( 42 ) );
-      TEST_ASSERT( connection->execute( "SELECT NULL" ).tuple< std::optional< int > >() == std::tuple< std::optional< int > >( std::nullopt ) );
-      TEST_THROWS( connection->execute( "SELECT NULL" ).tuple< int >() );
+      TEST_ASSERT( connection->execute( "SELECT 42" ).as< std::tuple< int > >() == std::tuple< int >( 42 ) );
+      TEST_ASSERT( connection->execute( "SELECT 42" ).as< std::tuple< std::optional< int > > >() == std::tuple< std::optional< int > >( 42 ) );
+      TEST_ASSERT( connection->execute( "SELECT NULL" ).as< std::tuple< std::optional< int > > >() == std::tuple< std::optional< int > >( std::nullopt ) );
+      TEST_THROWS( connection->execute( "SELECT NULL" ).as< std::tuple< int > >() );
 
-      TEST_ASSERT( connection->execute( "SELECT 1, 2" ).pair< int, int >() == std::pair< int, int >( 1, 2 ) );
-      TEST_ASSERT( connection->execute( "SELECT 1, 2, 3, 4" ).tuple< int, int, int, int >() == std::tuple< int, int, int, int >( 1, 2, 3, 4 ) );
+      TEST_ASSERT( connection->execute( "SELECT 1, 2" ).as< std::pair< int, int > >() == std::pair< int, int >( 1, 2 ) );
+      TEST_ASSERT( connection->execute( "SELECT 1, 2, 3, 4" ).as< std::tuple< int, int, int, int > >() == std::tuple< int, int, int, int >( 1, 2, 3, 4 ) );
 
       TEST_THROWS( connection->execute( "SELECT 42" ).as< bool >() );
 
@@ -684,7 +684,7 @@ namespace
       check_exception< tao::pq::result_error >( [ & ] { return empty.as< int >(); } );
       check_exception< tao::pq::result_error >( [ & ] { return multiple.as< int >(); } );
       check_exception< tao::pq::result_error >( [ & ] { return multiple.optional< int >(); } );
-      check_exception< tao::pq::result_error >( [ & ] { return connection->execute( "SELECT 42" ).pair< int, int >(); } );
+      check_exception< tao::pq::result_error >( [ & ] { return connection->execute( "SELECT 42" ).as< std::pair< int, int > >(); } );
       check_exception< tao::pq::result_error >( [ & ] { return connection->execute( "SELECT 1, 2" ).as< int >(); } );
 
       check_exception< tao::pq::conversion_error >( [ & ] { return connection->execute( "SELECT NULL" ).optional< int >(); } );

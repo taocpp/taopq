@@ -10,8 +10,6 @@
 #include <ranges>
 #include <string>
 #include <string_view>
-#include <tuple>
-#include <utility>
 
 #include <tao/pq/internal/check_columns.hpp>
 #include <tao/pq/internal/view_iterator.hpp>
@@ -19,8 +17,6 @@
 #include <tao/pq/oid.hpp>
 #include <tao/pq/result_traits.hpp>
 #include <tao/pq/result_traits_optional.hpp>
-#include <tao/pq/result_traits_pair.hpp>
-#include <tao/pq/result_traits_tuple.hpp>
 #include <tao/pq/text_type.hpp>
 
 namespace tao::pq
@@ -164,20 +160,6 @@ namespace tao::pq
       [[nodiscard]] auto optional() const
       {
          return as< std::optional< T > >();
-      }
-
-      template< internal::result_element T, internal::result_element U >
-         requires result_type< std::pair< T, U > >
-      [[nodiscard]] auto pair() const
-      {
-         return as< std::pair< T, U > >();
-      }
-
-      template< internal::result_element... Ts >
-         requires result_type< std::tuple< Ts... > >
-      [[nodiscard]] auto tuple() const
-      {
-         return as< std::tuple< Ts... > >();
       }
 
       [[nodiscard]] auto at( const std::size_t column ) const -> field;

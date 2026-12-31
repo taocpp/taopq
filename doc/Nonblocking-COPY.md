@@ -160,7 +160,7 @@ while( true ) {
    }
 
    const auto [ name, age ] =
-      reader.row().pair< std::string, int >();
+      reader.row().as< std::pair< std::string, int > >();
    process( name, age );
 }
 ```

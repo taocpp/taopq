@@ -307,7 +307,7 @@ namespace
       tao::pq::table_writer writer( conn.direct(), "COPY binary_copy FROM STDIN" );
       writer.insert( view, items );
       TEST_ASSERT( writer.commit() == 1 );
-      const auto row = conn.execute( "SELECT value, items FROM binary_copy" ).tuple< tao::pq::binary, std::vector< tao::pq::binary > >();
+      const auto row = conn.execute( "SELECT value, items FROM binary_copy" ).as< std::tuple< tao::pq::binary, std::vector< tao::pq::binary > > >();
       TEST_ASSERT( std::get< 0 >( row ) == bytes );
       TEST_ASSERT( std::get< 1 >( row ) == items );
    }

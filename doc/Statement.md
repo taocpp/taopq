@@ -473,7 +473,8 @@ tao::pq::table_reader reader(
    "TO STDOUT" );
 
 tao::pq::parameter params;
-params.bind_range( reader.iter< int, std::string_view >() );
+params.bind_range(
+   reader.iter< std::tuple< int, std::string_view > >() );
 
 const auto rows = connection->execute(
    "VALUES ($1, $2), ($3, $4)", params );

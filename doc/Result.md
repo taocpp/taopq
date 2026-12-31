@@ -26,9 +26,8 @@ Choose by the number of rows you expect. Use [`result_traits`](Result-Type-Conve
 | Method | Expected rows | Result |
 |---|---|---|
 | [`as<T>()`](#expected-rows-and-columns) | One | `T` |
-| [`pair<T, U>()`, `tuple<Ts...>()`](#pairs-and-tuples) | One | `std::pair` or `std::tuple` |
 | [`optional<T>()`](#expected-rows-and-columns) | Zero or one | `std::optional<T>` |
-| [`iter<Ts...>()`](#typed-iteration) | Any | Lazy view that borrows or owns the result |
+| [`iter<T>()`](#typed-iteration) | Any | Lazy view that borrows or owns the result |
 | [`vector<T>()`, `map<K, V>()`, `as_container<C>()`](#container-conversions) | Any | New container, possibly holding borrows |
 
 ### Inspecting a result
@@ -134,43 +133,15 @@ A failure does not undo [database writes](Result-Type-Conversion.md#after-a-conv
 
 <a id="pair-and-tuple-declarations"></a>
 
-<details class="custom-block details">
-<summary><code>result.pair&lt;T, U&gt;() → std::pair&lt;T, U&gt;</code></summary>
+Use `as<T>()` with a [`std::pair`](Result-Type-Conversion.md#stdpair-t-u-) or [`std::tuple`](Result-Type-Conversion.md#stdtuple-ts-) to read several columns from one row.
+The same type works with [`iter<T>()`](#typed-iteration) for multiple rows.
 
 ```c++
-template< internal::result_element T, internal::result_element U >
-   requires result_type< std::pair< T, U > >
-[[nodiscard]] auto pair() const&;
-
-template< internal::result_element T, internal::result_element U >
-   requires( !self_contained_result_type< std::pair< T, U > > )
-auto pair() const&& = delete;
+using person = std::pair< int, std::string >;
+const auto [ id, name ] = connection->execute(
+   "SELECT id, name FROM users WHERE id = $1", 42 )
+   .as< person >();
 ```
-
-</details>
-
-<details class="custom-block details">
-<summary><code>result.tuple&lt;Ts...&gt;() → std::tuple&lt;Ts...&gt;</code></summary>
-
-```c++
-template< internal::result_element... Ts >
-   requires result_type< std::tuple< Ts... > >
-[[nodiscard]] auto tuple() const&;
-
-template< internal::result_element... Ts >
-   requires( !self_contained_result_type< std::tuple< Ts... > > )
-auto tuple() const&& = delete;
-```
-
-</details>
-
-`pair<T, U>()` and `tuple<Ts...>()` call [`as<T>()`](#expected-rows-and-columns) with the corresponding `std::pair` or `std::tuple` type.
-They require one row and return the converted pair or tuple by value.
-
-Each element must be a non-reference type that satisfies `result_type` after removing top-level `const` and `volatile`.
-The complete pair or tuple must also satisfy `result_type`. The [element types](Result-Type-Conversion.md#stdpair-t-u-) retain their qualifiers.
-On a temporary or other rvalue result, the complete type must be self-contained.
-The [exceptions and lifetime rules for `as<T>()`](#as-and-optional) apply.
 
 <a id="column-counts-across-conversions"></a>
 
@@ -744,34 +715,8 @@ The registered optional conversion determines how many columns to read. The buil
 
 ### Composite values
 
-<details class="custom-block details">
-<summary><code>row.pair&lt;T, U&gt;() → std::pair&lt;T, U&gt;</code></summary>
-
-```c++
-template< internal::result_element T, internal::result_element U >
-   requires result_type< std::pair< T, U > >
-[[nodiscard]] auto pair() const;
-```
-
-</details>
-
-<details class="custom-block details">
-<summary><code>row.tuple&lt;Ts...&gt;() → std::tuple&lt;Ts...&gt;</code></summary>
-
-```c++
-template< internal::result_element... Ts >
-   requires result_type< std::tuple< Ts... > >
-[[nodiscard]] auto tuple() const;
-```
-
-</details>
-
-`pair<T, U>()` and `tuple<Ts...>()` return the corresponding `std::pair` or `std::tuple` by value.
-The [element and wrapper constraints](#pairs-and-tuples) also apply here. The built-in tuple conversion requires at least one element.
-A value that cannot be copied or moved can still work with `as<T>()` even when it cannot be stored in a wrapper.
-
-Both helpers use `as<T>()` for the target type, including its width check, exceptions and borrowing rules.
-For a [registered aggregate](Aggregate-Support.md#reading-an-aggregate), use `row.as<T>()` directly.
+Use `row.as<T>()` with a [pair or tuple](#pairs-and-tuples) or a [registered aggregate](Aggregate-Support.md#reading-an-aggregate).
+For a subset of columns, `row.get<T>(column)` starts at the given column and reads as many columns as `T` consumes.
 
 ## Container conversions
 
@@ -941,9 +886,9 @@ Choose a range according to what you want to traverse and how long you need the 
 |---|---|---|
 | `result` | Rows in any order | Keep the result alive and unchanged. |
 | `row` or a slice | Fields in any order | Keep the result alive and unchanged. Field iterators can outlive the row or slice. |
-| [`result::iter<T...>()`](#typed-iteration) | Any order, lazy conversion | Iterators need the typed view. If the view borrows a result, keep that result alive and unchanged too. |
+| [`result::iter<T>()`](#typed-iteration) | Any order, lazy conversion | Iterators need the typed view. If the view borrows a result, keep that result alive and unchanged too. |
 | [`table_reader`](Bulk-Transfer.md#range-adaptors-and-copy-consumption) | Single pass over COPY rows | Keep the reader alive. Starting or advancing iteration can block and invalidates the previous row. |
-| [`table_reader::iter<T...>()`](Bulk-Transfer.md#typed-copy-iteration) | Single pass, lazy conversion | Keep the reader and typed view alive for iterators. Finish using [borrowed values](Bulk-Transfer.md#keeping-data-across-reads) before the next read. |
+| [`table_reader::iter<T>()`](Bulk-Transfer.md#typed-copy-iteration) | Single pass, lazy conversion | Keep the reader and typed view alive for iterators. Finish using [borrowed values](Bulk-Transfer.md#keeping-data-across-reads) before the next read. |
 | [`table_row`](Bulk-Transfer.md#what-invalidates-borrowed-data) or a slice | Current COPY fields in any order | Finish using fields, iterators and borrowed values before the next read, cancellation or reader destruction. |
 
 Adapting a result with `std::views::take` or `std::views::drop` only selects among rows already received.
@@ -1075,7 +1020,7 @@ The `row` accessors also accept temporary rows and slices.
 
 ### Typed iteration
 
-Use `iter<T>()` to convert each row to `T` on demand. With two or more types, `iter<T, U, ...>()` is shorthand for `iter<std::tuple<T, U, ...>>()`.
+Use `iter<T>()` to convert each row to `T` on demand.
 To receive rows before the whole query result arrives, [choose an incremental retrieval method](Performance.md#retrieval).
 
 <details class="custom-block details">
@@ -1088,28 +1033,14 @@ template< result_type T >
 template< result_type T >
 [[nodiscard]] auto iter() &&;
 
-template<
-   internal::result_element T,
-   internal::result_element U,
-   internal::result_element... Ts >
-   requires result_type< std::tuple< T, U, Ts... > >
-[[nodiscard]] auto iter() const&;
-
-template<
-   internal::result_element T,
-   internal::result_element U,
-   internal::result_element... Ts >
-   requires result_type< std::tuple< T, U, Ts... > >
-[[nodiscard]] auto iter() &&;
-
-template< typename T, typename... Ts >
+template< result_type T >
 auto iter() const&& = delete;
 ```
 
 </details>
 
-All overloads return a sized, common, random-access `std::ranges::transform_view` that supports const iteration.
-For one type, `T` must satisfy `result_type`. The multi-type overloads have the same [element and tuple requirements](#pairs-and-tuples) as `tuple<Ts...>()`.
+`T` must satisfy [`result_type`](Result-Type-Conversion.md#checking-conversion-support).
+The returned `std::ranges::transform_view` is a sized, common, random-access range that supports const iteration.
 
 **Ownership.** The result expression determines what the view keeps alive.
 
@@ -1131,14 +1062,15 @@ For example, saving just the string view from `connection->execute( sql ).iter< 
 
 #### Converting rows on demand
 
-For example, `rows.iter< const int, std::string >()` yields `std::tuple< const int, std::string >` values.
-Use `iter<int>()` for integers or `iter<std::tuple<const int>>()` for one-element tuples with a const member.
-For a blocking COPY stream, [`table_reader::iter()`](Bulk-Transfer.md#typed-copy-iteration) uses the same syntax. Starting or advancing that view reads from the stream and can block.
+Choose one type for the entire row. For example, this tuple owns the ID and optional age and borrows the name from the result held by `users`.
 
 ```c++
+using user_view =
+   std::tuple< int, std::string_view, std::optional< int > >;
+
 const auto users = connection->execute(
    "SELECT id, name, age FROM users ORDER BY id" )
-   .iter< int, std::string_view, std::optional< int > >();
+   .iter< user_view >();
 
 for( const auto [ id, name, age ] : users ) {
    // Use id, name and age here.
@@ -1147,7 +1079,8 @@ for( const auto [ id, name, age ] : users ) {
 
 Dereferencing and indexing return exactly what [`row::as<T>()`](#row-data-conversion) returns, including references and top-level `const` or `volatile` on class values.
 You can use a scalar, a pair, a tuple, an enabled aggregate or a type with custom [result traits](Result-Type-Conversion.md).
-Each type can consume multiple columns. For example, if `user` consumes the first two columns, `rows.iter< user, std::optional< int > >()` produces a tuple containing a user and their optional age.
+Each tuple element can consume multiple columns. If `user` reads the first two columns, `std::tuple< user, std::optional< int > >` reads the same three columns.
+For a blocking COPY stream, [`table_reader::iter<T>()`](Bulk-Transfer.md#typed-copy-iteration) uses the same syntax. Starting or advancing that view reads from the stream and can block.
 
 #### Limiting results in SQL
 

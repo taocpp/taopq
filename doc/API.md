@@ -154,7 +154,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Count changes | [`has_rows_affected`, `rows_affected`](Result.md#non-query-results) |
 | Check row and column counts | [`expect_rows`, `expect_columns`, `expect_rows_affected`](Result.md#explicit-result-assertions) |
 | Inspect rows | [`size`, `empty`, `columns`](Result.md#basics) · [`name`, `index`](Result.md#column-names) · [`get`, `is_null`](Result.md#null-and-text-access) |
-| Convert a result | [`as`, `optional`](Result.md#expected-rows-and-columns) · [`pair`, `tuple`](Result.md#converting-a-result-to-a-pair-or-tuple) · [`iter`](Result.md#typed-iteration) |
+| Convert a result | [`as`, `optional`](Result.md#expected-rows-and-columns) · [`iter`](Result.md#typed-iteration) |
 | Collect rows | [`as_container`](Result.md#collecting-into-a-container) · [`vector`, `map`](Result.md#vector-and-map-shortcuts) |
 | Stream rows or chunks | [Choose a streaming mode after `send()`](Transaction.md#streaming-query-results) |
 | Iterate | [`begin`, `end`, `cbegin`, `cend`, `rbegin`, `rend`, `crbegin`, `crend`](Result.md#row-and-field-iterators) |
@@ -172,7 +172,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Inspect a field | [`field`, `name`, `index`, `size`](Result.md#fields) |
 | Read a field | [`view`, `get`](Result.md#fields) |
 | Convert a field | [`as`, `optional`](Result.md#field-data-conversion) |
-| Convert a row | [`as`, `get`](Result.md#row-data-conversion) · [`optional`](Result.md#optional-values-in-a-row) · [`pair`, `tuple`](Result.md#composite-values) · [Aggregates](Aggregate-Support.md#reading-an-aggregate) |
+| Convert a row | [`as`, `get`](Result.md#row-data-conversion) · [`optional`](Result.md#optional-values-in-a-row) · [Composite values](Result.md#composite-values) |
 | Check for SQL NULL | [`is_null` and comparisons with `null`](Result.md#fields) |
 
 <a id="custom-conversions"></a>
@@ -253,7 +253,7 @@ Jump to a synopsis for [connections](Connection.md#synopsis), [pools](Connection
 | Collect remaining rows | [`as_container`, `vector`, `map`](Bulk-Transfer.md#collecting-rows) |
 | Decode a line | [`get_raw_data`, `parse_row`, `has_row`](Bulk-Transfer.md#accessing-copy-fields-directly) |
 | Select fields | [`table_row::fields`](Bulk-Transfer.md#accessing-copy-fields-directly) · [`table_row`, `table_field`, slicing and bounds](Bulk-Transfer.md#row-access-and-bounds) · [nullable field access](Bulk-Transfer.md#sql-null-and-field-text) |
-| Convert rows | [`as`, `get`, `optional`, `pair`, `tuple`](Bulk-Transfer.md#converting-rows-and-slices) |
+| Convert rows | [`as`, `get`, `optional`](Bulk-Transfer.md#converting-rows-and-slices) |
 
 ### Nonblocking COPY
 

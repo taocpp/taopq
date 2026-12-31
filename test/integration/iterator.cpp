@@ -154,95 +154,74 @@ namespace
    static_assert( sizeof( pq::table_row::const_iterator ) <= sizeof( pq::table_field ) );
    static_assert( sizeof( pq::table_reader::const_iterator ) == sizeof( void* ) );
 
-   template< typename R, typename... Ts >
-   concept can_iterate = requires( R&& r ) { std::forward< R >( r ).template iter< Ts... >(); };
-
-   template< typename R >
-   consteval auto check_iteration_elements() -> bool
-   {
-      using view = decltype( std::declval< R >().template iter< const int, std::string_view >() );
-      static_assert( std::same_as< std::ranges::range_reference_t< view >, std::tuple< const int, std::string_view > > );
-      static_assert( can_iterate< R, int, const int, const std::string > );
-      static_assert( can_iterate< R, std::tuple< const int > > );
-      static_assert( !can_iterate< R, const int > );
-      static_assert( !can_iterate< R, int, void > );
-      static_assert( !can_iterate< R, const int&, int > );
-      return true;
-   }
-
-   static_assert( check_iteration_elements< const pq::result& >() );
-   static_assert( check_iteration_elements< pq::result >() );
-   static_assert( check_iteration_elements< pq::table_reader& >() );
+   template< typename R, typename T >
+   concept can_iterate = requires( R&& r ) { std::forward< R >( r ).template iter< T >(); };
 
    static_assert( can_iterate< pq::result&, int > );
-   static_assert( can_iterate< const pq::result&, int, std::string_view > );
-   static_assert( !can_iterate< pq::result& > );
-   static_assert( !can_iterate< pq::result&, example::unsupported > );
-   static_assert( !can_iterate< pq::result&, int, example::unsupported > );
    static_assert( can_iterate< pq::result, int > );
    static_assert( !can_iterate< const pq::result, std::string_view > );
-   static_assert( can_iterate< pq::result, int, std::string > );
-   static_assert( !can_iterate< const pq::result, int, std::string_view > );
+   static_assert( !can_iterate< pq::result&, example::unsupported > );
+   static_assert( !can_iterate< pq::result&, const int > );
+
+   using user_view = std::tuple< const int, std::string_view >;
 
    template< typename R >
    consteval auto check_typed_view() -> bool
    {
-      using view = decltype( std::declval< R >().template iter< int, std::string_view >() );
+      using view = decltype( std::declval< R >().template iter< user_view >() );
       static_assert( std::ranges::view< view > );
       static_assert( std::copyable< view > == std::is_lvalue_reference_v< R > );
       static_assert( std::ranges::random_access_range< const view > );
       static_assert( std::ranges::sized_range< const view > );
       static_assert( std::ranges::common_range< const view > );
       static_assert( !std::ranges::borrowed_range< view > );
-      static_assert( std::same_as< std::ranges::range_reference_t< const view >, std::tuple< int, std::string_view > > );
+      static_assert( std::same_as< std::ranges::range_reference_t< const view >, user_view > );
       return true;
    }
 
    static_assert( check_typed_view< const pq::result& >() );
    static_assert( check_typed_view< pq::result >() );
 
-   static_assert( !can_iterate< pq::table_reader& > );
    static_assert( !can_iterate< pq::table_reader&, example::unsupported > );
-   static_assert( !can_iterate< pq::table_reader&, int, example::unsupported > );
+   static_assert( !can_iterate< pq::table_reader&, const int > );
    static_assert( !can_iterate< pq::nonblocking_table_reader&, int > );
 
-   using copy_view = decltype( std::declval< pq::table_reader& >().iter< int, std::string_view >() );
+   using copy_view = decltype( std::declval< pq::table_reader& >().iter< user_view >() );
    static_assert( std::ranges::view< copy_view > );
    static_assert( std::ranges::input_range< const copy_view > );
    static_assert( !std::ranges::forward_range< copy_view > );
    static_assert( !std::ranges::sized_range< copy_view > );
    static_assert( !std::ranges::borrowed_range< copy_view > );
-   static_assert( std::same_as< std::ranges::range_reference_t< const copy_view >, std::tuple< int, std::string_view > > );
+   static_assert( std::same_as< std::ranges::range_reference_t< const copy_view >, user_view > );
 
    void check_const_elements( const auto& source )
    {
       using pair = std::pair< const int, std::string >;
       using tuple = std::tuple< int, const std::string >;
-      TEST_ASSERT( source.template pair< const int, std::string >() == pair( 1, "Ada" ) );
-      TEST_ASSERT( source.template tuple< int, const std::string >() == tuple( 1, "Ada" ) );
+      TEST_ASSERT( source.template as< pair >() == pair( 1, "Ada" ) );
+      TEST_ASSERT( source.template as< tuple >() == tuple( 1, "Ada" ) );
    }
 
    void check_typed_views( pq::connection& c )
    {
       const auto empty = c.execute( "SELECT 1, 2 WHERE FALSE" );
-      TEST_ASSERT( empty.iter< int, int >().empty() );
+      TEST_ASSERT( empty.iter< std::tuple< int, int > >().empty() );
       expect< pq::result_error >( [ & ] { return empty.iter< int >(); } );
-      expect< pq::result_error >( [ & ] { return empty.iter< int, int, int >(); } );
+      expect< pq::result_error >( [ & ] { return empty.iter< std::tuple< int, int, int > >(); } );
 
       const auto first = c.execute( "SELECT 1, 'Ada'" );
       check_const_elements( first );
       check_const_elements( first[ 0 ] );
-      TEST_ASSERT( first.iter< const int, std::string_view >().front() == first.as< std::tuple< const int, std::string_view > >() );
+      TEST_ASSERT( first.iter< user_view >().front() == first.as< user_view >() );
 
       const auto rows = c.execute( "VALUES (1, 'Ada'), (2, 'Grace') ORDER BY 1" );
       const auto users = rows.iter< example::user >();
       TEST_ASSERT( ( users.size() == 2 ) && ( users.front().id == 1 ) && ( users.back().name == "Grace" ) );
       const auto pairs = rows.iter< std::pair< int, std::string > >();
       TEST_ASSERT( ( pairs[ 1 ].first == 2 ) && ( pairs[ 1 ].second == "Grace" ) );
-      const auto tuples = rows.iter< std::tuple< int, std::string_view > >();
-      TEST_ASSERT( std::ranges::equal( tuples, rows.iter< int, std::string_view >() ) );
+      const auto tuples = rows.iter< user_view >();
       std::size_t index = 0;
-      for( const auto [ id, name ] : rows.iter< int, std::string_view >() ) {
+      for( const auto [ id, name ] : tuples ) {
          TEST_ASSERT( id == rows[ index ].get< int >( 0 ) );
          TEST_ASSERT( name.data() == rows.get( index, 1 ) );
          ++index;
@@ -250,11 +229,11 @@ namespace
       TEST_ASSERT( index == 2 );
 
       const auto nullable = c.execute( "SELECT 1, 'Ada', NULL::integer" );
-      const auto [ id, name, age ] = nullable.iter< int, std::string, std::optional< int > >().front();
+      const auto [ id, name, age ] = nullable.iter< std::tuple< int, std::string, std::optional< int > > >().front();
       TEST_ASSERT( ( id == 1 ) && ( name == "Ada" ) && !age );
-      const auto [ user, years ] = nullable.iter< example::user, std::optional< int > >().front();
+      const auto [ user, years ] = nullable.iter< std::tuple< example::user, std::optional< int > > >().front();
       TEST_ASSERT( ( user.name == "Ada" ) && !years );
-      expect< pq::result_error >( [ & ] { return nullable.iter< int, int >(); } );
+      expect< pq::result_error >( [ & ] { return nullable.iter< std::tuple< int, int > >(); } );
 
       const auto numbers = c.execute( "SELECT generate_series(1,5)" );
       const auto values = numbers.iter< int >();
@@ -266,9 +245,9 @@ namespace
 
    void check_owning_views( pq::connection& c )
    {
-      expect< pq::result_error >( [ & ] { return c.execute( "SELECT 1 WHERE FALSE" ).iter< int, int >(); } );
+      expect< pq::result_error >( [ & ] { return c.execute( "SELECT 1 WHERE FALSE" ).iter< std::tuple< int, int > >(); } );
 
-      const auto users = c.execute( "VALUES (1, 'Ada'), (2, 'Grace') ORDER BY 1" ).iter< int, std::string_view >();
+      const auto users = c.execute( "VALUES (1, 'Ada'), (2, 'Grace') ORDER BY 1" ).iter< user_view >();
       const auto [ id, name ] = users.back();
       TEST_ASSERT( ( id == 2 ) && ( name == "Grace" ) );
       TEST_ASSERT( std::get< 1 >( users.front() ) == "Ada" );
@@ -304,7 +283,7 @@ namespace
       static_assert( !std::copy_constructible< counted > );
       const auto rows = c.execute( "VALUES (1, '1'), (2, '2'), (3, 'reject'), (4, '4') ORDER BY 1" );
       counted::conversions = 0;
-      const auto values = rows.iter< int, counted >();
+      const auto values = rows.iter< std::tuple< int, counted > >();
       auto it = values.begin();
       ++it;
       TEST_ASSERT( ( values.size() == 4 ) && ( counted::conversions == 0 ) );
@@ -338,7 +317,7 @@ namespace
       constexpr auto users = "COPY (VALUES (1, 'Ada'), (2, 'Grace') ORDER BY 1) TO STDOUT";
       {
          pq::table_reader reader( c.direct(), users );
-         const auto rows = reader.iter< const int, std::string_view >();
+         const auto rows = reader.iter< user_view >();
          TEST_ASSERT( !reader.has_row() );
          const auto [ id, name ] = *rows.begin();
          TEST_ASSERT( ( id == 1 ) && ( name == "Ada" ) && ( name.data() == reader.row().get( 1 ) ) );
@@ -379,7 +358,7 @@ namespace
       {
          pq::table_reader reader( c.direct(), users );
          pq::parameter params;
-         params.bind_range( reader.iter< int, std::string_view >() );
+         params.bind_range( reader.iter< user_view >() );
          TEST_ASSERT( c.execute( "SELECT $1::int = 1 AND $2::text = 'Ada' AND $3::int = 2 AND $4::text = 'Grace'", params ).as< bool >() );
       }
       {

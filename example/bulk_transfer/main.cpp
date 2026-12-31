@@ -39,7 +39,7 @@ auto main() -> int
          "COPY users (name, age) TO STDOUT" );
 
       for( const auto [ name, age ] :
-           reader.iter< std::string, int >() ) {
+           reader.iter< std::tuple< std::string, int > >() ) {
          ++rows_read;
          std::cout << name << ' ' << age << '\n';
       }

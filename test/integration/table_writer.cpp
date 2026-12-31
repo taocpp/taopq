@@ -554,7 +554,7 @@ namespace
       TEST_ASSERT_MESSAGE( "validate actual result size", connection->execute( "SELECT COUNT(*) FROM tao_table_writer_test" ).as< std::size_t >() == 100001 );
 
       {
-         const auto [ a, b, c ] = connection->execute( "SELECT a, b, c FROM tao_table_writer_test WHERE b IS NULL" ).tuple< unsigned, std::optional< double >, std::optional< std::string > >();
+         const auto [ a, b, c ] = connection->execute( "SELECT a, b, c FROM tao_table_writer_test WHERE b IS NULL" ).as< std::tuple< unsigned, std::optional< double >, std::optional< std::string > > >();
 
          TEST_ASSERT_MESSAGE( "checking 'a' value", a == 123456 );
          TEST_ASSERT_MESSAGE( "checking 'b' value", !b );

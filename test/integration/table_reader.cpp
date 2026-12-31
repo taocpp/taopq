@@ -141,7 +141,7 @@ namespace
       TEST_ASSERT( it->get< int >( 0 ) == 3 );
       ++it;
       expect_exception< std::runtime_error >( [ & ] { std::ignore = it->as< converted_pair >(); } );
-      TEST_ASSERT( it->pair< int, int >() == std::pair( 4, 5 ) );
+      TEST_ASSERT( it->as< std::pair< int, int > >() == std::pair( 4, 5 ) );
       ++it;
       TEST_ASSERT( it == reader.end() );
 
@@ -510,7 +510,7 @@ namespace
       TEST_ASSERT( null != row[ 1 ] );
       TEST_ASSERT( row[ 2 ] == null );
       TEST_ASSERT( null == row[ 2 ] );
-      const auto values = row.tuple< std::string, std::string, std::optional< std::string > >();
+      const auto values = row.as< std::tuple< std::string, std::string, std::optional< std::string > > >();
       TEST_ASSERT( !reader.get_row() );
       tr->rollback();
       TEST_ASSERT( std::get< 0 >( values ) == text );
@@ -527,7 +527,7 @@ namespace
       expect_exception< tao::pq::result_error >( [ & ] { std::ignore = empty.iter< int >(); } );
       TEST_ASSERT( empty.map< int, int >().empty() );
       expect_exception< tao::pq::result_error >( [ & ] { std::ignore = empty.iter< int >(); } );
-      const auto values = empty.iter< int, int >();
+      const auto values = empty.iter< std::tuple< int, int > >();
       TEST_ASSERT( values.begin() == values.end() );
       expect_exception< tao::pq::result_error >( [ & ] { std::ignore = empty.vector< int >(); } );
 
@@ -537,7 +537,7 @@ namespace
       TEST_ASSERT( reader.get_row() );
       const auto first = reader.row().as< std::string_view >();
       expect_exception< tao::pq::result_error >( [ & ] { std::ignore = reader.map< int, int >(); } );
-      expect_exception< tao::pq::result_error >( [ & ] { std::ignore = reader.iter< int, int >(); } );
+      expect_exception< tao::pq::result_error >( [ & ] { std::ignore = reader.iter< std::tuple< int, int > >(); } );
       TEST_ASSERT( reader.row().as< int >() == 1 );
       TEST_ASSERT( first == "1" );
       TEST_ASSERT( reader.vector< int >() == std::vector< int >{ 2 } );
@@ -550,7 +550,7 @@ namespace
       tao::pq::table_reader cancelled( tr, "COPY (SELECT 1) TO STDOUT" );
       cancelled.cancel();
       expect_exception< tao::pq::result_error >( [ & ] { std::ignore = cancelled.map< int, int >(); } );
-      expect_exception< tao::pq::result_error >( [ & ] { std::ignore = cancelled.iter< int, int >(); } );
+      expect_exception< tao::pq::result_error >( [ & ] { std::ignore = cancelled.iter< std::tuple< int, int > >(); } );
       const auto rest = cancelled.iter< int >();
       TEST_ASSERT( rest.begin() == rest.end() );
       TEST_ASSERT( cancelled.vector< int >().empty() );
@@ -576,7 +576,7 @@ namespace
       reject( [ & ] { std::ignore = reader.get_row(); } );
       reject( [ & ] { std::ignore = reader.begin(); } );
       reject( [ & ] { std::ignore = reader.iter< int >(); } );
-      reject( [ & ] { std::ignore = reader.iter< int, int >(); } );
+      reject( [ & ] { std::ignore = reader.iter< std::tuple< int, int > >(); } );
       reject( [ & ] { std::ignore = reader.vector< int >(); } );
       reject( [ & ] { std::ignore = reader.map< int, int >(); } );
 
@@ -984,7 +984,7 @@ namespace
          {
             TEST_ASSERT( tr.get_row() );
             const auto row = tr.row();
-            auto [ a, b, c ] = row.tuple< int, std::optional< double >, std::optional< std::string_view > >();
+            auto [ a, b, c ] = row.as< std::tuple< int, std::optional< double >, std::optional< std::string_view > > >();
             TEST_ASSERT( a == 1 );
             TEST_ASSERT( b == 1.234567 );
             TEST_ASSERT( c == "A\bB\fC\"D'E\n\rF\tGH\vI\\J" );
@@ -997,16 +997,16 @@ namespace
             TEST_THROWS( row.slice( 0, 0 ) );
             TEST_THROWS( row.slice( 1, 0 ) );
             TEST_THROWS( row.slice( 0, 4 ) );
-            TEST_THROWS( row.tuple< int, std::optional< double > >() );
-            TEST_THROWS( row.tuple< int, std::optional< double >, std::optional< std::string_view >, std::optional< std::string_view > >() );
+            TEST_THROWS( row.as< std::tuple< int, std::optional< double > > >() );
+            TEST_THROWS( row.as< std::tuple< int, std::optional< double >, std::optional< std::string_view >, std::optional< std::string_view > > >() );
          }
          {
             TEST_ASSERT( tr.get_row() );
-            auto [ a, b, c ] = tr.row().tuple< int, std::optional< double >, std::optional< std::string_view > >();
+            auto [ a, b, c ] = tr.row().as< std::tuple< int, std::optional< double >, std::optional< std::string_view > > >();
             TEST_ASSERT( a == 2 );
             TEST_ASSERT( !b );
             TEST_ASSERT( !c );
-            TEST_THROWS( tr.row().tuple< int, double, std::string_view >() );
+            TEST_THROWS( tr.row().as< std::tuple< int, double, std::string_view > >() );
          }
          PQclear( PQexec( connection->underlying_raw_ptr(), "SELECT 42" ) );
          int result = 0;

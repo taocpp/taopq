@@ -424,7 +424,7 @@ namespace
       params.bind_range( std::vector< record >{ { "Alice", 21 }, { "Bob", 32 } } );
       TEST_ASSERT( params.placeholders() == "$1, $2, $3, $4, $5" );
       const auto users = c.execute( "SELECT $1::int, $2::text, $3::int, $4::text, $5::int", params );
-      TEST_ASSERT( users.tuple< int, std::string, int, std::string, int >() == std::tuple( 10, "Alice", 21, "Bob", 32 ) );
+      TEST_ASSERT( users.as< std::tuple< int, std::string, int, std::string, int > >() == std::tuple( 10, "Alice", 21, "Bob", 32 ) );
       TEST_ASSERT( c.execute( "SELECT $1::int", original ).as< int >() == 10 );
 
       params.reset();
@@ -432,7 +432,7 @@ namespace
       params.bind_range( std::array< std::optional< pq::oid >, 2 >{ pq::oid::int4, std::nullopt } );
       const auto typed = c.execute( "SELECT $1::bool, $2::bool, $3, $4", params );
       TEST_ASSERT( ( typed.type( 2 ) == pq::oid::oid ) && ( typed.type( 3 ) == pq::oid::oid ) );
-      TEST_ASSERT( typed.tuple< bool, bool, pq::oid, std::optional< pq::oid > >() == std::tuple( true, false, pq::oid::int4, std::nullopt ) );
+      TEST_ASSERT( typed.as< std::tuple< bool, bool, pq::oid, std::optional< pq::oid > > >() == std::tuple( true, false, pq::oid::int4, std::nullopt ) );
 
       params.reset();
       char names[ 2 ][ 8 ]{ "one", "two" };
