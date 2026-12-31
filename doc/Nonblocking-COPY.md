@@ -171,7 +171,8 @@ while( true ) {
 Stream insertion and `std::format` produce `pending`, `row`, `done` or `<unknown>` for an unrecognized value.
 
 Continue through [reader completion](Bulk-Transfer.md#recognizing-reader-completion) to observe [late errors](Bulk-Transfer.md#checking-the-final-response).
-Use `row()`, `fields()`, `has_row()` and `parse_row()` as with the [synchronous reader](Bulk-Transfer.md#reading-the-next-row).
+Use `row()`, `fields()`, `has_row()` and `parse_row()` as with the [synchronous reader](Bulk-Transfer.md#accessing-copy-fields-directly).
+`parse_row()` decodes the current buffer without advancing the stream. It returns `false` when no row is buffered, including after a pending read, completion or a drain. Calling it on a moved-from reader throws `std::logic_error`.
 Raw reads support CSV and binary COPY. For binary COPY, `try_get_row()` and parsing a buffered chunk with `parse_row()` throw `std::logic_error` without consuming data. Typed reads require the [default text format](Bulk-Transfer.md#copy-format-and-encoding).
 Malformed text discards the affected row. A field conversion failure leaves the row available.
 Use the [conversion diagnostics](Result-Type-Conversion.md#diagnostic-fields) to inspect the failing field in `reader.row()` before reading or draining again.

@@ -1461,7 +1461,7 @@ while( true ) {
 }
 ```
 
-`parse_row()` returns `true` for a successfully decoded row, including on repeated calls. It returns `false` when there is no buffered row.
+`parse_row()` returns `true` for a successfully decoded row, including on repeated calls. It returns `false` when there is no buffered row, including after completion, draining or cancellation.
 On malformed input it throws `tao::pq::result_error` and discards the failed row. Then `has_row()` is false, `fields()` is empty and another `parse_row()` returns `false`.
 Only call `row()` when `has_row()` is true.
 

@@ -25,6 +25,13 @@ namespace tao::pq
 {
    namespace internal
    {
+      enum class read_mode
+      {
+         typed,
+         raw,
+         drain
+      };
+
       class copy_operation final
       {
          enum class phase
@@ -321,13 +328,14 @@ namespace tao::pq
             return transfer( [ this ] { return m_reader || resume_write(); } );
          }
 
-         auto read( const bool drain, const bool typed ) -> std::optional< std::string_view >
+         auto read( const read_mode mode ) -> std::optional< std::string_view >
          {
             check_active();
+            const bool drain = ( mode == read_mode::drain );
             if( ( ( m_phase != phase::ready ) && ( m_phase != phase::reading_end ) ) || ( m_draining && !drain ) ) {
                throw_phase_error();
             }
-            if( typed ) {
+            if( mode == read_mode::typed ) {
                row.require_text();
             }
             m_draining = drain;
@@ -361,6 +369,10 @@ namespace tao::pq
 
          auto parse() -> bool
          {
+            // Release can run callbacks before the finishing operation returns.
+            if( ( m_phase == phase::finished ) && !row.m_busy ) {
+               return false;
+            }
             check_active();
             return row.parse_if_buffered();
          }
@@ -496,7 +508,7 @@ namespace tao::pq
    auto nonblocking_table_reader::try_get_row() -> copy_read_status
    {
       auto& op = internal::copy_operation::get( m_operation );
-      const auto data = op.read( false, true );
+      const auto data = op.read( internal::read_mode::typed );
       if( !data ) {
          return copy_read_status::pending;
       }
@@ -509,12 +521,12 @@ namespace tao::pq
 
    auto nonblocking_table_reader::try_get_raw_data() & -> std::optional< std::string_view >
    {
-      return internal::copy_operation::get( m_operation ).read( false, false );
+      return internal::copy_operation::get( m_operation ).read( internal::read_mode::raw );
    }
 
    auto nonblocking_table_reader::try_drain() -> bool
    {
-      return internal::copy_operation::get( m_operation ).read( true, false ).has_value();
+      return internal::copy_operation::get( m_operation ).read( internal::read_mode::drain ).has_value();
    }
 
    auto nonblocking_table_reader::parse_row() -> bool

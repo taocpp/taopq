@@ -680,6 +680,9 @@ Catch `tao::pq::error` instead of `std::overflow_error` for savepoint identifier
 The layouts of `table_reader`, `nonblocking_table_reader` and `nonblocking_table_writer` changed with exclusive ownership of nonblocking COPY state.
 Rebuild the library and applications together. Check callbacks against the [handle lifetime requirements](Nonblocking-COPY.md#copy-ownership-and-recovery).
 
+After completion, [`nonblocking_table_reader::parse_row()`](Nonblocking-COPY.md#reading-without-waiting) now returns `false` instead of throwing `std::logic_error`.
+Use the [read or drain result](Bulk-Transfer.md#recognizing-reader-completion) to detect completion. A pending read also leaves no buffered row.
+
 Earlier development versions rejected recursive reader operations during standalone COPY row and field conversions with `std::logic_error`.
 Keep the reader [alive and unchanged during conversion](Bulk-Transfer.md#reader-callbacks). Defer advancing, cancelling or draining it until the conversion returns or unwinds.
 

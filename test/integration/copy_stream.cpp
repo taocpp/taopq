@@ -362,6 +362,7 @@ namespace
       const auto fields = reader.fields();
       auto moved = std::move( reader );
       inactive( reader );
+      expect_copy_error( "empty COPY handle", [ & ] { return reader.parse_row(); } );
       TEST_ASSERT( ( row.get< int >( 0 ) == 1 ) && ( field.view() == "a\tb\nc\\" ) );
       TEST_ASSERT( ( fields.data() == moved.fields().data() ) && ( fields[ 1 ] == field.view().data() ) );
       const auto bytes = raw( moved );
@@ -476,6 +477,7 @@ namespace
          expect_copy_error( "binary COPY, use raw reads", [ & ] { return reader.parse_row(); } );
          bytes += data;
       }
+      TEST_ASSERT( !reader.parse_row() );
       auto writer = table_writer::start( c.direct(), "COPY nb_bin FROM STDIN (FORMAT binary)" );
       ready( writer );
       expect_copy_error( "binary COPY, use insert_raw()", [ & ] { writer.insert( 1 ); } );
@@ -961,6 +963,7 @@ namespace
          TEST_ASSERT( complete_attempt( handle.cancel_start() ) );
          expect< query_canceled >( [ & ] { drain( moved ); } );
          inactive( moved );
+         check_no_current_row( moved );
          TEST_ASSERT( c.transaction_status() == transaction_status::error );
          TEST_ASSERT( complete_attempt( tr->rollback_start() ) && c.is_idle() );
          blocker->rollback();
@@ -984,6 +987,8 @@ namespace
          TEST_ASSERT( rows == 33 );
       }
       inactive( reader );
+      check_no_current_row( reader );
+      expect_copy_error( "COPY transfer already finished", [ & ] { return reader.try_get_row(); } );
       TEST_ASSERT( complete_attempt( tr->execute_start( "SELECT 42" ) ).as< int >() == 42 );
       TEST_ASSERT( complete_attempt( tr->commit_start() ) && c.is_idle() );
    }
