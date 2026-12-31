@@ -1142,7 +1142,7 @@ consteval auto check_containers() -> bool
    static_assert( !accepts_container< Reader, std::span< int > > );
    static_assert( !accepts_container< Reader, example::no_default > );
    static_assert( !accepts_container< Reader, example::immovable_container > );
-   static_assert( !accepts_container< Reader, example::push_back_only > );
+   static_assert( !accepts_container< Reader, example::no_insertion > );
    static_assert( !accepts_container< Reader, int > );
    return true;
 }
@@ -1186,6 +1186,7 @@ namespace
    static_assert( collects_from_both< std::pmr::map< int, int, std::greater<> > > );
    static_assert( collects_from_both< std::map< const int, const int > > );
    static_assert( collects_from_both< std::map< int, example::move_only > > );
+   static_assert( collects_from_both< example::push_back_only > );
 
    // A custom conversion can supply the entire map entry, including a reference.
    static_assert( !result_type< example::map_key > );

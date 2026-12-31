@@ -227,9 +227,10 @@ For row collection and [array decoding](../include/tao/pq/result_traits_array.hp
 A custom container can consume a prvalue directly, and allocator-aware construction can work for an otherwise immovable element.
 Callers are responsible for the [container's insertion requirements](../doc/Result.md#insertion-requirements).
 
-Use `push_back()` for `std::vector` and `std::deque` because positional insertion can require assignment even at the end.
-Keep `insert()` with an end hint for other containers, including custom containers that also provide `push_back()`.
-The [aggregate integration test](../test/integration/aggregate.cpp) exercises both paths. A `requires` expression alone can miss assignment inside the implementation of `insert()`.
+Use `internal::row_push_back` for both the constraint and the choice of operation in `collect_row()`.
+Prefer `push_back()` because positional insertion into a vector or deque can require assignment even at the end.
+The fallback uses `insert()` with an end hint for rows and without a hint for SQL array elements.
+The [aggregate integration test](../test/integration/aggregate.cpp) checks row insertion precedence, the end hint and non-assignable elements.
 
 Ordinary results reserve space when supported. Keep the deleted rvalue overload of `result::as_container()` so borrowed elements, including map keys and values, require an lvalue result.
 COPY consumes the remaining rows and requires self-contained elements because each read can replace the buffer. Keep the reader guard active during container construction, conversion and insertion.

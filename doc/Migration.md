@@ -491,6 +491,9 @@ If you use [individual headers](Headers.md#choosing-headers), include `<tao/pq/r
 Using the same container preserves its ordering and duplicate handling. For example, `std::multimap` retains every row with the same key, while `std::map` keeps only the first.
 Use `as_container<C>()` to collect rows and [`as<C>()`](Result-Type-Conversion.md#array-result-containers) to decode a single PostgreSQL array.
 
+If your custom container provides both operations, [`as_container<C>()`](Result.md#insertion-requirements) now prefers `push_back(value)` over `insert(end(), value)`.
+Check that `push_back()` handles the converted value as intended, especially if only `insert()` accepts move-only elements.
+
 ### Migrating earlier COPY reader code
 
 **Behavior change for SQL NULL.** Earlier versions returned `nullptr` from `table_row::get(column)` and `table_field::get()` for SQL NULL. Both now throw `tao::pq::conversion_error`.

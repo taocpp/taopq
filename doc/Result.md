@@ -780,11 +780,11 @@ Side effects of custom conversions, allocators and container operations are not 
 ### Insertion requirements
 
 The container must be default-initializable and move-constructible. For ordinary results, taoPQ calls `reserve()` with the row count when available.
-For each row, taoPQ passes the freshly converted value directly to the container.
+For each row, taoPQ passes the converted value directly to `c.push_back( value )` if that call is valid.
+Otherwise, the container must support `c.insert( c.end(), value )`. taoPQ ignores the return value of either operation.
 
-* For `std::vector` and `std::deque`, including those with custom allocators, taoPQ calls `c.push_back( value )`. This preserves row order and duplicates.
-  Elements need not be assignable. For example, you can collect `std::pair< const int, std::string >` or a [registered aggregate](Aggregate-Support.md#requirements) with a const member.
-* All other containers must support `c.insert( c.end(), value )`. taoPQ calls `insert()` even when the container also has `push_back()`. It ignores the return value of `insert()`.
+With `std::vector` and `std::deque`, `push_back()` preserves row order and duplicates and allows non-assignable elements.
+For example, you can collect `std::pair< const int, std::string >` or a [registered aggregate](Aggregate-Support.md#requirements) with a const member.
 
 `std::array` has no insertion operation and `std::forward_list` uses `insert_after()`, so neither is supported.
 

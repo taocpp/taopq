@@ -7,14 +7,12 @@
 
 #include <concepts>
 #include <cstddef>
-#include <deque>
 #include <initializer_list>
 #include <limits>
 #include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 #include <tao/pq/binary.hpp>
 #include <tao/pq/bind.hpp>
@@ -471,28 +469,19 @@ namespace tao::pq
          return result_traits< T >::from( input );
       }
 
-      // Positional insertion into a vector or deque requires assignable elements
-      // even at end(). Preserve hinted insertion for custom containers.
-      template< typename >
-      inline constexpr bool collect_with_push_back = false;
-
-      template< typename T, typename Allocator >
-      inline constexpr bool collect_with_push_back< std::vector< T, Allocator > > = true;
-
-      template< typename T, typename Allocator >
-      inline constexpr bool collect_with_push_back< std::deque< T, Allocator > > = true;
+      template< typename C, typename Row >
+      concept row_push_back = requires( C& c, const Row& r ) {
+         c.push_back( r.template get< typename C::value_type >( 0 ) );
+      };
 
       // clang-format off
       template< typename C, typename Row >
       concept result_container = result_type_for< typename C::value_type, Row > &&
                                  ( !std::same_as< Row, table_row > || result_traits_self_contained< typename C::value_type > ) &&
                                  std::default_initializable< C > && std::move_constructible< C > &&
-                                 ( ( collect_with_push_back< C > && requires( C& c, const Row& r ) {
-                                        c.push_back( r.template get< typename C::value_type >( 0 ) );
-                                     } ) ||
-                                   ( !collect_with_push_back< C > && requires( C& c, const Row& r ) {
-                                        c.insert( c.end(), r.template get< typename C::value_type >( 0 ) );
-                                     } ) );
+                                 ( row_push_back< C, Row > || requires( C& c, const Row& r ) {
+                                    c.insert( c.end(), r.template get< typename C::value_type >( 0 ) );
+                                 } );
       // clang-format on
 
       template< result_row Row, result_container< Row > C >
@@ -500,7 +489,7 @@ namespace tao::pq
       {
          // The caller checks the column count once, even for an empty result.
          using value_type = typename C::value_type;
-         if constexpr( collect_with_push_back< C > ) {
+         if constexpr( row_push_back< C, Row > ) {
             container.push_back( source.template get< value_type >( 0 ) );
          }
          else {

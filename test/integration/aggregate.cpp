@@ -130,10 +130,9 @@ namespace example
          return total;
       }
 
-      void insert( const int hint, const value_type item )
+      void insert( int, value_type )
       {
-         TEST_ASSERT( hint == total );
-         total += item.value;
+         TEST_FAILED;  // Row collection prefers push_back() when both are available.
       }
 
       void push_back( const value_type item )
@@ -335,11 +334,6 @@ namespace
          if( item.second ) {
             sum += item.second->value;
          }
-      }
-
-      void push_back( const value_type& )
-      {
-         TEST_FAILED;  // Custom containers still use insert(), even when both operations exist.
       }
    };
 
