@@ -596,7 +596,7 @@ If you need separate statements, [pipeline mode](Pipeline.md#choosing-pipeline-m
 ### Copying and combining lists
 
 <details class="custom-block details">
-<summary>Copy, move and destruction of parameter
+<summary>Copy, move and destruction of parameter</summary>
 
 ```c++
 parameter( const parameter& p );
