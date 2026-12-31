@@ -55,50 +55,60 @@ struct tao::pq::parameter_traits< code >
    {}
 };
 
-// Dereferencing yields a proxy tuple of references, as in a zip view.
+// The iterator can return the proxy tuple by value or by reference.
+template< bool ByReference >
 struct tuple_array
 {
    using value_type = std::tuple< int >;
+   using proxy = std::tuple< const int& >;
 
    struct iterator
    {
       using value_type = tuple_array::value_type;
       using difference_type = std::ptrdiff_t;
 
-      int value;
+      const proxy* current;
 
-      auto operator*() const noexcept
+      auto operator*() const noexcept -> std::conditional_t< ByReference, const proxy&, proxy >
       {
-         return std::tie( value );
+         return *current;
       }
 
       auto operator++() noexcept -> iterator&
       {
-         ++value;
+         ++current;
          return *this;
       }
 
       void operator++( int ) noexcept
       {
-         ++value;
+         ++current;
       }
 
       auto operator==( const iterator& ) const noexcept -> bool = default;
    };
 
+   static constexpr int first = 1;
+   static constexpr int second = 2;
+   std::array< proxy, 2 > values{ std::tie( first ), std::tie( second ) };
+
    auto begin() const noexcept -> iterator
    {
-      return { 1 };
+      return { values.data() };
    }
 
    auto end() const noexcept -> iterator
    {
-      return { 3 };
+      return { values.data() + values.size() };
    }
 };
 
+template< bool ByReference >
+inline constexpr bool tao::pq::is_array_parameter< tuple_array< ByReference > > = true;
+
+// Distinguish the iterator's proxy from the declared std::tuple<int> value type.
 template<>
-inline constexpr bool tao::pq::is_array_parameter< tuple_array > = true;
+inline constexpr char tao::pq::array_delimiter< std::tuple< const int& > > = ';';
 
 namespace
 {
@@ -186,8 +196,12 @@ namespace
       check_array_encoding( std::span{ values }, "{42}" );
       check_array_encoding( std::span< const example::const_input >( values ), "{42}" );
 
-      const tuple_array tuples;
-      check_array_encoding( tuples, "{1,2}" );
+      const tuple_array< false > tuples;
+      check_column< 0 >( parameter_traits< tuple_array< false > >( tuples ), plain_text_column( "{1,2}" ) );
+      constexpr std::array expected{ plain_text_column( "{1;2}" ) };
+      check_encoding( as_array( std::ranges::subrange( tuples ) ), expected );
+      check_encoding( as_array( tuples ), expected );
+      check_encoding( as_array( tuple_array< true >{} ), expected );
       tao::pq::parameter params;
       params.bind( tuples );
       TEST_ASSERT( params.size() == 1 );
