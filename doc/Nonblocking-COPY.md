@@ -429,7 +429,8 @@ Keep an explicit transaction alive and finish it separately. If transfer complet
 After completion, [check the transaction before reuse](Bulk-Transfer.md#connection-reuse-and-retry-decisions). Polling, reading, writing or finishing again throws `std::logic_error`.
 
 * Invalid statement text, invalid transaction order and pipeline mode cause rejection before submission and leave existing work alone.
-* A non-COPY command is consumed before raising an error. A fully consumed SQL error preserves its diagnostics. An explicit transaction may require rollback. The [final command tag and late error rules](Bulk-Transfer.md#checking-the-final-response) apply in both directions.
+* For an empty query or a successful command that does not start COPY, `poll()` consumes the response and releases the transfer before throwing `tao::pq::error`.
+* A fully consumed SQL error preserves its diagnostics. An explicit transaction may require rollback. The [final command tag and late error rules](Bulk-Transfer.md#checking-the-final-response) apply in both directions.
 * A direction mismatch closes the connection.
 * A transport failure or incomplete protocol response closes the connection. A hard deadline can be enforced with `connection::close()`. Check the outcome before repeating a write in autocommit mode.
 * Destroying or overwriting an unfinished handle closes the connection immediately, including during startup. The destructor never waits, sends cancellation, drains rows or attempts an abort. Use explicit draining or abortion to preserve the session.

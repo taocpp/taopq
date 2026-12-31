@@ -79,7 +79,7 @@ namespace tao::pq
       [[nodiscard]] static auto make_direct( const std::shared_ptr< pq::connection >& c ) -> std::shared_ptr< transaction >;
       [[nodiscard]] static auto make_top_level( const std::shared_ptr< pq::connection >& c, transaction_options options, std::string& statement ) -> std::shared_ptr< transaction >;
       [[nodiscard]] auto make_child( std::string& statement ) -> std::shared_ptr< transaction >;
-      [[nodiscard]] static auto acquire_guard( const std::shared_ptr< transaction >& parent ) -> std::shared_ptr< transaction >;
+      [[nodiscard]] static auto acquire_copy_guard( const std::shared_ptr< transaction >& parent ) -> std::shared_ptr< transaction >;
 
       void start( const char* statement );
       void reset() noexcept;

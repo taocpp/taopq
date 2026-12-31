@@ -15,6 +15,7 @@
 #include <libpq-fe.h>
 
 #include <tao/pq/exception.hpp>
+#include <tao/pq/internal/copy_parser.hpp>
 #include <tao/pq/internal/log.hpp>
 #include <tao/pq/internal/native_result.hpp>
 #include <tao/pq/internal/poll.hpp>
@@ -55,17 +56,10 @@ namespace tao::pq
          throw;
       }
 
-      switch( PQresultStatus( result.get() ) ) {
-         case PGRES_COPY_OUT:
-            throw pq::error( "COPY writer requires COPY FROM STDIN, got COPY TO STDOUT" );
-         case PGRES_COMMAND_OK:
-         case PGRES_TUPLES_OK:
-            throw pq::error( ( expected == result_status::copy_in ) ? "COPY writer requires COPY FROM STDIN" : "COPY reader requires COPY TO STDOUT" );
-         case PGRES_EMPTY_QUERY:
-            throw pq::error( "unexpected empty query" );
-         default:
-            internal::throw_sqlstate( result.get() );
+      if( PQresultStatus( result.get() ) == PGRES_COPY_OUT ) {
+         throw pq::error( "COPY writer requires COPY FROM STDIN, got COPY TO STDOUT" );
       }
+      internal::throw_copy_start_error( result.get(), expected == result_status::copy_out );
    }
 
    auto connection::finish_copy( const copy_end action, const internal::deadline end ) -> internal::native_result

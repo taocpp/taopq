@@ -15,6 +15,8 @@ namespace tao::pq::internal
 {
    [[nodiscard]] auto parse_copy_count( std::string_view tag ) -> std::size_t;
 
+   [[noreturn]] void throw_copy_start_error( const PGresult* result, bool reader );
+
    // Borrow the final PGresult after the entire COPY response has been consumed.
    [[nodiscard]] auto check_copy_result( PGresult* result ) -> std::size_t;
 

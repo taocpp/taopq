@@ -149,8 +149,9 @@ namespace tao::pq
          }
 
          // Return false only after checking buffered input and attempting one socket read.
-         auto response( const bool starting ) -> bool
+         auto response() -> bool
          {
+            const bool starting = ( m_phase == phase::starting );
             auto& c = m_access.get();
             bool consumed = false;
             while( true ) {
@@ -159,20 +160,30 @@ namespace tao::pq
                      throw pq::error( "missing COPY response" );
                   }
                   const auto status = PQresultStatus( m_result.get() );
-                  if( starting && ( status == ( m_reader ? PGRES_COPY_OUT : PGRES_COPY_IN ) ) ) {
-                     return true;
-                  }
-                  if( ( status != PGRES_COMMAND_OK ) && ( status != PGRES_FATAL_ERROR ) && !( starting && ( ( status == PGRES_EMPTY_QUERY ) || ( status == PGRES_TUPLES_OK ) ) ) ) {
-                     if( starting && ( status == PGRES_COPY_IN ) ) {
+                  if( starting ) {
+                     if( status == ( m_reader ? PGRES_COPY_OUT : PGRES_COPY_IN ) ) {
+                        return true;
+                     }
+                     if( status == PGRES_COPY_IN ) {
                         throw pq::error( "COPY reader requires COPY TO STDOUT, got COPY FROM STDIN, connection closed" );
                      }
-                     if( starting && ( status == PGRES_COPY_OUT ) ) {
+                     if( status == PGRES_COPY_OUT ) {
                         throw pq::error( "COPY writer requires COPY FROM STDIN, got COPY TO STDOUT, connection closed" );
                      }
+                  }
+                  const bool terminal = ( status == PGRES_COMMAND_OK ) || ( status == PGRES_FATAL_ERROR );
+                  const bool startup_only = starting && ( ( status == PGRES_EMPTY_QUERY ) || ( status == PGRES_TUPLES_OK ) );
+                  if( !terminal && !startup_only ) {
                      throw pq::error( "unexpected COPY response, connection closed" );
                   }
                }
                if( m_result && c.complete_response( m_result, nullptr ) ) {
+                  if( starting ) {
+                     // Release before throwing so abandon() preserves the synchronized connection.
+                     const auto result = std::move( m_result );
+                     release();
+                     throw_copy_start_error( result.get(), m_reader );
+                  }
                   return true;
                }
                if( consumed ) {
@@ -188,18 +199,10 @@ namespace tao::pq
             if( m_write ) {
                m_write = !m_access.get().try_flush_impl( m_result.get() );
             }
-            if( !response( true ) ) {
+            if( !response() ) {
                return false;
             }
             const auto result = std::move( m_result );
-            const auto status = PQresultStatus( result.get() );
-            if( status != ( m_reader ? PGRES_COPY_OUT : PGRES_COPY_IN ) ) {
-               release();
-               if( status == PGRES_FATAL_ERROR ) {
-                  throw_sqlstate( result.get() );
-               }
-               throw pq::error( m_reader ? "COPY reader requires COPY TO STDOUT" : "COPY writer requires COPY FROM STDIN" );
-            }
             row.m_columns = PQnfields( result.get() );
             row.m_binary = ( PQbinaryTuples( result.get() ) != 0 );
             if( m_reader && !row.m_binary ) {
@@ -212,7 +215,7 @@ namespace tao::pq
 
          auto finish() -> std::optional< std::size_t >
          {
-            if( !response( false ) ) {
+            if( !response() ) {
                return std::nullopt;
             }
             const auto result = std::move( m_result );
@@ -288,7 +291,7 @@ namespace tao::pq
          [[nodiscard]] static auto start( const std::shared_ptr< transaction >& parent, const statement sql, const bool reader ) -> std::unique_ptr< copy_operation >
          {
             // Construct the owner before sending so a failed submission gets nonblocking cleanup.
-            auto op = std::make_unique< copy_operation >( transaction::acquire_guard( parent ), reader );
+            auto op = std::make_unique< copy_operation >( transaction::acquire_copy_guard( parent ), reader );
             op->m_guard->send_impl( nullptr, sql );
             op->m_access.acquire( op->m_guard->connection(), connection::exclusive_operation_kind::copy );
             return op;

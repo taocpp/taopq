@@ -28,7 +28,7 @@
 namespace tao::pq
 {
    table_writer::table_writer( const std::shared_ptr< transaction >& parent, const internal::statement statement )
-      : m_transaction( transaction::acquire_guard( parent ) )
+      : m_transaction( transaction::acquire_copy_guard( parent ) )
    {
       const internal::recursion_guard operation( m_busy, "recursive COPY writer operation" );
       const auto end = m_transaction->operation_deadline();

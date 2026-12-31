@@ -663,6 +663,7 @@ void operator=( table_reader&& ) = delete;
 Construct `table_writer(tr, statement)` for COPY FROM STDIN or `table_reader(tr, statement)` for COPY TO STDOUT.
 Both take `tr` by `const std::shared_ptr<transaction>&` and wait for COPY startup. See [COPY and query parameters](#copy-and-query-parameters) for ways to filter rows by runtime values.
 
+For an empty query or a successful command that does not start COPY, the constructor consumes the response and throws `tao::pq::error`. An empty query leaves the connection usable.
 If a synchronous writer receives COPY TO STDOUT, taoPQ requests cancellation and drains the output before reporting the mismatch.
 If a synchronous reader receives COPY FROM STDIN, taoPQ aborts the input and propagates the server error.
 

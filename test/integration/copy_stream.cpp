@@ -518,6 +518,15 @@ namespace
       forbid_wait( c );
       auto bad = table_reader::start( direct, "COPY no_such_nb_table TO STDOUT" );
       expect< undefined_table >( [ & ] { ready( bad ); } );
+      auto empty_reader = table_reader::start( direct, "" );
+      expect_copy_error< error >( "unexpected empty query", [ & ] { ready( empty_reader ); } );
+      inactive( empty_reader );
+      auto empty_writer = table_writer::start( direct, "" );
+      expect_copy_error< error >( "unexpected empty query", [ & ] { ready( empty_writer ); } );
+      inactive( empty_writer );
+      TEST_ASSERT( complete_attempt( direct->execute_start( "SELECT 42" ) ).as< int >() == 42 );
+      auto command = table_reader::start( direct, "DELETE FROM nb_errors" );
+      expect_copy_error< error >( "COPY reader requires COPY TO STDOUT", [ & ] { ready( command ); } );
       auto query = table_writer::start( direct, "SELECT 42" );
       expect_copy_error< error >( "COPY writer requires COPY FROM STDIN", [ & ] { ready( query ); } );
       TEST_ASSERT( c.is_idle() );

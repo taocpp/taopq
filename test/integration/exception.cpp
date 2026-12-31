@@ -153,7 +153,9 @@ namespace
       check_error< std::logic_error >( "no pending query", [ & ] { connection->direct()->set_chunk_mode( { .rows_per_chunk = 2 } ); } );
       check_error( "COPY reader requires COPY TO STDOUT", [ & ] { tao::pq::table_reader reader( connection->direct(), "SELECT 1" ); } );
       check_error( "COPY writer requires COPY FROM STDIN", [ & ] { tao::pq::table_writer writer( connection->direct(), "SELECT 1" ); } );
+      check_error( "unexpected empty query", [ & ] { tao::pq::table_reader reader( connection->direct(), "" ); } );
       check_error( "unexpected empty query", [ & ] { tao::pq::table_writer writer( connection->direct(), "" ); } );
+      TEST_ASSERT( connection->is_idle() );
       check_error( "COPY writer requires COPY FROM STDIN, got COPY TO STDOUT", [ & ] { tao::pq::table_writer writer( connection->direct(), "COPY (SELECT 1) TO STDOUT" ); } );
       connection->execute( "CREATE TEMP TABLE copy_direction (n integer)" );
       check_error< tao::pq::query_canceled >( {}, [ & ] { tao::pq::table_reader reader( connection->direct(), "COPY copy_direction FROM STDIN" ); } );

@@ -86,6 +86,19 @@ namespace tao::pq::internal
       throw result_error( "unexpected COPY command tag" );
    }
 
+   void throw_copy_start_error( const PGresult* result, const bool reader )
+   {
+      switch( PQresultStatus( result ) ) {
+         case PGRES_EMPTY_QUERY:
+            throw pq::error( "unexpected empty query" );
+         case PGRES_COMMAND_OK:
+         case PGRES_TUPLES_OK:
+            throw pq::error( reader ? "COPY reader requires COPY TO STDOUT" : "COPY writer requires COPY FROM STDIN" );
+         default:
+            internal::throw_sqlstate( result );
+      }
+   }
+
    auto check_copy_result( PGresult* result ) -> std::size_t
    {
       if( PQresultStatus( result ) == PGRES_FATAL_ERROR ) {

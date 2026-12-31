@@ -25,7 +25,7 @@
 namespace tao::pq
 {
    table_reader::table_reader( const std::shared_ptr< transaction >& parent, const internal::statement statement )
-      : m_transaction( transaction::acquire_guard( parent ) )
+      : m_transaction( transaction::acquire_copy_guard( parent ) )
    {
       const auto end = m_transaction->operation_deadline();
       m_transaction->send_impl( &end, statement );

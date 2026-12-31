@@ -301,6 +301,7 @@ close the connection.
 | Behavior | Tests |
 |---|---|
 | Text decoding, malformed tags and overflowing row counts | [`copy_parser`](../test/unit/copy_parser.cpp) (unit) |
+| Empty queries, connection reuse and direction mismatches at startup | [`exception`](../test/integration/exception.cpp), [`copy_stream`](../test/integration/copy_stream.cpp) |
 | Typed widths, raw binary data, flush boundaries and row counts | [`table_writer`](../test/integration/table_writer.cpp) |
 | Writer state checks before raw input validation and typed row checks before conversion | [`table_writer`](../test/integration/table_writer.cpp), [`copy_stream`](../test/integration/copy_stream.cpp) |
 | Flush retries, single end-marker submission across pending commit and abort, and transport failure | [`transport_failure`](../test/integration/transport_failure.cpp) |

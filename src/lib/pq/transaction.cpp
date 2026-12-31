@@ -190,7 +190,7 @@ namespace tao::pq
       return std::make_shared< transaction >( private_key(), m_connection, kind::savepoint, std::move( parent ), std::make_unique< savepoint_commands >( statement ) );
    }
 
-   auto transaction::acquire_guard( const std::shared_ptr< transaction >& parent ) -> std::shared_ptr< transaction >
+   auto transaction::acquire_copy_guard( const std::shared_ptr< transaction >& parent ) -> std::shared_ptr< transaction >
    {
       if( !parent ) {
          throw std::invalid_argument( "missing transaction" );
