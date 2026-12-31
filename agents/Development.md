@@ -231,6 +231,8 @@ if( ( valid && !empty() ) || ( ( flags & mask ) != 0 ) ) {
 
 ### Naming
 
+- Choose names that are unambiguous in their enclosing scope. Consider
+  how they read at call sites and alongside related declarations.
 - Use clear `snake_case` names for project-defined identifiers, including
   types and concepts. Single-word template parameters may start with a
   capital letter, as in `Max` or `Row`. Short names such as `T`, `Ts` and
