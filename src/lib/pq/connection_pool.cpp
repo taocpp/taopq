@@ -8,7 +8,6 @@
 #include <chrono>
 #include <format>
 #include <functional>
-#include <initializer_list>
 #include <list>
 #include <memory>
 #include <mutex>
@@ -148,14 +147,9 @@ namespace tao::pq
       }
    }
 
-   auto connection_pool::create( const connection_parameters& parameters, connection_pool_options options ) -> std::shared_ptr< connection_pool >
+   auto connection_pool::create( connection_parameters parameters, connection_pool_options options ) -> std::shared_ptr< connection_pool >
    {
-      return std::make_shared< connection_pool >( private_key(), parameters, std::move( options ) );
-   }
-
-   auto connection_pool::create( const std::initializer_list< connection_parameters::entry > entries, connection_pool_options options ) -> std::shared_ptr< connection_pool >
-   {
-      return std::make_shared< connection_pool >( private_key(), connection_parameters( entries ), std::move( options ) );
+      return std::make_shared< connection_pool >( private_key(), std::move( parameters ), std::move( options ) );
    }
 
    auto connection_pool::statistics_unlocked() const noexcept -> connection_pool_statistics

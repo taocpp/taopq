@@ -10,6 +10,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <libpq-fe.h>
 
@@ -94,7 +95,9 @@ namespace
       params.add( "application_name", "changed" );
       TEST_ASSERT( ( initialized == 0 ) && ( pool->statistics().idle == 0 ) );
       TEST_ASSERT( pool->add_connection() );
+      const auto changed = connection_pool::create( std::move( params ) );
       params = {};
+      TEST_ASSERT( changed->connection()->execute( "SHOW application_name" ).as< std::string >() == "changed" );
       const auto first = pool->connection();
       const auto second = pool->connection();
       TEST_ASSERT( ( initialized == 2 ) && ( validated >= 2 ) );

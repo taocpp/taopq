@@ -324,30 +324,19 @@ template< text_type T >
                                   = {} )
    -> std::shared_ptr< connection_pool >;
 [[nodiscard]] static auto create(
-   const connection_parameters& parameters,
-   connection_pool_options options = {} )
-   -> std::shared_ptr< connection_pool >;
-[[nodiscard]] static auto create(
-   std::initializer_list< connection_parameters::entry > entries,
+   connection_parameters parameters,
    connection_pool_options options = {} )
    -> std::shared_ptr< connection_pool >;
 ```
 
 </details>
 
-Omit `options` for the [defaults](#pool-options). The pool owns its configuration. Share the returned pointer to use the same pool.
-
-Call `connection_pool::create(info, options = {})` once per shared configuration. The static factory returns a `std::shared_ptr<connection_pool>`.
+Call `connection_pool::create(info, options = {})` once per shared configuration. Share the returned `std::shared_ptr<connection_pool>` to use the same pool.
 The pool is final, noncopyable and nonmovable.
 
-All three overloads accept the same optional second argument, [`connection_pool_options`](#pool-options) by value.
-For `info`, use the same [connection information](Connection.md#connection-settings) as `connection::create`.
+Both overloads take the optional [`connection_pool_options`](#pool-options) by value.
+For `info`, pass a [connection string or URI](Connection.md#connection-strings), a [`connection_parameters` object](Connection.md#structured-connection-parameters) or a list of keyword and value pairs.
 
-- A [text argument](Statement.md#text-arguments) containing a connection string or URI
-- A reusable `const connection_parameters&`
-- Keyword and value pairs in a `std::initializer_list<connection_parameters::entry>`
-
-At creation the pool copies the [connection string➚](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING), URI or [structured connection parameters](Connection.md#structured-connection-parameters) and reuses its copy for every new connection.
 The [text argument rules](Statement.md#text-arguments) apply even though the pool opens connections lazily.
 Invalid text throws `std::invalid_argument` immediately. The validation message omits the connection string.
 An empty string uses libpq defaults. The pool copies exactly the supplied view range and leaves even an rvalue string unchanged.
@@ -362,8 +351,8 @@ const auto pool = tao::pq::connection_pool::create( {
 }, { .max_connections = 4 } );
 ```
 
-You can also pass a `tao::pq::connection_parameters` object. Changing or destroying the original leaves the pool's settings unchanged.
-The pool retains its copy, including credentials, for its lifetime. Creating a pool opens no connections.
+The pool takes `connection_parameters` by value. Pass `params` to keep using your settings or `std::move( params )` to transfer them to the pool.
+The pool retains the settings, including credentials, for its lifetime. Creating a pool opens no connections.
 Invalid text and empty keywords fail during parameter construction. An unknown option with a nonempty value raises `tao::pq::connection_error` when checkout or `add_connection()` attempts to connect. The pool releases the reserved capacity and skips initialization.
 
 To configure the default polling function, call [`set_poll_callback()`](#customizable-poll-callback) on the pool.

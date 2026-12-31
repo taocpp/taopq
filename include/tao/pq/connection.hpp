@@ -10,7 +10,6 @@
 #include <cstdint>
 #include <exception>
 #include <functional>
-#include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -436,7 +435,6 @@ namespace tao::pq
       }
 
       [[nodiscard]] static auto create( const connection_parameters& parameters ) -> std::shared_ptr< connection >;
-      [[nodiscard]] static auto create( std::initializer_list< connection_parameters::entry > entries ) -> std::shared_ptr< connection >;
 
       template< text_type T >
       [[nodiscard]] static auto create( T&& connection_info, const std::chrono::steady_clock::time_point deadline ) -> std::shared_ptr< connection >
@@ -446,7 +444,6 @@ namespace tao::pq
       }
 
       [[nodiscard]] static auto create( const connection_parameters& parameters, std::chrono::steady_clock::time_point deadline ) -> std::shared_ptr< connection >;
-      [[nodiscard]] static auto create( std::initializer_list< connection_parameters::entry > entries, std::chrono::steady_clock::time_point deadline ) -> std::shared_ptr< connection >;
 
       template< text_type T >
       [[nodiscard]] static auto connect_start( T&& connection_info ) -> connection_attempt
@@ -455,7 +452,6 @@ namespace tao::pq
       }
 
       [[nodiscard]] static auto connect_start( const connection_parameters& parameters ) -> connection_attempt;
-      [[nodiscard]] static auto connect_start( std::initializer_list< connection_parameters::entry > entries ) -> connection_attempt;
 
       [[nodiscard]] auto created_at() const noexcept -> std::chrono::steady_clock::time_point
       {

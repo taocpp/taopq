@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <concepts>
+#include <initializer_list>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -21,6 +22,12 @@ namespace
    using namespace tao::pq;
 
    static_assert( std::copyable< connection_parameters > );
+   static_assert( requires( std::initializer_list< connection_parameters::entry > entries ) {
+      connection::create( entries );
+      connection::create( entries, std::chrono::steady_clock::now() );
+      connection::connect_start( entries );
+      connection_pool::create( entries );
+   } );
    static_assert( requires( const connection_parameters& params, connection_pool_options options ) {
       connection::create( {} );
       connection::create( {}, std::chrono::steady_clock::now() );

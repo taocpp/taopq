@@ -198,9 +198,6 @@ template< text_type T >
 [[nodiscard]] static auto create(
    const connection_parameters& parameters )
    -> std::shared_ptr< connection >;
-[[nodiscard]] static auto create(
-   std::initializer_list< connection_parameters::entry > entries )
-   -> std::shared_ptr< connection >;
 template< text_type T >
 [[nodiscard]] static auto create(
    T&& connection_info,
@@ -208,10 +205,6 @@ template< text_type T >
    -> std::shared_ptr< connection >;
 [[nodiscard]] static auto create(
    const connection_parameters& parameters,
-   std::chrono::steady_clock::time_point deadline )
-   -> std::shared_ptr< connection >;
-[[nodiscard]] static auto create(
-   std::initializer_list< connection_parameters::entry > entries,
    std::chrono::steady_clock::time_point deadline )
    -> std::shared_ptr< connection >;
 ```
@@ -225,8 +218,7 @@ Use [`connect_start()`](#nonblocking-connection-establishment) to drive establis
 | Input | Accepted argument |
 |---|---|
 | Connection string or URI | Any [text argument](Statement.md#text-arguments) (`text_type`) |
-| [Reusable settings](#structured-connection-parameters) | `const connection_parameters&` |
-| [List of settings](#structured-connection-parameters) | `std::initializer_list<connection_parameters::entry>` |
+| [Structured settings](#structured-connection-parameters) | A `connection_parameters` object or a list of keyword and value pairs |
 
 For failures, see [recovery](Error-Handling.md#recovery).
 
@@ -260,7 +252,7 @@ This setting cannot change the database encoding. Keep the client encoding at `U
 
 ### Structured connection parameters
 
-Pass an initializer list of `connection_parameters::entry` values or start with an empty `connection_parameters` object.
+A list of keyword and value pairs constructs a `connection_parameters` object implicitly for `connection::create()`, `connection::connect_start()` and `connection_pool::create()`.
 Supply each keyword and value as text, including any spaces, quotes or backslashes.
 
 > [!WARNING]
@@ -341,7 +333,7 @@ Assignment takes a `connection_parameters` by value and returns `connection_para
 The assignment operator is `noexcept`, but copying its argument can throw before the call. In that case the destination keeps its original settings.
 
 `connection::create()` borrows the configuration for the call. After it returns, you may change or destroy the configuration.
-A [connection pool](Connection-Pool.md#creating-connection-pools) stores its own copy.
+A [connection pool](Connection-Pool.md#creating-connection-pools) takes the configuration by value.
 
 #### How libpq applies settings
 
@@ -369,6 +361,7 @@ c->execute( "SELECT 1" );
 ```
 
 The call borrows the connection settings.
+Structured parameters, including those supplied as a list, are constructed before `create()` checks the deadline.
 An already expired deadline throws `tao::pq::timeout_reached` before the factory validates the connection string or starts connecting. Expiry during establishment releases the unfinished connection and throws the same exception.
 Connection and encoding errors still raise `tao::pq::connection_error`.
 
@@ -389,9 +382,6 @@ template< text_type T >
    -> connection_attempt;
 [[nodiscard]] static auto connect_start(
    const connection_parameters& parameters )
-   -> connection_attempt;
-[[nodiscard]] static auto connect_start(
-   std::initializer_list< connection_parameters::entry > entries )
    -> connection_attempt;
 ```
 

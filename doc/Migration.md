@@ -59,6 +59,10 @@ If either setting is missing or differs from `UTF8`, connection setup throws `ta
 For a pool factory accepting an lvalue `const std::string_view`, update the former by-value function signature to `const std::string_view&`.
 Pass a concrete text type when an old call relied on an implicit conversion or a braced pointer and length.
 
+Lists of keyword and value pairs still work with `connection::create()`, `connection::connect_start()` and `connection_pool::create()`.
+For function pointers, replace the initializer-list parameter with `const connection_parameters&` for connections and `connection_parameters` by value for pools.
+The [pool factory](Connection-Pool.md#creating-connection-pools) can now move from `std::move( params )`. Pass `params` if you need to reuse the configuration.
+
 **Remove the polling callback argument from both factories.** In particular, change `connection::create( info, {} )` to `connection::create( info )`.
 The empty braces now select a [connection deadline](Connection.md#connection-establishment-with-a-deadline) that can already have expired.
 For a custom [polling callback](Callbacks.md#customizable-poll-callback), call `connection->set_poll_callback( poll_cb )` after creation or `pool->set_poll_callback( poll_cb )` before checkout.

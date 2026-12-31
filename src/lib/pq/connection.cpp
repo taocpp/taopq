@@ -7,7 +7,6 @@
 #include <cassert>
 #include <chrono>
 #include <format>
-#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <span>
@@ -116,11 +115,6 @@ namespace tao::pq
       return std::make_shared< connection >( private_key(), parameters );
    }
 
-   auto connection::create( const std::initializer_list< connection_parameters::entry > entries ) -> std::shared_ptr< connection >
-   {
-      return create( connection_parameters( entries ) );
-   }
-
    auto connection::finish_connect( connection_attempt attempt, const std::chrono::steady_clock::time_point deadline ) -> std::shared_ptr< connection >
    {
       auto c = std::make_shared< connection >( private_key(), attempt.finish_native( deadline ), attempt.m_created_at );
@@ -135,12 +129,6 @@ namespace tao::pq
       return finish_connect( connect_start( parameters ), deadline );
    }
 
-   auto connection::create( const std::initializer_list< connection_parameters::entry > entries, const std::chrono::steady_clock::time_point deadline ) -> std::shared_ptr< connection >
-   {
-      internal::check_connect_deadline( deadline );
-      return finish_connect( connect_start( entries ), deadline );
-   }
-
    auto connection::connect_start_impl( const char* connection_info ) -> connection_attempt
    {
       const auto start = std::chrono::steady_clock::now();
@@ -151,11 +139,6 @@ namespace tao::pq
    {
       const auto start = std::chrono::steady_clock::now();
       return connection_attempt( connect( parameters, &PQconnectStartParams ), start );
-   }
-
-   auto connection::connect_start( const std::initializer_list< connection_parameters::entry > entries ) -> connection_attempt
-   {
-      return connect_start( connection_parameters( entries ) );
    }
 
    void connection::close()
