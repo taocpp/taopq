@@ -18,10 +18,16 @@ namespace tao::pq::internal
 {
    struct deadline;
 
-   // The literal operator guarantees a trailing NUL beyond the view.
-   [[nodiscard]] constexpr auto literal_name( const prepared_literal id ) noexcept -> const char*
+   template< statement_type T >
+   [[nodiscard]] auto checked_prepared_name( T& input )
    {
-      return id.name().data();
+      if constexpr( text_type< T > ) {
+         return prepared( input ).name();
+      }
+      else {
+         // Both identifiers guarantee a trailing NUL, including the literal's string view.
+         return borrowed_text{ input.name().data() };
+      }
    }
 
    // Borrows from the checked statement or the caller through conversion and callbacks.
@@ -40,15 +46,14 @@ namespace tao::pq::internal
 
       [[nodiscard]] static auto check( S& source )
       {
-         if constexpr( std::same_as< std::remove_cv_t< S >, prepared_literal > ) {
-            return borrowed_text{ literal_name( source ) };
-         }
-         else if constexpr( is_prepared ) {
+         if constexpr( std::same_as< std::remove_cvref_t< S >, prepared > ) {
             // An empty moved-from name must never select libpq's unnamed statement.
             if( source.name().empty() ) {
                throw std::invalid_argument( "empty prepared statement name" );
             }
-            return borrowed_text{ source.name().c_str() };
+         }
+         if constexpr( is_prepared ) {
+            return checked_prepared_name( source );
          }
          else {
             return checked_text( source );

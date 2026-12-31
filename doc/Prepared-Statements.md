@@ -35,7 +35,9 @@ Here `c` is a connection handle.
 | [`describe(id) → result`](#describing-prepared-statements) | [`describe_start(id) → describe_attempt`](#nonblocking-prepared-statement-management) | Engaged `std::optional<result>` |
 | [`deallocate(id) → void`](#deallocating-a-statement) | [`deallocate_start(id) → deallocate_attempt`](#nonblocking-prepared-statement-management) | `true` |
 
-`name` and `sql` each accept a [text argument](Statement.md#text-arguments). `id` accepts a text name, a `prepared` or a `prepared_literal`.
+`name` and `sql` each accept a [text argument](Statement.md#text-arguments).
+`id` accepts any [`statement_type`](Statement.md#statement-types) argument. Pass a text name, a `prepared` or a `prepared_literal`.
+For example, `describe( "find_user" )` and `describe( "find_user"_prepared )` describe the same statement.
 With a literal such as `"find_user"_prepared`, `describe()`, `deallocate()` and their nonblocking counterparts use the literal directly. They perform no runtime validation, copying or allocation for the name.
 The synchronous calls wait for a complete response. See [interrupted operations](Connection.md#interrupted-synchronous-operations) and [pending attempts](#nonblocking-prepared-statement-management).
 
@@ -81,27 +83,24 @@ Discarding the returned identifier leaves the statement prepared. For a name kno
 <summary><code>c-&gt;deallocate(id) → void</code></summary>
 
 ```c++
-template< text_type T >
+template< statement_type T >
 void deallocate( T&& name );
-void deallocate( const prepared& id );
-void deallocate( const prepared_literal id );
 ```
 
 </details>
 
 Use `connection->deallocate(id)` to release a prepared statement before the session ends. It returns `void`.
-Both `deallocate(id)` and [`describe(id)`](#describing-prepared-statements) accept a [text name](Statement.md#text-arguments), a `const prepared&` or a `prepared_literal` by value.
 
 For a `std::string_view`, `prepare()`, `describe()` and `deallocate()` use exactly the supplied range.
 For example, `deallocate( std::string_view( "lookup_suffix", 6 ) )` closes `lookup`.
 An embedded NUL within the range is invalid. Types that only convert implicitly to a view must supply the view explicitly.
 
 `describe()`, `deallocate()` and their [nonblocking start methods](#nonblocking-prepared-statement-management) borrow a `prepared` identifier for the call. Keep it alive and unchanged until the method returns, including during logging callbacks.
-When given text instead, all four methods validate and copy the name. No overload consumes its argument, even when passed an rvalue.
+When given text instead, all four methods validate and copy the name. None consumes its argument, even when passed an rvalue.
 Passing a moved-from identifier with an empty name throws `std::invalid_argument`.
 As with `prepare()`, copying a text name can throw an allocation exception before the pipeline mode check.
 
-All overloads of `deallocate()` send a PostgreSQL [Close message➚](https://www.postgresql.org/docs/current/protocol-flow.html#PROTOCOL-FLOW-EXT-QUERY) using `PQsendClosePrepared` and wait for completion.
+`deallocate()` sends a PostgreSQL [Close message➚](https://www.postgresql.org/docs/current/protocol-flow.html#PROTOCOL-FLOW-EXT-QUERY) using `PQsendClosePrepared` and waits for completion.
 Closing a valid name that is already absent succeeds, even inside a transaction.
 You can safely repeat the call as long as the name has not been reused. If it has, the same identifier closes the newly prepared statement.
 Executing a missing statement still throws `tao::pq::invalid_sql_statement_name` (SQLSTATE `26000`).
@@ -112,11 +111,8 @@ Executing a missing statement still throws `tao::pq::invalid_sql_statement_name`
 <summary><code>c-&gt;describe(id) → result</code></summary>
 
 ```c++
-template< text_type T >
+template< statement_type T >
 [[nodiscard]] auto describe( T&& name ) -> result;
-[[nodiscard]] auto describe( const prepared& id ) -> result;
-[[nodiscard]] auto describe( const prepared_literal id )
-   -> result;
 ```
 
 </details>
@@ -176,12 +172,8 @@ template< text_type N, text_type T >
 <summary><code>c-&gt;describe_start(id) → describe_attempt</code></summary>
 
 ```c++
-template< text_type T >
+template< statement_type T >
 [[nodiscard]] auto describe_start( T&& name ) -> describe_attempt;
-[[nodiscard]] auto describe_start( const prepared& id )
-   -> describe_attempt;
-[[nodiscard]] auto describe_start( const prepared_literal id )
-   -> describe_attempt;
 
 // describe_attempt
 [[nodiscard]] auto interest() const -> socket_interest;
@@ -194,13 +186,8 @@ template< text_type T >
 <summary><code>c-&gt;deallocate_start(id) → deallocate_attempt</code></summary>
 
 ```c++
-template< text_type T >
-[[nodiscard]] auto deallocate_start( T&& name )
-   -> deallocate_attempt;
-[[nodiscard]] auto deallocate_start( const prepared& id )
-   -> deallocate_attempt;
-[[nodiscard]] auto deallocate_start( const prepared_literal id )
-   -> deallocate_attempt;
+template< statement_type T >
+[[nodiscard]] auto deallocate_start( T&& name ) -> deallocate_attempt;
 
 // deallocate_attempt
 [[nodiscard]] auto interest() const -> socket_interest;

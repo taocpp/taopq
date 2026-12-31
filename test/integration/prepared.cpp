@@ -128,7 +128,7 @@ namespace
       auto id = first;
       const auto logger = std::make_shared< tao::pq::log >();
       logger->connection.send_describe_prepared.before = [ & ]( const auto&, const char* sent ) {
-         // The text overload copies the name before invoking the logger.
+         // Text names are copied before invoking the logger.
          name.back() = 'b';
          TEST_ASSERT( sent == first.name() );
       };

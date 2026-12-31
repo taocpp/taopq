@@ -654,36 +654,18 @@ namespace tao::pq
          return id;
       }
 
-      template< text_type T >
+      template< statement_type T >
       [[nodiscard]] auto describe( T&& name ) -> result
       {
-         return describe( prepared( name ) );
+         const auto id = internal::checked_prepared_name( name );
+         return pq::result( execute_prepared_command( prepared_command::describe, id.c_str() ) );
       }
 
-      [[nodiscard]] auto describe( const prepared& id ) -> result
-      {
-         return pq::result( execute_prepared_command( prepared_command::describe, id.name().c_str() ) );
-      }
-
-      [[nodiscard]] auto describe( const prepared_literal id ) -> result
-      {
-         return pq::result( execute_prepared_command( prepared_command::describe, internal::literal_name( id ) ) );
-      }
-
-      template< text_type T >
+      template< statement_type T >
       void deallocate( T&& name )
       {
-         deallocate( prepared( name ) );
-      }
-
-      void deallocate( const prepared& id )
-      {
-         execute_prepared_command( prepared_command::deallocate, id.name().c_str() );
-      }
-
-      void deallocate( const prepared_literal id )
-      {
-         execute_prepared_command( prepared_command::deallocate, internal::literal_name( id ) );
+         const auto id = internal::checked_prepared_name( name );
+         execute_prepared_command( prepared_command::deallocate, id.c_str() );
       }
 
       template< text_type N, text_type T >
@@ -694,36 +676,18 @@ namespace tao::pq
          return prepare_attempt( *this, prepared( name ), sql.c_str() );
       }
 
-      template< text_type T >
+      template< statement_type T >
       [[nodiscard]] auto describe_start( T&& name ) -> describe_attempt
       {
-         return describe_start( prepared( name ) );
+         const auto id = internal::checked_prepared_name( name );
+         return describe_attempt( *this, id.c_str() );
       }
 
-      [[nodiscard]] auto describe_start( const prepared& id ) -> describe_attempt
-      {
-         return describe_attempt( *this, id.name().c_str() );
-      }
-
-      [[nodiscard]] auto describe_start( const prepared_literal id ) -> describe_attempt
-      {
-         return describe_attempt( *this, internal::literal_name( id ) );
-      }
-
-      template< text_type T >
+      template< statement_type T >
       [[nodiscard]] auto deallocate_start( T&& name ) -> deallocate_attempt
       {
-         return deallocate_start( prepared( name ) );
-      }
-
-      [[nodiscard]] auto deallocate_start( const prepared& id ) -> deallocate_attempt
-      {
-         return deallocate_attempt( *this, id.name().c_str() );
-      }
-
-      [[nodiscard]] auto deallocate_start( const prepared_literal id ) -> deallocate_attempt
-      {
-         return deallocate_attempt( *this, internal::literal_name( id ) );
+         const auto id = internal::checked_prepared_name( name );
+         return deallocate_attempt( *this, id.c_str() );
       }
 
       template< statement_type S, typename... As >

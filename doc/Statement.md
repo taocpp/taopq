@@ -69,7 +69,9 @@ It constrains the statement argument of `execute()`, `execute_start()`, `stream_
 * Ordinary SQL accepts `std::string`, `std::string_view`, `char*`, `const char*` and fixed-size character arrays, including string literals.
 * [Prepared execution](#prepared-statements) accepts `tao::pq::prepared` and `tao::pq::prepared_literal`.
 
-The argument type determines how taoPQ sends the statement. Passing `id.name()` or a view of that name sends the text as ordinary SQL, even when a prepared statement with that name exists.
+[`describe()`, `deallocate()` and their nonblocking start methods](Prepared-Statements.md#operations) accept the same argument types. These methods interpret text as a prepared statement name and copy it for the call.
+
+For execution, passing `id.name()` or a view of that name sends the text as ordinary SQL, even when a prepared statement with that name exists.
 For a single lookup, pass the SQL directly. If session setup already prepared the same query as `find_user`, use the `_prepared` literal instead.
 
 ```c++
@@ -117,7 +119,7 @@ concept text_type
 </details>
 
 The `tao::pq::text_type` concept is available from `<tao/pq/text_type.hpp>` and `<tao/pq.hpp>`.
-It constrains [connection strings](Connection.md#creating-a-connection), [pool connection strings](Connection-Pool.md#creating-connection-pools), [large object filenames](Large-Object.md#importing-a-large-object), prepared statement names, the SQL arguments of `prepare()` and `prepare_start()`, column names, [notification channel names and payloads](Notifications.md#channel-names) and each argument of `connection::password()`.
+It constrains [connection strings](Connection.md#creating-a-connection), [pool connection strings](Connection-Pool.md#creating-connection-pools), [large object filenames](Large-Object.md#importing-a-large-object), the name and SQL arguments of `prepare()` and `prepare_start()`, column names, [notification channel names and payloads](Notifications.md#channel-names) and each argument of `connection::password()`.
 Each text argument in these calls is a forwarding reference (`T&&`). The compiler deduces each type independently, preserving array bounds and element constness.
 Pass the original string, view, pointer or array directly. For types that only convert implicitly to text, supply an explicit `std::string` or `std::string_view`.
 Both prepared identifier types satisfy `statement_type`. Neither satisfies `text_type`.

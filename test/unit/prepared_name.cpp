@@ -10,6 +10,7 @@
 
 #include <concepts>
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -30,6 +31,10 @@ namespace
    {
       using namespace tao::pq;
       static_assert( statement_type< S > == Expected );
+      static_assert( requires( connection& c, S&& s ) { c.describe( std::forward< S >( s ) ); } == Expected );
+      static_assert( requires( connection& c, S&& s ) { c.deallocate( std::forward< S >( s ) ); } == Expected );
+      static_assert( requires( connection& c, S&& s ) { c.describe_start( std::forward< S >( s ) ); } == Expected );
+      static_assert( requires( connection& c, S&& s ) { c.deallocate_start( std::forward< S >( s ) ); } == Expected );
       static_assert( requires( connection& c, S&& s ) { c.execute( std::forward< S >( s ) ); } == Expected );
       static_assert( requires( connection& c, S&& s ) { c.execute_start( std::forward< S >( s ) ); } == Expected );
       static_assert( requires( connection& c, S&& s ) { c.stream_start( { .rows_per_chunk = 2 }, std::forward< S >( s ) ); } == Expected );
@@ -52,6 +57,11 @@ namespace
    struct implicit_view
    {
       operator std::string_view() const;
+   };
+
+   struct implicit_identifier
+   {
+      operator prepared() const;
    };
 
    static_assert( std::copyable< prepared > );
@@ -90,6 +100,7 @@ namespace
    static_assert( !std::convertible_to< prepared, std::string > );
    static_assert( !std::convertible_to< prepared, const char* > );
    static_assert( check_statement_type< prepared, true >() );
+   static_assert( check_statement_type< prepared&, true >() );
    static_assert( check_statement_type< const prepared&, true >() );
    static_assert( check_statement_type< volatile prepared&, false >() );
    static_assert( check_statement_type< const volatile prepared&, false >() );
@@ -105,6 +116,9 @@ namespace
    static_assert( check_statement_type< const std::string_view&, true >() );
    static_assert( check_statement_type< implicit_sql, false >() );
    static_assert( check_statement_type< implicit_view, false >() );
+   static_assert( check_statement_type< implicit_identifier, false >() );
+   static_assert( check_statement_type< std::reference_wrapper< prepared >, false >() );
+   static_assert( check_statement_type< std::reference_wrapper< const prepared_literal >, false >() );
    static_assert( check_statement_type< volatile char*, false >() );
    static_assert( check_statement_type< const char ( & )[], false >() );
    static_assert( check_statement_type< tao::pq::internal::statement, false >() );

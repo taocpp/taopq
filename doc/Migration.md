@@ -564,6 +564,12 @@ Earlier development versions copied the name from a `prepared` identifier in [`d
 These calls now borrow the identifier. If a callback moves from, replaces or destroys it, defer that change until the start method returns. You can still make the change before polling.
 Passing a plain text name still copies it before callbacks run.
 
+`describe()`, `deallocate()`, `describe_start()` and `deallocate_start()` now each take a single [`statement_type`](Statement.md#statement-types) argument.
+They no longer accept implicit conversions to `prepared` or `prepared_literal`. Pass the identifier directly, unwrap a `std::reference_wrapper` with `.get()` or convert a custom wrapper explicitly.
+
+If you stored a member function pointer taking `prepared_literal` by value, use a lambda or select a reference specialization such as `&tao::pq::connection::describe< const tao::pq::prepared_literal& >`.
+Member function pointers taking `const prepared&` still work.
+
 ### Idle pool checkout
 
 Replace `pool->try_borrow()` with [`pool->try_borrow_idle()`](Connection-Pool.md#application-managed-creation).

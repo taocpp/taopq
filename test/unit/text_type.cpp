@@ -50,8 +50,6 @@ namespace
       static_assert( requires( connection& c, T&& t ) { c.prepare( std::forward< T >( t ), "SELECT 1" ); } == Expected );
       constexpr bool accepts_name = Expected || std::same_as< T, prepared > || std::same_as< T, prepared_literal >;
       static_assert( std::constructible_from< prepared, T > == accepts_name );
-      static_assert( requires( connection& c, T&& t ) { c.describe( std::forward< T >( t ) ); } == accepts_name );
-      static_assert( requires( connection& c, T&& t ) { c.deallocate( std::forward< T >( t ) ); } == accepts_name );
       static_assert( requires( connection& c, T&& t ) { c.prepare( "lookup", std::forward< T >( t ) ); } == Expected );
       static_assert( requires( connection& c, T&& t ) { c.password( std::forward< T >( t ), "user" ); } == Expected );
       static_assert( requires( connection& c, T&& t ) { c.password( "password", std::forward< T >( t ) ); } == Expected );

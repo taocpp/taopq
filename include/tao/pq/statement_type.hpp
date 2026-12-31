@@ -13,6 +13,8 @@
 
 namespace tao::pq
 {
+   // Execution treats text as SQL. Description and deallocation accept the same
+   // argument types but interpret text as a prepared statement name.
    // clang-format off
    template< typename T >
    concept statement_type = text_type< T > ||
