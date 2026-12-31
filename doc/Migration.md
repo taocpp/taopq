@@ -354,6 +354,7 @@ If you include individual headers and use the built-in tuple conversion, include
 Call inherited non-static accessors such as `traits.value<0>()` directly. A pointer to a member of the private composite base cannot be applied to the adapter.
 
 The `to_taopq()` adapter still exposes its conversion result as `result_t`. It no longer derives from `parameter_traits<result_t>`. Code that upcasts to that base or uses additional inherited members must change.
+Replace static calls such as `adapter_type::length<0>()` with `adapter.length<0>()`. This also applies to `value`, `element` and `copy_to`.
 For helpers that read encoded columns, accept the adapter itself by const reference and use the [column operations](Parameter-Type-Conversion.md#taopqparameter_traits-t-).
 For reusable SQL bindings, bind the original values to a [`tao::pq::parameter` list](Statement.md#copying-and-combining-lists). You can copy or move the list and destroy the original values after binding.
 

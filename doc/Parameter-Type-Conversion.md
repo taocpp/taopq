@@ -828,7 +828,8 @@ You cannot copy, move or assign generated adapters. The same restriction applies
 Registration leaves the copy and move semantics of `T` unchanged. Your own traits specializations can support copying and moving.
 
 For a `to_taopq()` conversion, `parameter_traits<T>::result_t` names the stored conversion result type.
-The adapter constructs the result and its traits in place. It forwards each column's operations, preserving static access, [type and format](#composite-parameter-metadata) and [array and COPY support](#array-and-copy-serialization).
+The adapter constructs the result and its traits in place. It preserves static access to [type and format](#composite-parameter-metadata) when available.
+Call `value<I>()`, `length<I>()` and any supported [array and COPY operations](#array-and-copy-serialization) on the adapter instance.
 
 For direct control over the encoding, specialize `tao::pq::parameter_traits<T>` for your type.
 For a [reserved scalar conversion](Headers.md#reserved-scalar-conversions), specialize the traits for a distinct wrapper type instead.

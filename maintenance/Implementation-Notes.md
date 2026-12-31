@@ -257,7 +257,7 @@ It gives no guarantee about copying or moving the adapter.
 The `to_taopq()` adapter stores the converted value before its traits so the value outlives any borrows by the traits.
 Even when the traits own the encoding, destroying the stored value can use an allocator tied to the input.
 Construct both members in place. The returned type can be immovable and its traits can be `final`.
-Forward static and instance operations separately for each column. An empty optional still needs static metadata, and array OID lookup requires a constant expression.
+Preserve static access only for `type<I>()` and `format<I>()`. An empty optional still needs static metadata, and array OID lookup requires a constant expression.
 
 ### Forwarding array and COPY operations
 

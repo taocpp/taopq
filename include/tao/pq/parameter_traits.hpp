@@ -70,12 +70,6 @@ namespace tao::pq
       concept has_static_type = requires { Traits::template type< I >(); };
 
       template< typename Traits, std::size_t I >
-      concept has_static_value = requires { Traits::template value< I >(); };
-
-      template< typename Traits, std::size_t I >
-      concept has_static_length = requires { Traits::template length< I >(); };
-
-      template< typename Traits, std::size_t I >
       concept has_static_format = requires { Traits::template format< I >(); };
 
       template< typename Traits, std::size_t I >
@@ -87,12 +81,6 @@ namespace tao::pq
       concept has_copy_to = requires( const Traits& t, std::string& s ) {
          { t.template copy_to< I >( s ) } -> std::same_as< void >;
       };
-
-      template< typename Traits, std::size_t I >
-      concept has_static_element = requires( std::string& s ) { Traits::template element< I >( s ); };
-
-      template< typename Traits, std::size_t I >
-      concept has_static_copy_to = requires( std::string& s ) { Traits::template copy_to< I >( s ); };
 
       template< typename Traits, std::size_t I >
       concept has_parameter_column = requires( const Traits& t ) {
@@ -810,28 +798,12 @@ namespace tao::pq
       }
 
       template< std::size_t I >
-         requires internal::has_static_value< traits_t, I >
-      [[nodiscard]] static constexpr auto value() noexcept( noexcept( traits_t::template value< I >() ) ) -> const char*
-      {
-         return traits_t::template value< I >();
-      }
-
-      template< std::size_t I >
-         requires( !internal::has_static_value< traits_t, I > )
       [[nodiscard]] constexpr auto value() const noexcept( noexcept( m_traits.template value< I >() ) ) -> const char*
       {
          return m_traits.template value< I >();
       }
 
       template< std::size_t I >
-         requires internal::has_static_length< traits_t, I >
-      [[nodiscard]] static constexpr auto length() noexcept( noexcept( traits_t::template length< I >() ) ) -> int
-      {
-         return traits_t::template length< I >();
-      }
-
-      template< std::size_t I >
-         requires( !internal::has_static_length< traits_t, I > )
       [[nodiscard]] constexpr auto length() const noexcept( noexcept( m_traits.template length< I >() ) ) -> int
       {
          return m_traits.template length< I >();
@@ -852,28 +824,14 @@ namespace tao::pq
       }
 
       template< std::size_t I >
-         requires( internal::has_element< traits_t, I > && internal::has_static_element< traits_t, I > )
-      static constexpr void element( std::string& data ) noexcept( noexcept( traits_t::template element< I >( data ) ) )
-      {
-         traits_t::template element< I >( data );
-      }
-
-      template< std::size_t I >
-         requires( internal::has_element< traits_t, I > && !internal::has_static_element< traits_t, I > )
+         requires internal::has_element< traits_t, I >
       constexpr void element( std::string& data ) const noexcept( noexcept( m_traits.template element< I >( data ) ) )
       {
          m_traits.template element< I >( data );
       }
 
       template< std::size_t I >
-         requires( internal::has_copy_to< traits_t, I > && internal::has_static_copy_to< traits_t, I > )
-      static constexpr void copy_to( std::string& data ) noexcept( noexcept( traits_t::template copy_to< I >( data ) ) )
-      {
-         traits_t::template copy_to< I >( data );
-      }
-
-      template< std::size_t I >
-         requires( internal::has_copy_to< traits_t, I > && !internal::has_static_copy_to< traits_t, I > )
+         requires internal::has_copy_to< traits_t, I >
       constexpr void copy_to( std::string& data ) const noexcept( noexcept( m_traits.template copy_to< I >( data ) ) )
       {
          m_traits.template copy_to< I >( data );

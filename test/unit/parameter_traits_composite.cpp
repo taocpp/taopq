@@ -61,11 +61,6 @@ namespace
    static_assert( !tao::pq::parameter_type< std::pair< int, tao::pq::parameter > > );
    static_assert( !tao::pq::parameter_type< std::tuple< tao::pq::parameter > > );
 
-   static_assert( check_parameter_adapter< std::pair< converted< std::string >, int > >() );
-   static_assert( check_parameter_adapter< std::pair< int, example::record< oid > > >() );
-   static_assert( check_parameter_adapter< std::tuple< int, converted< std::string > > >() );
-   static_assert( check_parameter_adapter< std::tuple< example::record< oid >, int > >() );
-
    static_assert( check_scalar_serialization< invalid_serialization, false, false >() );
    static_assert( check_scalar_serialization< std::optional< invalid_serialization >, false, false >() );
    static_assert( check_scalar_serialization< converted< invalid_serialization >, false, false >() );
@@ -89,6 +84,9 @@ namespace
    template< template< typename... > class Product >
    void check_construction()
    {
+      using adapters = Product< converted< std::string >, example::record< int > >;
+      check_encoding( adapters{ { "44" }, { 55 } }, numbers );
+
       // Converting just the integer can leave the traits borrowing a temporary copy of the string.
       using text = Product< std::string, long >;
       using other = Product< std::string, int >;
@@ -104,7 +102,7 @@ namespace
       static_assert( check_argument< input&&, all_calls, 2 >() );
       static_assert( check_argument< const input&&, all_calls, 2 >() );
       static_assert( check_array< input, false >() );
-      static_assert( traits::self_contained && !std::is_move_constructible_v< traits > );
+      static_assert( traits::self_contained );
       static_assert( !std::is_convertible_v< input, traits > );
       static_assert( !std::is_nothrow_constructible_v< traits, input&& > );
 

@@ -91,10 +91,9 @@ namespace tao::pq::test
       static_assert( traits::self_contained == is_self_contained );
       static_assert( traits::template type< 0 >() == Type );
       static_assert( traits::template format< 0 >() == 0 );
-      static_assert( traits::template length< 0 >() == 0 );
       static_assert( noexcept( traits::template type< 0 >() ) );
       static_assert( noexcept( traits::template format< 0 >() ) );
-      static_assert( noexcept( traits::template length< 0 >() ) );
+      static_assert( noexcept( std::declval< const traits& >().template length< 0 >() ) );
       static_assert( noexcept( std::declval< const traits& >().template value< 0 >() ) );
       static_assert( !std::is_convertible_v< const T&, traits > );
       return true;

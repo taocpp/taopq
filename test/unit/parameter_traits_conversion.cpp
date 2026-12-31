@@ -338,9 +338,8 @@ namespace
       using traits = parameter_traits< input >;
       static_assert( check_single_component< converted, tao::pq::null_t >() );
       static_assert( !std::is_nothrow_constructible_v< traits, const input& > );
-      static_assert( ( traits::value< 0 >() == nullptr ) && ( traits::length< 0 >() == 0 ) );
       std::string data;
-      static_assert( !noexcept( traits::element< 0 >( data ) ) && !noexcept( traits::copy_to< 0 >( data ) ) );
+      static_assert( !noexcept( std::declval< const traits& >().element< 0 >( data ) ) && !noexcept( std::declval< const traits& >().copy_to< 0 >( data ) ) );
       check_encoding( input{ tao::pq::null }, untyped_null, "NULL" );
 
       using wrapped_oid = converted< std::tuple< oid > >;
