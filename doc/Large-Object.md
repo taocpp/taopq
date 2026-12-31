@@ -101,7 +101,7 @@ The static functions and constructor take `tr` by `const std::shared_ptr<transac
 
 Omit `desired_id` to let PostgreSQL select the OID. An existing OID causes a [large object error](#exception-guarantees).
 
-Assume a table `documents(id integer primary key, content oid not null)` and a sequence of binary buffers named `chunks`.
+Assume a table `documents(id integer primary key, content oid not null)` and a sequence of `tao::pq::binary` values named `chunks`.
 Use the returned identifier directly for writing and store it in the document row.
 Keep both changes in one transaction so a rollback undoes both.
 
@@ -296,8 +296,7 @@ void write( std::nullptr_t );
 template< internal::binary_element T >
 void write( const T* data, const std::size_t size );
 template< typename T >
-   requires( text_type< T > || is_write_buffer< T >()
-             || internal::binary_range< T > )
+   requires( text_type< T > || internal::binary_range< T > )
 void write( T&& data );
 ```
 
@@ -308,7 +307,7 @@ Call `write()` to [send bytes➚](https://www.postgresql.org/docs/current/lo-int
 | Call | Accepted input |
 |---|---|
 | `write(data, size)` | `const char*`, `const std::byte*` or a pointer to another non-volatile one-byte object, with a `std::size_t` byte count |
-| `write(buffer)` | A C string, sized buffer or contiguous sized range as described below |
+| `write(buffer)` | A C string or a contiguous, sized range of one-byte elements |
 | `write(nullptr)` | The `std::nullptr_t` overload throws `std::invalid_argument`. |
 | `write(nullptr, size)` | The `std::nullptr_t` overload accepts only a [zero count](#buffer-lifetimes-and-empty-transfers). |
 
@@ -319,10 +318,8 @@ The one-argument template takes a forwarding reference (`T&&`). The buffer type 
 
 * A `char*` or `const char*` must point to a NUL-terminated string. Writing stops before the first NUL. A null C string throws `std::invalid_argument`.
 * A built-in `char` array must contain a terminator within its bounds. A mutable array may have unused capacity after the first NUL. A const array, including a string literal, must have its only NUL at the end. Violations throw `std::invalid_argument`.
-* For other buffers, `write()` uses `std::data(buffer)` and `std::size(buffer)` when the pointer-and-size overloads accept them. The buffer needs no iterators. This rule takes precedence when both buffer protocols apply.
-* Otherwise, `write()` accepts contiguous, sized ranges and uses `std::ranges::data(buffer)` and `std::ranges::size(buffer)`. For example, a range with pointer iterators can provide just `begin()` and `end()`.
+* For other contiguous, sized ranges, `write()` uses `std::ranges::data(buffer)` and `std::ranges::size(buffer)` and writes all bytes, including embedded NULs. Elements must be non-volatile objects of size one and can be const.
 
-Both buffer protocols write all reported bytes, including embedded NULs. Elements must be non-volatile objects of size one and can be const.
 Examples include `std::string`, `std::string_view`, `std::array<char, N>` and byte spans.
 You can pass a temporary owning container because `write()` finishes using the storage before it returns.
 

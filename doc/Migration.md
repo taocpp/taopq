@@ -393,6 +393,9 @@ Check typed COPY separately.
 
 Pass the size explicitly when [writing a mutable character array](Large-Object.md#writing-data-to-a-large-object) as a binary buffer.
 
+For custom buffers that provide only `data()` and `size()`, replace `object.write(buffer)` with `object.write(buffer.data(), buffer.size())`.
+For contiguous, sized ranges, check the byte count if `std::ranges::size(buffer)` differs from `std::size(buffer)`. To preserve the previous selection, use `object.write(std::data(buffer), std::size(buffer))`.
+
 ## Results and COPY
 
 ### Borrowing from results

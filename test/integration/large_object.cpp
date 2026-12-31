@@ -128,7 +128,7 @@ namespace
    };
 
    static_assert( read_buffer< byte_range& > && writable< byte_range& > && writable< byte_range > );
-   static_assert( !std::ranges::range< byte_buffer > && writable< const byte_buffer& > );
+   static_assert( !writable< const byte_buffer& > );
    static_assert( std::ranges::contiguous_range< dual_buffer > && writable< dual_buffer& > );
    static_assert( writable< std::vector< unsigned char > > );
    static_assert( writable< std::span< const small_struct > > );
@@ -658,12 +658,13 @@ namespace
       object.write( std::array< char, 2 >{ 'i', '\0' } );
       object.write( "j\0k", 3 );
       object.write( byte_range{ { 'a', 0, 'z' } } );
-      object.write( byte_buffer{} );
+      const byte_buffer buffer;
+      object.write( buffer.data(), buffer.size() );
       dual_buffer both{ { { 'd', 0, 'x' } } };
       object.write( both );
       TEST_ASSERT( object.seek( 0, std::ios::beg ) == 0 );
       TEST_ASSERT( object.read< std::string >( 15 ) == std::string( "abcdeffg\0hi\0j\0k", 15 ) );
-      TEST_ASSERT( object.read< std::string >( 32 ) == std::string( "a\0zb\0cd\0", 8 ) );
+      TEST_ASSERT( object.read< std::string >( 32 ) == std::string( "a\0zb\0cd\0x", 9 ) );
    }
 
    void check_logging( const std::shared_ptr< tao::pq::connection >& connection )
